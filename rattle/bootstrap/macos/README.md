@@ -20,7 +20,7 @@ python3 -B rattle/bootstrap/macos/check_native.py build/rattle
 python3 -B rattle/bootstrap/macos/rebuild_local.py -j 8
 ```
 
-`rebuild_local.py` starts from the `rattle` and `libantt_facade.dylib` in `build/`. `prepare_std.py` caches the compiled standard library crates in `build/arm64-library/`, keyed by the compiler and the library sources.
+`rebuild_local.py` starts from the `rattle` and `libantt_facade.dylib` in `build/`, and needs `antt` (`cargo build --release --manifest-path antt/Cargo.toml`). `prepare_std.py` caches the compiled standard library crates in `build/arm64-library/`, keyed by the compiler and the library sources.
 
 ## Self-Hosted Fixed-Point Verification
 
@@ -50,6 +50,7 @@ These times are from v0.1.1. With v0.1.3 and `-O3 --whole-program --no-fallback`
 <summary>Compile and render `examples/ray_tracer/demo` yourself</summary>
 
 ```sh
+mkdir -p build/ray_tracer
 (cd rattle && ../build/rattle build --unproved --target arm64-macos \
   -O3 --whole-program --no-fallback \
   --crate-name demo --output ../build/ray_tracer/demo --threads 8 \
