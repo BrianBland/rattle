@@ -15,9 +15,52 @@ Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 
 |---|---|---|---|---|
 | **Stage 1** | Stage 0 `RattleReference` + `RattleMacOS` (AnTT) → `build/stage1/bootstrap` (76 crates) | 122.0 MB | `7dfedd742438c84b6f7e68cabe3b29624cdf4fa10f5924a0080afb7502ca1ba3` | 0 stubs, native `arm64` Mach-O |
 | **Stage 2** | Stage 1 `bootstrap` → `build/stage2/rattle` (210 crates + `libantt_facade.dylib`) | 95.3 MB | `7f712e869df34e2782a65775029be6463eb6442f3272a226f3ab23e32a8d4d1a` | First full self-signed `rattle` |
-| **Stage 3** | Stage 2 `rattle` → `build/stage3/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | `codesign -v -v` valid, `LC_UUID` embedded |
-| **Stage 4** | Stage 3 `rattle` → `build/stage4/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | **Byte-for-byte identical to Stage 3 (`cmp` = 0)** |
-| **Installed** | `build/rattle` + `build/libantt_facade.dylib` | 95.3 MB + 58.5 MB | `8c05ba44...` / `6cb1bdf3...` | Links only `/usr/lib/libSystem.B.dylib`, `/usr/lib/libiconv.2.dylib` & `@loader_path/libantt_facade.dylib` |
+| **Stage 3** | Stage 2 `rattle` → `build/stage3/rattle` (210 crates, ~2.6 min) | 95,338,768 B | `084017fc1e5c87c19351e3e79c95669f11987b1a31a81849a353a17da7d2ddb6` | `codesign -v -v` valid, `LC_UUID` embedded |
+| **Stage 4** | Stage 3 `rattle` → `build/stage4/rattle` (210 crates, ~2.6 min) | 95,338,768 B | `084017fc1e5c87c19351e3e79c95669f11987b1a31a81849a353a17da7d2ddb6` | **Byte-for-byte identical to Stage 3 (`cmp` = 0)** |
+| **Installed** | `build/rattle` + `build/libantt_facade.dylib` | 95.3 MB + 58.5 MB | `084017fc...` / `6cb1bdf3...` | Links only `/usr/lib/libSystem.B.dylib`, `/usr/lib/libiconv.2.dylib` & `@loader_path/libantt_facade.dylib` |
+
+## Showcase: Native Apple Silicon Ray Tracer (`examples/ray_tracer`)
+
+Anthropic's 21-crate physically-based path tracer (8-lane SIMD packets, BVH trees, 256-path Monte Carlo integration per pixel, and multi-threading) compiles directly to a **1.7 MB self-signed `arm64` Mach-O executable in ~8 seconds** and saturates all 10 Apple Silicon cores (~970% CPU):
+
+| `town` (480×270, 59.3s @ 976% CPU) | `stairs` (640×360, 53.5s @ 967% CPU) |
+|---|---|
+| ![Town scene rendered natively on Apple Silicon](assets/town.png) | ![Stairs scene rendered natively on Apple Silicon](assets/stairs.png) |
+
+<details>
+<summary>Compile and render `examples/ray_tracer/demo` yourself</summary>
+
+```sh
+(cd rattle && ../build/rattle build --unproved --target arm64-macos \
+  --crate-name demo --output ../build/ray_tracer/demo --threads 8 \
+  --library-crates core,os,access,heap,global,alloc,std \
+  core=library/core/src/lib.rt \
+  os=library/os/src/lib.rt,core \
+  global=library/global/src/lib.rt,core \
+  access=library/access/src/lib.rt,core,os \
+  alloc=library/alloc/src/lib.rt,core,global \
+  heap=library/heap/src/lib.rt,core,os,access,alloc \
+  std=library/std/src/lib.rt,core,os,access,heap,global,alloc \
+  lanes=examples/ray_tracer/lanes/src/lib.rt,core \
+  width=examples/ray_tracer/avx2/width/src/lib.rt,core \
+  kernel=examples/ray_tracer/kernel/src/lib.rt,core,width,lanes \
+  routine=examples/ray_tracer/routine/src/lib.rt,core,kernel,lanes \
+  machine=examples/ray_tracer/avx2/machine/src/lib.rt,core,kernel,routine \
+  optics=examples/ray_tracer/optics/src/lib.rt,core,std \
+  darboux=examples/ray_tracer/darboux/src/lib.rt,core,std \
+  lemmas=examples/ray_tracer/lemmas/src/lib.rt,core,optics,std \
+  equation=examples/ray_tracer/equation/src/lib.rt,core,darboux,lemmas,optics,std \
+  ordinary=examples/ray_tracer/ordinary/src/lib.rt,core,equation,lemmas,optics,std \
+  plain=examples/ray_tracer/plain/src/lib.rt,core,lemmas,optics,std \
+  fast=examples/ray_tracer/fast/src/lib.rt,core,machine,kernel,lanes,lemmas,optics,std \
+  scenes=examples/ray_tracer/scenes/src/lib.rt,core,optics,std \
+  demo=examples/ray_tracer/demo/src/main.rt,core,fast,optics,ordinary,plain,scenes,std)
+
+./build/ray_tracer/demo fast town 480 270 > town.ppm
+./build/ray_tracer/demo fast stairs 640 360 > stairs.ppm
+```
+
+</details>
 
 ## What Works Natively on Apple Silicon macOS
 
