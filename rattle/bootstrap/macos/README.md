@@ -1,19 +1,23 @@
 # Rattle on macOS (Apple Silicon `arm64`)
 
-Complete, 100% native, **self-hosted Apple Silicon (`aarch64-apple-darwin`)** community port of Anthropic's **Rattle** compiler, formal **AnTT** prover, Aeneas-verified `proved` kernel, and direct ARM64 + Mach-O 64-bit codegen backend (zero C compiler, zero system `ld`, and zero external `codesign` subprocesses required for emitted binaries).
+Complete, 100% native, **self-hosted Apple Silicon (`aarch64-apple-darwin`)** community port of Anthropic's **Rattle** compiler, formal **AnTT** prover, Aeneas-verified `proved` kernel, and direct ARM64 + Mach-O 64-bit codegen backend.
+
+Every ARM64 Mach-O binary emitted by `rattle` itself (`rattle build`, `rattle verdict`, `rattle arm64-link`, and Stages 2–4 of the compiler) is built and ad-hoc signed directly inside Rattle's own pure-Rattle backend — with **zero C compiler, zero system `ld`, and zero external `codesign` subprocesses**. External Xcode Command Line Tools (`install_name_tool` / `codesign`) are only needed once when building `libantt_facade.dylib` with Cargo (or when signing the initial Stage 0 AnTT bootstrap binary from scratch).
 
 > [!NOTE]
-> This is an unofficial Apple Silicon macOS port of [`anthropics/rattle`](https://github.com/anthropics/rattle) under the [Apache License 2.0](../../../LICENSE). Upstream `--target x86_64-linux` ELF cross-compilation remains intact.
+> This is an unofficial Apple Silicon macOS port of [`anthropics/rattle`](https://github.com/anthropics/rattle) under the [Apache License 2.0](../../../LICENSE). Upstream `--target x86_64-linux` ELF cross-compilation remains intact. Unlike the upstream x86-64 Linux backend, the ARM64 Mach-O backend itself is not formally verified against a formal ARM64/Darwin processor model — AnTT formal proofs verify programs at the MIR/contract level.
 
 ## Self-Hosted Fixed-Point Verification
 
-| Stage | Builder → Output | Size | SHA-256 | Result |
+Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 (`bootstrap`, 76 crates) and Stage 2 (first full 210-crate `rattle`, built by Stage 1's AnTT-compiled code) naturally have distinct hashes; the self-hosting fixed point is reached when `rattle` compiles itself twice (**Stage 3 == Stage 4**) and produces bit-for-bit identical Mach-O binaries:
+
+| Stage | Builder → Output | Size | SHA-256 | Notes |
 |---|---|---|---|---|
-| **Stage 0** | `RattleReference` + `RattleMacOS` (AnTT) → `build/stage1/bootstrap` (76 crates) | ~125 MB | — | 0 stubs, native `arm64` Mach-O |
-| **Stage 2** | Stage 1 → `build/stage2/rattle` (210 crates + `libantt_facade.dylib`) | 95.3 MB | — | Native `arm64` Mach-O |
-| **Stage 3** | `rattle` → `build/stage3/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | `codesign -v -v` valid, `LC_UUID` embedded |
-| **Stage 4** | `stage3/rattle` → `build/stage4/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | **Byte-for-byte identical fixed point (`cmp` = 0)** |
-| **Installed** | `build/rattle` + `build/libantt_facade.dylib` | 95.3 MB + 58.5 MB | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | Links only `/usr/lib/libSystem.B.dylib` & `@loader_path/libantt_facade.dylib` |
+| **Stage 1** | Stage 0 `RattleReference` + `RattleMacOS` (AnTT) → `build/stage1/bootstrap` (76 crates) | 122.0 MB | `7dfedd742438c84b6f7e68cabe3b29624cdf4fa10f5924a0080afb7502ca1ba3` | 0 stubs, native `arm64` Mach-O |
+| **Stage 2** | Stage 1 `bootstrap` → `build/stage2/rattle` (210 crates + `libantt_facade.dylib`) | 95.3 MB | `7f712e869df34e2782a65775029be6463eb6442f3272a226f3ab23e32a8d4d1a` | First full self-signed `rattle` |
+| **Stage 3** | Stage 2 `rattle` → `build/stage3/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | `codesign -v -v` valid, `LC_UUID` embedded |
+| **Stage 4** | Stage 3 `rattle` → `build/stage4/rattle` (210 crates, ~2.6 min) | 95,289,520 B | `8c05ba448bcb902540eef55b4d24e0a14a281478deb3c3f6c40e1cc0cb0ebebb` | **Byte-for-byte identical to Stage 3 (`cmp` = 0)** |
+| **Installed** | `build/rattle` + `build/libantt_facade.dylib` | 95.3 MB + 58.5 MB | `8c05ba44...` / `6cb1bdf3...` | Links only `/usr/lib/libSystem.B.dylib`, `/usr/lib/libiconv.2.dylib` & `@loader_path/libantt_facade.dylib` |
 
 ## What Works Natively on Apple Silicon macOS
 
@@ -24,7 +28,8 @@ Complete, 100% native, **self-hosted Apple Silicon (`aarch64-apple-darwin`)** co
 | **Embedded AnTT Formal Prover (`build/libantt_facade.dylib`)** | Native `arm64` | Native `aarch64-apple-darwin` dynamic library exporting all 141 `_rattle_shim_*` symbols (`@loader_path/libantt_facade.dylib`). Checks all 42 formal AnTT logic libraries in ~5s, proves contracts/theorems in <1s, rejects false contracts with counterexamples, and emits formally verified signed Mach-O or ELF binaries via `verdict`. |
 | **Standalone AnTT & Aeneas `proved` Kernel (`antt/`)** | Native `arm64` | Patched [`artifact.rs`](../../../antt/crates/antt-elab/src/artifact.rs) (`LC_UUID` via `current_exe()`), [`raw.rs`](../../../antt/kernels/proved/store/src/raw.rs) (`MAP_PRIVATE \| MAP_ANON`, `MADV_FREE`), and [`lib.rs`](../../../antt/crates/antt-core/src/lib.rs). |
 | **Stage 0 Formal Backend (`RattleMacOS`, [`src/`](src/))** | Verified | 19 pure-AnTT modules + 20 machine-checked formal theorems ([`src/Proofs.antt`](src/Proofs.antt)), independently verified by `antt-core --kernel proved` (`axioms: none`). |
-| **Lean 4.33.1 `x86-model`** | Native `arm64` | `@x86`, `@x86-user`, and `@x86-demo` (994 jobs) build natively with `lake build`. |
+
+> **Other monorepo component (`x86-model/`):** The repository's third top-level directory, [`x86-model/`](../../../x86-model/README.md) (the Lean 4 formal x86-64 processor and Linux process model used by upstream x86-64 proofs — not used by the ARM64 macOS backend), also builds natively on Apple Silicon with Lean 4.33.1 (`lake build` on `@x86`, `@x86-user`, and `@x86-demo`).
 
 ## Quick Usage
 
@@ -59,7 +64,7 @@ Complete, 100% native, **self-hosted Apple Silicon (`aarch64-apple-darwin`)** co
 
 ### Prerequisites
 - Apple Silicon Mac (`arm64` macOS)
-- Xcode Command Line Tools (`xcode-select --install`, for `install_name_tool` / `codesign` when building `libantt_facade.dylib`)
+- Xcode Command Line Tools (`xcode-select --install`) — only needed for building the Rust `libantt_facade.dylib` (`install_name_tool` + `codesign`) and signing the initial Stage 0 `stage1/bootstrap` binary; binaries emitted by `rattle` itself are self-signed in pure Rattle
 - Rust toolchain matching [`antt/rust-toolchain.toml`](../../../antt/rust-toolchain.toml) (`rustup` automatically selects `nightly-2026-08-15` inside `antt/`)
 - Python 3.10+
 
