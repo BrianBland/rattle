@@ -1,0 +1,9 @@
+# Local build artifacts (self-hosted compiler, dylibs, caches, verification outputs)
+/build/
+
+# Python bytecode caches
+__pycache__/
+*.py[cod]
+
+# macOS Finder metadata
+.DS_Store
