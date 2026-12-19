@@ -7,6 +7,21 @@ Every ARM64 Mach-O binary emitted by `rattle` itself (`rattle build`, `rattle ve
 > [!NOTE]
 > This is an unofficial Apple Silicon macOS port of [`anthropics/rattle`](https://github.com/anthropics/rattle) under the [Apache License 2.0](../../../LICENSE). Upstream `--target x86_64-linux` ELF cross-compilation remains intact, and `--target aarch64-linux` builds static ARM64 Linux executables. Unlike the upstream x86-64 Linux backend, the ARM64 Mach-O backend itself is not formally verified against a formal ARM64/Darwin processor model — AnTT formal proofs verify programs at the MIR/contract level.
 
+## Optimized Builds
+
+Pass `-O3 --whole-program --no-fallback` with `--target arm64-macos` or `--target aarch64-linux` for optimized programs. The compiler then runs Rattle's MIR passes before native code generation. At every level, the ARM64 emitter uses direct calls, promotes private stack slots to registers, reuses floating-point results and folds redundant branches. Contributed by [bthnmrgz](https://github.com/bthnmrgz). Like the rest of the ARM64 backend, these passes are not formally verified.
+
+```sh
+# Run the native code generation tests with a compiler
+python3 -B rattle/bootstrap/macos/check_native.py build/rattle
+
+# Rebuild after changing compiler sources: three stages, native tests on each,
+# and the last two must match byte for byte before `build/rattle` is replaced
+python3 -B rattle/bootstrap/macos/rebuild_local.py -j 8
+```
+
+`rebuild_local.py` starts from the `rattle` and `libantt_facade.dylib` in `build/`. `prepare_std.py` caches the compiled standard library crates in `build/arm64-library/`, keyed by the compiler and the library sources.
+
 ## Self-Hosted Fixed-Point Verification
 
 Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 (`bootstrap`, 76 crates) and Stage 2 (first full 210-crate `rattle`, built by Stage 1's AnTT-compiled code) naturally have distinct hashes; the self-hosting fixed point is reached when `rattle` compiles itself twice (**Stage 3 == Stage 4**) and produces bit-for-bit identical Mach-O binaries:
