@@ -29,12 +29,16 @@ pub fn write_executable(
 ) -> Result<(), String> {
     if matches!(arguments.target, Target::Arm64Macos) {
         axioms::check(&arguments.axioms, verdict.imports())?;
-        let image = arm64_macos::compile_program(
-            verdict.crates(),
-            arguments.crate_name,
-            arguments.image,
-            verdict.limits(),
-        )?;
+        let hints = bodies::read_all(&arguments.bodies, verdict.limits())?;
+        let program = Program {
+            crates: verdict.crates(),
+            hints: &hints,
+            assembly: &[],
+            main: verdict.main(),
+            limits: verdict.limits(),
+            runtime: arguments.runtime(),
+        };
+        let image = proved::apple_image(arguments, program, arguments.image, pool)?;
         ids.with_own()?;
 
         let list = axioms::list(verdict.imports(), logic_axioms);

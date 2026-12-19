@@ -32,16 +32,6 @@ pub fn write_executable(
     }
     steps::check_ids(&crates, arguments.crate_name)?;
 
-    if matches!(arguments.target, Target::Arm64Macos) {
-        let image = arm64_macos::compile_program(
-            &crates,
-            arguments.crate_name,
-            arguments.image,
-            arguments.limits,
-        )?;
-        return disk::write_executable_bytes(arguments.output, &image);
-    }
-
     let main = ItemId::root(arguments.crate_name).child("main");
     let program = Program {
         crates: &crates,
@@ -51,6 +41,11 @@ pub fn write_executable(
         limits: arguments.limits,
         runtime: arguments.runtime(),
     };
+    if matches!(arguments.target, Target::Arm64Macos) {
+        let image = proved::apple_image(arguments, program, arguments.image, pool)?;
+        return disk::write_executable_bytes(arguments.output, &image);
+    }
+
     let message = match proved::build(arguments, program, config::of(arguments), pool) {
         Ok(built) => return disk::write_executable(arguments.output, &built.bytes),
         Err(message) => message,
