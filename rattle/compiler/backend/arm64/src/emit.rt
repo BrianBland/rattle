@@ -130,6 +130,8 @@ struct FnCtx<'a, 'b> {
     resume_labels: Vec<usize>,
     /// Scratch slot below FP for temporary evaluations (16 bytes at `[FP - scratch_depth]`).
     scratch_depth: u64,
+    /// Emit ARMv8.0-A LL/SC atomics (`ldaxr`/`stlxr`) instead of ARMv8.1 LSE.
+    armv80_atomics: bool,
 }
 
 impl<'a, 'b> FnCtx<'a, 'b> {
@@ -1551,7 +1553,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let (Some(&ptr), Some(&val)) = (ops.get(0), ops.get(1)) {
                     self.load_word(ptr, X1);
                     self.load_word(val, X2);
-                    emit_atomic_swap(&mut self.b, Width::from_bytes(sz));
+                    emit_atomic_swap(&mut self.b, Width::from_bytes(sz), self.armv80_atomics);
                     self.store_word(to, X0);
                 }
             }
@@ -1563,7 +1565,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     self.load_word(ptr, X1);
                     self.load_word(exp, X0);
                     self.load_word(new_val, X2);
-                    emit_atomic_cas(&mut self.b, Width::from_bytes(sz));
+                    emit_atomic_cas(&mut self.b, Width::from_bytes(sz), self.armv80_atomics);
                     self.store_word(to, X0);
                 }
             }
@@ -1578,7 +1580,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let (Some(&ptr), Some(&val)) = (ops.get(0), ops.get(1)) {
                     self.load_word(ptr, X1);
                     self.load_word(val, X2);
-                    emit_atomic_fetch(&mut self.b, *bop, ity);
+                    emit_atomic_fetch(&mut self.b, *bop, ity, self.armv80_atomics);
                     self.store_word(to, X0);
                 }
             }
@@ -2620,6 +2622,7 @@ pub fn compile_function(
     generic_args: &[Concrete],
     interner: &mut Interner,
     foreign_adapters: &HashMap<u64, Crossing>,
+    armv80_atomics: bool,
 ) -> Result<CodeBuf, String> {
     let env = types
         .instantiate(&func.generics, generic_args)
@@ -2701,6 +2704,7 @@ pub fn compile_function(
         exits: Vec::new(),
         resume_labels: Vec::new(),
         scratch_depth,
+        armv80_atomics,
     };
 
     // ---- Prologue: stack limit check + frame setup + save RES_REG & X0..X5 + copy params to homes

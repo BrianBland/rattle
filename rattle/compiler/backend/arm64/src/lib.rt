@@ -16,10 +16,21 @@ mod buf;
 mod darwin;
 mod data;
 mod emit;
+mod linux_elf;
+mod linux_runtime;
 mod macho;
 mod ops;
 mod runtime;
 mod sha256;
+
+/// Target operating system & executable format for the ARM64 backend.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Arm64Os {
+    /// Apple Silicon macOS: 16 KiB self-signed Mach-O executable + libSystem + ARMv8.1 LSE atomics.
+    Macos,
+    /// Linux aarch64: zero-dependency 64 KiB-aligned static-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics.
+    Linux,
+}
 
 use crate::arm64::{movk, movz};
 use crate::buf::*;
@@ -95,6 +106,24 @@ pub fn compile_program(
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
 ) -> Result<Vec<u8>, String> {
+    compile_program_for(Arm64Os::Macos, crates, main_crate, foreign_dylib, limits)
+}
+
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static-PIE ELF64).
+#[partial]
+pub fn compile_program_for(
+    os: Arm64Os,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    let is_linux = matches!(os, Arm64Os::Linux);
+    if is_linux && foreign_dylib.is_some() {
+        return Err(String::from(
+            "error: `--image` is not supported for `--target aarch64-linux` yet (Phase 1 emits zero-dependency static-PIE ELF binaries)",
+        ));
+    }
     // 1. Index all MIR declarations, functions, statics, thread-locals, and foreign crossings
     let mut item_map = ItemMap::new(limits);
     let mut funcs: HashMap<u64, &PackedFunction> = HashMap::new();
@@ -202,6 +231,7 @@ pub fn compile_program(
                 &callee.args,
                 &mut interner,
                 &foreign_adapters,
+                is_linux,
             )?;
             code_items.push((key, buf));
         } else if key.kind == KIND_DESCRIPTOR {
@@ -259,23 +289,58 @@ pub fn compile_program(
             }
         } else if key.kind == KIND_RUNTIME {
             if key.id == RT_START {
-                code_items.push((key, runtime::emit_start(main_key)));
+                let buf = if is_linux {
+                    linux_runtime::emit_start(main_key)
+                } else {
+                    runtime::emit_start(main_key)
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_PANIC {
                 code_items.push((key, runtime::emit_trap(1)));
             } else if key.id == RT_OVERFLOW {
                 code_items.push((key, runtime::emit_trap(2)));
             } else if key.id == RT_MAP_PAGES {
-                code_items.push((key, runtime::emit_map_pages()));
+                let buf = if is_linux {
+                    linux_runtime::emit_map_pages()
+                } else {
+                    runtime::emit_map_pages()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_UNMAP_PAGES {
-                code_items.push((key, runtime::emit_unmap_pages()));
+                let buf = if is_linux {
+                    linux_runtime::emit_unmap_pages()
+                } else {
+                    runtime::emit_unmap_pages()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_REMAP_PAGES {
-                code_items.push((key, runtime::emit_remap_pages()));
+                let buf = if is_linux {
+                    linux_runtime::emit_remap_pages()
+                } else {
+                    runtime::emit_remap_pages()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_WAIT {
-                code_items.push((key, runtime::emit_wait()));
+                let buf = if is_linux {
+                    linux_runtime::emit_wait()
+                } else {
+                    runtime::emit_wait()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_WAKE {
-                code_items.push((key, runtime::emit_wake()));
+                let buf = if is_linux {
+                    linux_runtime::emit_wake()
+                } else {
+                    runtime::emit_wake()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_SPAWN {
-                code_items.push((key, runtime::emit_spawn()));
+                let buf = if is_linux {
+                    linux_runtime::emit_spawn()
+                } else {
+                    runtime::emit_spawn()
+                };
+                code_items.push((key, buf));
             } else if key.id == RT_SETTINGS {
                 bss_items.push((key, 4208, 16));
             } else if key.id == RT_IGNORE_ACTION {
@@ -287,7 +352,12 @@ pub fn compile_program(
             let Some(name) = interner.syscalls.get(key.id as usize) else {
                 return Err(String::from("arm64: internal missing syscall in interner"));
             };
-            code_items.push((key, runtime::emit_syscall(name.as_str())));
+            let buf = if is_linux {
+                linux_runtime::emit_syscall(name.as_str())
+            } else {
+                runtime::emit_syscall(name.as_str())
+            };
+            code_items.push((key, buf));
         } else if key.kind == KIND_FOREIGN_ADAPTER {
             let Some(&adapter_id) = interner.foreign_adapters.get(key.id as usize) else {
                 return Err(String::from("arm64: internal missing foreign adapter"));
@@ -295,6 +365,12 @@ pub fn compile_program(
             let Some(crossing) = foreign_adapters.get(&adapter_id.to_bits()) else {
                 return Err(String::from("arm64: internal missing foreign crossing"));
             };
+            if is_linux {
+                return Err(format!(
+                    "error: foreign function `{}` is not supported for `--target aarch64-linux` yet (Phase 1 emits zero-dependency static-PIE ELF binaries)",
+                    crossing.name().as_str()
+                ));
+            }
             let Some(sym) = crossing.symbol() else {
                 return Err(format!(
                     "arm64: foreign function `{}` has no symbol",
@@ -399,14 +475,25 @@ pub fn compile_program(
     }
 
     let pointers_len = total_relocs.wrapping_mul(24);
-    let layout = LayoutOffsets::compute(
-        pointers_len,
-        rodata_size,
-        text_size,
-        data_size,
-        bss_size,
-        locals_size,
-    );
+    let layout = if is_linux {
+        linux_elf::compute_layout(
+            pointers_len,
+            rodata_size,
+            text_size,
+            data_size,
+            bss_size,
+            locals_size,
+        )
+    } else {
+        LayoutOffsets::compute(
+            pointers_len,
+            rodata_size,
+            text_size,
+            data_size,
+            bss_size,
+            locals_size,
+        )
+    };
 
     // 6. Build global symbol -> image-offset map
     let mut offsets: HashMap<ItemKey, u64> = HashMap::new();
@@ -538,7 +625,19 @@ pub fn compile_program(
         i = i.wrapping_add(1);
     }
 
-    // 9. Emit complete self-signed Apple Silicon 64-bit ARM64 Mach-O executable
+    // 9. Emit complete native ARM64 executable (Linux static-PIE ELF64 or macOS Mach-O)
+    if is_linux {
+        let image = linux_elf::emit_executable(
+            layout,
+            entry_offset,
+            &pointers_bytes,
+            &rodata_bytes,
+            &text_bytes,
+            &data_bytes,
+        );
+        return Ok(image);
+    }
+
     let active_dylib = if uses_foreign_dylib {
         foreign_dylib
     } else {

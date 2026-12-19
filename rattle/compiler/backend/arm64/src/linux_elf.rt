@@ -1,0 +1,226 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Zero-dependency 64-bit static-PIE ELF64 (`EM_AARCH64`, `ET_DYN`) executable emitter
+//! with 64 KiB segment alignment (portable across 4K, 16K, and 64K ARM64 Linux kernels)
+//! and strict W^X permissions (`R`, `RX`, `RW`, non-executable `PT_GNU_STACK`).
+
+use crate::macho::LayoutOffsets;
+
+/// 64 KiB segment alignment guarantees strict W^X non-overlapping mappings on
+/// 4 KiB, 16 KiB, and 64 KiB ARM64 Linux kernels alike.
+pub const ELF_PAGE_SIZE: u64 = 0x10000;
+const SECTION_ALIGN: u64 = 4096;
+
+const ET_DYN: u16 = 3;
+const EM_AARCH64: u16 = 183;
+const PT_LOAD: u32 = 1;
+const PT_GNU_STACK: u32 = 0x6474_E551;
+
+const PF_X: u32 = 1;
+const PF_W: u32 = 2;
+const PF_R: u32 = 4;
+
+fn align_up(n: u64, align: u64) -> u64 {
+    let mask = align.wrapping_sub(1);
+    n.wrapping_add(mask) & !mask
+}
+
+fn align_seg(n: u64) -> u64 {
+    if n == 0 {
+        ELF_PAGE_SIZE
+    } else {
+        align_up(n, ELF_PAGE_SIZE)
+    }
+}
+
+fn push_u16(out: &mut Vec<u8>, v: u16) {
+    out.push((v & 0xFF) as u8);
+    out.push(((v >> 8) & 0xFF) as u8);
+}
+
+fn push_u32(out: &mut Vec<u8>, v: u32) {
+    out.push((v & 0xFF) as u8);
+    out.push(((v >> 8) & 0xFF) as u8);
+    out.push(((v >> 16) & 0xFF) as u8);
+    out.push(((v >> 24) & 0xFF) as u8);
+}
+
+fn push_u64(out: &mut Vec<u8>, v: u64) {
+    push_u32(out, (v & 0xFFFF_FFFF) as u32);
+    push_u32(out, ((v >> 32) & 0xFFFF_FFFF) as u32);
+}
+
+fn push_phdr(
+    out: &mut Vec<u8>,
+    p_type: u32,
+    p_flags: u32,
+    p_offset: u64,
+    p_vaddr: u64,
+    p_filesz: u64,
+    p_memsz: u64,
+    p_align: u64,
+) {
+    push_u32(out, p_type);
+    push_u32(out, p_flags);
+    push_u64(out, p_offset);
+    push_u64(out, p_vaddr);
+    push_u64(out, p_vaddr); // p_paddr
+    push_u64(out, p_filesz);
+    push_u64(out, p_memsz);
+    push_u64(out, p_align);
+}
+
+/// Compute 64 KiB-aligned static-PIE ELF64 layout offsets.
+///
+/// - Segment 0 (`PF_R`):      `[0 .. rodata_end)` containing ELF header, 4 Phdrs, `pointers`, `.rodata`
+/// - Segment 1 (`PF_R|PF_X`): `[text_start .. text_end)` containing `.text`
+/// - Segment 2 (`PF_R|PF_W`): `[data_start .. end_of_image)` containing `.data` (`filesz`) + `.bss` + `locals` (`memsz`)
+pub fn compute_layout(
+    pointers_bytes: u64,
+    rodata_bytes: u64,
+    text_bytes: u64,
+    data_bytes: u64,
+    bss_bytes: u64,
+    locals_bytes: u64,
+) -> LayoutOffsets {
+    let pointers_start: u64 = SECTION_ALIGN;
+    let pointers_end = pointers_start.wrapping_add(pointers_bytes);
+    let rodata_start = align_up(pointers_end, SECTION_ALIGN);
+    let rodata_end = rodata_start.wrapping_add(rodata_bytes);
+
+    let text_start = align_seg(rodata_end.max(SECTION_ALIGN));
+    let text_end = text_start.wrapping_add(text_bytes.max(4));
+
+    let data_start = align_seg(text_end);
+    let data_file_len = data_bytes.max(16);
+    let bss_start = align_up(data_start.wrapping_add(data_file_len), SECTION_ALIGN);
+    let locals_start = align_up(bss_start.wrapping_add(bss_bytes), SECTION_ALIGN);
+    let end_of_image = locals_start.wrapping_add(locals_bytes.max(16));
+
+    LayoutOffsets {
+        pointers_start,
+        pointers_end,
+        rodata_start,
+        text_start,
+        imports_start: 0,
+        data_start,
+        bss_start,
+        tables_start: bss_start,
+        locals_start,
+        end_of_image,
+    }
+}
+
+/// Assemble a complete, zero-dependency 64-bit static-PIE ELF executable for `aarch64-linux`.
+#[partial]
+pub fn emit_executable(
+    layout: LayoutOffsets,
+    entry_offset: u64,
+    pointers: &[u8],
+    rodata: &[u8],
+    text: &[u8],
+    data: &[u8],
+) -> Vec<u8> {
+    let seg0_end = layout
+        .rodata_start
+        .wrapping_add(rodata.len() as u64)
+        .max(SECTION_ALIGN);
+    let text_len = (text.len() as u64).max(4);
+    let data_file_len = (data.len() as u64).max(16);
+    let data_mem_len = layout
+        .end_of_image
+        .wrapping_sub(layout.data_start)
+        .max(data_file_len);
+    let total_file_size = layout.data_start.wrapping_add(data_file_len);
+
+    let mut out = Vec::with_capacity(total_file_size as usize);
+
+    // ---- Elf64_Ehdr (64 bytes)
+    out.push(0x7F);
+    out.push(b'E');
+    out.push(b'L');
+    out.push(b'F');
+    out.push(2); // ELFCLASS64
+    out.push(1); // ELFDATA2LSB
+    out.push(1); // EV_CURRENT
+    out.push(0); // ELFOSABI_NONE
+    out.push(0); // EI_ABIVERSION
+    let mut pad_i: usize = 0;
+    while pad_i < 7 {
+        out.push(0);
+        pad_i = pad_i.wrapping_add(1);
+    }
+    push_u16(&mut out, ET_DYN);      // e_type: static-PIE
+    push_u16(&mut out, EM_AARCH64);  // e_machine
+    push_u32(&mut out, 1);           // e_version
+    push_u64(&mut out, entry_offset);// e_entry
+    push_u64(&mut out, 64);          // e_phoff
+    push_u64(&mut out, 0);           // e_shoff
+    push_u32(&mut out, 0);           // e_flags
+    push_u16(&mut out, 64);          // e_ehsize
+    push_u16(&mut out, 56);          // e_phentsize
+    push_u16(&mut out, 4);           // e_phnum
+    push_u16(&mut out, 0);           // e_shentsize
+    push_u16(&mut out, 0);           // e_shnum
+    push_u16(&mut out, 0);           // e_shstrndx
+
+    // ---- 4 Elf64_Phdr entries (224 bytes; offset 64..288)
+    // 0: PT_LOAD (PF_R) — headers + pointers + rodata
+    push_phdr(&mut out, PT_LOAD, PF_R, 0, 0, seg0_end, seg0_end, ELF_PAGE_SIZE);
+    // 1: PT_LOAD (PF_R | PF_X) — .text
+    push_phdr(
+        &mut out,
+        PT_LOAD,
+        PF_R | PF_X,
+        layout.text_start,
+        layout.text_start,
+        text_len,
+        text_len,
+        ELF_PAGE_SIZE,
+    );
+    // 2: PT_LOAD (PF_R | PF_W) — .data (filesz) + .bss + locals (memsz)
+    push_phdr(
+        &mut out,
+        PT_LOAD,
+        PF_R | PF_W,
+        layout.data_start,
+        layout.data_start,
+        data_file_len,
+        data_mem_len,
+        ELF_PAGE_SIZE,
+    );
+    // 3: PT_GNU_STACK (PF_R | PF_W) — strictly non-executable stack
+    push_phdr(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16);
+
+    // Pad to pointers_start (0x1000)
+    while (out.len() as u64) < layout.pointers_start {
+        out.push(0);
+    }
+
+    // Pointers relocation table
+    out.extend_from_slice(pointers);
+    while (out.len() as u64) < layout.rodata_start {
+        out.push(0);
+    }
+
+    // .rodata
+    out.extend_from_slice(rodata);
+    while (out.len() as u64) < layout.text_start {
+        out.push(0);
+    }
+
+    // .text
+    out.extend_from_slice(text);
+    while (out.len() as u64) < layout.data_start {
+        out.push(0);
+    }
+
+    // .data (at least 16 bytes so PT_LOAD[2] always has non-zero file backing)
+    out.extend_from_slice(data);
+    while (out.len() as u64) < total_file_size {
+        out.push(0);
+    }
+
+    out
+}

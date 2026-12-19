@@ -499,12 +499,17 @@ pub const RET: u32 = 0xD65F_03C0;
 pub const NOP: u32 = 0xD503_201F;
 pub const YIELD: u32 = 0xD503_203F;
 pub const DMB_ISH: u32 = 0xD503_3BBF;
+pub const CLREX: u32 = 0xD503_3F5F;
+
+pub fn svc(imm16: u32) -> u32 {
+    0xD400_0001 | ((imm16 & 0xFFFF) << 5)
+}
 
 pub fn brk(imm16: u32) -> u32 {
     0xD420_0000 | ((imm16 & 0xFFFF) << 5)
 }
 
-// ---- Atomics (ARMv8.1 LSE)
+// ---- Atomics (ARMv8.0-A LL/SC and ARMv8.1 LSE)
 
 pub fn ldar(w: Width, rt: u32, rn: u32) -> u32 {
     (w.bits() << 30) | 0x08DF_FC00 | rd_rn(rt, rn)
@@ -512,6 +517,14 @@ pub fn ldar(w: Width, rt: u32, rn: u32) -> u32 {
 
 pub fn stlr(w: Width, rt: u32, rn: u32) -> u32 {
     (w.bits() << 30) | 0x089F_FC00 | rd_rn(rt, rn)
+}
+
+pub fn ldaxr(w: Width, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x085F_FC00 | rd_rn(rt, rn)
+}
+
+pub fn stlxr(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x0800_FC00 | ((rs & 31) << 16) | rd_rn(rt, rn)
 }
 
 pub fn swpal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {

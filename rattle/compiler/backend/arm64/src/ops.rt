@@ -1489,7 +1489,7 @@ pub fn emit_cast_scalar(b: &mut CodeBuf, from: Ty, to: Ty, saturating: bool) {
     }
 }
 
-// ---- ARMv8.1 LSE Atomics (address in X1, value in X2, expected in X0 for CAS; result in X0)
+// ---- Atomics (ARMv8.1 LSE or ARMv8.0-A LL/SC; addr in X1, value in X2, expected in X0 for CAS; result in X0)
 
 pub fn emit_atomic_load(b: &mut CodeBuf, w: Width) {
     b.emit(ldar(w, X0, X1));
@@ -1499,17 +1499,79 @@ pub fn emit_atomic_store(b: &mut CodeBuf, w: Width) {
     b.emit(stlr(w, X2, X1));
 }
 
-pub fn emit_atomic_swap(b: &mut CodeBuf, w: Width) {
-    b.emit(swpal(w, X2, X0, X1));
+pub fn emit_atomic_swap(b: &mut CodeBuf, w: Width, armv80: bool) {
+    if armv80 {
+        let retry = b.new_label();
+        b.bind(retry);
+        b.emit(ldaxr(w, X0, X1));
+        b.emit(stlxr(w, X5, X2, X1));
+        b.cbnz(X5, retry);
+    } else {
+        b.emit(swpal(w, X2, X0, X1));
+    }
 }
 
-pub fn emit_atomic_cas(b: &mut CodeBuf, w: Width) {
-    // casal compares [X1] with X0; if equal stores X2; writes old value back into X0!
-    b.emit(casal(w, X0, X2, X1));
+pub fn emit_atomic_cas(b: &mut CodeBuf, w: Width, armv80: bool) {
+    if armv80 {
+        // Strong ARMv8.0-A LL/SC CAS: compares [X1] with X0; if equal stores X2; returns old value in X0.
+        let retry = b.new_label();
+        let mismatch = b.new_label();
+        let done = b.new_label();
+        b.emit(uxt(w, X3, X0)); // expected (masked to width w)
+        b.bind(retry);
+        b.emit(ldaxr(w, X0, X1));
+        b.emit(cmp_reg(X0, X3));
+        b.b_cond(Cond::Ne, mismatch);
+        b.emit(stlxr(w, X5, X2, X1));
+        b.cbnz(X5, retry);
+        b.b(done);
+        b.bind(mismatch);
+        b.emit(CLREX);
+        b.bind(done);
+    } else {
+        // casal compares [X1] with X0; if equal stores X2; writes old value back into X0!
+        b.emit(casal(w, X0, X2, X1));
+    }
 }
 
-pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy) {
+fn emit_atomic_alu(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, dst: u32, old: u32, rhs: u32) {
+    match op {
+        BinaryOp::Sub(_) => b.emit(sub_reg(dst, old, rhs)),
+        BinaryOp::BitAnd => b.emit(and_reg(dst, old, rhs)),
+        BinaryOp::BitOr => b.emit(orr_reg(dst, old, rhs)),
+        BinaryOp::BitXor => b.emit(eor_reg(dst, old, rhs)),
+        BinaryOp::BitNand => {
+            b.emit(and_reg(dst, old, rhs));
+            b.emit(mvn_reg(dst, dst));
+        }
+        BinaryOp::Min(_) | BinaryOp::Minimum(_) => {
+            extend_int(b, X9, old, ity);
+            extend_int(b, X10, rhs, ity);
+            b.emit(cmp_reg(X9, X10));
+            b.emit(csel(dst, X9, X10, if ity.is_signed() { Cond::Lt } else { Cond::Lo }));
+        }
+        BinaryOp::Max(_) | BinaryOp::Maximum(_) => {
+            extend_int(b, X9, old, ity);
+            extend_int(b, X10, rhs, ity);
+            b.emit(cmp_reg(X9, X10));
+            b.emit(csel(dst, X9, X10, if ity.is_signed() { Cond::Gt } else { Cond::Hi }));
+        }
+        _ => b.emit(add_reg(dst, old, rhs)),
+    }
+}
+
+pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool) {
     let w = int_width(ity);
+    if armv80 {
+        // ARMv8.0-A LL/SC retry loop: X1 = addr, X2 = rhs; returns old value in X0.
+        let retry = b.new_label();
+        b.bind(retry);
+        b.emit(ldaxr(w, X0, X1));
+        emit_atomic_alu(b, op, ity, X4, X0, X2);
+        b.emit(stlxr(w, X5, X4, X1));
+        b.cbnz(X5, retry);
+        return;
+    }
     match op {
         BinaryOp::Add(_) => {
             b.emit(ldaddal(w, X2, X0, X1));
@@ -1520,30 +1582,7 @@ pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy) {
             b.emit(ldar(w, X0, X1));
             b.bind(retry);
             b.emit(mov_reg(X3, X0)); // expected
-            // Compute new value in X4 from old=X3 and rhs=X2
-            match op {
-                BinaryOp::Sub(_) => b.emit(sub_reg(X4, X3, X2)),
-                BinaryOp::BitAnd => b.emit(and_reg(X4, X3, X2)),
-                BinaryOp::BitOr => b.emit(orr_reg(X4, X3, X2)),
-                BinaryOp::BitXor => b.emit(eor_reg(X4, X3, X2)),
-                BinaryOp::BitNand => {
-                    b.emit(and_reg(X4, X3, X2));
-                    b.emit(mvn_reg(X4, X4));
-                }
-                BinaryOp::Min(_) | BinaryOp::Minimum(_) => {
-                    extend_int(b, X9, X3, ity);
-                    extend_int(b, X10, X2, ity);
-                    b.emit(cmp_reg(X9, X10));
-                    b.emit(csel(X4, X9, X10, if ity.is_signed() { Cond::Lt } else { Cond::Lo }));
-                }
-                BinaryOp::Max(_) | BinaryOp::Maximum(_) => {
-                    extend_int(b, X9, X3, ity);
-                    extend_int(b, X10, X2, ity);
-                    b.emit(cmp_reg(X9, X10));
-                    b.emit(csel(X4, X9, X10, if ity.is_signed() { Cond::Gt } else { Cond::Hi }));
-                }
-                _ => b.emit(add_reg(X4, X3, X2)),
-            }
+            emit_atomic_alu(b, op, ity, X4, X3, X2);
             b.emit(mov_reg(X0, X3));
             b.emit(casal(w, X0, X4, X1));
             mask_int(b, X0, X0, ity);
