@@ -7,6 +7,37 @@ Every ARM64 Mach-O binary emitted by `rattle` itself (`rattle build`, `rattle ve
 > [!NOTE]
 > This is an unofficial Apple Silicon macOS port of [`anthropics/rattle`](https://github.com/anthropics/rattle) under the [Apache License 2.0](../../../LICENSE). Upstream `--target x86_64-linux` ELF cross-compilation remains intact, and `--target aarch64-linux` builds static ARM64 Linux executables. Unlike the upstream x86-64 Linux backend, the ARM64 Mach-O backend itself is not formally verified against a formal ARM64/Darwin processor model — AnTT formal proofs verify programs at the MIR/contract level.
 
+## Local Apple Silicon optimizer
+
+This checkout adds an ARM64 whole-program optimization path to the community port.
+The local compiler is `build/rattle`. The saved v0.1.1 bootstrap tools and their hashes
+stay in `build/release/`. The release checksums further down describe the original release.
+
+Run these commands from the root of this checkout.
+
+```sh
+# Check a working compiler.
+python3 -B rattle/bootstrap/macos/check_native.py build/rattle
+
+# Rebuild after changing compiler sources.
+python3 -B rattle/bootstrap/macos/rebuild_local.py -j 4
+```
+
+The offline rebuild needs the saved release tools, `antt/target/release/antt`, Python 3
+and the Mac command line tools. It builds three stages, runs native tests on each
+and compares the last two executables byte for byte before installing. The tests
+cover overlapping record fields, calls, threads, integer and floating-point math,
+and file operations. `prepare_std.py` saves the seven standard library crates under
+`build/arm64-library/`, keyed by compiler and source contents. Bob always compiles
+its own sources and kernel on rebuild.
+
+Use `-O3 --whole-program --no-fallback --target arm64-macos` for optimized programs.
+The compiler applies Rattle's MIR passes before native code generation. The ARM64
+emitter uses shorter calls, promotes private stack slots to registers and reuses
+floating-point results. It also folds redundant branches and keeps loop temporaries
+in registers for shorter intervals when no jump can bypass the defining store. The original distinction between source proofs and unverified native
+code still applies. The local work has no published release.
+
 ## Self-Hosted Fixed-Point Verification
 
 Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 (`bootstrap`, 76 crates) and Stage 2 (first full 210-crate `rattle`, built by Stage 1's AnTT-compiled code) naturally have distinct hashes; the self-hosting fixed point is reached when `rattle` compiles itself twice (**Stage 3 == Stage 4**) and produces bit-for-bit identical Mach-O binaries:
