@@ -19,6 +19,8 @@ Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 
 | **Stage 4** | Stage 3 `rattle` → `build/stage4/rattle` (210 crates, ~2.6 min) | 95,437,264 B | `8120e3d435345177640919ea62023dc280eb272989c90670334554b7c14248ad` | **Byte-for-byte identical to Stage 3 (`cmp` = 0)** |
 | **Installed** | `build/rattle` + `build/libantt_facade.dylib` | 95.4 MB + 58.5 MB | `8120e3d4...` / `6cb1bdf3...` | Links only `/usr/lib/libSystem.B.dylib`, `/usr/lib/libiconv.2.dylib` & `@loader_path/libantt_facade.dylib` |
 
+The Stage 1 and Stage 2 hashes are from the v0.1.0 bootstrap. For v0.1.2, Stage 3 was built with the v0.1.1 release. Starting from the Stage 2 binary above instead takes one more round and reaches the same v0.1.2 binary.
+
 ## Showcase: Native Apple Silicon Ray Tracer (`examples/ray_tracer`)
 
 Anthropic's 21-crate physically-based path tracer (8-lane SIMD packets, BVH trees, 256-path Monte Carlo integration per pixel, and multi-threading) compiles directly to a **1.7 MB self-signed `arm64` Mach-O executable in ~8 seconds** and saturates all 10 Apple Silicon cores (~970% CPU):
