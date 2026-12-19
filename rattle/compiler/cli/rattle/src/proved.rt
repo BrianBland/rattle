@@ -16,7 +16,7 @@ ghost { from std.List use map };
 use crate::ids::Ids;
 use crate::{bodies, config, notes};
 use backend::{Built, Config, Program, Retry};
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Target};
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
 use object::Rope;
@@ -35,6 +35,16 @@ pub fn write_executable(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<(), String> {
+    if matches!(arguments.target, Target::Arm64Macos) {
+        ids.with_own()?;
+        let image = arm64_macos::compile_program(
+            verdict.crates(),
+            arguments.crate_name,
+            None,
+            verdict.limits(),
+        )?;
+        return disk::write_executable_bytes(arguments.output, &image);
+    }
     let bytes = executable(arguments, verdict, config, pool)?;
     ids.with_own()?;
 

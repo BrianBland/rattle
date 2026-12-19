@@ -8,7 +8,7 @@
 use crate::ids::Ids;
 use crate::{axioms, bodies, config, proved};
 use backend::Program;
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Target};
 use cli::steps::{image_error, link_error};
 use cli::{disk, messages};
 use codegen::Unlinked;
@@ -27,6 +27,25 @@ pub fn write_executable(
     logic_axioms: &[String],
     pool: &Pool,
 ) -> Result<(), String> {
+    if matches!(arguments.target, Target::Arm64Macos) {
+        axioms::check(&arguments.axioms, verdict.imports())?;
+        let image = arm64_macos::compile_program(
+            verdict.crates(),
+            arguments.crate_name,
+            arguments.image,
+            verdict.limits(),
+        )?;
+        ids.with_own()?;
+
+        let list = axioms::list(verdict.imports(), logic_axioms);
+        disk::note(list.trim_end())?;
+        disk::write(&disk::axioms_beside(arguments.output), list.as_bytes())?;
+        if let Err(message) = disk::write_executable_bytes(arguments.output, &image) {
+            disk::remove_old(&disk::axioms_beside(arguments.output))?;
+            return Err(message);
+        }
+        return Ok(());
+    }
     axioms::check(&arguments.axioms, verdict.imports())?;
     let bytes = executable(arguments, verdict, pool)?;
     ids.with_own()?;

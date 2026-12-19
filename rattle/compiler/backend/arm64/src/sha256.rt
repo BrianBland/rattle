@@ -1,0 +1,261 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure-Rattle SHA-256 and Apple Silicon ad-hoc `LC_CODE_SIGNATURE` SuperBlob builder.
+//! Produces deterministic, kernel-accepted arm64 Mach-O signatures without invoking `codesign`.
+
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+fn rotr(x: u32, n: u32) -> u32 {
+    x.wrapping_shr(n) | x.wrapping_shl(32u32.wrapping_sub(n))
+}
+
+fn get_u32(a: &[u32], i: usize) -> u32 {
+    *a.get(i).unwrap_or(&0)
+}
+
+fn set_u32(a: &mut [u32], i: usize, v: u32) {
+    if let Some(slot) = a.get_mut(i) {
+        *slot = v;
+    }
+}
+
+fn set_u8(a: &mut [u8], i: usize, v: u8) {
+    if let Some(slot) = a.get_mut(i) {
+        *slot = v;
+    }
+}
+
+#[partial]
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut w = [0u32; 64];
+    let mut i: usize = 0;
+    while i < 16 {
+        let base = i.wrapping_mul(4);
+        let b0 = *block.get(base).unwrap_or(&0) as u32;
+        let b1 = *block.get(base.wrapping_add(1)).unwrap_or(&0) as u32;
+        let b2 = *block.get(base.wrapping_add(2)).unwrap_or(&0) as u32;
+        let b3 = *block.get(base.wrapping_add(3)).unwrap_or(&0) as u32;
+        set_u32(&mut w, i, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3);
+        i = i.wrapping_add(1);
+    }
+    while i < 64 {
+        let wm15 = get_u32(&w, i.wrapping_sub(15));
+        let wm2 = get_u32(&w, i.wrapping_sub(2));
+        let s0 = rotr(wm15, 7) ^ rotr(wm15, 18) ^ (wm15 >> 3);
+        let s1 = rotr(wm2, 17) ^ rotr(wm2, 19) ^ (wm2 >> 10);
+        let val = get_u32(&w, i.wrapping_sub(16))
+            .wrapping_add(s0)
+            .wrapping_add(get_u32(&w, i.wrapping_sub(7)))
+            .wrapping_add(s1);
+        set_u32(&mut w, i, val);
+        i = i.wrapping_add(1);
+    }
+
+    let mut a = get_u32(state, 0);
+    let mut b = get_u32(state, 1);
+    let mut c = get_u32(state, 2);
+    let mut d = get_u32(state, 3);
+    let mut e = get_u32(state, 4);
+    let mut f = get_u32(state, 5);
+    let mut g = get_u32(state, 6);
+    let mut h = get_u32(state, 7);
+
+    let mut r: usize = 0;
+    while r < 64 {
+        let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        let ch = (e & f) ^ ((!e) & g);
+        let temp1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(get_u32(&K, r))
+            .wrapping_add(get_u32(&w, r));
+        let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        let temp2 = s0.wrapping_add(maj);
+
+        h = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(temp1);
+        d = c;
+        c = b;
+        b = a;
+        a = temp1.wrapping_add(temp2);
+        r = r.wrapping_add(1);
+    }
+
+    let s0 = get_u32(state, 0).wrapping_add(a);
+    let s1 = get_u32(state, 1).wrapping_add(b);
+    let s2 = get_u32(state, 2).wrapping_add(c);
+    let s3 = get_u32(state, 3).wrapping_add(d);
+    let s4 = get_u32(state, 4).wrapping_add(e);
+    let s5 = get_u32(state, 5).wrapping_add(f);
+    let s6 = get_u32(state, 6).wrapping_add(g);
+    let s7 = get_u32(state, 7).wrapping_add(h);
+    set_u32(state, 0, s0);
+    set_u32(state, 1, s1);
+    set_u32(state, 2, s2);
+    set_u32(state, 3, s3);
+    set_u32(state, 4, s4);
+    set_u32(state, 5, s5);
+    set_u32(state, 6, s6);
+    set_u32(state, 7, s7);
+}
+
+#[partial]
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut state: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let len = data.len();
+    let mut pos: usize = 0;
+    let mut block = [0u8; 64];
+    while pos.wrapping_add(64) <= len {
+        let mut j: usize = 0;
+        while j < 64 {
+            set_u8(&mut block, j, *data.get(pos.wrapping_add(j)).unwrap_or(&0));
+            j = j.wrapping_add(1);
+        }
+        compress(&mut state, &block);
+        pos = pos.wrapping_add(64);
+    }
+
+    let rem = len.wrapping_sub(pos);
+    let mut j: usize = 0;
+    while j < 64 {
+        set_u8(&mut block, j, 0);
+        j = j.wrapping_add(1);
+    }
+    j = 0;
+    while j < rem {
+        set_u8(&mut block, j, *data.get(pos.wrapping_add(j)).unwrap_or(&0));
+        j = j.wrapping_add(1);
+    }
+    if rem < 64 {
+        set_u8(&mut block, rem, 0x80);
+    }
+    if rem >= 56 {
+        compress(&mut state, &block);
+        j = 0;
+        while j < 64 {
+            set_u8(&mut block, j, 0);
+            j = j.wrapping_add(1);
+        }
+    }
+    let bit_len = (len as u64).wrapping_mul(8);
+    let mut k: usize = 0;
+    while k < 8 {
+        let shift = (7usize.wrapping_sub(k)).wrapping_mul(8) as u32;
+        set_u8(&mut block, 56usize.wrapping_add(k), (bit_len.wrapping_shr(shift) & 0xFF) as u8);
+        k = k.wrapping_add(1);
+    }
+    compress(&mut state, &block);
+
+    let mut out = [0u8; 32];
+    let mut s: usize = 0;
+    while s < 8 {
+        let word = get_u32(&state, s);
+        let b = s.wrapping_mul(4);
+        set_u8(&mut out, b, ((word >> 24) & 0xFF) as u8);
+        set_u8(&mut out, b.wrapping_add(1), ((word >> 16) & 0xFF) as u8);
+        set_u8(&mut out, b.wrapping_add(2), ((word >> 8) & 0xFF) as u8);
+        set_u8(&mut out, b.wrapping_add(3), (word & 0xFF) as u8);
+        s = s.wrapping_add(1);
+    }
+    out
+}
+
+fn push_be32(out: &mut Vec<u8>, v: u32) {
+    out.push(((v >> 24) & 0xFF) as u8);
+    out.push(((v >> 16) & 0xFF) as u8);
+    out.push(((v >> 8) & 0xFF) as u8);
+    out.push((v & 0xFF) as u8);
+}
+
+fn push_be64(out: &mut Vec<u8>, v: u64) {
+    push_be32(out, ((v >> 32) & 0xFFFF_FFFF) as u32);
+    push_be32(out, (v & 0xFFFF_FFFF) as u32);
+}
+
+const IDENT: &[u8] = b"rattle\0";
+
+/// Exact padded byte size of our ad-hoc `LC_CODE_SIGNATURE` SuperBlob for a binary of `code_limit` bytes.
+pub fn signature_size(code_limit: u64) -> u64 {
+    let n_code = code_limit.wrapping_add(16383) >> 14;
+    let cd_len = 88u64.wrapping_add(IDENT.len() as u64).wrapping_add(n_code.wrapping_mul(32));
+    let sb_len = 20u64.wrapping_add(cd_len);
+    sb_len.wrapping_add(15) & !15u64
+}
+
+/// Build the exact Apple Silicon ad-hoc linker-signed (`CS_ADHOC | CS_LINKER_SIGNED = 0x20002`)
+/// `LC_CODE_SIGNATURE` SuperBlob over `binary[0..code_limit]`.
+#[partial]
+pub fn build_code_signature(binary: &[u8], code_limit: u64, exec_seg_limit: u64) -> Vec<u8> {
+    let n_code = code_limit.wrapping_add(16383) >> 14;
+    let cd_ident_off: u32 = 88;
+    let cd_hash_off: u32 = cd_ident_off.wrapping_add(IDENT.len() as u32);
+    let cd_len: u32 = cd_hash_off.wrapping_add((n_code as u32).wrapping_mul(32));
+    let sb_len: u32 = 20u32.wrapping_add(cd_len);
+    let padded = signature_size(code_limit) as usize;
+
+    let mut out = Vec::with_capacity(padded);
+    // CS_SuperBlob header (12 bytes) + 1 CS_BlobIndex (8 bytes)
+    push_be32(&mut out, 0xFADE_0CC0); // CSMAGIC_EMBEDDED_SIGNATURE
+    push_be32(&mut out, sb_len);
+    push_be32(&mut out, 1); // count = 1 (CodeDirectory)
+    push_be32(&mut out, 0); // CSSLOT_CODEDIRECTORY
+    push_be32(&mut out, 20); // offset of CodeDirectory
+
+    // CS_CodeDirectory header (88 bytes, version 0x00020400)
+    push_be32(&mut out, 0xFADE_0C02); // CSMAGIC_CODEDIRECTORY
+    push_be32(&mut out, cd_len);
+    push_be32(&mut out, 0x0002_0400); // version
+    push_be32(&mut out, 0x0002_0002); // CS_ADHOC | CS_LINKER_SIGNED
+    push_be32(&mut out, cd_hash_off);
+    push_be32(&mut out, cd_ident_off);
+    push_be32(&mut out, 0); // nSpecialSlots
+    push_be32(&mut out, n_code as u32);
+    push_be32(&mut out, code_limit as u32);
+    out.push(32); // hashSize = SHA256
+    out.push(2); // hashType = CS_HASHTYPE_SHA256
+    out.push(0); // platform
+    out.push(14); // pageSize = log2(16384)
+    push_be32(&mut out, 0); // spare2
+    push_be32(&mut out, 0); // scatterOffset
+    push_be32(&mut out, 0); // teamOffset
+    push_be32(&mut out, 0); // spare3
+    push_be64(&mut out, 0); // codeLimit64
+    push_be64(&mut out, 0); // execSegBase (__TEXT fileoff = 0)
+    push_be64(&mut out, exec_seg_limit); // execSegLimit (__TEXT filesize)
+    push_be64(&mut out, 1); // execSegFlags = CS_EXECSEG_MAIN_BINARY
+
+    out.extend_from_slice(IDENT);
+
+    // Per-16KiB-page SHA-256 hashes over binary[0..code_limit]
+    let limit = code_limit as usize;
+    let mut page: usize = 0;
+    while page < n_code as usize {
+        let start = page.wrapping_mul(16384);
+        let end = start.wrapping_add(16384).min(limit).min(binary.len());
+        let slice = binary.get(start..end).unwrap_or(&[]);
+        let digest = sha256(slice);
+        out.extend_from_slice(&digest);
+        page = page.wrapping_add(1);
+    }
+
+    while out.len() < padded {
+        out.push(0);
+    }
+    out
+}

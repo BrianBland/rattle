@@ -1,0 +1,1132 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native ARM64 Darwin runtime routines, Linux->Darwin syscall adapters, and Apple Silicon
+//! AAPCS64 FFI shim adapters (for `libantt_facade.dylib`).
+
+use crate::arm64::*;
+use crate::buf::*;
+use crate::darwin::*;
+use foreign::Crossing;
+use layout::{Concrete, Types, View};
+use mir::{IntTy, Ty};
+
+pub fn rt_key(id: u64) -> ItemKey {
+    ItemKey {
+        kind: KIND_RUNTIME,
+        id,
+        extra: 0,
+    }
+}
+
+pub fn is_word_type(types: &Types<'_>, c: Concrete) -> bool {
+    match types.view(c) {
+        View::Scalar(Ty::Int(IntTy::U128 | IntTy::I128)) => false,
+        View::Scalar(_) => true,
+        _ => false,
+    }
+}
+
+// ---- Trap routines
+
+pub fn emit_trap(imm: u32) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    b.emit(brk(imm));
+    b
+}
+
+// ---- Darwin errno conversion (-1 -> -linux_errno)
+
+fn map_errno_one(b: &mut CodeBuf, darwin: u32, linux: u32) {
+    let skip = b.new_label();
+    b.emit(cmp_imm(X0, darwin));
+    b.b_cond(Cond::Ne, skip);
+    b.emit(movz(X0, linux, 0));
+    b.bind(skip);
+}
+
+fn check_posix_error(b: &mut CodeBuf) {
+    let ok = b.new_label();
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Ne, ok);
+    b.call_import(IMP_ERROR);
+    b.emit(ldr_uoff(Width::B32, X0, X0, 0));
+    map_errno_one(b, 35, 11);  // EAGAIN / EWOULDBLOCK
+    map_errno_one(b, 36, 115); // EINPROGRESS
+    map_errno_one(b, 37, 114); // EALREADY
+    map_errno_one(b, 41, 91);  // EPROTOTYPE
+    map_errno_one(b, 48, 98);  // EADDRINUSE
+    map_errno_one(b, 49, 99);  // EADDRNOTAVAIL
+    map_errno_one(b, 51, 101); // ENETUNREACH
+    map_errno_one(b, 54, 104); // ECONNRESET
+    map_errno_one(b, 57, 107); // ENOTCONN
+    map_errno_one(b, 60, 110); // ETIMEDOUT
+    map_errno_one(b, 61, 111); // ECONNREFUSED
+    map_errno_one(b, 62, 40);  // ELOOP
+    map_errno_one(b, 63, 36);  // ENAMETOOLONG
+    map_errno_one(b, 66, 39);  // ENOTEMPTY
+    map_errno_one(b, 78, 38);  // ENOSYS
+    b.emit(neg_reg(X0, X0));
+    b.bind(ok);
+}
+
+// ---- Memory management routines
+
+pub fn emit_map_pages() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let nz = b.new_label();
+    let ok = b.new_label();
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.cbnz(X0, nz);
+    b.emit(movz(X0, 1, 0));
+    b.bind(nz);
+    b.emit(mov_reg(X1, X0));
+    b.emit(movz(X0, 0, 0));
+    b.emit(movz(X2, 3, 0));      // PROT_READ | PROT_WRITE
+    b.emit(movz(X3, 0x1002, 0)); // MAP_PRIVATE | MAP_ANON
+    b.emit(movn(X4, 0, 0));      // fd = -1
+    b.emit(movz(X5, 0, 0));      // offset = 0
+    b.call_import(IMP_MMAP);
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Ne, ok);
+    b.emit(movz(X0, 0, 0));
+    b.bind(ok);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+pub fn emit_unmap_pages() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let done = b.new_label();
+    b.emit(cmp_imm(X1, 0));
+    b.b_cond(Cond::Eq, done);
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.call_import(IMP_MUNMAP);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.bind(done);
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+pub fn emit_remap_pages() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let fail = b.new_label();
+    let done = b.new_label();
+    b.emit(stp_pre(FP, LR, SP, -6));
+    b.emit(stp_off(X19, X20, SP, 2));
+    b.emit(stp_off(X21, X22, SP, 4));
+    b.emit(mov_sp(FP, SP));
+    b.emit(mov_reg(X19, X0)); // old_addr
+    b.emit(mov_reg(X20, X1)); // old_size
+    b.emit(mov_reg(X21, X2)); // new_size
+    b.emit(cmp_imm(X20, 0));
+    b.b_cond(Cond::Eq, fail);
+    b.emit(cmp_reg(X20, X21));
+    b.b_cond(Cond::Hi, fail);
+
+    b.emit(mov_reg(X1, X21));
+    b.emit(movz(X0, 0, 0));
+    b.emit(movz(X2, 3, 0));
+    b.emit(movz(X3, 0x1002, 0));
+    b.emit(movn(X4, 0, 0));
+    b.emit(movz(X5, 0, 0));
+    b.call_import(IMP_MMAP);
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Eq, fail);
+
+    b.emit(mov_reg(X22, X0));
+    b.emit(mov_reg(X10, X22));
+    b.emit(mov_reg(X11, X19));
+    b.emit(mov_reg(X12, X20));
+    b.emit_memcpy_up(X10, X11, X12);
+
+    b.emit(mov_reg(X0, X19));
+    b.emit(mov_reg(X1, X20));
+    b.call_import(IMP_MUNMAP);
+    b.emit(mov_reg(X0, X22));
+    b.b(done);
+
+    b.bind(fail);
+    b.emit(movz(X0, 0, 0));
+    b.bind(done);
+    b.emit(ldp_off(X21, X22, SP, 4));
+    b.emit(ldp_off(X19, X20, SP, 2));
+    b.emit(ldp_post(FP, LR, SP, 6));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+// ---- Synchronization (os_sync_wait_on_address / os_sync_wake_by_address)
+
+pub fn emit_wait() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let forever = b.new_label();
+    let do_yield = b.new_label();
+    let done = b.new_label();
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.emit(uxt(Width::B8, X2, X2));
+    b.emit(cmp_imm(X2, 0));
+    b.b_cond(Cond::Eq, forever);
+
+    b.emit(cmp_imm(X3, 0));
+    b.b_cond(Cond::Eq, do_yield);
+    b.emit(mov_reg(X5, X3));
+    b.emit(uxt(Width::B32, X1, X1));
+    b.emit(movz(X2, 4, 0));
+    b.emit(movz(X3, 0, 0));
+    b.emit(movz(X4, 32, 0)); // OS_CLOCK_MACH_ABSOLUTE_TIME
+    b.call_import(IMP_WAIT_ADDR_TIMEOUT);
+    b.b(done);
+
+    b.bind(do_yield);
+    b.call_import(IMP_SCHED_YIELD);
+    b.b(done);
+
+    b.bind(forever);
+    b.emit(uxt(Width::B32, X1, X1));
+    b.emit(movz(X2, 4, 0));
+    b.emit(movz(X3, 0, 0));
+    b.call_import(IMP_WAIT_ADDR);
+
+    b.bind(done);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+pub fn emit_wake() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let wake_one = b.new_label();
+    let done = b.new_label();
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.emit(uxt(Width::B32, X1, X1));
+    b.emit(cmp_imm(X1, 1));
+    b.b_cond(Cond::Eq, wake_one);
+
+    b.emit(movz(X1, 4, 0));
+    b.emit(movz(X2, 0, 0));
+    b.call_import(IMP_WAKE_ALL);
+    b.b(done);
+
+    b.bind(wake_one);
+    b.emit(movz(X1, 4, 0));
+    b.emit(movz(X2, 0, 0));
+    b.call_import(IMP_WAKE_ANY);
+
+    b.bind(done);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+// ---- Thread spawning (`pthread_create` + ARM64 trampoline + per-thread TLS)
+
+pub fn emit_spawn() -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let fail_early = b.new_label();
+    let skip_tls = b.new_label();
+    let tls_ok = b.new_label();
+    let have_stack = b.new_label();
+    let create_fail = b.new_label();
+    let ret_spawn = b.new_label();
+    let trampoline = b.new_label();
+    let no_tls_free = b.new_label();
+
+    b.emit(stp_pre(FP, LR, SP, -18));
+    b.emit(stp_off(X19, X20, SP, 2));
+    b.emit(stp_off(X21, X22, SP, 4));
+    b.emit(stp_off(X23, X24, SP, 6));
+    b.emit(mov_sp(FP, SP));
+    b.emit(mov_reg(X19, X0)); // entry_desc
+    b.emit(mov_reg(X20, X1)); // arg
+    b.emit(mov_reg(X21, X2)); // stack_size
+
+    // Allocate 4096-byte launch block
+    b.emit(movz(X0, 0, 0));
+    b.emit(movz(X1, 4096, 0));
+    b.emit(movz(X2, 3, 0));
+    b.emit(movz(X3, 0x1002, 0));
+    b.emit(movn(X4, 0, 0));
+    b.emit(movz(X5, 0, 0));
+    b.call_import(IMP_MMAP);
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Eq, fail_early);
+
+    b.emit(mov_reg(X22, X0));
+    b.emit(movz(X23, 0, 0));
+    b.emit(movz(X24, 0, 0));
+
+    // Allocate per-thread TLS if locals_size > 0
+    b.load_item_offset(X9, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.emit(cmp_imm(X9, 0));
+    b.b_cond(Cond::Eq, skip_tls);
+    b.emit(mov_reg(X1, X9));
+    b.emit(movz(X0, 0, 0));
+    b.emit(movz(X2, 3, 0));
+    b.emit(movz(X3, 0x1002, 0));
+    b.emit(movn(X4, 0, 0));
+    b.emit(movz(X5, 0, 0));
+    b.call_import(IMP_MMAP);
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Ne, tls_ok);
+    b.b(skip_tls);
+
+    b.bind(tls_ok);
+    b.emit(mov_reg(X23, X0));
+    b.load_item_offset(X9, rt_key(MARKER_LOCALS_START), 0);
+    b.emit(add_reg(X9, BASE_REG, X9));
+    b.emit(sub_reg(X24, X23, X9));
+
+    b.bind(skip_tls);
+    // Fill launch block: [0]=entry_desc, [8]=arg, [16]=BaseReg, [24]=tls_delta, [32]=tls_base, [40]=tls_size, [48]=stack_size
+    b.emit(str_uoff(Width::B64, X19, X22, 0));
+    b.emit(str_uoff(Width::B64, X20, X22, 1));
+    b.emit(str_uoff(Width::B64, BASE_REG, X22, 2));
+    b.emit(str_uoff(Width::B64, X24, X22, 3));
+    b.emit(str_uoff(Width::B64, X23, X22, 4));
+    b.load_item_offset(X9, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.emit(str_uoff(Width::B64, X9, X22, 5));
+
+    // pthread_attr_init(&attr at [SP+64])
+    b.emit(add_imm(X0, SP, 64));
+    b.call_import(IMP_PTHREAD_ATTR_INIT);
+
+    // Ensure stack >= 2 MiB (8 MiB default when caller passes 0)
+    b.emit(cmp_imm(X21, 0));
+    b.b_cond(Cond::Ne, have_stack);
+    b.load_imm(X21, 0x80_0000);
+    b.bind(have_stack);
+    let min_stack_ok = b.new_label();
+    b.load_imm(X9, 0x20_0000);
+    b.emit(cmp_reg(X21, X9));
+    b.b_cond(Cond::Hs, min_stack_ok);
+    b.emit(mov_reg(X21, X9));
+    b.bind(min_stack_ok);
+    // Round stack size up to 16 KiB Apple Silicon page multiple!
+    b.load_imm(X9, 16383);
+    b.emit(add_reg(X21, X21, X9));
+    b.load_imm(X9, !16383u64);
+    b.emit(and_reg(X21, X21, X9));
+    b.emit(str_uoff(Width::B64, X21, X22, 6));
+
+    b.emit(add_imm(X0, SP, 64));
+    b.emit(mov_reg(X1, X21));
+    b.call_import(IMP_PTHREAD_ATTR_SETSTACKSIZE);
+
+    b.emit(add_imm(X0, SP, 128));
+    b.emit(add_imm(X1, SP, 64));
+    b.adr_label(X2, trampoline);
+    b.emit(mov_reg(X3, X22));
+    b.call_import(IMP_PTHREAD_CREATE);
+    b.emit(mov_reg(X19, X0));
+    b.emit(add_imm(X0, SP, 64));
+    b.call_import(IMP_PTHREAD_ATTR_DESTROY);
+
+    b.emit(cmp_imm(X19, 0));
+    b.b_cond(Cond::Ne, create_fail);
+    b.emit(movz(X0, 1, 0));
+    b.b(ret_spawn);
+
+    b.bind(create_fail);
+    b.emit(mov_reg(X0, X22));
+    b.emit(movz(X1, 4096, 0));
+    b.call_import(IMP_MUNMAP);
+
+    b.bind(fail_early);
+    b.emit(movz(X0, 0, 0));
+
+    b.bind(ret_spawn);
+    b.emit(ldp_off(X23, X24, SP, 6));
+    b.emit(ldp_off(X21, X22, SP, 4));
+    b.emit(ldp_off(X19, X20, SP, 2));
+    b.emit(ldp_post(FP, LR, SP, 18));
+    b.emit(RET);
+
+    // ---- Thread trampoline (X0 = launch_block)
+    b.bind(trampoline);
+    b.emit(stp_pre(FP, LR, SP, -10));
+    b.emit(stp_off(X19, X20, SP, 2));
+    b.emit(stp_off(X21, X22, SP, 4));
+    b.emit(stp_off(TLS_REG, BASE_REG, SP, 6));
+    b.emit(stp_off(LIMIT_REG, X23, SP, 8));
+    b.emit(mov_sp(FP, SP));
+    b.emit(mov_reg(X19, X0));
+    b.emit(ldr_uoff(Width::B64, BASE_REG, X19, 2));
+    b.emit(ldr_uoff(Width::B64, TLS_REG, X19, 3));
+    b.emit(ldr_uoff(Width::B64, X20, X19, 4));
+    b.emit(ldr_uoff(Width::B64, X21, X19, 5));
+    // Compute LimitReg = SP - (stack_size - 256 KiB)
+    b.emit(ldr_uoff(Width::B64, X9, X19, 6));
+    b.load_imm(X10, 0x4_0000); // 256 KiB guard margin
+    b.emit(sub_reg(X9, X9, X10));
+    b.emit(sub_sp_reg(LIMIT_REG, SP, X9));
+
+    b.emit(ldr_uoff(Width::B64, X10, X19, 0)); // entry_desc
+    b.emit(ldr_uoff(Width::B64, X0, X19, 1));  // arg
+    b.emit(ldur(Width::B64, X16, X10, -8));    // *(entry_desc - 8)
+    b.emit(blr(X16));
+
+    b.emit(cmp_imm(X20, 0));
+    b.b_cond(Cond::Eq, no_tls_free);
+    b.emit(mov_reg(X0, X20));
+    b.emit(mov_reg(X1, X21));
+    b.call_import(IMP_MUNMAP);
+    b.bind(no_tls_free);
+
+    b.emit(mov_reg(X0, X19));
+    b.emit(movz(X1, 4096, 0));
+    b.call_import(IMP_MUNMAP);
+
+    b.emit(movz(X0, 0, 0));
+    b.emit(ldp_off(LIMIT_REG, X23, SP, 8));
+    b.emit(ldp_off(TLS_REG, BASE_REG, SP, 6));
+    b.emit(ldp_off(X21, X22, SP, 4));
+    b.emit(ldp_off(X19, X20, SP, 2));
+    b.emit(ldp_post(FP, LR, SP, 10));
+    b.emit(RET);
+
+    b.resolve_labels();
+    b
+}
+
+// ---- SystemCall adapters
+
+fn fix_dirfd(b: &mut CodeBuf, r: u32) {
+    let ok = b.new_label();
+    b.emit(uxt(Width::B32, r, r));
+    b.load_imm(X9, 0xFFFF_FF9C);
+    b.emit(cmp_reg(r, X9));
+    b.b_cond(Cond::Ne, ok);
+    b.emit(movn(r, 1, 0)); // -2 = Darwin AT_FDCWD
+    b.bind(ok);
+}
+
+fn map_flag(b: &mut CodeBuf, lbit: u64, dbit: u64) {
+    let skip = b.new_label();
+    b.load_imm(X11, lbit);
+    b.emit(and_reg(X11, X9, X11));
+    b.emit(cmp_imm(X11, 0));
+    b.b_cond(Cond::Eq, skip);
+    b.load_imm(X12, dbit);
+    b.emit(orr_reg(X10, X10, X12));
+    b.bind(skip);
+}
+
+fn emit_openat_body(b: &mut CodeBuf) {
+    b.emit(sub_imm(SP, SP, 32));
+    b.emit(stp_off(FP, LR, SP, 2));
+    b.emit(add_imm(FP, SP, 16));
+    b.emit(str_uoff(Width::B64, X3, SP, 0)); // variadic `mode` at [SP+0] on Apple Silicon!
+    fix_dirfd(b, X0);
+    b.emit(mov_reg(X9, X2));
+    b.emit(movz(X11, 3, 0));
+    b.emit(and_reg(X10, X9, X11)); // O_ACCMODE
+    map_flag(b, 0x40, 0x200);       // O_CREAT
+    map_flag(b, 0x80, 0x800);       // O_EXCL
+    map_flag(b, 0x200, 0x400);      // O_TRUNC
+    map_flag(b, 0x400, 0x8);        // O_APPEND
+    map_flag(b, 0x800, 0x4);        // O_NONBLOCK
+    map_flag(b, 0x1_0000, 0x10_0000);   // O_DIRECTORY
+    map_flag(b, 0x8_0000, 0x100_0000);  // O_CLOEXEC
+    b.emit(mov_reg(X2, X10));
+    b.call_import(IMP_OPENAT);
+    check_posix_error(b);
+    b.emit(ldp_off(FP, LR, SP, 2));
+    b.emit(add_imm(SP, SP, 32));
+    b.emit(RET);
+}
+
+#[partial]
+fn emit_translate_stat_buf(b: &mut CodeBuf) {
+    // Zero 144 bytes at X20
+    let mut i: u32 = 0;
+    while i < 18 {
+        b.emit(str_uoff(Width::B64, XZR, X20, i));
+        i = i.wrapping_add(1);
+    }
+    b.emit(ldr_uoff(Width::B32, X9, X19, 0));
+    b.emit(str_uoff(Width::B64, X9, X20, 0)); // st_dev
+    b.emit(ldr_uoff(Width::B64, X9, X19, 1));
+    b.emit(str_uoff(Width::B64, X9, X20, 1)); // st_ino
+    b.emit(ldr_uoff(Width::B16, X9, X19, 3));
+    b.emit(str_uoff(Width::B64, X9, X20, 2)); // st_nlink
+    b.emit(ldr_uoff(Width::B16, X9, X19, 2));
+    b.emit(str_uoff(Width::B32, X9, X20, 6)); // st_mode
+    b.emit(ldr_uoff(Width::B32, X9, X19, 4));
+    b.emit(str_uoff(Width::B32, X9, X20, 7)); // st_uid
+    b.emit(ldr_uoff(Width::B32, X9, X19, 5));
+    b.emit(str_uoff(Width::B32, X9, X20, 8)); // st_gid
+    b.emit(ldr_uoff(Width::B32, X9, X19, 6));
+    b.emit(str_uoff(Width::B64, X9, X20, 5)); // st_rdev
+    b.emit(ldr_uoff(Width::B64, X9, X19, 12));
+    b.emit(str_uoff(Width::B64, X9, X20, 6)); // st_size
+    b.emit(ldr_uoff(Width::B32, X9, X19, 28));
+    b.emit(str_uoff(Width::B64, X9, X20, 7)); // st_blksize
+    b.emit(ldr_uoff(Width::B64, X9, X19, 13));
+    b.emit(str_uoff(Width::B64, X9, X20, 8)); // st_blocks
+    b.emit(ldr_uoff(Width::B64, X9, X19, 4));
+    b.emit(str_uoff(Width::B64, X9, X20, 9)); // st_atime
+    b.emit(ldr_uoff(Width::B64, X9, X19, 5));
+    b.emit(str_uoff(Width::B64, X9, X20, 10)); // st_atime_nsec
+    b.emit(ldr_uoff(Width::B64, X9, X19, 6));
+    b.emit(str_uoff(Width::B64, X9, X20, 11)); // st_mtime
+    b.emit(ldr_uoff(Width::B64, X9, X19, 7));
+    b.emit(str_uoff(Width::B64, X9, X20, 12)); // st_mtime_nsec
+    b.emit(ldr_uoff(Width::B64, X9, X19, 8));
+    b.emit(str_uoff(Width::B64, X9, X20, 13)); // st_ctime
+    b.emit(ldr_uoff(Width::B64, X9, X19, 9));
+    b.emit(str_uoff(Width::B64, X9, X20, 14)); // st_ctime_nsec
+}
+
+pub fn emit_syscall(name: &str) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    match lookup_syscall(name) {
+        CallKind::Direct(slot) => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.call_import(slot);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Dirfd(slot) => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            fix_dirfd(&mut b, X0);
+            b.call_import(slot);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Dirfd2(slot) => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            fix_dirfd(&mut b, X0);
+            fix_dirfd(&mut b, X2);
+            b.call_import(slot);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Symlinkat => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            fix_dirfd(&mut b, X1);
+            b.call_import(IMP_SYMLINKAT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Unlinkat => {
+            let skip = b.new_label();
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            fix_dirfd(&mut b, X0);
+            b.emit(movz(X9, 0x200, 0));
+            b.emit(and_reg(X9, X2, X9));
+            b.emit(movz(X2, 0, 0));
+            b.emit(cmp_imm(X9, 0));
+            b.b_cond(Cond::Eq, skip);
+            b.emit(movz(X2, 0x80, 0));
+            b.bind(skip);
+            b.call_import(IMP_UNLINKAT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Exit => {
+            b.call_import(IMP_EXIT);
+            b.emit(brk(0));
+        }
+        CallKind::Open => {
+            b.emit(mov_reg(X3, X2));
+            b.emit(mov_reg(X2, X1));
+            b.emit(mov_reg(X1, X0));
+            b.load_imm(X0, 0xFFFF_FF9C);
+            emit_openat_body(&mut b);
+        }
+        CallKind::Openat => {
+            emit_openat_body(&mut b);
+        }
+        CallKind::Stat(slot) => {
+            let on_err = b.new_label();
+            let done = b.new_label();
+            b.emit(sub_imm(SP, SP, 192));
+            b.emit(stp_off(FP, LR, SP, 0));
+            b.emit(stp_off(X19, X20, SP, 2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X20, X1));
+            b.emit(add_imm(X19, SP, 32));
+            b.emit(mov_reg(X1, X19));
+            b.call_import(slot);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Ne, on_err);
+            emit_translate_stat_buf(&mut b);
+            b.emit(movz(X0, 0, 0));
+            b.b(done);
+            b.bind(on_err);
+            check_posix_error(&mut b);
+            b.bind(done);
+            b.emit(ldp_off(X19, X20, SP, 2));
+            b.emit(ldp_off(FP, LR, SP, 0));
+            b.emit(add_imm(SP, SP, 192));
+            b.emit(RET);
+        }
+        CallKind::Newfstatat => {
+            let do_fstatat = b.new_label();
+            let skip_nf = b.new_label();
+            let after_call = b.new_label();
+            let on_err = b.new_label();
+            let done = b.new_label();
+            b.emit(sub_imm(SP, SP, 192));
+            b.emit(stp_off(FP, LR, SP, 0));
+            b.emit(stp_off(X19, X20, SP, 2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X20, X2));
+            b.emit(add_imm(X19, SP, 32));
+            b.load_imm(X9, 0x1000);
+            b.emit(and_reg(X9, X3, X9));
+            b.emit(cmp_imm(X9, 0));
+            b.b_cond(Cond::Eq, do_fstatat);
+            b.emit(mov_reg(X1, X19));
+            b.call_import(IMP_FSTAT);
+            b.b(after_call);
+
+            b.bind(do_fstatat);
+            fix_dirfd(&mut b, X0);
+            b.emit(movz(X9, 0x100, 0));
+            b.emit(and_reg(X9, X3, X9));
+            b.emit(movz(X3, 0, 0));
+            b.emit(cmp_imm(X9, 0));
+            b.b_cond(Cond::Eq, skip_nf);
+            b.emit(movz(X3, 0x20, 0));
+            b.bind(skip_nf);
+            b.emit(mov_reg(X2, X19));
+            b.call_import(IMP_FSTATAT);
+
+            b.bind(after_call);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Ne, on_err);
+            emit_translate_stat_buf(&mut b);
+            b.emit(movz(X0, 0, 0));
+            b.b(done);
+            b.bind(on_err);
+            check_posix_error(&mut b);
+            b.bind(done);
+            b.emit(ldp_off(X19, X20, SP, 2));
+            b.emit(ldp_off(FP, LR, SP, 0));
+            b.emit(add_imm(SP, SP, 192));
+            b.emit(RET);
+        }
+        CallKind::Getdents64 => {
+            let on_le = b.new_label();
+            let rec_loop = b.new_label();
+            let copy_loop = b.new_label();
+            let copy_done = b.new_label();
+            let done = b.new_label();
+            b.emit(sub_imm(SP, SP, 64));
+            b.emit(stp_off(FP, LR, SP, 0));
+            b.emit(stp_off(X19, X20, SP, 2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X19, X1));
+            b.emit(str_uoff(Width::B64, XZR, SP, 4));
+            b.emit(uxt(Width::B32, X2, X2));
+            b.emit(add_imm(X3, SP, 32));
+            b.call_import(IMP_GETDIRENTRIES64);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Le, on_le);
+
+            b.emit(mov_reg(X9, X19));
+            b.emit(add_reg(X10, X19, X0));
+            b.bind(rec_loop);
+            b.emit(cmp_reg(X9, X10));
+            b.b_cond(Cond::Hs, done);
+            b.emit(ldr_uoff(Width::B16, X11, X9, 8));
+            b.emit(cmp_imm(X11, 0));
+            b.b_cond(Cond::Eq, done);
+            b.emit(ldr_uoff(Width::B16, X12, X9, 9));
+            b.emit(ldr_uoff(Width::B8, X13, X9, 20));
+            b.emit(str_uoff(Width::B8, X13, X9, 18));
+            b.emit(add_imm(X14, X9, 21));
+            b.emit(add_imm(X15, X9, 19));
+            b.emit(add_imm(X12, X12, 1));
+
+            b.bind(copy_loop);
+            b.emit(cmp_imm(X12, 0));
+            b.b_cond(Cond::Eq, copy_done);
+            b.emit(ldr_uoff(Width::B8, X13, X14, 0));
+            b.emit(str_uoff(Width::B8, X13, X15, 0));
+            b.emit(add_imm(X14, X14, 1));
+            b.emit(add_imm(X15, X15, 1));
+            b.emit(sub_imm(X12, X12, 1));
+            b.b(copy_loop);
+
+            b.bind(copy_done);
+            b.emit(add_reg(X9, X9, X11));
+            b.b(rec_loop);
+
+            b.bind(on_le);
+            check_posix_error(&mut b);
+            b.bind(done);
+            b.emit(ldp_off(X19, X20, SP, 2));
+            b.emit(ldp_off(FP, LR, SP, 0));
+            b.emit(add_imm(SP, SP, 64));
+            b.emit(RET);
+        }
+        CallKind::SchedAffinity => {
+            let gt0 = b.new_label();
+            let full_loop = b.new_label();
+            let after_full = b.new_label();
+            let done = b.new_label();
+            b.emit(stp_pre(FP, LR, SP, -4));
+            b.emit(stp_off(X19, X20, SP, 2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X19, X2));
+            b.emit(uxt(Width::B32, X20, X1));
+            b.emit(movz(X0, 58, 0)); // _SC_NPROCESSORS_ONLN
+            b.call_import(IMP_SYSCONF);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Gt, gt0);
+            b.emit(movz(X0, 1, 0));
+            b.bind(gt0);
+
+            b.emit(mov_reg(X9, X0));
+            b.emit(mov_reg(X10, X19));
+            b.emit(mov_reg(X11, X20));
+            b.bind(full_loop);
+            b.emit(cmp_imm(X9, 8));
+            b.b_cond(Cond::Lo, after_full);
+            b.emit(cmp_imm(X11, 0));
+            b.b_cond(Cond::Eq, after_full);
+            b.emit(movz(X12, 0xFF, 0));
+            b.emit(str_uoff(Width::B8, X12, X10, 0));
+            b.emit(add_imm(X10, X10, 1));
+            b.emit(sub_imm(X9, X9, 8));
+            b.emit(sub_imm(X11, X11, 1));
+            b.b(full_loop);
+
+            b.bind(after_full);
+            b.emit(cmp_imm(X9, 0));
+            b.b_cond(Cond::Eq, done);
+            b.emit(cmp_imm(X11, 0));
+            b.b_cond(Cond::Eq, done);
+            b.emit(movz(X12, 1, 0));
+            b.emit(lslv(X12, X12, X9));
+            b.emit(sub_imm(X12, X12, 1));
+            b.emit(str_uoff(Width::B8, X12, X10, 0));
+            b.emit(add_imm(X10, X10, 1));
+
+            b.bind(done);
+            b.emit(sub_reg(X0, X10, X19));
+            b.emit(ldp_off(X19, X20, SP, 2));
+            b.emit(ldp_post(FP, LR, SP, 4));
+            b.emit(RET);
+        }
+        CallKind::Report => {
+            b.emit(mov_reg(X2, X1));
+            b.emit(mov_reg(X1, X0));
+            b.emit(movz(X0, 2, 0));
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.call_import(IMP_WRITE);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Clock => {
+            let skip = b.new_label();
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(cmp_imm(X0, 1));
+            b.b_cond(Cond::Ne, skip);
+            b.emit(movz(X0, 6, 0));
+            b.bind(skip);
+            b.call_import(IMP_CLOCK_GETTIME);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Getrandom => {
+            let no_clamp = b.new_label();
+            let on_err = b.new_label();
+            let done = b.new_label();
+            b.emit(stp_pre(FP, LR, SP, -4));
+            b.emit(stp_off(X19, X20, SP, 2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(cmp_imm(X1, 256));
+            b.b_cond(Cond::Ls, no_clamp);
+            b.emit(movz(X1, 256, 0));
+            b.bind(no_clamp);
+            b.emit(mov_reg(X19, X1));
+            b.call_import(IMP_GETENTROPY);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Ne, on_err);
+            b.emit(mov_reg(X0, X19));
+            b.b(done);
+            b.bind(on_err);
+            check_posix_error(&mut b);
+            b.bind(done);
+            b.emit(ldp_off(X19, X20, SP, 2));
+            b.emit(ldp_post(FP, LR, SP, 4));
+            b.emit(RET);
+        }
+        CallKind::Pipe2 => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.call_import(IMP_PIPE);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Getcwd => {
+            let on_null = b.new_label();
+            let scan = b.new_label();
+            let scan_done = b.new_label();
+            let done = b.new_label();
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.call_import(IMP_GETCWD);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Eq, on_null);
+            b.emit(mov_reg(X9, X0));
+            b.bind(scan);
+            b.emit(ldr_uoff(Width::B8, X10, X9, 0));
+            b.emit(cmp_imm(X10, 0));
+            b.b_cond(Cond::Eq, scan_done);
+            b.emit(add_imm(X9, X9, 1));
+            b.b(scan);
+            b.bind(scan_done);
+            b.emit(sub_reg(X0, X9, X0));
+            b.emit(add_imm(X0, X0, 1));
+            b.b(done);
+            b.bind(on_null);
+            b.emit(movn(X0, 0, 0));
+            check_posix_error(&mut b);
+            b.bind(done);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Enosys => {
+            b.emit(movn(X0, 37, 0)); // -38 (-ENOSYS)
+            b.emit(RET);
+        }
+    }
+    b.resolve_labels();
+    b
+}
+
+// ---- LC_MAIN Entrypoint (`Start`)
+
+fn emit_count_list(b: &mut CodeBuf) {
+    let empty = b.new_label();
+    let str_loop = b.new_label();
+    let byte_loop = b.new_label();
+    let byte_done = b.new_label();
+    let done = b.new_label();
+
+    b.emit(cmp_imm(X9, 0));
+    b.b_cond(Cond::Eq, empty);
+    b.bind(str_loop);
+    b.emit(ldr_uoff(Width::B64, X10, X9, 0));
+    b.emit(cmp_imm(X10, 0));
+    b.b_cond(Cond::Eq, empty);
+    b.bind(byte_loop);
+    b.emit(ldr_uoff(Width::B8, X11, X10, 0));
+    b.emit(cmp_imm(X11, 0));
+    b.b_cond(Cond::Eq, byte_done);
+    b.emit(add_imm(X10, X10, 1));
+    b.emit(add_imm(X22, X22, 1));
+    b.b(byte_loop);
+    b.bind(byte_done);
+    b.emit(add_imm(X22, X22, 1));
+    b.emit(add_imm(X9, X9, 8));
+    b.emit(add_imm(X21, X21, 8));
+    b.b(str_loop);
+    b.bind(empty);
+    b.emit(add_imm(X21, X21, 8));
+    b.bind(done);
+}
+
+fn emit_copy_list(b: &mut CodeBuf) {
+    let empty = b.new_label();
+    let str_loop = b.new_label();
+    let byte_loop = b.new_label();
+    let byte_done = b.new_label();
+
+    b.emit(cmp_imm(X9, 0));
+    b.b_cond(Cond::Eq, empty);
+    b.bind(str_loop);
+    b.emit(ldr_uoff(Width::B64, X10, X9, 0));
+    b.emit(cmp_imm(X10, 0));
+    b.b_cond(Cond::Eq, empty);
+    b.emit(str_uoff(Width::B64, X24, X23, 0));
+    b.emit(add_imm(X23, X23, 8));
+    b.bind(byte_loop);
+    b.emit(ldr_uoff(Width::B8, X11, X10, 0));
+    b.emit(cmp_imm(X11, 0));
+    b.b_cond(Cond::Eq, byte_done);
+    b.emit(str_uoff(Width::B8, X11, X24, 0));
+    b.emit(add_imm(X10, X10, 1));
+    b.emit(add_imm(X24, X24, 1));
+    b.b(byte_loop);
+    b.bind(byte_done);
+    b.emit(str_uoff(Width::B8, XZR, X24, 0));
+    b.emit(add_imm(X24, X24, 1));
+    b.emit(add_imm(X9, X9, 8));
+    b.b(str_loop);
+    b.bind(empty);
+    b.emit(str_uoff(Width::B64, XZR, X23, 0));
+    b.emit(add_imm(X23, X23, 8));
+}
+
+pub fn emit_start(main_key: ItemKey) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let reloc_loop = b.new_label();
+    let reloc_done = b.new_label();
+    let mmap_ok = b.new_label();
+
+    // VERY FIRST instruction: BaseReg = VA of Start, then subtract start_offset -> image base!
+    b.emit(adr(BASE_REG, 0));
+    b.load_item_offset(X9, rt_key(MARKER_START_OFF), 0);
+    b.emit(sub_reg(BASE_REG, BASE_REG, X9));
+    b.emit(mov_reg(X19, X1)); // argv
+    b.emit(mov_reg(X20, X2)); // envp
+
+    // 1. Relocate all static pointers in [PointersStart .. PointersEnd)
+    b.load_item_addr(X9, rt_key(MARKER_POINTERS_START), 0);
+    b.load_item_addr(X10, rt_key(MARKER_POINTERS_END), 0);
+    b.bind(reloc_loop);
+    b.emit(cmp_reg(X9, X10));
+    b.b_cond(Cond::Eq, reloc_done);
+    b.emit(ldr_uoff(Width::B64, X11, X9, 0));
+    b.emit(ldr_uoff(Width::B64, X12, X9, 2));
+    b.emit(add_reg(X11, X11, BASE_REG));
+    b.emit(add_reg(X12, X12, BASE_REG));
+    b.emit(str_uoff(Width::B64, X12, X11, 0));
+    b.emit(add_imm(X9, X9, 24));
+    b.b(reloc_loop);
+    b.bind(reloc_done);
+
+    // 2. Copy argv & envp into mmap'd buffer and store 6 bounds in RT_BOUNDS (static 2001)
+    b.emit(movz(X21, 0, 0));
+    b.emit(movz(X22, 0, 0));
+    b.emit(mov_reg(X9, X19));
+    emit_count_list(&mut b);
+    b.emit(mov_reg(X9, X20));
+    emit_count_list(&mut b);
+
+    b.emit(add_reg(X1, X21, X22));
+    b.emit(add_imm(X1, X1, 16));
+    b.emit(movz(X0, 0, 0));
+    b.emit(movz(X2, 3, 0));
+    b.emit(movz(X3, 0x1002, 0));
+    b.emit(movn(X4, 0, 0));
+    b.emit(movz(X5, 0, 0));
+    b.call_import(IMP_MMAP);
+    b.emit(cmn_imm(X0, 1));
+    b.b_cond(Cond::Ne, mmap_ok);
+    b.emit(brk(2));
+    b.bind(mmap_ok);
+
+    b.emit(mov_reg(X23, X0));
+    b.emit(add_reg(X24, X0, X21));
+    b.load_item_addr(X14, rt_key(RT_BOUNDS), 0);
+    b.emit(str_uoff(Width::B64, X24, X14, 0));
+    b.emit(str_uoff(Width::B64, X23, X14, 3));
+    b.emit(mov_reg(X9, X19));
+    emit_copy_list(&mut b);
+    b.emit(str_uoff(Width::B64, X24, X14, 1));
+    b.emit(str_uoff(Width::B64, X23, X14, 4));
+    b.emit(mov_reg(X9, X20));
+    emit_copy_list(&mut b);
+    b.emit(str_uoff(Width::B64, X24, X14, 2));
+    b.emit(str_uoff(Width::B64, X23, X14, 5));
+
+    // 3. Init Rattle registers and call `main`
+    b.emit(movz(TLS_REG, 0, 0));
+    b.emit(movz(FP, 0, 0));
+    b.sub_const(LIMIT_REG, SP, 0x1E0_0000); // 30 MiB stack budget on main thread (32 MiB LC_MAIN stack)
+    b.call_item(main_key);
+
+    // 4. Exit with main's return status in X0
+    b.call_import(IMP_EXIT);
+    b.emit(brk(0));
+    b.resolve_labels();
+    b
+}
+
+// ---- Apple Silicon Darwin AAPCS64 Foreign Shim Adapter (for `libantt_facade.dylib`)
+
+#[derive(Clone, Copy)]
+enum CArgSrc {
+    /// Load value of Rattle param `r_idx` directly (scalar word).
+    RattleWord { r_idx: usize, width: Width },
+    /// Dereference `[rattle_param_ptr + offset]` as 64-bit word (slice ptr/len or opaque Box<T>!).
+    RattleDeref64 { r_idx: usize, offset: i64 },
+}
+
+/// Emit an ARM64 adapter bridging Rattle's internal ABI to an `extern "C"` shim in `libantt_facade.dylib`.
+#[partial]
+pub fn emit_foreign_adapter(
+    crossing: &Crossing,
+    types: &mut Types<'_>,
+    got_slot: u32,
+) -> Result<CodeBuf, String> {
+    let header = crossing.header().get();
+    let mut g_args = Vec::new();
+    let mut g: u32 = 0;
+    while g < header.generics.parameter_count {
+        g_args.push(Concrete::scalar(Ty::Unit));
+        g = g.wrapping_add(1);
+    }
+    let env = types
+        .instantiate(&header.generics, &g_args)
+        .map_err(|_| String::from("arm64: foreign adapter instantiate failed"))?;
+
+    let mut c_args: Vec<(CArgSrc, u64)> = Vec::new();
+    let mut r_idx: usize = 0;
+    for pty in header.parameters.clone() {
+        let concrete = env
+            .resolve(pty)
+            .map_err(|_| String::from("arm64: foreign adapter param resolve failed"))?;
+        let layout = types
+            .layout(concrete)
+            .map_err(|_| String::from("arm64: foreign adapter param layout failed"))?;
+        let sz = layout.size();
+        if crossing.is_slice(r_idx) {
+            c_args.push((CArgSrc::RattleDeref64 { r_idx, offset: 0 }, 8));
+            c_args.push((CArgSrc::RattleDeref64 { r_idx, offset: 8 }, 8));
+        } else if sz == 0 {
+            // Skip ZST
+        } else if is_word_type(types, concrete) {
+            c_args.push((
+                CArgSrc::RattleWord {
+                    r_idx,
+                    width: Width::from_bytes(sz),
+                },
+                sz,
+            ));
+        } else if sz == 8 {
+            // Opaque Rust Box<T> struct (passed by address in Rattle, by 8-byte value in C shim!)
+            c_args.push((CArgSrc::RattleDeref64 { r_idx, offset: 0 }, 8));
+        } else {
+            return Err(String::from("arm64: unsupported foreign parameter size"));
+        }
+        r_idx = r_idx.wrapping_add(1);
+    }
+
+    let ret_concrete = env
+        .resolve(header.result)
+        .map_err(|_| String::from("arm64: foreign adapter result resolve failed"))?;
+    let ret_layout = types
+        .layout(ret_concrete)
+        .map_err(|_| String::from("arm64: foreign adapter result layout failed"))?;
+    let ret_sz = ret_layout.size();
+    let ret_is_word = is_word_type(types, ret_concrete);
+
+    // Compute exact Apple Silicon Darwin AAPCS64 stack argument offsets for c_args[8..]
+    let mut stack_plan: Vec<(CArgSrc, Width, u64)> = Vec::new();
+    let mut c_stack_off: u64 = 0;
+    let mut ci: usize = 8;
+    while ci < c_args.len() {
+        if let Some(&(src, sz)) = c_args.get(ci) {
+            let align = sz.max(1).min(8);
+            c_stack_off = c_stack_off.wrapping_add(align.wrapping_sub(1)) & !align.wrapping_sub(1);
+            stack_plan.push((src, Width::from_bytes(sz), c_stack_off));
+            c_stack_off = c_stack_off.wrapping_add(sz);
+        }
+        ci = ci.wrapping_add(1);
+    }
+    let c_stack_frame = c_stack_off.wrapping_add(15) & !15u64;
+    let total_frame = 64u64.wrapping_add(c_stack_frame);
+
+    let mut b = CodeBuf::new();
+    // Prologue: save FP/LR, spill X8 (ResReg) at [FP-8], X0..X5 at [FP-16..-56]
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.sub_const(SP, SP, total_frame);
+    b.store_at(Width::B64, RES_REG, FP, -8);
+    b.store_at(Width::B64, X0, FP, -16);
+    b.store_at(Width::B64, X1, FP, -24);
+    b.store_at(Width::B64, X2, FP, -32);
+    b.store_at(Width::B64, X3, FP, -40);
+    b.store_at(Width::B64, X4, FP, -48);
+    b.store_at(Width::B64, X5, FP, -56);
+
+    // Helper: load CArgSrc into `dst` (using X9 as scratch)
+    // 1. Write outgoing C stack args (indices >= 8) into [SP + off]
+    let mut si: usize = 0;
+    while si < stack_plan.len() {
+        if let Some(&(src, w, off)) = stack_plan.get(si) {
+            emit_load_carg(&mut b, src, X10);
+            b.store_at(w, X10, SP, off as i64);
+        }
+        si = si.wrapping_add(1);
+    }
+
+    // 2. Write outgoing C register args (indices 0..8) into X0..X7
+    let reg_count = c_args.len().min(8);
+    let mut ri: usize = 0;
+    while ri < reg_count {
+        if let Some(&(src, _)) = c_args.get(ri) {
+            emit_load_carg(&mut b, src, arg_reg(ri));
+        }
+        ri = ri.wrapping_add(1);
+    }
+
+    // 3. Call foreign dylib GOT slot
+    b.call_import(got_slot);
+
+    // 4. Write C return value into Rattle's return location
+    if ret_sz > 0 && !ret_is_word {
+        b.load_at(Width::B64, X9, FP, -8);
+        if ret_sz == 8 {
+            b.emit(str_uoff(Width::B64, X0, X9, 0));
+        } else if ret_sz == 16 {
+            b.emit(str_uoff(Width::B64, X0, X9, 0));
+            b.emit(str_uoff(Width::B64, X1, X9, 1));
+        }
+    }
+
+    // 5. Epilogue
+    b.emit(mov_sp(SP, FP));
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    Ok(b)
+}
+
+fn emit_load_carg(b: &mut CodeBuf, src: CArgSrc, dst: u32) {
+    match src {
+        CArgSrc::RattleWord { r_idx, width } => {
+            let fp_off: i64 = if r_idx < 6 {
+                (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
+            } else {
+                16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
+            };
+            b.load_at(Width::B64, dst, FP, fp_off);
+            if !matches!(width, Width::B64) {
+                b.emit(uxt(width, dst, dst));
+            }
+        }
+        CArgSrc::RattleDeref64 { r_idx, offset } => {
+            let fp_off: i64 = if r_idx < 6 {
+                (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
+            } else {
+                16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
+            };
+            b.load_at(Width::B64, X9, FP, fp_off);
+            b.load_at(Width::B64, dst, X9, offset);
+        }
+    }
+}

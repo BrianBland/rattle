@@ -23,6 +23,7 @@ steps:
   object BODIES EXPORT... write machine code that no theorem covers, given every crate below
   imports OBJECT...       write an ELF object that names their foreign functions, for an image
   link OBJECT...          write an executable that runs the crate's main
+  arm64-link MIR...       compile MIR crates directly to a native Apple Silicon arm64 Mach-O executable
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   logic                   check the logic into a folder, for the steps below
@@ -86,6 +87,7 @@ options:
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
+  --target TARGET           executable target: arm64-macos (default) or x86_64-linux
 
 options of build, object and verdict, which by default make a dev build. That specializes generic
 code, inlines small functions and allocates registers, and compiles quickly:
@@ -160,6 +162,7 @@ pub enum Step {
     Bodies,
     Export,
     Link,
+    Arm64Link,
     Interpret,
     Expand,
     Logic,
@@ -168,6 +171,12 @@ pub enum Step {
     Typing,
     Verdict,
     TestList,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Arm64Macos,
+    X86_64Linux,
 }
 
 /// How much to optimize. Each names a preset of the backend's `Config`.
@@ -232,6 +241,7 @@ pub struct Arguments<'a> {
     pub if_io_tests: Vec<&'a str>,
     pub threads: Option<usize>,
     pub seed: Option<u64>,
+    pub target: Target,
 }
 
 impl<'a> Arguments<'a> {
@@ -288,6 +298,7 @@ impl<'a> Arguments<'a> {
             if_io_tests: Vec::new(),
             threads: None,
             seed: None,
+            target: Target::Arm64Macos,
         };
 
         let mut allows_unproved = false;
@@ -484,8 +495,15 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_image(&self) -> Result<(), String> {
-        if self.image.is_some() && !matches!(self.step, Step::Link | Step::Verdict) {
-            return Err(String::from("error: only `link` and `verdict` take an `--image`"));
+        if self.image.is_some()
+            && !matches!(
+                self.step,
+                Step::Link | Step::Verdict | Step::Arm64Link | Step::Build
+            )
+        {
+            return Err(String::from(
+                "error: only `link`, `arm64-link`, `build` and `verdict` take an `--image`",
+            ));
         }
         if !self.axioms.is_empty()
             && (self.image.is_none() || !matches!(self.step, Step::Verdict))
@@ -617,6 +635,7 @@ impl<'a> Arguments<'a> {
             "--foreign-stack" => self.foreign_stack = parse_size(value)?,
             "--threads" => self.threads = Some(parse_count(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
+            "--target" => self.target = parse_target(value)?,
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())
@@ -660,7 +679,7 @@ fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
 /// Whether the step writes an executable with no verdict.
 fn writes_unproved(step: Step) -> bool {
     match step {
-        Step::Build | Step::Link => true,
+        Step::Build | Step::Link | Step::Arm64Link => true,
         Step::Interface
         | Step::CodegenInterface
         | Step::Shims
@@ -703,6 +722,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "export" => Ok(Step::Export),
         "imports" => Ok(Step::Imports),
         "link" => Ok(Step::Link),
+        "arm64-link" => Ok(Step::Arm64Link),
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
         "logic" => Ok(Step::Logic),
@@ -829,6 +849,16 @@ fn parse_processor(word: &str) -> Result<bool, String> {
         "x86-64-v3" => Ok(false),
         "x86-64-v4+vbmi2+vnni+vpopcntdq" => Ok(true),
         _ => Err(format!("error: unknown processor `{word}`")),
+    }
+}
+
+fn parse_target(word: &str) -> Result<Target, String> {
+    match word {
+        "arm64-macos" => Ok(Target::Arm64Macos),
+        "x86_64-linux" => Ok(Target::X86_64Linux),
+        _ => Err(format!(
+            "error: unknown target `{word}` (expected `arm64-macos` or `x86_64-linux`)"
+        )),
     }
 }
 
