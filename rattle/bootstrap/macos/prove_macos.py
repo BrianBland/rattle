@@ -74,7 +74,14 @@ def ensure_checked_logic(rattle: Path, cache_dir: Path, threads: int) -> tuple[P
 
     lines = [gs.hash_library(name, src_dir) for name, src_dir in libs]
     new_hashes = "".join(lines)
-    if not hashes_file.exists() or hashes_file.read_text(encoding="utf-8") != new_hashes:
+    st = rattle.stat()
+    marker_val = f"{st.st_size}:{st.st_mtime_ns}\n"
+    if (
+        not hashes_file.exists()
+        or hashes_file.read_text(encoding="utf-8") != new_hashes
+        or not marker.exists()
+        or marker.read_text(encoding="utf-8") != marker_val
+    ):
         hashes_file.write_text(new_hashes, encoding="utf-8")
         if marker.exists():
             marker.unlink()
@@ -100,7 +107,7 @@ def ensure_checked_logic(rattle: Path, cache_dir: Path, threads: int) -> tuple[P
         res = subprocess.run(cmd, cwd=RATTLE_DIR)
         if res.returncode != 0:
             raise RuntimeError(f"rattle logic failed with exit code {res.returncode}")
-        marker.write_text("ok\n", encoding="utf-8")
+        marker.write_text(marker_val, encoding="utf-8")
         print(f"[prove] checked all {len(libs)} logic libraries in {time.monotonic() - t0:.1f}s", flush=True)
 
     return hashes_file, checked_dir, libs

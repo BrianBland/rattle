@@ -1827,22 +1827,21 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             }
             VectorOp::ToBitmask(mask_op) => {
                 let mty = self.operand_ty(*mask_op)?;
-                if let (Operand::Copy(ml), View::Simd(lane_ty, count)) = (*mask_op, self.types.view(mty))
-                {
-                    let mh = self.home(ml);
+                if let View::Simd(lane_ty, count) = self.types.view(mty) {
                     let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
-                    let lw = Width::from_bytes(lsz);
-                    let sign_shift = (lsz.wrapping_mul(8).wrapping_sub(1)) as u32;
+                    let is_bool = matches!(self.types.view(lane_ty), View::Scalar(Ty::Bool));
+                    let sign_shift = if is_bool {
+                        0
+                    } else {
+                        (lsz.wrapping_mul(8).wrapping_sub(1)) as u32
+                    };
                     self.b.emit(movz(X0, 0, 0));
                     let mut i: u64 = 0;
                     while i < count {
-                        self.b.load_at(
-                            lw,
-                            X9,
-                            FP,
-                            neg_off(mh.depth).wrapping_add((i.wrapping_mul(lsz)) as i64),
-                        );
-                        self.b.emit(lsr_imm(X9, X9, sign_shift));
+                        self.load_lane(*mask_op, i, X9)?;
+                        if sign_shift > 0 {
+                            self.b.emit(lsr_imm(X9, X9, sign_shift));
+                        }
                         self.b.emit(movz(X10, 1, 0));
                         self.b.emit(and_reg(X9, X9, X10));
                         if i > 0 {
@@ -1858,20 +1857,16 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let View::Simd(lane_ty, count) = self.types.view(h.ty) {
                     let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
                     let lw = Width::from_bytes(lsz);
-                    if let (Operand::Copy(al), Operand::Copy(bl)) = (*a_op, *b_op) {
-                        let ah = self.home(al);
-                        let bh = self.home(bl);
-                        let mut i: u64 = 0;
-                        while i < count {
-                            let off = i.wrapping_mul(lsz) as i64;
-                            self.emit_mask_lane_cond(mask, i)?;
-                            self.b.load_at(lw, X1, FP, neg_off(ah.depth).wrapping_add(off));
-                            self.b.load_at(lw, X2, FP, neg_off(bh.depth).wrapping_add(off));
-                            self.b.emit(cmp_imm(X0, 0));
-                            self.b.emit(csel(X0, X1, X2, Cond::Ne));
-                            self.b.store_at(lw, X0, FP, neg_off(h.depth).wrapping_add(off));
-                            i = i.wrapping_add(1);
-                        }
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let off = i.wrapping_mul(lsz) as i64;
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.load_lane(*a_op, i, X1)?;
+                        self.load_lane(*b_op, i, X2)?;
+                        self.b.emit(cmp_imm(X0, 0));
+                        self.b.emit(csel(X0, X1, X2, Cond::Ne));
+                        self.b.store_at(lw, X0, FP, neg_off(h.depth).wrapping_add(off));
+                        i = i.wrapping_add(1);
                     }
                 }
             }
@@ -1885,16 +1880,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         let off = i.wrapping_mul(lsz) as i64;
                         match inner {
                             Rvalue::Operand(splat_op) => {
-                                // Broadcast scalar or copy lane
-                                let sty = self.operand_ty(*splat_op)?;
-                                if matches!(self.types.view(sty), View::Simd(..)) {
-                                    if let Operand::Copy(sl) = *splat_op {
-                                        let sh = self.home(sl);
-                                        self.b.load_at(lw, X0, FP, neg_off(sh.depth).wrapping_add(off));
-                                    }
-                                } else {
-                                    self.load_word(*splat_op, X0);
-                                }
+                                self.load_lane(*splat_op, i, X0)?;
                             }
                             Rvalue::Unary(uop, ty, a) => {
                                 let st = self.scalar_ty_of(self.resolve_ty(*ty)?);
@@ -1906,6 +1892,21 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                                 self.load_lane(*a, i, X0)?;
                                 self.load_lane(*b_op, i, X1)?;
                                 emit_binary_scalar(&mut self.b, *bop, st);
+                            }
+                            Rvalue::MulAdd(_, ty, a, b_op, c_op) => {
+                                let concrete = self.resolve_ty(*ty)?;
+                                let d = matches!(
+                                    self.scalar_ty_of(concrete),
+                                    Ty::Float(Format::Binary64) | Ty::MaybeNan(Format::Binary64)
+                                );
+                                self.load_lane(*a, i, X0)?;
+                                self.load_lane(*b_op, i, X1)?;
+                                self.load_lane(*c_op, i, X2)?;
+                                self.b.emit(fmov_from_gpr(d, 0, X0));
+                                self.b.emit(fmov_from_gpr(d, 1, X1));
+                                self.b.emit(fmov_from_gpr(d, 2, X2));
+                                self.b.emit(fmadd(d, 0, 0, 1, 2));
+                                self.b.emit(fmov_to_gpr(d, X0, 0));
                             }
                             Rvalue::Cast(ft, tt, a)
                             | Rvalue::TruncatingCast(ft, tt, a)
@@ -1920,6 +1921,86 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                                     ts,
                                     matches!(inner, Rvalue::SaturatingCast(..)),
                                 );
+                            }
+                            Rvalue::BitCast(_, _, a) => {
+                                self.load_lane(*a, i, X0)?;
+                            }
+                            Rvalue::ChooseBits(fmt, a) => {
+                                self.load_lane(*a, i, X0)?;
+                                emit_unary_scalar(&mut self.b, UnaryOp::Canonical, Ty::Float(*fmt));
+                            }
+                            Rvalue::Intrinsic(name, args) => {
+                                let mut ops = Vec::new();
+                                for a in args.clone() {
+                                    ops.push(a);
+                                }
+                                match *name {
+                                    Intrinsic::Offset => {
+                                        if let (Some(&ptr), Some(&delta)) = (ops.get(0), ops.get(1)) {
+                                            self.load_lane(ptr, i, X0)?;
+                                            self.load_lane(delta, i, X1)?;
+                                            self.b.emit(add_reg(X0, X0, X1));
+                                        }
+                                    }
+                                    Intrinsic::Addr
+                                    | Intrinsic::ExposeProvenance
+                                    | Intrinsic::WithExposedProvenance => {
+                                        if let Some(&a) = ops.get(0) {
+                                            self.load_lane(a, i, X0)?;
+                                        }
+                                    }
+                                    Intrinsic::WithAddr => {
+                                        if let Some(&a) = ops.get(1) {
+                                            self.load_lane(a, i, X0)?;
+                                        }
+                                    }
+                                    Intrinsic::FunnelShl | Intrinsic::FunnelShr => {
+                                        if let (Some(&hi), Some(&lo), Some(&sh)) =
+                                            (ops.get(0), ops.get(1), ops.get(2))
+                                        {
+                                            let bits = lsz.wrapping_mul(8) as u32;
+                                            self.load_lane(hi, i, X0)?;
+                                            self.load_lane(lo, i, X1)?;
+                                            self.load_lane(sh, i, X2)?;
+                                            let mask = if bits == 64 {
+                                                u64::MAX
+                                            } else {
+                                                1u64.wrapping_shl(bits).wrapping_sub(1)
+                                            };
+                                            if bits < 64 {
+                                                self.b.load_imm(X9, mask);
+                                                self.b.emit(and_reg(X0, X0, X9));
+                                                self.b.emit(and_reg(X1, X1, X9));
+                                            }
+                                            self.b.load_imm(X9, (bits.wrapping_sub(1)) as u64);
+                                            self.b.emit(and_reg(X2, X2, X9));
+                                            let zero_sh = self.b.new_label();
+                                            let done_sh = self.b.new_label();
+                                            self.b.cbz(X2, zero_sh);
+                                            self.b.load_imm(X3, bits as u64);
+                                            self.b.emit(sub_reg(X3, X3, X2));
+                                            if matches!(*name, Intrinsic::FunnelShl) {
+                                                self.b.emit(lslv(X0, X0, X2));
+                                                self.b.emit(lsrv(X1, X1, X3));
+                                            } else {
+                                                self.b.emit(lsrv(X1, X1, X2));
+                                                self.b.emit(lslv(X0, X0, X3));
+                                            }
+                                            self.b.emit(orr_reg(X0, X0, X1));
+                                            if bits < 64 {
+                                                self.b.load_imm(X9, mask);
+                                                self.b.emit(and_reg(X0, X0, X9));
+                                            }
+                                            self.b.b(done_sh);
+                                            self.b.bind(zero_sh);
+                                            if matches!(*name, Intrinsic::FunnelShr) {
+                                                self.b.emit(mov_reg(X0, X1));
+                                            }
+                                            self.b.bind(done_sh);
+                                        }
+                                    }
+                                    _ => self.b.emit(movz(X0, 0, 0)),
+                                }
                             }
                             _ => self.b.emit(movz(X0, 0, 0)),
                         }
@@ -1941,6 +2022,236 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         self.b.load_imm(X0, i);
                         self.b
                             .store_at(lw, X0, FP, neg_off(h.depth).wrapping_add((i.wrapping_mul(lsz)) as i64));
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+            VectorOp::Shuffle(first, second, indices) => {
+                let fty = self.operand_ty(*first)?;
+                if let (View::Simd(lane_ty, count), View::Simd(_, fcount)) =
+                    (self.types.view(h.ty), self.types.view(fty))
+                {
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let tmp_bytes = h.size.wrapping_add(15) & !15u64;
+                    if tmp_bytes > 0 {
+                        self.b.sub_const(SP, SP, tmp_bytes);
+                    }
+                    let mut i: u64 = 0;
+                    for raw_idx in indices.clone() {
+                        if i >= count {
+                            break;
+                        }
+                        let idx = raw_idx as u64;
+                        if idx < fcount {
+                            self.load_lane(*first, idx, X0)?;
+                        } else {
+                            self.load_lane(*second, idx.wrapping_sub(fcount), X0)?;
+                        }
+                        self.b.store_at(lw, X0, SP, (i.wrapping_mul(lsz)) as i64);
+                        i = i.wrapping_add(1);
+                    }
+                    if h.size > 0 {
+                        self.b.copy_fixed(FP, neg_off(h.depth), SP, 0, h.size);
+                    }
+                    if tmp_bytes > 0 {
+                        self.b.add_const(SP, SP, tmp_bytes);
+                    }
+                }
+            }
+            VectorOp::ShuffleBy(first, second, indices) => {
+                let fty = self.operand_ty(*first)?;
+                if let (
+                    View::Simd(lane_ty, count),
+                    View::Simd(_, fcount),
+                    Operand::Copy(fl),
+                    Operand::Copy(sl),
+                ) = (self.types.view(h.ty), self.types.view(fty), *first, *second)
+                {
+                    let fh = self.home(fl);
+                    let sh = self.home(sl);
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let tmp_bytes = h.size.wrapping_add(15) & !15u64;
+                    if tmp_bytes > 0 {
+                        self.b.sub_const(SP, SP, tmp_bytes);
+                    }
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let use_second = self.b.new_label();
+                        let got_lane = self.b.new_label();
+                        self.load_lane(*indices, i, X11)?;
+                        self.b.load_imm(X12, fcount);
+                        self.b.emit(cmp_reg(X11, X12));
+                        self.b.b_cond(Cond::Hs, use_second);
+                        self.b.load_imm(X12, lsz);
+                        self.b.emit(mul(X11, X11, X12));
+                        self.b.sub_const(X10, FP, fh.depth);
+                        self.b.emit(add_reg(X10, X10, X11));
+                        self.b.load_at(lw, X0, X10, 0);
+                        self.b.b(got_lane);
+
+                        self.b.bind(use_second);
+                        self.b.emit(sub_reg(X11, X11, X12));
+                        self.b.load_imm(X12, lsz);
+                        self.b.emit(mul(X11, X11, X12));
+                        self.b.sub_const(X10, FP, sh.depth);
+                        self.b.emit(add_reg(X10, X10, X11));
+                        self.b.load_at(lw, X0, X10, 0);
+
+                        self.b.bind(got_lane);
+                        self.b.store_at(lw, X0, SP, (i.wrapping_mul(lsz)) as i64);
+                        i = i.wrapping_add(1);
+                    }
+                    if h.size > 0 {
+                        self.b.copy_fixed(FP, neg_off(h.depth), SP, 0, h.size);
+                    }
+                    if tmp_bytes > 0 {
+                        self.b.add_const(SP, SP, tmp_bytes);
+                    }
+                }
+            }
+            VectorOp::Swizzle(block, table, indices) => {
+                let tty = self.operand_ty(*table)?;
+                if let (View::Simd(lane_ty, count), View::Simd(_, tcount), Operand::Copy(tl)) =
+                    (self.types.view(h.ty), self.types.view(tty), *table)
+                {
+                    let th = self.home(tl);
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let tmp_bytes = h.size.wrapping_add(15) & !15u64;
+                    if tmp_bytes > 0 {
+                        self.b.sub_const(SP, SP, tmp_bytes);
+                    }
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let (start, size) = match *block {
+                            Some(bsz) if bsz > 0 => {
+                                let bs = bsz as u64;
+                                (i.wrapping_sub(i.checked_rem(bs).unwrap_or(0)), bs)
+                            }
+                            _ => (0, tcount),
+                        };
+                        let out_of_range = self.b.new_label();
+                        let got_lane = self.b.new_label();
+                        self.load_lane(*indices, i, X11)?;
+                        self.b.load_imm(X12, size);
+                        self.b.emit(cmp_reg(X11, X12));
+                        self.b.b_cond(Cond::Hs, out_of_range);
+                        if start > 0 {
+                            self.b.add_const(X11, X11, start);
+                        }
+                        self.b.load_imm(X12, lsz);
+                        self.b.emit(mul(X11, X11, X12));
+                        self.b.sub_const(X10, FP, th.depth);
+                        self.b.emit(add_reg(X10, X10, X11));
+                        self.b.load_at(lw, X0, X10, 0);
+                        self.b.b(got_lane);
+
+                        self.b.bind(out_of_range);
+                        self.b.emit(movz(X0, 0, 0));
+
+                        self.b.bind(got_lane);
+                        self.b.store_at(lw, X0, SP, (i.wrapping_mul(lsz)) as i64);
+                        i = i.wrapping_add(1);
+                    }
+                    if h.size > 0 {
+                        self.b.copy_fixed(FP, neg_off(h.depth), SP, 0, h.size);
+                    }
+                    if tmp_bytes > 0 {
+                        self.b.add_const(SP, SP, tmp_bytes);
+                    }
+                }
+            }
+            VectorOp::ToBools(mask) => {
+                if let View::Simd(_, count) = self.types.view(h.ty) {
+                    let mut i: u64 = 0;
+                    while i < count {
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.b.emit(cmp_imm(X0, 0));
+                        self.b.emit(cset(X0, Cond::Ne));
+                        self.b.store_at(Width::B8, X0, FP, neg_off(h.depth).wrapping_add(i as i64));
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+            VectorOp::MaskedLoad(mask, ptr_op, fallback) => {
+                if let View::Simd(lane_ty, count) = self.types.view(h.ty) {
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let off = i.wrapping_mul(lsz) as i64;
+                        let inactive = self.b.new_label();
+                        let got = self.b.new_label();
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.b.cbz(X0, inactive);
+                        self.load_word(*ptr_op, X10);
+                        self.b.load_at(lw, X0, X10, off);
+                        self.b.b(got);
+                        self.b.bind(inactive);
+                        self.load_lane(*fallback, i, X0)?;
+                        self.b.bind(got);
+                        self.b.store_at(lw, X0, FP, neg_off(h.depth).wrapping_add(off));
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+            VectorOp::Gather(mask, ptrs_op, fallback) => {
+                if let View::Simd(lane_ty, count) = self.types.view(h.ty) {
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let off = i.wrapping_mul(lsz) as i64;
+                        let inactive = self.b.new_label();
+                        let got = self.b.new_label();
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.b.cbz(X0, inactive);
+                        self.load_lane(*ptrs_op, i, X10)?;
+                        self.b.load_at(lw, X0, X10, 0);
+                        self.b.b(got);
+                        self.b.bind(inactive);
+                        self.load_lane(*fallback, i, X0)?;
+                        self.b.bind(got);
+                        self.b.store_at(lw, X0, FP, neg_off(h.depth).wrapping_add(off));
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+            VectorOp::MaskedStore(mask, ptr_op, src_op) => {
+                let sty = self.operand_ty(*src_op)?;
+                if let View::Simd(lane_ty, count) = self.types.view(sty) {
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let off = i.wrapping_mul(lsz) as i64;
+                        let skip = self.b.new_label();
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.b.cbz(X0, skip);
+                        self.load_word(*ptr_op, X10);
+                        self.load_lane(*src_op, i, X0)?;
+                        self.b.store_at(lw, X0, X10, off);
+                        self.b.bind(skip);
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+            VectorOp::Scatter(mask, ptrs_op, src_op) => {
+                let sty = self.operand_ty(*src_op)?;
+                if let View::Simd(lane_ty, count) = self.types.view(sty) {
+                    let lsz = self.types.layout(lane_ty).map(|l| l.size()).unwrap_or(1);
+                    let lw = Width::from_bytes(lsz);
+                    let mut i: u64 = 0;
+                    while i < count {
+                        let skip = self.b.new_label();
+                        self.emit_mask_lane_cond(mask, i)?;
+                        self.b.cbz(X0, skip);
+                        self.load_lane(*ptrs_op, i, X10)?;
+                        self.load_lane(*src_op, i, X0)?;
+                        self.b.store_at(lw, X0, X10, 0);
+                        self.b.bind(skip);
                         i = i.wrapping_add(1);
                     }
                 }
