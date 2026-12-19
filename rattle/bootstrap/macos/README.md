@@ -80,6 +80,7 @@ Anthropic's 21-crate physically-based path tracer (8-lane SIMD packets, BVH tree
 
 ```sh
 # Run full self-test (signature, native arm64 & x86_64-linux builds, formal AnTT theorem+verdict, Stage 0 proofs)
+# With a prebuilt release, the Stage 0 proofs step is skipped until you build `antt` with Cargo
 ./rattle/bootstrap/macos/rattle-macos self-test
 
 # Compile a Rattle program directly to a signed native arm64 Mach-O binary (zero C compiler/ld/codesign)
