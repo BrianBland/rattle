@@ -4,8 +4,8 @@
 """rattle-macos: Native Apple Silicon (arm64) macOS CLI for self-hosted Rattle & AnTT.
 
 Subcommands:
-  rattle-macos build <main.rt> -o <out> [--profile core|bare|std] [--target arm64-macos|x86_64-linux] [--stage0]
-  rattle-macos prove <main.rt> -o <out> [--proof Lib.antt=...] [--target arm64-macos|x86_64-linux]
+  rattle-macos build <main.rt> -o <out> [--profile core|bare|std] [--target arm64-macos|aarch64-linux|arm64-linux|x86_64-linux] [--stage0]
+  rattle-macos prove <main.rt> -o <out> [--proof Lib.antt=...] [--target arm64-macos|aarch64-linux|arm64-linux|x86_64-linux]
   rattle-macos self-host [-j N]                 # Rebuild Stage 3 -> Stage 4 fixed-point native `build/rattle`
   rattle-macos check <file.antt|dir>            # Check proofs with native macOS AnTT (LC_UUID cache)
   rattle-macos verify <module.Theorem> <dir>    # Independently verify with Aeneas-verified `proved` kernel
@@ -300,7 +300,7 @@ def main() -> None:
     pb.add_argument("input", help="Path to main.rt or Stage 0 crates.manifest")
     pb.add_argument("-o", "--output", required=True, help="Output executable path")
     pb.add_argument("--profile", choices=["minimal", "core", "bare", "std"], default="std")
-    pb.add_argument("--target", choices=["arm64-macos", "x86_64-linux"], default="arm64-macos")
+    pb.add_argument("--target", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"], default="arm64-macos")
     pb.add_argument("--crate-name", default=None)
     pb.add_argument("-j", "--jobs", type=int, default=8)
     pb.add_argument("--stage0", action="store_true", help="Use Stage 0 AnTT RattleMacOS backend instead of build/rattle")
@@ -311,7 +311,7 @@ def main() -> None:
     pp.add_argument("input", help="Path to standalone .rt program")
     pp.add_argument("-o", "--output", required=True, help="Output verified executable path")
     pp.add_argument("--proof", action="append", default=[], help="AnTT proof file (e.g. Lib.antt=/path/to/proofs.antt)")
-    pp.add_argument("--target", choices=["arm64-macos", "x86_64-linux"], default="arm64-macos")
+    pp.add_argument("--target", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"], default="arm64-macos")
     pp.add_argument("--crate-name", default=None)
     pp.add_argument("-j", "--jobs", type=int, default=8)
     pp.set_defaults(func=cmd_prove)

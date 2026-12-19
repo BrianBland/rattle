@@ -198,7 +198,7 @@ def main() -> None:
     ap.add_argument("--logic-cache", type=Path, default=REPO_DIR / "build" / "logic-cache")
     ap.add_argument("--work", type=Path, default=REPO_DIR / "build" / "verify" / "proofs")
     ap.add_argument("--crate-name", default=None)
-    ap.add_argument("--target", default="arm64-macos", choices=["arm64-macos", "x86_64-linux"])
+    ap.add_argument("--target", default="arm64-macos", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"])
     ap.add_argument("-j", "--threads", type=int, default=8)
     ap.add_argument("--proof", action="append", default=[], help="AnTT proof file (path or relname=path)")
     ap.add_argument("source", type=Path, help="Standalone .rt file to formally prove and compile")

@@ -23,7 +23,7 @@ steps:
   object BODIES EXPORT... write machine code that no theorem covers, given every crate below
   imports OBJECT...       write an ELF object that names their foreign functions, for an image
   link OBJECT...          write an executable that runs the crate's main
-  arm64-link MIR...       compile MIR crates directly to a native Apple Silicon arm64 Mach-O executable
+  arm64-link MIR...       compile MIR crates directly to a native arm64 Mach-O or aarch64-linux ELF executable
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   logic                   check the logic into a folder, for the steps below
@@ -87,7 +87,7 @@ options:
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
-  --target TARGET           executable target: arm64-macos (default) or x86_64-linux
+  --target TARGET           executable target: arm64-macos (default), aarch64-linux (or arm64-linux), or x86_64-linux
 
 options of build, object and verdict, which by default make a dev build. That specializes generic
 code, inlines small functions and allocates registers, and compiles quickly:
@@ -176,6 +176,7 @@ pub enum Step {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     Arm64Macos,
+    Arm64Linux,
     X86_64Linux,
 }
 
@@ -855,9 +856,10 @@ fn parse_processor(word: &str) -> Result<bool, String> {
 fn parse_target(word: &str) -> Result<Target, String> {
     match word {
         "arm64-macos" => Ok(Target::Arm64Macos),
+        "aarch64-linux" | "arm64-linux" => Ok(Target::Arm64Linux),
         "x86_64-linux" => Ok(Target::X86_64Linux),
         _ => Err(format!(
-            "error: unknown target `{word}` (expected `arm64-macos` or `x86_64-linux`)"
+            "error: unknown target `{word}` (expected `arm64-macos`, `aarch64-linux`, `arm64-linux`, or `x86_64-linux`)"
         )),
     }
 }

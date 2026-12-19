@@ -27,9 +27,15 @@ pub fn write_executable(
     logic_axioms: &[String],
     pool: &Pool,
 ) -> Result<(), String> {
-    if matches!(arguments.target, Target::Arm64Macos) {
+    let arm64_os = match arguments.target {
+        Target::Arm64Macos => Some(arm64_macos::Arm64Os::Macos),
+        Target::Arm64Linux => Some(arm64_macos::Arm64Os::Linux),
+        Target::X86_64Linux => None,
+    };
+    if let Some(os) = arm64_os {
         axioms::check(&arguments.axioms, verdict.imports())?;
-        let image = arm64_macos::compile_program(
+        let image = arm64_macos::compile_program_for(
+            os,
             verdict.crates(),
             arguments.crate_name,
             arguments.image,

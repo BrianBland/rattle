@@ -32,8 +32,14 @@ pub fn write_executable(
     }
     steps::check_ids(&crates, arguments.crate_name)?;
 
-    if matches!(arguments.target, Target::Arm64Macos) {
-        let image = arm64_macos::compile_program(
+    let arm64_os = match arguments.target {
+        Target::Arm64Macos => Some(arm64_macos::Arm64Os::Macos),
+        Target::Arm64Linux => Some(arm64_macos::Arm64Os::Linux),
+        Target::X86_64Linux => None,
+    };
+    if let Some(os) = arm64_os {
+        let image = arm64_macos::compile_program_for(
+            os,
             &crates,
             arguments.crate_name,
             arguments.image,

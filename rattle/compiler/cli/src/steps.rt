@@ -3,7 +3,7 @@
 
 //! What each step reads and writes.
 
-use crate::arguments::{Arguments, has_name};
+use crate::arguments::{Arguments, Target, has_name};
 use crate::disk::Summed;
 use crate::header::Kind;
 use crate::stored::{self, Input};
@@ -205,7 +205,12 @@ pub fn arm64_link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> 
         units.push(unit);
     }
     check_ids(&units, arguments.crate_name)?;
-    let image = arm64_macos::compile_program(
+    let os = match arguments.target {
+        Target::Arm64Linux => arm64_macos::Arm64Os::Linux,
+        _ => arm64_macos::Arm64Os::Macos,
+    };
+    let image = arm64_macos::compile_program_for(
+        os,
         &units,
         arguments.crate_name,
         arguments.image,
