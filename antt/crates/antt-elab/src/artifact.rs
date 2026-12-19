@@ -449,22 +449,33 @@ fn build_stamp() -> &'static (String, Option<String>) {
 }
 
 /// The running executable's build id, in hex: the linker's own hash of the file it wrote, kept in
-/// a note inside the file ([`build_id_of`]). Read from the file the process was started from:
-/// `/proc/self/exe` opens that file even after a rebuild has put another at its path. `Err`: why
-/// there is none to read, and what to do about it.
+/// a note inside the file ([`build_id_of`]). On Linux, read from `/proc/self/exe`; on macOS, read
+/// from `LC_UUID` in the Mach-O executable via `std::env::current_exe()`. `Err`: why there is none
+/// to read, and what to do about it.
 fn linker_build_id() -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let mut exe = {
+        let path = std::env::current_exe().map_err(|e| {
+            format!("it cannot locate its own executable to read the Mach-O UUID ({e})")
+        })?;
+        std::fs::File::open(&path).map_err(|e| {
+            format!(
+                "it cannot open its own executable ({}) to read the Mach-O UUID ({e})",
+                path.display()
+            )
+        })?
+    };
+    #[cfg(not(target_os = "macos"))]
     let mut exe = std::fs::File::open("/proc/self/exe").map_err(|e| {
         format!("it cannot open its own executable to read the build id (/proc/self/exe: {e}). antt finds its executable through /proc, as on Linux: on a system without it there is no cache")
     })?;
     build_id_of(&mut exe).ok_or_else(|| {
-        "its executable has no build id that antt can read, which is the one a linker writes into a 64-bit little-endian ELF file. antt's cargo build asks for one on Linux (crates/antt/build.rs); under another build system, pass -Wl,--build-id to the compiler driver that links".to_string()
+        "its executable has no build id that antt can read (ELF NT_GNU_BUILD_ID on Linux or Mach-O LC_UUID on macOS). antt's cargo build asks for one on Linux (crates/antt/build.rs); under another build system, pass -Wl,--build-id to the compiler driver that links".to_string()
     })
 }
 
-/// The GNU build id of a 64-bit little-endian ELF file, in hex; `None` for any other file, for one
-/// linked without a build id, and for one whose headers do not hold together. It is the note
-/// named `GNU` of type 3 in a `PT_NOTE` segment. Three reads where the first such segment holds it:
-/// the file header, the table of program headers, the segment.
+/// The GNU build id of a 64-bit little-endian ELF file or the `LC_UUID` of a 64-bit little-endian
+/// Mach-O file, in hex; `None` for any other file or one whose headers do not hold together.
 fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String> {
     use std::io::SeekFrom;
     let u16_at =
@@ -476,6 +487,32 @@ fn build_id_of(file: &mut (impl std::io::Read + std::io::Seek)) -> Option<String
     let mut head = [0u8; 64];
     file.seek(SeekFrom::Start(0)).ok()?;
     file.read_exact(&mut head).ok()?;
+    // 64-bit little-endian Mach-O (`MH_MAGIC_64` = 0xfeedfacf): read `LC_UUID` (0x1b).
+    if u32_at(&head, 0)? == 0xfeed_facf {
+        const LC_UUID: u32 = 0x1b;
+        let ncmds = usize::try_from(u32_at(&head, 16)?).ok()?;
+        let sizeofcmds = usize::try_from(u32_at(&head, 20)?).ok()?;
+        if sizeofcmds > 1 << 20 {
+            return None;
+        }
+        let mut cmds = vec![0u8; sizeofcmds];
+        file.seek(SeekFrom::Start(32)).ok()?;
+        file.read_exact(&mut cmds).ok()?;
+        let mut off = 0usize;
+        for _ in 0..ncmds {
+            let cmd = u32_at(&cmds, off)?;
+            let cmdsize = usize::try_from(u32_at(&cmds, off + 4)?).ok()?;
+            if cmdsize < 8 || off.checked_add(cmdsize)? > cmds.len() {
+                return None;
+            }
+            if cmd == LC_UUID && cmdsize >= 24 {
+                let uuid = cmds.get(off + 8..off + 24)?;
+                return Some(uuid.iter().map(|b| format!("{b:02x}")).collect());
+            }
+            off += cmdsize;
+        }
+        return None;
+    }
     // the magic number, then the class (2: 64-bit) and the byte order (1: little-endian)
     if head[..6] != *b"\x7fELF\x02\x01" {
         return None;
