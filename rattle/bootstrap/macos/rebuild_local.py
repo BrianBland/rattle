@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Rebuild the local Apple Silicon compiler from the saved release. No downloads."""
+"""Rebuild the local Apple Silicon compiler from the installed one. No downloads."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
 import filecmp
 import os
 import platform
-import shutil
 import subprocess as sp
 import sys
 
@@ -15,7 +14,6 @@ import prepare_std
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parents[2] / "build"
-RELEASE = BUILD / "release"
 
 
 def run(script, *args):
@@ -28,12 +26,10 @@ def main():
     jobs = parser.parse_args().jobs
     if jobs <= 0 or platform.system() != "Darwin" or platform.machine() != "arm64":
         sys.exit("Use a positive job count and a native Apple Silicon shell.")
-    sp.run(["shasum", "-a", "256", "-c", "SHA256SUMS.txt"], cwd=RELEASE, check=True)
-    compiler = RELEASE / "rattle"
-    library = RELEASE / "libantt_facade.dylib"
-    installed = BUILD / library.name
-    if installed.exists() and not filecmp.cmp(installed, library, shallow=False):
-        sys.exit("The installed AnTT library differs from the local bootstrap release.")
+    compiler = BUILD / "rattle"
+    library = BUILD / "libantt_facade.dylib"
+    if not compiler.exists() or not library.exists():
+        sys.exit("Put rattle and libantt_facade.dylib in build/ first (from a release or self-host).")
     run("generate_mounts.py")
     run("generate_sources.py")
     with TemporaryDirectory(dir=BUILD, prefix="bootstrap-") as tmp:
@@ -48,10 +44,6 @@ def main():
             sys.exit("The two self-hosted builds differ. Keeping the current compiler.")
         print("Self-hosted builds match", build_rattle.sha256_file(compiler), flush=True)
         prepare_std.prepare(compiler, BUILD / "arm64-library")
-        if not installed.exists():
-            pending = Path(tmp) / library.name
-            shutil.copy2(library, pending)
-            os.replace(pending, installed)
         os.replace(compiler, BUILD / "rattle")
     print(BUILD / "rattle")
 
