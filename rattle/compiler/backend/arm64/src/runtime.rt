@@ -976,6 +976,8 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
 enum WordSrc {
     /// Load value of Rattle param `r_idx` directly (scalar word in X0..X5 or stack).
     RattleWord { r_idx: usize, width: Width },
+    /// The same for an `i8` or `i16`. Darwin's callee expects its caller to have extended the sign.
+    RattleSignedWord { r_idx: usize, width: Width },
     /// High 32 bits of an 8-byte word Rattle param (2nd f32 lane of a 2x f32 HFA).
     RattleWordHi32 { r_idx: usize },
     /// Dereference `[rattle_param_ptr + offset]` reading `size` bytes (1..=8, byte-safe).
@@ -1190,6 +1192,10 @@ fn emit_load_word_src(b: &mut CodeBuf, src: WordSrc, dst: u32) {
                 b.emit(uxt(width, dst, dst));
             }
         }
+        WordSrc::RattleSignedWord { r_idx, width } => {
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            b.emit(sxt(width, dst, dst));
+        }
         WordSrc::RattleWordHi32 { r_idx } => {
             b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
             b.emit(lsr_imm(dst, dst, 32));
@@ -1344,7 +1350,16 @@ pub fn emit_foreign_adapter(
                 nsaa = nsaa.wrapping_add(slot);
             }
         } else if sz <= 8 {
-            let src = if param_is_word {
+            let is_short_signed = matches!(
+                types.view(concrete),
+                View::Scalar(Ty::Int(IntTy::I8 | IntTy::I16))
+            );
+            let src = if param_is_word && is_short_signed {
+                WordSrc::RattleSignedWord {
+                    r_idx,
+                    width: Width::from_bytes(sz),
+                }
+            } else if param_is_word {
                 WordSrc::RattleWord {
                     r_idx,
                     width: Width::from_bytes(sz),
