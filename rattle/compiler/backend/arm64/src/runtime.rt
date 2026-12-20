@@ -9,7 +9,7 @@ use crate::buf::*;
 use crate::darwin::*;
 use foreign::Crossing;
 use layout::{Concrete, Types, View};
-use mir::{IntTy, Ty};
+use mir::{Format, IntTy, Ty};
 
 pub fn rt_key(id: u64) -> ItemKey {
     ItemKey {
@@ -970,22 +970,251 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
     b
 }
 
-// ---- Apple Silicon Darwin AAPCS64 Foreign Shim Adapter (for `libantt_facade.dylib`)
+// ---- ARM64 AAPCS64 Foreign Adapter (Darwin packed stack & Linux 8-byte stack slots)
 
 #[derive(Clone, Copy)]
-enum CArgSrc {
-    /// Load value of Rattle param `r_idx` directly (scalar word).
+enum WordSrc {
+    /// Load value of Rattle param `r_idx` directly (scalar word in X0..X5 or stack).
     RattleWord { r_idx: usize, width: Width },
-    /// Dereference `[rattle_param_ptr + offset]` as 64-bit word (slice ptr/len or opaque Box<T>!).
-    RattleDeref64 { r_idx: usize, offset: i64 },
+    /// High 32 bits of an 8-byte word Rattle param (2nd f32 lane of a 2x f32 HFA).
+    RattleWordHi32 { r_idx: usize },
+    /// Dereference `[rattle_param_ptr + offset]` reading `size` bytes (1..=8, byte-safe).
+    RattleDeref { r_idx: usize, offset: u64, size: u64 },
 }
 
-/// Emit an ARM64 adapter bridging Rattle's internal ABI to an `extern "C"` shim in `libantt_facade.dylib`.
+#[derive(Clone, Copy)]
+enum CArgAction {
+    GprReg { dst_x: u32, src: WordSrc },
+    FpReg { dst_v: u32, is_double: bool, src: WordSrc },
+    StackWord { off: u64, size: u64, src: WordSrc },
+    StackCopy { off: u64, r_idx: usize, size: u64 },
+    CopyPtrToReg { dst_x: u32, copy_off: u64, r_idx: usize, size: u64 },
+    CopyPtrToStack { off: u64, copy_off: u64, r_idx: usize, size: u64 },
+}
+
+fn align_up_u64(v: u64, align: u64) -> u64 {
+    let a = align.max(1);
+    let mask = a.wrapping_sub(1);
+    v.wrapping_add(mask) & !mask
+}
+
+fn scalar_float_format(types: &Types<'_>, c: Concrete) -> Option<bool> {
+    match types.view(c) {
+        View::Scalar(Ty::Float(Format::Binary32) | Ty::MaybeNan(Format::Binary32)) => Some(false),
+        View::Scalar(Ty::Float(Format::Binary64) | Ty::MaybeNan(Format::Binary64)) => Some(true),
+        _ => None,
+    }
+}
+
+/// Detect an AAPCS64 Homogeneous Floating-Point Aggregate (1..=4 fields all of `f32` or all of `f64`,
+/// packed without non-float fields or padding). Assumes `types.layout(root)` has already succeeded.
+#[partial]
+fn detect_hfa(types: &mut Types<'_>, root: Concrete, total_size: u64) -> Option<(bool, usize)> {
+    if total_size == 0 || total_size > 32 {
+        return None;
+    }
+    if scalar_float_format(types, root).is_some() {
+        return None;
+    }
+    let mut stack: Vec<(u64, Concrete)> = Vec::new();
+    stack.push((0, root));
+    let mut is_double_opt: Option<bool> = None;
+    let mut count: usize = 0;
+
+    while let Some((off, ty)) = stack.pop() {
+        let sz = match types.layout(ty) {
+            Ok(l) => l.size(),
+            Err(_) => return None,
+        };
+        if sz == 0 {
+            continue;
+        }
+        match types.view(ty) {
+            View::Scalar(Ty::Float(Format::Binary32) | Ty::MaybeNan(Format::Binary32)) => {
+                if let Some(d) = is_double_opt {
+                    if d {
+                        return None;
+                    }
+                } else {
+                    is_double_opt = Some(false);
+                }
+                count = count.wrapping_add(1);
+                if count > 4 {
+                    return None;
+                }
+            }
+            View::Scalar(Ty::Float(Format::Binary64) | Ty::MaybeNan(Format::Binary64)) => {
+                if let Some(d) = is_double_opt {
+                    if !d {
+                        return None;
+                    }
+                } else {
+                    is_double_opt = Some(true);
+                }
+                count = count.wrapping_add(1);
+                if count > 4 {
+                    return None;
+                }
+            }
+            View::Scalar(_) | View::Simd(..) | View::Const(_) | View::Witness(_) => {
+                return None;
+            }
+            View::MaybeUninit(inner) => {
+                stack.push((off, inner));
+            }
+            View::Array(elem, len) => {
+                if len > 4 {
+                    return None;
+                }
+                let elem_sz = match types.layout(elem) {
+                    Ok(l) => l.size(),
+                    Err(_) => return None,
+                };
+                let mut k = len;
+                while k > 0 {
+                    k = k.wrapping_sub(1);
+                    stack.push((off.wrapping_add(k.wrapping_mul(elem_sz)), elem));
+                }
+            }
+            View::Instance(_) => {
+                let Some(shape) = types.try_shape(ty) else {
+                    return None;
+                };
+                if shape.variant_count() != 1 || shape.tag().size() != 0 {
+                    return None;
+                }
+                let Some(fc) = shape.field_count(0) else {
+                    return None;
+                };
+                let mut k = fc;
+                while k > 0 {
+                    k = k.wrapping_sub(1);
+                    let Some((foff, fty)) = shape.field(0, k) else {
+                        return None;
+                    };
+                    stack.push((off.wrapping_add(foff), fty));
+                }
+            }
+        }
+    }
+
+    let is_double = is_double_opt?;
+    let elem_sz: u64 = if is_double { 8 } else { 4 };
+    if count >= 1 && count <= 4 && total_size == (count as u64).wrapping_mul(elem_sz) {
+        Some((is_double, count))
+    } else {
+        None
+    }
+}
+
+fn rattle_param_fp_off(r_idx: usize) -> i64 {
+    if r_idx < 6 {
+        (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
+    } else {
+        16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
+    }
+}
+
+/// Load `size` bytes (`1..=8`) from `[base + off]` into `dst` without reading past `base + off + size`.
+/// Uses `X11` as scratch when `size` is not 1/2/4/8.
+#[partial]
+fn emit_load_nbytes(b: &mut CodeBuf, dst: u32, base: u32, off: u64, size: u64) {
+    if size == 8 {
+        b.load_at(Width::B64, dst, base, off as i64);
+    } else if size == 4 {
+        b.load_at(Width::B32, dst, base, off as i64);
+    } else if size == 2 {
+        b.load_at(Width::B16, dst, base, off as i64);
+    } else if size == 1 {
+        b.load_at(Width::B8, dst, base, off as i64);
+    } else {
+        b.emit(movz(dst, 0, 0));
+        let mut bi: u64 = 0;
+        while bi < size && bi < 8 {
+            b.load_at(Width::B8, X11, base, off.wrapping_add(bi) as i64);
+            if bi > 0 {
+                b.emit(lsl_imm(X11, X11, bi.wrapping_mul(8) as u32));
+            }
+            b.emit(orr_reg(dst, dst, X11));
+            bi = bi.wrapping_add(1);
+        }
+    }
+}
+
+/// Store low `size` bytes (`1..=8`) of `src` into `[base + off]`. Uses `X11` as scratch if non-power-of-two.
+#[partial]
+fn emit_store_nbytes(b: &mut CodeBuf, src: u32, base: u32, off: u64, size: u64) {
+    if size == 8 {
+        b.store_at(Width::B64, src, base, off as i64);
+    } else if size == 4 {
+        b.store_at(Width::B32, src, base, off as i64);
+    } else if size == 2 {
+        b.store_at(Width::B16, src, base, off as i64);
+    } else if size == 1 {
+        b.store_at(Width::B8, src, base, off as i64);
+    } else {
+        let mut bi: u64 = 0;
+        while bi < size && bi < 8 {
+            if bi == 0 {
+                b.store_at(Width::B8, src, base, off as i64);
+            } else {
+                b.emit(lsr_imm(X11, src, bi.wrapping_mul(8) as u32));
+                b.store_at(Width::B8, X11, base, off.wrapping_add(bi) as i64);
+            }
+            bi = bi.wrapping_add(1);
+        }
+    }
+}
+
+/// Copy `size` bytes from `[src_base]` to `[dst_base + dst_off]`. Uses `X11` as scratch.
+#[partial]
+fn emit_memcpy_const(b: &mut CodeBuf, dst_base: u32, dst_off: u64, src_base: u32, size: u64) {
+    let mut off: u64 = 0;
+    while off.wrapping_add(8) <= size {
+        b.load_at(Width::B64, X11, src_base, off as i64);
+        b.store_at(Width::B64, X11, dst_base, dst_off.wrapping_add(off) as i64);
+        off = off.wrapping_add(8);
+    }
+    while off < size {
+        b.load_at(Width::B8, X11, src_base, off as i64);
+        b.store_at(Width::B8, X11, dst_base, dst_off.wrapping_add(off) as i64);
+        off = off.wrapping_add(1);
+    }
+}
+
+fn emit_load_word_src(b: &mut CodeBuf, src: WordSrc, dst: u32) {
+    match src {
+        WordSrc::RattleWord { r_idx, width } => {
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            if !matches!(width, Width::B64) {
+                b.emit(uxt(width, dst, dst));
+            }
+        }
+        WordSrc::RattleWordHi32 { r_idx } => {
+            b.load_at(Width::B64, dst, FP, rattle_param_fp_off(r_idx));
+            b.emit(lsr_imm(dst, dst, 32));
+        }
+        WordSrc::RattleDeref { r_idx, offset, size } => {
+            b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+            emit_load_nbytes(b, dst, X9, offset, size);
+        }
+    }
+}
+
+/// Emit an ARM64 AAPCS64 adapter bridging Rattle's internal ABI to an `extern "C"` / `extern "Rust"`
+/// foreign function in a dynamically linked library (`libSystem`/`libantt_facade.dylib` on macOS,
+/// `libc.so.6`/`libantt_facade.so`/custom `.so` on ARM64 Linux).
+///
+/// Handles integers, pointers, `bool` (masked on return), slices, opaque Rust `Box<T>`,
+/// `f32`/`f64` in `S0..S7`/`D0..D7`, HFAs (1..=4 floats), `u128`/`i128`, `#[repr(C)]` composites
+/// (`<=16 B` in registers and `>16 B` via caller-copy pointer / `X8` indirect return), and exact
+/// stack argument alignment (`8`-byte stride on Linux AAPCS64 vs natural packing on Darwin).
 #[partial]
 pub fn emit_foreign_adapter(
     crossing: &Crossing,
     types: &mut Types<'_>,
     got_slot: u32,
+    is_linux: bool,
 ) -> Result<CodeBuf, String> {
     let header = crossing.header().get();
     let mut g_args = Vec::new();
@@ -998,7 +1227,12 @@ pub fn emit_foreign_adapter(
         .instantiate(&header.generics, &g_args)
         .map_err(|_| String::from("arm64: foreign adapter instantiate failed"))?;
 
-    let mut c_args: Vec<(CArgSrc, u64)> = Vec::new();
+    let mut actions: Vec<CArgAction> = Vec::new();
+    let mut ngrn: u32 = 0;
+    let mut nsrn: u32 = 0;
+    let mut nsaa: u64 = 0;
+    let mut copy_area_off: u64 = 0;
+
     let mut r_idx: usize = 0;
     for pty in header.parameters.clone() {
         let concrete = env
@@ -1008,21 +1242,191 @@ pub fn emit_foreign_adapter(
             .layout(concrete)
             .map_err(|_| String::from("arm64: foreign adapter param layout failed"))?;
         let sz = layout.size();
+        let nat_align = layout.align().max(1);
+        let param_is_word = is_word_type(types, concrete);
+
         if crossing.is_slice(r_idx) {
-            c_args.push((CArgSrc::RattleDeref64 { r_idx, offset: 0 }, 8));
-            c_args.push((CArgSrc::RattleDeref64 { r_idx, offset: 8 }, 8));
+            let mut part: u64 = 0;
+            while part < 2 {
+                let src = WordSrc::RattleDeref {
+                    r_idx,
+                    offset: part.wrapping_mul(8),
+                    size: 8,
+                };
+                if ngrn < 8 {
+                    actions.push(CArgAction::GprReg { dst_x: ngrn, src });
+                    ngrn = ngrn.wrapping_add(1);
+                } else {
+                    nsaa = align_up_u64(nsaa, 8);
+                    actions.push(CArgAction::StackWord {
+                        off: nsaa,
+                        size: 8,
+                        src,
+                    });
+                    nsaa = nsaa.wrapping_add(8);
+                }
+                part = part.wrapping_add(1);
+            }
         } else if sz == 0 {
             // Skip ZST
-        } else if is_word_type(types, concrete) {
-            c_args.push((
-                CArgSrc::RattleWord {
+        } else if let Some(is_double) = scalar_float_format(types, concrete) {
+            let w = if is_double { Width::B64 } else { Width::B32 };
+            let src = WordSrc::RattleWord { r_idx, width: w };
+            if nsrn < 8 {
+                actions.push(CArgAction::FpReg {
+                    dst_v: nsrn,
+                    is_double,
+                    src,
+                });
+                nsrn = nsrn.wrapping_add(1);
+            } else {
+                let align = if is_linux { 8 } else { sz };
+                let slot = if is_linux { 8 } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                actions.push(CArgAction::StackWord {
+                    off: nsaa,
+                    size: slot,
+                    src,
+                });
+                nsaa = nsaa.wrapping_add(slot);
+            }
+        } else if let Some((is_double, count)) = detect_hfa(types, concrete, sz) {
+            let elem_sz: u64 = if is_double { 8 } else { 4 };
+            let elem_w = if is_double { Width::B64 } else { Width::B32 };
+            if nsrn.wrapping_add(count as u32) <= 8 {
+                let mut k: usize = 0;
+                while k < count {
+                    let src = if param_is_word {
+                        if k == 0 {
+                            WordSrc::RattleWord {
+                                r_idx,
+                                width: elem_w,
+                            }
+                        } else {
+                            WordSrc::RattleWordHi32 { r_idx }
+                        }
+                    } else {
+                        WordSrc::RattleDeref {
+                            r_idx,
+                            offset: (k as u64).wrapping_mul(elem_sz),
+                            size: elem_sz,
+                        }
+                    };
+                    actions.push(CArgAction::FpReg {
+                        dst_v: nsrn.wrapping_add(k as u32),
+                        is_double,
+                        src,
+                    });
+                    k = k.wrapping_add(1);
+                }
+                nsrn = nsrn.wrapping_add(count as u32);
+            } else {
+                nsrn = 8;
+                let align = if is_linux { elem_sz.max(8) } else { elem_sz };
+                let slot = if is_linux { align_up_u64(sz, 8) } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                if param_is_word {
+                    actions.push(CArgAction::StackWord {
+                        off: nsaa,
+                        size: sz,
+                        src: WordSrc::RattleWord {
+                            r_idx,
+                            width: Width::from_bytes(sz),
+                        },
+                    });
+                } else {
+                    actions.push(CArgAction::StackCopy {
+                        off: nsaa,
+                        r_idx,
+                        size: sz,
+                    });
+                }
+                nsaa = nsaa.wrapping_add(slot);
+            }
+        } else if sz <= 8 {
+            let src = if param_is_word {
+                WordSrc::RattleWord {
                     r_idx,
                     width: Width::from_bytes(sz),
-                },
-                sz,
-            ));
+                }
+            } else {
+                WordSrc::RattleDeref {
+                    r_idx,
+                    offset: 0,
+                    size: sz,
+                }
+            };
+            if ngrn < 8 {
+                actions.push(CArgAction::GprReg { dst_x: ngrn, src });
+                ngrn = ngrn.wrapping_add(1);
+            } else {
+                let align = if is_linux { 8 } else { nat_align.min(8) };
+                let slot = if is_linux { 8 } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                actions.push(CArgAction::StackWord {
+                    off: nsaa,
+                    size: slot,
+                    src,
+                });
+                nsaa = nsaa.wrapping_add(slot);
+            }
+        } else if sz <= 16 {
+            if nat_align == 16 && (ngrn & 1) != 0 {
+                ngrn = ngrn.wrapping_add(1);
+            }
+            if ngrn.wrapping_add(2) <= 8 {
+                actions.push(CArgAction::GprReg {
+                    dst_x: ngrn,
+                    src: WordSrc::RattleDeref {
+                        r_idx,
+                        offset: 0,
+                        size: 8,
+                    },
+                });
+                actions.push(CArgAction::GprReg {
+                    dst_x: ngrn.wrapping_add(1),
+                    src: WordSrc::RattleDeref {
+                        r_idx,
+                        offset: 8,
+                        size: sz.wrapping_sub(8),
+                    },
+                });
+                ngrn = ngrn.wrapping_add(2);
+            } else {
+                ngrn = 8;
+                let align = nat_align.max(8);
+                nsaa = align_up_u64(nsaa, align);
+                actions.push(CArgAction::StackCopy {
+                    off: nsaa,
+                    r_idx,
+                    size: sz,
+                });
+                nsaa = nsaa.wrapping_add(align_up_u64(sz, 8));
+            }
         } else {
-            return Err(String::from("arm64: unsupported foreign parameter size"));
+            // AAPCS64 Rule B.4: composite > 16 bytes passed by pointer to caller-allocated copy
+            let copy_align = nat_align.max(16);
+            copy_area_off = align_up_u64(copy_area_off, copy_align);
+            let this_copy = copy_area_off;
+            copy_area_off = copy_area_off.wrapping_add(align_up_u64(sz, 16));
+            if ngrn < 8 {
+                actions.push(CArgAction::CopyPtrToReg {
+                    dst_x: ngrn,
+                    copy_off: this_copy,
+                    r_idx,
+                    size: sz,
+                });
+                ngrn = ngrn.wrapping_add(1);
+            } else {
+                nsaa = align_up_u64(nsaa, 8);
+                actions.push(CArgAction::CopyPtrToStack {
+                    off: nsaa,
+                    copy_off: this_copy,
+                    r_idx,
+                    size: sz,
+                });
+                nsaa = nsaa.wrapping_add(8);
+            }
         }
         r_idx = r_idx.wrapping_add(1);
     }
@@ -1035,25 +1439,21 @@ pub fn emit_foreign_adapter(
         .map_err(|_| String::from("arm64: foreign adapter result layout failed"))?;
     let ret_sz = ret_layout.size();
     let ret_is_word = is_word_type(types, ret_concrete);
+    let ret_is_bool = matches!(types.view(ret_concrete), View::Scalar(Ty::Bool));
+    let ret_float = scalar_float_format(types, ret_concrete);
+    let ret_hfa = if ret_float.is_none() {
+        detect_hfa(types, ret_concrete, ret_sz)
+    } else {
+        None
+    };
+    let ret_indirect_x8 = ret_sz > 16 && ret_hfa.is_none();
 
-    // Compute exact Apple Silicon Darwin AAPCS64 stack argument offsets for c_args[8..]
-    let mut stack_plan: Vec<(CArgSrc, Width, u64)> = Vec::new();
-    let mut c_stack_off: u64 = 0;
-    let mut ci: usize = 8;
-    while ci < c_args.len() {
-        if let Some(&(src, sz)) = c_args.get(ci) {
-            let align = sz.max(1).min(8);
-            c_stack_off = c_stack_off.wrapping_add(align.wrapping_sub(1)) & !align.wrapping_sub(1);
-            stack_plan.push((src, Width::from_bytes(sz), c_stack_off));
-            c_stack_off = c_stack_off.wrapping_add(sz);
-        }
-        ci = ci.wrapping_add(1);
-    }
-    let c_stack_frame = c_stack_off.wrapping_add(15) & !15u64;
-    let total_frame = 64u64.wrapping_add(c_stack_frame);
+    let c_stack_frame = align_up_u64(nsaa, 16);
+    let copy_frame = align_up_u64(copy_area_off, 16);
+    let total_frame = 64u64.wrapping_add(c_stack_frame).wrapping_add(copy_frame);
 
     let mut b = CodeBuf::new();
-    // Prologue: save FP/LR, spill X8 (ResReg) at [FP-8], X0..X5 at [FP-16..-56]
+    // Prologue: save FP/LR, spill X8 (RES_REG) at [FP-8], incoming X0..X5 at [FP-16..-56]
     b.emit(stp_pre(FP, LR, SP, -2));
     b.emit(mov_sp(FP, SP));
     b.sub_const(SP, SP, total_frame);
@@ -1065,37 +1465,106 @@ pub fn emit_foreign_adapter(
     b.store_at(Width::B64, X4, FP, -48);
     b.store_at(Width::B64, X5, FP, -56);
 
-    // Helper: load CArgSrc into `dst` (using X9 as scratch)
-    // 1. Write outgoing C stack args (indices >= 8) into [SP + off]
-    let mut si: usize = 0;
-    while si < stack_plan.len() {
-        if let Some(&(src, w, off)) = stack_plan.get(si) {
-            emit_load_carg(&mut b, src, X10);
-            b.store_at(w, X10, SP, off as i64);
+    // 1. Perform all stack writes and >16 B argument copies first (before populating X0..X7)
+    let mut ai: usize = 0;
+    while ai < actions.len() {
+        if let Some(act) = actions.get(ai).copied() {
+            match act {
+                CArgAction::StackWord { off, size, src } => {
+                    emit_load_word_src(&mut b, src, X10);
+                    emit_store_nbytes(&mut b, X10, SP, off, size);
+                }
+                CArgAction::StackCopy { off, r_idx, size } => {
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    emit_memcpy_const(&mut b, SP, off, X9, size);
+                }
+                CArgAction::CopyPtrToReg { copy_off, r_idx, size, .. } => {
+                    let sp_copy = c_stack_frame.wrapping_add(copy_off);
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    emit_memcpy_const(&mut b, SP, sp_copy, X9, size);
+                }
+                CArgAction::CopyPtrToStack { off, copy_off, r_idx, size } => {
+                    let sp_copy = c_stack_frame.wrapping_add(copy_off);
+                    b.load_at(Width::B64, X9, FP, rattle_param_fp_off(r_idx));
+                    emit_memcpy_const(&mut b, SP, sp_copy, X9, size);
+                    b.add_const(X10, SP, sp_copy);
+                    b.store_at(Width::B64, X10, SP, off as i64);
+                }
+                CArgAction::GprReg { .. } | CArgAction::FpReg { .. } => {}
+            }
         }
-        si = si.wrapping_add(1);
+        ai = ai.wrapping_add(1);
     }
 
-    // 2. Write outgoing C register args (indices 0..8) into X0..X7
-    let reg_count = c_args.len().min(8);
-    let mut ri: usize = 0;
-    while ri < reg_count {
-        if let Some(&(src, _)) = c_args.get(ri) {
-            emit_load_carg(&mut b, src, arg_reg(ri));
+    // 2. Populate outgoing FP registers (V0..V7) and GPRs (X0..X7)
+    ai = 0;
+    while ai < actions.len() {
+        if let Some(act) = actions.get(ai).copied() {
+            match act {
+                CArgAction::FpReg { dst_v, is_double, src } => {
+                    emit_load_word_src(&mut b, src, X10);
+                    b.emit(fmov_from_gpr(is_double, dst_v, X10));
+                }
+                CArgAction::GprReg { dst_x, src } => {
+                    emit_load_word_src(&mut b, src, arg_reg(dst_x as usize));
+                }
+                CArgAction::CopyPtrToReg { dst_x, copy_off, .. } => {
+                    let sp_copy = c_stack_frame.wrapping_add(copy_off);
+                    b.add_const(arg_reg(dst_x as usize), SP, sp_copy);
+                }
+                CArgAction::StackWord { .. }
+                | CArgAction::StackCopy { .. }
+                | CArgAction::CopyPtrToStack { .. } => {}
+            }
         }
-        ri = ri.wrapping_add(1);
+        ai = ai.wrapping_add(1);
     }
 
-    // 3. Call foreign dylib GOT slot
+    // If C returns >16 B composite indirectly, pass Rattle's RES_REG directly in X8!
+    if ret_indirect_x8 {
+        b.load_at(Width::B64, RES_REG, FP, -8);
+    }
+
+    // 3. Call foreign GOT slot
     b.call_import(got_slot);
 
     // 4. Write C return value into Rattle's return location
-    if ret_sz > 0 && !ret_is_word {
-        b.load_at(Width::B64, X9, FP, -8);
-        if ret_sz == 16 {
-            b.emit(str_uoff(Width::B64, X0, X9, 0));
-            b.emit(str_uoff(Width::B64, X1, X9, 1));
+    if ret_sz > 0 {
+        if let Some(is_double) = ret_float {
+            b.emit(fmov_to_gpr(is_double, X0, 0));
+        } else if let Some((is_double, count)) = ret_hfa {
+            let elem_sz: u64 = if is_double { 8 } else { 4 };
+            let elem_w = if is_double { Width::B64 } else { Width::B32 };
+            if ret_is_word {
+                b.emit(fmov_to_gpr(is_double, X0, 0));
+                if count == 2 && !is_double {
+                    b.emit(fmov_to_gpr(false, X9, 1));
+                    b.emit(lsl_imm(X9, X9, 32));
+                    b.emit(orr_reg(X0, X0, X9));
+                }
+            } else {
+                b.load_at(Width::B64, X9, FP, -8);
+                let mut k: usize = 0;
+                while k < count {
+                    b.emit(fmov_to_gpr(is_double, X10, k as u32));
+                    b.store_at(elem_w, X10, X9, (k as i64).wrapping_mul(elem_sz as i64));
+                    k = k.wrapping_add(1);
+                }
+            }
+        } else if ret_sz <= 8 {
+            if ret_is_bool {
+                b.emit(movz(X9, 1, 0));
+                b.emit(and_reg(X0, X0, X9));
+            } else if !ret_is_word {
+                b.load_at(Width::B64, X9, FP, -8);
+                emit_store_nbytes(&mut b, X0, X9, 0, ret_sz);
+            }
+        } else if ret_sz <= 16 {
+            b.load_at(Width::B64, X9, FP, -8);
+            emit_store_nbytes(&mut b, X0, X9, 0, 8);
+            emit_store_nbytes(&mut b, X1, X9, 8, ret_sz.wrapping_sub(8));
         }
+        // ret_sz > 16 (non-HFA): C already wrote directly into [X8] (RES_REG)
     }
 
     // 5. Epilogue
@@ -1104,29 +1573,4 @@ pub fn emit_foreign_adapter(
     b.emit(RET);
     b.resolve_labels();
     Ok(b)
-}
-
-fn emit_load_carg(b: &mut CodeBuf, src: CArgSrc, dst: u32) {
-    match src {
-        CArgSrc::RattleWord { r_idx, width } => {
-            let fp_off: i64 = if r_idx < 6 {
-                (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
-            } else {
-                16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
-            };
-            b.load_at(Width::B64, dst, FP, fp_off);
-            if !matches!(width, Width::B64) {
-                b.emit(uxt(width, dst, dst));
-            }
-        }
-        CArgSrc::RattleDeref64 { r_idx, offset } => {
-            let fp_off: i64 = if r_idx < 6 {
-                (-16i64).wrapping_sub((r_idx as i64).wrapping_mul(8))
-            } else {
-                16i64.wrapping_add(((r_idx.wrapping_sub(6)) as i64).wrapping_mul(8))
-            };
-            b.load_at(Width::B64, X9, FP, fp_off);
-            b.load_at(Width::B64, dst, X9, offset);
-        }
-    }
 }
