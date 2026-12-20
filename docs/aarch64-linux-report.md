@@ -135,9 +135,44 @@ All 7 binaries cross-compiled cleanly and passed inside `linux/arm64` Docker:
 
 ---
 
-## 6. Phase 2 Roadmap
+## 6. Phase 2 — Dynamic Linking, Full AAPCS64 FFI & Native ARM64 Linux Compiler
 
-1. **Dynamic ELF64 + Foreign Shims (`--image`):** Add `PT_INTERP` (`/lib/ld-linux-aarch64.so.1` or musl), `PT_DYNAMIC` + `.rela.plt` / `.got.plt`, and AAPCS64 Linux foreign adapters so `rattle` itself can link `libantt_facade.so` on Linux ARM64.
-2. **Native ARM64 Linux Self-Hosting:** Build `libantt_facade.so` on `aarch64-linux` (Raspberry Pi 5, AWS Graviton, or ARM64 Docker) and run Stage 3 → Stage 4 byte-for-byte fixed-point self-hosting natively on Linux ARM64.
-3. **Relocatable Object & Library Emission (`.o` / `.a` / `.so`):** Export `#[no_mangle] pub extern "C"` entrypoints (e.g. `sentinel_safety_core` static archive `libsentinel_core.a`) for direct linking into Rust (`sentinel-d`), Android NDK (`arm64-v8a`), and iOS (`arm64-apple-ios`) hosts.
-4. **Optional ARMv8.1+ LSE Tuning Flag:** Expose `--cpu armv8.1-lse` (keeping ARMv8.0-A LL/SC as the safe default for Pi Zero 2 W / Cortex-A53) for higher throughput on Pi 5 / Graviton3+.
+Implemented on branch `feat/aarch64-linux-dynamic` (rebased onto `v0.1.3-arm64-macos`):
+
+### 6.1 Dual-Mode Static/Dynamic ELF64 Emitter (`linux_elf.rt`)
+- **Static-PIE remains the default** whenever a program has zero foreign imports and no `--image` (4 Phdrs, zero `PT_INTERP`, zero `PT_DYNAMIC`, runs `FROM scratch`).
+- **Dynamic-PIE ELF64** is emitted automatically whenever foreign imports (`extern "C"` / `extern "Rust"`) or `--image` are present:
+  - 8 Phdrs with 64 KiB W^X segment alignment: `PT_PHDR`, `PT_INTERP` (`/lib/ld-linux-aarch64.so.1`), 3× `PT_LOAD` (`R`, `R E`, `RW`), `PT_DYNAMIC`, `PT_NOTE` (`NT_GNU_BUILD_ID` — deterministic 20-byte SHA-256 build ID required by AnTT's artifact cache/verdict identification), and non-executable `PT_GNU_STACK`.
+  - Eager non-lazy binding (`DF_BIND_NOW`, `DF_1_PIE | DF_1_NOW`) via `.dynsym`, SysV `.hash`, `.dynstr`, `.rela.dyn` (`R_AARCH64_RELATIVE` = `1027` + `R_AARCH64_GLOB_DAT` = `1025`, handling glibc `STT_GNU_IFUNC` resolvers such as `strlen`), and `.got` (zero PLT stubs needed).
+  - `DT_NEEDED` for any `--image` shared library (listed first, with `DT_RUNPATH` split cleanly for `$ORIGIN/...`, `./...`, `/abs/dir/...`, or bare sonames) plus `libc.so.6`, `libm.so.6`, and `libpthread.so.0`.
+  - Linux ELF symbol names are emitted without Darwin's leading `_`.
+
+### 6.2 Hosted Dynamic Linux Runtime (`linux_runtime.rt`)
+- **`emit_start_dynamic`:** Boots through glibc's `__libc_start_main(rattle_c_main, argc, argv, NULL, NULL, rtld_fini, stack_end)` via GOT so `__environ`, `malloc`, stdio flushing, `atexit`, `.init_array`/`.fini_array`, and main-thread `TPIDR_EL0` are fully initialized before entering Rattle's `main`.
+- **`emit_spawn_dynamic`:** Spawns threads via `pthread_create` + `pthread_detach` (`pthread_attr_init` / `pthread_attr_setstacksize` / `pthread_attr_destroy`, 64 KiB-aligned stack, per-thread Rattle TLS via `mmap`), giving every worker thread a distinct glibc `TPIDR_EL0` TCB so concurrent calls into `libc` (`malloc`, `errno`, `pthread_self`) and Rust `libantt_facade.so` never share a TCB.
+
+### 6.3 Full AAPCS64 Foreign Adapter (`runtime.rt`) + `-O3` / Conditional Verdict Fixes (`lib.rt`, `proved.rt`, `hosted.rt`)
+- Upgraded `emit_foreign_adapter` for both Linux AAPCS64 (`8`-byte stack argument slots, fixing 9th+ scalar/bool stack arguments such as `compiler/antt/src/facade.rt::add_stored_interface`) and Darwin ARM64 (natural stack packing).
+- Added full AAPCS64 type support: `f32`/`f64` (`S0..S7`/`D0..D7` + stack spill), Homogeneous Floating-Point Aggregates (1..=4 `f32`/`f64`), `u128`/`i128` (even-register alignment), `#[repr(C)]` composites `<=16 B` (in `X0`/`X1`) and `>16 B` (Rule B.4 caller-allocated stack copy pointer + `X8` indirect return), slices `(ptr, len)`, opaque Rust `Box<T>`, and foreign `bool` return masking.
+- Fixed two shared ARM64 bugs across both `arm64-macos` and `aarch64-linux`:
+  1. Preserved `extern-crossing` metadata and type declarations across whole-program `-O3` MIR pruning (`compile_program_with_crossings`), enabling `-O3 --whole-program --no-fallback` with foreign libraries.
+  2. Forwarded `verdict.imports()` crossings from `hosted.rt` into `proved::arm64_image_with_crossings`, enabling formal AnTT conditional verdicts (`rattle verdict --image ... --axiom ...`) on both ARM64 targets.
+
+### 6.4 Phase 2 Verification Results (`linux/arm64` Docker, Debian 13 glibc 2.41)
+- **macOS Fixed-Point & Regressions:**
+  - `stage_dyn3/rattle == stage_dyn4/rattle` byte-for-byte identical (`56,055,280 B`, SHA-256 `d5f485fa4e035c0c916b4b6aa6adf46280f238ce518cb28b37e92e7c6c3fb06c`).
+  - `check_native.py` 6/6 PASS (`smoke`, `features`, `registers` at `--baseline` and `-O3`).
+  - Static-PIE `hello` still emits 4 Phdrs (zero `PT_INTERP`) and passes `FROM scratch`.
+- **Dynamic FFI Suite (`rattle/bootstrap/macos/tests/linux_arm64_dynamic/`):**
+  - Passed at both `--baseline` (`0` LSE / `100` LL/SC) and `-O3 --whole-program --no-fallback` (`0` LSE / `392` LL/SC): custom `libdyn_test.so` via `$ORIGIN`, `libc.so.6` (`abs`, `strlen` IFUNC, `malloc`/`free`, `htons`, `pthread_self`), `libm.so.6` (`ldexp`, `ldexpf`), `.init_array` + `getenv`, 11/12-arg Linux AAPCS64 stack stride, `f32`/`f64` + 10-float spill, HFAs (`PairF32`, `Vec2`, `Vec4F32`), `SmallMix <=16 B`, `Wide >16 B` (mutated in C without clobbering caller), `u128` even-reg alignment, and 8 concurrent `pthread_create` threads running 8,000 `malloc`/`free` calls with pairwise-distinct `pthread_self()` and isolated `#[thread_local]`.
+  - Direct `libc`-only `extern "C"` without `--image` passed (`exit=42`).
+- **Conditional AnTT Verdict (`verdict_dyn.rt`):**
+  - Proved and emitted dynamic-PIE ELFs (`135,184 B`) + `.axioms` at both baseline and `-O3 --no-fallback` (`exit=42` in Docker), and rejected missing `--axiom`.
+- **Full 210-Crate `rattle` Compiler + `libantt_facade.so` Native on ARM64 Linux:**
+  - Built native `aarch64-linux` `libantt_facade.so` (`62,861,320 B`, `282` exported `rattle_shim_*` symbols) and cross-linked 210-crate `rattle` (`55,945,920 B`, `0` LSE / `802` LL/SC opcodes, `NT_GNU_BUILD_ID` `1853e61c89b2ffa46f9c6bcf93b25186defb96d0`).
+  - Running natively inside `linux/arm64` Docker: compiled and ran static-PIE `hello` and `-O3` dynamic `dyn_suite`; checked all 42 AnTT logic libraries via `libantt_facade.so`; formally proved and executed both `proved_demo` (static-PIE, `exit=42`) and conditional `-O3` `verdict_dyn` (dynamic-PIE, `exit=42`).
+  - **Cross-host bit-for-bit link determinism:** ARM64 Linux `rattle` linked the 210 compiler MIR crates into a `55,945,920`-byte ELF **byte-for-byte identical** to the macOS cross-compiled binary (`5b21167b27c3c7baa9d1dd96d81a6ea7456bb6aa37a5c327eac3dbf67a2e1c77`).
+
+### 6.5 Remaining Roadmap
+1. **Relocatable Object & Library Emission (`.o` / `.a` / `.so`):** Export `#[no_mangle] pub extern "C"` entrypoints for direct linking into Rust, Android NDK (`arm64-v8a`), and iOS hosts.
+2. **Optional `musl` Dynamic Linker Flag (`--dynamic-linker`) & ARMv8.1+ LSE Tuning Flag (`--cpu armv8.1-lse`):** Keep `/lib/ld-linux-aarch64.so.1` and ARMv8.0-A LL/SC as the portable defaults while allowing Alpine/musl and Pi 5 / Graviton3+ tuning.
