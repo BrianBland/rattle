@@ -308,4 +308,9 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("setxattrat", 463, 101),
     ("exit_group", 231, 0),
     // End of the generated lines.
+    ("io_uring_setup", 425, 1),
+    ("io_uring_enter", 426, 15),
+    ("io_uring_register", 427, 11),
+    ("mmap_fd", 9, 28),
+    ("munmap_raw", 11, 0),
 ];

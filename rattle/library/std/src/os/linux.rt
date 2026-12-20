@@ -6626,4 +6626,61 @@ mod raw {
 
     #[system_call = "prctl_get_no_new_privs"]
     pub unsafe fn prctl_get_no_new_privs(number_1: u32, number_2: usize, number_3: usize, number_4: usize, number_5: usize) -> isize;
+
+    #[system_call = "io_uring_setup"]
+    pub unsafe fn io_uring_setup(entries: u32, params: *mut u8) -> isize;
+
+    #[system_call = "io_uring_enter"]
+    pub unsafe fn io_uring_enter(fd: u32, to_submit: u32, min_complete: u32, flags: u32, sig: *const u8, sz: usize) -> isize;
+
+    #[system_call = "io_uring_register"]
+    pub unsafe fn io_uring_register(fd: u32, opcode: u32, arg: *const u8, nr_args: u32) -> isize;
+
+    #[system_call = "mmap_fd"]
+    pub unsafe fn mmap_fd(addr: usize, len: usize, prot: u32, flags: u32, fd: u32, offset: usize) -> isize;
+
+    #[system_call = "munmap_raw"]
+    pub unsafe fn munmap_raw(addr: usize, len: usize) -> isize;
+}
+
+/// Set up a Linux `io_uring` instance (`params` must hold at least 120 bytes for `io_uring_params`).
+#[partial]
+#[unconfined]
+pub fn io_uring_setup(entries: u32, params: &mut [u8]) -> isize {
+    if params.len() < 120 {
+        return -22;
+    }
+    unsafe { raw::io_uring_setup(entries, params.as_mut_ptr()) }
+}
+
+/// Submit SQEs and/or wait for CQEs on a Linux `io_uring` fd.
+#[partial]
+#[unconfined]
+pub fn io_uring_enter(fd: u32, to_submit: u32, min_complete: u32, flags: u32) -> isize {
+    unsafe { raw::io_uring_enter(fd, to_submit, min_complete, flags, 0 as *const u8, 0) }
+}
+
+/// Register buffers, files, or ring options on a Linux `io_uring` fd.
+#[partial]
+#[unconfined]
+pub fn io_uring_register(fd: u32, opcode: u32, arg: Option<&[u8]>, nr_args: u32) -> isize {
+    let ptr = match arg {
+        Some(it) => it.as_ptr(),
+        None => 0 as *const u8,
+    };
+    unsafe { raw::io_uring_register(fd, opcode, ptr, nr_args) }
+}
+
+/// Map a file descriptor (such as an `io_uring` ring fd) into process memory.
+#[partial]
+#[unconfined]
+pub unsafe fn mmap_fd(addr: usize, len: usize, prot: u32, flags: u32, fd: u32, offset: usize) -> isize {
+    raw::mmap_fd(addr, len, prot, flags, fd, offset)
+}
+
+/// Unmap a raw address range previously mapped via `mmap_fd`.
+#[partial]
+#[unconfined]
+pub unsafe fn munmap_raw(addr: usize, len: usize) -> isize {
+    raw::munmap_raw(addr, len)
 }
