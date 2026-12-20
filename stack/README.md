@@ -2,6 +2,8 @@
 
 Open Rattle's own libraries for building whole apps in Rattle: the front end, the back end and the cloud side. Each one is its own crate in its own folder, so a change to one never touches another, and the repository root stays tidy.
 
+**New here? Start with [`GUIDE.md`](GUIDE.md):** it builds a small app with a page, a JSON API, a form, a login and PostgreSQL, and runs it with `rustc` and with Rattle in under an hour.
+
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|
 | [`ui`](ui/README.md) | Element tree, HTML rendering, diff and patch, SVG, the document head set from components, class lists, inline styles and scoped style sheets ([#254](https://github.com/openrattleorg/rattle/issues/254)), CSS modules with per-module class names ([#324](https://github.com/openrattleorg/rattle/issues/324)), fonts and favicon in the head ([#325](https://github.com/openrattleorg/rattle/issues/325)), utility classes with no Node ([#326](https://github.com/openrattleorg/rattle/issues/326)) (the core of a UI library) | | [#56](https://github.com/openrattleorg/rattle/issues/56) |
@@ -26,6 +28,7 @@ Open Rattle's own libraries for building whole apps in Rattle: the front end, th
 | [`docs`](docs/README.md) | The `docs` command: API pages made from a crate's doc comments, one per public module, every word escaped | | [#246](https://github.com/openrattleorg/rattle/issues/246) |
 | [`middleware`](middleware/README.md) | Layers around handlers (a function from handler to handler), CORS and gzip | `http`, `server`, `compress` | [#276](https://github.com/openrattleorg/rattle/issues/276) |
 | [`notes`](notes/README.md) | Example app using all of the above: a page, a JSON API, a binary | all four | [#69](https://github.com/openrattleorg/rattle/issues/69) |
+| [`guide`](guide/README.md) | The app that [`GUIDE.md`](GUIDE.md) builds, step by step: a page, a JSON API, a form, a login with a session and data in PostgreSQL. `notes` grown up | `ui`, `http`, `json`, `server`, `crypto`, `session`, `auth`, `postgres` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`cloud`](cloud/README.md) | A 300 KB container of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` | [#70](https://github.com/openrattleorg/rattle/issues/70) |
 | [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run and Kubernetes from one app description, non-root and read-only | | [#286](https://github.com/openrattleorg/rattle/issues/286) |
 | [`serverless`](serverless/README.md) | Runs the same router as an AWS Lambda function behind a function URL or API Gateway | `http`, `json`, `server`, `client` | [#287](https://github.com/openrattleorg/rattle/issues/287) |
@@ -61,6 +64,7 @@ stack/controls.py          # negative controls: each planted bug must fail its n
 stack/rattle.sh PACKAGE    # build the stack with the Rattle compiler in PACKAGE and run its tests
 stack\test.ps1 [CRATE...]  # test.sh on Windows, in PowerShell (see below)
 python3 -B stack/app/test.py  # a browser test; stack/chrome.py drives headless Chrome for each
+python3 -B stack/guide/test.py  # GUIDE.md against the real program (PostgreSQL too when PGHOST is set)
 ```
 
 Pass crate folder names to select which test suites run. The script then

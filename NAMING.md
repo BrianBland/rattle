@@ -43,6 +43,7 @@ Open Rattle follows Rust in naming. When Rust has a word for a thing, we use Rus
 | docs | Documentation |
 | files | Files served from a folder |
 | foreign | Code from another language |
+| guide | The step-by-step guide to building an app with the stack, and the app it builds |
 | http | HTTP |
 | jobs | Background jobs |
 | json | JSON |
