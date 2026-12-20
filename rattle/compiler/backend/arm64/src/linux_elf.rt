@@ -155,10 +155,18 @@ fn push_ehdr(out: &mut Vec<u8>, entry_offset: u64, phnum: u16) {
     push_u16(out, 0);            // e_shstrndx
 }
 
+const ZERO_PAGE: [u8; 4096] = [0u8; 4096];
+
 #[partial]
 fn pad_to(out: &mut Vec<u8>, target: u64) {
-    while (out.len() as u64) < target {
-        out.push(0);
+    let target_usize = target as usize;
+    while out.len() < target_usize {
+        let chunk = target_usize.wrapping_sub(out.len()).min(ZERO_PAGE.len());
+        if let Some(slice) = ZERO_PAGE.get(0..chunk) {
+            out.extend_from_slice(slice);
+        } else {
+            break;
+        }
     }
 }
 

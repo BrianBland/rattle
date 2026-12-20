@@ -49,12 +49,25 @@ fn push_fixed16(out: &mut Vec<u8>, s: &str) {
     }
 }
 
+const ZERO_PAGE: [u8; 4096] = [0u8; 4096];
+
 #[partial]
-fn push_zeros(out: &mut Vec<u8>, count: usize) {
-    let mut i: usize = 0;
-    while i < count {
-        out.push(0);
-        i = i.wrapping_add(1);
+fn push_zeros(out: &mut Vec<u8>, mut count: usize) {
+    while count > 0 {
+        let chunk = count.min(ZERO_PAGE.len());
+        if let Some(slice) = ZERO_PAGE.get(0..chunk) {
+            out.extend_from_slice(slice);
+        } else {
+            break;
+        }
+        count = count.wrapping_sub(chunk);
+    }
+}
+
+#[partial]
+fn pad_to(out: &mut Vec<u8>, target: usize) {
+    if target > out.len() {
+        push_zeros(out, target.wrapping_sub(out.len()));
     }
 }
 
@@ -69,9 +82,7 @@ fn build_imports_page(import_count: usize) -> Vec<u8> {
         push_u64(&mut out, entry);
         i = i.wrapping_add(1);
     }
-    while out.len() < PAGE_SIZE as usize {
-        out.push(0);
-    }
+    pad_to(&mut out, PAGE_SIZE as usize);
     out
 }
 
@@ -489,44 +500,32 @@ pub fn emit_executable(
     push_u32(&mut out, 0x0020_0085); // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE
     push_u32(&mut out, 0); // reserved
     out.extend_from_slice(&lc_all);
-    while out.len() < PAGE_SIZE as usize {
-        out.push(0);
-    }
+    pad_to(&mut out, PAGE_SIZE as usize);
 
     // Pointers section (padded to rodata_start)
     out.extend_from_slice(pointers);
-    while (out.len() as u64) < layout.rodata_start {
-        out.push(0);
-    }
+    pad_to(&mut out, layout.rodata_start as usize);
 
     // Rodata section (padded to text_start)
     out.extend_from_slice(rodata);
-    while (out.len() as u64) < layout.text_start {
-        out.push(0);
-    }
+    pad_to(&mut out, layout.text_start as usize);
 
     // Text section (padded to imports_start)
     out.extend_from_slice(text);
-    while (out.len() as u64) < layout.imports_start {
-        out.push(0);
-    }
+    pad_to(&mut out, layout.imports_start as usize);
 
     // Imports page (__DATA __got, 16 KiB)
     out.extend_from_slice(&imports_page);
 
     // Data section (padded to bss_start = linkedit_fileoff)
     out.extend_from_slice(data);
-    while (out.len() as u64) < layout.bss_start {
-        out.push(0);
-    }
+    pad_to(&mut out, layout.bss_start as usize);
 
     // __LINKEDIT: fixups + exports + strtab + padding to code_sig_off
     out.extend_from_slice(&fixups);
     out.extend_from_slice(&exports_bytes);
     out.extend_from_slice(&strtab_bytes);
-    while (out.len() as u64) < code_sig_off {
-        out.push(0);
-    }
+    pad_to(&mut out, code_sig_off as usize);
 
     // Embedded ad-hoc Apple Silicon LC_CODE_SIGNATURE (zero external codesign needed!)
     let sig = sha256::build_code_signature(&out, code_sig_off, layout.imports_start);

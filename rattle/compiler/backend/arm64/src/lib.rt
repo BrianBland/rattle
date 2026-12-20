@@ -16,12 +16,15 @@ mod buf;
 mod darwin;
 mod data;
 mod emit;
+mod incremental;
 mod linux_elf;
 mod linux_runtime;
 mod macho;
 mod ops;
 mod runtime;
 mod sha256;
+
+pub use incremental::Arm64Incremental;
 
 /// Target operating system & executable format for the ARM64 backend.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,7 +51,7 @@ use limits::CompilationConfig;
 use mir::{Constant, Declaration, Generics, PackedDeclaration, PackedFunction, Static};
 use std::collections::{HashMap, HashSet};
 
-fn align_up(v: u64, align: u64) -> u64 {
+pub(crate) fn align_up(v: u64, align: u64) -> u64 {
     let a = align.max(1);
     let rem = v.checked_rem(a).unwrap_or(0);
     if rem == 0 {
@@ -59,7 +62,7 @@ fn align_up(v: u64, align: u64) -> u64 {
 }
 
 #[partial]
-fn is_all_zero(bytes: &[u8]) -> bool {
+pub(crate) fn is_all_zero(bytes: &[u8]) -> bool {
     let mut i: usize = 0;
     while i < bytes.len() {
         if *bytes.get(i).unwrap_or(&0) != 0 {
@@ -70,14 +73,14 @@ fn is_all_zero(bytes: &[u8]) -> bool {
     true
 }
 
-fn push_u32_le(out: &mut Vec<u8>, v: u32) {
+pub(crate) fn push_u32_le(out: &mut Vec<u8>, v: u32) {
     out.push((v & 0xFF) as u8);
     out.push(((v >> 8) & 0xFF) as u8);
     out.push(((v >> 16) & 0xFF) as u8);
     out.push(((v >> 24) & 0xFF) as u8);
 }
 
-fn push_u64_le(out: &mut Vec<u8>, v: u64) {
+pub(crate) fn push_u64_le(out: &mut Vec<u8>, v: u64) {
     push_u32_le(out, (v & 0xFFFF_FFFF) as u32);
     push_u32_le(out, ((v >> 32) & 0xFFFF_FFFF) as u32);
 }
@@ -89,7 +92,7 @@ fn pad_to(out: &mut Vec<u8>, target_len: usize) {
     }
 }
 
-fn extract_crossing(id: ItemId, st: &Static<'_>) -> Option<Crossing> {
+pub(crate) fn extract_crossing(id: ItemId, st: &Static<'_>) -> Option<Crossing> {
     if let Constant::Aggregate(_, _, fields) = &st.initial {
         if let Some(raw) = fields.as_bytes() {
             if Crossing::is_in(id, raw) {
