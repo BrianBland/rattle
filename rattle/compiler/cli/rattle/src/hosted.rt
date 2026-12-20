@@ -43,7 +43,18 @@ pub fn write_executable(
             limits: verdict.limits(),
             runtime: arguments.runtime(),
         };
-        let image = proved::arm64_image(os, arguments, program, arguments.image, pool)?;
+        let mut crossings = Vec::new();
+        for import in verdict.imports() {
+            crossings.push(import.crossing());
+        }
+        let image = proved::arm64_image_with_crossings(
+            os,
+            arguments,
+            program,
+            &crossings,
+            arguments.image,
+            pool,
+        )?;
         ids.with_own()?;
 
         let list = axioms::list(verdict.imports(), logic_axioms);

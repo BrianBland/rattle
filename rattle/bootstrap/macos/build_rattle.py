@@ -276,12 +276,15 @@ def link_stage(
     main_crate: str,
     out_bin: Path,
     foreign_dylib: str | None = None,
+    target: str = "arm64-macos",
 ) -> Path:
     mir_files = [str(stage_dir / f"{crate_name(c)}.mir") for c in crates]
     cmd = [
         str(compiler),
         "arm64-link",
         "--unproved",
+        "--target",
+        target,
         "--library-crates",
         LIBRARY_CRATES,
         "--crate-name",

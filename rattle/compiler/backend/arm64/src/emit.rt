@@ -9,14 +9,13 @@ use crate::data::Interner;
 use crate::ops::*;
 use crate::runtime::{is_word_type, rt_key};
 use base::ItemId;
-use foreign::Crossing;
 use layout::{Concrete, Environment, Types, View};
 use mir::{
     AbortKind, BinaryOp, Body, BulkOp, Declaration, Entry, Format, Function, FunctionRef,
     GenericArg, ImplConstant, IntTy, Intrinsic, Local, Mask, Operand, Place, Projection, Rvalue,
     Statement, Ty, UnaryOp, VectorOp,
 };
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// Stack slot info for a local variable or parameter.
 #[derive(Clone, Copy)]
@@ -120,7 +119,7 @@ struct FnCtx<'a, 'b> {
     types: &'a mut Types<'b>,
     env: Environment,
     interner: &'a mut Interner,
-    foreign_adapters: &'a HashMap<u64, Crossing>,
+    foreign_adapters: &'a HashSet<u64>,
     homes: Vec<Home>,
     result_ty: Concrete,
     result_size: u64,
@@ -452,7 +451,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         match fref {
             FunctionRef::Function(id, gargs) => {
                 // Check if this is an extern foreign adapter call (`foreign_id(...)`)!
-                if self.foreign_adapters.contains_key(&id.to_bits()) {
+                if self.foreign_adapters.contains(&id.to_bits()) {
                     let fid = self.interner.intern_foreign(*id);
                     let key = ItemKey {
                         kind: KIND_FOREIGN_ADAPTER,
@@ -2504,7 +2503,7 @@ pub fn compile_function(
     func: &Function<'_>,
     generic_args: &[Concrete],
     interner: &mut Interner,
-    foreign_adapters: &HashMap<u64, Crossing>,
+    foreign_adapters: &HashSet<u64>,
     armv80_atomics: bool,
     short_branches: bool,
 ) -> Result<CodeBuf, String> {

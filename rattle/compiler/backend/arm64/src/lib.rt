@@ -28,7 +28,7 @@ mod sha256;
 pub enum Arm64Os {
     /// Apple Silicon macOS: 16 KiB self-signed Mach-O executable + libSystem + ARMv8.1 LSE atomics by default.
     Macos,
-    /// Linux aarch64: zero-dependency 64 KiB-aligned static-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics by default.
+    /// Linux aarch64: 64 KiB-aligned static-PIE or dynamic-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics by default.
     Linux,
 }
 
@@ -55,15 +55,17 @@ use crate::arm64::{b_rel, bl_rel, movk, movz};
 use crate::buf::*;
 use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
 use crate::data::{EncodedData, Interner};
+use crate::linux_runtime::LINUX_BASE_IMPORTS;
 use crate::macho::LayoutOffsets;
 use crate::runtime::rt_key;
 use base::ItemId;
 use codegen::Unit;
-use foreign::{Crossing, Role};
+pub use foreign::Crossing;
+use foreign::Role;
 use layout::{ItemMap, Types};
 use limits::CompilationConfig;
 use mir::{Constant, Declaration, Generics, PackedDeclaration, PackedFunction, Static};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn align_up(v: u64, align: u64) -> u64 {
     let a = align.max(1);
@@ -128,7 +130,7 @@ pub fn compile_program(
     compile_program_for(Arm64Os::Macos, crates, main_crate, foreign_dylib, limits)
 }
 
-/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static-PIE ELF64)
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static/dynamic-PIE ELF64)
 /// using the OS's default ARM64 CPU profile (`Armv81Lse` on macOS, `Armv80A` on Linux).
 #[partial]
 pub fn compile_program_for(
@@ -151,7 +153,34 @@ pub fn compile_program_for_cpu(
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
 ) -> Result<Vec<u8>, String> {
-    emit_program(os, cpu, crates, main_crate, foreign_dylib, limits, true)
+    emit_program(os, cpu, crates, crates, &[], main_crate, foreign_dylib, limits, true)
+}
+
+/// Compile a program whose MIR may have been transformed by whole-program O3 passes (`crates`),
+/// preserving foreign crossing metadata and type declarations from `original_crates` as well as
+/// explicit `extra_crossings` (supplied by conditional AnTT verdicts).
+#[partial]
+pub fn compile_program_with_crossings(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        cpu,
+        crates,
+        original_crates,
+        extra_crossings,
+        main_crate,
+        foreign_dylib,
+        limits,
+        true,
+    )
 }
 
 #[partial]
@@ -159,6 +188,8 @@ fn emit_program(
     os: Arm64Os,
     cpu: Arm64Cpu,
     crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
     main_crate: &str,
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
@@ -166,17 +197,33 @@ fn emit_program(
 ) -> Result<Vec<u8>, String> {
     let is_linux = matches!(os, Arm64Os::Linux);
     let armv80_atomics = matches!(cpu, Arm64Cpu::Armv80A);
-    if is_linux && foreign_dylib.is_some() {
-        return Err(String::from(
-            "error: `--image` is not supported for `--target aarch64-linux` yet (Phase 1 emits zero-dependency static-PIE ELF binaries)",
-        ));
-    }
     // 1. Index all MIR declarations, functions, statics, thread-locals, and foreign crossings
     let mut item_map = ItemMap::new(limits);
     let mut funcs: HashMap<u64, &PackedFunction> = HashMap::new();
     let mut statics: HashMap<u64, &PackedDeclaration> = HashMap::new();
     let mut locals: HashMap<u64, &PackedDeclaration> = HashMap::new();
-    let mut foreign_adapters: HashMap<u64, Crossing> = HashMap::new();
+    let mut owned_crossings: Vec<(u64, Crossing)> = Vec::new();
+    let mut foreign_adapter_ids: HashSet<u64> = HashSet::new();
+
+    // Seed type/item declarations and foreign crossings from `original_crates` first,
+    // because whole-program MIR pruning vacates unreferenced `extern-crossing` statics.
+    for unit in original_crates {
+        for d in unit.declarations() {
+            let decl = d.item().get();
+            item_map.insert(d.id(), &decl);
+            if let Declaration::Static(st) = &decl {
+                if let Some(crossing) = extract_crossing(d.id(), st) {
+                    if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                        let adapter = foreign::adapter_name(crossing.name().as_str());
+                        let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                        if foreign_adapter_ids.insert(adapter_bits) {
+                            owned_crossings.push((adapter_bits, crossing));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     for unit in crates {
         for f in unit.functions() {
@@ -191,8 +238,10 @@ fn emit_program(
                     if let Some(crossing) = extract_crossing(d.id(), st) {
                         if matches!(crossing.role(), Role::Import | Role::ShimImport) {
                             let adapter = foreign::adapter_name(crossing.name().as_str());
-                            let adapter_id = object::foreign_id(adapter.as_str());
-                            foreign_adapters.insert(adapter_id.to_bits(), crossing);
+                            let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                            if foreign_adapter_ids.insert(adapter_bits) {
+                                owned_crossings.push((adapter_bits, crossing));
+                            }
                         }
                     }
                 }
@@ -204,28 +253,64 @@ fn emit_program(
         }
     }
 
+    let mut foreign_adapters: HashMap<u64, &Crossing> = HashMap::new();
+    let mut ci: usize = 0;
+    while ci < owned_crossings.len() {
+        if let Some((bits, crossing)) = owned_crossings.get(ci) {
+            foreign_adapters.insert(*bits, crossing);
+        }
+        ci = ci.wrapping_add(1);
+    }
+    ci = 0;
+    while ci < extra_crossings.len() {
+        if let Some(&crossing) = extra_crossings.get(ci) {
+            if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                let adapter = foreign::adapter_name(crossing.name().as_str());
+                let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                foreign_adapter_ids.insert(adapter_bits);
+                foreign_adapters.insert(adapter_bits, crossing);
+            }
+        }
+        ci = ci.wrapping_add(1);
+    }
+
     let main_id = ItemId::root(main_crate).child("main");
     if !funcs.contains_key(&main_id.to_bits()) {
         return Err(format!("error: missing `{main_crate}::main`"));
     }
 
-    // 2. Initialize layout engine, interner, and Darwin libSystem GOT table
+    // 2. Initialize layout engine, interner, and OS GOT import tables
     let mut types = Types::new(&item_map);
     let mut interner = Interner::new();
 
-    let mut imports: Vec<DylibImport> = Vec::with_capacity(LIBSYSTEM_IMPORTS.len().wrapping_add(64));
-    let mut i: usize = 0;
-    while i < LIBSYSTEM_IMPORTS.len() {
-        if let Some(&sym) = LIBSYSTEM_IMPORTS.get(i) {
-            imports.push(DylibImport {
-                symbol: String::from(sym),
-                ordinal: 1,
-            });
-        }
-        i = i.wrapping_add(1);
-    }
+    let mut imports: Vec<DylibImport> = Vec::new();
+    let mut linux_imports: Vec<String> = Vec::new();
     let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
     let mut uses_foreign_dylib = false;
+    let mut linux_dynamic = is_linux && foreign_dylib.is_some();
+
+    let mut i: usize = 0;
+    if is_linux {
+        while i < LINUX_BASE_IMPORTS.len() {
+            if let Some(&sym) = LINUX_BASE_IMPORTS.get(i) {
+                let s = String::from(sym);
+                foreign_got_by_sym.insert(s.clone(), i as u32);
+                linux_imports.push(s);
+            }
+            i = i.wrapping_add(1);
+        }
+    } else {
+        imports.reserve(LIBSYSTEM_IMPORTS.len().wrapping_add(64));
+        while i < LIBSYSTEM_IMPORTS.len() {
+            if let Some(&sym) = LIBSYSTEM_IMPORTS.get(i) {
+                imports.push(DylibImport {
+                    symbol: String::from(sym),
+                    ordinal: 1,
+                });
+            }
+            i = i.wrapping_add(1);
+        }
+    }
 
     // 3. Seed worklist: Start first, then core runtime, then `main`
     let main_cid = interner.intern_callee(main_id, Vec::new());
@@ -253,6 +338,8 @@ fn emit_program(
     let mut data_items: Vec<(ItemKey, EncodedData)> = Vec::new();
     let mut bss_items: Vec<(ItemKey, u64, u64)> = Vec::new();
     let mut local_items: Vec<(ItemKey, u64, u64)> = Vec::new();
+    let mut linux_start_idx: Option<usize> = None;
+    let mut linux_spawn_idx: Option<usize> = None;
 
     let mut wi: usize = 0;
     while wi < interner.worklist.len() {
@@ -277,7 +364,7 @@ fn emit_program(
                 &func,
                 &callee.args,
                 &mut interner,
-                &foreign_adapters,
+                &foreign_adapter_ids,
                 armv80_atomics,
                 short_branches,
             )?;
@@ -338,6 +425,7 @@ fn emit_program(
         } else if key.kind == KIND_RUNTIME {
             if key.id == RT_START {
                 let buf = if is_linux {
+                    linux_start_idx = Some(code_items.len());
                     linux_runtime::emit_start(main_key)
                 } else {
                     runtime::emit_start(main_key)
@@ -384,6 +472,7 @@ fn emit_program(
                 code_items.push((key, buf));
             } else if key.id == RT_SPAWN {
                 let buf = if is_linux {
+                    linux_spawn_idx = Some(code_items.len());
                     linux_runtime::emit_spawn()
                 } else {
                     runtime::emit_spawn()
@@ -410,53 +499,84 @@ fn emit_program(
             let Some(&adapter_id) = interner.foreign_adapters.get(key.id as usize) else {
                 return Err(String::from("arm64: internal missing foreign adapter"));
             };
-            let Some(crossing) = foreign_adapters.get(&adapter_id.to_bits()) else {
+            let Some(&crossing) = foreign_adapters.get(&adapter_id.to_bits()) else {
                 return Err(String::from("arm64: internal missing foreign crossing"));
             };
-            if is_linux {
-                return Err(format!(
-                    "error: foreign function `{}` is not supported for `--target aarch64-linux` yet (Phase 1 emits zero-dependency static-PIE ELF binaries)",
-                    crossing.name().as_str()
-                ));
-            }
             let Some(sym) = crossing.symbol() else {
                 return Err(format!(
                     "arm64: foreign function `{}` has no symbol",
                     crossing.name().as_str()
                 ));
             };
-            let darwin_sym = format!("_{}", sym.as_str());
-            let got_slot = if let Some(&slot) = foreign_got_by_sym.get(&darwin_sym) {
-                slot
-            } else {
-                let needs_dylib = matches!(crossing.role(), Role::ShimImport)
-                    || foreign_dylib.is_some();
-                let ordinal: u8 = if needs_dylib {
-                    if foreign_dylib.is_none() {
-                        return Err(format!(
-                            "error: foreign function `{}` requires `--image <dylib>`",
-                            crossing.name().as_str()
-                        ));
-                    }
+            let got_slot = if is_linux {
+                linux_dynamic = true;
+                if matches!(crossing.role(), Role::ShimImport) && foreign_dylib.is_none() {
+                    return Err(format!(
+                        "error: foreign function `{}` requires `--image <shared-library>`",
+                        crossing.name().as_str()
+                    ));
+                }
+                if foreign_dylib.is_some() {
                     uses_foreign_dylib = true;
-                    2
+                }
+                let linux_sym = String::from(sym.as_str());
+                if let Some(&slot) = foreign_got_by_sym.get(&linux_sym) {
+                    slot
                 } else {
-                    1
-                };
-                let slot = imports.len() as u32;
-                imports.push(DylibImport {
-                    symbol: darwin_sym.clone(),
-                    ordinal,
-                });
-                foreign_got_by_sym.insert(darwin_sym, slot);
-                slot
+                    let slot = linux_imports.len() as u32;
+                    linux_imports.push(linux_sym.clone());
+                    foreign_got_by_sym.insert(linux_sym, slot);
+                    slot
+                }
+            } else {
+                let darwin_sym = format!("_{}", sym.as_str());
+                if let Some(&slot) = foreign_got_by_sym.get(&darwin_sym) {
+                    slot
+                } else {
+                    let needs_dylib = matches!(crossing.role(), Role::ShimImport)
+                        || foreign_dylib.is_some();
+                    let ordinal: u8 = if needs_dylib {
+                        if foreign_dylib.is_none() {
+                            return Err(format!(
+                                "error: foreign function `{}` requires `--image <dylib>`",
+                                crossing.name().as_str()
+                            ));
+                        }
+                        uses_foreign_dylib = true;
+                        2
+                    } else {
+                        1
+                    };
+                    let slot = imports.len() as u32;
+                    imports.push(DylibImport {
+                        symbol: darwin_sym.clone(),
+                        ordinal,
+                    });
+                    foreign_got_by_sym.insert(darwin_sym, slot);
+                    slot
+                }
             };
-            let buf = runtime::emit_foreign_adapter(crossing, &mut types, got_slot)?;
+            let buf = runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?;
             code_items.push((key, buf));
         }
     }
 
-    if imports.len() > 2048 {
+    // Upgrade Linux `_start` and `spawn` to hosted glibc (`__libc_start_main` + `pthread_create`)
+    // when emitting a dynamic-PIE ELF64 binary; static-PIE keeps raw `_start` + `clone(220)`.
+    if is_linux && linux_dynamic {
+        if let Some(idx) = linux_start_idx {
+            if let Some(slot) = code_items.get_mut(idx) {
+                slot.1 = linux_runtime::emit_start_dynamic(main_key);
+            }
+        }
+        if let Some(idx) = linux_spawn_idx {
+            if let Some(slot) = code_items.get_mut(idx) {
+                slot.1 = linux_runtime::emit_spawn_dynamic();
+            }
+        }
+    }
+
+    if !is_linux && imports.len() > 2048 {
         return Err(String::from("arm64: more than 2048 dynamic imports in GOT page"));
     }
 
@@ -486,7 +606,17 @@ fn emit_program(
 
     // B and BL span +/-128 MiB. For larger images select full-width calls instead.
     if short_branches && text_size > 0x0800_0000 {
-        return emit_program(os, cpu, crates, main_crate, foreign_dylib, limits, false);
+        return emit_program(
+            os,
+            cpu,
+            crates,
+            original_crates,
+            extra_crossings,
+            main_crate,
+            foreign_dylib,
+            limits,
+            false,
+        );
     }
 
     let mut data_rel: Vec<u64> = Vec::with_capacity(data_items.len());
@@ -528,15 +658,36 @@ fn emit_program(
     }
 
     let pointers_len = total_relocs.wrapping_mul(24);
+    let mut linux_dyn_plan: Option<linux_elf::DynamicPlan> = None;
     let layout = if is_linux {
-        linux_elf::compute_layout(
-            pointers_len,
-            rodata_size,
-            text_size,
-            data_size,
-            bss_size,
-            locals_size,
-        )
+        if linux_dynamic {
+            let active_linux_lib = if uses_foreign_dylib || foreign_dylib.is_some() {
+                foreign_dylib
+            } else {
+                None
+            };
+            let (l, plan) = linux_elf::compute_dynamic_layout(
+                pointers_len,
+                rodata_size,
+                text_size,
+                data_size,
+                bss_size,
+                locals_size,
+                &linux_imports,
+                active_linux_lib,
+            );
+            linux_dyn_plan = Some(plan);
+            l
+        } else {
+            linux_elf::compute_layout(
+                pointers_len,
+                rodata_size,
+                text_size,
+                data_size,
+                bss_size,
+                locals_size,
+            )
+        }
     } else {
         LayoutOffsets::compute(
             pointers_len,
@@ -679,8 +830,13 @@ fn emit_program(
                     };
                     let place_off = item_off.wrapping_add(r.offset);
                     let final_target = target_off.wrapping_add(r.addend);
+                    let reloc_type: u64 = if is_linux {
+                        linux_elf::R_AARCH64_RELATIVE
+                    } else {
+                        8
+                    };
                     push_u64_le(&mut pointers_bytes, place_off);
-                    push_u64_le(&mut pointers_bytes, 8); // R_RELATIVE
+                    push_u64_le(&mut pointers_bytes, reloc_type);
                     push_u64_le(&mut pointers_bytes, final_target);
                 }
                 ri = ri.wrapping_add(1);
@@ -689,16 +845,28 @@ fn emit_program(
         i = i.wrapping_add(1);
     }
 
-    // 9. Emit complete native ARM64 executable (Linux static-PIE ELF64 or macOS Mach-O)
+    // 9. Emit complete native ARM64 executable (Linux static/dynamic-PIE ELF64 or macOS Mach-O)
     if is_linux {
-        let image = linux_elf::emit_executable(
-            layout,
-            entry_offset,
-            &pointers_bytes,
-            &rodata_bytes,
-            &text_bytes,
-            &data_bytes,
-        );
+        let image = if let Some(ref plan) = linux_dyn_plan {
+            linux_elf::emit_dynamic_executable(
+                layout,
+                plan,
+                entry_offset,
+                &pointers_bytes,
+                &rodata_bytes,
+                &text_bytes,
+                &data_bytes,
+            )
+        } else {
+            linux_elf::emit_executable(
+                layout,
+                entry_offset,
+                &pointers_bytes,
+                &rodata_bytes,
+                &text_bytes,
+                &data_bytes,
+            )
+        };
         return Ok(image);
     }
 
