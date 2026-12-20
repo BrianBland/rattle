@@ -142,6 +142,8 @@ def cmd_build(args: argparse.Namespace) -> None:
     ]
     if lib_crates:
         cmd += ["--library-crates", lib_crates]
+    if getattr(args, "cpu", None):
+        cmd += ["--cpu", args.cpu]
     cmd += specs
     subprocess.run(cmd, cwd=RATTLE_DIR, check=True)
 
@@ -159,6 +161,8 @@ def cmd_prove(args: argparse.Namespace) -> None:
     ]
     if args.crate_name:
         cmd += ["--crate-name", args.crate_name]
+    if getattr(args, "cpu", None):
+        cmd += ["--cpu", args.cpu]
     for p in args.proof:
         cmd += ["--proof", p]
     cmd += [str(Path(args.input).resolve()), str(Path(args.output).resolve())]
@@ -307,6 +311,7 @@ def main() -> None:
     pb.add_argument("-o", "--output", required=True, help="Output executable path")
     pb.add_argument("--profile", choices=["minimal", "core", "bare", "std"], default="std")
     pb.add_argument("--target", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"], default="arm64-macos")
+    pb.add_argument("--cpu", choices=["armv8.0-a", "armv8.1-lse"], default=None, help="ARM64 atomic ISA profile (default: armv8.0-a on Linux, armv8.1-lse on macOS)")
     pb.add_argument("--crate-name", default=None)
     pb.add_argument("-j", "--jobs", type=int, default=8)
     pb.add_argument("--stage0", action="store_true", help="Use Stage 0 AnTT RattleMacOS backend instead of build/rattle")
@@ -318,6 +323,7 @@ def main() -> None:
     pp.add_argument("-o", "--output", required=True, help="Output verified executable path")
     pp.add_argument("--proof", action="append", default=[], help="AnTT proof file (e.g. Lib.antt=/path/to/proofs.antt)")
     pp.add_argument("--target", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"], default="arm64-macos")
+    pp.add_argument("--cpu", choices=["armv8.0-a", "armv8.1-lse"], default=None, help="ARM64 atomic ISA profile (default: armv8.0-a on Linux, armv8.1-lse on macOS)")
     pp.add_argument("--crate-name", default=None)
     pp.add_argument("-j", "--jobs", type=int, default=8)
     pp.set_defaults(func=cmd_prove)

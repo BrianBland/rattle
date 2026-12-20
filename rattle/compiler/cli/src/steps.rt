@@ -3,7 +3,7 @@
 
 //! What each step reads and writes.
 
-use crate::arguments::{Arguments, Target, has_name};
+use crate::arguments::{Arguments, Arm64Cpu, Target, has_name};
 use crate::disk::Summed;
 use crate::header::Kind;
 use crate::stored::{self, Input};
@@ -209,8 +209,14 @@ pub fn arm64_link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> 
         Target::Arm64Linux => arm64_macos::Arm64Os::Linux,
         _ => arm64_macos::Arm64Os::Macos,
     };
-    let image = arm64_macos::compile_program_for(
+    let cpu = match arguments.cpu {
+        Some(Arm64Cpu::Armv80A) => arm64_macos::Arm64Cpu::Armv80A,
+        Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
+        None => os.default_cpu(),
+    };
+    let image = arm64_macos::compile_program_for_cpu(
         os,
+        cpu,
         &units,
         arguments.crate_name,
         arguments.image,

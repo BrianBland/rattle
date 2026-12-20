@@ -16,7 +16,7 @@ ghost { from std.List use map };
 use crate::ids::Ids;
 use crate::{bodies, config, notes};
 use backend::{Built, Config, Program, Retry};
-use cli::arguments::{Arguments, Target};
+use cli::arguments::{Arguments, Arm64Cpu, Target};
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
 use object::Rope;
@@ -94,7 +94,19 @@ pub fn arm64_image(
         Some(changed) => changed.as_slice(),
         None => program.crates,
     };
-    arm64_macos::compile_program_for(os, units, arguments.crate_name, dylib, program.limits)
+    let cpu = match arguments.cpu {
+        Some(Arm64Cpu::Armv80A) => arm64_macos::Arm64Cpu::Armv80A,
+        Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
+        None => os.default_cpu(),
+    };
+    arm64_macos::compile_program_for_cpu(
+        os,
+        cpu,
+        units,
+        arguments.crate_name,
+        dylib,
+        program.limits,
+    )
 }
 
 /// The last `requires` is for a verdict with an `asm fn`.

@@ -123,6 +123,7 @@ def prove_standalone(
     threads: int,
     target: str,
     proof_files: list[str] | None = None,
+    cpu: str | None = None,
 ) -> None:
     hashes_file, checked_dir, libs = ensure_checked_logic(rattle, logic_cache, threads)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -179,8 +180,10 @@ def prove_standalone(
         "--output",
         str(out_bin),
         *logic_args,
-        str(theorem_file),
     ]
+    if cpu:
+        cmd_verdict += ["--cpu", cpu]
+    cmd_verdict.append(str(theorem_file))
     print(f"[prove] running verdict -> {out_bin} (target={target}) ...", flush=True)
     res = subprocess.run(cmd_verdict, cwd=RATTLE_DIR)
     if res.returncode != 0:
@@ -199,6 +202,7 @@ def main() -> None:
     ap.add_argument("--work", type=Path, default=REPO_DIR / "build" / "verify" / "proofs")
     ap.add_argument("--crate-name", default=None)
     ap.add_argument("--target", default="arm64-macos", choices=["arm64-macos", "aarch64-linux", "arm64-linux", "x86_64-linux"])
+    ap.add_argument("--cpu", default=None, choices=["armv8.0-a", "armv8.1-lse"])
     ap.add_argument("-j", "--threads", type=int, default=8)
     ap.add_argument("--proof", action="append", default=[], help="AnTT proof file (path or relname=path)")
     ap.add_argument("source", type=Path, help="Standalone .rt file to formally prove and compile")
@@ -216,6 +220,7 @@ def main() -> None:
         args.threads,
         args.target,
         proof_files=args.proof,
+        cpu=args.cpu,
     )
 
 

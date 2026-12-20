@@ -535,6 +535,34 @@ pub fn ldaddal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
     (w.bits() << 30) | 0x38E0_0000 | ((rs & 31) << 16) | rd_rn(rt, rn)
 }
 
+pub fn ldclral(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_1000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldeoral(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_2000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsetal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_3000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsmaxal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_4000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsminal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_5000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldumaxal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_6000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn lduminal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_7000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
 pub fn casal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
     (w.bits() << 30) | 0x08E0_FC00 | ((rs & 31) << 16) | rd_rn(rt, rn)
 }
