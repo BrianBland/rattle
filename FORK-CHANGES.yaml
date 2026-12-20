@@ -1070,3 +1070,6 @@ files:
   - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
+  - {"path": "antt/crates/antt-bytes/src/wire.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
+  - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
+  - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Test a checked file with a number past `u128::MAX` (anthropics/rattle#1462)"}
