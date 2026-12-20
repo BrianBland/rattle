@@ -1269,7 +1269,7 @@ files:
   - {"path": "antt/crates/antt-elab/src/session/operators.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
   - {"path": "antt/crates/antt-elab/src/session/tree.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
   - {"path": "antt/crates/antt-elab/src/tests/modules.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
-  - {"path": "antt/crates/antt-formats/src/rows.rs", "change": "edited", "why": "Refuse an interface number past u32::MAX and an unknown fixity word (anthropics/rattle#1560, #244)"}
+  - {"path": "antt/crates/antt-formats/src/rows.rs", "change": "edited", "why": "Refuse an interface number past u32::MAX and an unknown fixity word (anthropics/rattle#1560, #244); `items_named` names a sealed row too, so the held-item guard sees opaque definitions (anthropics/rattle#303)"}
   - {"path": "antt/crates/antt-formats/src/head.rs", "change": "edited", "why": "Refuse a second header line of a key that stands once (anthropics/rattle#1534, #245)"}
   - {"path": "antt/crates/antt-formats/src/archive.rs", "change": "edited", "why": "Refuse an interface that lists a module twice (anthropics/rattle#307, #250)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Link the example that calls a library from a Rust program, through a shared object"}
