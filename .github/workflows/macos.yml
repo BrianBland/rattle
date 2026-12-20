@@ -59,7 +59,7 @@ jobs:
         run: cargo build --release --locked --bin antt
 
       - name: Rebuild the compiler until it reproduces itself
-        run: python3 -B rattle/bootstrap/macos/rebuild_local.py -j 3
+        run: python3 -B rattle/bootstrap/macos/rebuild_local.py
 
       - name: Self-test
         run: ./rattle/bootstrap/macos/rattle-macos self-test
