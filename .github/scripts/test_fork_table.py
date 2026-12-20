@@ -12,6 +12,16 @@ class ForkTable(unittest.TestCase):
         rows = ft.rank([row("a/x", 3), row("b/x", 9), row("c/x", 3, 2), row("d/x", 3, 2, 5)])
         self.assertEqual([r["name"] for r in rows], ["b/x", "d/x", "c/x", "a/x"])
 
+    def test_readme_copy_is_markdown_with_ours_first_and_bold(self):
+        from datetime import datetime, timezone
+        rows = ft.rank([row(ft.OURS, 70, 5, 9), row("o/x", 23)])
+        md = ft.render_md(rows, rows[0], 41, datetime(2026, 12, 21, tzinfo=timezone.utc))
+        self.assertTrue(md.startswith(ft.START) and md.endswith(ft.END))
+        self.assertIn(f"| 1 | **[{ft.OURS}](https://github.com/{ft.OURS})** | 70 | 5 | 9 |", md)
+        self.assertIn("| 2 | [o/x](https://github.com/o/x) | 23 | 1 | 0 |", md)
+        self.assertIn("| Pull requests merged | 41 |", md)
+        self.assertIn("as of 21 December 2026", md)
+
     def test_claim_holds_only_when_we_lead(self):
         self.assertEqual(ft.problems([row(ft.OURS, 70), row("o/x", 23)]), [])
         self.assertTrue(ft.problems(ft.rank([row(ft.OURS, 20), row("o/x", 23)])))

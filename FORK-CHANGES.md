@@ -256,10 +256,11 @@ Rules:
 | `rattle/compiler/cli/rattle/src/config.rt` | edited | `object -O3 --target x86_64-windows` makes its workers for Windows (#294) |
 | `rattle/compiler/cli/src/arguments.rt` | edited | `--target`, and the steps that refuse `x86_64-windows` (#294), `build` too, since it writes only ELF files, except `link`, which only `link_windows` does (#294); a Windows program spells each source root with `/` (#291); `object -O3` takes the target too (#294) |
 | `rattle/compiler/cli/src/steps.rt` | edited | A step's session is told the target (#294); `link_inputs` refuses the Windows target and names `link_windows`, and `open_objects` is public for it |
-| `rattle/compiler/driver/src/modules.rt` | edited | For Windows, `NAME.windows.rt` takes the place of `NAME.rt` (#294) |
+| `rattle/compiler/driver/src/modules.rt` | edited | For Windows, `NAME.windows.rt` takes the place of `NAME.rt` (#294); a U+FEFF at the start of a source is dropped, as in rustc (#291) |
+| `rattle/compiler/driver/src/modules/included.rt` | edited | `include_str!` keeps a U+FEFF at the start of its file, as in rustc (#291) |
 | `rattle/compiler/driver/src/session.rt` | edited | The session holds the target (#294) |
 | `rattle/compiler/driver/src/outputs.rt` | edited | A crate's `#![targets]` is checked against the session's target, not always Linux (#294) |
-| `rattle/compiler/driver/tests/src/lib.rt` | edited | Run the tests of the twin rule (#294), of the Windows spelling of source roots (#291) and of `build` refusing the Windows target and of `link` taking it (#294) |
+| `rattle/compiler/driver/tests/src/lib.rt` | edited | Run the tests of the twin rule (#294), of a source's byte order mark (#291), of the Windows spelling of source roots (#291) and of `build` refusing the Windows target and of `link` taking it (#294) |
 | `rattle/tests/unproved/BUILD.bazel` | edited | Run the test of `--target`, the test of the Windows part of `std`, the test of the Windows twins of `std::path` and the test of the directory calls of the Windows part (#294) |
 | `rattle/compiler/driver/src/modules/again.rt` | edited | A reload checks the files with the same rule (#294) |
 | `antt/crates/antt/tests/mutual_confirmation_cost.rs` | edited | Mutual blocks cut by call components (#488): the side without sibling calls keeps its three functions joined in a ring, so both sides are still one whole block |

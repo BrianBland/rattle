@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Files, as Linux's calls say them and Windows does them: `openat`, `close`, `read`, `write`, `lseek`, `pread64`,
-//! `pwrite64` and the vector calls. Each function has the signature of the call in `os/linux.rt` (a count, or minus an
-//! errno), and `os/linux.windows.rt` calls it (the seam of #294, bound by `tests/unproved/std_windows/seam/areas.txt`).
+//! `pwrite64`, the vector calls, the status calls (`fstat`, `newfstatat`, `lstat`, `statx`), the control calls
+//! (`fsync`, `fdatasync`, `ftruncate`, `flock`, `fchmod`, `chmod`, `utimensat`) and the two that make descriptors
+//! (`fcntl_dupfd_cloexec`, `pipe2`). Each function has the signature of the call in `os/linux.rt` (a count, or minus
+//! an errno), and `os/linux.windows.rt` calls it (the seam of #294, bound by
+//! `tests/unproved/std_windows/seam/areas.txt`).
 //! Nothing here is proved, and no function has a contract.
 //!
 //! A descriptor is the handle itself (`handle.rt`), so there is no table of descriptors: `openat` answers what
@@ -27,6 +30,12 @@
 //! | `lseek` | `SetFilePointerEx` | `io` |
 //! | `pread64`, `pwrite64` | `ReadFile`, `WriteFile` with an offset, on a second handle that `ReOpenFile` makes for the call, so that the position stays | `positional` |
 //! | `readv`, `writev`, `preadv`, `pwritev`, `preadv2`, `pwritev2` | a loop over the buffers with the calls above | `vectored` |
+//! | `fstat`, `newfstatat`, `lstat`, `statx` | `GetFileInformationByHandle` and `GetFileInformationByHandleEx`, as the bytes of `struct stat` and `struct statx` | `stat`, `status` |
+//! | `fsync`, `fdatasync`, `ftruncate`, `flock`, `fchmod`, `chmod`, `utimensat` | `FlushFileBuffers`, `SetFileInformationByHandle`, `LockFileEx`, `SetFileTime` | `control` |
+//! | `fcntl_dupfd_cloexec`, `pipe2` | `DuplicateHandle`, `CreatePipe` | `descriptors` |
+//!
+//! None of the calls after `lseek` keeps anything between calls either: a call that needs more access than the
+//! descriptor has makes a second handle for itself (`ReOpenFile`, `query.rt`) and closes it again.
 //!
 //! What stays different from Linux (measured, or from Microsoft's pages; each is also said where it is decided):
 //!
@@ -41,16 +50,23 @@
 //!
 //! Reading and writing of descriptors 0 to 2 is `standard.rt`, the one place that needs the part `streams`.
 
+mod control;
+mod descriptors;
 mod io;
 mod open;
 pub mod positional;
 pub mod pure;
 mod query;
 mod standard;
+mod stat;
+pub mod status;
 mod vectored;
 
+pub use control::{chmod, fchmod, fdatasync, flock, fsync, ftruncate, utimensat};
+pub use descriptors::{fcntl_dupfd_cloexec, pipe2};
 pub use io::{close, lseek, read, write};
 pub use open::openat;
 pub use query::handle_for;
 pub use positional::{pread64, pwrite64};
+pub use stat::{fstat, lstat, newfstatat, statx};
 pub use vectored::{preadv, preadv2, pwritev, pwritev2, readv, writev};

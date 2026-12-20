@@ -51,7 +51,35 @@ The last command checks AnTT's standard library. Its last line should say how ma
 | 4. Open the pull request | Into `main`. Fill in the template, and say which AI model helped, if one did |
 | 5. Read the answer | Checks and a review come back, and we help fix what they find |
 
-The numbers for this fork (commits ahead of upstream, contributors, pull requests merged) are on [openrattle.org](https://openrattle.org/#forks), read from GitHub every five minutes.
+## How Open Rattle compares
+
+Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Built by `.github/scripts/fork_table.py`, the same script that writes the table on the website.
+
+<!-- forks:start -->
+
+| Open Rattle against upstream Rattle | Count |
+|---|---|
+| Commits upstream doesn't have | 1436 |
+| Contributors to those commits | 27 |
+| Pull requests merged | 609 |
+| Stars | 40 |
+
+| # | Fork | Own commits | Contributors | Stars |
+|---|---|---|---|---|
+| 1 | **[openrattleorg/rattle](https://github.com/openrattleorg/rattle)** | 1436 | 27 | 40 |
+| 2 | [cykaan/rattle-tr](https://github.com/cykaan/rattle-tr) | 131 | 1 | 1 |
+| 3 | [BppAur/rattle-macosx](https://github.com/BppAur/rattle-macosx) | 82 | 1 | 0 |
+| 4 | [xymoxy/rattle](https://github.com/xymoxy/rattle) | 59 | 3 | 6 |
+| 5 | [0xSufi/rattle](https://github.com/0xSufi/rattle) | 48 | 1 | 0 |
+| 6 | [wcygan/rattle](https://github.com/wcygan/rattle) | 46 | 1 | 0 |
+| 7 | [and3rn3t/rattle](https://github.com/and3rn3t/rattle) | 41 | 2 | 0 |
+| 8 | [irvinebroque/rattle](https://github.com/irvinebroque/rattle) | 33 | 2 | 0 |
+| 9 | [orbitalronin94/rattle](https://github.com/orbitalronin94/rattle) | 24 | 1 | 1 |
+| 10 | [rattlelang/rattle](https://github.com/rattlelang/rattle) | 22 | 2 | 5 |
+
+Numbers from GitHub as of 20 December 2026; [openrattle.org](https://openrattle.org/#forks) refreshes them every five minutes.
+
+<!-- forks:end -->
 
 ## Platform support
 

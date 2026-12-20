@@ -190,7 +190,7 @@ impl std::error::Error for Error {}
 // the sequence does not depend on the secret. Compiled only for tests.
 #[cfg(test)]
 thread_local! {
-    static OPS: std::cell::Cell<[u64; 3]> = const { std::cell::Cell::new([0; 3]) };
+    pub(crate) static OPS: std::cell::Cell<[u64; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
 /// Counts one operation of kind 0 (add), 1 (sub) or 2 (mul) in a test build.
@@ -207,19 +207,19 @@ fn count(_kind: usize) {}
 
 /// A number mod `p`, in Montgomery form (see `mont`): always below `p`.
 #[derive(Clone, Copy, Debug)]
-struct Fe(Limbs);
+pub(crate) struct Fe(pub(crate) Limbs);
 
 impl Fe {
     const ZERO: Fe = Fe([0; 4]);
-    const ONE: Fe = Fe(FIELD.one);
+    pub(crate) const ONE: Fe = Fe(FIELD.one);
 
     /// The number `x < 2^256` (any value is reduced).
-    const fn new(x: Limbs) -> Fe {
+    pub(crate) const fn new(x: Limbs) -> Fe {
         Fe(FIELD.to_mont(&x))
     }
 
     /// The number as limbs, below `p`.
-    fn to_limbs(self) -> Limbs {
+    pub(crate) fn to_limbs(self) -> Limbs {
         FIELD.from_mont(&self.0)
     }
 
@@ -228,7 +228,7 @@ impl Fe {
     }
 
     /// `1/self`, or 0 for 0.
-    fn invert(self) -> Fe {
+    pub(crate) fn invert(self) -> Fe {
         count(2); // as one operation; the squarings inside are the same for every value
         Fe(FIELD.inv(&self.0))
     }
@@ -259,7 +259,7 @@ impl std::ops::Mul for Fe {
 }
 
 /// The curve constant `b` of `y^2 = x^3 - 3x + b` (FIPS 186-5 D.1.2.3).
-const B: Fe = Fe::new([
+pub(crate) const B: Fe = Fe::new([
     0x3bce_3c3e_27d2_604b,
     0x651d_06b0_cc53_b0f6,
     0xb3eb_bd55_7698_86bc,
@@ -268,22 +268,22 @@ const B: Fe = Fe::new([
 
 /// A point of the curve, `(X : Y : Z)`; see the module doc.
 #[derive(Clone, Copy, Debug)]
-struct Point {
-    x: Fe,
-    y: Fe,
-    z: Fe,
+pub(crate) struct Point {
+    pub(crate) x: Fe,
+    pub(crate) y: Fe,
+    pub(crate) z: Fe,
 }
 
 impl Point {
     /// The point at infinity, `(0 : 1 : 0)`.
-    const IDENTITY: Point = Point {
+    pub(crate) const IDENTITY: Point = Point {
         x: Fe::ZERO,
         y: Fe::ONE,
         z: Fe::ZERO,
     };
 
     /// The base point `G` of FIPS 186-5 D.1.2.3.
-    const GENERATOR: Point = Point {
+    pub(crate) const GENERATOR: Point = Point {
         x: Fe::new([
             0xf4a1_3945_d898_c296,
             0x7703_7d81_2deb_33a0,
@@ -301,7 +301,7 @@ impl Point {
 
     /// `self + o`: Algorithm 4 of Renes, Costello and Batina for `a = -3`. The
     /// numbering of the steps is the paper's.
-    fn add(&self, o: &Point) -> Point {
+    pub(crate) fn add(&self, o: &Point) -> Point {
         let (x1, y1, z1) = (self.x, self.y, self.z);
         let (x2, y2, z2) = (o.x, o.y, o.z);
         let mut t0 = x1 * x2; // 1
@@ -351,7 +351,7 @@ impl Point {
     }
 
     /// `2 * self`: Algorithm 6 of Renes, Costello and Batina for `a = -3`.
-    fn double(&self) -> Point {
+    pub(crate) fn double(&self) -> Point {
         let (x, y, z) = (self.x, self.y, self.z);
         let mut t0 = x * x; // 1
         let t1 = y * y; // 2
@@ -410,7 +410,7 @@ impl Point {
     }
 
     /// The entry `table[index]`, reading all 16 entries and keeping one by a mask.
-    fn lookup(table: &[Point; 16], index: u64) -> Point {
+    pub(crate) fn lookup(table: &[Point; 16], index: u64) -> Point {
         let mut out = Point::IDENTITY;
         for (i, entry) in table.iter().enumerate() {
             out = Point::select(zero_mask(i as u64 ^ index), entry, &out);
@@ -437,14 +437,14 @@ impl Point {
     }
 
     /// True for the point at infinity (`Z = 0`).
-    fn is_identity(&self) -> bool {
+    pub(crate) fn is_identity(&self) -> bool {
         self.z.is_zero()
     }
 
     /// `(x, y)` with `x = X/Z` and `y = Y/Z`. For the point at infinity this is
     /// `(0, 0)`, which is not a point of the curve: check `is_identity` first
     /// when that can happen.
-    fn to_affine(&self) -> (Fe, Fe) {
+    pub(crate) fn to_affine(&self) -> (Fe, Fe) {
         let zi = self.z.invert();
         (self.x * zi, self.y * zi)
     }

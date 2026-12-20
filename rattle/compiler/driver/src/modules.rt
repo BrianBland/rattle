@@ -604,9 +604,32 @@ fn read<F: Files>(
     ))
 }
 
+/// U+FEFF in UTF-8. An editor such as Notepad writes it first in a file to say that the file is UTF-8.
+const BYTE_ORDER_MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// As rustc does, and as the Rust Reference says (input format, "Byte order mark removal"): a file's first
+/// character, if it is U+FEFF, is no part of the source. The source then starts after it, so the lines, the
+/// columns and the spans that every step reads are those of the same text with no mark. Only the first character:
+/// a U+FEFF anywhere else is a character that no token starts with, as it is in rustc.
+fn without_byte_order_mark(bytes: Vec<u8>) -> Vec<u8> {
+    if let Some(rest) = bytes.strip_prefix(&BYTE_ORDER_MARK) {
+        return rest.to_vec();
+    }
+    bytes
+}
+
+/// A module's source.
 fn read_source<F: Files>(files: &F, path: &str) -> Result<SourceFile, LoadError> {
-    let text = String::from_utf8(files.read(path).map_err(LoadError::Io)?).map_err(
-        |_| LoadError::NotUtf8,
-    )?;
+    let bytes = files.read(path).map_err(LoadError::Io)?;
+    decoded(without_byte_order_mark(bytes))
+}
+
+/// A file just as it is, for `include_str!`, which keeps a mark in rustc too.
+fn read_text<F: Files>(files: &F, path: &str) -> Result<SourceFile, LoadError> {
+    decoded(files.read(path).map_err(LoadError::Io)?)
+}
+
+fn decoded(bytes: Vec<u8>) -> Result<SourceFile, LoadError> {
+    let text = String::from_utf8(bytes).map_err(|_| LoadError::NotUtf8)?;
     SourceFile::new(text).map_err(|_| LoadError::TooLarge)
 }

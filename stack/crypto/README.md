@@ -28,6 +28,7 @@ wipe keys from memory. Do not rely on it to guard anything on the internet.
 | `random` | `fill(buf)`, `array::<N>()` | Bytes from the kernel's generator, all of them or an error: never a short fill, never a fallback. Unix only for now |
 | `x25519` | `public_key(secret)`, `shared_secret(secret, peer) -> Result` | RFC 7748; limbs mod 2^255 - 19; an error if the result is all zeros (RFC 9846 section 7.4.2). The raw `x25519(k, u)` is private on purpose |
 | `p256` | `SigningKey::from_bytes -> Result`, `public_key()`, `sign(message) -> Signature`; `Signature::to_bytes`, `to_der`, `from_bytes`, `from_der`; `VerifyingKey::from_bytes`, `verify` | ECDSA on P-256 with SHA-256 (FIPS 186-5), nonce by RFC 6979; strict DER and point checks when reading |
+| `ecdh_p256` | `SecretKey::generate`, `from_bytes`, `public_key() -> [u8;65]`, `shared_secret(peer) -> Result<[u8;32]>` | ECDH on P-256 for the `secp256r1` key share of TLS 1.3 (RFC 9846 sections 4.3.8.2 and 7.4.2): the peer's point is checked (form, range, curve), and a zero secret is refused |
 | `mont` | (private) | Montgomery arithmetic mod a 256-bit prime, four 64-bit limbs; used by `p256` for the field and the scalars |
 
 ## Status and what the tests show
@@ -312,6 +313,57 @@ windows with 4 doublings and an addition each, the table of 15 points, and two i
 OpenSSL does it several times faster with a comb on a precomputed table and special-form reductions; a TLS
 server signs once per handshake, so this is enough for now and can be improved later (a fixed-base table for
 `G`, which is no secret, would be the first step).
+
+## ECDH on P-256 (SP 800-56A, RFC 9846)
+
+The `secp256r1` key exchange of TLS 1.3, next to X25519. Plain Rust, `std` only, no `unsafe`. Tested and not proved,
+and no outside review. A side makes `SecretKey::generate()` (32 bytes from `random`, kept if they are in `1..n`),
+sends `public_key()` (the 65 bytes `04 || x || y` of a key share) and gets 32 bytes from `shared_secret(peer)`: the
+x-coordinate of `d * Q`, leading zeros kept.
+
+- **What is refused** (`Error::InvalidPublicKey` for each): any peer key that is not 65 bytes with the first byte
+  `04` (so the point at infinity, which SEC 1 writes as `00`, and the compressed and hybrid forms), a coordinate of
+  `p` or more, and a point that is not on `y^2 = x^3 - 3x + b`. These are the three checks of RFC 9846 section 4.3.8.2;
+  the group has prime order, so no check of the subgroup is needed. The result is refused too if it is the point at
+  infinity (cannot happen for a key in `1..n`) or 32 zero bytes (`Error::ZeroSharedSecret`). That second rule is
+  stricter than the primitive: a point with x = 0 is a legal result of ECDH, and Wycheproof's `valid` case 3 has it
+  (`EdgeCaseSharedSecret`); the test expects the refusal for it.
+- **Arithmetic.** The field is the Montgomery arithmetic of `mont` and the points are those of `p256`, with the
+  complete formulas of Renes, Costello and Batina (no exceptional case, so nothing to branch on). I read `mont.rs`
+  and the point code for what a secret could change: every `mont` function runs the same operations for every value
+  (masks and selects, a branch only on the public exponent of `pow` and in the constructor), and the point formulas are
+  one fixed list of field operations. So the field code is reused as it is. The loop that multiplies by the secret is
+  written out in `ecdh_p256.rs`: 64 windows of 4 bits from the top, each with 4 doublings and one addition, also for
+  zero bits, and the table entry is chosen by looking at all 16 and keeping one with a mask. A test counts the field
+  operations and requires the same number for scalars of every shape. **Nothing checks timing by machine**: the
+  compiler may turn a mask into a branch, and constant-time 64-bit multiplication is a property of today's
+  processors. The secret is not wiped from memory.
+- **Visibility.** `p256.rs` only changed in what it shows to the crate (`Fe`, `Point` and their functions are
+  `pub(crate)`, and so is the operation counter of the tests); no line of its code changed.
+
+### Tests
+
+`stack/test.sh crypto` runs 357 cases of Wycheproof (`ecdh_secp256r1_ecpoint_test.json`, all 355, and the 2 cases of
+`ecdh_secp256r1_test.json` whose public key is a point with a modified coordinate and not an ASN.1 fault: 329 `valid`
+with the secret of the file, 1 `valid` whose secret is all zero and is refused, 26 `invalid` and 1 `acceptable`, a
+compressed point, refused), the 25 P-256 vectors of NIST's CAVP ECC CDH primitive test (our key has the public key
+`QIUT`, and the secret with `QCAVS` is `ZIUT`), and 50 pairs of keys that OpenSSL made. Each vector file carries its
+source, commit or hash and license in its header (`src/ecdh_p256_vectors.rs`). Not run: the other 610 cases of
+`ecdh_secp256r1_test.json`, which test an ASN.1 reader that this module does not have (public keys in an X.509
+`SubjectPublicKeyInfo`, curves given as parameters, bad lengths); 346 of them have a point and a key that the other file
+has. Other tests: the public key against the ECDSA code's for the keys 1, 2, 255, `n - 1`, 2^255 and random ones; both
+sides of random pairs; every form of a bad key share; a coordinate of `p` or more (a point with x = 5 and `x + p`, a
+point with y = 5 and `y + p`); points off the curve; the zero secret (the point with x = 0 and the key 1); the
+multiplication by `n` (the point at infinity); the key range; `generate` with a source of bad, failing and dead
+candidates; and the count of field operations. Every guard has a planted bug in `stack/controls.py`.
+
+Another implementation, on request. `openssl` cannot be started from a test (Rattle's `std` has no
+`process::Command`), so a script makes the cases and the test reads them:
+
+    python3 stack/crypto/outside_ecdh.py 500 > cases.txt     # says why and writes nothing if there is no openssl
+    RATTLE_P256_ECDH_CASES=cases.txt $STACK_OUT/crypto-tests ecdh_p256::tests::openssl_cases_from_a_new_run --nocapture
+
+Without the variable that test prints "skipped" and the reason, and passes.
 
 ## Next
 

@@ -905,6 +905,117 @@ mod shutdown {
     }
 }
 
+/// A shortage of the system costs a connection, never the server: `accept`
+/// and thread starts are replaced by scripts, so no limit of the machine is
+/// needed to run them.
+mod shortage {
+    use super::{read_answer, router, status};
+    use crate::{accept_connections, Patience, Server};
+    use std::io::{self, ErrorKind, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// A client that has written `request` (nothing, if empty), and the server's end of it. A client that
+    /// wrote and is then refused would see a reset, not the answer, since the server closes with
+    /// the request unread; the refusal tests here send nothing.
+    fn pair(listener: &TcpListener, request: &[u8]) -> (TcpStream, TcpStream) {
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        if !request.is_empty() {
+            client.write_all(request).unwrap();
+        }
+        let (server, _) = listener.accept().unwrap();
+        (client, server)
+    }
+
+    fn patience(failures: u32) -> Patience {
+        Patience { wait: Duration::ZERO, failures }
+    }
+
+    fn no_descriptors() -> io::Error {
+        io::Error::other("too many open files")
+    }
+
+    fn real_spawn(job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        std::thread::spawn(job);
+        Ok(())
+    }
+
+    #[test]
+    fn an_accept_that_fails_is_tried_again_and_the_next_connection_is_served() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server::new(TcpListener::bind("127.0.0.1:0").unwrap()).unwrap();
+        let (mut client, stream) = pair(&listener, b"GET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
+        // Six that the client caused do not count against the five that may fail in a row.
+        let mut script: Vec<io::Result<TcpStream>> = (0..6).map(|_| Err(ErrorKind::ConnectionAborted.into())).collect();
+        script.extend((0..5).map(|_| Err(no_descriptors())));
+        script.push(Ok(stream));
+        let mut script = script.into_iter();
+        let shared = Arc::clone(&server.shared);
+        let mut accept = move || {
+            script.next().unwrap_or_else(|| {
+                // The script is done: the server is told to stop, and its next accept fails.
+                shared.stopping.store(true, Ordering::SeqCst);
+                Err(no_descriptors())
+            })
+        };
+        let routes = Arc::new(router(Arc::new(AtomicUsize::new(0))));
+        let end = accept_connections(&mut accept, &real_spawn, patience(5), &routes, &server.shared);
+        assert!(end.is_ok(), "{end:?}");
+        let out = read_answer(&mut client);
+        assert_eq!(status(&out), "200", "{out}");
+    }
+
+    #[test]
+    fn accepts_that_keep_failing_end_the_loop_with_the_last_error_after_the_patience() {
+        let server = Server::new(TcpListener::bind("127.0.0.1:0").unwrap()).unwrap();
+        let tries = AtomicUsize::new(0);
+        let mut accept = || {
+            tries.fetch_add(1, Ordering::SeqCst);
+            Err(no_descriptors())
+        };
+        let routes = Arc::new(router(Arc::new(AtomicUsize::new(0))));
+        let end = accept_connections(&mut accept, &real_spawn, patience(3), &routes, &server.shared);
+        assert_eq!(end.unwrap_err().to_string(), "too many open files");
+        // three may fail, the fourth ends it
+        assert_eq!(tries.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_connection_that_gets_no_thread_is_answered_503_and_gives_its_place_back() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server::new(TcpListener::bind("127.0.0.1:0").unwrap()).unwrap();
+        let (mut first, one) = pair(&listener, b"");
+        let (mut second, two) = pair(&listener, b"");
+        let mut script = vec![Ok(one), Ok(two)].into_iter();
+        let shared = Arc::clone(&server.shared);
+        let mut accept = move || {
+            script.next().unwrap_or_else(|| {
+                shared.stopping.store(true, Ordering::SeqCst);
+                Err(no_descriptors())
+            })
+        };
+        let refused = AtomicUsize::new(0);
+        let routes = Arc::new(router(Arc::new(AtomicUsize::new(0))));
+        let none = |_job| {
+            refused.fetch_add(1, Ordering::SeqCst);
+            Err(io::Error::from(ErrorKind::WouldBlock))
+        };
+        accept_connections(&mut accept, &none, patience(5), &routes, &server.shared).unwrap();
+        assert_eq!(refused.load(Ordering::SeqCst), 2);
+        for client in [&mut first, &mut second] {
+            let mut out = String::new();
+            client.read_to_string(&mut out).unwrap();
+            assert_eq!(status(&out), "503", "{out}");
+            assert!(out.contains("Connection: close"), "{out}");
+        }
+        // Nothing is left open: a stop would wait for these forever.
+        let state = server.shared.state();
+        assert_eq!((state.open, state.conns.len()), (0, 0));
+    }
+}
+
 fn sized() -> Router<Handler> {
     let five = |length: u64| {
         let mut left = vec![b"ab".to_vec(), b"cde".to_vec()].into_iter();

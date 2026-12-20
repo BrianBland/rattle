@@ -15,13 +15,14 @@
 #  * for `--target x86_64-windows`, std compiles, and a program that uses `std::os::windows` compiles against it,
 #    while for Linux the same program does not;
 #  * the standard streams, the clocks, random bytes and exit are bound to `streams`, the calls of the part `files`
-#    (`openat`, `close`, `read`, `write`, `lseek`, `pread64`, `pwrite64` and the vector calls) to `files`, and `nanosleep`
-#    to `threads`, and a part with another signature is refused;
-#  * `wide.rt`, `error.rt`, `consts.rt`, `files/pure.rt`, `paths/pure.rt`, `net/pure.rt` and `net/descriptor.rt`, which
-#    are plain code, run here, in a program that has them as modules (the UTF-8 and UTF-16 conversions, the table of
-#    errors, Linux's `open` flags as Windows' arguments, the shape of names, the families, flags and poll events of
-#    sockets, which descriptors are sockets), and so do `streams/pure.rt` (text conversion and clock arithmetic) and
-#    `threads/pure.rt` (what a `timespec` asks for, in ticks, milliseconds and counts);
+#    (`openat`, `close`, `read`, `write`, `lseek`, `pread64`, `pwrite64`, the vector calls, the status calls and the
+#    control calls) to `files`, and `nanosleep` to `threads`, and a part with another signature is refused;
+#  * `wide.rt`, `error.rt`, `consts.rt`, `files/pure.rt`, `files/status.rt`, `paths/pure.rt`, `net/pure.rt` and
+#    `net/descriptor.rt`, which are plain code, run here, in a program that has them as modules (the UTF-8 and UTF-16
+#    conversions, the table of errors, Linux's `open` flags as Windows' arguments, the shape of names, the time and mode
+#    conversions of the status calls, the families, flags and poll events of sockets, which descriptors are sockets),
+#    and so do `streams/pure.rt` (text conversion and clock arithmetic) and `threads/pure.rt` (what a `timespec` asks
+#    for, in ticks, milliseconds and counts);
 #  * `files/positional/pure.rt` (which offsets and lengths Linux refuses, what a vector loop does after a short or failed step)
 #    runs here too, in a program of its own, `std_windows/positional_helpers/`;
 #  * the same for the plain code of `os/windows/env/` (the command line's rules against the C runtime's answers for 54
@@ -117,13 +118,16 @@ python3 "$seam/gen.py" --check "$library/std/src" || { echo "regenerate the twin
 python3 "$here/std_windows/twins/check.py" "$library/std/src" ||
     { echo "read std_windows/twins/check.py's message"; exit 1; }
 
-# The part `files` is bound: each of its calls has a body that calls it, in the twin of `os/linux.rt` and in the twin of
-# `intrinsics.rt`.
-for call in openat close read write lseek; do
-    for twin in os/linux.windows.rt intrinsics.windows.rt; do
-        grep -q "crate::os::windows::files::$call(" "$library/std/src/$twin" ||
-            { echo "the call $call is not bound to files::$call in $twin"; exit 1; }
-    done
+# The part `files` is bound: each of its calls has a body that calls it in the twin of `os/linux.rt`, and the calls that
+# `intrinsics.rt` has too in the twin of `intrinsics.rt`.
+for call in openat close read write lseek fstat newfstatat lstat statx fsync fdatasync ftruncate flock fchmod chmod \
+    utimensat fcntl_dupfd_cloexec pipe2; do
+    grep -q "crate::os::windows::files::$call(" "$library/std/src/os/linux.windows.rt" ||
+        { echo "the call $call is not bound to files::$call in os/linux.windows.rt"; exit 1; }
+done
+for call in openat close read write lseek fstat newfstatat fsync fdatasync ftruncate; do
+    grep -q "crate::os::windows::files::$call(" "$library/std/src/intrinsics.windows.rt" ||
+        { echo "the call $call is not bound to files::$call in intrinsics.windows.rt"; exit 1; }
 done
 
 # The positional and vector calls of `files` are bound too: `pread64` and `pwrite64` in both twins, the vector calls (which
@@ -242,23 +246,30 @@ fi
 grep -q 'windows' errors || { echo "the error for a Linux program that uses std::os::windows does not name it"; cat errors; exit 1; }
 
 # The programs that run on Windows (`std_windows/files/`) compile for it. Nothing here runs them.
-for program in calls public positional offsets stream_vectored sockets; do
+for program in calls public positional offsets stream_vectored status control socketcalls descriptors metadata; do
     rm -rf "program-$program"
     mkdir "program-$program"
-    cp "$here/std_windows/files/$program.rt" "program-$program/app.rt"
+    case $program in
+        status|control|socketcalls|descriptors)
+            cat "$here/std_windows/files/$program.rtpart" "$here/std_windows/files/common.rtpart" \
+                > "program-$program/app.rt" ;;
+        *) cp "$here/std_windows/files/$program.rt" "program-$program/app.rt" ;;
+    esac
     app windows "program-$program" app.rt --target x86_64-windows
 done
 
-# `wide.rt`, `error.rt`, `consts.rt`, `types.rt`, `files/pure.rt`, `paths/pure.rt` and `net/names.rt` are plain code
-# that does not need Windows, so they run here, as modules of a program.
+# `wide.rt`, `error.rt`, `consts.rt`, `types.rt`, `files/pure.rt`, `files/status.rt`, `paths/pure.rt`, `streams/pure.rt`
+# and `net/names.rt` are plain code that does not need Windows, so they run here, as modules of a program.
 rm -rf helpers
 cp -r "$here/std_windows/helpers" helpers
 mkdir -p helpers/os/windows/files helpers/os/windows/net helpers/os/windows/paths
 for module in wide error consts; do cp "$library/std/src/os/windows/$module.rt" helpers/os/windows/; done
-cp "$library/std/src/os/windows/files/pure.rt" helpers/os/windows/files/
+cp "$library/std/src/os/windows/files/pure.rt" "$library/std/src/os/windows/files/status.rt" helpers/os/windows/files/
 cp "$library/std/src/os/windows/paths/pure.rt" helpers/os/windows/paths/
 cp "$library/std/src/os/windows/net/descriptor.rt" "$library/std/src/os/windows/net/names.rt" "$library/std/src/os/windows/net/pure.rt" helpers/os/windows/net/
 cp "$library/std/src/os/windows/types.rt" helpers/os/windows/
+mkdir -p helpers/os/windows/streams
+cp "$library/std/src/os/windows/streams/pure.rt" helpers/os/windows/streams/
 app linux helpers main.rt
 objects=()
 for crate in "${crates[@]}"; do
@@ -266,16 +277,25 @@ for crate in "${crates[@]}"; do
 done
 "$rattle" link --unproved --library-crates "$list" --crate-name app --output helpers.exe app.linux "${objects[@]}"
 chmod +x helpers.exe
+# The layout of `struct stat` and `struct statx` that this machine's headers give (x86-64 Linux), which the helper
+# program reads back from the bytes of `files/status.rt`.
+cc -o layout "$here/std_windows/files/layout.c" || { echo "layout.c does not compile"; exit 1; }
+./layout > layout.txt
 status=0
 ./helpers.exe > helpers.out || status=$?
 [[ $status == 0 ]] || { echo "helpers.exe exits with $status, the number of the check that failed"; exit 1; }
-# The program says how many checks it ran. That is 11 of main's own and the last number that `files_checks` can return
-# (the largest `return N;` of the source), so a program that does not run its checks, or a check that is added and not
-# counted, fails here.
+# The program says how many checks it ran. That is 11 of main's own, the last number that `files_checks` can return
+# and the last that `status_checks` and `layout_checks` can (the largest `return N;` of each in the source), so a
+# program that does not run its checks, or a check that is added and not counted, fails here.
 ran=$(sed -n 's/^helpers: \([0-9]*\) checks passed$/\1/p' helpers.out)
-last=$(grep -o 'return [0-9]*;' "$here/std_windows/helpers/main.rt" | grep -o '[0-9]*' | sort -n | tail -1)
-[[ -n $ran && $ran == $((11 + last)) ]] ||
-    { echo "helpers.exe ran '${ran:-no}' checks, the source has $((11 + last))"; cat helpers.out; exit 1; }
+source=$here/std_windows/helpers/main.rt
+in_status=$(awk '/^fn (status|layout)_checks/ { on = 1 } on { print } on && /^}/ { on = 0 }' "$source" |
+    grep -o 'return [0-9]*;' | grep -o '[0-9]*' | sort -n | tail -1)
+outside=$(awk '/^fn (status|layout)_checks/ { on = 1 } !on { print } on && /^}/ { on = 0 }' "$source" |
+    grep -o 'return [0-9]*;' | grep -o '[0-9]*' | sort -n | tail -1)
+[[ -n $ran && $ran == $((11 + outside + in_status)) ]] ||
+    { echo "helpers.exe ran '${ran:-no}' checks, the source has $((11 + outside + in_status))"; cat helpers.out
+      exit 1; }
 
 # The plain code of positional and vectored I/O (`files/positional/pure.rt`) runs here, in a program of its own. It says how
 # many checks it ran, and the source's last `return N;` is that number.

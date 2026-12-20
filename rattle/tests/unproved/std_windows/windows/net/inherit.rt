@@ -6,12 +6,9 @@
 //! inherited by a child process (`GetHandleInformation` has no `HANDLE_FLAG_INHERIT`). Run on Windows only. It prints
 //! `inherit ok` or one line for each failure, and exits with the number of the first check that failed, 0 if none.
 
+use std::os::windows::kernel32::GetHandleInformation;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
-
-unsafe extern "win64" {
-    fn GetHandleInformation(object: usize, flags: *mut u32) -> i32;
-}
 
 fn inheritable(descriptor: i32) -> Option<bool> {
     let mut flags: u32 = 0;

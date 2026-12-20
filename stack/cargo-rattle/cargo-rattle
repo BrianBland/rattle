@@ -15,19 +15,30 @@ index (rfcs/0000-packages.md, step 5).
   cargo rattle add URL          download an archive, check its sha256, read the
                                 manifest inside, and write the dependency entry
   cargo rattle proof-status     render the verdict table: what proved what
+  cargo rattle publish [FOLDER|ZIP|URL]
+                                check a package against the rules of the index and
+                                print the exact entry that the index expects
+  cargo rattle yank NAME VERSION REASON      the entry that yanks a version
+  cargo rattle yank NAME VERSION --undo      the entry that takes the yank back
 
 Installed on PATH as `cargo-rattle`, Cargo runs it for `cargo rattle ...`, as it
 does every `cargo-NAME` program, and passes `rattle` as the first argument.
 """
 
 import argparse
+import base64
 import hashlib
+import io
 import json
 import re
 import shutil
+import struct
+import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -118,8 +129,10 @@ def package_manifest(folder):
     return {"name": name, "version": version, "crates": crates}, True
 
 
-def cmd_pack(args):
-    folder = Path(args.folder or ".")
+def pack_folder(folder):
+    """Make NAME-VERSION.zip in the current folder from a package folder.
+    Returns (archive path, manifest, whether the manifest was synthesised)."""
+    folder = Path(folder or ".")
     if not folder.is_dir():
         die("%s is not a folder" % folder)
     manifest, synth = package_manifest(folder)
@@ -136,7 +149,13 @@ def cmd_pack(args):
 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         # The manifest at the root of the one top folder, where the build reads it.
-        z.writestr(top + "/" + MANIFEST, json.dumps(manifest, indent=2) + "\n")
+        # Its time is fixed, so that packing an unchanged folder twice gives the
+        # same bytes and the same sha256: the archive you upload is the one
+        # `publish` later checks against.
+        info = zipfile.ZipInfo(top + "/" + MANIFEST, date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o644 << 16
+        z.writestr(info, json.dumps(manifest, indent=2) + "\n")
         for path in sorted(folder.rglob("*")):
             if path.is_dir() or _skip(path, folder):
                 continue
@@ -154,6 +173,12 @@ def cmd_pack(args):
     size = out.stat().st_size
     if size > MOST_BYTES:
         die("%s is %d bytes; a package can have %d" % (out, size, MOST_BYTES))
+    return out, manifest, synth
+
+
+def cmd_pack(args):
+    out, manifest, synth = pack_folder(args.folder)
+    size = out.stat().st_size
     digest = sha256_file(out)
     if synth:
         print("cargo rattle: synthesised a %s from rattle.toml (crates: %s)"
@@ -228,6 +253,1082 @@ def cmd_proof_status(args):
         print("%-20s %s%s" % (n, marks[p], extra))
 
 
+# ---------------------------------------------------------------------------
+# Publishing: the author's side of the package index
+# (rfcs/0000-package-index.md). `publish` and `yank` build the exact line that
+# the index expects and check it against the rules of the index's validator
+# (.github/scripts/crate_index.py) before anything leaves the machine. They
+# change nothing outside the current folder unless `--submit` is given. The
+# rules are copied from the validator; tests/fixtures hold its vectors.
+
+INDEX = "https://raw.githubusercontent.com/openrattleorg/crates-index/main/"
+INDEX_REPO = "openrattleorg/crates-index"
+SHORTEST_NAME, LONGEST_NAME = 3, 32  # in the index only
+MOST_RECORD = 4096  # bytes of one line, without its newline
+MOST_FILE = 1 << 20  # bytes of a package file
+LEAST_ARCHIVE = 22  # the smallest zip there is
+MOST_TEXT = 280  # characters of a description or a yank reason
+MOST_URL = 1024  # characters of a url or repository
+MOST_LICENSE = 128
+MOST_REQUIRES = 32
+MOST_DIGITS = 18
+MOST_JSON_DEPTH = 6
+MOST_MANIFEST = 1 << 20
+MOST_MANIFEST_DEPTH = 16
+MOST_ENTRIES = 10_000  # V5
+MOST_UNPACKED = 256 << 20  # V5
+MOST_NAME_BYTES = 200  # V5: an entry name
+MOST_PART_BYTES = 64  # V5: one part of it
+MOST_FOLDERS_DEEP = 16  # V5
+
+_VERS = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_INDEX_NAME = re.compile(r"[a-z][a-z0-9]*")
+_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
+_COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+_CRATE_TAIL = re.compile(r"[a-z0-9_]*")
+# One spelling for one URL: https, a lowercase host, no port, user name, query or
+# fragment, and a path of unreserved characters and `/`, with `%XX` for any other byte.
+_URL = re.compile(r"https://([a-z0-9.-]+)((?:/[A-Za-z0-9._~%-]*)*)")
+_ESCAPE = re.compile(r"%([0-9A-F]{2})")
+_UNRESERVED = frozenset(
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+# Characters that no text of a record may have: controls, direction controls, zero
+# width and filler characters, spaces but U+0020, private use, tags, non-characters.
+_BAD_TEXT = re.compile(
+    "[\u0000-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5"
+    "\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164"
+    "\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb"
+    "\ud800-\udfff\ue000-\uf8ff\ufdd0-\ufdef\U000e0000-\U000e01ef\U000f0000-\U0010ffff"
+    + "".join(chr(plane * 0x10000 + low) for plane in range(17)
+              for low in (0xfffe, 0xffff)) + "]")
+_WINDOWS_DEVICES = frozenset(
+    ["con", "prn", "aux", "nul"] + ["com%d" % n for n in range(10)]
+    + ["lpt%d" % n for n in range(10)])
+_WINDOWS_FILE_DEVICES = _WINDOWS_DEVICES | frozenset(["conin$", "conout$"])
+_WINDOWS_CHARACTERS = re.compile(r'[<>:"|?*]')
+_BAZEL_FILES = frozenset(["build", "build.bazel", "module.bazel", "repo.bazel",
+                          "workspace", "workspace.bazel"])
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+class Refusal(Exception):
+    """A rule of the index that the entry breaks. `code` is the validator's code
+    for the same rule, so that a message here and a comment of the bot agree."""
+
+    def __init__(self, code, detail):
+        super().__init__("%s: %s" % (code, detail))
+        self.code, self.detail = code, detail
+
+
+def q(value, limit=48):
+    """Text from a file or a server, as a quoted JSON string, cut short."""
+    text = value if isinstance(value, str) else repr(value)
+    return json.dumps(text[:limit]) + ("..." if len(text) > limit else "")
+
+
+# --- JSON, read strictly: a parser that keeps the last of two equal keys and one
+# that keeps the first would see two different files.
+
+def _pairs(items):
+    found = {}
+    for key, value in items:
+        if key in found:
+            raise Refusal("json-duplicate-key", "the key %s is there twice" % q(key))
+        found[key] = value
+    return found
+
+
+def _no_float(text):
+    raise Refusal("json-number", "the number %s is not a whole number" % q(text))
+
+
+def _whole(text):
+    if len(text.lstrip("-")) > MOST_DIGITS:
+        raise Refusal("json-number", "the number %s has more than %d digits"
+                      % (q(text), MOST_DIGITS))
+    return int(text)
+
+
+def _no_constant(text):
+    raise Refusal("json-constant", "%s is not a number" % q(text))
+
+
+_DECODER = json.JSONDecoder(object_pairs_hook=_pairs, parse_float=_no_float,
+                            parse_int=_whole, parse_constant=_no_constant)
+
+
+def _deepest(text):
+    depth = deepest = 0
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif char in "]}":
+            depth -= 1
+    return deepest
+
+
+def loads_strict(text, most_depth=MOST_JSON_DEPTH):
+    """The one JSON value that `text` is; duplicate keys, floats, NaN, huge
+    numbers, deep nesting and trailing data are refused with the validator's code."""
+    if _deepest(text) > most_depth:
+        raise Refusal("json-depth", "the JSON nests more than %d levels" % most_depth)
+    try:
+        value, end = _DECODER.raw_decode(text)
+    except RecursionError:
+        raise Refusal("json-depth", "the JSON nests too deeply") from None
+    except ValueError as error:
+        raise Refusal("json-syntax", "this is not JSON: %s at character %d"
+                      % (getattr(error, "msg", error), getattr(error, "pos", 0) + 1)) from None
+    if end != len(text):
+        raise Refusal("json-trailing",
+                      "data follows the JSON value, from character %d" % (end + 1))
+    return value
+
+
+def dumps_record(record):
+    """A record as the index writes it: compact, keys in order, UTF-8 as it is."""
+    return json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+
+
+# --- The fields of a record.
+
+def _string(value, field):
+    if type(value) is not str:
+        raise Refusal("field-type", "`%s` has to be text" % field)
+    return value
+
+
+def _text(value, field):
+    text = _string(value, field)
+    if not 1 <= len(text) <= MOST_TEXT:
+        raise Refusal("text-form", "`%s` has %d characters, and has to have 1 to %d"
+                      % (field, len(text), MOST_TEXT))
+    if _BAD_TEXT.search(text):
+        raise Refusal("text-form",
+                      "`%s` has a control, invisible or private character" % field)
+    if text != text.strip():
+        raise Refusal("text-form", "`%s` starts or ends with a space" % field)
+    return text
+
+
+def _vers(value, field):
+    text = _string(value, field)
+    if not _VERS.fullmatch(text):
+        raise Refusal("vers-form", "`%s` is %s, and has to be three numbers without "
+                      "leading zeros, like \"0.1.0\"" % (field, q(text)))
+    return text
+
+
+def url_problem(text):
+    """Why this is not a URL that the index takes, or None. Only its form."""
+    if len(text) > MOST_URL:
+        return "is longer than %d characters" % MOST_URL
+    found = _URL.fullmatch(text)
+    if not found:
+        return ("has to be https:// and a lowercase host, with no port, user name, "
+                "query or fragment, and a path of letters, digits, `-._~` and `/`")
+    host, path = found.groups()
+    labels = host.split(".")
+    if (len(labels) < 2 or len(host) > 253 or any(
+            not it or len(it) > 63 or it[0] == "-" or it[-1] == "-" for it in labels)):
+        return "has a host that is not a domain name with a dot in it"
+    if not labels[-1][0].isalpha():
+        return "has a host that looks like an IP address"
+    if path:
+        if len(_ESCAPE.findall(path)) != path.count("%"):
+            return "has a `%` that is not followed by two upper case hex digits"
+        for digits in _ESCAPE.findall(path):
+            byte = int(digits, 16)
+            if byte in _UNRESERVED or byte in (0x2f, 0x5c) or byte < 0x20 or byte == 0x7f:
+                return ("has the escape %%%s, which stands for a character that is "
+                        "written as it is, or for `/`, `\\` or a control" % digits)
+        parts = path.split("/")[1:]
+        if any(not it for it in parts[:-1]) or any(it in (".", "..") for it in parts):
+            return "has a path with an empty, `.` or `..` part"
+    return None
+
+
+def _url(value, field):
+    text = _string(value, field)
+    problem = url_problem(text)
+    if problem:
+        raise Refusal("url-form", "`%s` %s: %s" % (field, problem, q(text)))
+    return text
+
+
+def spdx_ok(text):
+    """Whether `text` has the form of an SPDX license expression: ids, `+`, `WITH`,
+    `AND`, `OR`, brackets, single spaces. Whether an id is on the SPDX list is not
+    asked: the list changes."""
+    tokens = re.findall(r"\(|\)| |[A-Za-z0-9.:+-]+", text)
+    if "".join(tokens) != text:
+        return False
+    words = [it for it in tokens if it != " "]
+    rebuilt = ""
+    for index, word in enumerate(words):
+        if index and words[index - 1] != "(" and word != ")":
+            rebuilt += " "
+        rebuilt += word
+    if rebuilt != text:
+        return False
+    position = 0
+    depth = 0
+
+    def simple():
+        nonlocal position
+        if position >= len(words) or words[position] in ("(", ")", "AND", "OR", "WITH"):
+            return False
+        word = words[position]
+        position += 1
+        if word.startswith("DocumentRef-"):
+            reference, _, rest = word.partition(":")
+            return bool(re.fullmatch(r"DocumentRef-[A-Za-z0-9.-]+", reference)
+                        and re.fullmatch(r"LicenseRef-[A-Za-z0-9.-]+", rest))
+        if word.startswith("LicenseRef-"):
+            return bool(re.fullmatch(r"LicenseRef-[A-Za-z0-9.-]+", word))
+        return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*\+?", word))
+
+    def term():
+        nonlocal position, depth
+        if position < len(words) and words[position] == "(":
+            position += 1
+            depth += 1
+            if depth > 8 or not expression() or position >= len(words) or words[position] != ")":
+                return False
+            position += 1
+            depth -= 1
+            return True
+        if not simple():
+            return False
+        if position < len(words) and words[position] == "WITH":
+            position += 1
+            if (position >= len(words) or words[position] in ("AND", "OR")
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", words[position])):
+                return False
+            position += 1
+        return True
+
+    def expression():
+        nonlocal position
+        if not term():
+            return False
+        while position < len(words) and words[position] in ("AND", "OR"):
+            position += 1
+            if not term():
+                return False
+        return True
+
+    return expression() and position == len(words)
+
+
+def _license(value):
+    text = _string(value, "license")
+    if not 1 <= len(text) <= MOST_LICENSE or not spdx_ok(text):
+        raise Refusal("license-form", "`license` is %s, and has to be an SPDX "
+                      "expression like \"Apache-2.0 OR MIT\"" % q(text))
+    return text
+
+
+def _crate_ok(crate, name):
+    """crates.bzl: a crate is named NAME, or NAME_ and more lowercase letters, digits
+    and underscores."""
+    return crate == name or (crate.startswith(name + "_")
+                             and _CRATE_TAIL.fullmatch(crate[len(name) + 1:]) is not None)
+
+
+def check_version_record(record, name):
+    """The fields of a `version` record, by the rules of the validator."""
+    _vers(record["vers"], "vers")
+    _url(record["url"], "url")
+    sha = _string(record["sha256"], "sha256")
+    if not _SHA256.fullmatch(sha):
+        raise Refusal("sha256-form",
+                      "`sha256` has to be 64 lowercase hex digits, not %s" % q(sha))
+    size = record["size"]
+    if type(size) is not int:
+        raise Refusal("field-type", "`size` has to be a whole number")
+    if not LEAST_ARCHIVE <= size <= MOST_BYTES:
+        raise Refusal("size-range", "`size` is %d, and has to be from %d to %d"
+                      % (size, LEAST_ARCHIVE, MOST_BYTES))
+    crates = record["crates"]
+    if type(crates) is not list or not crates or any(type(it) is not str for it in crates):
+        raise Refusal("crates-form", "`crates` has to be a list of one or more crate names")
+    for crate in crates:
+        if len(crate) > 64 or not _crate_ok(crate, name):
+            raise Refusal("crates-form", "the crate %s has to be named %s, or %s and more "
+                          "lowercase letters, digits and underscores"
+                          % (q(crate), q(name), q(name + "_")))
+    if crates != sorted(set(crates)):
+        raise Refusal("crates-form", "`crates` has to be sorted, with no name twice")
+    requires = record["requires"]
+    if type(requires) is not dict:
+        raise Refusal("requires-form", "`requires` has to be an object")
+    if len(requires) > MOST_REQUIRES:
+        raise Refusal("requires-form", "`requires` names %d packages, and the most is %d"
+                      % (len(requires), MOST_REQUIRES))
+    for key, version in requires.items():
+        if not _INDEX_NAME.fullmatch(key) or len(key) > LONGEST_NAME or key == name:
+            raise Refusal("requires-form", "`requires` has the name %s, and has to name "
+                          "other packages" % q(key))
+        if type(version) is not str or not _VERS.fullmatch(version):
+            raise Refusal("requires-form", "`requires` asks for %s of %s, and has to ask "
+                          "for a version like \"0.1.0\"" % (q(version), q(key)))
+    if list(requires) != sorted(requires):
+        raise Refusal("requires-form", "`requires` has to be sorted by name")
+    if "rattle" in record:
+        commit = _string(record["rattle"], "rattle")
+        if not _COMMIT.fullmatch(commit):
+            raise Refusal("rattle-form", "`rattle` is %s, and has to be a commit of 40 or "
+                          "64 lowercase hex digits" % q(commit))
+    if "description" in record:
+        _text(record["description"], "description")
+    _license(record["license"])
+    if "repository" in record:
+        _url(record["repository"], "repository")
+
+
+def read_manifest(text):
+    """A manifest (the Rattle.json of an archive) as a dictionary, read strictly."""
+    if text.startswith("\ufeff"):
+        raise Refusal("bom", "the manifest starts with a byte order mark")
+    try:
+        value = loads_strict(text.strip(" \t\r\n"), MOST_MANIFEST_DEPTH)
+    except Refusal as refusal:
+        raise Refusal(refusal.code, "the manifest: " + refusal.detail) from None
+    if type(value) is not dict:
+        raise Refusal("manifest-form", "the manifest is not a JSON object")
+    return value
+
+
+def build_version(manifest, *, url, sha256, size, license, description=None,
+                  repository=None):
+    """The record of one version, from what the archive's manifest says and what
+    the author gives. It is checked before it is returned, so that this program
+    cannot write a line that the validator refuses."""
+    if type(manifest) is not dict:
+        raise Refusal("manifest-form", "the manifest is not a JSON object")
+    for key in manifest:
+        if key not in ("name", "version", "crates", "requires", "rattle"):
+            raise Refusal("manifest-form", "the manifest has the key %s, which "
+                          "crates.bzl does not take" % q(key))
+    for key in ("name", "version", "crates"):
+        if key not in manifest:
+            raise Refusal("manifest-form", "the manifest has no `%s`" % key)
+    name = manifest["name"]
+    if (type(name) is not str or not _INDEX_NAME.fullmatch(name)
+            or not SHORTEST_NAME <= len(name) <= LONGEST_NAME):
+        raise Refusal("manifest-name", "the manifest's name %s is not %d to %d lowercase "
+                      "letters and digits, starting with a letter"
+                      % (q(name), SHORTEST_NAME, LONGEST_NAME))
+    crates = manifest["crates"]
+    if type(crates) is not dict or not crates:
+        raise Refusal("manifest-form",
+                      "`crates` of the manifest has to be an object with at least one crate")
+    record = {"t": "version", "vers": manifest["version"], "url": url,
+              "sha256": sha256, "size": size, "crates": sorted(crates),
+              "requires": manifest.get("requires", {})}
+    if type(record["requires"]) is dict:
+        record["requires"] = {k: record["requires"][k] for k in sorted(record["requires"])}
+    if "rattle" in manifest:
+        record["rattle"] = manifest["rattle"]
+    if description is not None:
+        record["description"] = description
+    record["license"] = license
+    if repository is not None:
+        record["repository"] = repository
+    check_version_record(record, name)
+    return record
+
+
+def build_yank(vers, reason):
+    _vers(vers, "vers")
+    _text(reason, "reason")
+    return {"t": "yank", "vers": vers, "reason": reason}
+
+
+def build_unyank(vers):
+    _vers(vers, "vers")
+    return {"t": "unyank", "vers": vers}
+
+
+def build_owners(ident, login):
+    if type(ident) is not int or not 1 <= ident < 1 << 53:
+        raise Refusal("owners-form", "`id` has to be a whole number")
+    if not _LOGIN.fullmatch(login):
+        raise Refusal("owners-form", "the login %s has 1 to 39 letters, digits, dashes "
+                      "and underscores" % q(login))
+    return {"t": "owners", "github": [{"id": ident, "login": login}]}
+
+
+# --- Names (V2).
+
+def confusable_key(name):
+    """`0` read as `o`, `1` as `l`, `rn` as `m`."""
+    return name.replace("0", "o").replace("1", "l").replace("rn", "m")
+
+
+def _neighbors(name):
+    found = set()
+    for index in range(len(name) + 1):
+        for letter in _ALPHABET:
+            found.add(name[:index] + letter + name[index:])
+    for index in range(len(name)):
+        found.add(name[:index] + name[index + 1:])
+        for letter in _ALPHABET:
+            found.add(name[:index] + letter + name[index + 1:])
+        if index + 1 < len(name):
+            found.add(name[:index] + name[index + 1] + name[index] + name[index + 2:])
+    found.discard(name)
+    return found
+
+
+def check_new_name(name, others, reserved):
+    """V2 for a new name. Returns a warning (a maintainer decides) or None, or
+    raises Refusal."""
+    if not _INDEX_NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
+        raise Refusal("name-form", "the name %s is not %d to %d lowercase letters and "
+                      "digits, starting with a letter"
+                      % (q(name), SHORTEST_NAME, LONGEST_NAME))
+    if name in reserved or name in _WINDOWS_DEVICES:
+        raise Refusal("name-reserved", "the name %s is reserved" % q(name))
+    key = confusable_key(name)
+    for other in list(reserved) + list(others):
+        if confusable_key(other) == key:
+            raise Refusal("name-confusable", "the name %s reads like the %s %s"
+                          % (q(name), "reserved name" if other in reserved else "name",
+                             q(other)))
+    close = _neighbors(name) & (set(reserved) | set(others))
+    if close:
+        return ("the name %s is one edit from %s, so a maintainer decides on the pull "
+                "request, and it does not merge by itself" % (q(name), q(sorted(close)[0])))
+    return None
+
+
+# --- The archive (V5, the names in it).
+
+def check_archive_names(infos, name, vers):
+    """V5, the part that is about names: what an unpacking on any system has to
+    read the same. `infos` is `ZipFile.infolist()`."""
+    prefix = "%s-%s" % (name, vers)
+    if not 1 <= len(infos) <= MOST_ENTRIES:
+        raise Refusal("zip-entries", "the archive has %d entries, and a package archive "
+                      "has 1 to %d" % (len(infos), MOST_ENTRIES))
+    if sum(i.file_size for i in infos) > MOST_UNPACKED:
+        raise Refusal("zip-bomb", "the archive has more than %d bytes when read"
+                      % MOST_UNPACKED)
+    seen = {}
+    for info in infos:
+        text = info.filename
+        raw = text.encode("utf-8")
+        if not raw or len(raw) > MOST_NAME_BYTES:
+            raise Refusal("zip-name-form", "the entry %s has %d bytes, and a name has 1 to %d"
+                          % (q(text), len(raw), MOST_NAME_BYTES))
+        if any(not 0x20 <= b <= 0x7e for b in raw):
+            raise Refusal("zip-name-form", "the entry %s has a byte that is not printable "
+                          "ASCII (readers differ on any other byte)" % q(text))
+        if "\\" in text:
+            raise Refusal("zip-name-backslash", "the entry %s has a backslash" % q(text))
+        if text.startswith("/"):
+            raise Refusal("zip-name-absolute", "the entry %s starts with a slash" % q(text))
+        is_dir = text.endswith("/")
+        parts = (text[:-1] if is_dir else text).split("/")
+        for part in parts:
+            if part in ("", ".", "..") or part[-1] in ". ":
+                raise Refusal("zip-name-dots", "the entry %s has a part %s, and a part is "
+                              "not empty, `.` or `..`, and does not end in a dot or a space"
+                              % (q(text), q(part)))
+        if parts[0] != prefix or (len(parts) == 1 and not is_dir):
+            raise Refusal("zip-name-prefix", "the entry %s does not start with %s"
+                          % (q(text), q(prefix + "/")))
+        for part in parts:
+            if len(part) > MOST_PART_BYTES:
+                raise Refusal("zip-name-form", "the entry %s has a part of %d bytes, and a "
+                              "part has at most %d" % (q(text), len(part), MOST_PART_BYTES))
+            if (_WINDOWS_CHARACTERS.search(part) or part[0] == " "
+                    or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
+                raise Refusal("zip-name-windows", "the entry %s has the part %s, which "
+                              "Windows cannot have in a name" % (q(text), q(part)))
+            if part.lower() in _BAZEL_FILES or part.lower().endswith(".bzl"):
+                raise Refusal("zip-name-bazel", "the entry %s has the part %s, a name that "
+                              "Bazel reads as a build file" % (q(text), q(part)))
+        if len(parts) - 1 - (0 if is_dir else 1) > MOST_FOLDERS_DEEP:
+            raise Refusal("zip-name-depth", "the entry %s is more than %d folders deep"
+                          % (q(text), MOST_FOLDERS_DEEP))
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise Refusal("zip-symlink", "the entry %s is a symbolic link" % q(text))
+        key = "/".join(parts).casefold()
+        if key in seen:
+            raise Refusal("zip-name-duplicate", "the entries %s and %s have one name if "
+                          "case is ignored" % (q(text), q(seen[key])))
+        seen[key] = text
+    for key, text in seen.items():
+        if not text.endswith("/") and any(other.startswith(key + "/") for other in seen):
+            raise Refusal("zip-name-conflict", "the entry %s is a file, and also the folder "
+                          "of another entry" % q(text))
+
+
+def central_names(data):
+    """The entry names as they are written in the zip's central directory, in
+    order, or None if it cannot be read that way. Python's reader turns a
+    backslash into a slash on Windows, and V5 refuses a backslash, so the names
+    are read from the bytes."""
+    end = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
+    if end < 0 or len(data) < end + 22:
+        return None
+    count, _, offset = struct.unpack("<HII", data[end + 10:end + 20])
+    names = []
+    for _ in range(count):
+        if data[offset:offset + 4] != b"PK\x01\x02" or len(data) < offset + 46:
+            return None
+        size, extra, comment = struct.unpack("<HHH", data[offset + 28:offset + 34])
+        names.append(data[offset + 46:offset + 46 + size].decode("latin-1"))
+        offset += 46 + size + extra + comment
+    return names
+
+
+def read_archive_manifest(data):
+    """The manifest of an archive's bytes: the file `NAME-VERSION/Rattle.json` of its
+    one top folder. The names in the archive are checked too."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+            names = central_names(data)
+            if names is not None and len(names) == len(infos):
+                for info, name in zip(infos, names):
+                    info.filename = name
+            inner = [i for i in infos if i.filename.count("/") == 1
+                     and i.filename.endswith("/" + MANIFEST)]
+            if len(inner) != 1:
+                raise Refusal("manifest-missing", "the archive has to have one %s at the "
+                              "root of its one top folder, NAME-VERSION/" % MANIFEST)
+            info = inner[0]
+            top = info.filename.split("/")[0]
+            if info.file_size > MOST_MANIFEST:
+                raise Refusal("manifest-form", "the manifest has more than %d bytes"
+                              % MOST_MANIFEST)
+            raw = z.read(info)
+    except zipfile.BadZipFile:
+        raise Refusal("zip-bad", "the file is not a zip archive") from None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refusal("utf8", "the manifest is not UTF-8") from None
+    manifest = read_manifest(text)
+    name, vers = manifest.get("name"), manifest.get("version")
+    if "%s-%s" % (name, vers) != top:
+        raise Refusal("manifest-identity", "the folder is %s, and the manifest is for %s "
+                      "%s" % (q(top), q(name), q(vers)))
+    check_archive_names(infos, name, vers)
+    return manifest
+
+
+# --- Reading the index, and the network.
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Refusal("dl-scheme", "a redirect leaves https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, most, missing_ok=False):
+    """The bytes of an https:// URL, at most `most` of them, or None for a 404 when
+    `missing_ok`. At most three redirects, all https. Nothing is sent but a fixed
+    User-Agent."""
+    if not url.startswith("https://"):
+        raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url))
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
+    try:
+        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
+            data = reply.read(most + 1)
+    except urllib.error.HTTPError as error:
+        if error.code == 404 and missing_ok:
+            return None
+        raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise Refusal("dl-unreachable", "%s could not be read: %s"
+                      % (q(url, 80), getattr(error, "reason", error))) from None
+    if len(data) > most:
+        raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
+    return data
+
+
+class IndexSource:
+    """The index, as a folder (a checkout of the index repository) or as the
+    https:// address that serves its files."""
+
+    def __init__(self, where):
+        if where.startswith("http://"):
+            raise Refusal("dl-scheme", "the index has to be a folder or an https:// address")
+        self.where = where
+        self.local = not where.startswith("https://")
+        if not self.local and not where.endswith("/"):
+            self.where += "/"
+
+    def read(self, rel):
+        """The bytes of a file of the index, or None if there is none."""
+        if self.local:
+            path = Path(self.where) / rel
+            return path.read_bytes() if path.is_file() else None
+        return fetch(self.where + rel, MOST_FILE + 1, missing_ok=True)
+
+    def names(self):
+        """The names of all packages, or None if the index is an address (it has no
+        list of files)."""
+        if not self.local:
+            return None
+        return [p.stem for p in sorted((Path(self.where) / "packages").glob("*/*.json"))
+                if _INDEX_NAME.fullmatch(p.stem)]
+
+
+def package_path(name):
+    return "packages/%s/%s.json" % (name[:2], name)
+
+
+def read_lines(data, where):
+    """The lines of a text file of the index (reserved.txt, hosts.txt): one entry
+    per line, `\\n`, no blank line."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refusal("index-invalid", "%s is not UTF-8" % where) from None
+    if text and not text.endswith("\n"):
+        raise Refusal("index-invalid", "%s does not end in a newline" % where)
+    lines = text.split("\n")[:-1] if text else []
+    if any(not line for line in lines):
+        raise Refusal("index-invalid", "%s has a blank line" % where)
+    return lines
+
+
+class PackageFile:
+    """What the lines of a package file say so far (readers ignore unknown keys
+    and record types)."""
+
+    def __init__(self, data, name):
+        self.data = data
+        self.owners = []
+        self.versions = {}
+        self.yanked = set()
+        if not data.endswith(b"\n"):
+            raise Refusal("index-invalid", "%s does not end in a newline" % package_path(name))
+        for number, raw in enumerate(data.split(b"\n")[:-1], 1):
+            where = "%s line %d" % (package_path(name), number)
+            try:
+                record = loads_strict(raw.decode("utf-8"))
+            except (Refusal, UnicodeDecodeError) as error:
+                raise Refusal("index-invalid", "%s of the index is not valid: %s"
+                              % (where, getattr(error, "detail", error))) from None
+            kind = record.get("t") if type(record) is dict else None
+            if kind == "owners":
+                self.owners = record.get("github", [])
+            elif kind == "version":
+                self.versions[record.get("vers")] = record
+            elif kind == "yank":
+                self.yanked.add(record.get("vers"))
+            elif kind == "unyank":
+                self.yanked.discard(record.get("vers"))
+
+    def owner_ids(self):
+        return {it.get("id") for it in self.owners if type(it) is dict}
+
+    def owner_names(self):
+        return ", ".join(str(it.get("login")) for it in self.owners if type(it) is dict)
+
+
+def read_package(index, name):
+    data = index.read(package_path(name))
+    if data is None:
+        return None
+    if len(data) > MOST_FILE:
+        raise Refusal("file-size", "%s has more than %d bytes"
+                      % (package_path(name), MOST_FILE))
+    return PackageFile(data, name)
+
+
+def read_hosts(index):
+    data = index.read("hosts.txt")
+    if data is None:
+        raise Refusal("hosts-invalid", "the index has no hosts.txt yet, so no new "
+                      "version can be published there (a download may only ask the hosts "
+                      "of that file)")
+    hosts = read_lines(data, "hosts.txt")
+    for number, host in enumerate(hosts, 1):
+        if "/" in host or url_problem("https://" + host) or host in hosts[:number - 1]:
+            raise Refusal("hosts-invalid", "hosts.txt line %d is %s, and has to be a "
+                          "lowercase host name that no line has before" % (number, q(host)))
+    return hosts
+
+
+def read_reserved(index):
+    data = index.read("reserved.txt")
+    if data is None:
+        raise Refusal("reserved-invalid", "the index has no reserved.txt")
+    return read_lines(data, "reserved.txt")
+
+
+# --- Who the author is.
+
+def run_gh(args, stdin=None):
+    """Run `gh` (the user's own login) and return its output. Only `--submit` and
+    the question who you are call it."""
+    try:
+        done = subprocess.run(["gh"] + list(args), input=stdin, capture_output=True,
+                              text=True, encoding="utf-8", timeout=120)
+    except FileNotFoundError:
+        raise Refusal("gh-missing", "the GitHub command line, `gh`, is not on PATH; "
+                      "install it and sign in with `gh auth login`") from None
+    except subprocess.TimeoutExpired:
+        raise Refusal("gh-failed", "`gh %s` took more than two minutes"
+                      % " ".join(args[:2])) from None
+    if done.returncode != 0:
+        raise Refusal("gh-failed", "`gh %s` failed: %s"
+                      % (" ".join(args[:2]), (done.stderr or "").strip()[:300]))
+    return done.stdout
+
+
+def identity(owner_flag):
+    """(numeric id, login) of the author: from --owner ID=LOGIN, or from `gh api
+    user` (a read). None if neither works."""
+    if owner_flag:
+        found = re.fullmatch(r"([0-9]{1,16})=(%s)" % _LOGIN.pattern, owner_flag)
+        if not found:
+            raise Refusal("owners-form", "--owner has to be ID=LOGIN, your numeric GitHub "
+                          "id and your login, like 1000001=someone")
+        return int(found.group(1)), found.group(2)
+    try:
+        user = json.loads(run_gh(["api", "user"]))
+        return int(user["id"]), str(user["login"])
+    except (Refusal, ValueError, KeyError, TypeError):
+        return None
+
+
+# --- The plan of a change to the index.
+
+class Plan:
+    """One change to one package file of the index: the lines that are added at the
+    end of it, and what to say when it is sent."""
+
+    def __init__(self, name, what, old, records, notes, checked):
+        self.name, self.title = name, what
+        self.path = package_path(name)
+        self.old = old  # bytes of the file in the index, or None for a new package
+        self.lines = [dumps_record(it) for it in records]
+        self.notes, self.checked = notes, checked
+        self.new = (old or b"") + "".join(l + "\n" for l in self.lines).encode("utf-8")
+        if len(self.new) > MOST_FILE:
+            raise Refusal("file-size", "%s would have more than %d bytes"
+                          % (self.path, MOST_FILE))
+        for line in self.lines:
+            if len(line.encode("utf-8")) > MOST_RECORD:
+                raise Refusal("record-size", "a record is longer than %d bytes" % MOST_RECORD)
+        self.branch = re.sub(r"[^a-z0-9]+", "-", what.lower()).strip("-")
+
+
+def _must_own(package, name, who, notes, checked):
+    if who is None:
+        notes.append("your GitHub id is not known, so ownership of %s is not checked here: "
+                     "the bot checks it (sign in with `gh auth login`, or give --owner "
+                     "ID=LOGIN)" % name)
+        return
+    if who[0] not in package.owner_ids():
+        raise Refusal("owner-author", "you (%s, id %d) are not an owner of %s; its owners "
+                      "are %s" % (who[1], who[0], name, package.owner_names()))
+    checked.append("you (%s) are an owner of %s" % (who[1], name))
+
+
+def plan_publish(index, archive, manifest, *, url, license, description, repository, who):
+    """Check a new version against the rules of the index and make its change."""
+    name, vers = manifest["name"], manifest["version"]
+    record = build_version(manifest, url=url, sha256=archive["sha256"], size=archive["size"],
+                           license=license, description=description, repository=repository)
+    notes = []
+    checked = ["the record is valid, and is the one that the validator builds from the "
+               "manifest in the archive",
+               "the names in the archive follow V5 (one top folder, nothing that Windows "
+               "or Bazel reads otherwise)"]
+    if manifest.get("requires"):
+        notes.append("the manifest has `requires`, which crates.bzl does not take yet, so "
+                     "a build of this package fails until step 3 of the RFC for packages "
+                     "lands")
+    hosts = read_hosts(index)
+    host = url.split("/")[2]
+    if host not in hosts:
+        raise Refusal("url-host", "the host %s of the url is not in hosts.txt of the index "
+                      "(%s): a download may only ask those, and a maintainer adds a host "
+                      "by pull request" % (q(host), ", ".join(hosts)))
+    checked.append("the host %s is in hosts.txt" % host)
+    package = read_package(index, name)
+    records = []
+    if package is None:
+        names = index.names()
+        warning = check_new_name(name, names or [], read_reserved(index))
+        if warning:
+            notes.append(warning)
+        checked.append("the name %s is free%s" % (name, "" if names is not None else (
+            " (whether it looks like another name is the bot's to judge: an address "
+            "has no list of files)")))
+        if who is None:
+            raise Refusal("owner-author", "a new name needs your GitHub id and login for "
+                          "the `owners` line: sign in with `gh auth login`, or give "
+                          "--owner ID=LOGIN")
+        records.append(build_owners(*who))
+        notes.append("the first version of a name makes you its owner (%s, id %d)"
+                     % (who[1], who[0]))
+    else:
+        if vers in package.versions:
+            raise Refusal("version-duplicate", "%s %s is in the index already, and a "
+                          "version never changes: publish a new version number"
+                          % (name, vers))
+        _must_own(package, name, who, notes, checked)
+        checked.append("%s %s is not in the index yet" % (name, vers))
+    for dep, want in record["requires"].items():
+        other = read_package(index, dep)
+        if other is None or want not in other.versions:
+            raise Refusal("requires-unknown", "`requires` asks for %s of %s, which the "
+                          "index does not have" % (q(want), q(dep)))
+        if want in other.yanked:
+            raise Refusal("requires-yanked", "`requires` asks for %s of %s, which is yanked"
+                          % (q(want), q(dep)))
+    if record["requires"]:
+        checked.append("every `requires` exists in the index and is not yanked")
+    records.append(record)
+    return Plan(name, "Add %s %s" % (name, vers), package.data if package else None,
+                records, notes, checked)
+
+
+def plan_yank(index, name, vers, reason, undo, who):
+    """Check a yank (or its undoing) and make its change."""
+    if not _INDEX_NAME.fullmatch(name):
+        raise Refusal("name-form", "%s is not a package name" % q(name))
+    record = build_unyank(vers) if undo else build_yank(vers, reason)
+    package = read_package(index, name)
+    if package is None:
+        raise Refusal("yank-unknown", "the index has no package %s" % q(name))
+    if vers not in package.versions:
+        raise Refusal("yank-unknown", "%s has no version %s in the index (it has %s)" % (
+            name, q(vers), ", ".join(sorted(package.versions)) or "none"))
+    if undo and vers not in package.yanked:
+        raise Refusal("yank-state", "%s %s is not yanked, so there is nothing to undo"
+                      % (name, vers))
+    if not undo and vers in package.yanked:
+        raise Refusal("yank-state", "%s %s is yanked already" % (name, vers))
+    notes = ["locks that name %s %s go on building; `add` and `update` skip a yanked "
+             "version" % (name, vers)]
+    checked = ["the record is valid",
+               "%s %s is %s in the index" % (name, vers, "yanked" if undo else "not yanked")]
+    _must_own(package, name, who, notes, checked)
+    what = "%s %s %s" % ("Unyank" if undo else "Yank", name, vers)
+    return Plan(name, what, package.data, [record], notes, checked)
+
+
+# --- Sending it.
+
+def submit_steps(plan):
+    return [
+        "fork %s to your account (an existing fork is used)" % INDEX_REPO,
+        "make the branch %s in your fork, from the main of %s" % (plan.branch, INDEX_REPO),
+        "write %s there: the file as it is now, with the line%s above at its end"
+        % (plan.path, "s" if len(plan.lines) > 1 else ""),
+        "open a pull request into %s titled %s" % (INDEX_REPO, json.dumps(plan.title)),
+    ]
+
+
+def pull_request_body(plan):
+    return "\n".join(
+        ["This changes one file of the index, `%s`. It adds %s at the end:" % (
+            plan.path, "these lines" if len(plan.lines) > 1 else "this line"),
+         "", "```"] + plan.lines + ["```", "",
+         "`cargo rattle` checked the record against the rules of the index before it "
+         "opened this pull request."]) + "\n"
+
+
+def submit(plan, sleep=time.sleep):
+    """Open the pull request, with the user's own `gh` login. A file of the index
+    that changed since the plan was made is never overwritten."""
+    api = "repos/" + INDEX_REPO
+    fork = json.loads(run_gh(["api", "-X", "POST", api + "/forks"]))
+    owner, full = fork["owner"]["login"], fork["full_name"]
+    for _ in range(20):  # a new fork takes a moment
+        try:
+            run_gh(["api", "repos/" + full])
+            break
+        except Refusal:
+            sleep(3)
+    else:
+        raise Refusal("gh-failed", "the fork %s did not appear" % full)
+    main_sha = run_gh(["api", api + "/git/ref/heads/main", "--jq", ".object.sha"]).strip()
+    blob, now = None, None
+    try:
+        current = json.loads(run_gh(["api", api + "/contents/" + plan.path + "?ref=main"]))
+        blob, now = current["sha"], base64.b64decode(current["content"])
+    except Refusal as refusal:
+        if "404" not in refusal.detail and "Not Found" not in refusal.detail:
+            raise
+    if now != plan.old:
+        raise Refusal("index-moved", "%s changed in the index since it was read; run the "
+                      "command again" % plan.path)
+    run_gh(["api", "-X", "POST", "repos/%s/git/refs" % full,
+            "-f", "ref=refs/heads/" + plan.branch, "-f", "sha=" + main_sha])
+    put = {"message": plan.title, "branch": plan.branch,
+           "content": base64.b64encode(plan.new).decode("ascii")}
+    if blob:
+        put["sha"] = blob
+    run_gh(["api", "-X", "PUT", "repos/%s/contents/%s" % (full, plan.path), "--input", "-"],
+           stdin=json.dumps(put))
+    out = run_gh(["pr", "create", "--repo", INDEX_REPO, "--head", "%s:%s" % (owner, plan.branch),
+                  "--base", "main", "--title", plan.title, "--body-file", "-"],
+                 stdin=pull_request_body(plan))
+    return out.strip()
+
+
+def finish(plan, header, args):
+    """Print the entry, and send it only if `--submit` was given."""
+    print("cargo rattle: %s" % header)
+    for line in plan.checked:
+        print("  ok    %s" % line)
+    for line in plan.notes:
+        print("  note  %s" % line)
+    many = len(plan.lines) > 1
+    print()
+    print("The index file is %s%s. Add %s at its end:" % (
+        plan.path, " (a new file)" if plan.old is None else "",
+        "these lines" if many else "this line"))
+    print()
+    for line in plan.lines:
+        print(line)
+    print()
+    if not args.submit:
+        print("To send it by hand: fork %s, add %s to %s, and open a pull request."
+              % (INDEX_REPO, "the lines" if many else "the line", plan.path))
+        print("To let cargo rattle do that with your own `gh` login, run the same command "
+              "with --submit.")
+        print("Nothing was sent.")
+        return
+    print("--submit: now, with your own GitHub login (`gh`):")
+    for number, step in enumerate(submit_steps(plan), 1):
+        print("  %d. %s" % (number, step))
+    sys.stdout.flush()
+    print("pull request: %s" % submit(plan))
+
+
+def _source(args):
+    """What the author points at: a folder to pack, a .zip that `pack` made, or the
+    https:// URL of the uploaded archive. Returns (bytes, url, folder, from_url)."""
+    source = args.source or "."
+    if source.startswith("https://"):
+        return fetch(source, MOST_BYTES), source, None, True
+    if source.startswith("http://"):
+        die("an archive's URL has to be https://, not %r" % source)
+    path = Path(source)
+    if path.is_file():
+        if path.suffix != ".zip":
+            die("%s is a file but not a .zip archive" % source)
+        data = path.read_bytes()
+        if len(data) > MOST_BYTES:
+            die("%s is %d bytes; a package can have %d" % (path, len(data), MOST_BYTES))
+        return data, args.url, None, False
+    out, _, _ = pack_folder(path)
+    print("cargo rattle: wrote %s (%d bytes); upload exactly this file"
+          % (out, out.stat().st_size))
+    return out.read_bytes(), args.url, path, False
+
+
+def _package_settings(folder):
+    """The [package] table of the folder's rattle.toml, if there is one."""
+    if folder is None or not (Path(folder) / "rattle.toml").is_file():
+        return {}
+    try:
+        with open(Path(folder) / "rattle.toml", "rb") as f:
+            return tomllib.load(f).get("package", {})
+    except (tomllib.TOMLDecodeError, OSError):
+        return {}
+
+
+def cmd_publish(args):
+    data, url, folder, from_url = _source(args)
+    settings = _package_settings(folder)
+    license = args.license or settings.get("license")
+    description = args.description or settings.get("description")
+    repository = args.repository or settings.get("repository")
+    if not license:
+        die("a package needs a license: give --license (an SPDX expression like "
+            "\"Apache-2.0\"), or put `license` into the [package] of rattle.toml")
+    manifest = read_archive_manifest(data)
+    if not url and repository and repository.startswith("https://github.com/"):
+        url = "%s/releases/download/v%s/%s-%s.zip" % (
+            repository.rstrip("/"), manifest["version"], manifest["name"], manifest["version"])
+        print("cargo rattle: no --url, so the archive's URL is the release asset of the "
+              "repository: %s" % url)
+    if not url:
+        die("give the URL that the archive will be at, with --url: the index holds that "
+            "URL and the sha256, and its bot downloads from it. Upload the archive there")
+    archive = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    plan = plan_publish(IndexSource(args.index), archive, manifest, url=url, license=license,
+                        description=description, repository=repository,
+                        who=identity(args.owner))
+    if from_url:
+        plan.checked.append("the url serves this archive (it was downloaded from there)")
+    elif args.submit:
+        # The bot downloads the url, so the same bytes have to be there: else its
+        # pull request is refused, and counts against the downloads of the day.
+        got = hashlib.sha256(fetch(url, MOST_BYTES)).hexdigest()
+        if got != archive["sha256"]:
+            raise Refusal("dl-hash", "the file at %s has the sha256 %s, and this archive "
+                          "has %s: upload this archive there first" % (
+                              q(url, 80), got, archive["sha256"]))
+        plan.checked.append("the url serves this archive (same sha256)")
+    else:
+        plan.notes.append("the url was not asked. Upload the archive there, then run this "
+                          "command with --submit, which first checks that the url serves "
+                          "these bytes")
+    finish(plan, "publish %s %s (sha256 %s, %d bytes)" % (
+        manifest["name"], manifest["version"], archive["sha256"], archive["size"]), args)
+
+
+def cmd_yank(args):
+    undo = getattr(args, "undo", False) or args.cmd == "unyank"
+    if undo and args.reason:
+        die("an undo has no reason: the index's `unyank` record has none")
+    if not undo and not args.reason:
+        die("a yank needs a reason that people read, like: cargo rattle yank %s %s "
+            "\"unsound contract of Request::parse\"" % (args.name, args.version))
+    plan = plan_yank(IndexSource(args.index), args.name, args.version, args.reason, undo,
+                     identity(args.owner))
+    finish(plan, "%s %s %s" % ("unyank" if undo else "yank", args.name, args.version), args)
+
+
+def run_refusals(fn, args):
+    """Run a command; a Refusal ends it with its code and words."""
+    try:
+        fn(args)
+    except Refusal as refusal:
+        die("refused (%s): %s" % (refusal.code, refusal.detail))
+
+
+def _index_flags(p):
+    p.add_argument("--index", default=INDEX, help="the index: a folder (a checkout of "
+                   "openrattleorg/crates-index) or an https:// address (default: %(default)s)")
+    p.add_argument("--owner", metavar="ID=LOGIN", help="your numeric GitHub id and login "
+                   "(default: ask `gh api user`)")
+    p.add_argument("--submit", action="store_true", help="open the pull request on the "
+                   "index with your own `gh` login (without it nothing is sent)")
+
+
 def main():
     ap = argparse.ArgumentParser(prog="cargo rattle", description=__doc__.split("\n")[0])
     ap.add_argument("--version", action="version", version="cargo rattle " + VERSION)
@@ -245,6 +1346,37 @@ def main():
     p = sub.add_parser("proof-status", help="render the verdict table (what proved what)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.set_defaults(fn=cmd_proof_status)
+
+    p = sub.add_parser(
+        "publish", help="check a package against the index's rules and print its entry",
+        description="Pack FOLDER (or take a .zip that `pack` made, or download the "
+                    "archive at an https:// URL), check it against the rules of the "
+                    "package index, and print the exact line that the index expects. "
+                    "Nothing is sent unless --submit is given.")
+    p.add_argument("source", nargs="?", help="a package folder (default: .), the .zip "
+                   "that `pack` made, or the https:// URL of the uploaded archive")
+    p.add_argument("--url", help="where the archive is (or will be) uploaded: a release "
+                   "asset, not GitHub's archive of a tag. Default: the release asset of "
+                   "--repository on github.com")
+    p.add_argument("--license", help="an SPDX expression, like Apache-2.0 (default: "
+                   "`license` in rattle.toml)")
+    p.add_argument("--description", help="at most 280 characters (default: rattle.toml)")
+    p.add_argument("--repository", help="an https:// URL (default: rattle.toml)")
+    _index_flags(p)
+    p.set_defaults(fn=lambda a: run_refusals(cmd_publish, a))
+
+    for command, text in (("yank", "yank a version: the entry for the index"),
+                          ("unyank", "take the yank of a version back")):
+        p = sub.add_parser(command, help=text, description=text + ". Nothing is sent "
+                           "unless --submit is given.")
+        p.add_argument("name")
+        p.add_argument("version")
+        p.add_argument("reason", nargs="?", help="what people read: why it is yanked"
+                       if command == "yank" else argparse.SUPPRESS)
+        if command == "yank":
+            p.add_argument("--undo", action="store_true", help="same as `unyank`")
+        _index_flags(p)
+        p.set_defaults(fn=lambda a: run_refusals(cmd_yank, a))
 
     argv = sys.argv[1:]
     # Cargo runs `cargo-rattle rattle ARGS` for `cargo rattle ARGS`; run by

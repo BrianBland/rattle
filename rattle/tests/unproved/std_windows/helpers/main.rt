@@ -16,7 +16,7 @@ mod vec {
     pub use std::vec::Vec;
 }
 
-use os::windows::{consts, error, files::pure, paths, wide};
+use os::windows::{consts, error, files::{pure, status}, paths, wide};
 
 fn main() -> u8 {
     // U+00C4 (2 bytes), U+20AC (3 bytes), U+1D11E (4 bytes, a surrogate pair), then the zero.
@@ -73,14 +73,21 @@ fn main() -> u8 {
     if files != 0 {
         return 11 + files;
     }
-    // The script compares this number with the largest `return N;` of the file, so that a check that is added and not
-    // counted, or a program that does not run its checks, shows.
-    println!("helpers: {} checks passed", 11 + LAST_FILES_CHECK);
+    let shape = status_checks();
+    if shape != 0 {
+        return 100 + shape;
+    }
+    // The script compares this number with the largest `return N;` of `files_checks` and of `status_checks`, so that a
+    // check that is added and not counted, or a program that does not run its checks, shows.
+    println!("helpers: {} checks passed", 11 + LAST_FILES_CHECK + LAST_STATUS_CHECK);
     0
 }
 
 /// The number of the last check of `files_checks`, which main adds to its own 11.
 const LAST_FILES_CHECK: u8 = 75;
+
+/// The number of the last check of `status_checks`.
+const LAST_STATUS_CHECK: u8 = 41;
 
 /// The codes of Windows that the calls of `files` can meet, each with the errno that it becomes. The number of the
 /// first wrong row, 0 if all are right.
@@ -401,6 +408,398 @@ fn paths_checks() -> u8 {
     let failed = net::run();
     if failed != 0 {
         return 100 + failed;
+    }
+    0
+}
+
+/// The 8 bytes at `at` as a little-endian number.
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    let mut value: u64 = 0;
+    let mut index = 0;
+    while index < 8 {
+        value |= (bytes[at + index] as u64) << (8 * index);
+        index += 1;
+    }
+    value
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    (u64_at(bytes, at) & 0xFFFF_FFFF) as u32
+}
+
+/// Whether every byte of `bytes[from..to]` is 0.
+fn zeros(bytes: &[u8], from: usize, to: usize) -> bool {
+    let mut at = from;
+    while at < to {
+        if bytes[at] != 0 {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// `std`'s own `device(major, minor)` of `fs/status.rt`: what a `struct statx` makes of its two numbers.
+fn device_of(major: u32, minor: u32) -> u64 {
+    let (major, minor) = (major as u64, minor as u64);
+    major >> 12 << 44 | minor >> 8 << 20 | (major & 0xfff) << 8 | minor & 0xff
+}
+
+fn sample() -> status::Status {
+    status::Status {
+        device: 0xA1B2_C3D4,
+        inode: 0x0102_0304_0506_0708,
+        links: 3,
+        mode: 0o100644,
+        size: 0x1_0000_0001,
+        blocks: 77,
+        accessed: status::Moment { seconds: 1, nanoseconds: 2 },
+        modified: status::Moment { seconds: -3, nanoseconds: 999_999_900 },
+        changed: status::Moment { seconds: 5, nanoseconds: 6 },
+        created: status::Moment { seconds: 7, nanoseconds: 8 },
+        has_created: true,
+    }
+}
+
+/// `files/status.rt`: times, the mode, and the bytes of `struct stat` and `struct statx`, at the offsets of x86-64
+/// Linux's headers (printed by a C program on the build machine). The number of the first check that fails, 0 if none.
+fn status_checks() -> u8 {
+    // 1970-01-01 is 116,444,736,000,000,000 ticks after 1601; 1601 itself is 11,644,473,600 s before.
+    let epoch = status::UNIX_EPOCH_TICKS;
+    if status::file_time_to_unix(0, 0) != (-11_644_473_600, 0) {
+        return 1;
+    }
+    let (low, high) = status::halves_of(epoch);
+    if status::file_time_to_unix(low, high) != (0, 0) {
+        return 2;
+    }
+    let (low, high) = status::halves_of(epoch + 170_000_000 * 10_000_000 + 1_234_567);
+    if status::file_time_to_unix(low, high) != (170_000_000, 123_456_700) {
+        return 3;
+    }
+    let (low, high) = status::halves_of(epoch - 1);
+    if status::file_time_to_unix(low, high) != (-1, 999_999_900) {
+        return 4;
+    }
+    // 2^63 ticks or more is cut to the largest, and does not wrap to a time before 1601.
+    if status::file_time_to_unix(0, 0x8000_0000) != (910_692_730_085, 477_580_700)
+       || status::file_time_to_unix(0xFFFF_FFFF, 0xFFFF_FFFF) != (910_692_730_085, 477_580_700)
+       || status::file_time_to_unix(0xFFFF_FFFF, 0x7FFF_FFFF) != (910_692_730_085, 477_580_700)
+    {
+        return 5;
+    }
+    if status::halves_of(-1) != (0xFFFF_FFFF, 0xFFFF_FFFF)
+        || status::halves_of(0x1_0000_0002) != (2, 1)
+        || status::halves_of(0) != (0, 0)
+    {
+        return 6;
+    }
+    let moment = status::moment_of_ticks(epoch + 5);
+    if moment.seconds != 0 || moment.nanoseconds != 500 {
+        return 7;
+    }
+    // Unix time as ticks, and back.
+    if status::ticks_of_unix(0, 0) != Ok(epoch)
+        || status::ticks_of_unix(1, 999_999_999) != Ok(epoch + 10_000_000 + 9_999_999)
+    {
+        return 8;
+    }
+    if status::ticks_of_unix(0, 150) != Ok(epoch + 1) || status::ticks_of_unix(-11_644_473_600, 100) != Ok(1) {
+        return 9;
+    }
+    // Before 1601, the first tick of 1601 (which `SetFileTime` reads as "leave it"), the end of Windows' range, bad
+    // nanoseconds.
+    if status::ticks_of_unix(-11_644_473_600, 0) != Err(error::EINVAL)
+       || status::ticks_of_unix(-11_644_473_601, 0) != Err(error::EINVAL)
+       || status::ticks_of_unix(910_692_730_085, 0) != Err(error::EINVAL)
+       || status::ticks_of_unix(0, -1) != Err(error::EINVAL)
+       || status::ticks_of_unix(0, 1_000_000_000) != Err(error::EINVAL)
+    {
+        return 10;
+    }
+    match status::ticks_of_unix(910_692_730_084, 999_999_999) {
+        Ok(ticks) if ticks > 0 => {}
+        _ => return 11,
+    }
+    match status::ticks_of_unix(-5, 123_456_700) {
+        Ok(ticks) => {
+            let back = status::moment_of_ticks(ticks);
+            if back.seconds != -5 || back.nanoseconds != 123_456_700 {
+                return 12;
+            }
+        }
+        Err(_) => return 12,
+    }
+    // The mode: a file, read-only, a directory, read-only, a symbolic link to a directory, a junction, a reparse point
+    // that is no link (a cloud file), and a tag without the attribute (the tag is only read for a reparse point).
+    if status::mode_of(0x80, 0) != 0o100666
+        || status::mode_of(0x81, 0) != 0o100444
+        || status::mode_of(0x20, 0) != 0o100666
+    {
+        return 13;
+    }
+    if status::mode_of(0x10, 0) != 0o040777 || status::mode_of(0x11, 0) != 0o040555 {
+        return 14;
+    }
+    if status::mode_of(0x410, 0xA000_000C) != 0o120777 || status::mode_of(0x400, 0xA000_0003) != 0o120777 {
+        return 15;
+    }
+    if status::mode_of(0x400, 0x9000_001A) != 0o100666 || status::mode_of(0x80, 0xA000_000C) != 0o100666 {
+        return 16;
+    }
+    // `chmod`: the owner's write bit is the read-only attribute, and the other attributes stay.
+    if status::attributes_for_mode(0x80, 0o644) != 0x80 || status::attributes_for_mode(0x80, 0o444) != 0x81 {
+        return 17;
+    }
+    if status::attributes_for_mode(0x81, 0o644) != 0x80 || status::attributes_for_mode(0x21, 0o200) != 0x20 {
+        return 18;
+    }
+    if status::attributes_for_mode(0x21, 0o000) != 0x21 || status::attributes_for_mode(0x1, 0o666) != 0x80 {
+        return 19;
+    }
+    if status::blocks_of(0) != 0
+        || status::blocks_of(1) != 1
+        || status::blocks_of(512) != 1
+        || status::blocks_of(513) != 2
+    {
+        return 20;
+    }
+    if status::blocks_of(4096) != 8 || status::blocks_of(-5) != 0 {
+        return 21;
+    }
+
+    // struct stat: 144 bytes.
+    let mut stat = [0xEEu8; 144];
+    let made = sample();
+    unsafe { status::put_stat(stat.as_mut_ptr(), &made) };
+    if u64_at(&stat, 0) != 0xA1B2_C3D4 || u64_at(&stat, 8) != 0x0102_0304_0506_0708 || u64_at(&stat, 16) != 3 {
+        return 22;
+    }
+    if u32_at(&stat, 24) != 0o100644 || !zeros(&stat, 28, 40) || u64_at(&stat, 40) != 0 {
+        return 23;
+    }
+    if u64_at(&stat, 48) != 0x1_0000_0001 || u64_at(&stat, 56) != 4096 || u64_at(&stat, 64) != 77 {
+        return 24;
+    }
+    if u64_at(&stat, 72) != 1
+        || u64_at(&stat, 80) != 2
+        || u64_at(&stat, 88) != 0xFFFF_FFFF_FFFF_FFFD
+        || u64_at(&stat, 96) != 999_999_900
+    {
+        return 25;
+    }
+    if u64_at(&stat, 104) != 5 || u64_at(&stat, 112) != 6 || !zeros(&stat, 120, 144) {
+        return 26;
+    }
+
+    // struct statx: 256 bytes.
+    let mut statx = [0xEEu8; 256];
+    unsafe { status::put_statx(statx.as_mut_ptr(), &made) };
+    if u32_at(&statx, 0) != 0xFFF || u32_at(&statx, 4) != 4096 || !zeros(&statx, 8, 16) || u32_at(&statx, 16) != 3 {
+        return 27;
+    }
+    if !zeros(&statx, 20, 28) || u32_at(&statx, 28) != 0x81A4 || u64_at(&statx, 32) != 0x0102_0304_0506_0708 {
+        return 28;
+    }
+    if u64_at(&statx, 40) != 0x1_0000_0001 || u64_at(&statx, 48) != 77 || !zeros(&statx, 56, 64) {
+        return 29;
+    }
+    if u64_at(&statx, 64) != 1 || u32_at(&statx, 72) != 2 || u64_at(&statx, 80) != 7 || u32_at(&statx, 88) != 8 {
+        return 30;
+    }
+    if u64_at(&statx, 96) != 5
+        || u32_at(&statx, 104) != 6
+        || u64_at(&statx, 112) != 0xFFFF_FFFF_FFFF_FFFD
+        || u32_at(&statx, 120) != 999_999_900
+    {
+        return 31;
+    }
+    if !zeros(&statx, 76, 80)
+        || !zeros(&statx, 92, 96)
+        || !zeros(&statx, 108, 112)
+        || !zeros(&statx, 124, 136)
+        || !zeros(&statx, 144, 256)
+    {
+        return 32;
+    }
+    if device_of(u32_at(&statx, 136), u32_at(&statx, 140)) != 0xA1B2_C3D4 {
+        return 33;
+    }
+    // Any volume serial number comes back as it was.
+    let serials: [u64; 6] = [0, 1, 0xFF, 0x100, 0xFFFF_FFFF, 0x8000_0001];
+    let mut at = 0;
+    while at < serials.len() {
+        if device_of(status::major_of(serials[at]), status::minor_of(serials[at])) != serials[at] {
+            return 34;
+        }
+        at += 1;
+    }
+    // Without a creation time the mask has no `STATX_BTIME`.
+    let mut pipe = status::synthetic(status::S_IFIFO | 0o600);
+    unsafe { status::put_statx(statx.as_mut_ptr(), &pipe) };
+    if u32_at(&statx, 0) != 0x7FF
+        || u32_at(&statx, 16) != 1
+        || u32_at(&statx, 28) != 0x1180
+        || u64_at(&statx, 40) != 0
+    {
+        return 35;
+    }
+    pipe.has_created = true;
+    unsafe { status::put_statx(statx.as_mut_ptr(), &pipe) };
+    if u32_at(&statx, 0) != 0xFFF {
+        return 36;
+    }
+    // A socket (`stat.rt`): the type bits of a socket and 0o777, one link, no size, no times, no birth time.
+    let socket = status::synthetic(status::S_IFSOCK | 0o777);
+    unsafe { status::put_stat(stat.as_mut_ptr(), &socket) };
+    unsafe { status::put_statx(statx.as_mut_ptr(), &socket) };
+    if u32_at(&stat, 24) != 0o140777
+        || u64_at(&stat, 16) != 1
+        || u64_at(&stat, 48) != 0
+        || u32_at(&statx, 28) != 0o140777
+        || u32_at(&statx, 0) != 0x7FF
+        || u64_at(&statx, 40) != 0
+    {
+        return 41;
+    }
+    layout_checks(&made)
+}
+
+/// `size` bytes at `at`, as a number (little endian), for a member of 1 to 8 bytes.
+fn field_at(bytes: &[u8], at: usize, size: usize) -> u64 {
+    let mut value: u64 = 0;
+    let mut index = 0;
+    while index < size && index < 8 {
+        value |= (bytes[at + index] as u64) << (8 * index);
+        index += 1;
+    }
+    value
+}
+
+/// What `sample()` puts in the member `name` of `struct stat` (`kind` "stat") or `struct statx` (`kind` "statx"), as
+/// the number that the member's bytes must be; `None` for a name that this function does not know. A member that the
+/// part leaves empty is 0.
+fn expected(kind: &str, name: &str, made: &status::Status) -> Option<u64> {
+    let seconds = |moment: &status::Moment| moment.seconds as u64;
+    let nanos = |moment: &status::Moment| moment.nanoseconds as u64;
+    let value = if kind == "stat" {
+        match name {
+            "st_dev" => made.device,
+            "st_ino" => made.inode,
+            "st_nlink" => made.links,
+            "st_mode" => made.mode as u64,
+            "st_uid" | "st_gid" | "st_rdev" => 0,
+            "st_size" => made.size,
+            "st_blksize" => 4096,
+            "st_blocks" => made.blocks,
+            "st_atim.tv_sec" => seconds(&made.accessed),
+            "st_atim.tv_nsec" => nanos(&made.accessed),
+            "st_mtim.tv_sec" => seconds(&made.modified),
+            "st_mtim.tv_nsec" => nanos(&made.modified),
+            "st_ctim.tv_sec" => seconds(&made.changed),
+            "st_ctim.tv_nsec" => nanos(&made.changed),
+            _ => return None,
+        }
+    } else {
+        match name {
+            "stx_mask" => 0xFFF,
+            "stx_blksize" => 4096,
+            "stx_attributes" | "stx_attributes_mask" | "stx_uid" | "stx_gid" | "stx_rdev_major" | "stx_rdev_minor" => 0,
+            "stx_nlink" => made.links,
+            "stx_mode" => made.mode as u64,
+            "stx_ino" => made.inode,
+            "stx_size" => made.size,
+            "stx_blocks" => made.blocks,
+            "stx_atime.tv_sec" => seconds(&made.accessed),
+            "stx_atime.tv_nsec" => nanos(&made.accessed),
+            "stx_btime.tv_sec" => seconds(&made.created),
+            "stx_btime.tv_nsec" => nanos(&made.created),
+            "stx_ctime.tv_sec" => seconds(&made.changed),
+            "stx_ctime.tv_nsec" => nanos(&made.changed),
+            "stx_mtime.tv_sec" => seconds(&made.modified),
+            "stx_mtime.tv_nsec" => nanos(&made.modified),
+            "stx_dev_major" => status::major_of(made.device) as u64,
+            "stx_dev_minor" => status::minor_of(made.device) as u64,
+            _ => return None,
+        }
+    };
+    Some(value)
+}
+
+/// The members of `struct stat` and `struct statx` where the headers of this machine put them (`layout.txt`, written by
+/// `files/layout.c`, which the script compiles with the machine's C compiler and runs): `sizeof` of each struct, and
+/// each member that `files/status.rt` fills, read back at the offset and the size that the C compiler gave, from the
+/// bytes that `put_stat` and `put_statx` wrote for `sample()`. The bytes that no member covers must be 0. 37: the file
+/// is missing or a line is not four words; 38: a struct has another size than the code writes; 39: a member is not
+/// where the code puts it, or is one that this test does not know; 40: a member that the code fills is not in the file,
+/// or bytes outside every member are not 0.
+fn layout_checks(made: &status::Status) -> u8 {
+    let text = match std::fs::read_to_string("layout.txt") {
+        Ok(text) => text,
+        Err(_) => return 37,
+    };
+    let mut stat = [0xEEu8; 144];
+    let mut statx = [0xEEu8; 256];
+    unsafe { status::put_stat(stat.as_mut_ptr(), made) };
+    unsafe { status::put_statx(statx.as_mut_ptr(), made) };
+    let mut covered_stat = [false; 144];
+    let mut covered_statx = [false; 256];
+    let mut seen = 0;
+    for line in text.lines() {
+        let words: Vec<&str> = line.split(' ').collect();
+        if words.len() != 4 {
+            return 37;
+        }
+        let (kind, name) = (words[0], words[1]);
+        let (offset, size) = match (words[2].parse::<usize>(), words[3].parse::<usize>()) {
+            (Ok(offset), Ok(size)) => (offset, size),
+            _ => return 37,
+        };
+        let whole = if kind == "stat" { 144 } else if kind == "statx" { 256 } else { return 37 };
+        if name == "SIZE" {
+            if size != whole {
+                return 38;
+            }
+            seen += 1;
+            continue;
+        }
+        let want = match expected(kind, name, made) {
+            Some(want) => want,
+            None => return 39,
+        };
+        if size == 0 || size > 8 || offset + size > whole {
+            return 39;
+        }
+        let bytes: &[u8] = if kind == "stat" { &stat } else { &statx };
+        if field_at(bytes, offset, size) != want & (u64::MAX >> (64 - 8 * size)) {
+            return 39;
+        }
+        let covered: &mut [bool] = if kind == "stat" { &mut covered_stat } else { &mut covered_statx };
+        let mut index = 0;
+        while index < size {
+            covered[offset + index] = true;
+            index += 1;
+        }
+        seen += 1;
+    }
+    // Every member that the code fills is in the file: 16 members of `struct stat`, 23 of `struct statx`, and the 2
+    // sizes.
+    if seen != 2 + 16 + 23 {
+        return 40;
+    }
+    let mut index = 0;
+    while index < 144 {
+        if !covered_stat[index] && stat[index] != 0 {
+            return 40;
+        }
+        index += 1;
+    }
+    index = 0;
+    while index < 256 {
+        if !covered_statx[index] && statx[index] != 0 {
+            return 40;
+        }
+        index += 1;
     }
     0
 }

@@ -1,0 +1,89 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A source that starts with U+FEFF (a byte order mark, which Notepad writes) is the same source without it, as in
+//! rustc and the Rust Reference (input format, "Byte order mark removal"). Anywhere else it is an error.
+
+use driver::Session;
+use engine::Mode;
+use files::Memory;
+use limits::{CompilationConfig, EffortConfig};
+
+const ROOT: &str = "src/lib.rt";
+
+fn marked(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(text.as_bytes());
+    bytes
+}
+
+fn build(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut files = Memory::new();
+    files.insert(ROOT, bytes);
+    let mut session = Session::new(
+        Mode::OneShot,
+        "app",
+        CompilationConfig::default(),
+        EffortConfig::default(),
+        Vec::new(),
+        &[],
+    );
+    crate::edits::build(&mut session, &files)
+}
+
+fn fails(bytes: Vec<u8>) -> String {
+    match build(bytes) {
+        Err(message) => message,
+        Ok(_) => panic!("it compiled"),
+    }
+}
+
+#[test]
+fn a_mark_at_the_start_changes_nothing() {
+    for text in [
+        "",
+        "\n",
+        "pub fn f() -> u8 { 1 }",
+        "pub fn f() -> u8 {\n    1\r\n}\r\n",
+        "pub fn f() -> u8 { 1 } // é≤ and 日本",
+    ] {
+        let plain = build(text.as_bytes().to_vec());
+        assert!(plain.is_ok(), "{text:?}: {plain:?}");
+        assert_eq!(build(marked(text)), plain, "{text:?}");
+    }
+}
+
+#[test]
+fn an_error_has_the_same_place_with_or_without_the_mark() {
+    for text in [
+        "pub fn f() -> u8 { missing }",
+        "pub fn f() -> u8 { 1 }\npub fn g() -> u8 { missing }",
+        "≤",
+        "pub fn f() { }\n  ≤",
+    ] {
+        let plain = build(text.as_bytes().to_vec());
+        assert!(plain.is_err(), "{text:?} compiled");
+        assert_eq!(build(marked(text)), plain, "{text:?}");
+    }
+}
+
+/// The error of the first line is the one of `text` itself, so the column does not count the three bytes.
+#[test]
+fn the_column_does_not_count_the_mark() {
+    let (at_start, plain) = (fails(marked("≤")), fails("≤".as_bytes().to_vec()));
+    assert_eq!(at_start, plain);
+    assert!(at_start.contains("start: 0,"), "{at_start}");
+    assert!(fails(" ≤".as_bytes().to_vec()).contains("start: 1,"));
+}
+
+#[test]
+fn a_mark_anywhere_else_is_an_error() {
+    let middle = "pub fn f() -> u8 { 1 }\n\u{FEFF}pub fn g() -> u8 { 2 }";
+    assert!(build(middle.as_bytes().to_vec()).is_err());
+    assert!(build(marked(middle)).is_err());
+    // Only one is removed.
+    let mut twice = marked("");
+    twice.extend_from_slice(&marked("pub fn f() -> u8 { 1 }"));
+    assert!(build(twice).is_err());
+    assert!(build("pub fn f() -> u8 { 1 }\u{FEFF}".as_bytes().to_vec()).is_err());
+}

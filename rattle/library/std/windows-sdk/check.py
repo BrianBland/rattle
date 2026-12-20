@@ -40,6 +40,11 @@ STRUCTS = {
     ),
     "FileBasicInfo": ("FILE_BASIC_INFO", ["CreationTime", "LastAccessTime", "LastWriteTime", "ChangeTime", "FileAttributes"]),
     "FileAttributeTagInfo": ("FILE_ATTRIBUTE_TAG_INFO", ["FileAttributes", "ReparseTag"]),
+    "FileStandardInfo": (
+        "FILE_STANDARD_INFO",
+        ["AllocationSize", "EndOfFile", "NumberOfLinks", "DeletePending", "Directory"],
+    ),
+    "SecurityAttributes": ("SECURITY_ATTRIBUTES", ["nLength", "lpSecurityDescriptor", "bInheritHandle"]),
     "FileDispositionInfo": ("FILE_DISPOSITION_INFO", ["DeleteFile"]),
     "FileDispositionInfoEx": ("FILE_DISPOSITION_INFO_EX", ["Flags"]),
     "FileRenameInfo": ("FILE_RENAME_INFO", ["Flags", "RootDirectory", "FileNameLength", "FileName"]),

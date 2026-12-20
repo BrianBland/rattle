@@ -22,6 +22,7 @@ A handler gets a `Call`: the parsed `request`, the route's decoded `params`, the
 | Unknown path / known path, other method | 404 / 405 with `Allow` |
 | Handler panics | 500, and the server keeps serving |
 | More than 256 connections open that are not switched (see "Switching protocols") | 503 straight away |
+| The system has no file descriptor, memory or thread for one more connection | `accept` is tried again after a short wait, and a connection that gets no thread is answered 503; the server keeps serving. Only `ACCEPT_FAILURES` (600) failed accepts in a row, about a minute, end `serve`, with the last error |
 | Client that takes over 10 s to send one request (from its first byte), or to take one response (or one piece of a streamed one), however slowly it keeps going; or idle for 10 s between requests | Connection closed |
 | `Expect: 100-continue` (HTTP/1.1) with a body | `100 Continue` before the body is read, unless the request gets its final answer at once (413, 404, 405) or some of the body has come already (RFC 9110 section 10.1.1) |
 | `HEAD` | Answered as `GET`, without the body |

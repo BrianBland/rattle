@@ -7,9 +7,11 @@
 
 pub mod consts;
 pub mod error;
-/// Only the plain part of `std::os::windows::files` (`files/pure.rt`, copied here by the test): the rest calls Windows.
+/// Only the plain part of `std::os::windows::files` (`files/pure.rt` and `files/status.rt`, copied here by the test):
+/// the rest calls Windows.
 pub mod files {
     pub mod pure;
+    pub mod status;
 }
 /// Only the plain parts of `std::os::windows::net` (`net/descriptor.rt`, `net/names.rt` and `net/pure.rt`, copied here
 /// by the test).
@@ -21,6 +23,10 @@ pub mod net {
 pub mod types;
 /// Only the plain part of `std::os::windows::paths` (`paths/pure.rt`, copied here by the test).
 pub mod paths {
+    pub mod pure;
+}
+/// Only `streams/pure.rt` (copied here by the test): `files/status.rt` shares its conversion of Windows' file times.
+pub mod streams {
     pub mod pure;
 }
 pub mod wide;

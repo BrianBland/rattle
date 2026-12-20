@@ -4,7 +4,7 @@
 //! The files that a source includes. They are read with it, before any macro is expanded.
 
 use super::paths::{folder_of, within};
-use super::read_source;
+use super::read_text;
 use files::Files;
 use resolve::Surroundings;
 use syntax::TokenKind::{OpenBrace, OpenBracket, OpenParen};
@@ -18,7 +18,7 @@ pub(super) fn surroundings<F: Files>(files: &F, top: &str, path: &str, text: &st
         if before.trim_end().ends_with("include_str")
             && let Some(written) = literal_argument(after)
             && let Some(full) = within(top, folder_of(path), written.as_str())
-            && let Ok(source) = &read_source(files, full.as_str())
+            && let Ok(source) = &read_text(files, full.as_str())
         {
             included.push((written.clone(), String::from(source.as_str())));
             included_paths.push(full.clone());

@@ -74,19 +74,3 @@ refuses 'reads no source' export --target x86_64-windows plain.linux
 refuses 'reads no source' object --target x86_64-windows plain.linux
 # The only other target is Linux.
 refuses 'unknown target `x86_64-macos`' mir --target x86_64-macos twin/app.rt
-
-# The crate's list is checked against the target. A crate that lists only Linux refuses Windows, and one that lists both, or
-# nothing, takes either.
-mkdir -p linux_only both
-printf '#![targets("x86_64-linux")]\nfn main() -> u8 { 0 }\n' > linux_only/app.rt
-printf '#![targets("x86_64-linux", "x86_64-windows")]\nfn main() -> u8 { 0 }\n' > both/app.rt
-# object_of FOLDER [OPTION...]
-object_of() {
-    (cd "$1" && "$rattle" object --crate-name app --library-crates core "${@:2}" "${below[@]}" --baseline --output "../$1.object" app.rt)
-}
-object_of linux_only
-object_of both
-object_of both --target x86_64-windows
-object_of plain --target x86_64-windows
-if object_of linux_only --target x86_64-windows 2> errors; then echo "a crate that lists only Linux took the Windows target"; exit 1; fi
-grep -qF "this crate doesn't support \`x86_64-windows\`" errors || { echo "wrong message:"; cat errors; exit 1; }

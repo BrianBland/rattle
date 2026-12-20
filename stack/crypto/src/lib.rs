@@ -20,10 +20,13 @@ pub mod random;
 pub mod x25519;
 mod mont;
 pub mod p256;
+pub mod ecdh_p256;
 #[cfg(test)]
 mod testbig;
 #[cfg(test)]
 mod rfc8439_vectors;
+#[cfg(test)]
+mod ecdh_p256_vectors;
 
 pub use sha2::{sha256, sha384, sha512};
 pub use hmac::{hmac_sha256, hmac_sha384, hmac_sha512, HmacSha256, HmacSha384, HmacSha512};

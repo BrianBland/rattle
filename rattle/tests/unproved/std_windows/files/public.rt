@@ -138,12 +138,8 @@ fn main() -> u8 {
         r.check(4, "read_to_end of 3 MB", back == data);
     }
 
-    // sync_all and set_len are other calls (fsync, ftruncate): they answer ENOSYS (38), as they are not written yet
-    r.check(
-        5,
-        "a call that is not written yet is ENOSYS (38)",
-        code_of(File::open("p2.txt").unwrap().sync_all()) == Some(38),
-    );
+    // `sync_all` is `fsync`, which has a body from the part that has the control calls.
+    r.check(5, "sync_all works", File::open("p2.txt").unwrap().sync_all().is_ok());
 
     if report.first == 0 {
         report.text.push_str("public ok\n");

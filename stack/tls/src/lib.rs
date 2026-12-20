@@ -25,6 +25,8 @@
 //! | `server` | writing and reading `ServerHello`, `HelloRetryRequest`, `EncryptedExtensions`, `Certificate`, `CertificateVerify`, `Finished` |
 //! | `schedule` | the key schedule, traffic keys, `finished_key`, key update and the transcript hash |
 //! | `record` | `Sealer` and `Opener`: protecting and opening records |
+//! | `connection` | `ServerConnection`: the server side of a handshake and of the data after it, as bytes in and bytes out |
+//! | `negotiate` | what a server answers to a `ClientHello`: the choice, a retry or a refusal with its alert |
 //! | `recordlayer` | the record layer of one connection: sorting records by type before opening, joining messages, cutting output into records |
 //!
 //! The tests are in a `mod tests` at the bottom of each source file, and in
@@ -33,9 +35,11 @@
 //! OpenSSL with `record` and checks their Finished messages with `schedule`.
 
 pub mod client_hello;
+pub mod connection;
 pub mod error;
 pub mod extension;
 pub mod handshake;
+pub mod negotiate;
 pub mod plaintext;
 pub mod reader;
 pub mod record;
@@ -47,6 +51,14 @@ pub use error::{Alert, AlertDescription, AlertLevel, Error, Result};
 
 #[cfg(test)]
 mod builder;
+// The live tests start `openssl`, and Rattle's std has no `process::Child`. Rustc's test build unwinds on a
+// panic and Rattle's aborts, so `panic = "unwind"` keeps this module in the first only.
+#[cfg(all(test, panic = "unwind"))]
+mod connection_openssl;
+#[cfg(test)]
+mod connection_tests;
+#[cfg(test)]
+mod negotiate_hellos;
 #[cfg(test)]
 mod openssl_sessions;
 #[cfg(test)]

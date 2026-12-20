@@ -10,7 +10,7 @@
 
 use crate::os::windows::consts::{
     FIONBIO, HANDLE_FLAG_INHERIT, INVALID_SOCKET, SO_LINGER, SOCKET_ERROR, SOL_SOCKET, WSA_FLAG_NO_HANDLE_INHERIT,
-    WSA_FLAG_OVERLAPPED, WSAENOTSOCK, WSAEWOULDBLOCK,
+    WSA_FLAG_OVERLAPPED, WSAENOTSOCK, WSAEWOULDBLOCK, WSANOTINITIALISED,
 };
 use crate::os::windows::error::{
     EAFNOSUPPORT, EBADF, EFAULT, EINPROGRESS, EINVAL, EMFILE, ENOTSOCK, errno_of,
@@ -38,12 +38,14 @@ pub(super) fn sock(descriptor: u32) -> Result<usize, isize> {
 }
 
 /// The failure of the Winsock call that just ended, as minus a Linux errno. A descriptor that carries the tag of a
-/// socket was one, so `WSAENOTSOCK` means that it has been closed: `EBADF`, as on Linux (`ENOTSOCK` is for a file).
+/// socket was one, so `WSAENOTSOCK` means that it has been closed: `EBADF`, as on Linux (`ENOTSOCK` is for a file). So
+/// does `WSANOTINITIALISED`: Winsock is started by the first socket, so before it no number is an open socket (a
+/// program that closes, reads or writes a number whose two low bits are 01, such as a file's number plus 1).
 /// Call it right after the failing call, with nothing between.
 #[partial]
 #[unconfined]
 pub(super) fn fail() -> isize {
-    if WSAGetLastError() == WSAENOTSOCK {
+    if WSAGetLastError() == WSAENOTSOCK || WSAGetLastError() == WSANOTINITIALISED {
         return -(EBADF as isize);
     }
     -(errno_of(WSAGetLastError() as u32) as isize)

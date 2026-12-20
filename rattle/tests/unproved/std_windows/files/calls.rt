@@ -16,6 +16,7 @@
 //! Symbolic links need the right to make them (developer mode or an administrator); without it the link checks are
 //! skipped with a note too. A run is `calls.exe` in that folder, then `type calls.txt`.
 
+use std::os::windows::kernel32::GetHandleInformation;
 use std::os::linux;
 use std::os::windows::consts::{FILE_TYPE_DISK, STD_OUTPUT_HANDLE};
 use std::os::windows::kernel32::{
@@ -24,11 +25,6 @@ use std::os::windows::kernel32::{
 };
 use std::os::windows::handle::handle_of;
 use std::os::windows::paths::{confirm, resolve};
-
-unsafe extern "win64" {
-    /// win32/api/handleapi/nf-handleapi-gethandleinformation.
-    fn GetHandleInformation(object: usize, flags: *mut u32) -> i32;
-}
 
 const AT_FDCWD: u32 = 0xffff_ff9c;
 const O_WRONLY: u32 = 0o1;
@@ -228,6 +224,9 @@ fn ok_close(r: &mut Report) {
     let kept = open("a.bin", 0);
     // The two low bits of a handle mean nothing to Windows: `kept + 1` must not close `kept`.
     r.check(2, "kept + 1 is EBADF", shut(kept + 1) == -EBADF);
+    // Before the first socket Winsock is not started, so no number with that tag is a socket: `EBADF` for each call.
+    r.check(2, "reading kept + 1 is EBADF", linux::read((kept + 1) as u32, &mut [0u8; 4]) == -EBADF);
+    r.check(2, "writing kept + 1 is EBADF", put(kept + 1, b"x") == -EBADF);
     r.check(2, "kept + 2 is EBADF", shut(kept + 2) == -EBADF);
     r.check(2, "kept + 3 is EBADF", shut(kept + 3) == -EBADF);
     r.check(2, "and kept is still open", text_of(kept, 4) == b"0123");

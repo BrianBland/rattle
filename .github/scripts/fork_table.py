@@ -7,14 +7,16 @@ writes the top rows between the forks markers in the page, and fails
 when openrattleorg/rattle is not first, so the deploy stops instead of
 publishing a false claim. It also writes our own numbers (commits ahead,
 contributors, merged pull requests, stars) and the time of the build
-between the stats markers.
+between the stats markers. The same table and numbers go into
+README.md between its forks markers, so the comparison shows on GitHub
+too; run it locally and commit the README to refresh that copy.
 
 These are the numbers the page starts with. In the browser,
 site/live-stats.js replaces them with newer ones from stats.json, which
 tools/site-stats writes every five minutes, and leaves them alone when
 that file is missing or older than the build.
 
-Usage: fork_table.py [PAGE]   (default site/index.html; needs gh, GH_TOKEN)
+Usage: fork_table.py [PAGE]   (default site/index.html; also README.md; needs gh, GH_TOKEN)
 """
 import html
 import json
@@ -129,6 +131,25 @@ def render_stats(ours, merged, now):
     return "\n".join(lines)
 
 
+def render_md(rows, ours, merged, now):
+    """The README copy: our numbers against upstream, then every fork ranked, as Markdown."""
+    day = f"{now.day} {now:%B %Y}"
+    lines = [START, "", "| Open Rattle against upstream Rattle | Count |", "|---|---|",
+             f"| Commits upstream doesn't have | {int(ours['ahead'])} |",
+             f"| Contributors to those commits | {int(ours['contributors'])} |",
+             f"| Pull requests merged | {int(merged)} |",
+             f"| Stars | {int(ours['stars'])} |", "",
+             "| # | Fork | Own commits | Contributors | Stars |", "|---|---|---|---|---|"]
+    for i, r in enumerate(rows, 1):
+        name = f"[{r['name']}](https://github.com/{r['name']})"
+        if r["name"] == OURS:
+            name = f"**{name}**"
+        lines.append(f"| {i} | {name} | {r['ahead']} | {r['contributors']} | {r['stars']} |")
+    lines += ["", f"Numbers from GitHub as of {day}; [openrattle.org](https://openrattle.org/#forks) "
+              "refreshes them every five minutes.", "", END]
+    return "\n".join(lines)
+
+
 def splice(page, block, start=START, end=END):
     a, b = page.index(start), page.index(end) + len(end)
     return page[:a] + block + page[b:]
@@ -158,8 +179,13 @@ def main(argv):
         return 1
     page = ROOT / rel
     text = splice(page.read_text(encoding="utf-8"), render(rows))
-    text = splice(text, render_stats(rows[0], merged["total_count"], datetime.now(timezone.utc)), STATS_START, STATS_END)
+    now = datetime.now(timezone.utc)
+    text = splice(text, render_stats(rows[0], merged["total_count"], now), STATS_START, STATS_END)
     page.write_text(text, encoding="utf-8")
+    readme = ROOT / "README.md"
+    md = readme.read_text(encoding="utf-8")
+    if START in md:
+        readme.write_text(splice(md, render_md(rows, rows[0], merged["total_count"], now)), encoding="utf-8")
     print(f"fork-table: {len(forks)} forks, top {len(rows)} written")
     return 0
 

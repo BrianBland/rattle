@@ -5834,19 +5834,19 @@ mod raw {
     }
 
     pub unsafe fn lstat(string_1: *const u8, buffer_2: *mut u8, string_1_size: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::lstat(string_1, buffer_2, string_1_size) }
     }
 
     pub unsafe fn fstat(number_1: u32, buffer_2: *mut u8) -> isize {
-        -38
+        unsafe { crate::os::windows::files::fstat(number_1, buffer_2) }
     }
 
     pub unsafe fn newfstatat(number_1: u32, string_2: *const u8, buffer_3: *mut u8, number_4: u32, string_2_size: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::newfstatat(number_1, string_2, buffer_3, number_4, string_2_size) }
     }
 
     pub unsafe fn statx(number_1: u32, string_2: *const u8, number_3: u32, number_4: u32, buffer_5: *mut u8, string_2_size: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::statx(number_1, string_2, number_3, number_4, buffer_5, string_2_size) }
     }
 
     pub unsafe fn statfs(string_1: *const u8, buffer_2: *mut u8, string_1_size: usize) -> isize {
@@ -5990,7 +5990,7 @@ mod raw {
     }
 
     pub unsafe fn ftruncate(number_1: u32, number_2: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::ftruncate(number_1, number_2) }
     }
 
     pub unsafe fn fallocate(number_1: u32, number_2: u32, number_3: usize, number_4: usize) -> isize {
@@ -5998,11 +5998,11 @@ mod raw {
     }
 
     pub unsafe fn chmod(string_1: *const u8, number_2: u32, string_1_size: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::chmod(string_1, number_2, string_1_size) }
     }
 
     pub unsafe fn fchmod(number_1: u32, number_2: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::fchmod(number_1, number_2) }
     }
 
     pub unsafe fn fchmodat(number_1: u32, string_2: *const u8, number_3: u32, string_2_size: usize) -> isize {
@@ -6074,15 +6074,15 @@ mod raw {
     }
 
     pub unsafe fn utimensat(number_1: u32, string_2: *const u8, bytes_3: *const u8, number_4: u32, string_2_size: usize) -> isize {
-        -38
+        unsafe { crate::os::windows::files::utimensat(number_1, string_2, bytes_3, number_4, string_2_size) }
     }
 
     pub unsafe fn fsync(number_1: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::fsync(number_1) }
     }
 
     pub unsafe fn fdatasync(number_1: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::fdatasync(number_1) }
     }
 
     pub unsafe fn sync() -> isize {
@@ -6126,7 +6126,7 @@ mod raw {
     }
 
     pub unsafe fn pipe2(buffer_1: *mut u8, number_2: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::pipe2(buffer_1, number_2) }
     }
 
     pub unsafe fn eventfd(number_1: u32) -> isize {
@@ -6550,7 +6550,7 @@ mod raw {
     }
 
     pub unsafe fn flock(number_1: u32, number_2: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::flock(number_1, number_2) }
     }
 
     pub unsafe fn fcntl_dupfd(number_1: u32, number_2: u32, number_3: u32) -> isize {
@@ -6594,7 +6594,7 @@ mod raw {
     }
 
     pub unsafe fn fcntl_dupfd_cloexec(number_1: u32, number_2: u32, number_3: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::files::fcntl_dupfd_cloexec(number_1, number_2, number_3) }
     }
 
     pub unsafe fn fcntl_setpipe_sz(number_1: u32, number_2: u32, number_3: u32) -> isize {
