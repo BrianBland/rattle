@@ -450,18 +450,18 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
         assert proc.stdin and proc.stdout and proc.stderr
 
         rounds = [
-            ("R0-cold", SRC_V0_ORIGINAL, True),
-            ("R1-fn-body-edit", SRC_V1_FN_BODY, True),
-            ("R2-new-helper-fn", SRC_V2_NEW_HELPER, True),
-            ("R3-string-literal-rodata", SRC_V3_STR_LITERAL, True),
-            ("R4-struct-layout-change", SRC_V4_STRUCT_LAYOUT, True),
-            ("R5-revert-original", SRC_V0_ORIGINAL, True),
-            ("R6-syntax-error", SRC_ERR_SYNTAX, False),
-            ("R7-type-error", SRC_ERR_TYPE, False),
-            ("R8-recover-valid", SRC_V8_RECOVERED, True),
+            ("R0-cold", SRC_V0_ORIGINAL, True, 10, "banner=v0-initial id=7 label=alpha val=22\n"),
+            ("R1-fn-body-edit", SRC_V1_FN_BODY, True, 11, "banner=v0-initial id=7 label=alpha val=44\n"),
+            ("R2-new-helper-fn", SRC_V2_NEW_HELPER, True, 12, "banner=v0-initial id=7 label=alpha val=64\n"),
+            ("R3-string-literal-rodata", SRC_V3_STR_LITERAL, True, 13, "banner=v3-rodata-updated-banner-string id=7 label=omega-rodata-edited val=64\n"),
+            ("R4-struct-layout-change", SRC_V4_STRUCT_LAYOUT, True, 14, "banner=v4-struct-layout-changed tag=42 id=7 score=99 label=omega-rodata-edited extra=layout-ok val=42179\n"),
+            ("R5-revert-original", SRC_V0_ORIGINAL, True, 10, "banner=v0-initial id=7 label=alpha val=22\n"),
+            ("R6-syntax-error", SRC_ERR_SYNTAX, False, None, None),
+            ("R7-type-error", SRC_ERR_TYPE, False, None, None),
+            ("R8-recover-valid", SRC_V8_RECOVERED, True, 18, "banner=v8-recovered-cleanly id=5 label=phoenix val=58\n"),
         ]
 
-        for idx, (label, text, expect_ok) in enumerate(rounds):
+        for idx, (label, text, expect_ok, expect_rc, expect_out) in enumerate(rounds):
             if idx > 0:
                 src.write_text(text, encoding="utf-8")
                 t0 = time.perf_counter()
@@ -483,6 +483,12 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
                     lse, llsc = check_lse_zero(out)
                     assert lse == 0 and llsc > 0, f"{label}: bad LSE/LLSC counts: LSE={lse}, LLSC={llsc}"
                 run_res = subprocess.run([str(out)], capture_output=True, text=True)
+                assert run_res.returncode == expect_rc, (
+                    f"{label}: unexpected exit code: got {run_res.returncode}, expected {expect_rc}\nstderr:\n{run_res.stderr}"
+                )
+                assert run_res.stdout == expect_out, (
+                    f"{label}: unexpected stdout:\n  got:      {run_res.stdout!r}\n  expected: {expect_out!r}"
+                )
                 fresh_rc, fresh_out = run_fresh_and_exec(rattle, target, specs, text, tmp_dir, label, jobs)
                 assert run_res.returncode == fresh_rc, (
                     f"{label}: exit code mismatch: inc={run_res.returncode} vs fresh={fresh_rc}"
@@ -524,7 +530,10 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
             ]
             sproc = subprocess.Popen(scmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             assert sproc.stdin and sproc.stdout and sproc.stderr
-            for idx, (slabel, stext) in enumerate([("SQL-R0-cold", SQLITE_V0), ("SQL-R1-str-edit", SQLITE_V1)]):
+            for idx, (slabel, stext, stag) in enumerate([
+                ("SQL-R0-cold", SQLITE_V0, "sqlite-v0"),
+                ("SQL-R1-str-edit", SQLITE_V1, "sqlite-v1-edited"),
+            ]):
                 if idx > 0:
                     sql_src.write_text(stext, encoding="utf-8")
                     t0 = time.perf_counter()
@@ -539,6 +548,10 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
                 lse, llsc = check_lse_zero(sql_out)
                 assert lse == 0 and llsc > 0, f"{slabel}: LSE={lse} LLSC={llsc}"
                 sres = subprocess.run([str(sql_out)], capture_output=True, text=True, check=True)
+                assert sres.returncode == 0, f"{slabel}: expected rc=0, got {sres.returncode}"
+                assert sres.stdout.startswith(f"tag={stag} ver_len=") and sres.stdout.endswith(" open_rc=0 close_rc=0\n"), (
+                    f"{slabel}: unexpected sqlite stdout: {sres.stdout!r}"
+                )
                 frc, fout = run_fresh_and_exec(
                     rattle, "aarch64-linux", specs, stext, tmp_dir, slabel, jobs, image="libsqlite3.so.0"
                 )
