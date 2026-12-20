@@ -309,11 +309,14 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(add_imm(X0, SP, 64));
     b.call_import(IMP_PTHREAD_ATTR_INIT);
 
-    // Ensure stack >= 2 MiB (8 MiB default when caller passes 0)
+    // Default stack = 8 MiB, min = 2 MiB, max = 16 TiB, so that rounding up can't wrap.
     b.emit(cmp_imm(X21, 0));
     b.b_cond(Cond::Ne, have_stack);
     b.load_imm(X21, 0x80_0000);
     b.bind(have_stack);
+    b.load_imm(X9, 0x0000_1000_0000_0000);
+    b.emit(cmp_reg(X21, X9));
+    b.b_cond(Cond::Hi, create_fail);
     let min_stack_ok = b.new_label();
     b.load_imm(X9, 0x20_0000);
     b.emit(cmp_reg(X21, X9));
@@ -330,6 +333,7 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(add_imm(X0, SP, 64));
     b.emit(mov_reg(X1, X21));
     b.call_import(IMP_PTHREAD_ATTR_SETSTACKSIZE);
+    b.cbnz(X0, create_fail);
 
     b.emit(add_imm(X0, SP, 128));
     b.emit(add_imm(X1, SP, 64));

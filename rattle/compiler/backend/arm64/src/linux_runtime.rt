@@ -356,10 +356,14 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(mov_reg(X20, X1)); // arg
     b.emit(mov_reg(X21, X2)); // requested stack_size
 
-    // Default stack = 8 MiB, min = 2 MiB, rounded up to 64 KiB + 64 KiB guard page
+    // Default stack = 8 MiB, min = 2 MiB, max = 16 TiB, so that rounding up can't wrap.
+    // Rounded up to 64 KiB + 64 KiB guard page.
     b.cbnz(X21, have_stack);
     b.load_imm(X21, 0x80_0000);
     b.bind(have_stack);
+    b.load_imm(X9, 0x0000_1000_0000_0000);
+    b.emit(cmp_reg(X21, X9));
+    b.b_cond(Cond::Hi, fail_early);
     b.load_imm(X9, 0x20_0000);
     b.emit(cmp_reg(X21, X9));
     b.b_cond(Cond::Hs, min_stack_ok);
