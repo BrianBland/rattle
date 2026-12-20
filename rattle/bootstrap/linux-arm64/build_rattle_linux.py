@@ -58,20 +58,13 @@ def sha256_file(path: Path) -> str:
 
 
 def ensure_generated_sources(antt_bin: Path | None) -> None:
-    """Ensure the 3 computed compiler crates exist under `rattle/build/`."""
-    required = [
-        RATTLE_DIR / "build/compiler/backend/abi/tables/listings/src/lib.rt",
-        RATTLE_DIR / "build/compiler/proving/logic-hashes/src/lib.rt",
-        RATTLE_DIR / "build/compiler/cli/source-hash/src/lib.rt",
-    ]
-    if all(p.exists() for p in required):
-        return
+    """Write the 3 computed compiler crates under `rattle/build/`. Old ones may not match the sources."""
     if antt_bin is None:
         default_antt = REPO_DIR / "antt/target/release/antt"
         if not default_antt.exists():
             print("[gen] building standalone `antt` binary via cargo...", flush=True)
             subprocess.run(
-                ["cargo", "build", "--release", "--manifest-path", str(REPO_DIR / "antt/Cargo.toml")],
+                ["cargo", "build", "--release", "--locked", "--manifest-path", str(REPO_DIR / "antt/Cargo.toml")],
                 check=True,
             )
         antt_bin = default_antt

@@ -167,7 +167,7 @@ def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
         facade_src_link.unlink()
     facade_src_link.symlink_to(RATTLE_DIR / "compiler" / "antt-facade" / "src")
 
-    # Copy Cargo.lock from antt so Cargo stays 100% offline with exact pinned crates
+    # antt's Cargo.lock pins the outside crates. Cargo adds these two packages to it, so not `--locked`.
     shutil.copy2(REPO_DIR / "antt" / "Cargo.lock", ws / "Cargo.lock")
     shutil.copy2(shims_file, ws / "antt.shims")
 
@@ -237,7 +237,6 @@ pub mod shims;
         "cargo",
         "build",
         "--release",
-        "--locked",
         "--manifest-path",
         str(ws / "Cargo.toml"),
         "--target-dir",

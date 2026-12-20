@@ -38,9 +38,14 @@ pub fn detect_libc(interp: Option<&str>) -> LinuxLibc {
     let Some(path) = interp else {
         return LinuxLibc::Glibc;
     };
-    if path.contains("musl") {
+    // A folder's name says nothing about the linker.
+    let name = match path.rsplit_once('/') {
+        Some((_, name)) => name,
+        None => path,
+    };
+    if name.contains("musl") {
         LinuxLibc::Musl
-    } else if path.contains("linker64") || path.starts_with("/system/bin/") {
+    } else if name == "linker64" || path.starts_with("/system/bin/") {
         LinuxLibc::Bionic
     } else {
         LinuxLibc::Glibc
