@@ -308,4 +308,7 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("setxattrat", 463, 101),
     ("exit_group", 231, 0),
     // End of the generated lines.
+    ("fork", 57, 0),
+    ("execve", 59, 0),
+    ("wait4", 61, 5),
 ];
