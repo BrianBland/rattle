@@ -1360,8 +1360,11 @@ pub fn emit_foreign_adapter(
                 actions.push(CArgAction::GprReg { dst_x: ngrn, src });
                 ngrn = ngrn.wrapping_add(1);
             } else {
-                let align = if is_linux { 8 } else { nat_align.min(8) };
-                let slot = if is_linux { 8 } else { sz };
+                // On Linux AAPCS64 all stack args occupy 8-byte slots; on Darwin only
+                // fundamental scalars pack to natural alignment/size while composites use 8-byte slots.
+                let is_scalar = matches!(types.view(concrete), View::Scalar(_));
+                let align = if is_linux || !is_scalar { 8 } else { nat_align.min(8) };
+                let slot = if is_linux || !is_scalar { 8 } else { sz };
                 nsaa = align_up_u64(nsaa, align);
                 actions.push(CArgAction::StackWord {
                     off: nsaa,
@@ -1371,7 +1374,9 @@ pub fn emit_foreign_adapter(
                 nsaa = nsaa.wrapping_add(slot);
             }
         } else if sz <= 16 {
-            if nat_align == 16 && (ngrn & 1) != 0 {
+            // Standard AAPCS64 (Linux) aligns 16-byte-aligned register args (u128/i128) to an
+            // even GPR (Rule C.8); Darwin ARM64 does not skip an odd GPR.
+            if is_linux && nat_align == 16 && (ngrn & 1) != 0 {
                 ngrn = ngrn.wrapping_add(1);
             }
             if ngrn.wrapping_add(2) <= 8 {

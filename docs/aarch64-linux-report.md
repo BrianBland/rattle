@@ -152,26 +152,29 @@ Implemented on branch `feat/aarch64-linux-dynamic` (rebased onto `v0.1.3-arm64-m
 - **`emit_spawn_dynamic`:** Spawns threads via `pthread_create` + `pthread_detach` (`pthread_attr_init` / `pthread_attr_setstacksize` / `pthread_attr_destroy`, 64 KiB-aligned stack, per-thread Rattle TLS via `mmap`), giving every worker thread a distinct glibc `TPIDR_EL0` TCB so concurrent calls into `libc` (`malloc`, `errno`, `pthread_self`) and Rust `libantt_facade.so` never share a TCB.
 
 ### 6.3 Full AAPCS64 Foreign Adapter (`runtime.rt`) + `-O3` / Conditional Verdict Fixes (`lib.rt`, `proved.rt`, `hosted.rt`)
-- Upgraded `emit_foreign_adapter` for both Linux AAPCS64 (`8`-byte stack argument slots, fixing 9th+ scalar/bool stack arguments such as `compiler/antt/src/facade.rt::add_stored_interface`) and Darwin ARM64 (natural stack packing).
-- Added full AAPCS64 type support: `f32`/`f64` (`S0..S7`/`D0..D7` + stack spill), Homogeneous Floating-Point Aggregates (1..=4 `f32`/`f64`), `u128`/`i128` (even-register alignment), `#[repr(C)]` composites `<=16 B` (in `X0`/`X1`) and `>16 B` (Rule B.4 caller-allocated stack copy pointer + `X8` indirect return), slices `(ptr, len)`, opaque Rust `Box<T>`, and foreign `bool` return masking.
+- Upgraded `emit_foreign_adapter` for both Linux AAPCS64 (`8`-byte stack argument slots + Rule C.8 even-GPR alignment for 16-byte-aligned `u128`/`i128` register arguments, fixing 9th+ scalar/bool stack arguments such as `compiler/antt/src/facade.rt::add_stored_interface`) and Darwin ARM64 (natural stack packing for fundamental scalars, 8-byte stack slots for non-HFA composites, and unaligned GPR pairs for `u128`/`i128`).
+- Added full AAPCS64 type support: `f32`/`f64` (`S0..S7`/`D0..D7` + stack spill), Homogeneous Floating-Point Aggregates (1..=4 `f32`/`f64`), `u128`/`i128`, `#[repr(C)]` composites `<=16 B` (in `X0`/`X1`) and `>16 B` (Rule B.4 caller-allocated stack copy pointer + `X8` indirect return), slices `(ptr, len)`, opaque Rust `Box<T>`, and foreign `bool` return masking.
 - Fixed two shared ARM64 bugs across both `arm64-macos` and `aarch64-linux`:
   1. Preserved `extern-crossing` metadata and type declarations across whole-program `-O3` MIR pruning (`compile_program_with_crossings`), enabling `-O3 --whole-program --no-fallback` with foreign libraries.
   2. Forwarded `verdict.imports()` crossings from `hosted.rt` into `proved::arm64_image_with_crossings`, enabling formal AnTT conditional verdicts (`rattle verdict --image ... --axiom ...`) on both ARM64 targets.
 
-### 6.4 Phase 2 Verification Results (`linux/arm64` Docker, Debian 13 glibc 2.41)
-- **macOS Fixed-Point & Regressions:**
-  - `stage_dyn3/rattle == stage_dyn4/rattle` byte-for-byte identical (`56,055,280 B`, SHA-256 `d5f485fa4e035c0c916b4b6aa6adf46280f238ce518cb28b37e92e7c6c3fb06c`).
-  - `check_native.py` 6/6 PASS (`smoke`, `features`, `registers` at `--baseline` and `-O3`).
+### 6.4 Phase 2 Verification Results (`linux/arm64` Docker, Debian 13 glibc 2.41 + Native `arm64-macos`)
+- **macOS Fixed-Point, Dynamic FFI & Regressions:**
+  - `stage_dyn5/rattle == stage_dyn6/rattle` byte-for-byte identical (`56,055,280 B`, SHA-256 `461a97a7e53223a54447384cf42a9ea059d711e1bb9475b7490af25144e55bce`).
+  - `check_native.py` 6/6 PASS (`smoke`, `features`, `registers` at `--baseline` and `-O3`); `rattle-macos self-test` PASS (`hello`, `operations`, `x86_64-linux` ELF `63,344 B`, formally proved `proved_demo` `exit=42`).
+  - Native `arm64-macos` `dyn_suite` passed 100% at both baseline and `-O3 --whole-program --no-fallback` (including Darwin `u128` register pairs, HFAs, `Wide >16 B`, and 8-thread `pthread` stress), and native `arm64-macos` conditional AnTT verdicts (`verdict_dyn_mac_dev` & `verdict_dyn_mac_o3`) passed (`exit=42`, `703 B` `.axioms`).
   - Static-PIE `hello` still emits 4 Phdrs (zero `PT_INTERP`) and passes `FROM scratch`.
 - **Dynamic FFI Suite (`rattle/bootstrap/macos/tests/linux_arm64_dynamic/`):**
-  - Passed at both `--baseline` (`0` LSE / `100` LL/SC) and `-O3 --whole-program --no-fallback` (`0` LSE / `392` LL/SC): custom `libdyn_test.so` via `$ORIGIN`, `libc.so.6` (`abs`, `strlen` IFUNC, `malloc`/`free`, `htons`, `pthread_self`), `libm.so.6` (`ldexp`, `ldexpf`), `.init_array` + `getenv`, 11/12-arg Linux AAPCS64 stack stride, `f32`/`f64` + 10-float spill, HFAs (`PairF32`, `Vec2`, `Vec4F32`), `SmallMix <=16 B`, `Wide >16 B` (mutated in C without clobbering caller), `u128` even-reg alignment, and 8 concurrent `pthread_create` threads running 8,000 `malloc`/`free` calls with pairwise-distinct `pthread_self()` and isolated `#[thread_local]`.
+  - Passed via `run_docker_test.sh` at both `--baseline` (`0` LSE / `100` LL/SC) and `-O3 --whole-program --no-fallback` (`0` LSE / `392` LL/SC): custom `libdyn_test.so` via `$ORIGIN`, `libc.so.6` (`abs`, `strlen` IFUNC, `malloc`/`free`, `htons`, `pthread_self`), `libm.so.6` (`ldexp`, `ldexpf`), `.init_array` + `getenv`, 11/12-arg Linux AAPCS64 stack stride, `f32`/`f64` + 10-float spill, HFAs (`PairF32`, `Vec2`, `Vec4F32`), `SmallMix <=16 B`, `Wide >16 B` (mutated in C without clobbering caller), `u128` even-reg alignment, and 8 concurrent `pthread_create` threads running 8,000 `malloc`/`free` calls with pairwise-distinct `pthread_self()` and isolated `#[thread_local]`.
   - Direct `libc`-only `extern "C"` without `--image` passed (`exit=42`).
+- **ARMv8.0-A Silicon Gate (`qemu-aarch64 -cpu cortex-a53`, QEMU 10.0.13):**
+  - Passed with **zero `SIGILL`** across `hello_static`, `libc_only_arm64` (`exit=42`), `dyn_suite_arm64` (baseline), `dyn_suite_arm64_o3` (`-O3`), `verdict_dyn_arm64_o3` (`exit=42`), and the 210-crate `rattle` binary (`--help`).
 - **Conditional AnTT Verdict (`verdict_dyn.rt`):**
-  - Proved and emitted dynamic-PIE ELFs (`135,184 B`) + `.axioms` at both baseline and `-O3 --no-fallback` (`exit=42` in Docker), and rejected missing `--axiom`.
-- **Full 210-Crate `rattle` Compiler + `libantt_facade.so` Native on ARM64 Linux:**
-  - Built native `aarch64-linux` `libantt_facade.so` (`62,861,320 B`, `282` exported `rattle_shim_*` symbols) and cross-linked 210-crate `rattle` (`55,945,920 B`, `0` LSE / `802` LL/SC opcodes, `NT_GNU_BUILD_ID` `1853e61c89b2ffa46f9c6bcf93b25186defb96d0`).
+  - Proved and emitted dynamic-PIE ELFs (`135,184 B`) + `.axioms` (`703 B`) at both baseline and `-O3 --no-fallback` (`exit=42` in Docker), and rejected missing `--axiom`.
+- **Full 210-Crate Native ARM64 Linux Self-Host (`rattle` + `libantt_facade.so`):**
+  - Built native `aarch64-linux` `libantt_facade.so` (`62,861,320 B`, `282` exported `rattle_shim_*` symbols) and cross-linked 210-crate `rattle` (`55,945,920 B`, `0` LSE / `802` LL/SC opcodes, `NT_GNU_BUILD_ID` `aa1e114914958558503e94f129eba4c3fad09469`).
   - Running natively inside `linux/arm64` Docker: compiled and ran static-PIE `hello` and `-O3` dynamic `dyn_suite`; checked all 42 AnTT logic libraries via `libantt_facade.so`; formally proved and executed both `proved_demo` (static-PIE, `exit=42`) and conditional `-O3` `verdict_dyn` (dynamic-PIE, `exit=42`).
-  - **Cross-host bit-for-bit link determinism:** ARM64 Linux `rattle` linked the 210 compiler MIR crates into a `55,945,920`-byte ELF **byte-for-byte identical** to the macOS cross-compiled binary (`5b21167b27c3c7baa9d1dd96d81a6ea7456bb6aa37a5c327eac3dbf67a2e1c77`).
+  - **Full 210-crate cross-host self-hosting fixed point:** ARM64 Linux `rattle` compiled all 210 compiler `.rt` crates from scratch (`interface`, `codegen-interface`, `mir`, `shims`, `arm64-link`) inside `linux/arm64` Docker with **`0/210` differing `.mir` files**, byte-for-byte identical `antt.shims` (`70,667 B`), and a `55,945,920`-byte ELF **100% byte-for-byte identical** to the macOS Apple Silicon cross-build (`658cc66ac8a30b49bc55e674f6b0fe8a07545900720d3da7cbf4272a8578cc9a`).
 
 ### 6.5 Remaining Roadmap
 1. **Relocatable Object & Library Emission (`.o` / `.a` / `.so`):** Export `#[no_mangle] pub extern "C"` entrypoints for direct linking into Rust, Android NDK (`arm64-v8a`), and iOS hosts.
