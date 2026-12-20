@@ -6626,4 +6626,37 @@ mod raw {
 
     #[system_call = "prctl_get_no_new_privs"]
     pub unsafe fn prctl_get_no_new_privs(number_1: u32, number_2: usize, number_3: usize, number_4: usize, number_5: usize) -> isize;
+
+    #[system_call = "execve"]
+    pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *const u8) -> isize;
+
+    #[system_call = "fork"]
+    pub unsafe fn fork() -> isize;
+
+    #[system_call = "wait4"]
+    pub unsafe fn wait4(pid: i32, status: *mut i32, options: i32, rusage: *mut u8) -> isize;
+}
+
+/// Replace the current process image with the executable at `path` (NUL-terminated C string),
+/// passing NUL-terminated `argv` and `envp` pointer arrays.
+#[partial]
+#[unconfined]
+pub unsafe fn execve(path: *const u8, argv: *const *const u8, envp: *const *const u8) -> isize {
+    unsafe { raw::execve(path, argv, envp) }
+}
+
+/// Create a child process (`SYS_fork` on x86_64-linux; `clone(SIGCHLD, 0, ...)` on aarch64-linux).
+/// Returns `0` in the child, child PID in the parent, or `-errno` on error.
+#[partial]
+#[unconfined]
+pub unsafe fn fork() -> isize {
+    unsafe { raw::fork() }
+}
+
+/// Wait for a child process to change state (`pid` = specific PID, `-1` for any child, etc.).
+/// Returns child PID, `0` (`WNOHANG`), or `-errno` on error.
+#[partial]
+#[unconfined]
+pub unsafe fn wait4(pid: i32, status: *mut i32, options: i32, rusage: *mut u8) -> isize {
+    unsafe { raw::wait4(pid, status, options, rusage) }
 }

@@ -112,9 +112,11 @@ const SYS_RECVMSG: u32 = 212;
 const SYS_MUNMAP: u32 = 215;
 const SYS_MREMAP: u32 = 216;
 const SYS_CLONE: u32 = 220;
+const SYS_EXECVE: u32 = 221;
 const SYS_MMAP: u32 = 222;
 const SYS_MPROTECT: u32 = 226;
 const SYS_ACCEPT4: u32 = 242;
+const SYS_WAIT4: u32 = 260;
 const SYS_PRLIMIT64: u32 = 261;
 const SYS_SYNCFS: u32 = 267;
 const SYS_RENAMEAT2: u32 = 276;
@@ -141,6 +143,7 @@ const RLIMIT_STACK: u32 = 3;
 const AT_REMOVEDIR: u32 = 0x200;
 const AT_SYMLINK_NOFOLLOW: u32 = 0x100;
 const F_GETFD: u32 = 1;
+const SIGCHLD: u32 = 17;
 // CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM
 const CLONE_THREAD_FLAGS: u64 = 0x0005_0F00;
 // 64 KiB guard page / stack granularity (portable across 4K/16K/64K kernels)
@@ -701,6 +704,7 @@ fn lookup_direct_syscall(name: &str) -> Option<u32> {
         "gettid" => Some(SYS_GETTID),
         "prlimit64" => Some(SYS_PRLIMIT64),
         "getrandom" => Some(SYS_GETRANDOM),
+        "execve" => Some(SYS_EXECVE),
         _ => None,
     }
 }
@@ -1016,6 +1020,23 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
         "inotify_init" => {
             b.emit(movz(X0, 0, 0));
             emit_svc(&mut b, SYS_INOTIFY_INIT1);
+            b.emit(RET);
+        }
+        "fork" => {
+            // Linux aarch64 asm-generic has no SYS_fork; fork() is clone(SIGCHLD, 0, 0, 0, 0).
+            b.emit(movz(X0, SIGCHLD, 0));
+            b.emit(movz(X1, 0, 0));
+            b.emit(movz(X2, 0, 0));
+            b.emit(movz(X3, 0, 0));
+            b.emit(movz(X4, 0, 0));
+            emit_svc(&mut b, SYS_CLONE);
+            b.emit(RET);
+        }
+        "wait4" => {
+            // Sign-extend 32-bit pid_t (e.g. -1 for any child) and options int for Linux aarch64 ABI.
+            b.emit(sxt(Width::B32, X0, X0));
+            b.emit(sxt(Width::B32, X2, X2));
+            emit_svc(&mut b, SYS_WAIT4);
             b.emit(RET);
         }
         _ => {

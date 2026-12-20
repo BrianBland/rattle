@@ -60,6 +60,7 @@ fn check_posix_error(b: &mut CodeBuf) {
     map_errno_one(b, 36, 115); // EINPROGRESS
     map_errno_one(b, 37, 114); // EALREADY
     map_errno_one(b, 41, 91);  // EPROTOTYPE
+    map_errno_one(b, 45, 95);  // ENOTSUP / EOPNOTSUPP
     map_errno_one(b, 48, 98);  // EADDRINUSE
     map_errno_one(b, 49, 99);  // EADDRNOTAVAIL
     map_errno_one(b, 51, 101); // ENETUNREACH
@@ -70,7 +71,9 @@ fn check_posix_error(b: &mut CodeBuf) {
     map_errno_one(b, 62, 40);  // ELOOP
     map_errno_one(b, 63, 36);  // ENAMETOOLONG
     map_errno_one(b, 66, 39);  // ENOTEMPTY
+    map_errno_one(b, 77, 37);  // ENOLCK
     map_errno_one(b, 78, 38);  // ENOSYS
+    map_errno_one(b, 102, 95); // EOPNOTSUPP
     b.emit(neg_reg(X0, X0));
     b.bind(ok);
 }
@@ -442,6 +445,7 @@ fn emit_openat_body(b: &mut CodeBuf) {
     map_flag(b, 0x400, 0x8);        // O_APPEND
     map_flag(b, 0x800, 0x4);        // O_NONBLOCK
     map_flag(b, 0x1_0000, 0x10_0000);   // O_DIRECTORY
+    map_flag(b, 0x2_0000, 0x100);       // O_NOFOLLOW
     map_flag(b, 0x8_0000, 0x100_0000);  // O_CLOEXEC
     b.emit(mov_reg(X2, X10));
     b.call_import(IMP_OPENAT);
@@ -532,6 +536,17 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
+        CallKind::Unlink => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X1, X0));
+            b.emit(movn(X0, 1, 0)); // -2 = Darwin AT_FDCWD
+            b.emit(movz(X2, 0, 0));
+            b.call_import(IMP_UNLINKAT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
         CallKind::Unlinkat => {
             let skip = b.new_label();
             b.emit(stp_pre(FP, LR, SP, -2));
@@ -545,6 +560,30 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X2, 0x80, 0));
             b.bind(skip);
             b.call_import(IMP_UNLINKAT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Rename => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(mov_reg(X3, X1));
+            b.emit(mov_reg(X1, X0));
+            b.emit(movn(X0, 1, 0)); // -2 = Darwin AT_FDCWD
+            b.emit(movn(X2, 1, 0)); // -2 = Darwin AT_FDCWD
+            b.call_import(IMP_RENAMEAT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Flock => {
+            // Darwin `int flock(int fd, int operation)` shares LOCK_SH=1, LOCK_EX=2, LOCK_NB=4, LOCK_UN=8 with Linux.
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(uxt(Width::B32, X0, X0));
+            b.emit(uxt(Width::B32, X1, X1));
+            b.call_import(IMP_FLOCK);
+            b.emit(sxt(Width::B32, X0, X0));
             check_posix_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);

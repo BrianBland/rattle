@@ -309,3 +309,12 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("exit_group", 231, 0),
     // End of the generated lines.
 ];
+
+/// Unvetted Linux system calls that are intentionally excluded from `RattleLinux.SystemCalls.allowed`
+/// (see `logic/linux/calls/src/Calls.antt` `left_out`, as they spawn or replace processes).
+/// Linked ONLY by `runtime::unproved_object` (`--unproved` builds), never by proved `runtime::object`.
+pub const UNPROVED_CALLS: &[(&str, u16, u8)] = &[
+    ("fork", 57, 0),
+    ("execve", 59, 0),
+    ("wait4", 61, 5),
+];
