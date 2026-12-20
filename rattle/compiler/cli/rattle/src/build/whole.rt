@@ -9,7 +9,7 @@ use base::ItemId;
 use cli::arguments::{Arguments, Target};
 use cli::{disk, messages, steps};
 use codegen::{Named, Unit};
-use mir_library::Bodies;
+use mir_library::{Bodies, Declared, Defined};
 use pool::Pool;
 
 const FOR_FOREIGN_CODE: &str =
@@ -67,9 +67,17 @@ pub fn write_executable(
 }
 
 #[never_panics]
-fn unit_of(bodies: &Bodies) -> Result<Unit, String> {
+pub(super) fn unit_of(bodies: &Bodies) -> Result<Unit, String> {
+    unit_of_items(bodies.functions(), bodies.declarations())
+}
+
+#[never_panics]
+pub(super) fn unit_of_items(
+    functions_in: &[Defined],
+    declarations_in: &[Declared],
+) -> Result<Unit, String> {
     let (mut functions, mut declarations) = (Vec::new(), Vec::new());
-    'functions: for it in bodies.functions() {
+    'functions: for it in functions_in {
         let Some(source) = &it.source else {
             return Err(format!(
                 "error: no input has the body of `{}`",
@@ -78,7 +86,7 @@ fn unit_of(bodies: &Bodies) -> Result<Unit, String> {
         };
         functions.push(Named::new(it.id, it.name.clone(), source.function.clone()));
     }
-    'declarations: for it in bodies.declarations() {
+    'declarations: for it in declarations_in {
         declarations.push(Named::new(it.id, it.name.clone(), it.declaration.clone()));
     }
     Ok(Unit::new(functions, declarations))
