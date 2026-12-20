@@ -90,6 +90,7 @@ options:
   --target TARGET           executable target: arm64-macos (default), aarch64-linux (or arm64-linux), or x86_64-linux
   --cpu CPU                 ARM64 atomic ISA profile: armv8.0-a (LL/SC; default on aarch64-linux)
                             or armv8.1-lse (LSE atomics; default on arm64-macos)
+  --dynamic-linker PATH     ELF PT_INTERP path on aarch64-linux (default: /lib/ld-linux-aarch64.so.1; supports musl & Android Bionic)
 
 options of build, object and verdict, which by default make a dev build. That specializes generic
 code, inlines small functions and allocates registers, and compiles quickly:
@@ -252,6 +253,7 @@ pub struct Arguments<'a> {
     pub seed: Option<u64>,
     pub target: Target,
     pub cpu: Option<Arm64Cpu>,
+    pub dynamic_linker: Option<&'a str>,
 }
 
 impl<'a> Arguments<'a> {
@@ -310,6 +312,7 @@ impl<'a> Arguments<'a> {
             seed: None,
             target: Target::Arm64Macos,
             cpu: None,
+            dynamic_linker: None,
         };
 
         let mut allows_unproved = false;
@@ -544,6 +547,24 @@ impl<'a> Arguments<'a> {
                 "error: only a verdict with an `--image` takes an `--axiom` for foreign code",
             ));
         }
+        if let Some(interp) = self.dynamic_linker {
+            if !matches!(
+                self.step,
+                Step::Build | Step::Arm64Link | Step::Verdict
+            ) {
+                return Err(String::from(
+                    "error: only `build`, `arm64-link` and `verdict` take `--dynamic-linker`",
+                ));
+            }
+            if !matches!(self.target, Target::Arm64Linux) {
+                return Err(String::from(
+                    "error: `--dynamic-linker` is only supported with `--target aarch64-linux`",
+                ));
+            }
+            if interp.is_empty() {
+                return Err(String::from("error: `--dynamic-linker` requires a non-empty path"));
+            }
+        }
         Ok(())
     }
 
@@ -669,6 +690,7 @@ impl<'a> Arguments<'a> {
             "--seed" => self.seed = Some(parse_amount(value)?),
             "--target" => self.target = parse_target(value)?,
             "--cpu" => self.cpu = Some(parse_cpu(value)?),
+            "--dynamic-linker" => self.dynamic_linker = Some(value),
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())

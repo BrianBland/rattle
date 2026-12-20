@@ -13,6 +13,22 @@ use crate::arm64::*;
 use crate::buf::*;
 use crate::runtime::rt_key;
 
+/// Return the 7 fixed base libc GOT imports for dynamic-PIE ARM64 Linux executables.
+///
+/// - glibc / musl boot via `__libc_start_main`
+/// - Android Bionic (`/system/bin/linker64`) boots via `__libc_init`
+pub fn linux_base_imports(is_bionic: bool) -> [&'static str; 7] {
+    [
+        if is_bionic { "__libc_init" } else { "__libc_start_main" },
+        "exit",
+        "pthread_create",
+        "pthread_detach",
+        "pthread_attr_init",
+        "pthread_attr_setstacksize",
+        "pthread_attr_destroy",
+    ]
+}
+
 /// Fixed `libc.so.6` GOT slots used ONLY when emitting a dynamic-PIE ARM64 Linux executable.
 ///
 /// Static-PIE executables emit zero dynamic imports and never reference these slots.
@@ -1264,13 +1280,13 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
     b
 }
 
-/// Dynamic-PIE Linux `_start` booting through glibc's `__libc_start_main`.
+/// Dynamic-PIE Linux `_start` booting through glibc/musl `__libc_start_main` or Android Bionic `__libc_init`.
 ///
-/// `ld-linux-aarch64.so.1` has already applied all `R_AARCH64_RELATIVE` and `R_AARCH64_GLOB_DAT`
-/// relocations before jumping here, with `X0 = rtld_fini` and `[SP] = argc`. Booting through
-/// `__libc_start_main` initializes glibc (`__environ`, `malloc`, stdio, `atexit`, main-thread
-/// `TPIDR_EL0`) before entering `rattle_c_main(argc, argv, envp)`.
-pub fn emit_start_dynamic(main_key: ItemKey) -> CodeBuf {
+/// The dynamic linker has already applied all `R_AARCH64_RELATIVE` and `R_AARCH64_GLOB_DAT`
+/// relocations before jumping here, with `X0 = rtld_fini` (glibc/musl) and `[SP] = argc`.
+/// Booting through libc initializes `__environ`, `malloc`, stdio, `atexit`, and main-thread
+/// `TPIDR_EL0` before entering `rattle_c_main(argc, argv, envp)`.
+pub fn emit_start_dynamic(main_key: ItemKey, is_bionic: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let start_label = b.new_label();
     let c_main = b.new_label();
@@ -1283,14 +1299,28 @@ pub fn emit_start_dynamic(main_key: ItemKey) -> CodeBuf {
 
     b.emit(movz(FP, 0, 0));
     b.emit(movz(LR, 0, 0));
-    b.emit(mov_reg(X5, X0));                  // arg5: rtld_fini
-    b.adr_label(X0, c_main);                  // arg0: main
-    b.emit(ldr_uoff(Width::B64, X1, SP, 0));  // arg1: argc
-    b.emit(add_imm(X2, SP, 8));               // arg2: argv
-    b.emit(movz(X3, 0, 0));                   // arg3: init = NULL
-    b.emit(movz(X4, 0, 0));                   // arg4: fini = NULL
-    b.emit(mov_sp(X6, SP));                   // arg6: stack_end
-    b.call_import(LINUX_IMP_LIBC_START_MAIN);
+    if is_bionic {
+        // Android Bionic: void __libc_init(void* raw_args, void (*onexit)(void),
+        //                                  int (*slingshot)(int, char**, char**),
+        //                                  structors_array_t const * const structors)
+        b.emit(mov_sp(X0, SP));               // arg0: raw_args = initial SP
+        b.emit(movz(X1, 0, 0));               // arg1: onexit = NULL
+        b.adr_label(X2, c_main);              // arg2: slingshot = rattle_c_main
+        b.emit(sub_imm(SP, SP, 32));          // 32-byte zeroed structors_array_t
+        b.emit(stp_off(XZR, XZR, SP, 0));
+        b.emit(stp_off(XZR, XZR, SP, 2));
+        b.emit(mov_sp(X3, SP));               // arg3: &structors
+        b.call_import(LINUX_IMP_LIBC_START_MAIN); // slot 0 = __libc_init
+    } else {
+        b.emit(mov_reg(X5, X0));                  // arg5: rtld_fini
+        b.adr_label(X0, c_main);                  // arg0: main
+        b.emit(ldr_uoff(Width::B64, X1, SP, 0));  // arg1: argc
+        b.emit(add_imm(X2, SP, 8));               // arg2: argv
+        b.emit(movz(X3, 0, 0));                   // arg3: init = NULL
+        b.emit(movz(X4, 0, 0));                   // arg4: fini = NULL
+        b.emit(mov_sp(X6, SP));                   // arg6: stack_end
+        b.call_import(LINUX_IMP_LIBC_START_MAIN);
+    }
     b.emit(brk(0));
 
     // ---- int rattle_c_main(int argc, char **argv, char **envp)

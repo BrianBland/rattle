@@ -21,8 +21,36 @@ use crate::sha256;
 pub const ELF_PAGE_SIZE: u64 = 0x10000;
 const SECTION_ALIGN: u64 = 4096;
 
-/// Standard AArch64 Linux ABI dynamic linker path.
-const INTERP_PATH: &[u8] = b"/lib/ld-linux-aarch64.so.1\0";
+/// Default AArch64 Linux ABI dynamic linker path (glibc).
+pub const DEFAULT_INTERP_PATH: &str = "/lib/ld-linux-aarch64.so.1";
+const DEFAULT_INTERP_BYTES: &[u8] = b"/lib/ld-linux-aarch64.so.1\0";
+
+/// Linux dynamic libc flavor inferred from the ELF `PT_INTERP` path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LinuxLibc {
+    Glibc,
+    Musl,
+    Bionic,
+}
+
+/// Detect the target libc flavor from an ELF `PT_INTERP` path (`--dynamic-linker`).
+pub fn detect_libc(interp: Option<&str>) -> LinuxLibc {
+    let Some(path) = interp else {
+        return LinuxLibc::Glibc;
+    };
+    // A folder's name says nothing about the linker.
+    let name = match path.rsplit_once('/') {
+        Some((_, name)) => name,
+        None => path,
+    };
+    if name.contains("musl") {
+        LinuxLibc::Musl
+    } else if name == "linker64" || path.starts_with("/system/bin/") {
+        LinuxLibc::Bionic
+    } else {
+        LinuxLibc::Glibc
+    }
+}
 
 const ET_DYN: u16 = 3;
 const EM_AARCH64: u16 = 183;
@@ -169,6 +197,7 @@ pub struct DynamicPlan {
     pub note_off: u64,
     pub interp_off: u64,
     pub interp_len: u64,
+    pub interp_bytes: Vec<u8>,
     pub dynsym_off: u64,
     pub hash_off: u64,
     pub dynstr_off: u64,
@@ -201,10 +230,15 @@ fn contains_str(list: &[String], target: &str) -> bool {
 
 /// Split an optional `--image <path>` into `(DT_NEEDED list, optional DT_RUNPATH)`.
 ///
-/// Always includes `libc.so.6`, `libm.so.6`, and `libpthread.so.0` so standard C/math/pthread
-/// symbols resolve cleanly across glibc versions, with any foreign `--image` listed first.
+/// Appends the system C/math/pthread sonames matching the target `LinuxLibc` flavor:
+/// - `Glibc`: `libc.so.6`, `libm.so.6`, `libpthread.so.0`
+/// - `Musl`: `libc.musl-aarch64.so.1` (bundles libc, libm, and pthreads)
+/// - `Bionic`: `libc.so`, `libm.so`
 #[partial]
-fn resolve_needed_and_runpath(foreign_lib: Option<&str>) -> (Vec<String>, Option<String>) {
+fn resolve_needed_and_runpath(
+    foreign_lib: Option<&str>,
+    libc: LinuxLibc,
+) -> (Vec<String>, Option<String>) {
     let mut needed: Vec<String> = Vec::new();
     let mut runpath: Option<String> = None;
 
@@ -248,14 +282,31 @@ fn resolve_needed_and_runpath(foreign_lib: Option<&str>) -> (Vec<String>, Option
         }
     }
 
-    if !contains_str(&needed, "libc.so.6") {
-        needed.push(String::from("libc.so.6"));
-    }
-    if !contains_str(&needed, "libm.so.6") {
-        needed.push(String::from("libm.so.6"));
-    }
-    if !contains_str(&needed, "libpthread.so.0") {
-        needed.push(String::from("libpthread.so.0"));
+    match libc {
+        LinuxLibc::Glibc => {
+            if !contains_str(&needed, "libc.so.6") {
+                needed.push(String::from("libc.so.6"));
+            }
+            if !contains_str(&needed, "libm.so.6") {
+                needed.push(String::from("libm.so.6"));
+            }
+            if !contains_str(&needed, "libpthread.so.0") {
+                needed.push(String::from("libpthread.so.0"));
+            }
+        }
+        LinuxLibc::Musl => {
+            if !contains_str(&needed, "libc.musl-aarch64.so.1") {
+                needed.push(String::from("libc.musl-aarch64.so.1"));
+            }
+        }
+        LinuxLibc::Bionic => {
+            if !contains_str(&needed, "libc.so") {
+                needed.push(String::from("libc.so"));
+            }
+            if !contains_str(&needed, "libm.so") {
+                needed.push(String::from("libm.so"));
+            }
+        }
     }
 
     (needed, runpath)
@@ -317,8 +368,15 @@ pub fn compute_dynamic_layout(
     locals_bytes: u64,
     imports: &[String],
     foreign_lib: Option<&str>,
+    dynamic_linker: Option<&str>,
 ) -> (LayoutOffsets, DynamicPlan) {
-    let (needed, runpath) = resolve_needed_and_runpath(foreign_lib);
+    let libc = detect_libc(dynamic_linker);
+    let interp_str = dynamic_linker.unwrap_or(DEFAULT_INTERP_PATH);
+    let mut interp_bytes: Vec<u8> = Vec::with_capacity(interp_str.len().wrapping_add(1));
+    interp_bytes.extend_from_slice(interp_str.as_bytes());
+    interp_bytes.push(0);
+
+    let (needed, runpath) = resolve_needed_and_runpath(foreign_lib, libc);
 
     // Build `.dynstr` and record offsets for DT_NEEDED, DT_RUNPATH, and `.dynsym`
     let mut dynstr_bytes: Vec<u8> = Vec::new();
@@ -390,7 +448,7 @@ pub fn compute_dynamic_layout(
     let phnum_dyn: u64 = 8;
     let note_off = EHDR_SIZE.wrapping_add(phnum_dyn.wrapping_mul(PHDR_SIZE));
     let interp_off = note_off.wrapping_add(BUILD_ID_NOTE_SIZE);
-    let interp_len = INTERP_PATH.len() as u64;
+    let interp_len = interp_bytes.len() as u64;
     let dynsym_off = align_up(interp_off.wrapping_add(interp_len), 8);
     let hash_off = align_up(dynsym_off.wrapping_add(dynsym_bytes.len() as u64), 4);
     let dynstr_off = hash_off.wrapping_add(hash_bytes.len() as u64);
@@ -442,6 +500,7 @@ pub fn compute_dynamic_layout(
         note_off,
         interp_off,
         interp_len,
+        interp_bytes,
         dynsym_off,
         hash_off,
         dynstr_off,
@@ -539,14 +598,18 @@ fn compute_build_id(
     text: &[u8],
     data: &[u8],
     dynstr: &[u8],
+    interp_bytes: &[u8],
 ) -> [u8; 20] {
-    let mut seed = Vec::with_capacity(168);
+    let mut seed = Vec::with_capacity(200);
     seed.extend_from_slice(&sha256::sha256(text));
     seed.extend_from_slice(&sha256::sha256(rodata));
     seed.extend_from_slice(&sha256::sha256(data));
     seed.extend_from_slice(&sha256::sha256(pointers));
     seed.extend_from_slice(&sha256::sha256(dynstr));
     push_u64(&mut seed, entry_offset);
+    if interp_bytes != DEFAULT_INTERP_BYTES {
+        seed.extend_from_slice(&sha256::sha256(interp_bytes));
+    }
     let digest = sha256::sha256(&seed);
     let mut id = [0u8; 20];
     let mut i: usize = 0;
@@ -590,6 +653,7 @@ pub fn emit_dynamic_executable(
         text,
         data,
         &plan.dynstr_bytes,
+        &plan.interp_bytes,
     );
 
     let mut out = Vec::with_capacity(total_file_size as usize);
@@ -671,7 +735,7 @@ pub fn emit_dynamic_executable(
 
     // .interp
     pad_to(&mut out, plan.interp_off);
-    out.extend_from_slice(INTERP_PATH);
+    out.extend_from_slice(&plan.interp_bytes);
 
     // .dynsym
     pad_to(&mut out, plan.dynsym_off);

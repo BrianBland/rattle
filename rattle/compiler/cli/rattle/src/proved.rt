@@ -112,7 +112,7 @@ pub fn arm64_image_with_crossings(
         Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
         None => os.default_cpu(),
     };
-    arm64_macos::compile_program_with_crossings(
+    arm64_macos::compile_program_with_crossings_and_linker(
         os,
         cpu,
         units,
@@ -120,6 +120,7 @@ pub fn arm64_image_with_crossings(
         extra_crossings,
         arguments.crate_name,
         dylib,
+        arguments.dynamic_linker,
         program.limits,
     )
 }
