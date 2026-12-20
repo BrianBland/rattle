@@ -17,7 +17,7 @@ use cli::{disk, messages};
 use codegen::Unit;
 use driver::Scratches;
 use limits::{
-    CompilationConfig, WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS,
+    WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS,
     WATCH_LONGEST_LOOK_MILLISECONDS, WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK,
 };
 use mir::PackedFunction;
@@ -32,14 +32,8 @@ use std::time::{Duration, UNIX_EPOCH};
 #[unconfined]
 pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Result<(), String> {
     let arm64 = match arguments.target {
-        Target::Arm64Macos => Some(Arm64State::new(
-            arm64_macos::Arm64Os::Macos,
-            arguments.limits,
-        )),
-        Target::Arm64Linux => Some(Arm64State::new(
-            arm64_macos::Arm64Os::Linux,
-            arguments.limits,
-        )),
+        Target::Arm64Macos => Some(Arm64State::new(arm64_macos::Arm64Os::Macos, arguments)),
+        Target::Arm64Linux => Some(Arm64State::new(arm64_macos::Arm64Os::Linux, arguments)),
         Target::X86_64Linux => None,
     };
     let mut build = Build {
@@ -79,9 +73,10 @@ struct Arm64State {
 
 impl Arm64State {
     #[never_panics]
-    fn new(os: arm64_macos::Arm64Os, limits: CompilationConfig) -> Self {
+    fn new(os: arm64_macos::Arm64Os, arguments: &Arguments<'_>) -> Self {
+        let cpu = crate::proved::arm64_cpu(arguments, os);
         Arm64State {
-            backend: arm64_macos::Arm64Incremental::new(os, limits),
+            backend: arm64_macos::Arm64Incremental::new(os, cpu, arguments.limits),
             checked_units: Vec::new(),
             checked_foreign: Vec::new(),
             id_names: HashMap::new(),
@@ -402,7 +397,12 @@ impl Build {
         state.check_all_ids(&units, &foreign_by_crate, arguments.crate_name)?;
         let image = state
             .backend
-            .compile(&units, arguments.crate_name, arguments.image)?;
+            .compile(
+                &units,
+                arguments.crate_name,
+                arguments.image,
+                arguments.dynamic_linker,
+            )?;
         disk::write_executable_bytes(arguments.output, &image)?;
         super::note_unproved()
     }

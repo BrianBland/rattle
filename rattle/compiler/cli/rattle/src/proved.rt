@@ -107,11 +107,7 @@ pub fn arm64_image_with_crossings(
         Some(changed) => changed.as_slice(),
         None => program.crates,
     };
-    let cpu = match arguments.cpu {
-        Some(Arm64Cpu::Armv80A) => arm64_macos::Arm64Cpu::Armv80A,
-        Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
-        None => os.default_cpu(),
-    };
+    let cpu = arm64_cpu(arguments, os);
     arm64_macos::compile_program_with_crossings_and_linker(
         os,
         cpu,
@@ -123,6 +119,16 @@ pub fn arm64_image_with_crossings(
         arguments.dynamic_linker,
         program.limits,
     )
+}
+
+/// The CPU that `--cpu` names, or else the usual one for `os`.
+#[never_panics]
+pub fn arm64_cpu(arguments: &Arguments<'_>, os: arm64_macos::Arm64Os) -> arm64_macos::Arm64Cpu {
+    match arguments.cpu {
+        Some(Arm64Cpu::Armv80A) => arm64_macos::Arm64Cpu::Armv80A,
+        Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
+        None => os.default_cpu(),
+    }
 }
 
 /// The last `requires` is for a verdict with an `asm fn`.

@@ -5,14 +5,14 @@
 //!
 //! Exploits two invariants of Rattle's MIR and ARM64 emitter:
 //! 1. `emit::compile_function` is a pure function of `(type_impl_map, PackedFunction,
-//!    canonical generic arguments, foreign_adapter_ids, is_linux, short_branches)`.
+//!    canonical generic arguments, foreign_adapter_ids, armv80_atomics, short_branches)`.
 //! 2. `layout::Types` reads only `Declaration::Type` and `Declaration::Impl` from `ItemMap`.
 //!
 //! Across `--incremental` rounds, unchanged crates (`Arc::ptr_eq`) require zero re-indexing,
 //! and unchanged monomorphized functions/tables/statics/locals/adapters reuse cached
 //! pre-fixup ARM64 machine code and encoded data via O(1) dense-ID tables. Any modification
-//! or removal of a `Type`/`Impl` declaration triggers a full clean invalidation so layouts
-//! and binaries are always 100% equivalent to a fresh build.
+//! or removal of a `Type`/`Impl` declaration triggers a full clean invalidation, so that layouts
+//! are a fresh build's. The program behaves like a fresh build's, but its bytes can differ.
 
 use crate::arm64::{b_rel, bl_rel, movk, movz};
 use crate::buf::*;
@@ -20,10 +20,10 @@ use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
 use crate::data::{self, EncodedData, Interner};
 use crate::emit;
 use crate::linux_elf;
-use crate::linux_runtime::{self, LINUX_BASE_IMPORTS};
+use crate::linux_runtime::{self, linux_base_imports};
 use crate::macho::{self, LayoutOffsets};
 use crate::runtime::{self, rt_key};
-use crate::{Arm64Os, align_up, extract_crossing, is_all_zero, push_u64_le};
+use crate::{Arm64Cpu, Arm64Os, align_up, extract_crossing, is_all_zero, push_u64_le};
 use base::ItemId;
 use codegen::Unit;
 use foreign::{Crossing, Role};
@@ -524,6 +524,7 @@ impl OffsetTable {
 #[derive(Drop)]
 pub struct Arm64Incremental {
     os: Arm64Os,
+    cpu: Arm64Cpu,
     limits: CompilationConfig,
     generation: u64,
     short_branches: bool,
@@ -886,9 +887,10 @@ fn same_crossings(a: &[(u64, PackedDeclaration)], b: &[(u64, PackedDeclaration)]
 }
 
 impl Arm64Incremental {
-    pub fn new(os: Arm64Os, limits: CompilationConfig) -> Self {
+    pub fn new(os: Arm64Os, cpu: Arm64Cpu, limits: CompilationConfig) -> Self {
         Arm64Incremental {
             os,
+            cpu,
             limits,
             generation: 0,
             short_branches: true,
@@ -1243,9 +1245,10 @@ impl Arm64Incremental {
         units: &[Arc<Unit>],
         main_crate: &str,
         foreign_dylib: Option<&str>,
+        dynamic_linker: Option<&str>,
     ) -> Result<Vec<u8>, String> {
         self.sync_crates(units);
-        let outcome = self.link_round(main_crate, foreign_dylib);
+        let outcome = self.link_round(main_crate, foreign_dylib, dynamic_linker);
         match outcome {
             Ok(Some(bytes)) => Ok(bytes),
             Ok(None) => {
@@ -1254,7 +1257,7 @@ impl Arm64Incremental {
                 self.func_cache.clear();
                 self.syscall_cache.clear();
                 self.adapter_cache.clear();
-                match self.link_round(main_crate, foreign_dylib)? {
+                match self.link_round(main_crate, foreign_dylib, dynamic_linker)? {
                     Some(bytes) => Ok(bytes),
                     None => Err(String::from("arm64: text image exceeds branch range")),
                 }
@@ -1269,8 +1272,14 @@ impl Arm64Incremental {
         &mut self,
         main_crate: &str,
         foreign_dylib: Option<&str>,
+        dynamic_linker: Option<&str>,
     ) -> Result<Option<Vec<u8>>, String> {
         let is_linux = matches!(self.os, Arm64Os::Linux);
+        let armv80_atomics = matches!(self.cpu, Arm64Cpu::Armv80A);
+        let is_bionic = matches!(
+            linux_elf::detect_libc(dynamic_linker),
+            linux_elf::LinuxLibc::Bionic
+        );
         let short_branches = self.short_branches;
 
         let main_id = ItemId::root(main_crate).child("main");
@@ -1283,12 +1292,13 @@ impl Arm64Incremental {
         let mut linux_imports: Vec<String> = Vec::new();
         let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
         let mut uses_foreign_dylib = false;
-        let mut linux_dynamic = is_linux && foreign_dylib.is_some();
+        let mut linux_dynamic = is_linux && (foreign_dylib.is_some() || dynamic_linker.is_some());
 
         let mut i: usize = 0;
         if is_linux {
-            while i < LINUX_BASE_IMPORTS.len() {
-                if let Some(&sym) = LINUX_BASE_IMPORTS.get(i) {
+            let base_imports = linux_base_imports(is_bionic);
+            while i < base_imports.len() {
+                if let Some(&sym) = base_imports.get(i) {
                     let s = String::from(sym);
                     foreign_got_by_sym.insert(s.clone(), i as u32);
                     linux_imports.push(s);
@@ -1398,7 +1408,7 @@ impl Arm64Incremental {
                             &concrete_args,
                             &mut tmp,
                             &self.foreign_adapter_ids,
-                            is_linux,
+                            armv80_atomics,
                             short_branches,
                         )?;
                         let code = translate_code_buf(
@@ -1780,7 +1790,7 @@ impl Arm64Incremental {
         if is_linux && linux_dynamic {
             if let Some(idx) = linux_start_idx {
                 let eidx = ephemeral_code.len();
-                let buf = linux_runtime::emit_start_dynamic(dummy_main_key);
+                let buf = linux_runtime::emit_start_dynamic(dummy_main_key, is_bionic);
                 ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
                 if let Some(slot) = code_items.get_mut(idx) {
                     slot.1 = CodeSource::Ephemeral(eidx);
@@ -1930,6 +1940,7 @@ impl Arm64Incremental {
                     locals_size,
                     &linux_imports,
                     active_linux_lib,
+                    dynamic_linker,
                 );
                 linux_dyn_plan = Some(plan);
                 l
