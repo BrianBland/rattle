@@ -36,7 +36,7 @@ use crate::arm64::{b_rel, bl_rel, movk, movz};
 use crate::buf::*;
 use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
 use crate::data::{EncodedData, Interner};
-use crate::linux_runtime::LINUX_BASE_IMPORTS;
+use crate::linux_runtime::linux_base_imports;
 use crate::macho::LayoutOffsets;
 use crate::runtime::rt_key;
 use base::ItemId;
@@ -120,7 +120,30 @@ pub fn compile_program_for(
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
 ) -> Result<Vec<u8>, String> {
-    emit_program(os, crates, crates, &[], main_crate, foreign_dylib, limits, true)
+    emit_program(os, crates, crates, &[], main_crate, foreign_dylib, None, limits, true)
+}
+
+/// Compile a full program's MIR [`Unit`]s with an optional ELF `PT_INTERP` dynamic linker path.
+#[partial]
+pub fn compile_program_for_with_linker(
+    os: Arm64Os,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        crates,
+        crates,
+        &[],
+        main_crate,
+        foreign_dylib,
+        dynamic_linker,
+        limits,
+        true,
+    )
 }
 
 /// Compile a program whose MIR may have been transformed by whole-program O3 passes (`crates`),
@@ -143,6 +166,32 @@ pub fn compile_program_with_crossings(
         extra_crossings,
         main_crate,
         foreign_dylib,
+        None,
+        limits,
+        true,
+    )
+}
+
+/// Compile a program with preserved foreign crossings and an optional ELF `PT_INTERP` dynamic linker path.
+#[partial]
+pub fn compile_program_with_crossings_and_linker(
+    os: Arm64Os,
+    crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        crates,
+        original_crates,
+        extra_crossings,
+        main_crate,
+        foreign_dylib,
+        dynamic_linker,
         limits,
         true,
     )
@@ -156,10 +205,13 @@ fn emit_program(
     extra_crossings: &[&Crossing],
     main_crate: &str,
     foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
     limits: CompilationConfig,
     short_branches: bool,
 ) -> Result<Vec<u8>, String> {
     let is_linux = matches!(os, Arm64Os::Linux);
+    let linux_libc = linux_elf::detect_libc(dynamic_linker);
+    let is_bionic = matches!(linux_libc, linux_elf::LinuxLibc::Bionic);
     // 1. Index all MIR declarations, functions, statics, thread-locals, and foreign crossings
     let mut item_map = ItemMap::new(limits);
     let mut funcs: HashMap<u64, &PackedFunction> = HashMap::new();
@@ -250,12 +302,13 @@ fn emit_program(
     let mut linux_imports: Vec<String> = Vec::new();
     let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
     let mut uses_foreign_dylib = false;
-    let mut linux_dynamic = is_linux && foreign_dylib.is_some();
+    let mut linux_dynamic = is_linux && (foreign_dylib.is_some() || dynamic_linker.is_some());
 
     let mut i: usize = 0;
     if is_linux {
-        while i < LINUX_BASE_IMPORTS.len() {
-            if let Some(&sym) = LINUX_BASE_IMPORTS.get(i) {
+        let base_imports = linux_base_imports(is_bionic);
+        while i < base_imports.len() {
+            if let Some(&sym) = base_imports.get(i) {
                 let s = String::from(sym);
                 foreign_got_by_sym.insert(s.clone(), i as u32);
                 linux_imports.push(s);
@@ -524,12 +577,12 @@ fn emit_program(
         }
     }
 
-    // Upgrade Linux `_start` and `spawn` to hosted glibc (`__libc_start_main` + `pthread_create`)
+    // Upgrade Linux `_start` and `spawn` to hosted libc (`__libc_start_main`/`__libc_init` + `pthread_create`)
     // when emitting a dynamic-PIE ELF64 binary; static-PIE keeps raw `_start` + `clone(220)`.
     if is_linux && linux_dynamic {
         if let Some(idx) = linux_start_idx {
             if let Some(slot) = code_items.get_mut(idx) {
-                slot.1 = linux_runtime::emit_start_dynamic(main_key);
+                slot.1 = linux_runtime::emit_start_dynamic(main_key, is_bionic);
             }
         }
         if let Some(idx) = linux_spawn_idx {
@@ -576,6 +629,7 @@ fn emit_program(
             extra_crossings,
             main_crate,
             foreign_dylib,
+            dynamic_linker,
             limits,
             false,
         );
@@ -637,6 +691,7 @@ fn emit_program(
                 locals_size,
                 &linux_imports,
                 active_linux_lib,
+                dynamic_linker,
             );
             linux_dyn_plan = Some(plan);
             l

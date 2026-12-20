@@ -125,6 +125,7 @@ def prove_standalone(
     proof_files: list[str] | None = None,
     image: str | None = None,
     axioms: list[str] | None = None,
+    dynamic_linker: str | None = None,
 ) -> None:
     hashes_file, checked_dir, libs = ensure_checked_logic(rattle, logic_cache, threads)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -184,6 +185,8 @@ def prove_standalone(
     ]
     if image:
         cmd_verdict += ["--image", image]
+    if dynamic_linker:
+        cmd_verdict += ["--dynamic-linker", dynamic_linker]
     for ax in axioms or []:
         cmd_verdict += ["--axiom", ax]
     cmd_verdict.append(str(theorem_file))
@@ -208,6 +211,7 @@ def main() -> None:
     ap.add_argument("-j", "--threads", type=int, default=8)
     ap.add_argument("--proof", action="append", default=[], help="AnTT proof file (path or relname=path)")
     ap.add_argument("--image", default=None, help="Foreign shared library for conditional verdicts")
+    ap.add_argument("--dynamic-linker", default=None, help="ELF PT_INTERP dynamic linker path on aarch64-linux")
     ap.add_argument("--axiom", action="append", default=[], help="Foreign axiom path (e.g. crate::*)")
     ap.add_argument("source", type=Path, help="Standalone .rt file to formally prove and compile")
     ap.add_argument("output", type=Path, help="Output formally verified executable path")
@@ -226,6 +230,7 @@ def main() -> None:
         proof_files=args.proof,
         image=args.image,
         axioms=args.axiom,
+        dynamic_linker=args.dynamic_linker,
     )
 
 
