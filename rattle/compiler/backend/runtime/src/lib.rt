@@ -174,8 +174,8 @@ fn with_start(
     Object::new(definitions, imports(main, fills))
 }
 
-/// Runtime assembly for `--unproved` builds, which may additionally link unvetted process-control
-/// syscalls (`calls::UNPROVED_CALLS`) excluded from the proved single-process theorem.
+/// Runtime assembly for `--unproved` builds, which may additionally link unvetted syscalls
+/// (`calls::UNPROVED_CALLS`) excluded from the proved `RattleLinux.SystemCalls.allowed` table.
 fn with_start_unproved(
     main: Declaration,
     calls: &Calls,
