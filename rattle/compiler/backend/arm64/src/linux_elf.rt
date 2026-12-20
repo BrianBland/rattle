@@ -224,14 +224,18 @@ fn resolve_needed_and_runpath(foreign_lib: Option<&str>) -> (Vec<String>, Option
                 let base = path.get(slash.wrapping_add(1)..).unwrap_or("");
                 if !base.is_empty() {
                     needed.push(String::from(base));
-                    if dir.is_empty() {
-                        runpath = Some(String::from("/:$ORIGIN"));
-                    } else if dir == "$ORIGIN" {
-                        runpath = Some(String::from("$ORIGIN"));
-                    } else if dir == "." {
-                        runpath = Some(String::from("$ORIGIN:."));
-                    } else {
+                    let is_origin_dir = dir == "$ORIGIN" || dir.get(0..8) == Some("$ORIGIN/");
+                    let is_abs_dir = *dir.as_bytes().get(0).unwrap_or(&0) == b'/';
+                    if is_origin_dir {
+                        runpath = Some(String::from(dir));
+                    } else if is_abs_dir {
                         runpath = Some(format!("{dir}:$ORIGIN"));
+                    } else {
+                        // Never emit `.` or relative working-directory paths into DT_RUNPATH:
+                        // glibc/musl search DT_RUNPATH before system libraries, so a relative
+                        // entry would allow CWD library hijacking. `$ORIGIN` alone resolves
+                        // libraries placed beside the executable safely.
+                        runpath = Some(String::from("$ORIGIN"));
                     }
                 } else {
                     needed.push(String::from(path));

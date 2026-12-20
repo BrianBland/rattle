@@ -255,6 +255,10 @@ fn check_multithreaded_pthread_malloc() -> Result<(), u8> {
         }
         a += 1;
     }
+    // Verify huge stack sizes that would wrap 64 KiB rounding fail closed instead of disabling guard
+    if thread::Builder::new().stack_size(usize::MAX).spawn(|| {}).is_ok() {
+        return Err(45);
+    }
     Ok(())
 }
 

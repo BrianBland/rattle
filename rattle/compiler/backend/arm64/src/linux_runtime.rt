@@ -1311,6 +1311,7 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     let skip_tls = b.new_label();
     let have_stack = b.new_label();
     let min_stack_ok = b.new_label();
+    let attr_fail = b.new_label();
     let create_fail = b.new_label();
     let fail_no_tls_free = b.new_label();
     let ret_spawn = b.new_label();
@@ -1363,10 +1364,14 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     b.emit(sub_reg(X24, X23, X9));
 
     b.bind(skip_tls);
-    // Default stack = 8 MiB, min = 2 MiB, rounded up to 64 KiB
+    // Default stack = 8 MiB, min = 2 MiB, max = 16 TiB (prevents 64 KiB rounding wrap to 0),
+    // rounded up to 64 KiB.
     b.cbnz(X21, have_stack);
     b.load_imm(X21, 0x80_0000);
     b.bind(have_stack);
+    b.load_imm(X9, 0x0000_1000_0000_0000);
+    b.emit(cmp_reg(X21, X9));
+    b.b_cond(Cond::Hi, create_fail);
     b.load_imm(X9, 0x20_0000);
     b.emit(cmp_reg(X21, X9));
     b.b_cond(Cond::Hs, min_stack_ok);
@@ -1390,11 +1395,13 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     // pthread_attr_init(&attr at [SP+80])
     b.emit(add_imm(X0, SP, 80));
     b.call_import(LINUX_IMP_PTHREAD_ATTR_INIT);
+    b.cbnz(X0, create_fail);
 
     // pthread_attr_setstacksize(&attr, stack_size)
     b.emit(add_imm(X0, SP, 80));
     b.emit(mov_reg(X1, X21));
     b.call_import(LINUX_IMP_PTHREAD_ATTR_SETSTACKSIZE);
+    b.cbnz(X0, attr_fail);
 
     // pthread_create(&tid at [SP+64], &attr at [SP+80], trampoline, launch_block)
     b.emit(add_imm(X0, SP, 64));
@@ -1414,6 +1421,10 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     b.call_import(LINUX_IMP_PTHREAD_DETACH);
     b.emit(movz(X0, 1, 0));
     b.b(ret_spawn);
+
+    b.bind(attr_fail);
+    b.emit(add_imm(X0, SP, 80));
+    b.call_import(LINUX_IMP_PTHREAD_ATTR_DESTROY);
 
     b.bind(create_fail);
     b.cbz(X23, fail_no_tls_free);

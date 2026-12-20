@@ -137,8 +137,8 @@ struct Wide {
 
 struct Wide dyn_reverse_wide(struct Wide w) {
     struct Wide out = { w.c, w.b + 0.5, w.a };
-    w.a = 0xBADBEEFULL;
-    w.c = 0xBADBEEFULL;
+    *(volatile uint64_t *)&w.a = 0xBADBEEFULL;
+    *(volatile uint64_t *)&w.c = 0xBADBEEFULL;
     return out;
 }
 

@@ -55,6 +55,12 @@ echo "=== 2. Build static-PIE hello + dynamic-PIE dyn_suite (baseline & -O3) ===
   "${STD_ARGS[@]}" \
   "dyn_suite=$SCRIPT_DIR/src/main.rt,core,os,std"
 
+"$RATTLE" build --unproved --target aarch64-linux --crate-name dyn_suite \
+  --image './libdyn_test.so' \
+  --output "$TMP_DIR/dyn_suite_rel" --threads 8 \
+  "${STD_ARGS[@]}" \
+  "dyn_suite=$SCRIPT_DIR/src/main.rt,core,os,std"
+
 "$RATTLE" build --unproved --target aarch64-linux -O3 --whole-program --no-fallback \
   --crate-name dyn_suite --image '$ORIGIN/libdyn_test.so' \
   --output "$TMP_DIR/dyn_suite_arm64_o3" --threads 8 \
@@ -68,6 +74,9 @@ docker run --rm --platform linux/arm64 -v "$TMP_DIR:/t:ro" "$IMAGE" sh -eu -c '
 
   readelf -n /t/dyn_suite_arm64 | grep -q "NT_GNU_BUILD_ID"
   ldd /t/dyn_suite_arm64 | grep -q "libdyn_test.so => /t/libdyn_test.so"
+  # Relative --image paths must emit $ORIGIN only (never `.` or CWD in DT_RUNPATH)
+  readelf -d /t/dyn_suite_rel | grep -F "Library runpath: [\$ORIGIN]" >/dev/null
+  ! readelf -d /t/dyn_suite_rel | grep -F ":.]" >/dev/null
 
   for bin in /t/dyn_suite_arm64 /t/dyn_suite_arm64_o3; do
     RATTLE_DYN_ENV=dynamic_ok "$bin" dynarg
