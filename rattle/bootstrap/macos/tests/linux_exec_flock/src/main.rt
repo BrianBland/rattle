@@ -34,21 +34,28 @@ const ENOSYS: isize = -38;
 const ELOOP: isize = -40;
 
 #[unconfined]
-fn check_flock_and_fs() -> Result<(), u8> {
-    let f1 = b"/tmp/rattle_exec_flock_test.lock\0";
-    let f2 = b"/tmp/rattle_exec_flock_test_renamed.lock\0";
-    let sym = b"/tmp/rattle_exec_flock_test.sym\0";
-    let _ = linux::unlink(sym);
-    let _ = linux::unlink(f1);
-    let _ = linux::unlink(f2);
+fn join_cstr(dir: &str, name: &str) -> Vec<u8> {
+    let mut s = format!("{dir}/{name}");
+    s.push('\0');
+    s.into_bytes()
+}
+
+#[unconfined]
+fn check_flock_and_fs(tmp_dir: &str) -> Result<(), u8> {
+    let f1 = join_cstr(tmp_dir, "test.lock");
+    let f2 = join_cstr(tmp_dir, "test_renamed.lock");
+    let sym = join_cstr(tmp_dir, "test.sym");
+    let _ = linux::unlink(&sym);
+    let _ = linux::unlink(&f1);
+    let _ = linux::unlink(&f2);
 
     // Two independent open file descriptions on the same file contend under flock(2)
     // on both Linux and macOS Darwin.
-    let fd1 = linux::open(f1, O_RDWR | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600);
+    let fd1 = linux::open(&f1, O_RDWR | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600);
     if fd1 < 0 {
         return Err(1);
     }
-    let fd2 = linux::open(f1, O_RDWR | O_NOFOLLOW, 0);
+    let fd2 = linux::open(&f1, O_RDWR | O_NOFOLLOW, 0);
     if fd2 < 0 {
         let _ = unsafe { linux::close(fd1 as u32) };
         return Err(2);
@@ -101,23 +108,23 @@ fn check_flock_and_fs() -> Result<(), u8> {
     let _ = unsafe { linux::close(u2) };
 
     // 5. O_NOFOLLOW must refuse symlinks with -ELOOP (-40), and rename/unlink must succeed.
-    if linux::symlinkat(f1, 0xFFFF_FF9C, sym) != 0 {
+    if linux::symlinkat(&f1, 0xFFFF_FF9C, &sym) != 0 {
         return Err(14);
     }
-    let sym_fd = linux::open(sym, O_RDONLY | O_NOFOLLOW, 0);
+    let sym_fd = linux::open(&sym, O_RDONLY | O_NOFOLLOW, 0);
     if sym_fd != ELOOP {
         if sym_fd >= 0 {
             let _ = unsafe { linux::close(sym_fd as u32) };
         }
         return Err(15);
     }
-    if linux::unlink(sym) != 0 {
+    if linux::unlink(&sym) != 0 {
         return Err(16);
     }
-    if linux::rename(f1, f2) != 0 {
+    if linux::rename(&f1, &f2) != 0 {
         return Err(17);
     }
-    if linux::unlink(f2) != 0 {
+    if linux::unlink(&f2) != 0 {
         return Err(18);
     }
     Ok(())
@@ -125,7 +132,7 @@ fn check_flock_and_fs() -> Result<(), u8> {
 
 #[partial]
 #[unconfined]
-fn check_fork_execve_wait4() -> Result<bool, u8> {
+fn check_fork_execve_wait4(tmp_dir: &str) -> Result<bool, u8> {
     // Probe wait4(-1, ...): returns -ENOSYS on Darwin, -ECHILD on Linux when no children exist.
     let mut probe_status: i32 = 0;
     let probe = unsafe { linux::wait4(-1, &mut probe_status as *mut i32, 0, 0 as *mut u8) };
@@ -235,9 +242,9 @@ fn check_fork_execve_wait4() -> Result<bool, u8> {
     }
 
     // 4. Cross-process flock contention across fork + wait4
-    let lock_path = b"/tmp/rattle_exec_flock_fork.lock\0";
-    let _ = linux::unlink(lock_path);
-    let pfd = linux::open(lock_path, O_RDWR | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600);
+    let lock_path = join_cstr(tmp_dir, "fork.lock");
+    let _ = linux::unlink(&lock_path);
+    let pfd = linux::open(&lock_path, O_RDWR | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600);
     if pfd < 0 {
         return Err(31);
     }
@@ -251,7 +258,7 @@ fn check_fork_execve_wait4() -> Result<bool, u8> {
     }
     if pid3 == 0 {
         // Open a fresh file description in the child to contend with parent's LOCK_EX
-        let cfd = linux::open(lock_path, O_RDWR | O_NOFOLLOW, 0);
+        let cfd = linux::open(&lock_path, O_RDWR | O_NOFOLLOW, 0);
         if cfd < 0 {
             linux::exit_group(90);
         }
@@ -277,7 +284,7 @@ fn check_fork_execve_wait4() -> Result<bool, u8> {
         return Err(36);
     }
     if pid4 == 0 {
-        let cfd = linux::open(lock_path, O_RDWR | O_NOFOLLOW, 0);
+        let cfd = linux::open(&lock_path, O_RDWR | O_NOFOLLOW, 0);
         if cfd < 0 {
             linux::exit_group(92);
         }
@@ -292,7 +299,7 @@ fn check_fork_execve_wait4() -> Result<bool, u8> {
     let mut status4: i32 = 0;
     let reaped4 = unsafe { linux::wait4(pid4 as i32, &mut status4 as *mut i32, 0, 0 as *mut u8) };
     let _ = unsafe { linux::close(pfd as u32) };
-    let _ = linux::unlink(lock_path);
+    let _ = linux::unlink(&lock_path);
     if reaped4 != pid4 || ((status4 >> 8) & 0xff) != 0 {
         return Err(37);
     }
@@ -303,23 +310,38 @@ fn check_fork_execve_wait4() -> Result<bool, u8> {
 #[partial]
 #[unconfined]
 fn main() -> ExitCode {
-    if let Err(code) = check_flock_and_fs() {
+    let pid = linux::getpid();
+    let tmp_dir = format!("/tmp/rattle_exec_flock_{pid}");
+    let mut dir_cstr = tmp_dir.clone();
+    dir_cstr.push('\0');
+    let dir_bytes = dir_cstr.into_bytes();
+    let mk = linux::mkdir(&dir_bytes, 0o700);
+    if mk < 0 && mk != -17 {
+        let _ = writeln!(std::io::stderr(), "FAIL mkdir {tmp_dir}: {mk}");
+        return ExitCode::from(99);
+    }
+
+    if let Err(code) = check_flock_and_fs(&tmp_dir) {
+        let _ = linux::rmdir(&dir_bytes);
         let _ = writeln!(std::io::stderr(), "FAIL check_flock_and_fs code={code}");
         return ExitCode::from(code);
     }
     let _ = writeln!(std::io::stdout(), "[PASS] flock (LOCK_EX/LOCK_SH/LOCK_NB/LOCK_UN/-EAGAIN/-EBADF) + O_NOFOLLOW/rename/unlink");
 
-    match check_fork_execve_wait4() {
+    let exit_code = match check_fork_execve_wait4(&tmp_dir) {
         Ok(true) => {
             let _ = writeln!(std::io::stdout(), "[PASS] fork + execve + wait4 (specific pid, -1, argv/envp, -ENOENT, cross-process flock)");
+            ExitCode::SUCCESS
         }
         Ok(false) => {
             let _ = writeln!(std::io::stdout(), "[PASS] fork/wait4 return -ENOSYS on Darwin arm64-macos (expected)");
+            ExitCode::SUCCESS
         }
         Err(code) => {
             let _ = writeln!(std::io::stderr(), "FAIL check_fork_execve_wait4 code={code}");
-            return ExitCode::from(code);
+            ExitCode::from(code)
         }
-    }
-    ExitCode::SUCCESS
+    };
+    let _ = linux::rmdir(&dir_bytes);
+    exit_code
 }

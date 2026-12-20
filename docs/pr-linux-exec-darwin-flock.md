@@ -108,9 +108,25 @@ Exact Gate 3 outputs:
 # 1. Self-test (Gate 1)
 ./rattle/bootstrap/macos/rattle-macos self-test
 
-# 2. Gate 2: linux_exec_flock + cli-router static-PIE + x86_64 ELF
-python3 build/verify/run_gate2_exec_flock.py
+# 2. Native arm64-macos flock + O_NOFOLLOW + Darwin -ENOSYS probe
+./rattle/bootstrap/macos/rattle-macos build \
+  rattle/bootstrap/macos/tests/linux_exec_flock/src/main.rt \
+  --target arm64-macos -o /tmp/linux_exec_flock_macos
+codesign -v -v /tmp/linux_exec_flock_macos
+/tmp/linux_exec_flock_macos
 
-# 3. Gate 3: thermal-charge on macOS arm64-macos + linux/arm64 static-PIE
-python3 build/verify/run_gate3_thermal.py
+# 3. Static-PIE aarch64-linux flock + fork/execve/wait4 + LSE=0 + cortex-a53 QEMU
+./rattle/bootstrap/macos/rattle-macos build \
+  rattle/bootstrap/macos/tests/linux_exec_flock/src/main.rt \
+  --target aarch64-linux -o /tmp/linux_exec_flock_arm64
+docker run --rm --platform linux/arm64 -v /tmp/linux_exec_flock_arm64:/t/test:ro rust:1-slim sh -eu -c '
+  ! readelf -lW /t/test | grep -q INTERP
+  /t/test
+'
+
+# 4. x86_64-linux static-PIE cross-compile check
+./rattle/bootstrap/macos/rattle-macos build \
+  rattle/bootstrap/macos/tests/linux_exec_flock/src/main.rt \
+  --target x86_64-linux -o /tmp/linux_exec_flock_x64
+file /tmp/linux_exec_flock_x64
 ```
