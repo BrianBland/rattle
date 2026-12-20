@@ -908,26 +908,27 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(add_imm(SP, SP, 64));
             b.emit(RET);
         }
-        CallKind::SockaddrCall(imp) => {
+        CallKind::SockaddrCall(imp, addr, len) => {
             // Translate Linux sockaddr_in ([2, 0]) -> Darwin ([16, 2]) and Linux
             // sockaddr_in6 ([10, 0]) -> Darwin ([28, 30]) into a stack copy while
             // passing already-Darwin-formatted sockaddrs through unchanged.
             let passthrough = b.new_label();
             let copy_loop = b.new_label();
             let check_v6 = b.new_label();
+            let not_unix = b.new_label();
             let do_call = b.new_label();
 
             b.emit(sub_imm(SP, SP, 160));
             b.emit(stp_off(FP, LR, SP, 16));
 
-            b.cbz(X1, passthrough);
-            b.cbz(X2, passthrough);
-            b.emit(cmp_imm(X2, 128));
+            b.cbz(addr, passthrough);
+            b.cbz(len, passthrough);
+            b.emit(cmp_imm(len, 128));
             b.b_cond(Cond::Hi, passthrough);
 
-            // Copy X2 bytes from X1 to SP.
-            b.emit(mov_reg(X9, X2));
-            b.emit(mov_reg(X10, X1));
+            // Copy the address to SP.
+            b.emit(mov_reg(X9, len));
+            b.emit(mov_reg(X10, addr));
             b.emit(mov_sp(X11, SP));
             b.bind(copy_loop);
             b.emit(ldr_uoff(Width::B8, X12, X10, 0));
@@ -940,9 +941,10 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldr_uoff(Width::B8, X9, SP, 0));
             b.emit(ldr_uoff(Width::B8, X10, SP, 1));
 
-            // Linux AF_INET: len == 16, b0 == 2, b1 == 0 -> [16, 2]
-            b.emit(cmp_imm(X2, 16));
-            b.b_cond(Cond::Ne, check_v6);
+            // Linux AF_INET: len >= 16, b0 == 2, b1 == 0 -> [16, 2]. Linux ignores what follows the
+            // address, but Darwin wants its exact length.
+            b.emit(cmp_imm(len, 16));
+            b.b_cond(Cond::Lo, check_v6);
             b.emit(cmp_imm(X9, 2));
             b.b_cond(Cond::Ne, check_v6);
             b.cbnz(X10, check_v6);
@@ -950,12 +952,22 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X12, 2, 0));
             b.emit(str_uoff(Width::B8, X11, SP, 0));
             b.emit(str_uoff(Width::B8, X12, SP, 1));
+            b.emit(movz(len, 16, 0));
             b.b(do_call);
 
-            // Linux AF_INET6: len == 28, b0 == 10, b1 == 0 -> [28, 30]
+            // AF_UNIX: b0 == 1, b1 == 0 -> [len, 1]
             b.bind(check_v6);
-            b.emit(cmp_imm(X2, 28));
-            b.b_cond(Cond::Ne, do_call);
+            b.emit(cmp_imm(X9, 1));
+            b.b_cond(Cond::Ne, not_unix);
+            b.cbnz(X10, do_call);
+            b.emit(str_uoff(Width::B8, len, SP, 0));
+            b.emit(str_uoff(Width::B8, X9, SP, 1));
+            b.b(do_call);
+            b.bind(not_unix);
+
+            // Linux AF_INET6: len >= 28, b0 == 10, b1 == 0 -> [28, 30]
+            b.emit(cmp_imm(len, 28));
+            b.b_cond(Cond::Lo, do_call);
             b.emit(cmp_imm(X9, 10));
             b.b_cond(Cond::Ne, do_call);
             b.cbnz(X10, do_call);
@@ -963,15 +975,61 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X12, 30, 0));
             b.emit(str_uoff(Width::B8, X11, SP, 0));
             b.emit(str_uoff(Width::B8, X12, SP, 1));
+            b.emit(movz(len, 28, 0));
 
             b.bind(do_call);
-            b.emit(mov_sp(X1, SP));
+            b.emit(mov_sp(addr, SP));
 
             b.bind(passthrough);
             b.call_import(imp);
             check_posix_error(&mut b);
             b.emit(ldp_off(FP, LR, SP, 16));
             b.emit(add_imm(SP, SP, 160));
+            b.emit(RET);
+        }
+        CallKind::SockaddrResult(imp, addr, len) => {
+            // Darwin starts an address with its length and a one-byte family, and Linux with a
+            // two-byte family: [16, 2] -> [2, 0], [28, 30] -> [10, 0] and [n, 1] -> [1, 0].
+            let sized = b.new_label();
+            let keep_family = b.new_label();
+            let done = b.new_label();
+
+            b.emit(sub_imm(SP, SP, 48));
+            b.emit(stp_off(FP, LR, SP, 4));
+            b.emit(stp_off(addr, len, SP, 0));
+            // The buffer's size, which the call replaces with the address's whole length.
+            b.emit(movz(X9, 0, 0));
+            b.cbz(len, sized);
+            b.emit(ldr_uoff(Width::B32, X9, len, 0));
+            b.bind(sized);
+            b.emit(str_uoff(Width::B64, X9, SP, 2));
+
+            b.call_import(imp);
+            check_posix_error(&mut b);
+
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Lt, done);
+            b.emit(ldp_off(X10, X11, SP, 0));
+            b.cbz(X10, done);
+            b.cbz(X11, done);
+            b.emit(ldr_uoff(Width::B64, X9, SP, 2));
+            b.emit(cmp_imm(X9, 2));
+            b.b_cond(Cond::Lo, done);
+            b.emit(ldr_uoff(Width::B32, X9, X11, 0));
+            b.emit(cmp_imm(X9, 2));
+            b.b_cond(Cond::Lo, done);
+
+            b.emit(ldr_uoff(Width::B8, X9, X10, 1));
+            b.emit(cmp_imm(X9, 30));
+            b.b_cond(Cond::Ne, keep_family);
+            b.emit(movz(X9, 10, 0));
+            b.bind(keep_family);
+            b.emit(str_uoff(Width::B8, X9, X10, 0));
+            b.emit(str_uoff(Width::B8, XZR, X10, 1));
+
+            b.bind(done);
+            b.emit(ldp_off(FP, LR, SP, 4));
+            b.emit(add_imm(SP, SP, 48));
             b.emit(RET);
         }
         CallKind::Setsockopt(level, optname) => {
