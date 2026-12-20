@@ -370,6 +370,16 @@ def main() -> None:
         p.add_argument("--no-verify", action="store_true", help="Skip ELF/ISA and native hello smoke verification")
 
     args = ap.parse_args()
+    # Resolve all caller-supplied paths relative to the caller's CWD before any
+    # subprocess runs with cwd=RATTLE_DIR.
+    args.compiler = args.compiler.resolve()
+    args.out_dir = args.out_dir.resolve()
+    args.work_dir = args.work_dir.resolve()
+    if args.so is not None:
+        args.so = args.so.resolve()
+    if args.antt is not None:
+        args.antt = args.antt.resolve()
+
     ensure_generated_sources(args.antt)
 
     if args.cmd == "bootstrap":

@@ -52,7 +52,13 @@ if "$RATTLE" build --unproved --target x86_64-linux --dynamic-linker /lib/ld-mus
   echo "FAIL: --dynamic-linker accepted on x86_64-linux" >&2
   exit 1
 fi
-echo "[PASS] --dynamic-linker rejected on non-aarch64-linux targets"
+if "$RATTLE" build --unproved --target aarch64-linux --dynamic-linker "" \
+  --crate-name hello --output "$TMP_DIR/bad_empty" "${STD_ARGS[@]}" \
+  "hello=$REPO_DIR/rattle/tests/programs/hello/src/main.rt,core,os,std" >/dev/null 2>&1; then
+  echo "FAIL: empty --dynamic-linker accepted on aarch64-linux" >&2
+  exit 1
+fi
+echo "[PASS] --dynamic-linker rejected on non-aarch64-linux targets and empty path"
 
 echo "=== 2. Build musl libdyn_test.so + musl dyn_suite (baseline & -O3) ==="
 docker run --rm --platform linux/arm64 \
@@ -94,6 +100,99 @@ docker run --rm --platform linux/arm64 -v "$TMP_DIR:/t:ro" "$ALPINE_IMAGE" sh -e
     echo "$bin (musl) .text: LSE=$LSE LLSC=$LLSC"
     test "$LSE" -eq 0 && test "$LLSC" -gt 0
   done
+'
+
+echo "=== 3b. Conditional AnTT verdict (verdict_dyn) with musl --dynamic-linker ==="
+# Ensure checked AnTT logic cache is ready and build a minimal core crate providing Option lang item
+python3 -B - "$RATTLE" "$REPO_DIR" "$TMP_DIR" "$DYN_TESTS" <<'PY'
+import subprocess, sys
+from pathlib import Path
+
+rattle = Path(sys.argv[1]).resolve()
+repo_dir = Path(sys.argv[2]).resolve()
+tmp_dir = Path(sys.argv[3]).resolve()
+dyn_tests = Path(sys.argv[4]).resolve()
+rattle_dir = repo_dir / "rattle"
+sys.path.insert(0, str(rattle_dir / "bootstrap/macos"))
+import prove_macos as pm
+
+logic_cache = repo_dir / "build/logic-cache"
+hashes_file, checked_dir, libs = pm.ensure_checked_logic(rattle, logic_cache, 8)
+logic_args = [
+    "--checked-logic", str(checked_dir),
+    "--logic-hashes", str(hashes_file),
+    "--threads", "8",
+]
+for name, src_dir in libs:
+    logic_args += ["--logic", f"{name}={src_dir}"]
+
+mini_core = tmp_dir / "mini_core.rt"
+mini_core.write_text(
+    '#![targets("x86_64-linux")]\n'
+    '#![total]\n'
+    '#[lang = "prelude"] pub mod prelude {}\n'
+    '#[lang = "option"] pub enum Option<T> { None, Some(T) }\n',
+    encoding="utf-8",
+)
+core_rti = tmp_dir / "core.rti"
+core_contracts = tmp_dir / "core.contracts"
+core_thm = tmp_dir / "core.theorem"
+subprocess.run(
+    [str(rattle), "interface", "--library-crates", "core", "--crate-name", "core",
+     "--output", str(core_rti), str(mini_core)],
+    cwd=rattle_dir, check=True,
+)
+subprocess.run(
+    [str(rattle), "contracts", "--library-crates", "core", "--crate-name", "core",
+     "--output", str(core_contracts), *logic_args, "--untracked", str(mini_core)],
+    cwd=rattle_dir, check=True,
+)
+subprocess.run(
+    [str(rattle), "theorem", "--library-crates", "core", "--crate-name", "core",
+     "--contracts", str(core_contracts),
+     "--output", str(core_thm), *logic_args, "--untracked", str(mini_core)],
+    cwd=rattle_dir, check=True,
+)
+vd_thm = tmp_dir / "verdict_dyn.theorem"
+subprocess.run(
+    [str(rattle), "theorem", "--library-crates", "core", "--crate-name", "verdict_dyn",
+     "--interface", str(core_rti), "--contracts", str(core_contracts),
+     "--output", str(vd_thm),
+     "--antt", f"Lib.antt={dyn_tests / 'verdict_proofs.antt'}",
+     *logic_args, "--untracked", str(dyn_tests / "verdict_dyn.rt")],
+    cwd=rattle_dir, check=True,
+)
+subprocess.run(
+    [str(rattle), "verdict", "--crate-name", "verdict_dyn", "--target", "aarch64-linux",
+     "--image", "$ORIGIN/libdyn_test.so",
+     "--dynamic-linker", "/lib/ld-musl-aarch64.so.1",
+     "--axiom", "verdict_dyn::*",
+     "--output", str(tmp_dir / "verdict_dyn_musl"),
+     *logic_args, str(core_thm), str(vd_thm)],
+    cwd=rattle_dir, check=True,
+)
+PY
+
+docker run --rm --platform linux/arm64 -v "$TMP_DIR:/t:ro" "$ALPINE_IMAGE" sh -eu -c '
+  apk add --no-cache binutils >/dev/null
+  bin=/t/verdict_dyn_musl
+  readelf -lW "$bin" | grep -q "/lib/ld-musl-aarch64.so.1"
+  readelf -d "$bin" | grep -q "libc.musl-aarch64.so.1"
+  ! readelf -d "$bin" | grep -q "libc.so.6"
+  readelf -n "$bin" | grep -q "NT_GNU_BUILD_ID"
+  set +e
+  "$bin"
+  RC=$?
+  set -e
+  echo "verdict_dyn_musl exit=$RC (expected 42)"
+  test "$RC" -eq 42
+  TEXT_RANGE=$(readelf -lW "$bin" | awk "/LOAD.*R E/ {print \$2, \$5}")
+  set -- $TEXT_RANGE
+  OFF=$1; LEN=$2
+  STOP=$(printf 0x%x $((OFF + LEN)))
+  LSE=$(objdump -D -b binary -m aarch64 --start-address="$OFF" --stop-address="$STOP" "$bin" | grep -Eic "[[:space:]](cas|ldadd|swp|ldset|ldclr|ldeor|stadd|stset|stclr|steor)[abhl]*[[:space:]]" || true)
+  echo "$bin (musl verdict) .text: LSE=$LSE"
+  test "$LSE" -eq 0
 '
 
 echo "=== 4. Build & inspect Android Bionic (/system/bin/linker64) dynamic-PIE ELF ==="
