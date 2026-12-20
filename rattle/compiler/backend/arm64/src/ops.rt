@@ -1867,8 +1867,36 @@ pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool
         BinaryOp::Add(_) => {
             b.emit(ldaddal(w, X2, X0, X1));
         }
+        BinaryOp::Sub(_) => {
+            b.emit(neg_reg(X4, X2));
+            b.emit(ldaddal(w, X4, X0, X1));
+        }
+        BinaryOp::BitAnd => {
+            b.emit(mvn_reg(X4, X2));
+            b.emit(ldclral(w, X4, X0, X1));
+        }
+        BinaryOp::BitOr => {
+            b.emit(ldsetal(w, X2, X0, X1));
+        }
+        BinaryOp::BitXor => {
+            b.emit(ldeoral(w, X2, X0, X1));
+        }
+        BinaryOp::Min(_) | BinaryOp::Minimum(_) => {
+            if ity.is_signed() {
+                b.emit(ldsminal(w, X2, X0, X1));
+            } else {
+                b.emit(lduminal(w, X2, X0, X1));
+            }
+        }
+        BinaryOp::Max(_) | BinaryOp::Maximum(_) => {
+            if ity.is_signed() {
+                b.emit(ldsmaxal(w, X2, X0, X1));
+            } else {
+                b.emit(ldumaxal(w, X2, X0, X1));
+            }
+        }
         _ => {
-            // General LSE CAS retry loop: X1 = addr, X2 = rhs; returns old value in X0!
+            // General LSE CAS retry loop (e.g. BitNand): X1 = addr, X2 = rhs; returns old value in X0!
             let retry = b.new_label();
             b.emit(ldar(w, X0, X1));
             b.bind(retry);

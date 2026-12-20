@@ -26,10 +26,29 @@ mod sha256;
 /// Target operating system & executable format for the ARM64 backend.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Arm64Os {
-    /// Apple Silicon macOS: 16 KiB self-signed Mach-O executable + libSystem + ARMv8.1 LSE atomics.
+    /// Apple Silicon macOS: 16 KiB self-signed Mach-O executable + libSystem + ARMv8.1 LSE atomics by default.
     Macos,
-    /// Linux aarch64: zero-dependency 64 KiB-aligned static-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics.
+    /// Linux aarch64: zero-dependency 64 KiB-aligned static-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics by default.
     Linux,
+}
+
+/// ARM64 atomic ISA profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Arm64Cpu {
+    /// Portable ARMv8.0-A LL/SC atomics (`ldaxr`/`stlxr`; Cortex-A53 safe, zero LSE instructions).
+    Armv80A,
+    /// ARMv8.1-A Large System Extensions (`ldaddal`, `ldclral`, `ldeoral`, `ldsetal`,
+    /// `ldsmaxal`, `ldsminal`, `ldumaxal`, `lduminal`, `swpal`, `casal`).
+    Armv81Lse,
+}
+
+impl Arm64Os {
+    pub fn default_cpu(self) -> Arm64Cpu {
+        match self {
+            Arm64Os::Macos => Arm64Cpu::Armv81Lse,
+            Arm64Os::Linux => Arm64Cpu::Armv80A,
+        }
+    }
 }
 
 use crate::arm64::{b_rel, bl_rel, movk, movz};
@@ -109,7 +128,8 @@ pub fn compile_program(
     compile_program_for(Arm64Os::Macos, crates, main_crate, foreign_dylib, limits)
 }
 
-/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static-PIE ELF64).
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static-PIE ELF64)
+/// using the OS's default ARM64 CPU profile (`Armv81Lse` on macOS, `Armv80A` on Linux).
 #[partial]
 pub fn compile_program_for(
     os: Arm64Os,
@@ -118,12 +138,26 @@ pub fn compile_program_for(
     foreign_dylib: Option<&str>,
     limits: CompilationConfig,
 ) -> Result<Vec<u8>, String> {
-    emit_program(os, crates, main_crate, foreign_dylib, limits, true)
+    compile_program_for_cpu(os, os.default_cpu(), crates, main_crate, foreign_dylib, limits)
+}
+
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS and explicit [`Arm64Cpu`] profile.
+#[partial]
+pub fn compile_program_for_cpu(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(os, cpu, crates, main_crate, foreign_dylib, limits, true)
 }
 
 #[partial]
 fn emit_program(
     os: Arm64Os,
+    cpu: Arm64Cpu,
     crates: &[Unit],
     main_crate: &str,
     foreign_dylib: Option<&str>,
@@ -131,6 +165,7 @@ fn emit_program(
     short_branches: bool,
 ) -> Result<Vec<u8>, String> {
     let is_linux = matches!(os, Arm64Os::Linux);
+    let armv80_atomics = matches!(cpu, Arm64Cpu::Armv80A);
     if is_linux && foreign_dylib.is_some() {
         return Err(String::from(
             "error: `--image` is not supported for `--target aarch64-linux` yet (Phase 1 emits zero-dependency static-PIE ELF binaries)",
@@ -243,7 +278,7 @@ fn emit_program(
                 &callee.args,
                 &mut interner,
                 &foreign_adapters,
-                is_linux,
+                armv80_atomics,
                 short_branches,
             )?;
             code_items.push((key, buf));
@@ -451,7 +486,7 @@ fn emit_program(
 
     // B and BL span +/-128 MiB. For larger images select full-width calls instead.
     if short_branches && text_size > 0x0800_0000 {
-        return emit_program(os, crates, main_crate, foreign_dylib, limits, false);
+        return emit_program(os, cpu, crates, main_crate, foreign_dylib, limits, false);
     }
 
     let mut data_rel: Vec<u64> = Vec::with_capacity(data_items.len());

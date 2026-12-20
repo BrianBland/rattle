@@ -1439,6 +1439,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let c = self.resolve_ty(*ty)?;
                 let ity = match self.scalar_ty_of(c) {
                     Ty::Int(i) => i,
+                    Ty::Bool => IntTy::U8,
                     Ty::Usize => IntTy::U64,
                     Ty::Isize => IntTy::I64,
                     _ => IntTy::U64,
