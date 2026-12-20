@@ -311,14 +311,30 @@ fn check_fork_execve_wait4(tmp_dir: &str) -> Result<bool, u8> {
 #[unconfined]
 fn main() -> ExitCode {
     let pid = linux::getpid();
-    let tmp_dir = format!("/tmp/rattle_exec_flock_{pid}");
-    let mut dir_cstr = tmp_dir.clone();
-    dir_cstr.push('\0');
-    let dir_bytes = dir_cstr.into_bytes();
-    let mk = linux::mkdir(&dir_bytes, 0o700);
-    if mk < 0 && mk != -17 {
-        let _ = writeln!(std::io::stderr(), "FAIL mkdir {tmp_dir}: {mk}");
-        return ExitCode::from(99);
+    let mut tmp_dir = String::new();
+    let mut dir_bytes: Vec<u8> = Vec::new();
+    let mut attempt: u32 = 0;
+    loop {
+        if attempt >= 1000 {
+            let _ = writeln!(std::io::stderr(), "FAIL mkdir: exhausted unique directory attempts");
+            return ExitCode::from(99);
+        }
+        let candidate = format!("/tmp/rattle_exec_flock_{pid}_{attempt}");
+        let mut cstr = candidate.clone();
+        cstr.push('\0');
+        let bytes = cstr.into_bytes();
+        let mk = linux::mkdir(&bytes, 0o700);
+        if mk == 0 {
+            tmp_dir = candidate;
+            dir_bytes = bytes;
+            break;
+        }
+        // Retry with a new name on EEXIST (-17) so a pre-existing directory/symlink is never reused.
+        if mk != -17 {
+            let _ = writeln!(std::io::stderr(), "FAIL mkdir {candidate}: {mk}");
+            return ExitCode::from(99);
+        }
+        attempt += 1;
     }
 
     if let Err(code) = check_flock_and_fs(&tmp_dir) {
