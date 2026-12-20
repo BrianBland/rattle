@@ -22,7 +22,7 @@ def run(script, *args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-j", "--jobs", type=int, default=4)
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
     jobs = parser.parse_args().jobs
     if jobs <= 0 or platform.system() != "Darwin" or platform.machine() != "arm64":
         sys.exit("Use a positive job count and a native Apple Silicon shell.")
