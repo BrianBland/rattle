@@ -821,6 +821,169 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
+        CallKind::Socket => {
+            // Translate Linux AF_INET6 (10) -> Darwin AF_INET6 (30), strip Linux
+            // SOCK_NONBLOCK/SOCK_CLOEXEC flags before `_socket`, enable SO_NOSIGPIPE
+            // on Darwin TCP sockets, and apply O_NONBLOCK / FD_CLOEXEC via `_fcntl`.
+            let not_v6 = b.new_label();
+            let on_err = b.new_label();
+            let skip_nosigpipe = b.new_label();
+            let check_nb = b.new_label();
+            let check_cloexec = b.new_label();
+            let ret_fd = b.new_label();
+            let done = b.new_label();
+
+            b.emit(sub_imm(SP, SP, 64));
+            b.emit(stp_off(FP, LR, SP, 2));
+            b.emit(stp_off(X19, X20, SP, 4));
+            b.emit(stp_off(X21, X22, SP, 6));
+
+            // AF_INET6: Linux 10 -> Darwin 30
+            b.emit(cmp_imm(X0, 10));
+            b.b_cond(Cond::Ne, not_v6);
+            b.emit(movz(X0, 30, 0));
+            b.bind(not_v6);
+
+            b.emit(mov_reg(X19, X0)); // translated domain
+            b.emit(mov_reg(X20, X1)); // original type + Linux flags
+            b.emit(movz(X9, 0xff, 0));
+            b.emit(and_reg(X1, X1, X9));
+            b.call_import(IMP_SOCKET);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Lt, on_err);
+            b.emit(mov_reg(X21, X0)); // fd
+
+            // Apply SO_NOSIGPIPE (0x1022) on AF_INET (2) / AF_INET6 (30) SOCK_STREAM (1).
+            b.emit(movz(X9, 0xff, 0));
+            b.emit(and_reg(X9, X20, X9));
+            b.emit(cmp_imm(X9, 1));
+            b.b_cond(Cond::Ne, check_nb);
+            b.emit(cmp_imm(X19, 2));
+            b.b_cond(Cond::Eq, skip_nosigpipe);
+            b.emit(cmp_imm(X19, 30));
+            b.b_cond(Cond::Ne, check_nb);
+            b.bind(skip_nosigpipe);
+            b.emit(movz(X9, 1, 0));
+            b.emit(str_uoff(Width::B32, X9, SP, 0));
+            b.emit(mov_reg(X0, X21));
+            b.emit(movz(X1, 0xffff, 0)); // Darwin SOL_SOCKET
+            b.emit(movz(X2, 0x1022, 0)); // Darwin SO_NOSIGPIPE
+            b.emit(mov_sp(X3, SP));
+            b.emit(movz(X4, 4, 0));
+            b.call_import(IMP_SETSOCKOPT);
+
+            // Apply O_NONBLOCK (Darwin 4) if Linux SOCK_NONBLOCK (0x800) was requested.
+            b.bind(check_nb);
+            b.emit(movz(X9, 0x800, 0));
+            b.emit(and_reg(X9, X20, X9));
+            b.cbz(X9, check_cloexec);
+            b.emit(movz(X10, 4, 0)); // Darwin O_NONBLOCK
+            b.emit(str_uoff(Width::B64, X10, SP, 0)); // Apple Silicon variadic arg
+            b.emit(mov_reg(X0, X21));
+            b.emit(movz(X1, 4, 0)); // F_SETFL
+            b.call_import(IMP_FCNTL);
+
+            // Apply FD_CLOEXEC (1) if Linux SOCK_CLOEXEC (0x80000) was requested.
+            b.bind(check_cloexec);
+            b.emit(movz(X9, 0x0008, 1)); // 0x80000
+            b.emit(and_reg(X9, X20, X9));
+            b.cbz(X9, ret_fd);
+            b.emit(movz(X10, 1, 0)); // FD_CLOEXEC
+            b.emit(str_uoff(Width::B64, X10, SP, 0)); // Apple Silicon variadic arg
+            b.emit(mov_reg(X0, X21));
+            b.emit(movz(X1, 2, 0)); // F_SETFD
+            b.call_import(IMP_FCNTL);
+
+            b.bind(ret_fd);
+            b.emit(mov_reg(X0, X21));
+            b.b(done);
+
+            b.bind(on_err);
+            check_posix_error(&mut b);
+
+            b.bind(done);
+            b.emit(ldp_off(X21, X22, SP, 6));
+            b.emit(ldp_off(X19, X20, SP, 4));
+            b.emit(ldp_off(FP, LR, SP, 2));
+            b.emit(add_imm(SP, SP, 64));
+            b.emit(RET);
+        }
+        CallKind::SockaddrCall(imp) => {
+            // Translate Linux sockaddr_in ([2, 0]) -> Darwin ([16, 2]) and Linux
+            // sockaddr_in6 ([10, 0]) -> Darwin ([28, 30]) into a stack copy while
+            // passing already-Darwin-formatted sockaddrs through unchanged.
+            let passthrough = b.new_label();
+            let copy_loop = b.new_label();
+            let check_v6 = b.new_label();
+            let do_call = b.new_label();
+
+            b.emit(sub_imm(SP, SP, 160));
+            b.emit(stp_off(FP, LR, SP, 16));
+
+            b.cbz(X1, passthrough);
+            b.cbz(X2, passthrough);
+            b.emit(cmp_imm(X2, 128));
+            b.b_cond(Cond::Hi, passthrough);
+
+            // Copy X2 bytes from X1 to SP.
+            b.emit(mov_reg(X9, X2));
+            b.emit(mov_reg(X10, X1));
+            b.emit(mov_sp(X11, SP));
+            b.bind(copy_loop);
+            b.emit(ldr_uoff(Width::B8, X12, X10, 0));
+            b.emit(str_uoff(Width::B8, X12, X11, 0));
+            b.emit(add_imm(X10, X10, 1));
+            b.emit(add_imm(X11, X11, 1));
+            b.emit(sub_imm(X9, X9, 1));
+            b.cbnz(X9, copy_loop);
+
+            b.emit(ldr_uoff(Width::B8, X9, SP, 0));
+            b.emit(ldr_uoff(Width::B8, X10, SP, 1));
+
+            // Linux AF_INET: len == 16, b0 == 2, b1 == 0 -> [16, 2]
+            b.emit(cmp_imm(X2, 16));
+            b.b_cond(Cond::Ne, check_v6);
+            b.emit(cmp_imm(X9, 2));
+            b.b_cond(Cond::Ne, check_v6);
+            b.cbnz(X10, check_v6);
+            b.emit(movz(X11, 16, 0));
+            b.emit(movz(X12, 2, 0));
+            b.emit(str_uoff(Width::B8, X11, SP, 0));
+            b.emit(str_uoff(Width::B8, X12, SP, 1));
+            b.b(do_call);
+
+            // Linux AF_INET6: len == 28, b0 == 10, b1 == 0 -> [28, 30]
+            b.bind(check_v6);
+            b.emit(cmp_imm(X2, 28));
+            b.b_cond(Cond::Ne, do_call);
+            b.emit(cmp_imm(X9, 10));
+            b.b_cond(Cond::Ne, do_call);
+            b.cbnz(X10, do_call);
+            b.emit(movz(X11, 28, 0));
+            b.emit(movz(X12, 30, 0));
+            b.emit(str_uoff(Width::B8, X11, SP, 0));
+            b.emit(str_uoff(Width::B8, X12, SP, 1));
+
+            b.bind(do_call);
+            b.emit(mov_sp(X1, SP));
+
+            b.bind(passthrough);
+            b.call_import(imp);
+            check_posix_error(&mut b);
+            b.emit(ldp_off(FP, LR, SP, 16));
+            b.emit(add_imm(SP, SP, 160));
+            b.emit(RET);
+        }
+        CallKind::Setsockopt(level, optname) => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(movz(X1, level, 0));
+            b.emit(movz(X2, optname, 0));
+            b.call_import(IMP_SETSOCKOPT);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
         CallKind::Enosys => {
             b.emit(movn(X0, 37, 0)); // -38 (-ENOSYS)
             b.emit(RET);
