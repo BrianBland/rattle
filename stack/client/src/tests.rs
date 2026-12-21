@@ -744,3 +744,4 @@ fn looking_up_a_host_has_the_deadline_too() {
     assert_eq!(refused, Err(Error::Connect(std::io::ErrorKind::NotFound)));
 }
 mod websocket;
+mod proxy;
