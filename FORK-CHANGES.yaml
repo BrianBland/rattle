@@ -1133,3 +1133,5 @@ files:
   - {"path": "rattle/tests/prover/files/trial.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/prover/scalars/width/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
   - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "errors_test expects status 3 where the expected text says that a limit was met"}
+  - {"path": "rattle/library/std/src/net/dns/message.rt", "change": "edited", "why": "A CNAME target must fill its record exactly, so a stray byte no longer passes"}
+  - {"path": "rattle/library/std/tests/system/dns/replies.rt", "change": "edited", "why": "A reply with a stray byte in a CNAME is served to the test"}
