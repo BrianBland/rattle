@@ -39,7 +39,7 @@ pub fn compile(
     let kernels = kernels_of(own.declarations())?;
     if kernels.is_empty() {
         return Err(format!(
-            "the crate `{crate_name}` has no kernel, which is a `#[unsafe(no_mangle)] pub extern \"C\" fn`"
+            "the crate `{crate_name}` has no kernel, which is a `#[kernel] fn`"
         ));
     }
     let mut crossings = Vec::new();
@@ -100,6 +100,9 @@ fn kernels_of(declarations: &[Declared]) -> Result<Vec<(String, ItemId)>, String
         }
         if !is_identifier(symbol) {
             return Err(refused(symbol, "PTX has no such name"));
+        }
+        if kernels.iter().any(|(other, _): &(String, ItemId)| other.as_str() == symbol) {
+            return Err(refused(symbol, "two kernels have this name"));
         }
         kernels.push((String::from(symbol), crossing.function()));
     }

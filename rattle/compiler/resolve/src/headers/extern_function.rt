@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! `extern "C" fn`, and the attribute that exports one.
+//! `extern "C" fn`, and the attributes that export one: `#[unsafe(no_mangle)]`, `#[unsafe(export_name)]` and
+//! `#[kernel]`, which a GPU's host launches by the function's name.
 
 ghost { from RattleLemmas.Results use IfOk };
 
@@ -26,12 +27,21 @@ pub(super) fn with_abi<'s>(
         written.name(),
         find_only(entry.item.attributes(), "unsafe")?,
     );
+    let is_kernel = find_only(entry.item.attributes(), "kernel")?.is_some();
+    if is_kernel && (!is_plain || signature.is_async() || !signature.has_body()) {
+        return Err((name.span(), Error::Foreign(ForeignError::MisplacedKernel)));
+    }
     let Some(abi) = written.abi() else {
         if attribute.is_some() && defined_path(entry.item).is_none() {
             return Err((
                 name.span(),
                 Error::Foreign(ForeignError::ExportWithoutExtern),
             ));
+        }
+        // A kernel is exported under its own name with the C ABI.
+        if is_kernel {
+            signature.make_extern_c(Some(Name::new(name.bare())));
+            return Ok(signature);
         }
         if matches!(signature.implementation(), Implementation::C(_)) {
             signature.make_extern_c(None);
@@ -55,6 +65,7 @@ pub(super) fn with_abi<'s>(
             Some(symbol) if is_identifier(symbol) => Some(Name::new(symbol)),
             _ => return Err((it.name().span(), Error::MalformedAttribute)),
         },
+        None if is_kernel => Some(Name::new(name.bare())),
         None => None,
     };
     signature.make_extern_c(export);

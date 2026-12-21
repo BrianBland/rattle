@@ -105,7 +105,7 @@ rattle bodies --crate-name app --output app.bodies ... app.rt
 emit_ptx --crate-name app --output app.ptx app.bodies core.bodies
 ```
 
-A kernel is a `#[unsafe(no_mangle)] pub extern "C" fn` of the first crate that returns nothing. It takes numbers, bools and pointers, and a launch passes them in the order of the source. A pointer that the host passes has to lead to the device's memory. The module is for PTX 8.0 and `sm_70`, which drivers compile for that and every later GPU.
+A kernel is a `#[kernel] fn` of the first crate that returns nothing. `#[kernel]` exports a function under its own name with the C ABI, as `#[unsafe(no_mangle)] extern "C"` does, which makes a kernel too. Two kernels of a crate can't have one name. It takes numbers, bools and pointers, and a launch passes them in the order of the source. A pointer that the host passes has to lead to the device's memory. The module is for PTX 8.0 and `sm_70`, which drivers compile for that and every later GPU.
 
 A thread learns its place in a launch from foreign functions that the crate declares, each as `safe fn NAME() -> u32` in an `unsafe extern "C"` block. The names are `rattle_gpu_thread_index_x`, `rattle_gpu_block_dim_x`, `rattle_gpu_block_index_x` and `rattle_gpu_grid_dim_x`, and the same for `y` and `z`. The threads of a block can share memory and wait for each other, and all threads can use atomic operations, through foreign functions too:
 

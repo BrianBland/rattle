@@ -429,8 +429,8 @@ pub unsafe extern "C" fn atomics_f64(values: *const f64, sum: *mut f64, flag: *m
 /// # Safety
 ///
 /// `out` leads to a number in the device's memory.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn stops(value: u32, out: *mut u32) {
+#[kernel]
+pub unsafe fn stops(value: u32, out: *mut u32) {
     assert!(value < 10);
     unsafe { *out = value };
 }
