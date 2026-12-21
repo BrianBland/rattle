@@ -1,0 +1,70 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What items are called, and which foreign functions stand for a special register.
+
+use base::{ItemId, Name};
+use foreign::{Crossing, Role};
+use mir_library::Bodies;
+use std::collections::HashMap;
+
+/// A crate declares those that it needs, as `safe fn` in an `unsafe extern "C"` block. Each takes nothing and gives a
+/// `u32`. PTX sets these registers for each thread, and no kernel can write to them.
+const SPECIAL_REGISTERS: [(&str, &str); 12] = [
+    ("rattle_gpu_thread_index_x", "%tid.x"),
+    ("rattle_gpu_thread_index_y", "%tid.y"),
+    ("rattle_gpu_thread_index_z", "%tid.z"),
+    ("rattle_gpu_block_dim_x", "%ntid.x"),
+    ("rattle_gpu_block_dim_y", "%ntid.y"),
+    ("rattle_gpu_block_dim_z", "%ntid.z"),
+    ("rattle_gpu_block_index_x", "%ctaid.x"),
+    ("rattle_gpu_block_index_y", "%ctaid.y"),
+    ("rattle_gpu_block_index_z", "%ctaid.z"),
+    ("rattle_gpu_grid_dim_x", "%nctaid.x"),
+    ("rattle_gpu_grid_dim_y", "%nctaid.y"),
+    ("rattle_gpu_grid_dim_z", "%nctaid.z"),
+];
+
+#[derive(Drop)]
+pub struct Names {
+    all: HashMap<ItemId, Name>,
+    special: HashMap<ItemId, &'static str>,
+}
+
+impl Names {
+    /// `crossings` has every crate's. An import is called through its adapter once the function that wraps that is
+    /// inlined, and else through the function.
+    pub fn new(crates: &[Bodies], crossings: &[Crossing]) -> Self {
+        let (mut all, mut special) = (HashMap::new(), HashMap::new());
+        for bodies in crates {
+            for function in bodies.functions() {
+                all.insert(function.id, function.name.clone());
+            }
+            for declaration in bodies.declarations() {
+                all.insert(declaration.id, declaration.name.clone());
+            }
+        }
+        for crossing in crossings {
+            let (Role::Import, Some(symbol)) = (crossing.role(), crossing.symbol()) else {
+                continue;
+            };
+            let adapter = object::foreign_id(foreign::adapter_name(crossing.name().as_str()).as_str());
+            all.insert(adapter, symbol.clone());
+            for (name, register) in SPECIAL_REGISTERS {
+                if name == symbol.as_str() {
+                    special.insert(adapter, register);
+                    special.insert(crossing.function(), register);
+                }
+            }
+        }
+        Names { all, special }
+    }
+
+    pub fn of(&self, id: ItemId) -> &str {
+        self.all.get(&id).map_or("a function of this crate's", |name| name.as_str())
+    }
+
+    pub fn special_register(&self, id: ItemId) -> Option<&'static str> {
+        self.special.get(&id).copied()
+    }
+}

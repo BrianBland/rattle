@@ -1,0 +1,179 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kernels that `emit_ptx` compiles.
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+use operations::RESULTS;
+
+unsafe extern "C" {
+    safe fn rattle_gpu_thread_index_x() -> u32;
+    safe fn rattle_gpu_block_index_x() -> u32;
+    safe fn rattle_gpu_block_dim_x() -> u32;
+}
+
+/// This thread's number among all of a launch along one axis.
+#[inline]
+fn index() -> u32 {
+    rattle_gpu_block_index_x().wrapping_mul(rattle_gpu_block_dim_x()).wrapping_add(rattle_gpu_thread_index_x())
+}
+
+/// Adds two arrays.
+///
+/// # Safety
+///
+/// Each pointer leads to `n` numbers in the device's memory, and nothing else uses those of `out`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vector_add(a: *const f32, b: *const f32, out: *mut f32, n: u32) {
+    let index = index();
+    if index < n {
+        let at = index as usize;
+        unsafe { *out.add(at) = *a.add(at) + *b.add(at) };
+    }
+}
+
+/// Its parameters are of every width, and in an order that leaves gaps in a struct.
+///
+/// # Safety
+///
+/// `out` leads to 9 numbers in the device's memory, and there is one thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn parameters(
+    a: u8,
+    b: i64,
+    c: bool,
+    d: f64,
+    e: i16,
+    f: f32,
+    g: i8,
+    h: u16,
+    i: i32,
+    out: *mut u64,
+) {
+    unsafe {
+        *out = a as u64;
+        *out.add(1) = b.cast_unsigned();
+        *out.add(2) = c as u64;
+        *out.add(3) = d.to_bits();
+        *out.add(4) = (e as i64).cast_unsigned();
+        *out.add(5) = f.to_bits() as u64;
+        *out.add(6) = (g as i64).cast_unsigned();
+        *out.add(7) = h as u64;
+        *out.add(8) = (i as i64).cast_unsigned();
+    }
+}
+
+/// Copies values of every type that memory can hold, with their own loads and stores.
+///
+/// # Safety
+///
+/// Each pair of pointers leads to as many values as there are threads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn copies(
+    bools: *const bool,
+    not_bools: *mut bool,
+    bytes: *const i8,
+    next_bytes: *mut i8,
+    halves: *const u16,
+    next_halves: *mut u16,
+    pointers: *const *const u32,
+    pointees: *mut u32,
+    same_pointers: *mut *const u32,
+) {
+    let at = index() as usize;
+    unsafe {
+        *not_bools.add(at) = !*bools.add(at);
+        *next_bytes.add(at) = (*bytes.add(at)).wrapping_add(1);
+        *next_halves.add(at) = (*halves.add(at)).wrapping_add(1);
+        let pointer = *pointers.add(at);
+        *pointees.add(at) = *pointer;
+        *same_pointers.add(at) = pointer;
+    }
+}
+
+/// Conversions that lose bits or digits, which `as` does only with `--lossy-casts` on an unproved crate.
+///
+/// # Safety
+///
+/// `values` leads to `n` numbers in the device's memory, and `out` to `n` times 10.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lossy_casts(values: *const u64, out: *mut u64, n: u32) {
+    let index = index();
+    if index < n {
+        let at = index as usize;
+        unsafe {
+            let x = *values.add(at);
+            let signed = x.cast_signed();
+            let to = out.add(at * 10);
+            *to = x as u8 as u64;
+            *to.add(1) = (x as i8 as i64).cast_unsigned();
+            *to.add(2) = x as u16 as u64;
+            *to.add(3) = (x as i16 as i64).cast_unsigned();
+            *to.add(4) = x as u32 as u64;
+            *to.add(5) = (x as i32 as i64).cast_unsigned();
+            *to.add(6) = (x as f32).to_bits() as u64;
+            *to.add(7) = (x as f64).to_bits();
+            *to.add(8) = (signed as f32).to_bits() as u64;
+            *to.add(9) = (signed as f64).to_bits();
+        }
+    }
+}
+
+/// What the host lays out the same way.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Triple {
+    first: u32,
+    second: u64,
+    third: u8,
+}
+
+/// Reads fields of structs and writes elements of arrays, through pointers.
+///
+/// # Safety
+///
+/// Each pointer leads to as many as there are threads, in the device's memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fields(triples: *const Triple, rows: *mut [u32; 4], sums: *mut u64) {
+    let index = index();
+    let at = index as usize;
+    unsafe {
+        let triple = triples.add(at);
+        let first = (*triple).first;
+        (*rows.add(at))[(index % 4) as usize] = first;
+        *sums.add(at) = (*triple).second.wrapping_add(first as u64).wrapping_add((*triple).third as u64);
+    }
+}
+
+/// Stops the launch unless `value` is small.
+///
+/// # Safety
+///
+/// `out` leads to a number in the device's memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn stops(value: u32, out: *mut u32) {
+    assert!(value < 10);
+    unsafe { *out = value };
+}
+
+macro_rules! kernels {
+    ($($name:ident)*) => {$(
+        /// # Safety
+        ///
+        /// `pairs` leads to `n` pairs in the device's memory, and `out` to `n` times `RESULTS` numbers.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $name(pairs: *const u64, out: *mut u64, n: u32) {
+            let index = index();
+            if index < n {
+                let at = index as usize;
+                unsafe {
+                    let (a, b) = (*pairs.add(at * 2), *pairs.add(at * 2 + 1));
+                    operations::$name(a, b, out.add(at * RESULTS));
+                }
+            }
+        }
+    )*};
+}
+
+kernels! { of_u8 of_i8 of_u16 of_i16 of_u32 of_i32 of_u64 of_i64 of_f32 of_f64 of_control of_calls }
