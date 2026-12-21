@@ -1073,3 +1073,5 @@ files:
   - {"path": "antt/crates/antt-bytes/src/wire.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Test a checked file with a number past `u128::MAX` (anthropics/rattle#1462)"}
+  - {"path": "antt/crates/antt-tree/src/bytes.rs", "change": "edited", "why": "Decode a bool from 0 and 1 alone (anthropics/rattle#1623)"}
+  - {"path": "antt/crates/antt-tree/tests/tree.rs", "change": "edited", "why": "Test that no other byte decodes as a bool (anthropics/rattle#1623)"}
