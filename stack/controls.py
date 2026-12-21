@@ -7977,7 +7977,7 @@ CONTROLS = [
      "Err(e) if e.kind() == ErrorKind::WouldBlock => Err(ErrorKind::TimedOut.into()),", "Err(e) if e.kind() == ErrorKind::NotFound => Err(ErrorKind::TimedOut.into()),",
      "accept_gives_up_at_its_deadline_even_when_the_client_says_nothing"),
     ("https", "https/src/lib.rs",
-     "let _ = self.socket.set_read_timeout(Some(time_left(deadline)?));", "let _ = self.socket.set_read_timeout(Some(time_left(deadline).unwrap_or(Duration::from_millis(100))));",
+     "let _ = self.socket.set_read_timeout(Some(time_left(deadline)?));", "let _ = self.socket.set_read_timeout(Some(time_left(deadline).unwrap_or(Duration::from_secs(10))));",
      "accept_gives_up_at_its_deadline_even_when_the_client_says_nothing"),
     ("https", "https/src/lib.rs",
      "                    if self.early.is_empty() {\n                        return Err(", "                    if false {\n                        return Err(",
