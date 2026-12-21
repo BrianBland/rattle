@@ -44,6 +44,7 @@ CRATES=(
   "server:server:http,http2"
   "metrics:metrics:http,server"
   "client:client:http,ws,server"
+  "load:load:http,server,client"
   "middleware:middleware:http,server,compress"
   "log:log:http,json,server,datetime"
   "files:files:http,server,datetime"
