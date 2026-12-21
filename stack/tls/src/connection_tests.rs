@@ -48,6 +48,14 @@ mod tests {
         types: Vec<u8>,
         data: Vec<u8>,
         alerts: Vec<Alert>,
+        /// The current application secrets of the client, and what it saw of key updates and data.
+        read_secret: Option<TrafficSecret>,
+        write_secret: Option<TrafficSecret>,
+        updates: usize,
+        /// The `request_update` byte of each KeyUpdate that the server sent.
+        requests: Vec<u8>,
+        /// 'D' for a record of data and 'K' for a KeyUpdate, in the order they came from the server.
+        events: String,
         alpn: Option<Vec<u8>>,
         done: bool,
         /// The `legacy_session_id_echo` of the ServerHello.
@@ -79,6 +87,11 @@ mod tests {
                 types: Vec::new(),
                 data: Vec::new(),
                 alerts: Vec::new(),
+                read_secret: None,
+                write_secret: None,
+                updates: 0,
+                requests: Vec::new(),
+                events: String::new(),
                 alpn: None,
                 done: false,
                 echoed_id: Vec::new(),
@@ -152,7 +165,10 @@ mod tests {
         fn on_event(&mut self, event: Event) {
             match event {
                 Event::Message(m) => self.on_message(&m),
-                Event::Data(d) => self.data.extend(d),
+                Event::Data(d) => {
+                    self.events.push('D');
+                    self.data.extend(d)
+                }
                 Event::Alert(a) | Event::UnprotectedAlert(a) => self.alerts.push(a),
                 Event::Ignored => {}
             }
@@ -215,6 +231,15 @@ mod tests {
                     public.verify(&signed, &signature).expect("the server's CertificateVerify checks out");
                     self.transcript.extend_from_slice(message);
                 }
+                24 => {
+                    // The server's own update: new read keys, and nothing to answer (it never asks).
+                    self.requests.push(m.body()[0]);
+                    let next = self.read_secret.as_ref().unwrap().next();
+                    self.layer.set_read_keys(&next).unwrap();
+                    self.read_secret = Some(next);
+                    self.updates += 1;
+                    self.events.push('K');
+                }
                 20 => {
                     let given = server::parse_finished(m.body(), 32).unwrap();
                     let server_hs = self.server_hs.as_ref().unwrap();
@@ -242,7 +267,20 @@ mod tests {
             self.out.extend(self.layer.take_output());
             self.layer.set_write_keys(&c);
             self.layer.set_read_keys(&s).unwrap();
+            self.write_secret = Some(c);
+            self.read_secret = Some(s);
             self.done = true;
+        }
+
+        /// A KeyUpdate with `request_update` as given, then the next write keys.
+        fn key_update(&mut self, request: u8) -> Vec<u8> {
+            let message = handshake::write_message(24, &[request]).unwrap();
+            self.layer.write_handshake(&message).unwrap();
+            let sent = self.layer.take_output();
+            let next = self.write_secret.as_ref().unwrap().next();
+            self.layer.set_write_keys(&next);
+            self.write_secret = Some(next);
+            sent
         }
 
         /// Sends the held Finished.
@@ -405,10 +443,15 @@ mod tests {
         let mut conn = connection(config());
         let finished = handshake::write_message(20, &[0; 32]).unwrap();
         assert_eq!(feed(&mut conn, &rec(22, &finished), 1 << 20).unwrap_err().alert.description, A::UnexpectedMessage);
-        // A KeyUpdate when connected: not supported in this version.
-        let (mut conn, mut client) = connected(1 << 20);
+        // A KeyUpdate before the Finished.
+        let (mut conn, mut client) = waiting();
         let update = handshake::write_message(24, &[0]).unwrap();
         let sent = client.protected(ContentType::Handshake, &update);
+        assert_eq!(feed(&mut conn, &sent, 1 << 20).unwrap_err().alert.description, A::UnexpectedMessage);
+        // Another handshake message when connected (a NewSessionTicket, which no client sends).
+        let (mut conn, mut client) = connected(1 << 20);
+        let ticket = handshake::write_message(4, &[0; 9]).unwrap();
+        let sent = client.protected(ContentType::Handshake, &ticket);
         assert_eq!(feed(&mut conn, &sent, 1 << 20).unwrap_err().alert.description, A::UnexpectedMessage);
     }
 
@@ -611,6 +654,221 @@ mod tests {
             feed(&mut conn, &rec(22, &second.message()), 1 << 20).unwrap_err().alert.description,
             A::UnexpectedMessage
         );
+    }
+
+    // ----- KeyUpdate -----
+
+    /// A client that is connected, its application data under the keys of the epoch it is at.
+    fn send_data(conn: &mut ServerConnection, client: &mut Client, data: &[u8]) {
+        let sent = client.protected(ContentType::ApplicationData, data);
+        feed(conn, &sent, 1 << 20).unwrap();
+        assert_eq!(conn.read(1 << 16), data);
+    }
+
+    #[test]
+    fn a_key_update_of_the_peer_moves_the_read_keys_each_time_and_data_goes_on_both_ways() {
+        let (mut conn, mut client) = connected(1 << 20);
+        send_data(&mut conn, &mut client, b"epoch 0");
+        for round in 1..=3u8 {
+            let update = client.key_update(0);
+            feed(&mut conn, &update, 1 << 20).unwrap();
+            assert!(conn.output().is_empty(), "update_not_requested is not answered");
+            send_data(&mut conn, &mut client, &[round; 40]);
+        }
+        // Our writes are under the keys that they were, and the client reads them.
+        assert_eq!(conn.write(b"from the server").unwrap(), 15);
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!(client.data, b"from the server");
+        // A record under the old keys after the update is a bad record.
+        let (mut conn, mut client) = connected(1 << 20);
+        let stale = client.protected(ContentType::ApplicationData, b"old");
+        let update = client.key_update(0);
+        let mut both = update;
+        both.extend(stale);
+        assert_eq!(feed(&mut conn, &both, 1 << 20).unwrap_err().alert.description, A::BadRecordMac);
+    }
+
+    #[test]
+    fn update_requested_is_answered_once_and_before_our_next_data() {
+        let (mut conn, mut client) = connected(1 << 20);
+        // Three requests in one offer: one answer.
+        let mut sent = client.key_update(1);
+        sent.extend(client.key_update(1));
+        sent.extend(client.key_update(1));
+        feed(&mut conn, &sent, 1 << 20).unwrap();
+        let answer = conn.output();
+        client.process(&answer, 1 << 20);
+        assert_eq!((client.updates, client.events.as_str()), (1, "K"));
+        assert_eq!(client.requests, [0], "our update asks for nothing");
+        // Data written now is under the new keys, and the client, which switched, reads it.
+        conn.write(b"after the answer").unwrap();
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!((client.data.as_slice(), client.events.as_str()), (&b"after the answer"[..], "KD"));
+        // A request in a later call is answered again.
+        let update = client.key_update(1);
+        feed(&mut conn, &update, 1 << 20).unwrap();
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!(client.updates, 2);
+        // The client's data still reaches the server after all that, and nothing more is owed.
+        send_data(&mut conn, &mut client, b"still fine");
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!(client.updates, 2);
+    }
+
+    #[test]
+    fn a_key_update_with_another_value_is_illegal_parameter_and_of_another_size_decode_error() {
+        for (body, alert) in [
+            (vec![2u8], A::IllegalParameter),
+            (vec![255], A::IllegalParameter),
+            (vec![], A::DecodeError),
+            (vec![0, 0], A::DecodeError),
+        ] {
+            let (mut conn, mut client) = connected(1 << 20);
+            let update = handshake::write_message(24, &body).unwrap();
+            let sent = client.protected(ContentType::Handshake, &update);
+            assert_eq!(feed(&mut conn, &sent, 1 << 20).unwrap_err().alert.description, alert, "{body:?}");
+        }
+    }
+
+    #[test]
+    fn the_limits_default_to_the_documented_values() {
+        let limits = Limits::default();
+        assert_eq!((limits.max_ignored, limits.max_key_updates, limits.rekey_after), (32, 32, 1 << 24));
+        assert_eq!((limits.max_message, limits.read_queue, limits.write_queue), (1 << 16, 1 << 16, 1 << 16));
+    }
+
+    #[test]
+    fn a_key_update_must_end_its_record() {
+        let (mut conn, mut client) = connected(1 << 20);
+        let mut update = handshake::write_message(24, &[0]).unwrap();
+        update.push(0);
+        let sent = client.protected(ContentType::Handshake, &update);
+        let error = feed(&mut conn, &sent, 1 << 20).unwrap_err();
+        assert_eq!(error.alert.description, A::UnexpectedMessage);
+        assert_eq!(error.reason, "a handshake message spans a key change");
+    }
+
+    #[test]
+    fn our_own_update_comes_before_the_write_key_has_written_its_limit_and_again_after_it() {
+        let mut c = config();
+        c.limits.rekey_after = 3;
+        let mut conn = connection(c);
+        let mut client = Client::new();
+        let hello = client.hello();
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        run(&mut conn, &mut client, 1 << 20);
+        for i in 0..8u8 {
+            conn.write(&[i; 100]).unwrap();
+            let out = conn.output();
+            client.process(&out, 1 << 20);
+        }
+        // Three records, an update, three records, an update, two records.
+        assert_eq!(client.events, "DDDKDDDKDD");
+        assert_eq!(client.data.len(), 800);
+        // A write of several records counts all of them: three at once reach the limit of 3.
+        let mut c = config();
+        c.limits.rekey_after = 3;
+        let mut conn = connection(c);
+        let mut client = Client::new();
+        let hello = client.hello();
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        run(&mut conn, &mut client, 1 << 20);
+        conn.write(&[9; 40_000]).unwrap();
+        conn.write(&[9; 10]).unwrap();
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!(client.events, "DDDKD");
+        assert_eq!(client.data.len(), 40_010);
+    }
+
+    #[test]
+    fn at_the_limit_of_the_epoch_we_send_no_update_and_ignore_a_request_for_one() {
+        let mut c = config();
+        c.limits.rekey_after = 1;
+        let mut conn = connection(c);
+        let mut client = Client::new();
+        let hello = client.hello();
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        run(&mut conn, &mut client, 1 << 20);
+        set_write_epoch(&mut conn, (1 << 48) - 1);
+        for _ in 0..4 {
+            conn.write(b"data").unwrap();
+        }
+        // And a peer's request is not answered, but its own update is taken.
+        let update = client.key_update(1);
+        feed(&mut conn, &update, 1 << 20).unwrap();
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!((client.events.as_str(), client.updates), ("DDDD", 0));
+        assert!(matches!(conn.status(), Status::Connected { .. }));
+        // One below the limit: the update is sent, and it is the last.
+        let mut conn = connection({
+            let mut c = config();
+            c.limits.rekey_after = 1;
+            c
+        });
+        let mut client = Client::new();
+        let hello = client.hello();
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        run(&mut conn, &mut client, 1 << 20);
+        set_write_epoch(&mut conn, (1 << 48) - 2);
+        for _ in 0..4 {
+            conn.write(b"data").unwrap();
+        }
+        let out = conn.output();
+        client.process(&out, 1 << 20);
+        assert_eq!(client.events, "DKDDD");
+    }
+
+    #[test]
+    fn more_key_updates_in_a_row_than_the_limit_are_unexpected_message_and_data_starts_the_count_again() {
+        let (mut conn, mut client) = connected(1 << 20);
+        for _ in 0..32 {
+            let update = client.key_update(0);
+            feed(&mut conn, &update, 1 << 20).unwrap();
+        }
+        send_data(&mut conn, &mut client, b"x");
+        for _ in 0..32 {
+            let update = client.key_update(0);
+            feed(&mut conn, &update, 1 << 20).unwrap();
+        }
+        let update = client.key_update(0);
+        assert_eq!(feed(&mut conn, &update, 1 << 20).unwrap_err().alert.description, A::UnexpectedMessage);
+    }
+
+    #[test]
+    fn nothing_is_sent_after_our_close_notify_and_nothing_is_read_after_the_peers() {
+        // Our close, then the peer asks for an update: no answer.
+        let (mut conn, mut client) = connected(1 << 20);
+        conn.close();
+        let closing = conn.output();
+        let update = client.key_update(1);
+        feed(&mut conn, &update, 1 << 20).unwrap();
+        assert!(conn.output().is_empty(), "no answer after our close_notify");
+        client.process(&closing, 1 << 20);
+        assert_eq!(client.alerts, [Alert::close_notify()]);
+        // The peer's close_notify, then an update and data in the same offer: dropped, none answered.
+        let (mut conn, mut client) = connected(1 << 20);
+        let mut sent = client.protected(ContentType::Alert, &Alert::close_notify().to_bytes());
+        sent.extend(client.protected(ContentType::ApplicationData, b"dropped"));
+        feed(&mut conn, &sent, 1 << 20).unwrap();
+        assert!(conn.read(10).is_empty());
+        assert_eq!(conn.status(), Status::Closing);
+        // Closing before the handshake is done ends it: the hello that follows is not answered.
+        let mut conn = connection(config());
+        conn.close();
+        let closing = conn.output();
+        assert_eq!(record_types(&closing), [21]);
+        let mut client = Client::new();
+        let hello = client.hello();
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        assert!(conn.output().is_empty());
+        assert_eq!(conn.status(), Status::Closing);
+        assert_eq!(conn.end_of_input(), Err(Truncated));
     }
 
     // ----- alerts, closing, the end of the transport -----

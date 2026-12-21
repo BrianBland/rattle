@@ -61,6 +61,32 @@ server.serve(router)?;                   // returns once the stop is done
 
 SIGTERM doesn't stop it yet: std can't catch a signal, and `stack/` allows neither `unsafe` nor crates. So your program decides when to call `stop`, and one that can catch signals calls it from there.
 
+## Transports
+
+`Server` is plain HTTP. `Server::with_transport(listener, transport)` serves another way of turning a socket into a stream, a type that implements `Transport` (TLS will be one: [the plan](../../rfcs/0000-https.md), step 8); the accept loop, the limits, the timeouts and `stop` are the same code for all of them.
+
+```rust
+pub trait Transport: Send + Sync + 'static {
+    type Stream: Read + Write + Send;
+    const RAW: bool;
+    fn accept(&self, socket: &Arc<TcpStream>, deadline: Instant) -> io::Result<Self::Stream>;
+    fn is_secure(&self) -> bool;
+}
+```
+
+`accept` runs on the connection's own thread before its first request. A transport that is `RAW` (`Plain`) has nothing to do there, and nothing below applies to it: it behaves as before. For any other:
+
+| Case | What happens |
+|---|---|
+| `accept` takes longer than `HANDSHAKE_TIMEOUT` (10 s) in total | It is given the `deadline` and must fail with `TimedOut` by then; the connection is closed |
+| `accept` returns an error or panics | The connection is closed with no answer from the server (the transport sends what its protocol says first), and counted in `Stopper::handshakes().failed` |
+| `MAX_HANDSHAKES` (64) connections are in `accept` already | The new one is closed at once, with no bytes, and counted in `handshakes().refused`. Established connections keep their places, and a slow client can hold only these 64 of the 256 of `MAX_CONNECTIONS`; a client that reconnects without end holds them for as long as it does, so a public server also wants a proxy or a limit per address |
+| A `stop` while connections are in `accept` | They are cut at once (they have no request to finish) |
+| `MAX_CONNECTIONS` reached | The new connection is closed with no answer (a raw transport answers 503, as before) |
+| A `101` | `501`, as from `handle`: the socket is not the stream. Only a raw transport can be switched |
+
+`Server::is_secure()` says what `Transport::is_secure` says; the server does nothing with it. A program that sets `Secure` on cookies or redirects to `https://` asks it. `Call` is unchanged.
+
 ## HTTPS
 
 There is no TLS here yet ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)). Until there is, put a reverse proxy in front that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
@@ -81,7 +107,7 @@ app.example.com {
 
 ## Tests
 
-Each case in the table above has a test, run over an in-memory pipe (a byte at a time and all at once) and over a real loopback socket.
+Each case in the tables above has a test (the transport ones with a small greeting protocol that can be left half done, in `src/tests/transport.rs`), run over an in-memory pipe (a byte at a time and all at once) and over a real loopback socket.
 
 ```sh
 stack/test.sh server

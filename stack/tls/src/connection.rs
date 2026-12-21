@@ -21,8 +21,17 @@
 //!
 //! One HelloRetryRequest at most (section 4.2.4): the transcript starts again as `message_hash || 00 00 20 ||
 //! Hash(ClientHello1)` (section 4.4.1), then the request, then the second hello; the compatibility record
-//! (Appendix E.4) follows the request and not the ServerHello then; no cookie is sent. There is no KeyUpdate yet
-//! (one is `unexpected_message`); that is the next pull request.
+//! (Appendix E.4) follows the request and not the ServerHello then; no cookie is sent.
+//!
+//! # KeyUpdate (section 4.7.3) and the end of a connection
+//!
+//! Both directions. The peer's update moves the read keys to the next secret (section 7.2), at a record boundary,
+//! and an `update_requested` is answered once, however many came in one `receive`, before any application data of
+//! ours. Our own update (`update_not_requested`) is sent before a write that would be the `rekey_after`-th record
+//! or later under one key (2^24: far below 2^64, a margin and not a need, since section 5.5 gives ChaCha20-Poly1305
+//! no earlier limit); a write of several records counts all of them. At 2^48 - 1 updates of ours nothing more is
+//! sent: no update of our own and no answer. `close()` before the handshake is done ends it (nothing more is read,
+//! no flight is written); after the peer's `close_notify` everything is dropped; after ours no `KeyUpdate` is sent.
 //!
 //! # What each state takes
 //!
@@ -34,6 +43,10 @@
 //! | `WaitFinished` | `Finished` with a wrong value (section 4.5.3) | `decrypt_error` |
 //! | `WaitFinished` | `Finished` that is not 32 bytes | `decode_error` |
 //! | `Connected` | application data | queued for `read` |
+//! | `Connected` | `KeyUpdate`, 0 or 1 | new read keys; an answer (once) if 1 |
+//! | `Connected` | `KeyUpdate` of another value / of another size | `illegal_parameter` / `decode_error` |
+//! | `Connected` | `KeyUpdate` and then more bytes in its record | `unexpected_message` (section 5.1) |
+//! | `Connected` | more than 32 `KeyUpdate` in a row with no data (empty records are no data) | `unexpected_message` |
 //! | any | any other handshake message; application data, even empty, before `Connected` | `unexpected_message` |
 //! | any | a protected `close_notify` | the peer's end: data after it is dropped, `read` yields the rest |
 //! | any | a protected `user_canceled` (section 6.1) | dropped like an empty record, and counted; reading goes on |
@@ -69,7 +82,7 @@ use std::sync::Arc;
 use crate::client_hello::ClientHello;
 use crate::error::{Alert, AlertDescription, Error, Result};
 use crate::extension::{self, types, Extension, KeyShareEntry};
-use crate::handshake::{types as handshake_types, Message};
+use crate::handshake::{self, types as handshake_types, Message};
 use crate::negotiate::{self, Choice, Outcome, Policy};
 use crate::recordlayer::{Event, RecordLayer};
 use crate::schedule::{EarlySecret, FinishedKey, Hash, TrafficSecret, Transcript};
@@ -126,11 +139,22 @@ pub struct Limits {
     pub write_queue: usize,
     /// How many dropped `change_cipher_spec` or empty data records may come in a row.
     pub max_ignored: usize,
+    /// How many `KeyUpdate` messages may come in a row with no application data between them.
+    pub max_key_updates: usize,
+    /// After how many records under one write key our own `KeyUpdate` is sent (before the next write).
+    pub rekey_after: u64,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { max_message: 1 << 16, read_queue: 1 << 16, write_queue: 1 << 16, max_ignored: 32 }
+        Limits {
+            max_message: 1 << 16,
+            read_queue: 1 << 16,
+            write_queue: 1 << 16,
+            max_ignored: 32,
+            max_key_updates: 32,
+            rekey_after: 1 << 24,
+        }
     }
 }
 
@@ -200,12 +224,31 @@ pub struct ServerConnection {
     ignored: usize,
     /// The compatibility `change_cipher_spec` has been written (after a HelloRetryRequest).
     ccs_written: bool,
+    /// The current application secrets: the next ones come from them (section 7.2).
+    read_secret: Option<TrafficSecret>,
+    write_secret: Option<TrafficSecret>,
+    /// `KeyUpdate` messages in a row with no application data between them.
+    updates_in_row: usize,
+    /// A `KeyUpdate` with `update_requested` is waiting for its answer (one, however many came).
+    owe_update: bool,
+    /// Our own updates so far (section 4.7.3: the epoch must not pass 2^48 - 1).
+    write_epoch: u64,
+    /// Records written under the current write key.
+    sent_records: u64,
+    /// The input is dropped (the peer's `close_notify`, or our `close` before the handshake was done).
+    deaf: bool,
     peer_closed: bool,
     we_closed: bool,
     failed: Option<Failed>,
     /// The alert that the peer sent, if that is what ended the connection.
     from_peer: Option<Alert>,
 }
+
+/// The most application bytes in a record (section 5.1).
+const MAX_RECORD: usize = 1 << 14;
+
+/// Section 4.7.3: the epoch of a write key "MUST NOT" pass 2^48 - 1.
+const MAX_EPOCH: u64 = (1 << 48) - 1;
 
 fn internal(reason: &'static str) -> Error {
     Error::internal(reason)
@@ -227,6 +270,13 @@ impl ServerConnection {
             queue: VecDeque::new(),
             ignored: 0,
             ccs_written: false,
+            read_secret: None,
+            write_secret: None,
+            updates_in_row: 0,
+            owe_update: false,
+            write_epoch: 0,
+            sent_records: 0,
+            deaf: false,
             peer_closed: false,
             we_closed: false,
             failed: None,
@@ -238,10 +288,22 @@ impl ServerConnection {
     /// after `read` and `output` (see the bounds). After the peer's `close_notify` everything is taken and
     /// dropped.
     pub fn receive(&mut self, bytes: &[u8]) -> std::result::Result<usize, Failed> {
+        let taken = self.receive_bytes(bytes)?;
+        // A `KeyUpdate` that asked for an answer is answered once, whatever number of them came, and before any
+        // application data of ours (section 4.7.3).
+        if self.owe_update {
+            if let Err(error) = self.send_update() {
+                return Err(self.fail(error));
+            }
+        }
+        Ok(taken)
+    }
+
+    fn receive_bytes(&mut self, bytes: &[u8]) -> std::result::Result<usize, Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
         }
-        if self.peer_closed {
+        if self.peer_closed || self.deaf {
             return Ok(bytes.len());
         }
         let limits = self.config.limits;
@@ -299,9 +361,17 @@ impl ServerConnection {
         let room = self.config.limits.write_queue.saturating_sub(self.layer.output_len());
         let n = data.len().min(room);
         if n > 0 {
+            // Our own update, before the key has written `rekey_after` records (a write of several records may
+            // pass that by at most `write_queue / 2^14`).
+            if self.sent_records >= self.config.limits.rekey_after {
+                if let Err(error) = self.send_update() {
+                    return Err(self.fail(error));
+                }
+            }
             if let Err(error) = self.layer.write_data(&data[..n]) {
                 return Err(self.fail(error));
             }
+            self.sent_records += n.div_ceil(MAX_RECORD) as u64;
         }
         Ok(n)
     }
@@ -312,6 +382,10 @@ impl ServerConnection {
             return;
         }
         self.we_closed = true;
+        if !matches!(self.state, State::Connected { .. }) {
+            // Closing before the handshake is done ends it: nothing more is read, and no flight is written.
+            self.deaf = true;
+        }
         // (a write can fail only for a used up sequence number: the connection is over anyway)
         let _ = self.layer.write_alert(Alert::close_notify());
     }
@@ -358,6 +432,7 @@ impl ServerConnection {
             Event::Data(data) if data.is_empty() => self.ignore(),
             Event::Data(data) => {
                 self.ignored = 0;
+                self.updates_in_row = 0;
                 self.queue.extend(data);
                 Ok(())
             }
@@ -394,6 +469,14 @@ impl ServerConnection {
     }
 
     fn on_message(&mut self, message: Message) -> Result<()> {
+        if matches!(self.state, State::Connected { .. }) {
+            // The one message of a connected server (section 4.7.3). `NewSessionTicket`, `Certificate` and the
+            // rest are unexpected_message: this server asked for none of them.
+            if message.msg_type() == handshake_types::KEY_UPDATE {
+                return self.on_key_update(&message);
+            }
+            return Err(unexpected("a handshake message that this state does not take"));
+        }
         match std::mem::replace(&mut self.state, State::Start) {
             State::Start => {
                 // (the window of change_cipher_spec opens with the first message and closes with the Finished;
@@ -407,6 +490,54 @@ impl ServerConnection {
             }
             _ => Err(unexpected("a handshake message that this state does not take")),
         }
+    }
+
+    /// `KeyUpdate` (section 4.7.3): one byte, 0 or 1. The read keys move to the next secret (section 7.2) with the
+    /// sequence number at 0; the record layer refuses it unless the message ends its record (section 5.1).
+    fn on_key_update(&mut self, message: &Message) -> Result<()> {
+        let [request] = *message.body() else {
+            return Err(Error::decode("a KeyUpdate that is not one byte"));
+        };
+        if request > 1 {
+            return Err(Error::illegal("a KeyUpdate with a request_update that is not 0 or 1"));
+        }
+        // Each one costs two HKDF expansions: only so many in a row, with no data between them.
+        self.updates_in_row += 1;
+        if self.updates_in_row > self.config.limits.max_key_updates {
+            return Err(unexpected("too many KeyUpdate messages without data"));
+        }
+        let next = match &self.read_secret {
+            Some(secret) => secret.next(),
+            None => return Err(internal("no read secret when connected")),
+        };
+        self.layer.set_read_keys(&next)?;
+        self.read_secret = Some(next);
+        if request == 1 {
+            self.owe_update = true;
+        }
+        Ok(())
+    }
+
+    /// Our own `KeyUpdate(update_not_requested)` under the old write keys, then the next write keys. Nothing is
+    /// sent after our `close_notify` (section 6.1) and none once the epoch is at its limit (section 4.7.3: "MUST NOT
+    /// allow the epoch to exceed 2^48-1"; the peer's `update_requested` is then not answered, which it may take
+    /// as it likes).
+    fn send_update(&mut self) -> Result<()> {
+        self.owe_update = false;
+        if self.we_closed || self.write_epoch >= MAX_EPOCH {
+            return Ok(());
+        }
+        let message = handshake::write_message(handshake_types::KEY_UPDATE, &[0])?;
+        self.layer.write_handshake(&message)?;
+        let next = match &self.write_secret {
+            Some(secret) => secret.next(),
+            None => return Err(internal("no write secret when connected")),
+        };
+        self.layer.set_write_keys(&next);
+        self.write_secret = Some(next);
+        self.write_epoch += 1;
+        self.sent_records = 0;
+        Ok(())
     }
 
     fn on_client_hello(&mut self, message: &Message) -> Result<()> {
@@ -515,6 +646,7 @@ impl ServerConnection {
             self.layer.write_handshake(message)?;
         }
         self.layer.set_write_keys(&application_server);
+        self.write_secret = Some(application_server);
         self.state = State::WaitFinished(Pending {
             key: client_secret.finished_key(),
             hash,
@@ -531,6 +663,7 @@ impl ServerConnection {
             return Err(Error::new(AlertDescription::DecryptError, "the client's Finished does not check out"));
         }
         self.layer.set_read_keys(&pending.application)?;
+        self.read_secret = Some(pending.application);
         self.layer.set_ccs_window(false);
         self.state = State::Connected { alpn: pending.alpn, server_name: pending.server_name };
         Ok(())
@@ -582,6 +715,11 @@ pub(crate) mod harness {
         fn sign(&self, _: &[u8]) -> std::result::Result<Vec<u8>, SignError> {
             Err(SignError)
         }
+    }
+
+    /// Sets the count of our updates, to reach the limit of the epoch without 2^48 of them.
+    pub(crate) fn set_write_epoch(conn: &mut ServerConnection, epoch: u64) {
+        conn.write_epoch = epoch;
     }
 
     pub(crate) fn key() -> crypto::p256::SigningKey {

@@ -104,7 +104,7 @@ fn client(port: u16, groups: &str) -> Child {
     Command::new("openssl")
         .args(["s_client", "-connect", &format!("127.0.0.1:{port}"), "-tls1_3"])
         .args(["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256", "-groups", groups])
-        .args(["-alpn", "h2,http/1.1", "-servername", "localhost"])
+        .args(["-alpn", "h2,http/1.1", "-servername", "localhost", "-msg"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -193,22 +193,33 @@ fn live(groups: &str, retry: bool) {
             }
         }
     });
-    stdin.write_all(b"hello rattle\n").unwrap();
-    stdin.flush().unwrap();
     let started = Instant::now();
     let mut transcript = Vec::new();
-    let mut echoed = false;
-    while started.elapsed() < LIMIT {
-        match heard.recv_timeout(Duration::from_millis(200)) {
-            Ok(line) => {
-                echoed = line.trim_end() == "hello rattle";
-                transcript.push(line);
-                if echoed {
-                    break;
+    // A line goes in, the echo of it comes out. `k` asks OpenSSL for a KeyUpdate that wants no answer, `K` for one
+    // that wants one; each is a line of its own, and the next line goes in after a moment, under the new keys.
+    let mut all_echoed = true;
+    for (command, line) in [(None, "hello rattle"), (Some("k"), "second line"), (Some("K"), "third line")] {
+        if let Some(command) = command {
+            stdin.write_all(format!("{command}\n").as_bytes()).unwrap();
+            stdin.flush().unwrap();
+            thread::sleep(Duration::from_millis(300));
+        }
+        stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        let mut echoed = false;
+        while started.elapsed() < LIMIT && !echoed {
+            match heard.recv_timeout(Duration::from_millis(200)) {
+                Ok(heard_line) => {
+                    echoed = heard_line.trim_end() == line;
+                    transcript.push(heard_line);
                 }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        all_echoed &= echoed;
+        if !echoed {
+            break;
         }
     }
     drop(stdin);
@@ -216,9 +227,13 @@ fn live(groups: &str, retry: bool) {
     let _ = child.kill();
     let _ = child.wait();
     let shown = transcript.join("\n");
-    assert!(echoed, "the line did not come back; openssl said:\n{shown}");
+    assert!(all_echoed, "a line did not come back; openssl said:\n{shown}");
     assert!(shown.contains("TLS_CHACHA20_POLY1305_SHA256"), "{shown}");
-    assert_eq!(seen.echoed, b"hello rattle\n");
+    assert_eq!(seen.echoed, b"hello rattle\nsecond line\nthird line\n");
+    // OpenSSL sent two KeyUpdate messages and got one back, for the one that asked (`-msg` shows them).
+    let updates =
+        |direction: &str| transcript.iter().filter(|l| l.starts_with(direction) && l.contains("KeyUpdate")).count();
+    assert_eq!((updates(">>>"), updates("<<<")), (2, 1), "{shown}");
     assert_eq!(seen.status, Status::Connected { alpn: Some(b"h2".to_vec()), server_name: Some("localhost".into()) });
     assert!(seen.clean_end, "the client's close_notify did not come");
     assert_eq!(seen.retried, retry, "a HelloRetryRequest was {}expected", if retry { "" } else { "not " });
