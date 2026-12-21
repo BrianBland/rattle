@@ -915,21 +915,25 @@ mod shutdown {
     }
 
     /// A server whose `stop` knocks at a port where nobody listens.
-    fn start_unreachable() -> (SocketAddr, Stopper, Served) {
-        // free-port-probe: the wake-up must knock at a port nobody listens on
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    /// The port is the local one of an open connection, which the third part holds: nobody listens there, and no
+    /// other test is given it (the port of a listener that was dropped is free for the next one that binds port 0).
+    fn start_unreachable() -> (SocketAddr, Stopper, (Served, TcpListener, TcpStream)) {
+        let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
+        let held = TcpStream::connect(quiet.local_addr().unwrap()).unwrap();
+        let closed = held.local_addr().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let Server { listener, shared, transport } = Server::new(listener).unwrap();
         let shared = Arc::into_inner(shared).unwrap();
         let server = Server { listener, shared: Arc::new(Shared { wake: vec![closed], ..shared }), transport };
         let stopper = server.stopper();
-        (address, stopper, std::thread::spawn(move || server.serve(router(Arc::new(AtomicUsize::new(0))))))
+        let served = std::thread::spawn(move || server.serve(router(Arc::new(AtomicUsize::new(0)))));
+        (address, stopper, (served, quiet, held))
     }
 
     #[test]
     fn a_client_that_comes_before_the_wake_up_ends_the_loop_as_well() {
-        let (address, stopper, served) = start_unreachable();
+        let (address, stopper, (served, _quiet, _held)) = start_unreachable();
         let stopped = stop_in_thread(&stopper, LONG);
         begun(&stopper);
         refused_not_hanging(address);
@@ -939,7 +943,7 @@ mod shutdown {
 
     #[test]
     fn a_loop_that_nobody_wakes_is_told_and_ends_with_the_next_client() {
-        let (address, stopper, served) = start_unreachable();
+        let (address, stopper, (served, _quiet, _held)) = start_unreachable();
         let began = Instant::now();
         assert_eq!(stopper.stop(LONG), Report { cut_off: 0, woken: false });
         assert!(began.elapsed() >= WAKE_TIMEOUT && began.elapsed() < LONG / 2, "{:?}", began.elapsed());

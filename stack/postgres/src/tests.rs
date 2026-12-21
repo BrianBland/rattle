@@ -22,6 +22,28 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// A loopback port that nobody listens on, and that nobody else is given while this lives: it is the local port of
+/// an open connection. A port read from a listener that was then dropped is free for the next test that binds port 0.
+struct ClosedPort {
+    port: u16,
+    _held: (TcpListener, TcpStream),
+}
+
+fn closed_port() -> ClosedPort {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    ClosedPort { port: held.local_addr().unwrap().port(), _held: (listener, held) }
+}
+
+#[test]
+fn a_closed_port_refuses_and_is_given_to_nobody_while_it_is_held() {
+    let closed = closed_port();
+    let refused = TcpStream::connect(("127.0.0.1", closed.port)).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    let others: Vec<_> = (0..200).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    assert!(others.iter().all(|other| other.local_addr().unwrap().port() != closed.port));
+}
+
 // ---- helpers for bytes ----
 
 fn frame(ty: u8, body: &[u8]) -> Vec<u8> {
@@ -1310,10 +1332,9 @@ fn connecting_has_a_deadline_too() {
     assert!(matches!(result, Err(Error::Timeout)), "{:?}", result.err());
     assert!(start.elapsed() < Duration::from_millis(1100));
     fake.finish();
-    // Nothing listens: refused, which is not a timeout. The probe is dropped on purpose, so the port is closed.
-    // free-port-probe: nothing listens here
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    assert!(matches!(Connection::connect(&Config::new("127.0.0.1", port, "u"), &options()), Err(Error::Connect(_))));
+    // Nothing listens: refused, which is not a timeout.
+    let closed = closed_port();
+    assert!(matches!(Connection::connect(&Config::new("127.0.0.1", closed.port, "u"), &options()), Err(Error::Connect(_))));
 }
 
 #[test]
@@ -2001,10 +2022,8 @@ fn a_failed_sign_in_gives_the_place_back() {
     assert_eq!(pool.stats().open, 0, "the place is free again");
     one_row(&mut pool.get().unwrap()); // would wait for the whole timeout if the place were lost
     // A server that is not there: each failure gives its place back, so none waits.
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let dead_port = free.local_addr().unwrap().port();
-    drop(free);
-    let refused = Pool::new(&Config::new("127.0.0.1", dead_port, "alice"), &options(), &PoolOptions { max_size: 1, ..pool_options() }).unwrap();
+    let closed = closed_port();
+    let refused = Pool::new(&Config::new("127.0.0.1", closed.port, "alice"), &options(), &PoolOptions { max_size: 1, ..pool_options() }).unwrap();
     for _ in 0..3 {
         let start = Instant::now();
         assert!(matches!(refused.get(), Err(PoolError::Connect(Error::Connect(_)))));
