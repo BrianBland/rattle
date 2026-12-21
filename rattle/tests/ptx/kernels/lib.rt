@@ -454,4 +454,4 @@ macro_rules! kernels {
     )*};
 }
 
-kernels! { of_u8 of_i8 of_u16 of_i16 of_u32 of_i32 of_u64 of_i64 of_f32 of_f64 of_control of_calls }
+kernels! { of_u8 of_i8 of_u16 of_i16 of_u32 of_i32 of_u64 of_i64 of_f32 of_f64 of_control of_calls of_arrays }

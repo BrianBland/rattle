@@ -263,6 +263,47 @@ fn choice(kind: u32, value: u32) -> u32 {
     }
 }
 
+/// Arrays and structs that live in memory, since their index comes from the numbers.
+///
+/// # Safety
+///
+/// `out` has room for `RESULTS` numbers.
+pub unsafe fn of_arrays(a: u64, b: u64, out: *mut u64) {
+    let (x, y) = (<u32 as Number>::take(a), <u32 as Number>::take(b));
+    let mut table = [x, y, x ^ y, 7, 0, 1, 2, 3];
+    let at = (y % 8) as usize;
+    table[at] = table[at].wrapping_add(x);
+    let mut sums = [0u64; 16];
+    let mut i = 0u32;
+    while i < 40 {
+        let slot = (x.wrapping_add(i) % 16) as usize;
+        sums[slot] = sums[slot].wrapping_add(b ^ i as u64);
+        i = i.wrapping_add(1);
+    }
+    let copy = table;
+    table[(x % 8) as usize] = 99;
+    let pairs = [Pair { small: <u8 as Number>::take(a) & 1, large: a }, Pair { small: 2, large: b }];
+    let chosen = pairs[(y % 2) as usize];
+    put!(out;
+        table[(x % 8) as usize] as u64,
+        table[at] as u64,
+        copy[(x % 8) as usize] as u64,
+        copy[((x >> 3) % 8) as usize] as u64,
+        sums[(y % 16) as usize],
+        sums[((y >> 4) % 16) as usize],
+        chosen.small as u64,
+        chosen.large,
+        pairs[(x % 2) as usize].large,
+    );
+}
+
+/// What `of_arrays` keeps in an array of structs.
+#[derive(Clone, Copy)]
+pub struct Pair {
+    pub small: u8,
+    pub large: u64,
+}
+
 /// Calls that stay calls, and variables that have an address.
 ///
 /// # Safety

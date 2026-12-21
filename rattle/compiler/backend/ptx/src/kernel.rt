@@ -13,9 +13,10 @@ use mir::{
     AbortKind, Arm, Body, Entry, Function, FunctionRef, IntTy, List, Local, Operand, Place, Projection, Statement,
     Term, Ty,
 };
+use std::collections::HashMap;
 
 /// How much memory a kernel or a function may have for its variables. Every thread gets as much.
-const MOST_STORAGE: u64 = 1 << 16;
+pub const MOST_STORAGE: u64 = 1 << 16;
 
 /// An operand as PTX writes it: a register or a number.
 #[derive(Clone, Drop)]
@@ -74,11 +75,15 @@ pub struct Writer<'a, 'm, 'c> {
     labels: u32,
     /// Whether nothing reaches the next instruction, until there is a label.
     is_dead: bool,
-    layouts: Layouts<'c>,
+    pub layouts: Layouts<'c>,
     /// How many bytes of the thread's memory are in use, and the most that ever are.
     storage_size: u64,
     storage_most: u64,
     storage_align: u64,
+    /// Where each local that is an array or a struct lies in `values`, and how much of that is taken.
+    pub slots: HashMap<Local, u64>,
+    pub slots_size: u64,
+    pub slots_align: u64,
     text: String,
 }
 
@@ -106,6 +111,9 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
             storage_size: 0,
             storage_most: 0,
             storage_align: 1,
+            slots: HashMap::new(),
+            slots_size: 0,
+            slots_align: 1,
             text: String::new(),
         })
     }
@@ -115,6 +123,10 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         if self.storage_most > 0 {
             let (align, size) = (self.storage_align, self.storage_most);
             declarations = format!("    .local .align {align} .b8 storage[{size}];\n{declarations}");
+        }
+        if self.slots_size > 0 {
+            let (align, size) = (self.slots_align, self.slots_size);
+            declarations = format!("    .local .align {align} .b8 values[{size}];\n{declarations}");
         }
         format!("{head}\n{{\n{declarations}\n{}}}\n", self.text)
     }
@@ -186,7 +198,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         self.class(ty)?.ok_or_else(|| String::from("it computes with `()`"))
     }
 
-    fn type_of(&self, local: Local) -> Result<Ty, String> {
+    pub fn type_of(&self, local: Local) -> Result<Ty, String> {
         match self.types.get(local as usize) {
             Some(ty) => Ok(*ty),
             None => Err(String::from("its MIR names a variable that it lacks")),
@@ -272,7 +284,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     }
 
     /// What a call passes for a value.
-    fn passed(&mut self, value: Value) -> String {
+    pub fn passed(&mut self, value: Value) -> String {
         match value.class {
             Class::Bool => format!("{}", self.byte_of(&value.text)),
             _ => value.text,
@@ -287,7 +299,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     }
 
     /// Loads a value. `space` is empty for a generic address.
-    fn load(&mut self, space: &str, class: Class, to: &str, address: &str) {
+    pub fn load(&mut self, space: &str, class: Class, to: &str, address: &str) {
         let ty = class.memory_type();
         match class {
             Class::Bool => {
@@ -372,7 +384,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         Ok(format!("{bytes}"))
     }
 
-    fn sum(&mut self, address: &str, bytes: &str) -> String {
+    pub fn sum(&mut self, address: &str, bytes: &str) -> String {
         if bytes == "0" {
             return String::from(address);
         }
@@ -423,11 +435,17 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
 
     fn statement(&mut self, statement: Statement<'a>) -> Result<(), String> {
         match statement {
-            Statement::Assign(local, value) => match self.register(local)? {
-                Some((to, class)) => self.assign(to, class, value)?,
-                None => {}
+            Statement::Assign(local, value) => match self.aggregate_of(local)? {
+                Some(shape) => self.assign_aggregate(local, shape, value)?,
+                None => match self.register(local)? {
+                    Some((to, class)) => self.assign(to, class, value)?,
+                    None => {}
+                },
             },
-            Statement::Store(place, value) => self.store(place, value)?,
+            Statement::Store(place, value) => match self.aggregate_operand(value)? {
+                Some((local, shape)) => self.store_aggregate(place, local, shape)?,
+                None => self.store(place, value)?,
+            },
             Statement::Call(local, callee, arguments) => {
                 let arguments: Vec<Operand> = arguments.collect();
                 self.call(local, &callee, &arguments)?;
@@ -515,7 +533,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     }
 
     /// Whether an operand has any bits, unlike `()`.
-    fn is_something(&self, operand: Operand) -> Result<bool, String> {
+    pub fn is_something(&self, operand: Operand) -> Result<bool, String> {
         let ty = match operand {
             Operand::Copy(local) => self.type_of(local)?,
             Operand::Constant(ty, _) => ty,

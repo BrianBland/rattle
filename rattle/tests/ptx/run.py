@@ -356,6 +356,7 @@ def main() -> int:
     compared += compare(gpu, cpu, "of_f64", floats(random_numbers, "<d", "<Q", 64, 52), failures)
     compared += compare(gpu, cpu, "of_control", numbers, failures)
     compared += compare(gpu, cpu, "of_calls", numbers, failures)
+    compared += compare(gpu, cpu, "of_arrays", numbers, failures)
     compared += stops(gpu, failures)
 
     for failure in failures:

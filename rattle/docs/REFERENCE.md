@@ -115,7 +115,7 @@ A thread learns its place in a launch from foreign functions that the crate decl
 
 The atomic operations are PTX's defaults: relaxed, and seen by all blocks. So they order nothing else.
 
-A kernel may call functions of any crate, and use structs, enums and arrays. `emit_ptx` refuses a kernel that needs more, and says why: recursion, a `dyn` or a function pointer, the heap, a static, the atomics of `core`, a vector, a 128-bit integer, saturating arithmetic, a signed division that wraps, the remainder of two floats, `round`, `minimum` and `maximum`. A panic stops the launch with an error. Threads that write what others use race, and nothing checks that.
+A kernel may call functions of any crate, and use structs, enums and arrays. An array that is indexed by a number that only the launch knows lies in the thread's own memory, at most 64 KiB of it, as do the structs in it. `emit_ptx` refuses a kernel that needs more, and says why: an enum that would have to lie there, recursion, a `dyn` or a function pointer, the heap, a static, the atomics of `core`, a vector, a 128-bit integer, saturating arithmetic, a signed division that wraps, the remainder of two floats, `round`, `minimum` and `maximum`. A panic stops the launch with an error. Threads that write what others use race, and nothing checks that.
 
 An operation gives the same bits as on the CPU, except for which NaN comes out where that is left open. `tests/ptx/run.py` compares the two on a GPU, which no CI job has.
 

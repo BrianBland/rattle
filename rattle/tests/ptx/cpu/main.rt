@@ -45,6 +45,7 @@ fn main() -> ExitCode {
                 "of_f64" => operations::of_f64(a, b, to),
                 "of_control" => operations::of_control(a, b, to),
                 "of_calls" => operations::of_calls(a, b, to),
+                "of_arrays" => operations::of_arrays(a, b, to),
                 _ => return ExitCode::from(4),
             }
         }

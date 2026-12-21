@@ -12,6 +12,7 @@
 //! - `module`: the functions that kernels call, each written once.
 //! - `kernel`: writes a kernel or a function: its parameters, control flow, calls, loads and stores.
 //! - `values`: writes each operation.
+//! - `aggregates`: the arrays and structs that lie in memory.
 //! - `registers`: what a register holds, and its name.
 //! - `names`: what items are called.
 //! - `builtins`: the foreign functions that stand for a thread's index, the shared memory, the barrier and atomics.
@@ -23,6 +24,7 @@
 
 #![targets("x86_64-linux", "x86_64-windows")]
 
+mod aggregates;
 mod builtins;
 mod kernel;
 mod kernels;

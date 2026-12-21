@@ -66,8 +66,9 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 let operands: Vec<Operand> = operands.collect();
                 self.intrinsic(to, class, &op, &operands)
             }
-            Rvalue::Construct(..) | Rvalue::Extract(..) | Rvalue::VariantOf(_) | Rvalue::VariantAt(_) => {
-                unsupported("a struct or an enum that no pass split into numbers")
+            Rvalue::Extract(whole, variant, field) => self.extract(class, &format!("{to}"), whole, variant, field),
+            Rvalue::Construct(..) | Rvalue::VariantOf(_) | Rvalue::VariantAt(_) => {
+                unsupported("an enum that no pass split into numbers")
             }
             Rvalue::StaticPointer(_) | Rvalue::ThreadLocalPointer(_) => unsupported("a static"),
             Rvalue::FunctionPointer(_) | Rvalue::CFunctionPointer(_) | Rvalue::TablePointer(_) => {
