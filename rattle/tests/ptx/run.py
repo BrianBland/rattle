@@ -62,11 +62,11 @@ class Gpu:
         self.call("cuMemcpyDtoH_v2", out, address, C.c_size_t(size))
         return out.raw
 
-    def launch(self, kernel: str, arguments: list, blocks: int, threads: int) -> None:
+    def launch(self, kernel: str, arguments: list, blocks: int, threads: int, shared: int = 0) -> None:
         function = C.c_void_p()
         self.call("cuModuleGetFunction", C.byref(function), self.module, kernel.encode())
         pointers = (C.c_void_p * len(arguments))(*[C.addressof(argument) for argument in arguments])
-        self.call("cuLaunchKernel", function, blocks, 1, 1, threads, 1, 1, 0, None, pointers, None)
+        self.call("cuLaunchKernel", function, blocks, 1, 1, threads, 1, 1, shared, None, pointers, None)
         self.call("cuCtxSynchronize")
 
 
@@ -161,6 +161,63 @@ def fields(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
     expected = [(first + second + third) & MASK for first, second, third in triples]
     check("sums", struct.pack(f"<{count}Q", *expected), gpu.read(sums, 8 * count), failures)
     return 5 * count
+
+
+def block_sums(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
+    blocks = 300
+    compared = 0
+    for threads in (1, 2, 64, 256):
+        values = [random_numbers.getrandbits(32) for _ in range(blocks * threads)]
+        data = struct.pack(f"<{len(values)}I", *values)
+        given, out = gpu.buffer(len(data), data), gpu.buffer(4 * blocks)
+        gpu.launch("block_sums", [given, out], blocks, threads, 4 * threads)
+        expected = [sum(values[at : at + threads]) % 2**32 for at in range(0, len(values), threads)]
+        check(f"block_sums of {threads}", struct.pack(f"<{blocks}I", *expected), gpu.read(out, 4 * blocks), failures)
+        compared += blocks
+    return compared
+
+
+def atomics(gpu: Gpu, random_numbers: random.Random, failures: list) -> int:
+    count = 100_003
+    blocks = (count + THREADS - 1) // THREADS
+    length = C.c_uint32(count)
+    for ty, code in [("u32", "I"), ("i32", "i"), ("u64", "Q"), ("i64", "q")]:
+        width = 8 * struct.calcsize(code)
+        narrow = lambda x: signed(x, width) if ty[0] == "i" else x % 2**width
+        values = [narrow(random_numbers.getrandbits(width)) for _ in range(count)]
+        total, least, most = sum(values), min(values), max(values)
+        conjunction, disjunction, parity = -1, 0, 0
+        for x in values:
+            conjunction, disjunction, parity = conjunction & x, disjunction | x, parity ^ x
+        # The cells start at the first value, so what that one does twice is undone.
+        first = values[0]
+        expected = [total + first, least, most, conjunction, disjunction, parity ^ first]
+        start = struct.pack(f"<{6 * code}", *[first] * 6)
+        given = gpu.buffer(struct.calcsize(code) * count, struct.pack(f"<{count}{code}", *values))
+        cells = gpu.buffer(len(start), start)
+        gpu.launch(f"atomics_{ty}", [given, cells, length], blocks, THREADS)
+        check(f"atomics_{ty}", struct.pack(f"<{6 * code}", *map(narrow, expected)), gpu.read(cells, len(start)), failures)
+
+        size = struct.calcsize(code)
+        counter, last, before = gpu.buffer(size), gpu.buffer(size), gpu.buffer(size * count)
+        gpu.launch(f"exchanges_{ty}", [counter, last, before, length], blocks, THREADS)
+        check(f"compare_exchange_{ty}", struct.pack(f"<{code}", count), gpu.read(counter, size), failures)
+        # Each thread's number was there once: all but the last were kept by the next one.
+        kept = list(struct.unpack(f"<{count}{code}", gpu.read(before, size * count)))
+        kept += struct.unpack(f"<{code}", gpu.read(last, size))
+        if sorted(kept) != list(range(count + 1)):
+            failures.append(f"exchange_{ty}: the numbers that the threads found aren't those that they left")
+
+    for ty, code in [("f32", "f"), ("f64", "d")]:
+        # Small integers, whose sum is exact in any order.
+        values = [float(random_numbers.randrange(-50, 50)) for _ in range(count)]
+        size = struct.calcsize(code)
+        given = gpu.buffer(size * count, struct.pack(f"<{count}{code}", *values))
+        total, flag = gpu.buffer(size), gpu.buffer(size)
+        gpu.launch(f"atomics_{ty}", [given, total, flag, length], blocks, THREADS)
+        check(f"atomics_{ty} sum", struct.pack(f"<{code}", sum(values)), gpu.read(total, size), failures)
+        check(f"atomics_{ty} exchange", struct.pack(f"<{code}", 1.0), gpu.read(flag, size), failures)
+    return 4 * (6 + 1 + count + 1) + 4
 
 
 def nearest(number: int, digits: int) -> float:
@@ -290,6 +347,8 @@ def main() -> int:
     compared += copies(gpu, random_numbers, failures)
     compared += lossy_casts(gpu, random_numbers, failures)
     compared += fields(gpu, random_numbers, failures)
+    compared += block_sums(gpu, random_numbers, failures)
+    compared += atomics(gpu, random_numbers, failures)
     numbers = integers(random_numbers)
     for ty in ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64"]:
         compared += compare(gpu, cpu, f"of_{ty}", numbers, failures)

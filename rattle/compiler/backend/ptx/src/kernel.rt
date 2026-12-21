@@ -63,7 +63,7 @@ pub struct Called {
 
 #[derive(Drop)]
 pub struct Writer<'a, 'm, 'c> {
-    module: &'m mut Module<'c>,
+    pub module: &'m mut Module<'c>,
     terms: Vec<Term<'a>>,
     types: Vec<Ty>,
     /// A local gets its register when it is first named, since many are of types that no register holds, and unused.
@@ -194,7 +194,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     }
 
     /// `None` for a local whose type is `()`.
-    fn register(&mut self, local: Local) -> Result<Option<(Register, Class)>, String> {
+    pub fn register(&mut self, local: Local) -> Result<Option<(Register, Class)>, String> {
         let ty = self.type_of(local)?;
         let Some(class) = self.class(ty)? else {
             return Ok(None);
@@ -482,22 +482,14 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         Ok(())
     }
 
-    /// Calls a function, or reads the special register that a function stands for.
+    /// Calls a function, or writes what a foreign function of `builtins` stands for.
     fn call(&mut self, local: Local, callee: &FunctionRef<'_>, arguments: &[Operand]) -> Result<(), String> {
         let FunctionRef::Function(id, _) = callee else {
             return Err(String::from("it calls through a `dyn` or a function pointer"));
         };
-        if let Some(special) = self.module.names.special_register(*id) {
-            return match self.register(local)? {
-                Some((to, Class::Int(IntTy::U32))) if arguments.is_empty() => {
-                    self.instruction(&format!("mov.u32 {to}, {special}"));
-                    Ok(())
-                }
-                _ => Err(format!(
-                    "it declares `{}`, which takes nothing and gives a `u32`, as something else",
-                    self.module.names.of(*id)
-                )),
-            };
+        if let Some(builtin) = self.module.names.builtin(*id) {
+            let name = String::from(self.module.names.of(*id));
+            return self.builtin(local, builtin, &name, arguments);
         }
 
         let (symbol, result) = self.module.call(*id)?;

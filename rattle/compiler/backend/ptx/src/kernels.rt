@@ -3,6 +3,7 @@
 
 //! Finds a crate's kernels, and gets their MIR ready.
 
+use crate::builtins::SHARED;
 use crate::kernel;
 use crate::module::Module;
 use crate::names::Names;
@@ -73,7 +74,13 @@ pub fn compile(
         texts.push('\n');
         texts.push_str(&kernel::kernel(symbol, &function.get(), &mut module).map_err(refused)?);
     }
-    Ok(format!("{HEADER}{}{texts}", module.text))
+    // Its size is that of the launch's `sharedMemBytes`.
+    let shared = if module.uses_shared_memory {
+        format!("\n.extern .shared .align 16 .b8 {SHARED}[];\n")
+    } else {
+        String::new()
+    };
+    Ok(format!("{HEADER}{shared}{}{texts}", module.text))
 }
 
 fn refused(symbol: &str, reason: &str) -> String {

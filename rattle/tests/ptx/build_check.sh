@@ -32,10 +32,13 @@ options+=(--interface core.interface --codegen-interface core.codegen-interface)
 cmp kernels.ptx again.ptx
 
 for kernel in vector_add parameters copies lossy_casts of_u8 of_i8 of_u16 of_i16 of_u32 of_i32 of_u64 of_i64 of_f32 \
-    of_f64 of_control of_calls fields stops; do
+    of_f64 of_control of_calls fields block_sums atomics_u32 atomics_i32 atomics_u64 atomics_i64 \
+    atomics_f32 atomics_f64 exchanges_u32 exchanges_i32 exchanges_u64 exchanges_i64 stops; do
     grep -q "^\.visible \.entry $kernel(" kernels.ptx || { echo "no kernel $kernel"; exit 1; }
 done
 grep -q "add\.rn\.f32" kernels.ptx
+grep -q "bar\.sync 0;" kernels.ptx
+grep -q "^\.extern \.shared \.align 16 \.b8 rattle_shared\[\];" kernels.ptx
 
 refused() {
     local name=$1 reason=$2
@@ -53,4 +56,5 @@ refused recursion "calls itself"
 refused foreign "has no body for a GPU"
 refused wide "128-bit"
 refused nothing "has no kernel"
+refused builtin "with types other than its own"
 refused win64 "extern \"win64\""

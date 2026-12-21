@@ -13,7 +13,8 @@
 //! - `kernel`: writes a kernel or a function: its parameters, control flow, calls, loads and stores.
 //! - `values`: writes each operation.
 //! - `registers`: what a register holds, and its name.
-//! - `names`: the foreign functions that stand for a thread's index and the like.
+//! - `names`: what items are called.
+//! - `builtins`: the foreign functions that stand for a thread's index, the shared memory, the barrier and atomics.
 //!
 //! Every address is generic, as in CUDA's own compilers: one pointer type leads to the device's memory, which the host
 //! passes, and to a thread's own, where the variables are that have an address.
@@ -22,6 +23,7 @@
 
 #![targets("x86_64-linux", "x86_64-windows")]
 
+mod builtins;
 mod kernel;
 mod kernels;
 mod module;

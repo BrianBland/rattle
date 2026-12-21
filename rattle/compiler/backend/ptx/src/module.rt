@@ -22,6 +22,8 @@ pub struct Module<'c> {
     /// The result of each function, or `None` while it is being written.
     written: HashMap<ItemId, Option<Option<Class>>>,
     pub text: String,
+    /// Whether the module has to declare the shared memory.
+    pub uses_shared_memory: bool,
 }
 
 impl<'c> Module<'c> {
@@ -36,7 +38,7 @@ impl<'c> Module<'c> {
         for changed in rewrite.changed() {
             functions.insert(changed.id(), changed.item());
         }
-        Module { names, items, functions, written: HashMap::new(), text: String::new() }
+        Module { names, items, functions, written: HashMap::new(), text: String::new(), uses_shared_memory: false }
     }
 
     pub fn find(&self, id: ItemId) -> Option<&'c PackedFunction> {
