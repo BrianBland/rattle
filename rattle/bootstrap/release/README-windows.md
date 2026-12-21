@@ -32,11 +32,11 @@ After unpacking, `SHA256SUMS` in the folder lists the sha256 of every other file
 - **One file at a time** with this `build.cmd`; `rattle.exe --help` lists the steps and options.
 - **Rattle is not Rust.** It looks like Rust, but some Rust code is refused.
 - **Provisional parts of the standard library for Windows.** They work in the tests of the repository, but they are not finished or reviewed.
-- **No sockets.** A program that uses `std::net` builds, and then fails when it runs.
+- **Sockets are partly there.** A TCP echo on 127.0.0.1 (a listener and a client in two threads) ran correctly in the release's own test. Some socket calls still fail when they run, among them `TcpStream::try_clone` and raw socket options; other network use was not tried.
 
 ## Where it was tested
 
-On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administrator rights. It has not been tried on Windows 10 or on a Windows 11 machine. If it fails for you, please say so at https://github.com/openrattleorg/rattle/issues/294, with your Windows version and what it printed.
+On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administrator rights, in a fresh folder with only the Windows system folders on `PATH`: `hello.rt`, both programs in `examples\`, and three more (reading and writing a file, four threads, a TCP echo on 127.0.0.1) were built with `build.cmd` and run, and each gave the expected output. It has not been tried on Windows 10 or on a Windows 11 machine. If it fails for you, please say so at https://github.com/openrattleorg/rattle/issues/294, with your Windows version and what it printed.
 
 ## What is in here
 
