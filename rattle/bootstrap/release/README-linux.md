@@ -14,7 +14,7 @@ It prints `Hello from Rattle (15 letters)`.
 
 `./build.sh PROGRAM.rt [OUTPUT] [OPTION]...` compiles one file that uses the standard library. `-O3` runs every optimization pass, and `--watch` builds again whenever the file changes. `./rattle --help` lists the steps and options.
 
-You need Linux on x86-64 with AVX2, as the project's README asks, and Bash. The compiler is one static file. Nothing is fetched from the network.
+You need Linux on x86-64 with AVX2, as the project's README asks, and Bash. It was run on a bare Ubuntu 24.04 image with no compiler, Python or Rust installed. Nothing is fetched from the network.
 
 ## What a build here means
 
