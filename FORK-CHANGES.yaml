@@ -128,7 +128,7 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122)"}
   - {"path": "rattle/logic/floats/antt-project.json", "change": "edited", "why": "Enable the `char` and `string` extensions its mounted libraries use (#131)"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
-  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227)"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); an error for a `PartialOrd` that is derived before `Ord`"}
   - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294)"}
   - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294)"}
@@ -597,3 +597,8 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariants of the check of repeated `const` blocks"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/ArrayPatterns.antt", "change": "edited", "why": "The invariants of `take_apart` and `release_in_order`"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/ArrayPatterns.antt", "change": "edited", "why": "Answers the goals of the order in which the parts are released"}
+  - {"path": "rattle/compiler/resolve/src/steps/derived.rt", "change": "edited", "why": "A derived `clone` copies only if `Copy` is derived in the same attribute or an earlier one, and a `PartialOrd` that is derived before `Ord` is refused"}
+  - {"path": "rattle/compiler/types/src/item/generics.rt", "change": "edited", "why": "`has_type_parameter`"}
+  - {"path": "rattle/compiler/types/src/items.rt", "change": "edited", "why": "A type with const parameters can have a `clone` that copies"}
+  - {"path": "rattle/compiler/elaborate/src/derived.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
+  - {"path": "rattle/compiler/proving/statements/src/data/clones.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}

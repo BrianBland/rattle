@@ -27,7 +27,7 @@ use crate::{Definitions, Error, headers};
 use base::ItemId;
 use expansion::projections_in;
 use parallel::Cut;
-use syntax::ItemKind as Written;
+use syntax::{ExprKind, ItemKind as Written};
 use types::proved::Inference;
 use types::{Head, Item, ItemKind, LangItem, Origin};
 
@@ -281,6 +281,29 @@ fn has_copy<'s>(
     false
 }
 
+/// Counts the paths of all `derive`s. This gives the first path of the first one that has this trait.
+fn first_with(definitions: &Definitions, entry: &Declared<'_>, lang: LangItem) -> Option<usize> {
+    let (attributes, mut first) = (entry.item.attributes(), 0usize);
+    for index in 0..attributes.len() {
+        let attribute = attributes.element(index);
+        if attribute.name().as_str() != "derive" {
+            continue;
+        }
+        let arguments = attribute.arguments();
+        for position in 0..arguments.len() {
+            if let ExprKind::Path(path) = arguments.element(position).kind()
+                && let Some(found) = built_in_trait(definitions, entry.home.module, path)
+                && found.lang() == Some(lang)
+                && !is_macro_derive(definitions, entry, path)
+            {
+                return Some(first);
+            }
+        }
+        first = first.saturating_add(arguments.len());
+    }
+    None
+}
+
 fn push_written<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
@@ -297,8 +320,11 @@ fn push_written<'s>(
     // `#[derive_where(Trait)]` asks nothing of the type's parameters.
     let bounded = paths(entry.item.attributes(), "derive")?;
     let unbounded = paths(entry.item.attributes(), "derive_where")?;
-    let is_copy = item.generics().parameters().is_empty()
-        && (has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded));
+    let has_no_type = !item.generics().has_type_parameter();
+    let copies_from = first_with(definitions, entry, LangItem::Copy);
+    let orders_from = first_with(definitions, entry, LangItem::LooseOrd);
+    let copies_anywhere =
+        has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded);
     for (position, &path) in bounded.iter().chain(unbounded.iter()).enumerate() {
         if position < bounded.len() && is_macro_derive(definitions, entry, path) {
             continue;
@@ -312,6 +338,22 @@ fn push_written<'s>(
             return Err((path.span(), Error::NotDerivable));
         }
 
+        // As in Rust, a derive knows only those of its own attribute and of earlier ones.
+        let is_bounded = position < bounded.len();
+        let is_copy = has_no_type
+            && if is_bounded {
+                matches!(copies_from, Some(first) if first <= position)
+            } else {
+                copies_anywhere
+            };
+        if is_bounded
+            && has_no_type
+            && derived.lang() == Some(LangItem::LoosePartialOrd)
+            && matches!(orders_from, Some(first) if first > position)
+        {
+            return Err((path.span(), Error::OrdDerivedLater));
+        }
+
         let items = derived_impl(
             definitions,
             cleared(&mut batch.types),
@@ -319,7 +361,7 @@ fn push_written<'s>(
             item,
             derived,
             path,
-            position < bounded.len(),
+            is_bounded,
             is_copy,
         )?;
         batch.push_unwritten(entry.home.module, entry.origin, items);

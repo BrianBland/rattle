@@ -1,0 +1,14 @@
+same attribute: 1 1
+later attribute: 9
+earlier attribute: 1
+by hand: 9
+with one between: Between(1)
+const parameter: 9 1
+type parameter: 9
+enum: 9
+in bulk: 9 9
+repeated: 4 4 4
+same attribute: true
+earlier attribute: true
+type parameter: false
+by hand: false
