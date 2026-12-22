@@ -172,6 +172,19 @@ def read_regular(path, most, follow=False):
     return data if len(data) <= most else None
 
 
+def write_plain(path, data):
+    """Write `data` (text or bytes) to `path`, which must be a plain file or not there yet. A folder that
+    came with a cloned project can hold a link where a command writes, and the write would then change
+    the file that it leads to, which can be any file of yours."""
+    path = Path(path)
+    if is_link(path):
+        die("%s is a link, so writing it would change the file that it leads to. Remove the link, or run "
+            "the command where the file itself is" % path)
+    if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
+        die("%s is not a plain file, so it is not written" % path)
+    path.write_bytes(data.encode("utf-8") if type(data) is str else data)
+
+
 def read_json(path):
     with open(path, "rb") as f:
         return json.load(f)
@@ -259,8 +272,15 @@ def pack_folder(folder):
     # commit and compare. A source archive is small, and the cap below is on the
     # stored size, which is what a user downloads.
     members = []
+    whole = folder.resolve()
     for path in folder.rglob("*"):
-        if path.is_dir() or _skip(path, folder) or path == folder / MANIFEST:
+        if _skip(path, folder):
+            continue
+        # Checked before anything is read: what a link leads to would be published with the package.
+        if is_link(path) and whole not in path.resolve().parents:
+            die("%s is a link that leads out of the package, to %s, and what is there would go into the "
+                "archive. Put the file itself there, or remove the link" % (path, path.resolve()))
+        if path.is_dir() or path == folder / MANIFEST:
             continue  # the manifest is written first, from what we just read
         # The archive being written, and an earlier one of this package beside it,
         # are no part of the package: packing "." in the package folder would
@@ -269,9 +289,12 @@ def pack_folder(folder):
                 path.parent == folder and path.suffix == ".zip"
                 and path.name.startswith(name + "-")):
             continue
+        if not path.is_file():
+            die("%s is not a plain file, and a package has only files and folders" % path)
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
 
+    write_plain(out, b"")  # not through a link that has the archive's name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
         # The manifest at the root of the one top folder, where the build reads it.
         for entry, data in ([(MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))]
@@ -311,8 +334,7 @@ def write_program_entry(name, entry):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     old = packages.get(name)
     packages[name] = entry
-    prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
-                    encoding="utf-8", newline="\n")
+    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
     return old
 
 
@@ -424,7 +446,7 @@ def add_folder(given):
         print("cargo rattle: %s %s is %s already" % (name, version, path))
         return
     program["packages"][name] = new
-    prog.write_text(json.dumps(program, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_plain(prog, json.dumps(program, indent=2) + "\n")
     print("cargo rattle: added %s %s (%s)" % (name, version, path))
     if type(old) is dict:
         print("  it replaces %s %s (%s) for every package that uses it"
@@ -475,8 +497,7 @@ def cmd_add(args):
             % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
     packages[name] = {
         "version": version, "url": url, "sha256": digest}
-    prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
-                    encoding="utf-8", newline="\n")
+    write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
     print("cargo rattle: added %s %s" % (name, version))
     print("  sha256: %s" % digest)
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
@@ -578,7 +599,7 @@ def cmd_remove(args):
     if args.dry_run:
         print("cargo rattle: warning: not writing %s, because of --dry-run" % MANIFEST)
         return
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_plain(path, json.dumps(data, indent=2) + "\n")
     print("cargo rattle: wrote %s" % (path.relative_to(ws.root).as_posix() if ws else path.name))
     if gone:
         print("  take it out of `use_repo` in MODULE.bazel and out of `deps` too, if it is there")
@@ -736,7 +757,8 @@ def _load_dependency(name, entry, base, archives, problems):
         if url.startswith("file:///"):
             candidate = Path(urllib.request.url2pathname(urllib.parse.urlparse(url).path))
         elif archives is not None:
-            candidate = archives / ("%s-%s.zip" % (name, entry["version"]))
+            spelled = archive_name(name, entry["version"])
+            candidate = archives / spelled if spelled is not None else None
         else:
             candidate = None
         if candidate is not None and candidate.is_file():
@@ -1445,8 +1467,7 @@ def _fresh_lock(folder, archives, offline, fetch, known, comparing=False):
                     if not (offline and known is not None):
                         problems.append("%s: %s" % (node["name"], why))
                     continue
-                (Path(tmp) / ("%s-%s.zip" % (node["name"], node["version"]))
-                 ).write_bytes(body)
+                (Path(tmp) / archive_name(node["name"], node["version"])).write_bytes(body)
                 staged = True
             if staged:
                 graph = read_graph(folder, Path(tmp))
@@ -1509,7 +1530,7 @@ def cmd_lock(args):
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (path.name, len(lock["packages"])))
         return
-    path.write_text(text, encoding="utf-8", newline="\n")
+    write_plain(path, text)
     print("cargo rattle: wrote %s (%d package(s))" % (path.name, len(lock["packages"])))
 
 
@@ -1528,13 +1549,25 @@ VENDOR_FOLDER = "vendor"
 CHECKSUM_FILE = ".cargo-checksum.json"
 
 
+def archive_name(name, version):
+    """The file name NAME-VERSION.zip of an archive, or None if the two, which a manifest gives as any
+    text, are not a package name and a version: a `/` in one of them would make the name a path."""
+    if type(name) is not str or type(version) is not str or not _NAME_OK.fullmatch(name) \
+            or not _VERS.fullmatch(version):
+        return None
+    return "%s-%s.zip" % (name, version)
+
+
 def _vendor_fetch(name, entry, archives, offline, tmp):
     """(bytes, None) of the archive that an entry names, or (None, why). The
     archive is taken from a `file:///` url, then from NAME-VERSION.zip in the
     `archives` folder, then downloaded (unless `offline`). Its sha256 has to be
     the entry's."""
     url = entry["url"]
-    spelled = "%s-%s.zip" % (name, entry["version"])
+    spelled = archive_name(name, entry["version"])
+    if spelled is None:
+        return None, ("a package name has only lowercase letters and digits, and a version three "
+                      "numbers, like 0.1.0, not %s and %s" % (q(name), q(entry["version"])))
     if url.startswith("file:///"):
         source = Path(urllib.request.url2pathname(urllib.parse.urlparse(url).path))
     elif archives is not None and (archives / spelled).is_file():
@@ -1632,7 +1665,11 @@ def cmd_vendor(args):
             die("`packages` of %s has to be an object" % manifest_file)
         own = data.get("name")
         _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
-    out = Path(args.path or VENDOR_FOLDER).resolve()
+    out = Path(os.path.abspath(args.path or VENDOR_FOLDER))
+    for inside in (base, Path.cwd()):  # below the project no link leads the copies somewhere else
+        if inside in out.parents:
+            refuse_links(inside, out, "give `vendor` the folder that you mean")
+    out = out.resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
     if args.locked or args.frozen:
@@ -2653,8 +2690,13 @@ def expand_alias(argv, commands, aliases):
 def run_gh(args, stdin=None):
     """Run `gh` (the user's own login) and return its output. Only `--submit` and
     the question who you are call it."""
+    # Windows looks for a bare name in the current folder first, and that can be a cloned project.
+    program = which_on_path("gh.exe") if IS_WINDOWS else "gh"
+    if program is None:
+        raise Refusal("gh-missing", "the GitHub command line, `gh`, is not on PATH; "
+                      "install it and sign in with `gh auth login`")
     try:
-        done = subprocess.run(["gh"] + list(args), input=stdin, capture_output=True,
+        done = subprocess.run([str(program)] + list(args), input=stdin, capture_output=True,
                               text=True, encoding="utf-8", timeout=120)
     except FileNotFoundError:
         raise Refusal("gh-missing", "the GitHub command line, `gh`, is not on PATH; "
@@ -3910,7 +3952,7 @@ def write_saved_samples(path, name, samples):
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"format": _BENCH_FORMAT, "bench": name, "unit": "ns",
               "samples_ns": [max(1, round(x)) for x in samples]}
-    path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
+    write_plain(path, json.dumps(record, indent=1) + "\n")
 
 
 def _run_once(program, folder):
@@ -4000,6 +4042,7 @@ def cmd_bench(args):
     folder = package.joinpath(*_BENCH_FOLDER)
     refuse_links(package, folder)
     folder.mkdir(parents=True, exist_ok=True)
+    drop_links_in(folder)
     encoding = getattr(sys.stdout, "encoding", None)
     micro = "\u00b5" if _printable("\u00b5", encoding) == "\u00b5" else "u"
     failed = []
@@ -4305,6 +4348,9 @@ def _fuzz_build(package, name, file, args):
     work = package.joinpath(*_FUZZ_WORK, name)
     refuse_links(package, work)
     work.mkdir(parents=True, exist_ok=True)
+    drop_links_in(work)
+    for kept in ("corpus", "artifacts"):
+        refuse_links(package, package / "fuzz" / kept / name)
     program = work / "target.bin"
     command = app_command(compiler, crates, sorted(crates), file, program)
     try:
@@ -4328,7 +4374,7 @@ def _fuzz_read_dir(folder, max_len):
 def _fuzz_save(folder, prefix, data):
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (prefix + hashlib.sha1(data).hexdigest())
-    path.write_bytes(data)
+    write_plain(path, data)
     return path
 
 
@@ -4440,7 +4486,7 @@ def cmd_fuzz_tmin(args):
     folder = package / "fuzz" / "artifacts" / args.target
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / ("minimized-from-" + hashlib.sha1(data).hexdigest())
-    path.write_bytes(small)
+    write_plain(path, small)
     shown = path.relative_to(package).as_posix()
     print("Minimized from %d to %d bytes (%s):\n\n\t%s\n" % (len(data), len(small), wanted, shown))
     print("Reproduce with:\n\n\tcargo rattle fuzz run %s %s\n" % (args.target, shown))
@@ -4845,14 +4891,14 @@ def cmd_update(args):
               % (MANIFEST, LOCK_FILE))
         return
     for file, data in writes:
-        file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+        write_plain(file, json.dumps(data, indent=2) + "\n")
         print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
     path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
     else:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        write_plain(path, text)
         print("cargo rattle: wrote %s (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
 
 
@@ -5593,7 +5639,7 @@ def is_link(path):
     return False
 
 
-def refuse_links(base, path):
+def refuse_links(base, path, instead="name another folder with --target-dir"):
     """Stops when a link is anywhere on `path` below the folder `base`: a command that writes or
     deletes there would do it where the link leads, and a project that is cloned can bring a
     `target` that leads to a folder of yours. The links of `base` and above are the user's own."""
@@ -5602,7 +5648,7 @@ def refuse_links(base, path):
         here = here / part
         if is_link(here):
             die("%s is a link, and this command writes and deletes below it, so it would do that "
-                "where the link leads. Remove the link, or name another folder with --target-dir" % here)
+                "where the link leads. Remove the link, or %s" % (here, instead))
 
 
 def guard(project, path):
@@ -5623,6 +5669,18 @@ def remove_link(path):
         os.rmdir(path)
     else:
         os.unlink(path)
+
+
+def drop_links_in(folder):
+    """Remove what is directly in `folder` and is not a plain file or folder: a link (itself, never what
+    it leads to), a pipe, a device. For a folder below `target` in which a command writes to names that
+    are known in advance."""
+    for path in Path(folder).iterdir():
+        mode = os.lstat(path).st_mode
+        if is_link(path):
+            remove_link(path)
+        elif not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            path.unlink()
 
 
 def drop_links_below(root):
@@ -5799,14 +5857,8 @@ class Build:
         what is not a plain file or folder in the folders that a build uses is removed (the link itself,
         and never what it leads to)."""
         for folder in (self.out, self.out / ".fingerprint"):
-            if not folder.is_dir():
-                continue
-            for path in folder.iterdir():
-                mode = os.lstat(path).st_mode
-                if is_link(path):
-                    remove_link(path)
-                elif not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
-                    path.unlink()
+            if folder.is_dir():
+                drop_links_in(folder)
 
     # the options that every step of one build shares
     def libraries(self):
@@ -8070,7 +8122,7 @@ def _write_new(folder, name, library):
         files.append((ignore, old + ("" if old.endswith("\n") or not old else "\n") + GITIGNORE))
     for file, content in files:  # LF on every system: the same bytes everywhere
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(content.encode("utf-8"))
+        write_plain(file, content)
     say("Created", "%s `%s` package" % ("library" if library else "binary (application)", name), False)
 
 
