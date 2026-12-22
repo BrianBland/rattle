@@ -20,7 +20,7 @@ Rattle is a language that looks like Rust and lets you prove what a function pro
   <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/example-phone-dark.svg">
   <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="docs/images/readme/example-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/example-dark.svg">
-  <img src="docs/images/readme/example-light.svg" width="100%" alt="The function max promises that its result is at least a and at least b. With the branches swapped it is refused, because max(1, 2) returns 1. Put right, it is proved for every a and b.">
+  <img src="docs/images/readme/example-light.svg" width="100%" alt="The function max promises that its result is at least a and at least b, and is a or b. With the branches swapped it is refused, because max(1, 2) returns 1. Put right, it is proved for every a and b.">
 </picture>
 </p>
 
