@@ -243,7 +243,7 @@ The index is a Git repository, `rattle-foundation/crates-index`, with one JSON L
    Nothing was sent.
    ```
 
-   It needs a license (`--license`, or `license` in `rattle.toml`). `--description` and `--repository` are optional. `publish` also takes a `.zip` that `pack` made, or the URL of an uploaded archive. It learns your numeric GitHub id from `gh api user`, a read. Give `--owner ID=LOGIN` to work without `gh`. `--index FOLDER` checks against a checkout of the index.
+   It needs a license (`--license`, or `license` in `rattle.toml`). `--description` and `--repository` are optional. `publish` also takes a `.zip` that `pack` made, or the URL of an uploaded archive. It learns your numeric GitHub id from `gh api user`, a read. Without a signed-in `gh` it stops with `refused (owner-author)`; `--owner ID=LOGIN` gives the id yourself. Give `--owner ID=LOGIN` to work without `gh`. `--index FOLDER` checks against a checkout of the index.
 
 3. **Send it.** The same command with `--submit` asks the URL for the archive, refuses if the bytes differ from the ones it hashed, and then, with your own `gh` login, forks the index, adds the line on a branch and opens the pull request. It prints those four steps before it takes the first. Or add the printed lines to the printed file yourself.
 
@@ -282,7 +282,7 @@ $ cargo rattle uninstall NAME
 
 | Missing | What happens today |
 |---|---|
-| `new`, `init`, `build`, `check`, `clean`, `doc` | Not commands. Write the folder by hand; build with Bazel or `rattle build --unproved` |
+| `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
 | `add NAME` | `add` takes a URL. The reader of the index is not in `add` yet |
 | A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
