@@ -91,6 +91,8 @@ in order, under every assignment.
 `proofs/Truth.antt` gives the relation a model in two values, so it does not derive everything, and applies the theorem to an example that meets its premises. The proofs do not
 cover that the assumed atoms describe the context of the checker, that each symbol carries the bound it was declared with (a premise, `Fits`), nor that `for_all`'s caller names the right variable.
 
+In `term.rt`, `is_same_text` says yes only of equal terms. An answer that is found again by its digest rests on it, whatever the digest is.
+
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only
 tests say that. For the reader: on all fixtures and mutants, what the reader takes prints back to the same tree, and what it refuses `antt check`

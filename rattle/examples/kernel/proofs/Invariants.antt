@@ -7,7 +7,8 @@ from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.kernel.crate.given use
     fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given, fragment-is_name-given, fragment-sides-given,
     fragment-tubes-given,
-    cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given, cof-has-given, level-instance-given, level-max-given, level-plus-given
+    cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given, cof-has-given, term-are_same_fields-given, term-are_same_levels-given,
+    term-are_same_rows-given, term-are_same_texts-given, level-instance-given, level-max-given, level-plus-given
 from Rattle.kernel.crate.proofs.Levels use shifted
 from Rattle.kernel.crate.proofs.Normal use Ordered
 from Rattle.kernel.specs.Assumed use Covers, Fits, Meets, True, Within, atom_of, dimension_of, or_faces, read_cofibration
@@ -176,3 +177,15 @@ fragment-fragment = record {
       InsideFile now.args.literals now.args.axioms.now (drop now.i now.args.clauses.now)
       → InsideFile now.args.literals now.args.axioms.now now.args.clauses.now;
 }
+
+abbrev pub term-are_same_levels {𝓁} : term-are_same_levels-given {𝓁, _}
+term-are_same_levels = record { loop-i = λ now. take now.i now.args.ks.now ≡ take now.i now.args.ls.now; }
+
+abbrev pub term-are_same_texts {𝓁} : term-are_same_texts-given {𝓁, _}
+term-are_same_texts = record { loop-i = λ now. take now.i now.args.xs.now ≡ take now.i now.args.ys.now; }
+
+abbrev pub term-are_same_fields {𝓁} : term-are_same_fields-given {𝓁, _}
+term-are_same_fields = record { loop-i = λ now. take now.i now.args.xs.now ≡ take now.i now.args.ys.now; }
+
+abbrev pub term-are_same_rows {𝓁} : term-are_same_rows-given {𝓁, _}
+term-are_same_rows = record { loop-i = λ now. take now.i now.args.xs.now ≡ take now.i now.args.ys.now; }

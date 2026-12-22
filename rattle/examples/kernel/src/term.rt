@@ -252,8 +252,33 @@ fn labels(first: u64, fields: &[(Label, T)]) -> u64 {
     out
 }
 
+fn is_same_sort(a: BinderSort, b: BinderSort) -> bool
+    ensures { result ≡ true → a ≡ b }
+{
+    match (a, b) {
+        (BinderSort::Term, BinderSort::Term) | (BinderSort::Interval, BinderSort::Interval) | (BinderSort::Cof, BinderSort::Cof) => true,
+        _ => false,
+    }
+}
+
+fn are_same_levels(ks: &[Level], ls: &[Level]) -> bool
+    ensures { result ≡ true → ks.now ≡ ls.now }
+{
+    if ks.len() != ls.len() {
+        return false;
+    }
+    for i in 0..ks.len() {
+        if !level::equal(&ks[i], &ls[i]) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Whether the two are one text. It says no also where the form is a rare one, or where there is much to look at and `left` runs out.
-pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
+pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool
+    ensures { result ≡ true → a.now ≡ b.now }
+{
     if Rc::ptr_eq(a, b) {
         return true;
     }
@@ -264,7 +289,7 @@ pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
     match (&a.term, &b.term) {
         (Term::App(f, x), Term::App(g, y)) => is_same_text(f, g, left) && is_same_text(x, y, left),
         (Term::Pi(x, y), Term::Pi(z, w)) | (Term::The(x, y), Term::The(z, w)) => is_same_text(x, z, left) && is_same_text(y, w, left),
-        (Term::Lam(x, b), Term::Lam(y, c)) => x == y && is_same_text(b, c, left),
+        (Term::Lam(x, b), Term::Lam(y, c)) => is_same_sort(*x, *y) && is_same_text(b, c, left),
         (Term::Cube(b), Term::Cube(c)) | (Term::In(b), Term::In(c)) | (Term::Out(b), Term::Out(c)) => is_same_text(b, c, left),
         (Term::Let(a, t, u), Term::Let(b, v, w)) => is_same_text(a, b, left) && is_same_text(t, v, left) && is_same_text(u, w, left),
         (Term::Proj(x, k), Term::Proj(y, l)) => k == l && is_same_text(x, y, left),
@@ -273,8 +298,8 @@ pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
         | (Term::Sort(x, k), Term::Sort(y, l))
         | (Term::Record(x, k), Term::Record(y, l))
         | (Term::Elim(x, k), Term::Elim(y, l))
-        | (Term::PathCon(x, k), Term::PathCon(y, l)) => x == y && k[..] == l[..],
-        (Term::Type(k), Term::Type(l)) => k == l,
+        | (Term::PathCon(x, k), Term::PathCon(y, l)) => x == y && are_same_levels(k, l),
+        (Term::Type(k), Term::Type(l)) => level::equal(k, l),
         (Term::Zero, Term::Zero) | (Term::One, Term::One) | (Term::Interval, Term::Interval) | (Term::Star, Term::Star) => true,
         (Term::Number(z, c, n), Term::Number(y, d, m)) => z == y && c == d && n == m,
         (Term::Con(c, xs), Term::Con(d, ys)) => c == d && are_same_texts(xs, ys, left),
@@ -293,7 +318,9 @@ pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
     }
 }
 
-fn are_same_texts(xs: &[T], ys: &[T], left: &mut u32) -> bool {
+fn are_same_texts(xs: &[T], ys: &[T], left: &mut u32) -> bool
+    ensures { result ≡ true → xs.now ≡ ys.now }
+{
     if xs.len() != ys.len() {
         return false;
     }
@@ -305,7 +332,9 @@ fn are_same_texts(xs: &[T], ys: &[T], left: &mut u32) -> bool {
     true
 }
 
-fn are_same_fields(xs: &[(Label, T)], ys: &[(Label, T)], left: &mut u32) -> bool {
+fn are_same_fields(xs: &[(Label, T)], ys: &[(Label, T)], left: &mut u32) -> bool
+    ensures { result ≡ true → xs.now ≡ ys.now }
+{
     if xs.len() != ys.len() {
         return false;
     }
@@ -317,7 +346,9 @@ fn are_same_fields(xs: &[(Label, T)], ys: &[(Label, T)], left: &mut u32) -> bool
     true
 }
 
-fn are_same_rows(xs: &[(T, T)], ys: &[(T, T)], left: &mut u32) -> bool {
+fn are_same_rows(xs: &[(T, T)], ys: &[(T, T)], left: &mut u32) -> bool
+    ensures { result ≡ true → xs.now ≡ ys.now }
+{
     if xs.len() != ys.len() {
         return false;
     }

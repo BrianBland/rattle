@@ -1,0 +1,81 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The goals of `src/term.rt`: two terms that `is_same_text` takes for one are one.
+from RattleGenerated.Prelude use ThisTarget
+mod Text ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+use Rattle.kernel.crate.needs as needs
+from native.List use get_elem?, take, take_of_length-le
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub term-are_same_levels-loop-i-preserved {𝓁} : needs.term-are_same_levels-loop-i-preserved-goal {𝓁}
+term-are_same_levels-loop-i-preserved known =
+    let n = known.loop-i.i in
+    let at-x : get_elem? known.args.ks.now n ≡ some known.element-ks.value = known.element-ks.is in
+    let at-y : get_elem? known.args.ls.now n ≡ some known.element-ls.value = known.element-ls.is in
+    let one : known.element-ks.value ≡ known.element-ls.value = grind_qf in
+    let next : take (n + 1) known.args.ks.now ≡ take (n + 1) known.args.ls.now =
+        take_next known.args.ks.now n at-x
+        ∙ (λ i. known.loop-i.invariant i ++ [ one i ])
+        ∙ sym (take_next known.args.ls.now n at-y) in
+    grind_qf
+
+pub term-are_same_levels-returns {𝓁} : needs.term-are_same_levels-returns-goal {𝓁}
+term-are_same_levels-returns known _ =
+    sym (take_of_length-le known.args.ks.now {i = known.loop-i.i} omega) ∙ known.loop-i.invariant
+    ∙ take_of_length-le known.args.ls.now {i = known.loop-i.i} omega
+
+pub term-are_same_texts-loop-i-preserved {𝓁} : needs.term-are_same_texts-loop-i-preserved-goal {𝓁}
+term-are_same_texts-loop-i-preserved known =
+    let n = known.loop-i.i in
+    let at-x : get_elem? known.args.xs.now n ≡ some known.element-xs.value = known.element-xs.is in
+    let at-y : get_elem? known.args.ys.now n ≡ some known.element-ys.value = known.element-ys.is in
+    let one : known.element-xs.value ≡ known.element-ys.value = grind_qf in
+    let next : take (n + 1) known.args.xs.now ≡ take (n + 1) known.args.ys.now =
+        take_next known.args.xs.now n at-x
+        ∙ (λ i. known.loop-i.invariant i ++ [ one i ])
+        ∙ sym (take_next known.args.ys.now n at-y) in
+    grind_qf
+
+pub term-are_same_texts-returns {𝓁} : needs.term-are_same_texts-returns-goal {𝓁}
+term-are_same_texts-returns known _ =
+    sym (take_of_length-le known.args.xs.now {i = known.loop-i.i} omega) ∙ known.loop-i.invariant
+    ∙ take_of_length-le known.args.ys.now {i = known.loop-i.i} omega
+
+pub term-are_same_fields-loop-i-preserved {𝓁} : needs.term-are_same_fields-loop-i-preserved-goal {𝓁}
+term-are_same_fields-loop-i-preserved known =
+    let n = known.loop-i.i in
+    let at-x : get_elem? known.args.xs.now n ≡ some known.element-xs.value = known.element-xs.is in
+    let at-y : get_elem? known.args.ys.now n ≡ some known.element-ys.value = known.element-ys.is in
+    let one : known.element-xs.value ≡ known.element-ys.value = grind_qf in
+    let next : take (n + 1) known.args.xs.now ≡ take (n + 1) known.args.ys.now =
+        take_next known.args.xs.now n at-x
+        ∙ (λ i. known.loop-i.invariant i ++ [ one i ])
+        ∙ sym (take_next known.args.ys.now n at-y) in
+    grind_qf
+
+pub term-are_same_fields-returns {𝓁} : needs.term-are_same_fields-returns-goal {𝓁}
+term-are_same_fields-returns known _ =
+    sym (take_of_length-le known.args.xs.now {i = known.loop-i.i} omega) ∙ known.loop-i.invariant
+    ∙ take_of_length-le known.args.ys.now {i = known.loop-i.i} omega
+
+pub term-are_same_rows-loop-i-preserved {𝓁} : needs.term-are_same_rows-loop-i-preserved-goal {𝓁}
+term-are_same_rows-loop-i-preserved known =
+    let n = known.loop-i.i in
+    let at-x : get_elem? known.args.xs.now n ≡ some known.element-xs.value = known.element-xs.is in
+    let at-y : get_elem? known.args.ys.now n ≡ some known.element-ys.value = known.element-ys.is in
+    let one : known.element-xs.value ≡ known.element-ys.value = grind_qf in
+    let next : take (n + 1) known.args.xs.now ≡ take (n + 1) known.args.ys.now =
+        take_next known.args.xs.now n at-x
+        ∙ (λ i. known.loop-i.invariant i ++ [ one i ])
+        ∙ sym (take_next known.args.ys.now n at-y) in
+    grind_qf
+
+pub term-are_same_rows-returns {𝓁} : needs.term-are_same_rows-returns-goal {𝓁}
+term-are_same_rows-returns known _ =
+    sym (take_of_length-le known.args.xs.now {i = known.loop-i.i} omega) ∙ known.loop-i.invariant
+    ∙ take_of_length-le known.args.ys.now {i = known.loop-i.i} omega
