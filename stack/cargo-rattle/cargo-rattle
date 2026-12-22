@@ -5847,8 +5847,9 @@ class Kit:
         folder = compiler.exe.parent / KIT_FOLDER
         file = folder / "KIT.json"
         if not file.is_file():
-            die("this compiler package has no proof kit (%s is missing), so it cannot prove anything: "
-                "use a package that has a `%s/` folder" % (file, KIT_FOLDER))
+            die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
+                "Download `rattle-prove-x86_64-linux.tar.gz` from the same release as the compiler and unpack it "
+                "in the folder that holds `rattle`, so that it adds a `%s/` folder there" % (file, KIT_FOLDER))
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
             ok = data["format"] == KIT_FORMAT and type(data["files"]) is dict
