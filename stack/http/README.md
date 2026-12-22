@@ -69,6 +69,8 @@ The decoder of a chunked body is proved too: [`chunked/src/chunked.rt`](chunked/
 cd stack/http && bazel build //:chunked
 ```
 
+The decoder accepts size lines such as `5 \r\n` and `5;;;=\r\n`. After a semicolon it skips extension text without checking names and values. [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) requires an extension name and permits blanks after the size only before a semicolon. A stricter proxy may refuse these lines.
+
 What that does not cover: that the bytes read are a chunked body of RFC 9112 (the specification is the decoder's own rules, a byte at a time, and not the RFC's grammar), a `feed` after one that returned an error (both `server` and `client` stop at the first error), limits so large that a counter could pass a `usize` (`Countable`: `max_line` within 16 KiB of the largest `usize`, or the largest one for either limit of the trailers), and what the server does with an error or a connection that ends early, which its tests check.
 
 The parser is also held to the grammar by one list, [`heads.txt`](src/heads.txt): for each head, whether the grammar reads it and whether the parser does. The tests check the parser's column, AnTT proves the grammar's (`Cases.antt`, written by `heads.py --write`), and a test compares `parse` with `parse_by_lines` on every head in it, one-byte changes of each, and 200,000 generated ones. After adding a head, run both sides:

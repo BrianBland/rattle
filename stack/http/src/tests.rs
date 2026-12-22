@@ -501,6 +501,19 @@ fn a_body_that_is_not_chunked_the_way_the_standard_says_is_refused() {
 }
 
 #[test]
+fn both_bytes_of_crlf_are_required_after_the_size_and_the_data() {
+    // Keep the other byte in place so accepting the wrong byte would finish the body.
+    for input in [
+        "1\n\nx\r\n0\r\n\r\n",
+        "1\r\rx\r\n0\r\n\r\n",
+        "1\r\nx\n\n0\r\n\r\n",
+        "1\r\nx\r\r0\r\n\r\n",
+    ] {
+        assert_eq!(at_every_division(limits(), input), Err(Error::Malformed), "{input:?}");
+    }
+}
+
+#[test]
 fn chunked_sizes_and_lines_past_the_limits_are_refused_before_their_data() {
     let small = Limits { max_body: 10, max_line: 20, max_trailer_bytes: 30, max_trailers: 2 };
     // Exactly the limit is fine, in one chunk or two; one more byte is not,
