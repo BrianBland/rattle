@@ -252,6 +252,9 @@ holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 1
 A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
 `--check-kit` only checks the kit's files.
 
+`--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
+output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
+
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
 undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
