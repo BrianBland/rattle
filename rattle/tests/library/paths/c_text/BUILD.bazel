@@ -37,7 +37,6 @@ program_test(
 program_test(
     name = "c_literals",
     srcs = ["c_literals.rt"],
-    const_eval = True,
     output = "c_literals.stdout",
     root = "c_literals.rt",
     deps = ["//library/std"],

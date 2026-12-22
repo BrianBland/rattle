@@ -16,7 +16,6 @@ program_test(
 program_test(
     name = "clocks",
     srcs = ["clocks.rt"],
-    const_eval = True,
     output = "clocks.stdout",
     root = "clocks.rt",
     deps = ["//library/std"],

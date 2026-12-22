@@ -5,7 +5,6 @@ load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "erased_attributes",
-    const_eval = True,
     output = "expected.txt",
     deps = ["//library/std"],
 )

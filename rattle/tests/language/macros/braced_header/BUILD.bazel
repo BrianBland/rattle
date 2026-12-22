@@ -5,6 +5,5 @@ load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "braced_header",
-    const_eval = True,
     deps = ["//library/std"],
 )
