@@ -8,6 +8,8 @@
 //! `deploy eventbridge NAME CRON TARGET_ARN ROLE_ARN` and `deploy cloudfront
 //! NAME`: the input of EventBridge Scheduler and the CloudFormation template of
 //! a static site.
+//! `ecs`, `iac-aws` and `kubernetes` take a fourth argument, a directory that
+//! the app writes to: an empty volume is mounted there.
 
 use deploy::{cloud_run, container_apps, ecs, eventbridge, fly, iac, kubernetes, oci_container, schedule, static_site};
 use deploy::{App, EventBridgeSchedule, Schedule};
@@ -49,16 +51,31 @@ fn main() {
         print!("{template}");
         return;
     }
-    let [host, name, image] = args.as_slice() else {
-        eprintln!("usage: deploy fly|cloud-run|container-apps|kubernetes|ecs|oci-container|iac-gcp|iac-aws|iac-azure|iac-oci NAME IMAGE");
-        eprintln!("       deploy cloud-scheduler NAME PROJECT CRON URL");
-        eprintln!("       deploy eventbridge NAME CRON TARGET_ARN ROLE_ARN");
-        eprintln!("       deploy cloudfront NAME");
-        std::process::exit(2);
+    let (host, name, image, data) = match args.as_slice() {
+        [host, name, image] => (host, name, image, None),
+        [host, name, image, data] if matches!(host.as_str(), "ecs" | "iac-aws" | "kubernetes") => {
+            (host, name, image, Some(data))
+        }
+        _ => {
+            eprintln!("usage: deploy fly|cloud-run|container-apps|kubernetes|ecs|oci-container|iac-gcp|iac-aws|iac-azure|iac-oci NAME IMAGE");
+            eprintln!("       deploy cloud-scheduler NAME PROJECT CRON URL");
+            eprintln!("       deploy eventbridge NAME CRON TARGET_ARN ROLE_ARN");
+            eprintln!("       deploy cloudfront NAME");
+            eprintln!("       deploy ecs|iac-aws|kubernetes NAME IMAGE DATA_DIR");
+            std::process::exit(2);
+        }
     };
     let app = match App::new(name, image) {
         Ok(app) => app,
         Err(e) => {
+            eprintln!("deploy: {e:?}");
+            std::process::exit(2);
+        }
+    };
+    let app = match data.map(|dir| app.clone().data(dir)) {
+        None => app,
+        Some(Ok(app)) => app,
+        Some(Err(e)) => {
             eprintln!("deploy: {e:?}");
             std::process::exit(2);
         }
