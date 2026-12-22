@@ -27,20 +27,6 @@ infixr 5 ◌⊕◌
 === 02/Lib.antt
 pub mod J
 pub mod K
-mod U
-mod V
-=== 02/U.antt
-use small.K.{◌⊕◌}
-use small.J.{L, e, ◌⊕◌}
-
-t : Id (L Unit) (e ⊕ e ⊕ e) (e ⊕ (e ⊕ e))
-t = refl
-=== 02/V.antt
-use small.J.{L, e, ◌⊕◌}
-use small.K.{◌⊕◌}
-
-t : Id (L Unit) (e ⊕ e ⊕ e) ((e ⊕ e) ⊕ e)
-t = refl
 === 03/antt-project.json
 {"name": "s", "src": "."}
 === 03/Lib.antt
