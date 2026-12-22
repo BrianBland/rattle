@@ -133,7 +133,7 @@ impl Request {
     }
 
     /// How the body ends (RFC 9112 section 6.3). `Transfer-Encoding` is
-    /// taken only as one `chunked` in one field line, in HTTP/1.1, with no
+    /// taken only as one `chunked` in one field line, outside HTTP/1.0, with no
     /// `Content-Length`; each way to smuggle a second reading is refused.
     #[total]
     pub fn framing(&self) -> Result<Framing, Refused>
