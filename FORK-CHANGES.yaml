@@ -980,3 +980,6 @@ files:
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
   - {"path": "antt/crates/antt-elab/src/session/checks.rs", "change": "edited", "why": "Name the folder if a failed check's own parts can't be moved away (row C125)"}
+  - {"path": "rattle/compiler/resolve/src/steps/derive.rt", "change": "edited", "why": "A derive asks its trait of a projection that a bound fixes to a type with nothing open in it, as rustc's does (test added)"}
+  - {"path": "rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt", "change": "edited", "why": "The proof of `push_open_parts`'s result after it also pushes the type"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a derive and a projection that a bound fixes, which is fixed (test added)"}
