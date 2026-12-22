@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 351
   openrattle_state_counts:
-    "Yes": 258
-    "No": 84
+    "Yes": 259
+    "No": 83
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -1891,8 +1891,14 @@ rows:
     area: compute
     feature: "Run kernels on NVIDIA GPUs (CUDA-compatible PTX, not a CUDA clone)"
     rust: "rust-cuda, cudarc"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 297
+    origin: fork
+    evidence: [rattle/compiler/cli/emit_ptx/src/main.rt, stack/gpu/src/lib.rs, rattle/tests/ptx/host/main.rs]
+    test_file: rattle/tests/ptx/run_stack.sh
+    test_name: run_stack
+    achieved_at: 2026-12-22
+    reason: "A1: emit_ptx, NVIDIA's driver and the GPU are trusted. CI has no GPU, so run_stack.sh is run by hand. Phase 2: proofs about shared memory, barriers, atomics and races."
   - id: compute-amd
     area: compute
     feature: "Run kernels on AMD GPUs (ROCm / HIP)"
