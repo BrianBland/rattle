@@ -18,12 +18,16 @@ A change that touches no contract prints nothing.
 | Where | What it compares |
 |---|---|
 | `.rt` | each function's `requires`, `ensures` and `always` clauses, split into conjuncts (`P → (A × B)` is `P → A` and `P → B`), so that a rename, a reorder, a reformat or a split in two says nothing; the marks `#[total]`, `#[never_panics]`, `#[partial]`, `#[unconfined]`, `#[ignore]`, `#[test]`; `macro_rules!` bodies that hold clauses |
+| `.rt`, where a contract can be switched off without a clause changing | every function by name, also one with no contract, so a name that lost its promise to a rename is a row; `#[cfg(...)]` and `#[cfg_attr(...)]` on a function, an `impl`, a `trait` or a `mod`; a `mod x;` that left the crate; in a file with contracts, a name that `use` or `mod` binds to something else, a glob import added or removed, a name a contract uses that is bound anew; in any file, a `pub use` that points elsewhere |
 | `.antt` in a `specs/` folder or in `rattle/logic` | each top-level definition, as tokens without comments; every `axiom` or `postulate` in any `.antt` |
-| `BUILD.bazel` | `proved`, `proves_on_build`, `unproved`, `unproved_tests`, `axioms`, `tags` (`manual`), and for tests `status`, `expected`, `deps`, `srcs`, `data`, `args`; a rule or a list item (`for name in [...]`) taken out |
+| `BUILD.bazel` | `srcs`, `root` and `src` of any target (a file or glob that left, `exclude` added, a variable); a library added under the name of an existing one; `proved`, `proves_on_build`, `unproved`, `unproved_tests`, `axioms`, `tags` (`manual`), and for tests `status`, `expected`, `deps`, `srcs`, `data`, `args`; a rule or a list item (`for name in [...]`) taken out |
 
 A changed `specs/` definition lists the contracts that cite it (at most six, and a count), also
 through other spec definitions that use it, in this crate or in a crate whose name the citing file
 mentions. It reads the base's contracts for that, so a contract that the same change adds is a row of its own.
+
+Spec files also compare their `from M use a, b` lines: an import that now comes from another module, or a local
+definition that now shadows an imported name, is a row.
 
 ## The table, riskiest first
 
@@ -53,8 +57,8 @@ of the change, and the text of the pull request reaches it through `env`.
 - **Meaning.** It compares text. `n ≤ 10` to `n < 10`, or a changed constant inside a clause, is a row of
   kind unknown at best. It never proves that a new clause implies the old one.
 - **Anything below a definition it does not read.** A spec uses `std.List.take` or a definition in
-  `antt/lib`; a change there changes the contract and is not traced. Changes to `from X use Y` lines
-  (what a name means) are not compared. Only `specs/` and `rattle/logic/` are compared as definitions.
+  `antt/lib`; a change there changes the contract and is not traced. Only the imports of spec files are compared
+  (a name that comes from another module), not what the module they name holds. Only `specs/` and `rattle/logic/` are compared as definitions.
 - **Proofs.** Theorem statements under `proofs/` (for example a `main_contract`) are not compared; only
   axioms are.
 - **Contracts that are not written as clauses.** A contract made by a macro call, by a `#[cfg]` that
@@ -66,11 +70,21 @@ of the change, and the text of the pull request reaches it through `env`.
 - **Citations.** A name is matched as a word, so a common name can cite too much and a contract that
   reaches a spec through a crate that is two steps away, or beyond the search limits (150 definitions, 3000
   files, three steps), is missed. The row stays unknown; the citation list is help, not proof.
+- **Contracts that stay but stop applying.** A trait method overridden in an `impl` without the trait's
+  contract, a default method replaced, an `impl` that a `#[path = "..."]`, `include!` or a generated file
+  hides, and a function called through a macro (the function that went is a row; what the macro makes is not
+  read). A `use` that binds a name in a file with no contract is read only where it is public.
+- **Names that resolve across files.** Only the files a change touches are read. A glob or a `pub use` in an
+  untouched file that starts to win over a name, a second crate of the same name that is not a `rattle_library`
+  or lives outside a `BUILD.bazel`, and a spec definition shadowed through a chain of re-exports are not seen.
 - **Renames.** A function whose name and contract both change shows as removed and as added. A function
-  that only changes name is matched by its clauses.
-- **Where an agent edits the pull request text, or the script itself.** `.github/` is the owner's, and the
-  script runs from the base. The `## Contracts` section is a person's word; the script checks that it names
-  the row, not that the reason is good.
+  that only changes name is matched by its clauses, unless its old name still exists in the crate: then the old
+  name lost its promise, and that is a row.
+- **The guard itself.** The workflow runs from the change (`pull_request`), so a change to `contracts.yml` can
+  skip the step, and the script cannot print a row about its own removal. What protects it is CODEOWNERS:
+  `/.github/` has the core team as its owner, so such a change needs its review and a `## Soundness` section.
+  The script itself runs from the base of the change, so a change cannot weaken the script that judges it.
+- **The pull request text.** It is a person's word, and the script checks that it names the row, not that the reason is good.
 - **Anything over the limits**: files over 2 MiB, more than 4000 relevant files (the rest is reported as one row).
 
 ## Measured
@@ -82,6 +96,12 @@ to a function that had none (the weakenings), 4 change a spec that contracts cit
 (a premise's type, a rule's word), 1 deletes six test crates with their contracts, 2 add a library with
 `proved = False`, 1 is a false alarm (a `BUILD.bazel` whose base had two rules run together). No `ensures` was
 removed from code that stayed, and no `#[total]`, `#[never_panics]` or axiom list changed, in those 150.
+
+After the closures of the ways past it (a name that lost its contract to a rename, a module or file that left
+the crate, a changed `srcs` or `root`, `#[cfg]`, a `use` that binds a name elsewhere, a second library of one
+name, a shadowed spec import), the newest 150 commits again: 65 tables (63 before), 14 risky (11 before).
+The three new ones are a `mod captures;` taken out of a test crate, a name that a contract uses bound by
+another `use`, and a library added under the name of one in another folder.
 
 Planted in real files of the tree as commits that were never on a branch: 20 weakenings (an `ensures`
 removed, one conjunct dropped, a premise added, made trivial, replaced by a weaker one, a `requires` added or

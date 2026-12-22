@@ -130,7 +130,9 @@ class FakeSource:
                     out[sha] = None
         return out
 
-    def grep(self, rev, words, glob):
+    def grep(self, rev, words, glob, whole_word=True):
+        if glob.endswith("BUILD.bazel"):
+            return [p for p, t in sorted(self.base.items()) if p.endswith("BUILD.bazel") and any(w in t for w in words)]
         suffix = ".rt" if glob.endswith(".rt") else ".antt"
         return [p for p, t in sorted(self.head.items()) if p.endswith(suffix) and (suffix == ".rt" or "specs/" in p)
                 and any(w in c.words_of(t) for w in words)]
@@ -365,6 +367,133 @@ class Reading2(unittest.TestCase):
         head = dict(BASE)
         head["stack/x/tests/BUILD.bazel"] = extra
         self.assertEqual(kinds(run(head, base)), [(c.NOTE, "target added with proved = False")])
+
+
+def with_files(**extra):
+    base = dict(BASE)
+    base.update({k.replace("__", "/").replace("_dot_", "."): v for k, v in extra.items()})
+    return base
+
+
+MODDED = with_files(stack__x__src__lib_dot_rt="mod aead;\n" + LIB, stack__x__src__aead_dot_rt="pub fn inner() ensures { ⊤ } {}\n")
+
+
+class Evasions(unittest.TestCase):
+    """Ways to lose a promise with no contract line removed. Each must be a risky row."""
+
+    def risky(self, head, base=None):
+        return [r for r in run(head, base) if r.risky]
+
+    def test_a_name_that_callers_use_loses_its_contract_to_a_rename(self):
+        head = edit((LIBP, "pub fn seal(", "pub fn seal_old("))
+        head[LIBP] += "\npub fn seal(key: &[u8]) {}\n"
+        rows = self.risky(head)
+        self.assertTrue([r for r in rows if r.subject == "seal" and r.tier == c.WEAKER and "removed" in r.kind], kinds(rows))
+
+    def test_a_module_taken_out_of_the_crate(self):
+        head = dict(MODDED)
+        head[LIBP] = head[LIBP].replace("mod aead;\n", "")
+        self.assertEqual([r.kind for r in self.risky(head, MODDED)], ["module taken out of the crate"])
+
+    def test_a_module_moved_to_another_file_of_the_crate_is_not_taken_out(self):
+        head = dict(MODDED)
+        head[LIBP] = head[LIBP].replace("mod aead;\n", "")
+        head["stack/x/src/other.rt"] = "mod aead;\n" + head["stack/x/src/other.rt"]
+        self.assertEqual(self.risky(head, MODDED), [])
+
+    def test_a_file_taken_out_of_srcs(self):
+        for new in ('glob(["src/a.rt"])', 'glob(["src/**/*.rt"], exclude = ["src/aead.rt"])', 'SRCS'):
+            head = edit((BUILDP, 'glob(["src/**/*.rt"])', new))
+            self.assertEqual([r.kind for r in self.risky(head)], ["srcs of a target changed"], new)
+        head = edit((BUILDP, '    srcs = glob(["src/**/*.rt"]),\n', ""))
+        self.assertEqual([r.kind for r in self.risky(head)], ["srcs of a target changed"])
+
+    def test_srcs_that_only_grow_say_nothing(self):
+        head = edit((BUILDP, 'glob(["src/**/*.rt"])', 'glob(["src/**/*.rt", "more/*.rt"])'))
+        self.assertEqual(self.risky(head), [])
+
+    def test_the_root_moved_to_another_file(self):
+        base = with_files(stack__x__BUILD_dot_bazel=BUILD.replace('name = "x",', 'name = "x",\n    root = "src/lib.rt",'))
+        head = dict(base)
+        head[BUILDP] = head[BUILDP].replace('"src/lib.rt"', '"src/other.rt"')
+        self.assertEqual([r.kind for r in self.risky(head, base)], ["root of a target changed"])
+
+    def test_a_condition_that_switches_a_function_off(self):
+        for mark in ("#[cfg(any())]", "#[cfg(feature = \"never\")]", "#[cfg_attr(never, total)]"):
+            head = edit((LIBP, "#[total]\npub fn seal", mark + "\n#[total]\npub fn seal"))
+            self.assertEqual([r.kind for r in self.risky(head)], ["condition added"], mark)
+
+    def test_a_condition_on_a_whole_impl(self):
+        base = with_files(stack__x__src__other_dot_rt="impl Seal {\n    pub fn open() ensures { ⊤ } {}\n}\n")
+        head = dict(base)
+        head["stack/x/src/other.rt"] = "#[cfg(any())]\n" + head["stack/x/src/other.rt"]
+        self.assertEqual([r.kind for r in self.risky(head, base)], ["condition added"])
+
+    def test_a_contract_moved_into_a_macro_is_a_removed_function(self):
+        head = edit((LIBP, """#[total]
+pub fn seal(key: &[u8], buf: &mut Vec<u8>) -> Result<(), Error>
+    requires { length buf.now ≤ specs.max }
+    ensures refused {
+        specs.max < length buf.old →
+            (specs.is_ok result ≡ false) × (buf.new ≡ buf.old)
+    }
+    ensures sealed { length buf.old ≤ specs.max → specs.is_ok result ≡ true }
+{
+    // the body
+    helper(buf)
+}
+""", "make!(seal);\n"))
+        self.assertIn("function removed (3 clauses)", [r.kind for r in self.risky(head)])
+
+    def test_a_use_that_points_elsewhere(self):
+        head = edit((LIBP, "use x::specs;", "pub use z::specs;"))
+        self.assertEqual([r.kind for r in self.risky(head)], ["a name that a contract uses is bound to something else"])
+
+    def test_a_glob_import_added(self):
+        head = edit((LIBP, "use x::specs;", "use x::specs;\nuse z::*;"))
+        self.assertEqual([r.kind for r in self.risky(head)], ["glob import changed"])
+
+    def test_a_local_module_that_takes_the_name_a_contract_uses(self):
+        head = edit((LIBP, "use x::specs;", "mod specs { pub const max: usize = 1; }"))
+        self.assertEqual([r.kind for r in self.risky(head)], ["a name that a contract uses is bound to something else"])
+
+    def test_use_lines_that_only_move_or_regroup_say_nothing(self):
+        base = with_files(stack__x__src__lib_dot_rt="use x::{specs, other};\nuse a::b;\n" + LIB.split("\n", 1)[1])
+        head = dict(base)
+        head[LIBP] = head[LIBP].replace("use x::{specs, other};\nuse a::b;\n", "use a::b;\nuse x::other;\nuse x::specs;\n")
+        self.assertEqual(run(head, base), [])
+
+    def test_a_re_export_that_points_elsewhere_in_a_file_with_no_contract(self):
+        base = with_files(stack__x__src__other_dot_rt="pub use a::seal;\npub use a::more;\n")
+        head = dict(base)
+        head["stack/x/src/other.rt"] = "pub use b::seal;\npub use a::more;\n"
+        rows = self.risky(head, base)
+        self.assertEqual([r.subject for r in rows], ["seal"])
+        head["stack/x/src/other.rt"] = "pub use a::seal;\npub use a::more;\npub use c::fresh;\nuse d::private;\n"
+        self.assertEqual(self.risky(head, base), [])
+
+    def test_a_second_library_of_the_same_name(self):
+        head = dict(BASE)
+        head["stack/z/BUILD.bazel"] = 'rattle_library(name = "x", srcs = glob(["src/**/*.rt"]))\n'
+        self.assertEqual([r.kind[:34] for r in self.risky(head)], ["a library named like an existing o"])
+
+    def test_a_second_library_of_the_same_name_in_a_test_tree_is_a_note(self):
+        head = dict(BASE)
+        head["stack/x/tests/y/BUILD.bazel"] = 'rattle_library(name = "x", srcs = glob(["src/**/*.rt"]))\n'
+        self.assertEqual([r.tier for r in run(head)], [c.NOTE])
+
+    def test_a_new_library_with_a_new_name_is_quiet(self):
+        head = dict(BASE)
+        head["stack/z/BUILD.bazel"] = 'rattle_library(name = "z", srcs = glob(["src/**/*.rt"]))\n'
+        self.assertEqual(self.risky(head), [])
+
+    def test_a_spec_that_shadows_an_import(self):
+        head = edit(("stack/y/specs/Lib.antt", "from Rattle.x.specs use max\n\n", "abbrev pub max : ℕ\nmax = 5\n\n"))
+        self.assertIn("a spec definition now shadows an import", [r.kind for r in self.risky(head)])
+
+    def test_a_spec_import_from_another_module(self):
+        head = edit(("stack/y/specs/Lib.antt", "Rattle.x.specs use max", "Rattle.z.specs use max"))
+        self.assertIn("a spec's import now comes from elsewhere", [r.kind for r in self.risky(head)])
 
 
 class Hostile(unittest.TestCase):
