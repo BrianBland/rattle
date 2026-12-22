@@ -726,3 +726,5 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "In the dialect, every borrow of plain constants gets a static"}
   - {"path": "rattle/tests/language/README.md", "change": "edited", "why": "Which borrowed constants get a static in the dialect"}
   - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "`BeforeBound`, the new constructor of the parser's `Part`, which `reference/mounts/generate.sh --check` found missing; without it the three modules of `RattleSyntaxSpecs` that name it were refused and 17 modules of the reference after them"}
+  - {"path": "rattle/tests/language/long_tuples/src/main.rt", "change": "edited", "why": "`Default` of a tuple of twelve fields, since d239616ed took it from longer ones, as Rust does"}
+  - {"path": "rattle/tests/language/long_tuples/stdout", "change": "edited", "why": "The line of that `Default`"}
