@@ -3,12 +3,12 @@
 //! `deploy`: deploy files for common container hosts, written from one
 //! description of the app. See issue #286.
 //!
-//! Owns: `App`, its checks (`app`), and the four writers: Fly.io's
-//! `fly.toml` (`fly`), a Cloud Run service (`cloud_run`), an Azure Container
-//! Apps app (`container_apps`) and a Kubernetes Deployment with its Service
-//! (`kubernetes`). Never absorbs: building or
-//! pushing the image (`cloud/Containerfile`), calling a host's API, or
-//! secrets (the host keeps them; a file here never holds one).
+//! Owns: `App`, its checks (`app`), the container-host writers (`fly`,
+//! `cloud_run`, `container_apps`, `ecs`, `kubernetes`, `oci_container`), and
+//! the GitHub Actions OIDC deploy workflow writers (`actions`) for Google
+//! Cloud, AWS and Azure. Never absorbs: building or pushing the image
+//! (`cloud/Containerfile`), calling a host's API, or secrets (the host keeps
+//! them; a file here never holds one).
 //!
 //! The properties it keeps, tested in `tests.rs`: each file names the
 //! app's image, port and health path, and runs it as a non-root user on a
@@ -18,6 +18,7 @@
 //! string, so YAML never reads `true`, `null` or `12345` as anything else;
 //! the same app always gives the same bytes.
 
+pub mod actions;
 mod app;
 pub mod cloud_run;
 pub mod container_apps;
@@ -26,6 +27,7 @@ pub mod fly;
 pub mod kubernetes;
 pub mod oci_container;
 
+pub use actions::CiDeploy;
 pub use app::{App, DeployError};
 
 #[cfg(test)]

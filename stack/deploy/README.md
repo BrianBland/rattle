@@ -27,6 +27,19 @@ std::fs::write("service.yaml", cloud_run::service_yaml(&app))?;
 
 The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret.
 
+For CI/CD from GitHub Actions without static secrets, `actions` generates OIDC deploy workflows (`permissions: contents: read`, `id-token: write`, full commit-SHA pinned actions, `concurrency` guard, `timeout-minutes: 15`) for Google Cloud (`gcp_workflow_yaml`), AWS (`aws_workflow_yaml`) and Azure (`azure_workflow_yaml`). Oracle Cloud OIDC is intentionally omitted until verified against a real tenancy.
+
+```rust
+use deploy::{actions, App, CiDeploy};
+let app = App::new("notes", "ghcr.io/you/notes:1.0")?.region("us-central1")?;
+let ci = CiDeploy::new(
+    app,
+    "us-central1-docker.pkg.dev/my-proj/apps",
+    "projects/123/locations/global/workloadIdentityPools/gh/providers/gh",
+)?;
+let workflow = actions::gcp_workflow_yaml(&ci);
+```
+
 | Each file | Why |
 |---|---|
 | Names the image, gives the app `PORT`, and probes the health path | The host only sends traffic to a healthy instance |
