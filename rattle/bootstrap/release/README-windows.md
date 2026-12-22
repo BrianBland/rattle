@@ -11,7 +11,7 @@ Unpack the zip anywhere (a path with spaces is fine), open a Command Prompt in t
     build.cmd hello.rt hello.exe
     hello.exe
 
-`build.cmd` prints the command that it runs, which you can run by hand. For a source `app.rt` and an output `app.exe` it is one line (`std\` holds the standard library, already compiled):
+`build.cmd` prints the command that it runs, which you can run by hand. It builds fast and the program runs slowly (`--baseline`). For a program that does real work, add `-O3` as a third argument: `build.cmd app.rt app.exe -O3`. The build then takes longer (about 17 seconds for a small program, and it reserves several gigabytes of memory), and the program runs much faster: in eight small test programs between 2 and 1,900 times, and within a factor of 2 of Rust's `-O`. For a source `app.rt` and an output `app.exe` the quick build is one line (`std\` holds the standard library, already compiled):
 
     rattle.exe build --unproved --baseline --target x86_64-windows --library-crates core,os,access,heap,global,alloc,std --crate-name app --output app.exe core=std\core.rti os=std\os.rti access=std\access.rti heap=std\heap.rti global=std\global.rti alloc=std\alloc.rti std=std\std.rti app=app.rt,core,os,access,heap,global,alloc,std
 
@@ -26,13 +26,13 @@ After unpacking, `SHA256SUMS` in the folder lists the sha256 of every other file
 ## What does not work yet
 
 - **No proofs.** `prove`, `theorem` and `verdict` refuse the Windows target, since nothing models Windows yet. A program made here has no verdict.
-- **`--baseline` is required.** It is the one code generator that makes code for Windows yet. A build without it, with `-O3`, with `--incremental` or with `--watch` is refused for Windows.
-- **Every build compiles the source again.** There is no cache. The standard library is not compiled again.
+- **`--baseline` or `-O3` is required.** A build with neither, with `--incremental` or with `--watch` is refused for Windows. `-O3` reads `std\*.rtb` in place of `std\*.rto`; its code is made with no cache, so a build takes seconds longer than one with `--baseline`.
+- **Every build compiles the source again.** There is no cache. With `--baseline` the standard library is not compiled again; with `-O3` it is, and that is most of the time that the build takes.
 - **A program that is still running can't be built over.** The build stops with `can't remove OUT: Permission denied (os error 13)` before it reads anything. Close the program first.
 - **One file at a time** with this `build.cmd`; `rattle.exe --help` lists the steps and options.
 - **Rattle is not Rust.** It looks like Rust, but some Rust code is refused.
 - **Provisional parts of the standard library for Windows.** They work in the tests of the repository, but they are not finished or reviewed.
-- **Sockets are partly there.** A TCP echo on 127.0.0.1 (a listener and a client in two threads) ran correctly in the release's own test. Some socket calls still fail when they run, among them `TcpStream::try_clone` and raw socket options; other network use was not tried.
+- **Sockets are partly there.** A TCP echo on 127.0.0.1 (a listener and a client in two threads) ran correctly in the release's own test. Some socket calls may still fail when they run, such as raw socket options; other network use was not tried.
 
 ## Where it was tested
 
@@ -44,7 +44,7 @@ On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administr
 |---|---|
 | `rattle.exe` | the compiler for Windows |
 | `rattle_host.dll` | the compiler's Rust half (AnTT and its facade), which `rattle.exe` loads. It contains the Microsoft C runtime, linked in statically (`+crt-static`, built with the Visual Studio build tools), so it needs only the Windows system DLLs. The runtime code is Microsoft's, under the terms of the Visual Studio build tools that built it, and is not covered by Apache 2.0 |
-| `std\` | the seven crates of the standard library (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), compiled for Windows, as `.rti`, `.rtc` and `.rto` |
+| `std\` | the seven crates of the standard library (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), compiled for Windows, as `.rti`, `.rtc`, `.rto` (for `--baseline`) and `.rtb` (for `-O3`) |
 | `build.cmd`, `hello.rt`, `examples\` | the command and the programs |
 | `BUILD-INFO.md` | the commit, the commands and the checksum of every file |
 | `LICENSE`, `NOTICE`, `licenses\` | see below |

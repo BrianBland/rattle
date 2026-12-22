@@ -140,6 +140,7 @@ windows_package() {
     cp "$w/std/$crate.interface" "$pkg/std/$crate.rti"
     cp "$w/std/$crate.codegen-interface" "$pkg/std/$crate.rtc"
     cp "$w/std/$crate.object" "$pkg/std/$crate.rto"
+    cp "$w/std/$crate.bodies" "$pkg/std/$crate.rtb"
   done
   sed 's/$/\r/' bootstrap/release/build.cmd > "$pkg/build.cmd"
   cp bootstrap/release/hello-windows.rt "$pkg/hello.rt"
