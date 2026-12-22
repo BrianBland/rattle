@@ -104,7 +104,7 @@ Proofs are checked by AnTT, so a generated proof that passes is fine. A generate
 
 ## Checks to run before a PR
 
-The pull request check is `ci`: the repository's scripts, their tests, links, names, Windows paths, formatting and the notes. `python3 tools/check.py` runs most of it on your machine. It does not build AnTT or Rattle: what you changed there you run yourself, as in the table, and you say in the PR what you ran and what you did not.
+A pull request has three checks. `ci` runs the repository's scripts, their tests, links, names, Windows paths, formatting and the notes; `python3 tools/check.py` runs most of it on your machine. One builds AnTT and checks its standard library, and one runs `stack/test.sh`. AnTT's own tests, the Rattle compiler, its library and their proofs do not run there yet: what you changed there you run yourself, as in the table, and you say in the PR what you ran and what you did not.
 
 | Change | Run |
 |---|---|

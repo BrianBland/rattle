@@ -1,4 +1,4 @@
-//! The client side of one TLS 1.3 connection (RFC 9846) with `TLS_CHACHA20_POLY1305_SHA256`, X25519 and P-256 key
+//! The client side of one TLS 1.3 connection (RFC 9846) with ChaCha20-Poly1305 or AES-128-GCM, X25519 and P-256 key
 //! exchange, as a state machine: bytes in, bytes out, application data both ways. No socket, no clock, no randomness of
 //! its own: the caller gives bytes and a [`Random`], and the certificate is judged by a [`CertVerifier`] that the
 //! caller must pass in.
@@ -16,9 +16,8 @@
 //!
 //! # What is offered, and what is missing
 //!
-//! One suite, `TLS_CHACHA20_POLY1305_SHA256`, and two groups: X25519 and secp256r1 (P-256), in that order of
-//! preference. AES-128-GCM is not used here yet, so it is not offered (RFC 9846 section 9.1 asks for it in a
-//! general client; this one is not that yet). The ClientHello has `server_name` (not for an IP address, RFC 6066
+//! Two suites, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256`, and two groups: X25519 and secp256r1
+//! (P-256), each in that order of preference. The ClientHello has `server_name` (not for an IP address, RFC 6066
 //! section 3), `supported_versions` (1.3 only), `supported_groups`, `key_share`, `signature_algorithms` (what the
 //! verifier says it can check) and `ALPN` if names were given; no PSK, no 0-RTT, no client certificate, no
 //! compression.
@@ -86,15 +85,18 @@ use std::sync::Arc;
 pub use crate::connection::Failed;
 use crate::connection::{Limits, Random, Truncated};
 use crate::error::{Alert, AlertDescription, Error, Result};
-use crate::extension::{self, Extension, KeyShareEntry, types};
+use crate::extension::{self, Extension, Extensions, KeyShareEntry, types};
 use crate::handshake::{self, Message, types as handshake_types};
-use crate::reader::Writer;
+use crate::reader::{Reader, Writer};
 use crate::recordlayer::{Event, RecordLayer};
-use crate::schedule::{EarlySecret, HandshakeSecret, TrafficSecret, Transcript};
+use crate::schedule::{EarlySecret, HandshakeSecret, Suite, TrafficSecret, Transcript};
 use crate::server::{self, ServerHello, ServerKeyShare};
 
-/// The suite that is offered.
+/// The suite of preference.
 pub const CIPHER_SUITE: u16 = 0x1303;
+/// The suites that are offered, in the order of preference. Many servers, among them most of the APIs of
+/// Amazon Web Services, take AES-128-GCM and not ChaCha20-Poly1305.
+pub const CIPHER_SUITES: [u16; 2] = [CIPHER_SUITE, 0x1301];
 /// X25519, the group of preference.
 pub const GROUP: u16 = 0x001d;
 /// secp256r1 (P-256): the group that RFC 9846 section 9.1 makes a MUST, and the one of PostgreSQL before 18.
@@ -280,11 +282,15 @@ pub struct ClientConnection {
     /// The private key of each share that was sent, and its group.
     shares: Vec<([u8; 32], u16)>,
     retried: bool,
+    /// The suite that a HelloRetryRequest chose.
+    retry_suite: Option<u16>,
     /// Extension types that `EncryptedExtensions` may also carry (for the traces: none in real use).
     also_allowed: Vec<u16>,
     flight: Option<Flight>,
     alpn: Option<Vec<u8>>,
     chain: Vec<Vec<u8>>,
+    /// The server sent a `CertificateRequest`.
+    certificate_requested: bool,
     read_secret: Option<TrafficSecret>,
     write_secret: Option<TrafficSecret>,
     updates_in_row: usize,
@@ -364,7 +370,9 @@ fn write_hello(
         Ok(())
     })?;
     w.vec(2, 2, |w| {
-        w.u16(CIPHER_SUITE);
+        for suite in CIPHER_SUITES {
+            w.u16(suite);
+        }
         Ok(())
     })?;
     w.vec(1, 1, |w| {
@@ -406,7 +414,7 @@ impl ClientConnection {
             hello_random,
             session_id.to_vec(),
             shares,
-            vec![CIPHER_SUITE],
+            CIPHER_SUITES.to_vec(),
         ))
     }
 
@@ -440,10 +448,12 @@ impl ClientConnection {
             suites,
             shares,
             retried: false,
+            retry_suite: None,
             also_allowed: Vec::new(),
             flight: None,
             alpn: None,
             chain: Vec::new(),
+            certificate_requested: false,
             read_secret: None,
             write_secret: None,
             updates_in_row: 0,
@@ -518,7 +528,8 @@ impl ClientConnection {
         self.queue.drain(..n).collect()
     }
 
-    /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`.
+    /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`. Our key
+    /// is changed first after `rekey_after` records, or when this write would leave no room under it (AES-GCM).
     pub fn write(&mut self, data: &[u8]) -> std::result::Result<usize, Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
@@ -529,7 +540,9 @@ impl ClientConnection {
         let room = self.config.limits.write_queue.saturating_sub(self.layer.output_len());
         let n = data.len().min(room);
         if n > 0 {
-            if self.sent_records >= self.config.limits.rekey_after {
+            // The update is itself a record under the old key, so it goes while this write and it both still fit.
+            let records = n.div_ceil(MAX_RECORD) as u64;
+            if self.sent_records >= self.config.limits.rekey_after || self.layer.records_left() <= records {
                 if let Err(error) = self.send_update() {
                     return Err(self.fail(error));
                 }
@@ -629,6 +642,9 @@ impl ClientConnection {
         match (self.state, kind) {
             (State::WaitServerHello, handshake_types::SERVER_HELLO) => self.on_server_hello(&message),
             (State::WaitEncryptedExtensions, handshake_types::ENCRYPTED_EXTENSIONS) => self.on_extensions(&message),
+            (State::WaitCertificate, handshake_types::CERTIFICATE_REQUEST) if !self.certificate_requested => {
+                self.on_certificate_request(&message)
+            }
             (State::WaitCertificate, handshake_types::CERTIFICATE) => self.on_certificate(&message),
             (State::WaitCertificateVerify, handshake_types::CERTIFICATE_VERIFY) => self.on_certificate_verify(&message),
             (State::WaitFinished, handshake_types::FINISHED) => self.on_finished(&message),
@@ -658,6 +674,13 @@ impl ClientConnection {
         if hello.is_hello_retry_request() {
             return self.on_retry(message, &hello);
         }
+        // Section 4.1.4: the suite of the ServerHello is that of the request before it.
+        if self.retry_suite.is_some_and(|suite| suite != hello.cipher_suite) {
+            return Err(Error::illegal("the cipher suite is not that of the HelloRetryRequest"));
+        }
+        let Some(suite) = Suite::from_code(hello.cipher_suite) else {
+            return Err(Error::illegal("the server chose a cipher suite that is not implemented"));
+        };
         if hello.pre_shared_key.is_some() {
             return Err(Error::new(AlertDescription::UnsupportedExtension, "a pre_shared_key that was not offered"));
         }
@@ -687,6 +710,7 @@ impl ClientConnection {
         let handshake = EarlySecret::without_psk().into_handshake(&shared);
         let hash = self.transcript.hash();
         let (client, server) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
+        self.layer.set_suite(suite);
         self.layer.set_read_keys(&server)?;
         self.flight = Some(Flight { handshake, client, server });
         self.state = State::WaitEncryptedExtensions;
@@ -728,6 +752,7 @@ impl ClientConnection {
         self.layer.write_handshake(&second)?;
         self.transcript = transcript;
         self.retried = true;
+        self.retry_suite = Some(request.cipher_suite);
         Ok(())
     }
 
@@ -763,6 +788,28 @@ impl ClientConnection {
         }
         self.add(message)?;
         self.state = State::WaitCertificate;
+        Ok(())
+    }
+
+    /// Section 4.3.2: a server may ask for a certificate (some ask every client, such as PostgreSQL with a CA
+    /// configured). This client has none and answers with an empty `Certificate` before its `Finished`
+    /// (section 4.4.2); whether that will do is for the server to say.
+    fn on_certificate_request(&mut self, message: &Message) -> Result<()> {
+        let mut r = Reader::new(message.body());
+        let context = r.vec8()?;
+        let list = Extensions::read(&mut r)?;
+        r.finish()?;
+        if !context.is_empty() {
+            return Err(Error::illegal("a request context in a CertificateRequest of the handshake"));
+        }
+        if !list.iter().any(|e| e.kind == types::SIGNATURE_ALGORITHMS) {
+            return Err(Error::new(
+                AlertDescription::MissingExtension,
+                "a CertificateRequest with no signature_algorithms",
+            ));
+        }
+        self.add(message)?;
+        self.certificate_requested = true;
         Ok(())
     }
 
@@ -816,11 +863,22 @@ impl ClientConnection {
         let hash = self.transcript.hash();
         let main = flight.handshake.into_main();
         let (application_client, application_server) = (main.client_traffic(&hash), main.server_traffic(&hash));
-        let finished = server::write_finished(&flight.client.finished_key().verify_data(&hash))?;
+        // The application secrets end at the server's Finished; the client's Finished covers its Certificate too.
+        let mut certificate = None;
+        if self.certificate_requested {
+            // No request context, and an empty list.
+            let empty = handshake::write_message(handshake_types::CERTIFICATE, &[0, 0, 0, 0])?;
+            self.transcript.add(&empty).map_err(|_| internal("the transcript refused a message"))?;
+            certificate = Some(empty);
+        }
+        let finished = server::write_finished(&flight.client.finished_key().verify_data(&self.transcript.hash()))?;
         if !self.session_id.is_empty() {
             self.layer.write_compatibility_ccs()?;
         }
         self.layer.set_write_keys(&flight.client);
+        if let Some(certificate) = certificate {
+            self.layer.write_handshake(&certificate)?;
+        }
         self.layer.write_handshake(&finished)?;
         self.layer.set_write_keys(&application_client);
         self.write_secret = Some(application_client);
@@ -941,6 +999,10 @@ pub(crate) mod harness {
 
     pub(crate) fn first_hello(conn: &ClientConnection) -> Vec<u8> {
         conn.hello.clone()
+    }
+
+    pub(crate) fn skip_to(conn: &mut ClientConnection, write: u64) {
+        conn.layer.skip_to(Some(write), None);
     }
 
     pub(crate) fn set_write_epoch(conn: &mut ClientConnection, epoch: u64) {
