@@ -1,0 +1,583 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The answers to the goals of src/schedule.rt and src/record.rt that the default tactic leaves. HKDF and the AEAD are
+-- not proved here: their contracts, which //hkdf and //aead prove, are what `known` holds about each call.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tls.crate.needs use schedule-impl-EarlySecret-without_psk-returns-goal, schedule-impl-HandshakeSecret-into_main-returns-goal, record-nonce-loop-i-init-goal, record-nonce-loop-i-preserved-goal, record-nonce-returns-goal, record-inner_plaintext-loop-inner-init-goal, record-inner_plaintext-loop-inner-preserved-goal, record-inner_plaintext-returns-goal, record-last_nonzero-loop-at-init-goal, record-last_nonzero-loop-at-preserved-goal, record-last_nonzero-returns-goal, record-split_inner-returns-then-at-eq0-clause-found-goal, record-split_inner-returns-clause-found-goal, record-split_inner-returns-then-to_u8-ne23-clause-found-goal, record-split_inner-returns-2-clause-found-goal, record-split_inner-returns-2-clause-accepted-goal, record-impl-Sealer-2-seal-returns-clause-sealed-goal, record-impl-Opener-2-open_one-returns-in_err-inner-clause-roundtrip-goal, record-impl-Opener-2-open_one-returns-clause-roundtrip-goal, record-impl-Opener-2-open_one-returns-clause-accepted-goal, record-impl-Opener-2-open_one-returns-then-length-len-clause-roundtrip-goal, record-impl-Opener-2-open-returns-clause-roundtrip-goal, record-impl-Sealer-seal_into-returns-clause-sealed-goal, record-impl-Opener-open_body-returns-in-Err-clause-opened-goal, record-impl-Opener-open_body-returns-clause-forged-goal, record-impl-Opener-open_body-returns-clause-opened-goal
+from Rattle.tls.crate.proofs.Lists use ext_item, item_set_other, item_set_same, item_some
+from Rattle.aead.specs use item
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.tls.crate.proofs.Facts use length_inner, list_dec, rebuild_record, rt_facts, shape5, split_back, split_core, inner_snoc, item_beyond, item_xor, length_xor, padded_high, padded_low, padded_length
+from Rattle.tls.types use Alert, ApplicationData, ChangeCipherSpec, Handshake, plaintext-ContentType
+from Rattle.tls.specs use chacha20_poly1305, inner, early_secret, main_secret, nonce, padded, seal_record, xor_bytes
+from native.Bits use bit_xor-zero
+from native.Decide use dec_le
+from Rattle.aead.specs use max_plaintext
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length-set
+from std.Logic use inl, inr, ◌⊎◌
+from Prim.Native.Nat use suc
+from Rattle.aead.specs use crypt, is_ok, mac, sealed
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends, equal_clones
+from RattleGenerated.Prelude use [], ◌++◌, ◌∷◌, ◌≢◌, drop, take, false, true
+from std.Path use ap, sym, subst, ◌∙◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use ◌≡◌, ◌≢◌, length
+from native.List use replicate
+from std.Path use refl
+
+pub mod Facts
+pub mod Lists
+
+pub ruleset default_tactic = (auto)
+
+-- The early secret: HKDF-Extract of 32 zero bytes with 32 zero bytes, the arrays of the code being `replicate 32 0`.
+pub schedule-impl-EarlySecret-without_psk-returns {𝓁} : schedule-impl-EarlySecret-without_psk-returns-goal {𝓁}
+unfolding early_secret replicate
+schedule-impl-EarlySecret-without_psk-returns known = known.extract.ensures.value
+
+pub schedule-impl-HandshakeSecret-into_main-returns {𝓁} : schedule-impl-HandshakeSecret-into_main-returns-goal {𝓁}
+unfolding main_secret replicate
+schedule-impl-HandshakeSecret-into_main-returns known =
+    rw ( known.extract.ensures.value,
+         known.derive_secret-salt.ensures.value omega omega,
+         known.empty_hash.ensures.value ) refl
+
+-- Nothing is XORed yet: the nonce is the IV, and the first four bytes of the padded number are zeros.
+pub record-nonce-loop-i-init {𝓁} : record-nonce-loop-i-init-goal {𝓁}
+record-nonce-loop-i-init known =
+    ( known.ranges.iv-length, refl,
+      λ k hk.
+        ( λ lt. sym (bit_xor-zero _) ∙ sym (ap (bit_xor _) (padded_low known.args.sequence k (omega only lt))),
+          λ ge. refl ) )
+
+-- One more byte: the byte 4 + i is the XOR of the IV's and the number's, and the others stay.
+pub record-nonce-loop-i-preserved {𝓁} : record-nonce-loop-i-preserved-goal {𝓁}
+record-nonce-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let seq = known.args.sequence in
+    let be : known.to_be_bytes-number.result ≡ big_endian 8 seq = known.to_be_bytes-number.ensures.value in
+    let n8 : known.len-2.result ≡ 8 = omega only (known.len-2.ensures.value, known.to_be_bytes-number.range-length) in
+    let lt : i < 8 = omega only (known.loop-i-test.is, known.len.ensures.value, known.to_be_bytes-number.range-length) in
+    let idx : (12 - known.len-2.result) + i ≡ 4 + i = omega only n8 in
+    let wrap : (i + 1) % 2 ^ 64 ≡ i + 1 = omega only lt in
+    let four : suc (suc (suc (suc i))) ≡ 4 + i = omega in
+    let v : known.element-number.value ≡ item (padded seq) (4 + i) =
+        sym (item_some known.to_be_bytes-number.result i known.element-number.value known.element-number.is) ∙ ap (λ x. item x i) be
+        ∙ sym (padded_high seq i) ∙ ap (item (padded seq)) four in
+    let e : known.element-nonce.value ≡ item known.loop-i.nonce (4 + i) =
+        sym (item_some known.loop-i.nonce _ known.element-nonce.value known.element-nonce.is) ∙ ap (item known.loop-i.nonce) idx in
+    let X = bit_xor known.element-nonce.value known.element-number.value in
+    let L = known.loop-i.nonce in
+    let iv = known.args.iv.now in
+    rw (known.wide_words.address_space, wrap, idx)
+      ( length-set L (4 + i) X ∙ inv.0,
+        inv.1,
+        λ k hk.
+          ( λ lt.
+              let cases : (k ≡ 4 + i) ⊎ (k < 4 + i) = omega only lt in
+              elim cases [
+                | inl same ↦
+                    rw same
+                      ( item_set_same L (4 + i) X (omega only (inv.0, lt, wrap, hk, same))
+                        ∙ ap (λ x. bit_xor x known.element-number.value) (e ∙ (inv.2 (4 + i) (omega only (lt, same, hk))).1 (omega only lt))
+                        ∙ ap (bit_xor _) v )
+                | inr less ↦
+                    item_set_other L (4 + i) k X (λ q. omega only (q, less)) ∙ (inv.2 k hk).0 less
+              ],
+            λ ge. item_set_other L (4 + i) k X (λ q. omega only (q, ge)) ∙ (inv.2 k hk).1 (omega only ge) ) )
+
+-- All eight bytes are XORed in: the nonce is the IV XORed with the padded number, byte by byte.
+pub record-nonce-returns {𝓁} : record-nonce-returns-goal {𝓁}
+unfolding nonce
+record-nonce-returns known =
+    let inv = known.loop-i.invariant in
+    let seq = known.args.sequence in
+    let iv = known.args.iv.now in
+    let fin : known.loop-i.i ≡ 8 =
+        omega only (known.loop-i.is-between, known.loop-i-test.is, known.len.ensures.value, known.to_be_bytes-number.range-length) in
+    let lp : length (padded seq) ≡ length iv = padded_length seq ∙ sym known.ranges.iv-length in
+    ext_item known.loop-i.nonce (xor_bytes iv (padded seq))
+      (omega only (inv.0, known.ranges.iv-length, length_xor iv (padded seq) lp))
+      (λ j hj.
+        (inv.2 j (omega only (hj, inv.0))).0 (omega only (hj, fin, inv.0))
+        ∙ sym (item_xor iv (padded seq) j (omega only (hj, inv.0, known.ranges.iv-length)) lp))
+
+-- The record is the header and the sealed message, the number used is that of `next`, and the one after it is stored.
+pub record-impl-Sealer-seal_into-returns-clause-sealed {𝓁} : record-impl-Sealer-seal_into-returns-clause-sealed-goal {𝓁}
+record-impl-Sealer-seal_into-returns-clause-sealed known =
+    λ n hn small.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let len = known.len.ensures.value in
+    let hd = rw len at known.header-header.ensures.value (omega only (small, len)) in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let sl = known.seal_in_place.ensures.sealed (omega only (small, len)) in
+    let r1 = equal_appends known.extend_from_slice.ensures.value in
+    let r2 = equal_appends known.extend_from_slice-2.ensures.value in
+    let nw = known.end-inner in
+    let w = known.with_capacity-record.ensures.value in
+    let dv = known.deref.ensures.value in
+    let af = known.after-next.ensures.value in
+    ( rw (r2, r1, w, hd, dv, nw) refl,
+      rw (nw, sl.1, nn, hd) refl,
+      rw (known.end-self, ← seq) af,
+      rw known.end-self refl,
+      rw known.end-self refl )
+
+-- A tag that is right means the record opens: the error branch cannot be taken.
+pub record-impl-Opener-open_body-returns-in-Err-clause-opened {𝓁} : record-impl-Opener-open_body-returns-in-Err-clause-opened-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-in-Err-clause-opened known =
+    λ n hn big small same.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let same' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≡ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) same in
+    let r = known.open_in_place.ensures.opened big' small' same' in
+    absurd (cc (subst (λ x. is_ok x ≡ true) known.in-Err.is r.0))
+
+-- A tag that is wrong means the record is refused: the branch that opens it cannot be taken.
+pub record-impl-Opener-open_body-returns-clause-forged {𝓁} : record-impl-Opener-open_body-returns-clause-forged-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-clause-forged known =
+    λ n hn big small differ.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let differ' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≢ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) differ in
+    let r = known.open_in_place.ensures.forged big' small' differ' in
+    absurd (cc (subst (λ x. is_ok x ≡ false) known.in-Ok.is r.0))
+
+-- A tag that is right: the record opens to the decryption, and the number after this one is stored.
+pub record-impl-Opener-open_body-returns-clause-opened {𝓁} : record-impl-Opener-open_body-returns-clause-opened-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-clause-opened known =
+    λ n hn big small same.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let same' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≡ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) same in
+    let r = known.open_in_place.ensures.opened big' small' same' in
+    let af = known.after-next.ensures.value in
+    ( rw (r.1, nn, b0) refl,
+      rw (known.end-self, ← seq) af,
+      rw known.end-self refl,
+      rw known.end-self refl )
+
+-- No zero yet: the content and the type byte.
+pub record-inner_plaintext-loop-inner-init {𝓁} : record-inner_plaintext-loop-inner-init-goal {𝓁}
+unfolding inner replicate
+record-inner_plaintext-loop-inner-init known =
+    known.push.ensures.value ∙ ap (λ l. l ++ [ known.args.type_byte ]) (equal_appends known.extend_from_slice.ensures.value ∙ ap (λ l. l ++ known.args.content.now) known.with_capacity-inner.ensures.value)
+
+-- One more zero.
+pub record-inner_plaintext-loop-inner-preserved {𝓁} : record-inner_plaintext-loop-inner-preserved-goal {𝓁}
+record-inner_plaintext-loop-inner-preserved known =
+    let c = known.loop-inner.for-counter in
+    let succ : c + 1 ≡ suc c = omega in
+    let wrap : (c + 1) % 2 ^ 64 ≡ c + 1 = omega only (known.loop-inner-test.is, known.requires) in
+    rw (known.wide_words.address_space, wrap)
+      (known.push-2.ensures.value ∙ ap (λ l. l ++ [ 0 ]) known.loop-inner.invariant ∙ sym (inner_snoc known.args.content.now known.args.type_byte c) ∙ sym (ap (λ n. inner known.args.content.now known.args.type_byte n) succ))
+
+pub record-inner_plaintext-returns {𝓁} : record-inner_plaintext-returns-goal {𝓁}
+record-inner_plaintext-returns known =
+    known.loop-inner.invariant ∙ ap (λ n. inner known.args.content.now known.args.type_byte n) (omega only (known.loop-inner.is-between, known.loop-inner-test.is))
+
+pub record-last_nonzero-loop-at-init {𝓁} : record-last_nonzero-loop-at-init-goal {𝓁}
+record-last_nonzero-loop-at-init known =
+    ( omega only known.len-at.ensures.value,
+      λ k hk. item_beyond known.args.inner.now k (omega only (hk, known.len-at.ensures.value)) )
+
+pub record-last_nonzero-loop-at-preserved {𝓁} : record-last_nonzero-loop-at-preserved-goal {𝓁}
+record-last_nonzero-loop-at-preserved known =
+    let inv = known.loop-at.invariant in
+    let a = known.loop-at.at in
+    let l = known.args.inner.now in
+    let v0 : item l (a - 1) ≡ 0 = item_some l (a - 1) known.element-inner.value known.element-inner.is ∙ known.if-inner-eq0.is in
+    ( omega only (inv.0, known.at.is, known.if-at-gt0.is),
+      λ k hk.
+        let cases : (k ≡ a - 1) ⊎ (a ≤ k) = omega only (hk, known.at.is, known.if-at-gt0.is) in
+        elim cases [
+          | inl same ↦ rw same v0
+          | inr more ↦ inv.1 k more
+        ] )
+
+pub record-last_nonzero-returns {𝓁} : record-last_nonzero-returns-goal {𝓁}
+record-last_nonzero-returns known =
+    let inv = known.loop-at.invariant in
+    ( inv.0, inv.1,
+      λ pos.
+        elim known.not-then-at-gt0.branch [
+          | inl way ↦ absurd (omega only (pos, way.if-at-gt0.is))
+          | inr way ↦
+              λ z. way.if-inner-eq0.is (sym (item_some known.args.inner.now (known.loop-at.at - 1) way.element-inner.value way.element-inner.is) ∙ z)
+        ] )
+
+-- All zeros inside: no type byte. An inner plaintext with a type byte cannot be that.
+pub record-split_inner-returns-then-at-eq0-clause-found {𝓁} : record-split_inner-returns-then-at-eq0-clause-found-goal {𝓁}
+record-split_inner-returns-then-at-eq0-clause-found known =
+    λ c t p h len lo hi cempty.
+    let L = known.deref.result.now in
+    let eqL : L ≡ inner c t p = known.deref.ensures.value ∙ h in
+    let fl = rw eqL at known.last_nonzero-at.ensures.value in
+    let core = split_core c t p known.last_nonzero-at.result (λ z. omega only (z, lo)) fl.0 fl.1 fl.2 in
+    absurd (omega only (core.0, known.if-at-eq0.is))
+
+-- The byte is a type that may be sealed (21 to 23), so `from_u8` does not say "change_cipher_spec" or "no type".
+pub record-split_inner-returns-clause-found {𝓁} : record-split_inner-returns-clause-found-goal {𝓁}
+record-split_inner-returns-clause-found known =
+    λ c t p h len lo hi cempty.
+    let L = known.deref.result.now in
+    let eqL : L ≡ inner c t p = known.deref.ensures.value ∙ h in
+    let fl = rw eqL at known.last_nonzero-at.ensures.value in
+    let core = split_core c t p known.last_nonzero-at.result (λ z. omega only (z, lo)) fl.0 fl.1 fl.2 in
+    let L2 = known.deref-2.result.now in
+    let eqL2 : L2 ≡ inner c t p = known.deref-2.ensures.value ∙ h in
+    let it = item_some L2 known.at.result known.element-value.value known.element-value.is in
+    let it2 : item (inner c t p) (known.last_nonzero-at.result - 1) ≡ known.element-value.value = rw (eqL2, known.at.is) at it in
+    let vv : known.element-value.value ≡ t = sym it2 ∙ core.1 in
+    let e = known.from_u8.ensures.value in
+    let cs : (t ≡ 21) ⊎ ((t ≡ 22) ⊎ (t ≡ 23)) = omega only (lo, hi) in
+    elim known.after-match-from_u8-2.branch [
+      | inl way ↦
+          elim cs [
+            | inl is21 ↦ absurd (cc only (way.in-Some.is, way.in-ChangeCipherSpec.is, e.1 (vv ∙ is21)))
+            | inr rest ↦ elim rest [
+                | inl is22 ↦ absurd (cc only (way.in-Some.is, way.in-ChangeCipherSpec.is, e.2 (vv ∙ is22)))
+                | inr is23 ↦ absurd (cc only (way.in-Some.is, way.in-ChangeCipherSpec.is, e.3 (vv ∙ is23)))
+              ]
+          ]
+      | inr way ↦
+          elim cs [
+            | inl is21 ↦ absurd (cc only (way.in-None.is, e.1 (vv ∙ is21)))
+            | inr rest ↦ elim rest [
+                | inl is22 ↦ absurd (cc only (way.in-None.is, e.2 (vv ∙ is22)))
+                | inr is23 ↦ absurd (cc only (way.in-None.is, e.3 (vv ∙ is23)))
+              ]
+          ]
+    ]
+
+-- An empty content is only allowed for application data, and the type byte of this one is 23.
+pub record-split_inner-returns-then-to_u8-ne23-clause-found {𝓁} : record-split_inner-returns-then-to_u8-ne23-clause-found-goal {𝓁}
+unfolding is_ok
+record-split_inner-returns-then-to_u8-ne23-clause-found known =
+    λ c t p h len lo hi cempty.
+    let L = known.deref.result.now in
+    let eqL : L ≡ inner c t p = known.deref.ensures.value ∙ h in
+    let fl = rw eqL at known.last_nonzero-at.ensures.value in
+    let core = split_core c t p known.last_nonzero-at.result (λ z. omega only (z, lo)) fl.0 fl.1 fl.2 in
+    let L2 = known.deref-2.result.now in
+    let eqL2 : L2 ≡ inner c t p = known.deref-2.ensures.value ∙ h in
+    let it = item_some L2 known.at.result known.element-value.value known.element-value.is in
+    let it2 : item (inner c t p) (known.last_nonzero-at.result - 1) ≡ known.element-value.value = rw (eqL2, known.at.is) at it in
+    let vv : known.element-value.value ≡ t = sym it2 ∙ core.1 in
+    let e = known.from_u8.ensures.value in
+    let cs : (t ≡ 21) ⊎ ((t ≡ 22) ⊎ (t ≡ 23)) = omega only (lo, hi) in
+    let tc : known.borrow-truncate.new ≡ c =
+        known.truncate.ensures.keeps ∙ ap (λ l. take known.at.result l) h ∙ ap (λ a. take a (inner c t p)) known.at.is ∙ core.3 in
+    let empty : eqb (length known.borrow-truncate.new) 0 ≡ true = sym known.is_empty.ensures.value ∙ known.if-is_empty.is in
+    let lenc : length c ≡ 0 = rw tc at ((eqb-eq-true_iff (length known.borrow-truncate.new) 0).0 empty) in
+    let t23 : t ≡ 23 = cempty lenc in
+    absurd (known.if-to_u8-ne23.is (known.to_u8.ensures.value.3 (cc only (known.in-Some.is, e.3 (vv ∙ t23)))))
+
+-- The type byte, the zeros and the content that are found are those that `inner` was made of.
+pub record-split_inner-returns-2-clause-found {𝓁} : record-split_inner-returns-2-clause-found-goal {𝓁}
+unfolding is_ok
+record-split_inner-returns-2-clause-found known =
+    λ c t p h len lo hi cempty.
+    let L = known.deref.result.now in
+    let eqL : L ≡ inner c t p = known.deref.ensures.value ∙ h in
+    let fl = rw eqL at known.last_nonzero-at.ensures.value in
+    let core = split_core c t p known.last_nonzero-at.result (λ z. omega only (z, lo)) fl.0 fl.1 fl.2 in
+    let L2 = known.deref-2.result.now in
+    let eqL2 : L2 ≡ inner c t p = known.deref-2.ensures.value ∙ h in
+    let it = item_some L2 known.at.result known.element-value.value known.element-value.is in
+    let it2 : item (inner c t p) (known.last_nonzero-at.result - 1) ≡ known.element-value.value = rw (eqL2, known.at.is) at it in
+    let vv : known.element-value.value ≡ t = sym it2 ∙ core.1 in
+    let e = known.from_u8.ensures.value in
+    let cs : (t ≡ 21) ⊎ ((t ≡ 22) ⊎ (t ≡ 23)) = omega only (lo, hi) in
+    let tc : known.borrow-truncate.new ≡ c =
+        known.truncate.ensures.keeps ∙ ap (λ l. take known.at.result l) h ∙ ap (λ a. take a (inner c t p)) known.at.is ∙ core.3 in
+    let lh : length known.args.inner ≡ length (inner c t p) = ap length h in
+    let pad : known.padding.result ≡ p = omega only (known.padding.is, known.len-2.ensures.value, lh, core.2, known.at.is) in
+    ( refl,
+      λ o ro.
+        ( cc only (ro, tc),
+          cc only (ro, pad),
+          ( λ z. cc only (ro, known.in-Some.is, e.1 (vv ∙ z)),
+            λ z. cc only (ro, known.in-Some.is, e.2 (vv ∙ z)),
+            λ z. cc only (ro, known.in-Some.is, e.3 (vv ∙ z)) ) ) )
+
+-- What came out of `split_inner` was made of the bytes that went in: they are the inner plaintext of it.
+pub record-split_inner-returns-2-clause-accepted {𝓁} : record-split_inner-returns-2-clause-accepted-goal {𝓁}
+unfolding is_ok
+record-split_inner-returns-2-clause-accepted known =
+    λ o ro.
+    let fl = rw known.deref.ensures.value at known.last_nonzero-at.ensures.value in
+    let pos : 0 < known.last_nonzero-at.result = omega only known.if-at-eq0.is in
+    let sb = split_back known.args.inner known.last_nonzero-at.result pos fl.0 fl.1 in
+    let e = known.from_u8.ensures.value in
+    let oc : o.content ≡ take (known.last_nonzero-at.result - 1) known.args.inner =
+        cc only (ro, known.truncate.ensures.keeps, known.at.is) in
+    let op0 : o.padding ≡ known.padding.result = cc only ro in
+    let op : o.padding ≡ length known.args.inner - (known.last_nonzero-at.result - 1) - 1 =
+        omega only (op0, known.padding.is, known.len-2.ensures.value, known.at.is) in
+    let itv : item known.args.inner (known.last_nonzero-at.result - 1) ≡ known.element-value.value =
+        rw (known.deref-2.ensures.value, known.at.is) at (item_some known.deref-2.result.now known.at.result known.element-value.value known.element-value.is) in
+    ( λ isc.
+              let v = known.element-value.value in
+              let vN : v ≡ 21 =
+                let all : (v ≡ 20) ⊎ ((v ≡ 21) ⊎ ((v ≡ 22) ⊎ ((v ≡ 23) ⊎ ((v < 20) ⊎ (23 < v))))) = omega in
+                elim all [
+                  | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.0 z))
+                  | inr r1 ↦ elim r1 [
+                    | inl z ↦ z
+                    | inr r2 ↦ elim r2 [
+                      | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.2 z))
+                      | inr r3 ↦ elim r3 [
+                        | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.3 z))
+                        | inr r4 ↦ absurd (cc only (ro, known.in-Some.is, isc, e.4 (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4))))
+                      ]
+                    ]
+                  ]
+                ] in
+              rw (oc, op) (rw (itv, vN) at sb),
+      λ isc.
+              let v = known.element-value.value in
+              let vN : v ≡ 22 =
+                let all : (v ≡ 20) ⊎ ((v ≡ 21) ⊎ ((v ≡ 22) ⊎ ((v ≡ 23) ⊎ ((v < 20) ⊎ (23 < v))))) = omega in
+                elim all [
+                  | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.0 z))
+                  | inr r1 ↦ elim r1 [
+                    | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.1 z))
+                    | inr r2 ↦ elim r2 [
+                      | inl z ↦ z
+                      | inr r3 ↦ elim r3 [
+                        | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.3 z))
+                        | inr r4 ↦ absurd (cc only (ro, known.in-Some.is, isc, e.4 (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4))))
+                      ]
+                    ]
+                  ]
+                ] in
+              rw (oc, op) (rw (itv, vN) at sb),
+      λ isc.
+              let v = known.element-value.value in
+              let vN : v ≡ 23 =
+                let all : (v ≡ 20) ⊎ ((v ≡ 21) ⊎ ((v ≡ 22) ⊎ ((v ≡ 23) ⊎ ((v < 20) ⊎ (23 < v))))) = omega in
+                elim all [
+                  | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.0 z))
+                  | inr r1 ↦ elim r1 [
+                    | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.1 z))
+                    | inr r2 ↦ elim r2 [
+                      | inl z ↦ absurd (cc only (ro, known.in-Some.is, isc, e.2 z))
+                      | inr r3 ↦ elim r3 [
+                        | inl z ↦ z
+                        | inr r4 ↦ absurd (cc only (ro, known.in-Some.is, isc, e.4 (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4)) (λ z. omega only (z, r4))))
+                      ]
+                    ]
+                  ]
+                ] in
+              rw (oc, op) (rw (itv, vN) at sb) )
+
+-- The four content types are all there is.
+pub content_cases : (x : plaintext-ContentType) → (x ≡ ChangeCipherSpec) ⊎ ((x ≡ Alert) ⊎ ((x ≡ Handshake) ⊎ (x ≡ ApplicationData)))
+content_cases ChangeCipherSpec = inl refl
+content_cases Alert = inr (inl refl)
+content_cases Handshake = inr (inr (inl refl))
+content_cases ApplicationData = inr (inr (inr refl))
+
+-- The record that `seal` returns is the sealed record of the inner plaintext of what went in.
+pub record-impl-Sealer-2-seal-returns-clause-sealed {𝓁} : record-impl-Sealer-2-seal-returns-clause-sealed-goal {𝓁}
+unfolding seal_record
+record-impl-Sealer-2-seal-returns-clause-sealed known =
+    λ n t hn nc c1 c2 c3 cempty small.
+    let tb : known.to_u8-type_byte.result ≡ t =
+        elim (content_cases known.args.content_type) [
+          | inl is ↦ absurd (nc is)
+          | inr r1 ↦ elim r1 [
+            | inl is ↦ known.to_u8-type_byte.ensures.value.1 is ∙ sym (c1 is)
+            | inr r2 ↦ elim r2 [
+              | inl is ↦ known.to_u8-type_byte.ensures.value.2 is ∙ sym (c2 is)
+              | inr is ↦ known.to_u8-type_byte.ensures.value.3 is ∙ sym (c3 is)
+            ]
+          ]
+        ] in
+    let ib : known.inner_plaintext-inner.result ≡ inner known.args.content.now t known.args.padding =
+        rw tb at known.inner_plaintext-inner.ensures.value in
+    let lenI : length (inner known.args.content.now t known.args.padding) ≡ length known.args.content.now + 1 + known.args.padding =
+        length_inner known.args.content.now t known.args.padding in
+    let sl = known.seal_into.ensures.sealed n hn (omega only (small, lenI, ap length ib)) in
+    let sl2 = rw ib at sl in
+    ( rw sl2.1 at sl2.0, sl2.2, sl2.3, sl2.4 )
+
+-- A record that the sealer made has a tag that the opener finds right: `open_body` cannot refuse it.
+pub record-impl-Opener-2-open_one-returns-in_err-inner-clause-roundtrip {𝓁} : record-impl-Opener-2-open_one-returns-in_err-inner-clause-roundtrip-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-2-open_one-returns-in_err-inner-clause-roundtrip known =
+    λ n t p a b c hn hr lo hi cempty small.
+    let assume = chacha20_poly1305 in
+    let rf = rt_facts assume known.args.self.old.key known.args.self.old.iv a b n (inner c t p) in
+    let lenI = length_inner c t p in
+    let hd : known.checked_subslice-header.result.now ≡ take 5 known.args.record.now = known.checked_subslice-header.ensures.picks in
+    let bd : known.checked_subslice-body.result.now ≡ drop 5 known.args.record.now = known.checked_subslice-body.ensures.picks in
+    let hd2 = rw hr at hd in
+    let bd2 = rw hr at bd in
+    let big : 16 ≤ length known.checked_subslice-body.result.now = rw bd2 (omega only (rf.1, lenI)) in
+    let small2 : length known.checked_subslice-body.result.now - 16 ≤ 274877906880 = rw bd2 (omega only (rf.1, lenI, small)) in
+    let same : mac known.args.self.old.key (nonce known.args.self.old.iv n) known.checked_subslice-header.result.now (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now)
+        ≡ drop (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now = rw (hd2, bd2) rf.2 in
+    let r = known.open_body-inner.ensures.opened n hn big small2 same in
+    absurd (cc only (r.0, known.in_err-inner.is))
+
+-- ... and what `open_body` hands over is the inner plaintext that was sealed, which `split_inner` takes apart.
+pub record-impl-Opener-2-open_one-returns-clause-roundtrip {𝓁} : record-impl-Opener-2-open_one-returns-clause-roundtrip-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-2-open_one-returns-clause-roundtrip known =
+    λ n t p a b c hn hr lo hi cempty small.
+    let assume = chacha20_poly1305 in
+    let rf = rt_facts assume known.args.self.old.key known.args.self.old.iv a b n (inner c t p) in
+    let lenI = length_inner c t p in
+    let hd : known.checked_subslice-header.result.now ≡ take 5 known.args.record.now = known.checked_subslice-header.ensures.picks in
+    let bd : known.checked_subslice-body.result.now ≡ drop 5 known.args.record.now = known.checked_subslice-body.ensures.picks in
+    let hd2 = rw hr at hd in
+    let bd2 = rw hr at bd in
+    let big : 16 ≤ length known.checked_subslice-body.result.now = rw bd2 (omega only (rf.1, lenI)) in
+    let small2 : length known.checked_subslice-body.result.now - 16 ≤ 274877906880 = rw bd2 (omega only (rf.1, lenI, small)) in
+    let same : mac known.args.self.old.key (nonce known.args.self.old.iv n) known.checked_subslice-header.result.now (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now)
+        ≡ drop (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now = rw (hd2, bd2) rf.2 in
+    let r = known.open_body-inner.ensures.opened n hn big small2 same in
+    let cr : known.in_ok-inner.field-0 ≡ crypt known.args.self.old.key (nonce known.args.self.old.iv n)
+            (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now) =
+        cc only (r.0, known.in_ok-inner.is) in
+    let inn : known.in_ok-inner.field-0 ≡ inner c t p = (rw bd2 at cr) ∙ rf.3 in
+    let f = known.split_inner.ensures.found c t p inn (omega only (lenI, small, ap length inn)) lo hi cempty in
+    ( f.0, r.1, r.2, r.3, f.1 )
+
+-- A number is at most another or greater than it.
+pub le_or_gt : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+le_or_gt a b = elim (dec_le a b) [
+  | yes h ↦ inl h
+  | no h ↦ inr (omega only (h))
+]
+
+-- Whatever the opener hands out was made by the sealer: the record is the sealed record of the inner plaintext that
+-- `split_inner` took apart (with the AEAD assumption and the version bytes the record carried).
+pub record-impl-Opener-2-open_one-returns-clause-accepted {𝓁} : record-impl-Opener-2-open_one-returns-clause-accepted-goal {𝓁}
+record-impl-Opener-2-open_one-returns-clause-accepted known =
+    λ n hn o ro.
+    let assume = chacha20_poly1305 in
+    let lr : length known.args.record.now ≡ known.len.result = sym known.len.ensures.value in
+    let sh = shape5 known.args.record.now (omega only (lr, known.if-len-lt5.is)) in
+    let hd : known.checked_subslice-header.result.now ≡ take 5 known.args.record.now = known.checked_subslice-header.ensures.picks in
+    let bd : known.checked_subslice-body.result.now ≡ drop 5 known.args.record.now = known.checked_subslice-body.ensures.picks in
+    let hdv : known.checked_subslice-header.result.now ≡ [ sh.0, sh.1, sh.2, sh.3, sh.4 ] = hd ∙ ap (λ l. take 5 l) sh.6 in
+    let bdv : known.checked_subslice-body.result.now ≡ sh.5 = bd ∙ ap (λ l. drop 5 l) sh.6 in
+    let g0 = rw hdv at known.element-header-3.is in
+    let g3 = rw hdv at known.element-header.is in
+    let g4 = rw hdv at known.element-header-2.is in
+    let v0 : sh.0 ≡ known.element-header-3.value = cc only (g0) in
+    let v3 : sh.3 ≡ known.element-header.value = cc only (g3) in
+    let v4 : sh.4 ≡ known.element-header-2.value = cc only (g4) in
+    let r23 : sh.0 ≡ 23 = v0 ∙ omega only (known.if-header-ne23.is) in
+    let lb : length known.checked_subslice-body.result.now ≡ length sh.5 = ap length bdv in
+    let ln : known.length.result ≡ length sh.5 =
+        omega only (known.if-length-len.is, known.len-2.ensures.value, lb) in
+    let ln2 : sh.3 * 256 + sh.4 ≡ length sh.5 =
+        omega only (known.length.is, ln, known.from.ensures.value, known.from-2.ensures.value, v3, v4) in
+    let obj = known.open_body-inner.ensures in
+    let okr = known.in_ok-inner.is in
+    let key = known.args.self.old.key in
+    let iv = known.args.self.old.iv in
+    let ge : 16 ≤ length known.checked_subslice-body.result.now =
+        elim (le_or_gt 16 (length known.checked_subslice-body.result.now)) [
+          | inl h ↦ h
+          | inr h ↦ absurd (cc only ((obj.short n hn h).0, okr))
+        ] in
+    let le : length known.checked_subslice-body.result.now - 16 ≤ max_plaintext =
+        elim (le_or_gt (length known.checked_subslice-body.result.now - 16) max_plaintext) [
+          | inl h ↦ h
+          | inr h ↦ absurd (cc only ((obj.long n hn ge h).0, okr))
+        ] in
+    let mc : mac key (nonce iv n) known.checked_subslice-header.result.now
+                    (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now)
+              ≡ drop (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now =
+        elim (list_dec (mac key (nonce iv n) known.checked_subslice-header.result.now
+                    (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now))
+                  (drop (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now)) [
+          | inl h ↦ h
+          | inr h ↦ absurd (cc only ((obj.forged n hn ge le h).0, okr))
+        ] in
+    let op = obj.opened n hn ge le mc in
+    let fld : known.in_ok-inner.field-0 ≡ crypt key (nonce iv n)
+            (take (length known.checked_subslice-body.result.now - 16) known.checked_subslice-body.result.now) =
+        cc only (op.0, okr) in
+    let ge2 = rw bdv at ge in
+    let mc2 = rw (hdv, bdv) at mc in
+    let fld2 = rw bdv at fld in
+    let lt4 : sh.4 < 256 = omega only (v4, known.ranges-header-2.value) in
+    let rb = rebuild_record assume key iv sh.0 sh.1 sh.2 sh.3 sh.4 n sh.5 r23 lt4 ln2 ge2 mc2 in
+    let acc = known.split_inner.ensures.accepted o ro in
+    ( λ ct. rw sh.6 (rb ∙ ap (λ x. seal_record key iv [ sh.1, sh.2 ] n x) (sym fld2 ∙ acc.0 ct)),
+      λ ct. rw sh.6 (rb ∙ ap (λ x. seal_record key iv [ sh.1, sh.2 ] n x) (sym fld2 ∙ acc.1 ct)),
+      λ ct. rw sh.6 (rb ∙ ap (λ x. seal_record key iv [ sh.1, sh.2 ] n x) (sym fld2 ∙ acc.2 ct)) )
+
+-- A result that is good is not an error.
+pub ok_not_err : {A B : Type 0} (r : Result A B) → is_ok r ≡ true
+    → (elim r [ Ok _ ↦ false | Err _ ↦ true ]) ≡ false
+ok_not_err (Ok x) h = refl
+ok_not_err (Err e) h = absurd (cc only (h))
+
+-- The wrapper keeps what `open_one` proved, and it sets `failed` only on an error, so after a good record it is still false.
+pub record-impl-Opener-2-open-returns-clause-roundtrip {𝓁} : record-impl-Opener-2-open-returns-clause-roundtrip-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-2-open-returns-clause-roundtrip known =
+    λ n t p a b c hf hn hr lo hi cempty small.
+    let assume = chacha20_poly1305 in
+    let rf = known.open_one-result.ensures.roundtrip n t p a b c hn hr lo hi cempty small in
+    let kept : known.borrow-open_one.new.failed ≡ known.args.self.old.failed = known.open_one-result.ensures.kept in
+    elim known.if-is_err.branch [
+      | inl way ↦ absurd (cc only (ok_not_err known.open_one-result.result rf.0, known.is_err.ensures.value, way.if-is_err.is))
+      | inr way ↦ rw (known.end-self, way.self-failed-is) (rf.0, kept ∙ hf, rf.1, rf.2, rf.3, rf.4)
+    ]
+
+-- A record that the sealer made has the length in its header that its body has: the `Malformed` exit is not taken.
+pub record-impl-Opener-2-open_one-returns-then-length-len-clause-roundtrip {𝓁} : record-impl-Opener-2-open_one-returns-then-length-len-clause-roundtrip-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-2-open_one-returns-then-length-len-clause-roundtrip known =
+    λ n t p a b c hn hr lo hi cempty small.
+    let assume = chacha20_poly1305 in
+    let rf = rt_facts assume known.args.self.old.key known.args.self.old.iv a b n (inner c t p) in
+    let hd : known.checked_subslice-header.result.now ≡ take 5 known.args.record.now = known.checked_subslice-header.ensures.picks in
+    let bd : known.checked_subslice-body.result.now ≡ drop 5 known.args.record.now = known.checked_subslice-body.ensures.picks in
+    let hd2 = rw hr at hd in
+    let bd2 = rw hr at bd in
+    let hdv = hd2 ∙ rf.0 in
+    let g3 = rw hdv at known.element-header.is in
+    let g4 = rw hdv at known.element-header-2.is in
+    let v3 : (length (inner c t p) + 16) / 256 ≡ known.element-header.value = cc only (g3) in
+    let v4 : (length (inner c t p) + 16) % 256 ≡ known.element-header-2.value = cc only (g4) in
+    let lb : length known.checked_subslice-body.result.now ≡ length (inner c t p) + 16 = ap length bd2 ∙ rf.1 in
+    absurd (known.if-length-len.is (omega only (known.length.is, known.from.ensures.value, known.from-2.ensures.value, v3, v4, known.len-2.ensures.value, lb)))

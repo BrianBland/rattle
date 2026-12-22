@@ -1,6 +1,6 @@
 # server
 
-The I/O half of the Rattle back end: a `std::net` server that reads requests from a connection, routes each one with [`http`](../http/README.md), calls your handler and writes the answer. Every decision lives in the pure `http` crate. What remains here is a small amount of trusted I/O. Tracking: [#69](https://github.com/openrattleorg/rattle/issues/69).
+The I/O half of the Rattle back end: a `std::net` server that reads requests from a connection, routes each one with [`http`](../http/README.md), calls your handler and writes the answer. Every decision lives in the pure `http` crate. What remains here is a small amount of trusted I/O. Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 ```rust
 use http::{response::Response, router::Router};
@@ -15,7 +15,7 @@ serve(std::net::TcpListener::bind("127.0.0.1:8080")?, router)?;
 
 A handler gets a `Call`: the parsed `request`, the route's decoded `params`, the whole `body`, and `peer`, the client's address (`None` through `handle` on a stream that is not a socket). Behind a proxy `peer` is the proxy; read the client from a header the proxy sets only when you trust it.
 
-**A handler must return an error, not panic.** Where this page says what happens when a handler or a streamed piece panics, it holds for a program built with `rustc` only. Rattle does not unwind: [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts), so one request whose handler panics ends the whole server. Answer with a status such as 500 instead, let a streamed piece return its error, and use no `unwrap`, `expect`, `assert!` or indexing on what a request sent. How a server should outlive a panic under Rattle is not decided: [#1162](https://github.com/openrattleorg/rattle/issues/1162).
+**A handler must return an error, not panic.** Where this page says what happens when a handler or a streamed piece panics, it holds for a program built with `rustc` only. Rattle does not unwind: [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts), so one request whose handler panics ends the whole server. Answer with a status such as 500 instead, let a streamed piece return its error, and use no `unwrap`, `expect`, `assert!` or indexing on what a request sent. How a server should outlive a panic under Rattle is not decided.
 
 | Case | Answer |
 |---|---|
@@ -148,7 +148,7 @@ A transport that has agreed on HTTP/2 by other means than the first bytes says s
 
 ## HTTPS
 
-There is no TLS in this crate: it stays small, and a plain-HTTP program does not build or link the crypto. [`https`](../https/README.md) serves the same routes over TLS 1.3 (`https::serve(listener, router, tls)`), as a `Transport` (see above). It is tested and not proved and has had no outside review, so until it has ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)) put a reverse proxy in front of a public server that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
+There is no TLS in this crate: it stays small, and a plain-HTTP program does not build or link the crypto. [`https`](../https/README.md) serves the same routes over TLS 1.3 (`https::serve(listener, router, tls)`), as a `Transport` (see above). It is tested and not proved and has had no outside review, so until it has ([the plan](../../rfcs/0000-https.md), [#35](https://github.com/rattle-foundation/rattle/issues/35)) put a reverse proxy in front of a public server that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
 
 - **Bind to an address that only the proxy can reach**: `127.0.0.1`, or a private network. Never a public address. Whoever reaches this server directly sends passwords and cookies in the clear.
 - **Let the proxy redirect `http://` to `https://`, and turn on HSTS there** (`Strict-Transport-Security`), so that a browser doesn't try plain HTTP again.

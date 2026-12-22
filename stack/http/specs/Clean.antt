@@ -1,0 +1,67 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- What no head that the grammar reads can hold, which request smuggling needs: a space before the colon of a field, a
+-- line that starts with a blank (an obs-fold, RFC 9112 section 5.2), a bare CR or LF (or one of them with no other)
+-- inside a name, a value or a target. Each is a corollary of `IsHead`: a name is a token, a target has visible
+-- characters alone, a value has no control characters but HTAB. `head_is_clean` states it for the head that a reader returns.
+from Prim.Native.Nat use ℕ
+from Rattle.head.specs.Grammar use
+    All, AreFieldLines, Field, Head, IsFieldLine, IsFieldValue, IsHead, IsRequestLine, IsTarget, IsToken, cr, crlf,
+    is_alpha, is_between, is_blank, is_digit, is_field_byte, is_field_vchar, is_one_of, is_tchar, is_vchar, lf
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+-- ---- bytes
+-- No blank, CR, LF or NUL: 33 or more
+abbrev pub is_visible : (byte : ℕ) → Bool
+is_visible byte = leb 33 byte
+-- Not CR, not LF and not NUL
+abbrev pub is_not_break : (byte : ℕ) → Bool
+is_not_break byte = cond (eqb byte 13 || eqb byte 10 || eqb byte 0) false true
+-- Not the colon
+abbrev pub is_not_colon : (byte : ℕ) → Bool
+is_not_colon byte = cond (eqb byte 58) false true
+pub all_of : (p q : ℕ → Bool) → ((byte : ℕ) → p byte ≡ true → q byte ≡ true) → (text : List ℕ) → All p text → All q text
+unfolding All
+all_of p q step [] is = tt
+all_of p q step (x ∷ xs) is = (step x is.0, all_of p q step xs is.1)
+pub tchar_visible : (byte : ℕ) → is_tchar byte ≡ true → is_visible byte ≡ true
+unfolding is_tchar is_digit is_alpha is_between is_one_of is_visible
+tchar_visible byte is = grind only (is)
+pub tchar_not_colon : (byte : ℕ) → is_tchar byte ≡ true → is_not_colon byte ≡ true
+unfolding is_tchar is_digit is_alpha is_between is_one_of is_not_colon
+tchar_not_colon byte is = grind only (is)
+pub vchar_visible : (byte : ℕ) → is_vchar byte ≡ true → is_visible byte ≡ true
+unfolding is_vchar is_between is_visible
+vchar_visible byte is = grind only (is)
+pub field_byte_not_break : (byte : ℕ) → is_field_byte byte ≡ true → is_not_break byte ≡ true
+unfolding is_field_byte is_field_vchar is_vchar is_between is_blank is_not_break
+field_byte_not_break byte is = grind only (is)
+-- ---- the head
+abbrev pub CleanFields : (fields : List Field) → Type 0
+CleanFields [] = Unit
+CleanFields (field ∷ later) =
+    (field.name ≢ []) × All is_visible field.name × All is_not_colon field.name
+    × All is_not_break field.value × CleanFields later
+-- The method and the target have no blank, CR or LF; each field line starts with a name of that kind, which ends at its
+-- colon, so no blank stands before the colon and no line is a fold; and no value has CR or LF.
+abbrev pub Clean : (head : Head) → Type 0
+Clean head = All is_visible head.method × All is_visible head.target × CleanFields head.fields
+pub fields_are_clean : (text : List ℕ) (fields : List Field) → AreFieldLines text fields → CleanFields fields
+unfolding AreFieldLines CleanFields
+fields_are_clean text [] is = tt
+fields_are_clean text (field ∷ later) is =
+    let fl = is.3 in
+    (fl.3.0,
+     all_of is_tchar is_visible tchar_visible field.name fl.3.1,
+     all_of is_tchar is_not_colon tchar_not_colon field.name fl.3.1,
+     all_of is_field_byte is_not_break field_byte_not_break field.value fl.4.0,
+     fields_are_clean is.1 later is.4)
+pub head_is_clean : (text : List ℕ) (head : Head) → IsHead text head → Clean head
+unfolding IsHead IsRequestLine IsToken IsTarget
+head_is_clean text head is =
+    let request_line = is.3 in
+    (all_of is_tchar is_visible tchar_visible head.method request_line.2.1,
+     all_of is_vchar is_visible vchar_visible head.target request_line.3.1,
+     fields_are_clean is.1 head.fields is.4)

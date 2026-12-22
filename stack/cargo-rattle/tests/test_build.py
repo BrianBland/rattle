@@ -827,12 +827,27 @@ class Windows(Base):
         self.assertIn("target/debug/app_a.rti", second)
         self.assertEqual(second[-1], "crates/app_b/src/lib.rt")
 
-    def test_release_is_refused_there_before_anything_runs(self):
+    def test_release_is_refused_before_anything_runs_when_the_package_has_no_optimized_library(self):
         folder = self.project()
         code, _, err = self.build(folder, "--release")
         self.assertEqual(code, 1)
-        self.assertIn("not available for Windows", err)
+        self.assertIn("needs the optimized library", err)
+        self.assertIn("std", err)
+        self.assertIn("core.rtb", err)
         self.assertEqual(self.fake.calls, [])
+
+    def test_release_builds_the_program_at_O3_for_windows_when_the_package_has_the_bodies(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+        folder = self.project()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        command, = self.fake.commands("build")
+        self.assertEqual(command[1:4], ["build", "--unproved", "-O3"])
+        self.assertNotIn("--baseline", command)
+        self.assertEqual(command[command.index("--target") + 1], "x86_64-windows")
+        self.assertTrue((folder / "target/release/hello.exe").is_file())
+        self.assertIn("`release` profile [optimized]", err)
 
     def test_the_steps_for_a_library_name_the_target_and_the_baseline_generator(self):
         folder = self.project("tiny")
@@ -846,6 +861,48 @@ class Windows(Base):
         self.assertIn("x86_64-windows", obj)
         self.assertEqual(obj[-1], "src/lib.rt")  # the baseline generator takes the source, not the bodies
         self.assertFalse([a for a in obj if a.endswith(".rtb") or a.endswith(".rtg")])
+
+    def release_library(self):
+        folder = self.project("tiny")
+        (folder / "src/main.rt").unlink()
+        write(folder / "src/lib.rt", "pub fn f() {}\n")
+        return folder
+
+    def test_a_library_for_windows_is_built_at_O3_with_release_when_std_has_the_exports(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+            (self.compiler / "std" / (lib + ".rtg")).write_bytes(b"x")
+        folder = self.release_library()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        obj, = self.fake.commands("object")
+        self.assertIn("-O3", obj)
+        self.assertNotIn("--baseline", obj)
+        self.assertEqual(obj[obj.index("--target") + 1], "x86_64-windows")
+        self.assertTrue(any(a.endswith("tiny.rtb") for a in obj), obj)
+        for lib in STD:
+            self.assertIn(str(self.compiler / "std" / (lib + ".rtg")), obj)
+
+    def test_a_library_for_windows_without_release_stays_on_the_baseline_generator(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+            (self.compiler / "std" / (lib + ".rtg")).write_bytes(b"x")
+        folder = self.release_library()
+        self.assertEqual(self.build(folder)[0], 0)
+        obj, = self.fake.commands("object")
+        self.assertIn("--baseline", obj)
+        self.assertNotIn("-O3", obj)
+
+    def test_release_of_a_library_for_windows_is_refused_when_std_has_no_exports(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtg")).unlink(missing_ok=True)
+        folder = self.release_library()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 1, err)
+        self.assertIn(".rtg", err)
+        self.assertEqual(self.fake.commands("object"), [])
 
 
 @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")

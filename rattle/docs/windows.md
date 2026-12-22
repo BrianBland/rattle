@@ -4,10 +4,10 @@ This page says how to get the Rattle compiler onto a Windows machine today, how 
 
 Short version:
 
-- There is no Windows installer and no prebuilt `rattle.exe` anywhere. On 21 December 2026 the repository had no release and no tag. `docs/project/RELEASE_NOTES.yaml` lists an entry named `compiler-windows-preview-1`, but no archive belongs to it.
+- There is no Windows installer and no prebuilt `rattle.exe` anywhere. On 21 December 2026 the repository had no release and no tag.
 - You build `rattle.exe` yourself. That takes a Linux x86-64 machine (hours) and a Windows x86-64 machine (about 20 minutes).
 - The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it.
-- It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" ([#291](https://github.com/openrattleorg/rattle/issues/291)) and "Compile programs for Windows x86-64 and ARM64" ([#294](https://github.com/openrattleorg/rattle/issues/294)) as `No`.
+- It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" and "Compile programs for Windows x86-64 and ARM64" ([#30](https://github.com/rattle-foundation/rattle/issues/30)) as `No`.
 
 ## What you need
 
@@ -18,7 +18,7 @@ Short version:
 
 Windows ARM64 is not covered. The compiler targets x86-64 Windows only (`x86_64-windows`).
 
-On the Windows machine, use a checkout in which `antt/` holds real files and not symlinks. `build.ps1` stops and says so if it finds a symlink that was checked out as a small text file. Three tracked paths of this repository are refused by Git for Windows ([#33](https://github.com/openrattleorg/rattle/issues/33)); a copy made on Linux with `cp -rL` works too.
+On the Windows machine, use a checkout in which `antt/` holds real files and not symlinks. `build.ps1` stops and says so if it finds a symlink that was checked out as a small text file. Three tracked paths of this repository are refused by Git for Windows; a copy made on Linux with `cp -rL` works too.
 
 ## Get `rattle.exe`
 
@@ -94,9 +94,25 @@ What each option does:
 | Option | Meaning |
 |---|---|
 | `--unproved` | Required. No proof step runs, and no verdict is written |
-| `--baseline` | Required. The only code generator that `build` takes for Windows. `-O3` is refused |
+| `--baseline` or `-O3` | One of them is required, since a dev build makes no code for Windows yet. `-O3` optimizes, and needs the library's bodies (below) |
 | `--target x86_64-windows` | The target. The default of every `rattle` is `x86_64-linux` |
 | `--library-crates`, `NAME=...rti` | The built standard library, as in [the Linux example](../README.md#building-without-proofs) |
+
+For `-O3`, `build` reads `NAME.rtb` in place of `NAME.rto`. `std\` has no such files, so make them once from the library's sources: `tests/windows/compiler/reference.sh` writes those as `lib\`, here `reference\lib\`.
+
+    $below = @{ core = @(); global = @('core'); os = @('core'); access = @('core', 'os'); heap = @('core', 'access', 'os')
+        alloc = @('core', 'global'); std = @('core', 'access', 'alloc', 'global', 'heap', 'os') }
+    foreach ($n in $names) {
+        $options = @()
+        foreach ($d in $below[$n]) { $options += '--interface', "std\$d.interface", '--codegen-interface', "std\$d.codegen-interface" }
+        .\rattle.exe bodies --target x86_64-windows --library-crates $libraries --crate-name $n `
+            --output "lib\$n.rtb" @options "reference\lib\$n\src\lib.rt"
+    }
+    .\rattle.exe build --unproved -O3 --whole-program --target x86_64-windows `
+        --library-crates $libraries --crate-name app --output hello.exe `
+        @built "app=hello.rt,$libraries"
+
+`--whole-program` compiles only what the program reaches. Without it every crate is compiled in full, the library too, which takes longer. `-O3` reserves about 9 GB of memory for its tables before it starts. With less to reserve it uses fewer threads, and prints a note that says how many.
 
 `build` keeps no cache, so each run compiles your sources again. `--incremental` and `--watch` are refused for Windows. [`tests/windows/build`](../tests/windows/build/README.md) says what else is checked, including a program that is still running when it is built again: Windows will not replace a running file, so the build stops and names it.
 
@@ -114,17 +130,17 @@ Taken from the pages named in each row. The numbers are those of the day they we
 | The standard library | Most system calls have no Windows body yet and answer `-38` (`ENOSYS`). Programs that reach one can fail to link and say which |
 | Programs | Of 441 test programs, 18 are not run on Windows (they say `#![targets("x86_64-linux")]`, or link C or Rust code, or need a signal). Of the 423 that run, 416 give the expected result and 7 are known to fail: raw socket options, `read_vectored` of a pipe, `dup2` onto descriptors 1 and 2, `TcpStream::try_clone`, `UnixStream::pair` and file attributes. Measured on `main` 54f640de4. [The list with each cause](../tests/windows/programs/README.md) |
 | Debugging | The code uses the red zone and has no unwind data, so a Windows exception handler cannot walk its frames. A panic ends the process with `0xC000001D`, and a stack overflow or full heap with `0x80000003` |
-| Windows ARM64 | Not built. [#17](https://github.com/openrattleorg/rattle/issues/17) is folded into [#16](https://github.com/openrattleorg/rattle/issues/16) |
+| Windows ARM64 | Not built. It is part of [#30](https://github.com/rattle-foundation/rattle/issues/30) |
 | Self-rebuild | [`tests/windows/self-build`](../tests/windows/self-build/README.md) checks that the Windows compiler can rebuild itself, byte for byte. It is a test, not part of the steps above |
 
 Other pieces that run on Windows:
 
-- **AnTT** is being ported. Its CI lanes build it on Windows and run its tests there every day (`platforms.yml`, `windows-tests.yml`). They are experimental and not required checks. The checklist lists "AnTT runs on Windows" as `No` ([#289](https://github.com/openrattleorg/rattle/issues/289)). [How its cache tells builds apart on Windows](../../antt/docs/windows-build-id.md).
+- **AnTT** is being ported. Its CI lanes build it on Windows and run its tests there every day (`platforms.yml`, `windows-tests.yml`). They are experimental and not required checks. The checklist lists "AnTT runs on Windows" as `No`. [How its cache tells builds apart on Windows](../../antt/docs/windows-build-id.md).
 - **`cargo rattle`** is a Python script. Cargo looks for `cargo-rattle.exe` on Windows, so run it as `python path\to\cargo-rattle`. [Its README](../../stack/cargo-rattle/README.md#install) says how. Its `test` and `install` commands need Bazel and a Linux compiler.
 
 ## Where to read more
 
-- [`rfcs/0000-windows-target.md`](../../rfcs/0000-windows-target.md): the plan, and why each default was chosen ([#16](https://github.com/openrattleorg/rattle/issues/16), [#294](https://github.com/openrattleorg/rattle/issues/294)).
+- [`rfcs/0000-windows-target.md`](../../rfcs/0000-windows-target.md): the plan, and why each default was chosen ([#30](https://github.com/rattle-foundation/rattle/issues/30)).
 - [`REFERENCE.md`](REFERENCE.md#a-crate): `--target`, `link_windows` and `--image`; [how a program ends on Windows](REFERENCE.md#a-panic-aborts).
 - [`bootstrap/image/windows`](../bootstrap/image/windows/README.md): the DLL, and why its `Cargo.lock` is its own.
 - [`tests/windows`](../tests/windows/): one folder for each thing that is checked on a Windows machine.

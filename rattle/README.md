@@ -1,8 +1,8 @@
 # Rattle
 
-*This README is from upstream. "We" in it means the Rattle authors at Anthropic, not Open Rattle.*
+*This README is from upstream. "We" in it means the Rattle authors at Anthropic, not the maintainers of this project.*
 
-This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, start with [the guide](docs/GUIDE.md). Building the compiler takes hours (see [Building from source](#building-from-source)).
+Rattle is a Rust-like language whose programs can be proved correct. This folder contains the language: its compiler, program logic, standard library and examples. If you are new to Rattle, start with [the guide](docs/GUIDE.md). Building the compiler takes hours (see [Building from source](#building-from-source)).
 
 ## How it works
 
@@ -24,7 +24,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-Rattle proves programs for x86-64 Linux only. A preview of the compiler can also make programs for Windows: they run, and nothing about them is proved ([Rattle on Windows](docs/windows.md)). Other targets are tracked in [ROADMAP.yaml](../docs/project/ROADMAP.yaml). The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+Rattle proves programs for x86-64 Linux only. A preview of the compiler can also make programs for Windows: they run, and nothing about them is proved ([Rattle on Windows](docs/windows.md)). Other targets are tracked in [ROADMAP.md](../ROADMAP.md). The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
 
@@ -54,7 +54,7 @@ build/bank
 
 ## Building from source
 
-Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. One run in this fork took 2 h 28 min on 16 cores ([the record](docs/bootstrap-linux.md)). You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
+Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. One run in this project took 2 h 28 min on 16 cores ([the record](docs/bootstrap-linux.md)). You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
 
 ```sh
 (cd ../antt && rustup target add x86_64-unknown-linux-musl)

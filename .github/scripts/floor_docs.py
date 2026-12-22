@@ -1,11 +1,10 @@
 """Every rule in the floor documents names a check that exists.
 
 The documents live in the folder that project_dir.py names. SECURITY.yaml, ARCHITECTURE.yaml, CICD.yaml, LINT-RULES.yaml
-and OPERATIONS.yaml each hold `enforcement:` (rule key -> refs) and `body:`
+and OWNERSHIP.yaml each hold `enforcement:` (rule key -> refs) and `body:`
 (rule key -> the rule in words). A rule with no ref, a ref with no rule, or a
 ref that does not resolve (same forms as MISTAKES.yaml: test:PATH::NAME,
-gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id) fails. So do UPSTREAM.yaml,
-and OWNERSHIP.yaml. Each document in REQUIRED must exist and
+gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id) fails. Each document in REQUIRED must exist and
 name itself in a `document:` line, and DEVELOPMENT-CHECKS.yaml must list every
 check script in .github/scripts, and only those.
 
@@ -19,15 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mistakes import resolve  # noqa: E402
 from project_dir import PROJECT  # noqa: E402
 
-DOCS = ("SECURITY.yaml", "ARCHITECTURE.yaml", "CICD.yaml", "LINT-RULES.yaml", "OPERATIONS.yaml",
-        "UPSTREAM.yaml", "OWNERSHIP.yaml")
+DOCS = ("SECURITY.yaml", "ARCHITECTURE.yaml", "CICD.yaml", "LINT-RULES.yaml", "OWNERSHIP.yaml")
 
 # The YAML documents every checkout holds; each opens with `document: NAME`.
-REQUIRED = ("FOLDER", "ARCHITECTURE", "README", "DOCUMENTATION", "TODO", "AUDIT", "AUDIT-LOCK",
-            "MISTAKES", "FIXLOG", "LINT-RULES", "OPERATIONS", "CICD", "SECURITY",
-            "RELEASE_NOTES", "HIGHER-MODEL-OPINION", "UPSTREAM", "OWNERSHIP",
-            "DEVELOPMENT-CHECKS", "GUIDANCE-RATIONALE", "PLAN", "REFERENCE",
-            "DECISIONS", "PERFORMANCE", "REDTEST-RESUME")
+REQUIRED = ("ARCHITECTURE", "DOCUMENTATION", "TODO", "MISTAKES", "LINT-RULES", "CICD", "SECURITY", "OWNERSHIP",
+            "DEVELOPMENT-CHECKS")
 
 
 def listed_scripts(text):

@@ -1,7 +1,6 @@
 # lsp
 
-A language server for Rattle source files, `.rt` and `.rs` (issue
-[#1163](https://github.com/openrattleorg/rattle/issues/1163)). An editor starts
+A language server for Rattle source files, `.rt` and `.rs`. An editor starts
 the `lsp` program and speaks the
 [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
 with it over standard input and output. AnTT files have
@@ -13,6 +12,9 @@ with it over standard input and output. AnTT files have
 | Go to definition | The text of the crate, by names and scopes |
 | Hover: the declaration and its doc comment | The same |
 | Completion: variables, items, fields, methods, variants, keywords | The same |
+| Find references | The same, over the workspace if the name is public |
+| Document symbols: fields in their type, methods in their `impl` | The text of the file |
+| Rename | The same as references, and only where no place is in doubt |
 
 ## Errors
 
@@ -35,6 +37,37 @@ lsp -- rattle mir src/lib.rt --crate-name hello --output {out} --interface /path
 
 Without a command, everything else still works.
 
+## What it reads
+
+The files below the workspace's folder, and what the editor has open. A request
+about any other path gets no answer, also if a link in the workspace leads
+there. Of an open file outside the workspace, the files beside it are not read.
+Hidden folders, `target`, `node_modules` and links are not searched.
+
+## Rename
+
+A rename changes the text of one crate, so it must not guess. It is refused, with
+the place and the reason, as soon as one place is in doubt:
+
+- a field or method of a value, as in `p.x`, whose type only the compiler knows;
+- a name with several declarations, or one that belongs to a trait;
+- `P { x }`, which is a field and a variable at once, and `"{x}"` in a string;
+- a name that a contract, a proof, a spec, an attribute or a macro's rule has;
+- a name that another crate of the workspace has;
+- a new name that is already used in one of the files that would change;
+- a file that has the name, but is not UTF-8 or behind a link, which can make it
+  part of another crate too;
+- a file longer than 8 MiB, a folder that can't be opened, or more than 20,000
+  files, as nobody can tell whether the name is there;
+- a file outside the workspace, or one that the editor has open by another path
+  (through a link, or with other capitals), as its unsaved text could be lost.
+
+The answer has the version of each open file, so that the editor can refuse it if
+you have typed since. An editor that can't take versions gets the changes alone.
+
+Expect a refusal for most fields and for many methods. A name that only a macro's output has is not seen, so build the
+crate after a rename.
+
 ## What it does not know
 
 It has no types. `x.len` therefore leads to every field and method `len` of the
@@ -43,6 +76,11 @@ crate, and completion after `x.` offers those of all types; after `self.` and
 and generic parameters are not found. When the crate has no such name, the rest
 of the workspace is searched. The check needs symbolic links, so it runs on
 macOS and Linux only.
+
+For the same reason references show each place that has the name and could mean
+it, which can be too many. Better answers need three things that no step of
+`rattle` prints today: where each name was declared, the type of each
+expression, and which name of AnTT each name in a contract or proof stands for.
 
 ## Use it in an editor
 

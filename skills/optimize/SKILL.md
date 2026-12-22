@@ -18,10 +18,9 @@ Read first:
 
 | File | Why |
 |---|---|
-| `docs/project/OPTIMIZE.yaml` | Earlier rulings. A recorded ruling is settled unless you bring new evidence; open ones come before new work |
+| `docs/project/ARCHITECTURE.yaml` | Settled decisions. A decision stays unless you bring new evidence |
 | `docs/project/MISTAKES.yaml` | Past mistakes and the checks that stop them |
 | `docs/project/TODO.yaml`, `ROADMAP.md` | Planned work the structure must allow |
-| `docs/project/reviews/` | Full reports earlier rulings cite |
 | The area's README and tests | Current contracts |
 
 ## 2. Rule on cohesion, module by module
@@ -72,7 +71,7 @@ When comparing with an upstream project (Rust, Linux and others), read its curre
 
 ## 7. Record the rulings
 
-Record every finding in `docs/project/OPTIMIZE.yaml` with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
+Record every finding in the pull request that carries the review, or in an issue, with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
 
 ## Specialist review (optional)
 

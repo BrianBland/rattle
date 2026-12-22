@@ -1,0 +1,11 @@
+fn main() {
+    let mut words = Vec::new();
+    words.push("Hello");
+    words.push("from");
+    words.push("Rattle");
+    let mut length = 0;
+    for word in &words {
+        length += word.len();
+    }
+    println!("{} ({} letters)", words.join(" "), length);
+}

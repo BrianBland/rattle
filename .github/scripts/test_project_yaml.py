@@ -73,5 +73,43 @@ class Checker(unittest.TestCase):
             C.load("a: 1\n  b: 2\n")
 
 
+class YamlFiles(unittest.TestCase):
+    """Every *.yaml of docs/project and docs/templates is YAML, not only what the project's own reader takes."""
+
+    def planted(self, text):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "docs/project").mkdir(parents=True)
+        (root / "docs/templates").mkdir(parents=True)
+        (root / "docs/project/X.yaml").write_text(text, encoding="utf-8")
+        return root
+
+    def test_the_repository_has_none_that_is_not_yaml(self):
+        self.assertEqual(Y.yaml_problems(), [])
+        self.assertEqual(Y.yaml_problems(use_pyyaml=False), [])
+
+    def test_a_value_in_no_quotes_with_a_colon_is_found_without_a_parser(self):
+        root = self.planted("schema: x\nstack: a.py (checks: a bug each)\nok: 'a: b'\nblock: |\n  not: a problem\n")
+        problems = Y.yaml_problems(root, use_pyyaml=False)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("docs/project/X.yaml:2", problems[0])
+
+    def test_the_same_fault_is_found_by_a_real_parser(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("PyYAML is not installed here")
+        root = self.planted("schema: x\nstack: a.py (checks: a bug each)\n")
+        problems = Y.yaml_problems(root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("docs/project/X.yaml:2", problems[0])
+
+    def test_quotes_make_it_pass(self):
+        root = self.planted('schema: x\nstack: "a.py (checks: a bug each)"\n')
+        self.assertEqual(Y.yaml_problems(root, use_pyyaml=False), [])
+        self.assertEqual(Y.yaml_problems(root), [])
+
+
+
 if __name__ == "__main__":
     unittest.main()

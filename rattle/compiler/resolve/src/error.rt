@@ -96,6 +96,8 @@ pub enum Error {
     NotTransparent,
     BadAlignment,
     NotDerivable,
+    OrdDerivedLater,
+    RenamedDerive,
     DefaultVariant,
     UnknownLangItem,
     DuplicateLangItem,
@@ -360,6 +362,10 @@ impl Error {
                 "`transparent` has to be the only `repr`, and all fields but one have to be `()` or `PhantomData`",
             Error::BadAlignment => "an alignment is a power of two, up to 4096",
             Error::NotDerivable => "this trait can't be derived",
+            Error::OrdDerivedLater =>
+                "not supported yet: a `PartialOrd` that is derived before `Ord`, in another attribute, which compares field by field (derive both in one attribute, and it calls `cmp`)",
+            Error::RenamedDerive =>
+                "not supported yet: a derive whose name is imported for another trait that can be derived (give that import a name of its own)",
             Error::DefaultVariant =>
                 "`derive(Default)` on an enum goes with `#[default]` on one unit variant",
             Error::UnknownLangItem => "unknown lang item",

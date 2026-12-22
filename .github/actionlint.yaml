@@ -1,0 +1,7 @@
+# GitHub knows `queue: max` for a concurrency group since May 2026
+# (https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/).
+# actionlint 1.7.12 does not. Only this message, only in this file; remove it when actionlint learns the key.
+paths:
+  .github/workflows/tasks.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

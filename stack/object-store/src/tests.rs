@@ -675,3 +675,120 @@ fn the_signature_matches_the_request_as_it_is_sent() {
         assert!(field("authorization").ends_with(&format!("Signature={signature}")), "{key}: {sent}");
     }
 }
+
+#[test]
+fn session_token_is_redacted_and_signed() {
+    let base = example_credentials();
+    let temp = example_credentials().with_session_token("not-a-secret-sts-session-token");
+
+    let debug = format!("{temp:?}");
+    assert!(!debug.contains("not-a-secret-sts-session-token"), "session token leaked in Debug: {debug}");
+    assert!(!debug.contains("wJalrXUtnFEMI"), "secret key leaked in Debug: {debug}");
+    assert!(debug.contains("session_token"), "{debug}");
+    assert!(debug.contains("[redacted]"), "{debug}");
+
+    let d = example_date();
+    let headers = [Header::new("content-type", "application/x-amz-json-1.1")];
+    let signed_base = sigv4::sign(
+        &base,
+        "POST",
+        "/",
+        "",
+        &headers,
+        b"{}",
+        &d,
+        "us-east-1",
+        "secretsmanager",
+        "secretsmanager.us-east-1.amazonaws.com",
+    );
+    let signed_temp = sigv4::sign(
+        &temp,
+        "POST",
+        "/",
+        "",
+        &headers,
+        b"{}",
+        &d,
+        "us-east-1",
+        "secretsmanager",
+        "secretsmanager.us-east-1.amazonaws.com",
+    );
+    assert!(
+        signed_temp.authorization.contains(
+            "SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
+        ),
+        "{}",
+        signed_temp.authorization
+    );
+    assert_ne!(signed_base.authorization, signed_temp.authorization);
+
+    // Independently verify the signature includes x-amz-security-token in the canonical request.
+    let all_headers = [
+        Header::new("content-type", "application/x-amz-json-1.1"),
+        Header::new("host", "secretsmanager.us-east-1.amazonaws.com"),
+        Header::new("x-amz-content-sha256", &signed_temp.content_sha256),
+        Header::new("x-amz-date", &signed_temp.amz_date),
+        Header::new("x-amz-security-token", "not-a-secret-sts-session-token"),
+    ];
+    let (canonical, _) =
+        sigv4::canonical_request_for_test("POST", "/", "", &all_headers, &signed_temp.content_sha256);
+    let scope = format!("{}/us-east-1/secretsmanager/aws4_request", d.date_stamp());
+    let to_sign = sigv4::string_to_sign_for_test(&d, &scope, &canonical);
+    let key = sigv4::signing_key_for_test(temp.secret(), &d.date_stamp(), "us-east-1", "secretsmanager");
+    let expected_sig: String =
+        crypto::hmac_sha256(&key, to_sign.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        signed_temp.authorization.ends_with(&format!("Signature={expected_sig}")),
+        "{}",
+        signed_temp.authorization
+    );
+}
+
+#[test]
+fn an_https_endpoint_stays_https_and_a_bare_host_is_http() {
+    for (endpoint, start) in [
+        ("https://s3.eu-north-1.amazonaws.com", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("https://s3.eu-north-1.amazonaws.com/", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("localhost:9000", "http://localhost:9000/my-bucket/a?"),
+        ("http://localhost:9000", "http://localhost:9000/my-bucket/a?"),
+    ] {
+        let store = Store::new(test_config(endpoint.to_string()));
+        let url = store.presign_get("a", &example_date(), 60).unwrap();
+        assert!(url.starts_with(start), "{endpoint}: {url}");
+    }
+}
+
+#[test]
+fn an_https_endpoint_without_roots_sends_nothing() {
+    let (listener, address) = bind();
+    listener.set_nonblocking(true).unwrap();
+    let store = Store::new(test_config(format!("https://{address}")));
+    assert!(store.put("a", b"secret", &example_date()).is_err());
+    assert!(listener.accept().is_err(), "a connection was made");
+}
+
+#[test]
+fn a_session_token_is_not_put_on_a_plain_http_request_to_another_machine() {
+    let date = Date { year: 2026, month: 12, day: 22, hour: 10, minute: 0, second: 0 };
+    let presigned = |endpoint: &str, token: bool| {
+        let credentials = Credentials::new("id", "secret");
+        let credentials = if token { credentials.with_session_token("token".to_string()) } else { credentials };
+        let store = Store::new(Config {
+            endpoint: endpoint.to_string(),
+            region: "us-east-1".to_string(),
+            bucket: "bucket".to_string(),
+            credentials,
+            service: "s3".to_string(),
+        });
+        store.presign_get("key", &date, 60)
+    };
+    for endpoint in ["192.0.2.1:9000", "http://192.0.2.1", "http://store.example", "http://localhost.example"] {
+        assert!(matches!(presigned(endpoint, true), Err(Error::Client(_))), "{endpoint}");
+        assert!(presigned(endpoint, false).is_ok(), "{endpoint}");
+    }
+    // A user part is refused before that, by the URL parser.
+    assert!(presigned("http://user@localhost", true).is_err());
+    for endpoint in ["localhost:9000", "LOCALHOST:9000", "http://127.0.0.1:9000", "http://[::1]:9000", "https://store.example"] {
+        assert!(presigned(endpoint, true).is_ok(), "{endpoint}");
+    }
+}

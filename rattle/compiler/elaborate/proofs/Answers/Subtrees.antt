@@ -10,7 +10,10 @@ from Rattle.elaborate.crate.needs {𝓁} use
     subtrees-impl-Exprs-a-enter_fields-loop-field-preserved-goal,
     subtrees-impl-Exprs-a-enter_fields-push-requires-goal,
     subtrees-impl-Patterns-a-enter-loop-part-preserved-goal,
-    subtrees-impl-Patterns-a-enter-push-requires-goal
+    subtrees-impl-Patterns-a-enter-push-requires-goal,
+    subtrees-impl-Patterns-a-enter_elements-loop-index-2-preserved-goal,
+    subtrees-impl-Patterns-a-enter_elements-loop-index-preserved-goal,
+    subtrees-impl-Patterns-a-enter_elements-push-then-index-eq4294967295-requires-goal
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
 
@@ -46,5 +49,23 @@ subtrees-impl-Patterns-a-enter-push-requires known =
 pub subtrees-impl-Patterns-a-enter-loop-part-preserved :
     subtrees-impl-Patterns-a-enter-loop-part-preserved-goal
 subtrees-impl-Patterns-a-enter-loop-part-preserved known =
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub subtrees-impl-Patterns-a-enter_elements-push-then-index-eq4294967295-requires :
+    subtrees-impl-Patterns-a-enter_elements-push-then-index-eq4294967295-requires-goal
+subtrees-impl-Patterns-a-enter_elements-push-then-index-eq4294967295-requires known =
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub subtrees-impl-Patterns-a-enter_elements-loop-index-preserved :
+    subtrees-impl-Patterns-a-enter_elements-loop-index-preserved-goal
+subtrees-impl-Patterns-a-enter_elements-loop-index-preserved known =
+    first_of
+      (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))
+
+pub subtrees-impl-Patterns-a-enter_elements-loop-index-2-preserved :
+    subtrees-impl-Patterns-a-enter_elements-loop-index-2-preserved-goal
+subtrees-impl-Patterns-a-enter_elements-loop-index-2-preserved known =
     first_of
       (grind_qf, grind usual, search bounds, grind (usual, common_steps), grind (usual, elements))

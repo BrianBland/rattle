@@ -1,6 +1,6 @@
 # ui-desktop
 
-Desktop windows for [`ui-state`](../ui-state/README.md) apps ([#261](https://github.com/openrattleorg/rattle/issues/261)).
+Desktop windows for [`ui-state`](../ui-state/README.md) apps.
 The app runs in the program itself as native code, with files, threads and sockets at hand, and the system's own web
 view shows it. No browser is bundled, nothing is compiled to WebAssembly and no port is opened.
 
@@ -139,8 +139,7 @@ up in the keyboard layout in use when it is registered, and stays on that key if
 
 ## Features of macOS
 
-A component calls a feature of the system through [`ui_desktop::native`](src/native.rs)
-([#350](https://github.com/openrattleorg/rattle/issues/350)):
+A component calls a feature of the system through [`ui_desktop::native`](src/native.rs):
 
 ```rust
 native::call(Badge("3".into()))      // a label on the Dock icon: Ok(Some("3")) is what macOS then shows

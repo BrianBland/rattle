@@ -23,7 +23,7 @@ which the packages appear. Both must still select shared 1.4.0.
 Compare version components as numbers. Within major version zero the
 minor versions must also match, so 0.2.0 and 0.3.0 conflict.
 
-**Proposed decision for [#405](https://github.com/openrattleorg/rattle/issues/405#issuecomment-7889306376).**
+**Proposed decision for the package index ([#28](https://github.com/rattle-foundation/rattle/issues/28)).**
 If the minimum is yanked, take the next live compatible version
 (`yanked-minimum`). Refuse if none exists (`exhausted`), even when a
 newer major version is available. These examples cover new resolution.

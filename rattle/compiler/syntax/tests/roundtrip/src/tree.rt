@@ -1,0 +1,257 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The leaves of a parsed tree, with the bodies and the items in bodies that the parser leaves to be parsed
+//! apart, and a signature of the tree's shape.
+
+use base::Span;
+use syntax::{AnyNode, Form, Input, Nonterminal, Scratch, TokenKind};
+
+/// One node as the signature has it. A leaf has its tokens, with one space between them.
+#[derive(Clone)]
+pub struct Shape {
+    /// Where it starts in the whole text. Two shapes are the same whatever this is.
+    pub at: usize,
+    pub form: Form,
+    pub token: TokenKind,
+    pub children: usize,
+    pub text: String,
+}
+
+impl Shape {
+    pub fn is_same(&self, other: &Shape) -> bool {
+        self.form == other.form && self.token == other.token && self.children == other.children && self.text == other.text
+    }
+
+    /// The numbers of its form and its token, which is what these types let us show.
+    pub fn show(&self) -> String {
+        format!("{} {} children {} text [{}]", crate::names::form(self.form), crate::names::token(self.token), self.children, self.text)
+    }
+}
+
+pub struct Walked {
+    /// Where a node starts or ends, in the whole text.
+    pub edges: Vec<usize>,
+    /// The tokens that a node's text has outside its children, and that carry a name, a number or a text:
+    /// the form, the token's kind, its text, and where it is. A keyword is implied by the form, but
+    /// these are not.
+    pub implied: Vec<(Form, TokenKind, String, usize, bool)>,
+    /// Children that are out of order, overlap or lie outside their parent.
+    pub disorder: Vec<String>,
+    pub shapes: Vec<Shape>,
+    /// Something that the walk could not read, such as a body that does not parse.
+    pub failure: Option<String>,
+}
+
+impl Walked {
+    pub fn new() -> Self {
+        Walked { edges: Vec::new(), implied: Vec::new(), disorder: Vec::new(), shapes: Vec::new(), failure: None }
+    }
+}
+
+fn fail(walked: &mut Walked, why: String) {
+    if walked.failure.is_none() {
+        walked.failure = Some(why);
+    }
+}
+
+/// How deep bodies and items in bodies may nest, so that a walk ends.
+const MAX_NESTING: usize = 64;
+
+/// Adds the nodes of the tree below `root`, whose offsets start at `base` in `text`.
+pub fn walk(root: AnyNode<'_>, base: usize, text: &str, walked: &mut Walked, nesting: usize) {
+    // Each function's body has its own tree, to be walked where the body is.
+    let mut bodies: Vec<(usize, syntax::BodyText<'_>)> = Vec::new();
+    let mut pending: Vec<AnyNode<'_>> = vec![root];
+    while let Some(node) = pending.pop() {
+        let span: Span = node.span();
+        let (start, len) = (span.start() as usize, span.len() as usize);
+        let children = node.children();
+        let form = node.form();
+        if len == 0 && children.len() == 0 {
+            continue;
+        }
+        if form == Form::Function
+            && let Some(body) = node.function_body()
+        {
+            bodies.push((body.span().start() as usize, body));
+        }
+        walked.edges.push(base + start);
+        walked.edges.push(base + start + len);
+
+        if children.len() > 0 {
+            let gaps = gaps_of(node, base, text, walked);
+            walked.shapes.push(Shape { at: base + start, form, token: node.token(), children: children.len(), text: gaps });
+            let mut index = children.len();
+            while index > 0 {
+                index -= 1;
+                pending.push(children.element(index));
+            }
+            continue;
+        }
+
+        let is_body = bodies.iter().any(|it| it.0 == start && it.1.span().len() as usize == len);
+        let is_item = form == Form::ItemStatement;
+        let shape_text = if is_body || is_item { String::new() } else { stripped(part(text, base + start, base + start + len)) };
+        walked.shapes.push(Shape { at: base + start, form, token: node.token(), children: 0, text: shape_text });
+        if is_body {
+            if let Some(position) = bodies.iter().position(|it| it.0 == start) {
+                let (_, body) = bodies.swap_remove(position);
+                walk_body(body, base + start, base + start + len, text, walked, nesting);
+            }
+        } else if is_item {
+            walk_item(base + start, base + start + len, text, walked, nesting);
+        }
+    }
+}
+
+/// What the text of a node has outside its children, as the tokens between them, with a bar for each child.
+/// It finds the children that are out of order, and the tokens that no child holds and that are no keywords.
+fn gaps_of(node: AnyNode<'_>, base: usize, text: &str, walked: &mut Walked) -> String {
+    let span = node.span();
+    let (start, end) = (base + span.start() as usize, base + (span.start() + span.len()) as usize);
+    let children = node.children();
+    let (mut shown, mut at) = (String::new(), start);
+    for index in 0..children.len() {
+        let child = children.element(index).span();
+        let (from, to) = (base + child.start() as usize, base + (child.start() + child.len()) as usize);
+        if child.len() == 0 {
+            shown.push_str(" . ");
+            continue;
+        }
+        if from < at || to > end {
+            walked.disorder.push(format!(
+                "child {index} of {} children, at bytes {from}..{to}, is {} the parent's bytes {start}..{end} or the child before it, which ends at {at}",
+                children.len(),
+                if to > end { "outside" } else { "before the end of" }
+            ));
+            continue;
+        }
+        add_gap(node.form(), text, at, from, &mut shown, walked);
+        shown.push_str(" | ");
+        at = to;
+    }
+    add_gap(node.form(), text, at, end, &mut shown, walked);
+    shown
+}
+
+/// Tokens that say something by themselves: names, numbers, texts, lifetimes, and the keywords, which a form
+/// may imply but a modifier such as `mut` or `unsafe` has to be a leaf.
+pub fn is_content(kind: TokenKind) -> bool {
+    matches!(kind, TokenKind::Identifier | TokenKind::Number | TokenKind::Quoted | TokenKind::Lifetime | TokenKind::Reserved | TokenKind::Unknown)
+        || (kind as usize >= TokenKind::Underscore as usize && kind as usize <= TokenKind::While as usize)
+}
+
+/// The words that start an attribute which says nothing of what a program means. The grammar reads such a
+/// hint where no real attribute may stand, and leaves it out of the tree (`specs/Hints.antt`).
+const HINTS: &[&str] = &["allow", "deny", "expect", "forbid", "warn", "doc", "cold", "inline", "clippy", "diagnostic", "rattlefmt"];
+
+fn add_gap(form: Form, text: &str, from: usize, to: usize, shown: &mut String, walked: &mut Walked) {
+    let found = tokens(part(text, from, to));
+    let mut index = 0;
+    while index < found.len() {
+        let (first, last, kind) = found[index];
+        let word = part(text, from + first, from + last);
+        if kind == TokenKind::Pound {
+            let open = if matches!(found.get(index + 1), Some(it) if it.2 == TokenKind::Bang) { index + 2 } else { index + 1 };
+            let head = found.get(open + 1).map(|it| part(text, from + it.0, from + it.1)).unwrap_or("");
+            if matches!(found.get(open), Some(it) if it.2 == TokenKind::OpenBracket) && HINTS.contains(&head) {
+                // Skip to the bracket that closes it.
+                let mut depth = 0;
+                while open + 1 < found.len() && index < found.len() {
+                    match found[index].2 {
+                        TokenKind::OpenBracket => depth += 1,
+                        TokenKind::CloseBracket => depth -= 1,
+                        _ => {}
+                    }
+                    index += 1;
+                    if depth == 0 && index > open {
+                        break;
+                    }
+                }
+                shown.push_str("#[hint] ");
+                continue;
+            }
+        }
+        shown.push_str(word);
+        shown.push(' ');
+        let before_colon = matches!(found.get(index + 1), Some(next) if next.2 == TokenKind::Colon);
+        if is_content(kind) {
+            walked.implied.push((form, kind, word.to_string(), from + first, before_colon));
+        }
+        index += 1;
+    }
+}
+
+fn part(text: &str, start: usize, end: usize) -> &str {
+    text.get(start..end).unwrap_or("")
+}
+
+fn walk_body(body: syntax::BodyText<'_>, start: usize, end: usize, text: &str, walked: &mut Walked, nesting: usize) {
+    if nesting >= MAX_NESTING {
+        fail(walked, format!("nesting deeper than {MAX_NESTING}"));
+        return;
+    }
+    let mut scratch = Scratch::new();
+    let parsed = match syntax::parse_body_text(body, &mut scratch) {
+        Ok(parsed) => parsed,
+        Err((span, error)) => {
+            fail(walked, format!("a body at byte {start} does not parse: {error:?} at {}", span.start()));
+            return;
+        }
+    };
+    walked.shapes.push(Shape { at: start, form: Form::Block, token: TokenKind::End, children: 0, text: "body".to_string() });
+    walk(parsed.root(), start, text, walked, nesting + 1);
+    walked.shapes.push(Shape { at: end, form: Form::Block, token: TokenKind::End, children: 0, text: "end of body".to_string() });
+}
+
+/// An item in a body, which the parser leaves as text.
+fn walk_item(start: usize, end: usize, text: &str, walked: &mut Walked, nesting: usize) {
+    if nesting >= MAX_NESTING {
+        fail(walked, format!("nesting deeper than {MAX_NESTING}"));
+        return;
+    }
+    let written = part(text, start, end);
+    let piece = match syntax::parse_piece(Nonterminal::Item, Input::source(written)) {
+        Ok(piece) => piece,
+        Err((span, error)) => {
+            fail(walked, format!("an item at byte {start} does not parse: {error:?} at {}", span.start()));
+            return;
+        }
+    };
+    walked.shapes.push(Shape { at: start, form: Form::Item, token: TokenKind::End, children: 0, text: "inner item".to_string() });
+    walk(piece.root(), start, text, walked, nesting + 1);
+    walked.shapes.push(Shape { at: start, form: Form::Item, token: TokenKind::End, children: 0, text: "end of inner item".to_string() });
+}
+
+/// The tokens of a text, with one space between them. Space and comments are gone.
+pub fn stripped(text: &str) -> String {
+    let mut out = String::new();
+    for (start, end, _) in tokens(text) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(part(text, start, end));
+    }
+    out
+}
+
+/// What the lexer finds in a text: each token's start and end, and its kind.
+pub fn tokens(text: &str) -> Vec<(usize, usize, TokenKind)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        at += syntax::trivia_len(&bytes[at..]);
+        if at >= bytes.len() {
+            break;
+        }
+        let (kind, len) = syntax::first_token(&bytes[at..]);
+        if kind == TokenKind::End || len == 0 {
+            break;
+        }
+        found.push((at, at + len, kind));
+        at += len;
+    }
+    found
+}

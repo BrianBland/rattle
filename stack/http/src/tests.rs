@@ -317,10 +317,15 @@ fn the_proved_reader_and_the_one_by_lines_agree_on_every_head_and_its_neighbours
         }
     }
     // Heads made by a small generator: parts from a list, glued with line ends that are right or wrong.
-    let parts: [&[u8]; 24] = [
+    let parts: [&[u8]; 36] = [
         b"GET", b"POST", b"G@T", b"", b"/", b"/a?b=c", b"*", b"http://h/", b"HTTP/1.1", b"HTTP/1.0", b"HTTP/2.0", b"HTTP/1.x",
         b"Host: a", b"host:b:80", b"HOST: [::1]:8080", b"Host: a b", b"X: y", b"X : y", b" X: y", b"Content-Length: 1",
         b"Transfer-Encoding: chunked", b"Transfer-Encoding: gzip", b"A:\tb \t", b"\xc3\xa9: x",
+        // the ways to give a body two readings
+        b"content-length: 1", b"Content-Length: 2", b"Content-Length: 01", b"Content-Length: +1", b"Content-Length: 1 1",
+        b"Content-Length:", b"Content-Length: 18446744073709551615", b"Content-Length: 18446744073709551616",
+        b"Transfer-Encoding: chunked, chunked", b"TRANSFER-encoding: Chunked", b"Transfer-Encoding: identity, chunked",
+        b"Transfer-Encoding:",
     ];
     let ends: [&[u8]; 4] = [b"\r\n", b"\n", b"\r", b" "];
     let mut seed = 0x2545_f491_4f6c_dd1du64;
@@ -339,7 +344,7 @@ fn the_proved_reader_and_the_one_by_lines_agree_on_every_head_and_its_neighbours
                     input.extend_from_slice(parts[[0, 4, 8][j] + next(4)]);
                     input.extend_from_slice(if next(8) == 0 { b"  " } else { b" " });
                 } else {
-                    input.extend_from_slice(parts[12 + next(12)]);
+                    input.extend_from_slice(parts[12 + next(24)]);
                     input.extend_from_slice(ends[if next(6) == 0 { next(4) } else { 0 }]);
                 }
             }
@@ -640,4 +645,58 @@ fn a_response_built_again_can_carry_the_takeover_of_another_101() {
     // Only a 101 carries one, and a source without one gives none.
     assert!(!Response::new(200).with_takeover_of(&Response::new(101).switching(|_, _| {})).is_switching());
     assert!(!Response::new(101).with_takeover_of(&Response::new(101)).is_switching());
+}
+
+/// Where the body ends is read by `head::read`, which is proved to give one reading or none (`Framing.antt`). Each head
+/// here is a way to give a body two readings, or a plain one.
+#[test]
+fn a_body_has_one_reading_or_the_head_is_refused() {
+    let post = |fields: &str| format!("POST / HTTP/1.1\r\nHost: a\r\n{fields}\r\n");
+    let framing = |head: &str| match parse(head.as_bytes()) {
+        Ok(Parsed::Done(request, _)) => Ok(request.framing().unwrap()),
+        Ok(Parsed::Incomplete) => panic!("{head:?} is incomplete"),
+        Err(refused) => Err(refused),
+    };
+    let ok: [(&str, Framing); 8] = [
+        ("", Framing::Length(0)),
+        ("Content-Length: 5\r\n", Framing::Length(5)),
+        ("content-LENGTH:\t5 \r\n", Framing::Length(5)),
+        ("Content-Length: 5\r\nContent-Length: 05\r\n", Framing::Length(5)),
+        ("Content-Length: 18446744073709551615\r\n", Framing::Length(usize::MAX)),
+        ("Transfer-Encoding: chunked\r\n", Framing::Chunked),
+        ("TRANSFER-encoding: ChUnKeD\r\n", Framing::Chunked),
+        ("X: y\r\nTransfer-Encoding:  chunked\t\r\n", Framing::Chunked),
+    ];
+    for (fields, want) in ok {
+        let head = post(fields);
+        assert_eq!(framing(&head), Ok(want), "{head:?}");
+    }
+    let malformed = [
+        "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n",
+        "Transfer-Encoding: chunked\r\nContent-Length: 5\r\n",
+        "Content-Length: 5\r\nContent-Length: 6\r\n",
+        "Content-Length: 6\r\nContent-Length: 5\r\n",
+        "Content-Length: 5, 5\r\n",
+        "Content-Length: +5\r\n",
+        "Content-Length: -5\r\n",
+        "Content-Length: 5 5\r\n",
+        "Content-Length: 0x5\r\n",
+        "Content-Length:\r\n",
+        "Content-Length: 18446744073709551616\r\n",
+        "Transfer-Encoding: chunked, chunked\r\n",
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
+        "Transfer-Encoding: chunked,\r\n",
+        "Transfer-Encoding:\r\n",
+        "Transfer-Encoding : chunked\r\n",
+        " Transfer-Encoding: chunked\r\n",
+    ];
+    for fields in malformed {
+        let head = post(fields);
+        assert_eq!(framing(&head), Err(Refused::Malformed), "{head:?}");
+    }
+    for fields in ["Transfer-Encoding: gzip\r\n", "Transfer-Encoding: gzip, chunked\r\n", "Transfer-Encoding: identity\r\n"] {
+        let head = post(fields);
+        assert_eq!(framing(&head), Err(Refused::Unsupported), "{head:?}");
+    }
+    assert_eq!(framing("POST / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n"), Err(Refused::Malformed));
 }

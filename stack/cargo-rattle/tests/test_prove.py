@@ -1,0 +1,691 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for `prove`: the steps that it runs, in what order and with which arguments, and above all
+when it refuses. The compiler is a stand-in (`_prove_exec`, the one place where `prove` starts it),
+so no proof kit of a real compiler is needed. A last layer runs the real compiler, and only when
+$RATTLE_COMPILER names a compiler package that has a `prove/` folder.
+
+The rule that these tests keep: a missing or changed file of the kit, a step that fails, and a step
+that leaves no output are each a refusal, and the word `Proved` is printed only after every step
+has run. `Controls` plants each fault in the check itself and shows that its test would then fail.
+
+Run: python3 -m unittest discover -s tests -v
+"""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_build import Base, make_compiler, write
+from test_cargo_rattle import cargo_rattle
+
+LIBRARY = ["core", "os", "access", "global", "alloc", "heap", "std"]
+LIB_DEPS = {"core": [], "os": ["core"], "global": ["core"], "access": ["core", "os"],
+            "alloc": ["core", "global"], "heap": ["core", "access", "os"],
+            "std": ["core", "access", "alloc", "global", "heap", "os"]}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def make_kit(compiler):
+    """prove/ beside the stand-in compiler: the files that a kit has, each as KIT.json lists it."""
+    kit = Path(compiler) / "prove"
+    recipe = []
+    for name in LIBRARY:
+        args = ["interface", "--crate-name", name]
+        for dep in LIB_DEPS[name]:
+            args += ["--interface", "bazel-out/k8-fastbuild/bin/library/%s/%s.rti" % (dep, dep)]
+        recipe.append({"label": "//library/%s:%s" % (name, name), "mnemonic": "RattleInterface",
+                       "args": args, "copy_from": None, "writes": []})
+    for label, hashes in (("//bazel:checked_logic", "logic.hashes"), ("//bazel:checked_linux_logic", "linux_logic.hashes")):
+        logic = ["logic", "--logic-hashes", hashes, "--logic", "std=antt/lib/src", "--logic", "native=antt/lib/native/src"]
+        if "linux" in label:
+            logic += ["--logic", "RattleLinuxHost=logic/linux/host/src"]
+        recipe.append({"label": label, "mnemonic": "RattleLogic", "args": logic, "copy_from": None, "writes": []})
+    write(kit / "recipe.json", json.dumps(recipe))
+    write(kit / "logic.hashes", "std x\n")
+    write(kit / "linux_logic.hashes", "std x\n")
+    write(kit / "source/antt/lib/src/Lib.antt", "-- logic\n")
+    write(kit / "source/antt/lib/native/src/Lib.antt", "-- native\n")
+    write(kit / "source/logic/linux/host/src/Lib.antt", "-- host\n")
+    write(kit / "prebuilt/checked_logic/libraries", "x")
+    write(kit / "prebuilt/checked_linux_logic/libraries", "x")
+    for name in LIBRARY:
+        for ext in ("rti", "rtc", "rtb", "contracts", "contracts.below", "contracts.layouts",
+                    "contracts.records", "theorem", "typing"):
+            write(kit / "prebuilt/library" / name / ("%s.%s" % (name, ext)), "%s %s" % (name, ext))
+    seal(compiler)
+    return kit
+
+
+def seal(compiler):
+    """Writes KIT.json for what prove/ holds now, for the stand-in compiler."""
+    kit = Path(compiler) / "prove"
+    files = {}
+    for base, _, names in os.walk(kit):
+        for n in names:
+            p = Path(base) / n
+            rel = p.relative_to(kit).as_posix()
+            if rel != "KIT.json":
+                files[rel] = [p.stat().st_size, sha(p.read_bytes())]
+    exe = Path(compiler) / cargo_rattle.compiler_names()[0]
+    data = {"format": 1, "compiler_sha256": sha(exe.read_bytes()), "library": LIBRARY, "files": files}
+    write(kit / "KIT.json", json.dumps(data))
+
+
+class Exec:
+    """The stand-in for `_prove_exec`: records each command and writes what that step writes."""
+
+    def __init__(self):
+        self.calls = []
+        self.fail_on = None  # a step name, like `theorem`
+        self.fail_at = None  # the number of the call that fails
+        self.silent_on = None  # a step that ends with status 0 and writes nothing
+        self.say_on = None  # (step, text): a step that says this on stderr and succeeds
+        self.envs = []  # the environment of each step
+        self.after = None  # called with the number of the call, once the call has been recorded
+
+    def __call__(self, command, cwd, env, what):
+        self.calls.append((list(command), Path(cwd)))
+        self.envs.append(dict(env))
+        if self.after:
+            self.after(len(self.calls))
+        step = command[1]
+        if self.say_on and step == self.say_on[0]:
+            return 0, "", self.say_on[1]
+        if step == self.fail_on or self.fail_at == len(self.calls):
+            return 1, "", "error: `small` has goals that its tactic doesn't prove\n"
+        if step == self.silent_on:
+            return 0, "", ""
+        for flag in ("--output", "--codegen-output", "--export-output"):
+            if flag in command:
+                path = Path(command[command.index(flag) + 1])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"out")
+                if step == "contracts" and flag == "--output":
+                    for suffix in (".below", ".layouts", ".records"):
+                        Path(str(path) + suffix).write_bytes(b"out")
+        return 0, "", ""
+
+    def steps(self):
+        return [c[1] for c, _ in self.calls]
+
+    def words(self, i, flag):
+        c = self.calls[i][0]
+        return [c[j + 1] for j, w in enumerate(c) if w == flag]
+
+
+class ProveBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.kit = make_kit(self.compiler)
+        self.exec = Exec()
+        patcher = mock.patch.object(cargo_rattle, "_prove_exec", self.exec)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def package(self, folder, crates, name="app"):
+        """A package: `crates` is {name: (kind, deps, {file: text})}."""
+        folder = Path(folder)
+        entries = {}
+        for crate, (kind, deps, files) in crates.items():
+            entries[crate] = {"path": "crates/" + crate, "deps": deps}
+            root = "main.rt" if kind == "bin" else "lib.rt"
+            write(folder / "crates" / crate / "src" / root, "fn f() {}\n")
+            for rel, text in files.items():
+                write(folder / "crates" / crate / rel, text)
+        write(folder / "Rattle.json", json.dumps({"name": name, "version": "0.1.0", "crates": entries}))
+        return folder
+
+    def prove(self, folder, *extra):
+        return self.run_in(folder, "prove", "--compiler", str(self.compiler), *extra)
+
+
+class Steps(ProveBase):
+    def test_a_library_runs_the_steps_of_the_rules_in_order(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {
+            "specs/Lib.antt": "-- s\n", "proofs/Lib.antt": "-- p\n", "proofs/Invariants.antt": "-- i\n"})})
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(self.exec.steps(), ["interface", "theorem", "contracts", "theorem", "typing"])
+        self.assertIn("Proved `sift`", err)
+        # the tests' theorem has the proofs, the specs and --tests; the crate's own has --contracts of its own
+        tests = self.exec.calls[1][0]
+        self.assertIn("--tests", tests)
+        self.assertEqual(self.exec.words(1, "--spec")[0].split("=")[0], "Lib.antt")
+        self.assertEqual([w.split("=")[0] for w in self.exec.words(1, "--antt")], ["Invariants.antt", "Lib.antt"])
+        self.assertEqual(self.exec.words(2, "--library-crates"), [",".join(LIBRARY)])
+        contracts = [Path(c).name for c in self.exec.words(2, "--contracts")]
+        self.assertEqual(contracts, ["%s.contracts" % n for n in LIBRARY])
+        own = [Path(c).name for c in self.exec.words(3, "--contracts")]
+        self.assertEqual(own[-1], "sift.contracts")
+        typing = [Path(c).name for c in self.exec.words(4, "--contracts")]
+        self.assertEqual(typing, ["%s.contracts" % n for n in LIBRARY])
+        self.assertIn("--untracked", self.exec.calls[3][0])
+
+    def test_every_step_gets_the_logic_of_the_kit_and_a_checked_logic(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        self.assertEqual(self.prove(pkg)[0], 0)
+        for i in (1, 2, 3, 4):
+            self.assertEqual(Path(self.exec.words(i, "--logic-hashes")[0]).name, "logic.hashes")
+            self.assertEqual(Path(self.exec.words(i, "--checked-logic")[0]).name, "checked_logic")
+            logic = self.exec.words(i, "--logic")
+            self.assertTrue(all(str(self.kit / "source") in w for w in logic), logic)
+
+    def test_a_crate_that_names_another_gets_its_contracts_and_comes_after_it(self):
+        pkg = self.package(self.work / "p", {
+            "app_b": ("lib", ["std", "app_a"], {}), "app_a": ("lib", ["std"], {})})
+        self.assertEqual(self.prove(pkg)[0], 0)
+        names = [Path(c[c.index("--output") + 1]).name for c, _ in self.exec.calls if c[1] == "interface"]
+        self.assertEqual(names, ["app_a.rti", "app_b.rti"])
+        b_contracts = [c for c, _ in self.exec.calls if c[1] == "contracts" and "app_b" in c]
+        self.assertIn("app_a.contracts", [Path(w).name for w in b_contracts[0]])
+        typing = [c for c, _ in self.exec.calls if c[1] == "typing" and "app_b" in c][0]
+        order = [Path(w).name for w in typing if w.endswith(".contracts")]
+        self.assertEqual(order, ["%s.contracts" % n for n in LIBRARY] + ["app_a.contracts"])
+
+    def test_a_program_gets_a_verdict_over_the_theorems_in_postorder(self):
+        pkg = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(self.exec.steps(), ["interface", "bodies", "theorem", "theorem", "verdict"])
+        verdict = self.exec.calls[-1][0]
+        self.assertEqual(Path(self.exec.words(4, "--logic-hashes")[0]).name, "linux_logic.hashes")
+        theorems = [Path(w).name for w in verdict if w.endswith(".theorem")]
+        self.assertEqual(theorems, ["%s.theorem" % n for n in LIBRARY] + ["app.theorem"])
+        self.assertEqual(len(self.exec.words(4, "--bodies")), len(LIBRARY) + 1)
+        self.assertTrue((pkg / "target" / "prove" / "bin" / "app").is_file())
+
+
+class Refusals(ProveBase):
+    def prove_refused(self, pkg, text, status=1):
+        got, out, err = self.prove(pkg)
+        self.assertEqual(got, status, err)
+        self.assertIn(text, err)
+        self.assertNotIn("Proved", err)
+        return err
+
+    def lib(self, **settings):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        if settings:
+            data = json.loads((pkg / "Rattle.json").read_text())
+            data["crates"]["sift"].update(settings)
+            (pkg / "Rattle.json").write_text(json.dumps(data))
+        return pkg
+
+    def test_a_compiler_package_with_no_kit_cannot_prove(self):
+        (self.kit / "KIT.json").unlink()
+        self.prove_refused(self.lib(), "no proof kit")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_the_message_for_a_missing_kit_names_the_archive_and_where_to_unpack_it(self):
+        (self.kit / "KIT.json").unlink()
+        text = self.prove_refused(self.lib(), "no proof kit")
+        for words in ("rattle-prove-x86_64-linux.tar.gz", "same release", "folder that holds `rattle`", "`prove/`"):
+            self.assertIn(words, text)
+
+    def test_a_file_that_differs_from_the_kit_is_refused(self):
+        (self.kit / "prebuilt/library/core/core.contracts").write_bytes(b"changed")
+        self.prove_refused(self.lib(), "core.contracts has another size")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_file_with_the_same_size_and_other_bytes_is_refused(self):
+        file = self.kit / "prebuilt/library/std/std.theorem"
+        size = file.stat().st_size
+        file.write_bytes(b"x" * size)
+        self.prove_refused(self.lib(), "std.theorem differs from the proof kit's hash")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_missing_file_is_refused(self):
+        (self.kit / "prebuilt/library/heap/heap.typing").unlink()
+        self.prove_refused(self.lib(), "heap.typing is missing")
+
+    def test_a_file_that_the_kit_does_not_list_is_refused(self):
+        write(self.kit / "source/antt/lib/src/Extra.antt", "-- planted\n")
+        self.prove_refused(self.lib(), "does not list")
+
+    def test_a_kit_of_another_compiler_is_refused(self):
+        (self.compiler / cargo_rattle.compiler_names()[0]).write_bytes(b"another compiler")
+        self.prove_refused(self.lib(), "for another compiler")
+
+    def test_a_failing_step_stops_the_proof_and_says_nothing_of_proved(self):
+        self.exec.fail_on = "contracts"
+        err = self.prove_refused(self.lib(), "nothing is proved", status=101)
+        self.assertIn("has goals that its tactic doesn't prove", err)
+        self.assertEqual(self.exec.steps(), ["interface", "theorem", "contracts"])
+
+    def test_the_theorem_of_the_tests_counts(self):
+        self.exec.fail_at = 2
+        self.prove_refused(self.lib(), "theorem of the tests of `sift` failed", status=101)
+
+    def test_a_step_with_status_0_and_no_output_is_not_a_yes(self):
+        self.exec.silent_on = "typing"
+        self.prove_refused(self.lib(), "made no sift.typing", status=101)
+
+    def test_a_setting_that_prove_does_not_know_is_refused_before_any_step(self):
+        for key, value in (("unproved", ["m"]), ("axioms", ["Prim.Axiom.lem"]), ("sliced", True),
+                           ("const_eval", True), ("test_deps", []), ("unproved_tests", [])):
+            with self.subTest(key):
+                self.exec.calls.clear()
+                self.prove_refused(self.lib(**{key: value}), "does not support yet")
+                self.assertEqual(self.exec.calls, [])
+
+    def test_settings_that_change_only_time_are_allowed(self):
+        self.assertEqual(self.prove(self.lib(large=True, threads=4, proof_megabytes=9000))[0], 0)
+
+    def test_a_crate_that_needs_a_library_crate_the_kit_lacks_is_refused(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std", "arena"], {})})
+        # `arena` is neither a crate of the package nor of the kit
+        got, out, err = self.prove(pkg)
+        self.assertNotEqual(got, 0)
+        self.assertNotIn("Proved", err)
+
+    def test_a_link_in_a_crate_is_refused(self):
+        pkg = self.lib()
+        link = pkg / "crates/sift/proofs"
+        link.mkdir(parents=True)
+        try:
+            os.symlink(pkg / "Rattle.json", link / "Lib.antt")
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("no symbolic links here")
+        self.prove_refused(pkg, "symbolic link")
+
+    def test_a_file_that_is_not_antt_in_proofs_is_refused(self):
+        pkg = self.lib()
+        write(pkg / "crates/sift/proofs/notes.txt", "x")
+        self.prove_refused(pkg, "may have only .antt files")
+
+    def test_windows_has_nothing_to_prove_with(self):
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            got, out, err = self.run_in(self.lib(), "prove", "--compiler", str(self.compiler))
+        self.assertNotEqual(got, 0)
+        self.assertNotIn("Proved", err)
+
+    def test_check_kit_alone_says_only_that_the_files_are_whole(self):
+        got, out, err = self.run_in(self.work, "prove", "--check-kit", "--compiler", str(self.compiler))
+        self.assertEqual(got, 0, err)
+        self.assertIn("Checked", err)
+        self.assertNotIn("Proved", err)
+
+
+class Hardening(ProveBase):
+    """What the Bazel rules refuse or isolate, and `prove` has to as well (found by an attack on it)."""
+
+    prove_refused = Refusals.prove_refused
+    lib = Refusals.lib
+
+    def two_files(self):
+        return self.package(self.work / "p", {"sift": ("lib", ["std"], {
+            "specs/Lib.antt": "-- the spec\n", "proofs/Lib.antt": "-- the proof\n"})})
+
+    def read_by_steps(self):
+        """The text of every file that a step names, by its path, when that step runs."""
+        seen = []
+
+        def look(number):
+            command = self.exec.calls[-1][0]
+            names = [w.partition("=")[2] for w in command if w.partition("=")[2] and w[:1] != "-"
+                     and w.partition("=")[0].endswith(".antt")]
+            if command[1] in ("interface", "bodies") or command[-1].endswith(".rt"):
+                names.append(command[-1])
+            cwd = self.exec.calls[-1][1]
+            seen.append([(n, (cwd / n).read_text() if (cwd / n).is_file() else None) for n in names])
+        return seen, look
+
+    def test_a_file_that_changes_while_the_steps_run_is_not_what_they_read(self):
+        pkg = self.two_files()
+        crate = pkg / "crates" / "sift"
+        seen, look = self.read_by_steps()
+
+        def after(number):
+            if number == 1:  # the interface has been made: now someone saves the files
+                (crate / "src" / "lib.rt").write_text("fn f() { changed }\n")
+                (crate / "proofs" / "Lib.antt").write_text("-- changed\n")
+                (crate / "specs" / "Lib.antt").write_text("-- changed\n")
+            look(number)
+        self.exec.after = after
+        self.assertEqual(self.prove(pkg)[0], 0)
+        texts = {text for step in seen for _, text in step}
+        self.assertNotIn("-- changed\n", texts)
+        self.assertNotIn("fn f() { changed }\n", texts)
+        self.assertIn("-- the proof\n", texts)
+        # and the steps read copies, not the crate's own files
+        for step in seen:
+            for name, _ in step:
+                self.assertIn("target/prove/in/sift/", name.replace(os.sep, "/"))
+
+    def test_only_what_rattle_library_names_is_copied(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/extra.rt", "fn g() {}\n")
+        write(pkg / "crates/sift/notes.antt", "-- x\n")
+        write(pkg / "crates/sift/src/data.txt", "text that a `crates.bzl` package would not have\n")
+        self.assertEqual(self.prove(pkg)[0], 0)
+        copied = {p.relative_to(pkg / "target/prove/in/sift").as_posix()
+                  for p in (pkg / "target/prove/in/sift").rglob("*") if p.is_file()}
+        self.assertEqual(copied, {"src/lib.rt", "specs/Lib.antt", "proofs/Lib.antt"})
+
+    def test_a_file_for_bazel_is_refused(self):
+        for name in ("src/BUILD.bazel", "src/build", "specs/MODULE.bazel", "proofs/x.bzl", "src/sub/WORKSPACE"):
+            with self.subTest(name):
+                pkg = self.two_files()
+                write(pkg / "crates/sift" / name, "x\n")
+                self.prove_refused(pkg, "is a file for Bazel")
+                self.exec.calls.clear()
+
+    def test_the_specs_and_lemmas_come_in_the_order_of_one_glob(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/lemmas/Z.antt", "-- lemma\n")
+        write(pkg / "crates/sift/specs/A.antt", "-- spec\n")
+        self.assertEqual(self.prove(pkg)[0], 0)
+        names = [w.split("=")[0] for w in self.exec.words(1, "--spec")]
+        self.assertEqual(names, ["Lemmas/Z.antt", "A.antt", "Lib.antt"])  # lemmas/ sorts before specs/
+
+    def test_a_folder_that_is_a_link_is_refused(self):
+        pkg = self.two_files()
+        real = pkg / "crates" / "sift" / "specs_real"
+        (pkg / "crates/sift/specs").rename(real)
+        try:
+            os.symlink(real, pkg / "crates/sift/specs", target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("no symbolic links here")
+        self.prove_refused(pkg, "symbolic link")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_folder_that_is_a_link_is_refused(self):
+        pkg = self.two_files()
+        (pkg / "crates/sift").rename(pkg / "real_sift")
+        try:
+            os.symlink(pkg / "real_sift", pkg / "crates/sift", target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("no symbolic links here")
+        self.prove_refused(pkg, "symbolic link")
+
+    def test_a_crate_with_the_name_of_a_library_crate_is_refused(self):
+        for name in LIBRARY:
+            with self.subTest(name):
+                self.exec.calls.clear()
+                pkg = self.package(self.work / ("p_" + name), {name: ("lib", [], {})})
+                self.prove_refused(pkg, "name of a crate of the standard library")
+                self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_with_a_root_in_both_languages_is_refused(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/src/lib.rs", "fn other() {}\n")
+        self.prove_refused(pkg, "both src/lib.rt and src/lib.rs")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_dependency_named_twice_is_refused(self):
+        pkg = self.package(self.work / "p", {"a": ("lib", ["std"], {}), "b": ("lib", ["std", "a", "a"], {})})
+        self.prove_refused(pkg, "names a crate twice")
+
+    def test_a_setting_of_the_wrong_type_is_refused(self):
+        for key, value in (("large", "yes"), ("large", 1), ("threads", "4"), ("threads", 0),
+                           ("threads", True), ("proof_megabytes", 1 << 21), ("proof_megabytes", -1)):
+            with self.subTest("%s %r" % (key, value)):
+                self.exec.calls.clear()
+                pkg = self.lib(**{key: value})
+                self.prove_refused(pkg, "has to be a")
+                self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_name_with_a_newline_at_its_end_is_refused(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        data = json.loads((pkg / "Rattle.json").read_text())
+        data["crates"]["sift\n"] = data["crates"].pop("sift")
+        (pkg / "Rattle.json").write_text(json.dumps(data))
+        self.prove_refused(pkg, "named with lowercase letters")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_step_gets_the_environment_of_bazel_and_nothing_of_the_callers(self):
+        pkg = self.two_files()
+        with mock.patch.dict(os.environ, {"ANTT_CACHE_DIR": "/poisoned", "HOME": "/home/x", "PATH": "/x",
+                                          "TMPDIR": "/t", "XDG_CACHE_HOME": "/c", "LANG": "C",
+                                          "RATTLE_COMPILER": "/other", "PYTHONPATH": "/p"}):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertTrue(self.exec.envs)
+        for env in self.exec.envs:
+            self.assertEqual(env, {"GLIBC_TUNABLES": cargo_rattle._PROVE_TUNING})
+
+    def test_a_step_that_says_that_it_checks_no_proof_is_no_yes(self):
+        pkg = self.two_files()
+        self.exec.say_on = ("theorem", "note: this build checks no proof, so nothing in it is proved.\n")
+        self.prove_refused(pkg, "said that it checks no proof", status=101)
+
+    # Windows has no `fcntl`, and `prove` takes no lock there. The test puts a stand-in for it in `sys.modules`,
+    # which gets as far as `os.O_NOFOLLOW`, that Windows does not have: a fault of the test, not of `prove`.
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "the lock is taken only where os.O_NOFOLLOW and fcntl are")
+    def test_a_second_command_in_the_same_target_folder_is_refused(self):
+        pkg = self.two_files()
+        fake = mock.Mock()
+        fake.LOCK_EX, fake.LOCK_NB = 2, 4
+        fake.flock.side_effect = BlockingIOError("held")
+        with mock.patch.dict("sys.modules", {"fcntl": fake}):
+            self.prove_refused(pkg, "another `cargo rattle prove` is running")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_the_yes_says_what_it_does_not_say(self):
+        pkg = self.two_files()
+        status, out, err = self.prove(pkg, "-q")
+        self.assertEqual(status, 0, err)
+        self.assertIn("Proved", err)  # -q hides the steps, never the yes or its note
+        self.assertIn("not itself verified", err)
+        self.assertIn("nothing about whether they say enough", err)
+        self.assertIn("proved a library alone", err)
+
+    def test_a_program_has_no_note_about_a_library_alone(self):
+        pkg = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("library alone", err)
+
+
+PACKER = Path(__file__).resolve().parents[1] / "make-prove-kit.py"
+KEPT = ("rti", "rtc", "rtb", "contracts", "contracts.below", "contracts.layouts", "contracts.records",
+        "theorem", "typing")
+
+
+def bazel_tree(root, leave_out=None):
+    """What Bazel leaves for the packer: an execution root with sources, results, the compiler, and the
+    aquery (jsonproto) of one interface step for each crate of the library and two logic steps."""
+    root = Path(root)
+    bin_dir = root / "bazel-out/k8-fastbuild/bin"
+    write(bin_dir / "rattle", "the compiler that Bazel ran")
+    fragments, artifacts, sets, actions, targets = {}, {}, {}, [], {}
+
+    def path_id(path):
+        parent = None
+        for part in path.split("/"):
+            key = (parent, part)
+            if key not in fragments:
+                fragments[key] = len(fragments) + 1
+            parent = key
+        return fragments[parent]
+
+    def artifact(path):
+        if path not in artifacts:
+            artifacts[path] = len(artifacts) + 1
+        return artifacts[path]
+
+    rattle = "bazel-out/k8-fastbuild/bin/rattle"
+    for number, name in enumerate(LIBRARY):
+        if name == leave_out:
+            continue
+        source = "library/%s/src/lib.rt" % name
+        write(root / source, "pub fn f() {}\n")
+        for ext in KEPT:
+            write(bin_dir / "library" / name / ("%s.%s" % (name, ext)), "%s %s" % (name, ext))
+        targets[number + 1] = "//library/%s:%s" % (name, name)
+        sets[number + 1] = {"id": number + 1, "directArtifactIds": [artifact(rattle), artifact(source)]}
+        actions.append({"mnemonic": "RattleInterface", "targetId": number + 1,
+                        "arguments": [rattle, "interface", "--crate-name", name],
+                        "inputDepSetIds": [number + 1],
+                        "outputIds": [artifact("bazel-out/k8-fastbuild/bin/library/%s/%s.rti" % (name, name))]})
+    for number, name in enumerate(("checked_logic", "checked_linux_logic")):
+        write(bin_dir / "bazel" / name / "libraries", "x")
+        write(root / "antt/lib/src/Lib.antt", "-- logic\n")
+        targets[100 + number] = "//bazel:" + name
+        sets[100 + number] = {"id": 100 + number, "directArtifactIds": [artifact("antt/lib/src/Lib.antt")]}
+        actions.append({"mnemonic": "RattleLogic", "targetId": 100 + number,
+                        "arguments": ["bash", "-c", "set -e\nexec rattle \"$@\"", "-", "logic", "--logic",
+                                      "std=antt/lib/src"],
+                        "inputDepSetIds": [100 + number],
+                        "outputIds": [artifact("bazel-out/k8-fastbuild/bin/bazel/" + name)]})
+    for name in ("logic.hashes", "linux_logic.hashes"):
+        write(bin_dir / "bazel" / name, "std x\n")
+    # the path fragments, each with its parent
+    frag_list = [{"id": i, "label": key[1], **({"parentId": fragments[key[0]]} if key[0] else {})}
+                 for key, i in fragments.items()]
+    data = {"pathFragments": frag_list,
+            "artifacts": [{"id": i, "pathFragmentId": path_id(path)} for path, i in artifacts.items()],
+            "depSetOfFiles": list(sets.values()),
+            "targets": [{"id": i, "label": label} for i, label in targets.items()],
+            "actions": actions}
+    # path_id above may have added fragments after frag_list was made: write it again
+    data["pathFragments"] = [{"id": i, "label": key[1], **({"parentId": fragments[key[0]]} if key[0] else {})}
+                             for key, i in fragments.items()]
+    query = root / "aquery.json"
+    query.write_text(json.dumps(data))
+    later = time.time() + 100  # every result is newer than every source, as after a build
+    for base, dirs, names in os.walk(root / "bazel-out"):
+        for n in dirs + names:
+            os.utime(os.path.join(base, n), (later, later))
+    return query
+
+
+class Packer(unittest.TestCase):
+    """make-prove-kit.py: a kit whose results do not belong to its compiler or its texts is not made."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="prove-kit-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.root = self.tmp / "execroot"
+
+    def pack(self, *extra, compiler=None, leave_out=None, before=None):
+        query = bazel_tree(self.root, leave_out)
+        if before:
+            before()
+        compiler = compiler or (self.root / "bazel-out/k8-fastbuild/bin/rattle")
+        out = self.tmp / ("kit%d" % len(list(self.tmp.glob("kit*"))))
+        done = subprocess.run([sys.executable, str(PACKER), "--execroot", str(self.root), "--aquery", str(query),
+                               "--compiler", str(compiler), "--out", str(out)] + list(extra),
+                              capture_output=True, text=True)
+        return done, out
+
+    def test_a_kit_of_what_bazel_made_is_packed(self):
+        done, out = self.pack()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((out / "KIT.json").is_file())
+        data = json.loads((out / "KIT.json").read_text())
+        self.assertEqual(data["compiler_sha256"], sha((self.root / "bazel-out/k8-fastbuild/bin/rattle").read_bytes()))
+
+    def test_a_compiler_that_bazel_did_not_run_is_refused(self):
+        other = write(self.tmp / "other-rattle", "another compiler")
+        done, out = self.pack(compiler=other)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("is not the compiler that Bazel ran", done.stderr)
+        self.assertFalse((out / "KIT.json").exists())
+
+    def test_a_result_older_than_its_source_is_refused(self):
+        def old():  # the result is from long ago, and the source was edited since
+            os.utime(self.root / "bazel-out/k8-fastbuild/bin/library/core/core.rti", (1, 1))
+        done, out = self.pack(before=old)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("is older than a file that its step read", done.stderr)
+        self.assertFalse((out / "KIT.json").exists())
+        done, out = self.pack("--allow-newer-sources", before=old)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_step_of_a_crate_that_is_not_proved_is_refused(self):
+        def not_proved():
+            query = self.root / "aquery.json"
+            data = json.loads(query.read_text())
+            data["actions"][0]["arguments"].append("--lossy-casts")
+            query.write_text(json.dumps(data))
+        done, out = self.pack(before=not_proved)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("holds only the results of proved crates", done.stderr)
+
+    def test_a_recipe_without_a_crate_of_the_library_is_refused(self):
+        done, out = self.pack(leave_out="heap")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("the kit is for", done.stderr)
+
+
+class Controls(ProveBase):
+    """Each plants a fault in `prove` itself, and shows that the test above it would then fail."""
+
+    def test_without_the_hash_check_a_changed_file_would_get_a_yes(self):
+        (self.kit / "prebuilt/library/core/core.contracts").write_bytes(b"changed")
+        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None: None):
+            got, out, err = self.run_in(self.work, "prove", "--compiler", str(self.compiler))
+        # no package here: the point is that verify() is what stands between the file and the steps
+        self.assertTrue(got != 0 or "Proved" not in err)
+        pkg = self.package(self.work / "q", {"sift": ("lib", ["std"], {})})
+        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None: None):
+            got, out, err = self.prove(pkg)
+        self.assertEqual(got, 0)
+        self.assertIn("Proved", err)  # the planted fault is a yes: so the real tests above need the check
+
+    def test_without_the_output_check_a_silent_step_would_get_a_yes(self):
+        self.exec.silent_on = "typing"
+        pkg = self.package(self.work / "q", {"sift": ("lib", ["std"], {})})
+        real = cargo_rattle.Prove.run_step
+
+        def no_check(self, argv, cwd, what, outputs):
+            return real(self, argv, cwd, what, [])
+
+        with mock.patch.object(cargo_rattle.Prove, "run_step", no_check):
+            got, out, err = self.prove(pkg)
+        self.assertEqual(got, 0)
+        self.assertIn("Proved", err)
+
+
+class HardeningControls(ProveBase):
+    """Each plants the fault that a `Hardening` test is about, and shows that the test would then fail."""
+
+    def test_without_the_copy_a_changed_file_is_what_the_steps_read(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {"proofs/Lib.antt": "-- the proof\n"})})
+        crate = pkg / "crates" / "sift"
+        read = []
+
+        def after(number):
+            if number == 1:
+                (crate / "proofs" / "Lib.antt").write_text("-- changed\n")
+            command, cwd = self.exec.calls[-1]
+            for word in command:
+                if word.startswith("Lib.antt="):
+                    read.append((cwd / word.partition("=")[2]).read_text())
+        self.exec.after = after
+        with mock.patch.object(cargo_rattle.Prove, "snapshot", lambda self, crate: crate):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertIn("-- changed\n", read)  # the planted fault: the test above would have caught this
+
+    def test_with_the_callers_environment_a_variable_would_reach_the_step(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        with mock.patch.dict(os.environ, {"ANTT_CACHE_DIR": "/poisoned"}), \
+                mock.patch.object(cargo_rattle.Prove, "env", lambda self: dict(os.environ)):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertEqual(self.exec.envs[0].get("ANTT_CACHE_DIR"), "/poisoned")
+
+
+@unittest.skipUnless(os.environ.get("RATTLE_COMPILER") and
+                     (Path(os.environ.get("RATTLE_COMPILER", ".")) / "prove" / "KIT.json").is_file(),
+                     "needs $RATTLE_COMPILER, a compiler package with a prove/ folder")
+class Real(unittest.TestCase):
+    def test_the_proof_kit_of_the_package_is_whole(self):
+        compiler = cargo_rattle._named_compiler(os.environ["RATTLE_COMPILER"], "$RATTLE_COMPILER")
+        cargo_rattle.Kit.load(compiler)
+
+
+if __name__ == "__main__":
+    unittest.main()

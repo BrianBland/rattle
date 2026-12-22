@@ -12,15 +12,19 @@ from Rattle.elaborate.crate.needs {𝓁} use
     walk-array_patterns-impl-Walk-a-close_array-call_on_array-2-requires-clause-values-goal,
     walk-array_patterns-impl-Walk-a-close_array-call_on_array-requires-clause-values-goal,
     walk-array_patterns-impl-Walk-a-open_array-call_on_array-left-requires-clause-values-goal,
+    walk-array_patterns-impl-Walk-a-release_in_order-release_with-requires-clause-places-goal,
+    walk-array_patterns-impl-Walk-a-skip_to-returns-clause-parts-goal,
     walk-array_patterns-impl-Walk-a-take_apart-call_on_array-room-requires-clause-values-goal,
+    walk-array_patterns-impl-Walk-a-take_apart-loop-index-init-goal,
     walk-array_patterns-impl-Walk-a-take_apart-loop-index-preserved-goal,
-    walk-array_patterns-impl-Walk-a-take_apart-take_through-it-requires-clause-known-goal
+    walk-array_patterns-impl-Walk-a-take_apart-take_through-it-requires-clause-known-goal,
+    walk-array_patterns-impl-Walk-a-take_through-returns-clause-parts-goal
 from Rattle.elaborate.specs.Lemmas.Bounds use bounds
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.goal_lemmas.specs.Loops as loops
 from RattleLemmas.Proofs.Rules use bounds as rules, common_steps, elements
 from std.List use ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 pub walk-array_patterns-impl-Walk-a-abort_if-call_for_pattern-requires-clause-values :
     walk-array_patterns-impl-Walk-a-abort_if-call_for_pattern-requires-clause-values-goal
@@ -88,3 +92,22 @@ walk-array_patterns-impl-Walk-a-take_apart-loop-index-preserved known =
     loops.counted_step index-loop index-steps (
       first_of
         (grind_qf, grind usual, search rules, grind (usual, common_steps), grind (usual, elements)))
+
+pub walk-array_patterns-impl-Walk-a-take_apart-loop-index-init :
+    walk-array_patterns-impl-Walk-a-take_apart-loop-index-init-goal
+walk-array_patterns-impl-Walk-a-take_apart-loop-index-init known =
+    let index-same : known.into_iter.result ≡ known.subpatterns.result.now = grind_qf in
+    record { index = 0; fits = omega; rest_is = refl; holds = grind bounds }
+
+pub walk-array_patterns-impl-Walk-a-take_through-returns-clause-parts :
+    walk-array_patterns-impl-Walk-a-take_through-returns-clause-parts-goal
+walk-array_patterns-impl-Walk-a-take_through-returns-clause-parts known = grind bounds
+
+pub walk-array_patterns-impl-Walk-a-skip_to-returns-clause-parts :
+    walk-array_patterns-impl-Walk-a-skip_to-returns-clause-parts-goal
+walk-array_patterns-impl-Walk-a-skip_to-returns-clause-parts known = grind bounds
+
+pub walk-array_patterns-impl-Walk-a-release_in_order-release_with-requires-clause-places :
+    walk-array_patterns-impl-Walk-a-release_in_order-release_with-requires-clause-places-goal
+walk-array_patterns-impl-Walk-a-release_in_order-release_with-requires-clause-places known =
+    first_of (grind bounds, grind (bounds, elements), grind (usual, bounds, elements))

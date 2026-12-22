@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 351
   openrattle_state_counts:
-    "Yes": 242
-    "No": 100
+    "Yes": 259
+    "No": 83
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -157,7 +157,7 @@ rows:
     rust: "#[repr(C)], #[repr(packed)]"
     openrattle: "No"
     issue: 229
-    reason: "REFERENCE.md lists repr(C) and repr(packed) as missing; C and Python interop need repr(C)."
+    reason: "repr(C) works on structs and on enums whose variants have no fields (rattle/tests/dialect/field_order). repr(packed), and repr(C) on enums with fields, are missing."
   - id: lang-inline-asm
     area: language
     feature: "Inline assembly (asm!) and core::arch intrinsics"
@@ -216,9 +216,13 @@ rows:
     area: compiler
     feature: "Bootstrap the compiler from source and get the same bytes"
     rust: "Reproducible rustc builds"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 233
-    reason: "Stage S0 of the roadmap: reproduce the bootstrap."
+    evidence: [rattle/docs/bootstrap-linux.md, rattle/bootstrap.sh]
+    test_file: rattle/bootstrap.sh
+    test_name: diff --recursive
+    achieved_at: 2026-12-21
   - id: compiler-llvm-backend
     area: compiler
     feature: "Cross-compile to every Rust target through an LLVM backend (unproved)"
@@ -368,7 +372,7 @@ rows:
     rust: "std::process::Command"
     openrattle: "No"
     issue: 237
-    reason: "REFERENCE.md: the standard library can't start a process."
+    reason: "std::process has Command, Child and ExitStatus, but starting a process is refused on every target: spawn.rt returns an error. Linux needs a runtime routine that starts a program."
   - id: lib-allocator-everywhere
     area: library
     feature: "String, maps, Rc and Arc take an allocator"
@@ -417,9 +421,13 @@ rows:
     area: library
     feature: "Secure random numbers from the OS"
     rust: "getrandom, rand"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 242
-    reason: "Needed for session ids and TLS."
+    evidence: [stack/crypto/src/random.rs]
+    test_file: stack/crypto/src/random.rs
+    test_name: the_real_source_gives_fresh_bytes_for_every_size_and_past_one_read_of_the_kernel
+    achieved_at: 2026-12-20
   - id: lib-crypto-hash
     area: library
     feature: "SHA-2, HMAC and constant-time compare"
@@ -449,14 +457,15 @@ rows:
     rust: "cargo and crates.io"
     openrattle: "No"
     issue: 405
-    reason: "stack/cargo-rattle adds a package by URL and sha256 (#244); naming one by name and version needs the package index."
+    reason: "cargo rattle adds a package by URL and sha256, locks, vendors and updates; naming a package by name and version needs the live index (crates.openrattle.org)."
   - id: tool-rattle-lsp
     area: tooling
     feature: "A language server for Rattle source in editors"
     rust: "rust-analyzer"
     openrattle: "No"
+    origin: fork
     issue: 1163
-    reason: "stack/lsp shows the compiler's errors as you type and answers hover, go to definition and completion by name and scope. It knows no types, so it does not resolve methods, and it has no rename, references or code actions. antt-lsp serves AnTT files."
+    reason: "stack/lsp shows the compiler's errors as you type and answers hover, go to definition, completion, references and document symbols by name and scope. It knows no types, so it does not resolve methods, it refuses a rename that needs them, and it has no code actions. antt-lsp serves AnTT files."
   - id: tool-antt-lsp
     area: tooling
     feature: "A language server for AnTT proofs"
@@ -500,9 +509,13 @@ rows:
     area: tooling
     feature: "One command that runs a crate's tests"
     rust: "cargo test"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 245
-    reason: "rattle/tests uses Bazel; stack/ uses stack/test.sh with plain rustc. Needs the package manager."
+    evidence: [stack/cargo-rattle/cargo-rattle, stack/cargo-rattle/README.md]
+    test_file: stack/cargo-rattle/tests/test_test_command.py
+    test_name: test_runs_every_test_target_and_sums_the_counts
+    achieved_at: 2026-12-21
   - id: tool-docs-generator
     area: tooling
     feature: "API docs generated from doc comments"
@@ -1199,21 +1212,21 @@ rows:
     rust: "Rust UI libraries: desktop window APIs"
     openrattle: "No"
     issue: 347
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "On macOS stack/ui-desktop sets size, position, title, zoom and window events and opens several windows, with tests that run on any host (stack/ui-desktop/src/tests.rs, windows.rs). Windows and Linux windows are missing."
   - id: ui-desktop-tray-menu
     area: frontend
     feature: "System tray icon and native menus"
     rust: "Rust UI libraries: tray icons and native menus"
     openrattle: "No"
     issue: 348
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "On macOS stack/ui-desktop shows a tray icon and native menus with items, shortcuts and checked state read from signals (stack/ui-desktop/src/menu.rs, tests in tests.rs). Windows and Linux are missing."
   - id: ui-global-shortcuts
     area: frontend
     feature: "Global keyboard shortcuts"
     rust: "Rust UI libraries: global shortcuts"
     openrattle: "No"
     issue: 349
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "On macOS stack/ui-desktop registers global shortcuts and reports a key that is taken (stack/ui-desktop/src/shortcuts.rs, tests in tests.rs). Windows and Linux are missing."
   - id: ui-native-plugins
     area: frontend
     feature: "Call platform APIs from components (Kotlin/JNI, Swift/Objective-C)"
@@ -1324,7 +1337,7 @@ rows:
     rust: "Rust UI libraries: escaping by default"
     openrattle: "No"
     issue: 361
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "stack/ui escapes text and attribute values when it renders (render.rs) and has no raw-HTML path; tests.rs injects script tags through both. Missing: a rule against javascript: URLs in href and src (Node::attr accepts them) and a test that injects URLs through props."
 
   # ------------------------------------------------------------------
   # backend: servers and APIs
@@ -1355,7 +1368,7 @@ rows:
     rust: "None"
     openrattle: "No"
     issue: 151
-    reason: "rattle/examples/http has the grammar and proofs in AnTT; the parser in Rattle is not written."
+    reason: "rattle/examples/http has the grammar and proofs in AnTT (step 1), and stack/http/src/head.rt reads a request head with a contract that names the grammar (step 2). Missing: step 3, the program that reads a request from standard input with the RFC's and smuggling cases as tests, and the example's README."
   - id: http-responses
     area: backend
     feature: "Build responses that carry the real length and refuse header injection"
@@ -1469,15 +1482,24 @@ rows:
     area: backend
     feature: "HTTPS (TLS 1.3)"
     rust: "rustls"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 271
+    evidence: [stack/https/src/lib.rs, stack/tls]
+    test_file: stack/https/src/tests.rs
+    test_name: openssl_s_client_verifies_the_chain_gets_http_1_1_and_an_answer
+    achieved_at: 2026-12-21
   - id: server-http2
     area: backend
     feature: "HTTP/2"
     rust: "h2"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 272
-    reason: "stack/http2 encodes and decodes HPACK header blocks (RFC 7541, checked against Appendix C.3 to C.5) and reads and writes all ten frame types (RFC 9113, section 6 rules checked) and keeps the server's stream states and flow-control windows (sections 5.1 and 6.9), and runs one server connection from bytes to request events and back. The server accepts cleartext HTTP/2 with prior knowledge on the same socket as HTTP/1.1. Still missing: TLS (ALPN h2)."
+    evidence: [stack/http2, stack/https/src/lib.rs, stack/server/src/h2.rs]
+    test_file: stack/https/src/tests.rs
+    test_name: the_server_picks_h2_when_it_is_offered_http_1_1_when_that_is_and_refuses_a_client_with_neither
+    achieved_at: 2026-12-21
   - id: server-http3
     area: backend
     feature: "HTTP/3 over QUIC"
@@ -1869,8 +1891,14 @@ rows:
     area: compute
     feature: "Run kernels on NVIDIA GPUs (CUDA-compatible PTX, not a CUDA clone)"
     rust: "rust-cuda, cudarc"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 297
+    origin: fork
+    evidence: [rattle/compiler/cli/emit_ptx/src/main.rt, stack/gpu/src/lib.rs, rattle/tests/ptx/host/main.rs]
+    test_file: rattle/tests/ptx/run_stack.sh
+    test_name: run_stack
+    achieved_at: 2026-12-22
+    reason: "A1: emit_ptx, NVIDIA's driver and the GPU are trusted. CI has no GPU, so run_stack.sh is run by hand. Phase 2: proofs about shared memory, barriers, atomics and races."
   - id: compute-amd
     area: compute
     feature: "Run kernels on AMD GPUs (ROCm / HIP)"
@@ -1913,9 +1941,13 @@ rows:
     area: compute
     feature: "PyTorch operators written in Rattle (torch.library)"
     rust: "tch-rs"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 303
-    reason: "CPU example in rattle/examples/pytorch needs test_ops.py run against the joined Rattle library on x86-64 Linux."
+    origin: fork
+    evidence: [rattle/examples/pytorch/src/kernel.rs, rattle/examples/pytorch/rattle_ops.py]
+    test_file: rattle/examples/pytorch/test_ops.py
+    test_name: test_autograd_and_dispatch
+    achieved_at: 2026-12-22
   - id: lang-modules-visibility
     area: language
     feature: "Modules, use paths, glob imports and pub(crate) visibility"
@@ -2292,7 +2324,7 @@ rows:
     rust: "unused/dead_code/deprecated warnings; #[allow], #[deny], #[expect]"
     openrattle: "No"
     issue: 878
-    reason: "erase/attribute.rt says there are no lints: those attributes are accepted and ignored."
+    reason: "`rattle lint` finds unused variables, parameters, private items, imports and `mut`, and an unused Result or #[must_use] of a function of the same crate, and obeys allow, warn, deny and forbid. Still missing: warnings from an ordinary build, an unused result of another crate's function, #[must_use] on a type, unreachable code, deprecated, and an unfulfilled #[expect]."
   - id: compiler-opt-levels
     area: compiler
     feature: "Optimized builds"
@@ -2488,14 +2520,18 @@ rows:
     rust: "clippy"
     openrattle: "No"
     issue: 878
-    reason: "There are no lints yet; see compiler-warnings."
+    reason: "`rattle lint` has only the lints for unused code (unused_variables, dead_code, unused_imports, unused_mut and unused_must_use), and no style or correctness check; see compiler-warnings."
   - id: tool-bench
     area: tooling
     feature: "Benchmarks"
     rust: "cargo bench, criterion"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 880
-    reason: "No benchmark harness; stack/ crates time by hand."
+    evidence: [stack/cargo-rattle/cargo-rattle, stack/cargo-rattle/README.md]
+    test_file: stack/cargo-rattle/tests/test_bench.py
+    test_name: test_a_benchmark_is_built_warmed_up_timed_and_reported
+    achieved_at: 2026-12-21
   - id: tool-coverage
     area: tooling
     feature: "Code coverage reports"
@@ -2514,9 +2550,13 @@ rows:
     area: tooling
     feature: "Examples in doc comments run as tests"
     rust: "rustdoc --test"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 880
-    reason: "Doc comments are kept for docs, but their code blocks are never run."
+    evidence: [stack/cargo-rattle/cargo-rattle, stack/cargo-rattle/README.md]
+    test_file: stack/cargo-rattle/tests/test_doc_tests.py
+    test_name: test_an_example_is_built_and_run_and_reported
+    achieved_at: 2026-12-21
   - id: tool-workspaces-features
     area: tooling
     feature: "Workspaces, feature flags and a lock file"
@@ -2542,9 +2582,13 @@ rows:
     area: frontend
     feature: "Translations for apps in several languages"
     rust: "Rust UI libraries: i18n helpers"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 882
-    reason: "Catalog lookup, key fallback, plural forms, the choice of a locale from the browser's list of languages and reactive locale changes are implemented and tested; values inside a text (interpolation) remain."
+    evidence: [stack/ui/src/i18n.rs, stack/ui-state/src/i18n.rs]
+    test_file: stack/ui/src/tests/i18n.rs
+    test_name: word_order_per_locale
+    achieved_at: 2026-12-22
   - id: lang-inline-format-args
     area: language
     feature: "Variables named inside format strings"
@@ -2586,7 +2630,7 @@ rows:
     rust: "#[link(name = ..)], extern \"system\", extern { static X: T; }"
     openrattle: "No"
     issue: 886
-    reason: "REFERENCE.md lists all three as refused."
+    reason: "extern \"system\" works (rattle/tests/ffi/system). #[link] and statics in extern blocks are still refused."
   - id: lang-volatile-global-alloc
     area: language
     feature: "Volatile memory access and a custom global allocator"
@@ -2826,9 +2870,13 @@ rows:
     area: frontend
     feature: "Render the same components in a terminal"
     rust: "Rust UI libraries: terminal renderers"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 885
-    reason: "stack/ui-terminal draws and drives ui-state apps in a terminal, with tests. Open: turning this row to Yes, which also redraws the support grids in README.md and site/."
+    evidence: [stack/ui-terminal]
+    test_file: stack/ui-terminal/src/tests/session.rs
+    test_name: typing_edits_the_focused_field_and_tells_the_app
+    achieved_at: 2026-12-22
   - id: ui-async-handlers
     area: frontend
     feature: "Async closures as event handlers"
@@ -2890,9 +2938,13 @@ rows:
     area: frontend
     feature: "Intervals and timeouts owned by a component, stopped when it unmounts"
     rust: "Rust UI libraries: interval and timeout hooks"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 893
-    reason: "stack/ui-state has no timer hook; coroutines must sleep and loop."
+    evidence: [stack/ui-state/src/timers.rs]
+    test_file: stack/ui-state/src/tests/timers.rs
+    test_name: an_interval_ticks_while_mounted
+    achieved_at: 2026-12-20
   - id: ui-write-in-render-warning
     area: frontend
     feature: "Warn when a component writes a signal while it renders"
@@ -2955,46 +3007,66 @@ rows:
     rust: "cargo publish"
     openrattle: "No"
     issue: 405
-    reason: "There is no package index yet."
+    reason: "cargo rattle publish checks a package against the index's rules and prints its entry; nothing is uploaded, and the index site is not live yet."
   - id: tool-cargo-search
     area: tooling
     feature: "Search the package index from the command line"
     rust: "cargo search"
     openrattle: "No"
     issue: 405
-    reason: "There is no package index yet."
+    reason: "cargo rattle search reads the index by name and description, from a folder or from the site's search.json; crates.openrattle.org does not serve that file yet."
   - id: tool-cargo-tree
     area: tooling
     feature: "Print the dependency graph"
     rust: "cargo tree"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 897
-    reason: "stack/cargo-rattle has no tree command."
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_tree.py
+    test_name: test_the_tree_is_drawn_like_cargo_tree
+    achieved_at: 2026-12-21
   - id: tool-cargo-vendor
     area: tooling
     feature: "Copy every dependency's source into the repo"
     rust: "cargo vendor"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 897
-    reason: "stack/cargo-rattle has no vendor command."
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_vendor.py
+    test_name: test_every_package_is_copied_into_its_folder_and_the_paths_are_printed
+    achieved_at: 2026-12-21
   - id: tool-cargo-install
     area: tooling
     feature: "Build and install a binary package"
     rust: "cargo install"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 897
-    reason: "stack/cargo-rattle has no install command."
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_install.py
+    test_name: test_builds_the_one_program_and_copies_the_file
+    achieved_at: 2026-12-21
   - id: tool-cargo-update
     area: tooling
     feature: "Move dependencies to newer versions within their bounds"
     rust: "cargo update"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 897
-    reason: "Dependencies are pinned by sha256 and changed by hand."
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_update.py
+    test_name: test_a_package_moves_to_the_newest_version_that_is_compatible
+    achieved_at: 2026-12-21
   - id: tool-cargo-metadata
     area: tooling
     feature: "Machine-readable package and dependency data"
     rust: "cargo metadata"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 897
-    reason: "stack/cargo-rattle has no metadata command."
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_metadata.py
+    test_name: test_format_version_and_one_line
+    achieved_at: 2026-12-21

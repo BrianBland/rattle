@@ -3,12 +3,12 @@
   "displayName": "Rattle language server",
   "description": "Highlighting for Rattle source files, and a start for the language server that you built",
   "version": "0.0.1",
-  "publisher": "openrattleorg",
+  "publisher": "rattle-foundation",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openrattleorg/rattle.git",
+    "url": "https://github.com/rattle-foundation/rattle.git",
     "directory": "stack/lsp/editor"
   },
   "engines": {

@@ -1,6 +1,6 @@
 # ui
 
-The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#56](https://github.com/openrattleorg/rattle/issues/56).
+The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38).
 
 | File | Owns |
 |---|---|
@@ -118,7 +118,7 @@ builds each node in that namespace (see `stack/ui-web`).
 
 ## The document head
 
-Any component can set the page's title and head entries by drawing a marker where it draws (#320):
+Any component can set the page's title and head entries by drawing a marker where it draws:
 
 ```rust
 vec![head::title("Post 7"), head::meta("description", "All about post 7"),
@@ -129,7 +129,7 @@ vec![head::title("Post 7"), head::meta("description", "All about post 7"),
 
 ## Styles
 
-`style` builds class and style values and a component's own scoped CSS (#254):
+`style` builds class and style values and a component's own scoped CSS:
 
 ```rust
 let class = style::classes(&[("tab", true), ("active", is_active)])?;   // "tab active"
@@ -142,7 +142,7 @@ A class value computed from a signal is just a new attribute, so the diff change
 
 ### Fonts and favicon
 
-`page_assets` links the favicon and preloads fonts from the head (#325):
+`page_assets` links the favicon and preloads fonts from the head:
 
 ```rust
 let font = page_assets::Font::new("/fonts/inter.woff2")?;
@@ -153,7 +153,7 @@ The icon and font types come from the file extension, and other files are refuse
 
 ### Utility classes
 
-`utility` makes the style sheet from the utility classes a page uses, with no Node install (#326):
+`utility` makes the style sheet from the utility classes a page uses, with no Node install:
 
 ```rust
 let page = Element::node(Node::new("div")?.attr("class", "flex gap-2 p-4 md:px-8 hover:bg-blue")?);
@@ -164,7 +164,7 @@ Spacing (`p-4` is 1rem), display, flex alignment, text size and colour, borders 
 
 ### CSS modules
 
-`css_module!` gives each module its own class names, so two modules can both use `title` (#324):
+`css_module!` gives each module its own class names, so two modules can both use `title`:
 
 ```rust
 ui::css_module! { pub mod styles { title { "color": "red" } sub_title { "font-size": "12px" } } }
@@ -178,7 +178,7 @@ Each class becomes a function returning a name made from the module path and cla
 `a11y` computes what a screen reader sees from the element tree alone, so
 every renderer reports the same thing: the web renderer's DOM already
 carries it, and a native renderer hands `tree` to its platform's
-accessibility API ([#266](https://github.com/openrattleorg/rattle/issues/266)).
+accessibility API.
 
 ```rust
 use ui::a11y::{check, focus_order, next_focus, tree};
@@ -480,4 +480,4 @@ stack/test.sh ui
 Signals and the app runtime are in [`ui-state`](../ui-state/README.md).
 [`ui-web`](../ui-web/README.md) applies the runtime's patches to the browser
 DOM using rustc's Wasm target. Rattle's own Wasm backend is tracked in
-[#20](https://github.com/openrattleorg/rattle/issues/20).
+[#34](https://github.com/rattle-foundation/rattle/issues/34).

@@ -212,7 +212,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - A hint is `(0, None)` for splits, matches, encodings, set operations, a B-tree's `range` and a hash map's or set's `extract_if`. `flatten`'s doesn't count an array that it hasn't started.
 - `zip` always advances its first iterator before it finds that the second has ended, even where both lengths are known. So `a.by_ref().zip(0..2).count()` takes three items from `a`. `fuse` and `flatten` never call a `zip` again once it has ended. A skipped item is made and dropped in turn, and a part of a chain is dropped once iteration has gone past it to the other.
 - There is no `advance_by`, and an adapter's `count` or `last` can't tell that its source may be dropped. So `Chain`, `Enumerate` and `Take` go item by item in `nth`, and these, `Copied`, `Skip` and `Peekable` in `count` and `last`. `min` and `max` always do. The `count`, `nth` and `nth_back` of `repeat_n` clone the items that they pass.
-- `next_if_eq` compares only with a value of the item's own type.
+- `next_if_eq` compares only with a value of the item's own type. `next_if_map` and `next_if_map_mut` say nothing of what they return.
 - `collect` into a collection with a `start_collecting` takes one item at a time, and doesn't call `from_iter`. `partition` and `unzip` need items that can be dropped.
 - `Flatten` has a second parameter, which is the iterator that each item turns into.
 - A `Box` or a `&mut` of a `dyn Iterator + Drop` is an iterator, also with `Send` or `Sync` (`src/object.rt`). With other bounds, only its methods can be called.

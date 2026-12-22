@@ -1,8 +1,10 @@
-# The pull request check: this repository's scripts and their tests, links, names,
-# Windows paths, formatting and the project notes. It is the only workflow for now.
-# It builds neither AnTT nor Rattle: those gates are not run here yet, and a change
-# to them says in its description what its author ran (CONTRIBUTING.md).
-# `python3 tools/check.py` runs the same steps on your machine.
+# What every pull request and every push to main must pass, in three jobs:
+#   ci      this repository's scripts and their tests, links, names, Windows paths, notes
+#   antt    AnTT's release build, standard library proofs, and generated compiler reference
+#   stack   `stack/test.sh`: every crate of stack/, built with rustc alone, and its tests
+# Not run here yet, so a change to them says in its description what its author ran
+# (CONTRIBUTING.md): AnTT's own tests, and the Rattle compiler, its library and their proofs.
+# `python3 tools/check.py` runs the steps of the first job on your machine.
 name: ci
 
 on:
@@ -90,3 +92,58 @@ jobs:
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Each planted bug fails exactly its named tests
         run: python3 -B .github/scripts/ci_controls.py
+
+  antt:
+    name: AnTT builds, and its library checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: antt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-release
+          # Only main writes the cache; a pull request, a fork's too, only reads it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        run: cargo build --locked --release -p antt -p antt-core
+      - name: Check the standard library
+        run: ./target/release/antt check lib
+      - name: A false proof is refused
+        # Without this, a checker that accepts everything would pass the step above.
+        run: |
+          mkdir -p "$RUNNER_TEMP/false/src"
+          printf '{"name": "refused", "mounts": {"std": "%s/lib", "native": "%s/lib/native"}, "native-extensions": ["nat"]}\n' "$PWD" "$PWD" > "$RUNNER_TEMP/false/antt-project.json"
+          printf 'from Prim.Native.Nat use ◌+◌\nfrom std.Path use refl, ◌≡◌\n\nsum : 2 + 2 ≡ %s\nsum = refl\n' 4 > "$RUNNER_TEMP/false/src/Lib.antt"
+          ./target/release/antt check "$RUNNER_TEMP/false/src"
+          sed -i 's/≡ 4/≡ 5/' "$RUNNER_TEMP/false/src/Lib.antt"
+          status=0
+          ./target/release/antt check "$RUNNER_TEMP/false/src" || status=$?
+          if [ "$status" != 1 ]; then echo "2 + 2 = 5 was not refused (exit status $status, expected 1)"; exit 1; fi
+      - name: Check the reference mounts against the compiler sources
+        run: bash ../rattle/reference/mounts/generate.sh --check
+      - name: Type-check the compiler's generated parser declarations
+        run: ./target/release/antt check --no-cache ../rattle/reference/mounts/syntax_types/src
+
+  stack:
+    name: stack/ builds, and its tests pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Every crate, built with rustc alone, and its tests
+        run: |
+          rustc --version
+          bash stack/test.sh

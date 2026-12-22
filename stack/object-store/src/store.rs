@@ -37,9 +37,10 @@ pub const MAX_ERROR_BODY: usize = 64 * 1024;
 /// Where and how to reach the object store.
 #[derive(Clone)]
 pub struct Config {
-    /// The endpoint host, e.g. `"s3.amazonaws.com"` or `"localhost:9000"`
-    /// for a fake server. No scheme; `http://` is assumed (for TLS,
-    /// `client` needs roots, which this crate can't name yet).
+    /// Where the store is: `"https://s3.eu-north-1.amazonaws.com"`, or a host
+    /// with no scheme such as `"localhost:9000"`, which is `http://`. For
+    /// `https://`, the roots to trust go in the options of
+    /// [`Store::with_options`].
     pub endpoint: String,
     /// The AWS region, e.g. `"us-east-1"`.
     pub region: String,
@@ -108,12 +109,40 @@ impl Store {
         Ok(format!("/{}{}", encode_segment(bucket), encode_path(key)))
     }
 
+    /// The URL of `path` on the endpoint, with the scheme that the endpoint
+    /// names, or `http://`.
+    fn url_of(&self, path: &str) -> String {
+        let endpoint = &self.config.endpoint;
+        if endpoint.starts_with("https://") || endpoint.starts_with("http://") {
+            format!("{}{path}", endpoint.trim_end_matches('/'))
+        } else {
+            format!("http://{endpoint}{path}")
+        }
+    }
+
     /// Parses the URL and returns it with the authority (the `Host` header
     /// value) for signing.
     fn parse_url(&self, path: &str) -> Result<(String, String), Error> {
-        let url_text = format!("http://{}{}", self.config.endpoint, path);
+        let url_text = self.url_of(path);
         let url = Url::parse(&url_text).map_err(|_| Error::BadHeader("the URL could not be parsed"))?;
         Ok((url_text, url.authority()))
+    }
+
+    /// A session token goes with the request as it is, so it is not sent over plain `http://` unless the
+    /// endpoint is this machine.
+    fn keep_token_private(&self, url_text: &str) -> Result<(), Error> {
+        if self.config.credentials.session_token.is_none() {
+            return Ok(());
+        }
+        let url = Url::parse(url_text).map_err(|_| Error::BadHeader("the URL could not be parsed"))?;
+        let host = url.host.trim_start_matches('[').trim_end_matches(']');
+        let this_machine = host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback());
+        if url.secure || this_machine {
+            Ok(())
+        } else {
+            Err(Error::Client("a session token is not sent over plain http://, except to this machine"))
+        }
     }
 
     /// Signs and sends a request, returning the response or a server error.
@@ -126,6 +155,7 @@ impl Store {
     ) -> Result<Response, Error> {
         check_date(date)?;
         let (url_text, authority) = self.parse_url(path)?;
+        self.keep_token_private(&url_text)?;
         let signed = sigv4::sign(
             &self.config.credentials,
             method,
@@ -138,15 +168,20 @@ impl Store {
             &self.config.service,
             &authority,
         );
-        let request = Request::new(method, &url_text)
+        let mut request = Request::new(method, &url_text)
             .map_err(|_| Error::BadHeader("the URL could not be built"))?
             .header("x-amz-date", &signed.amz_date)
             .map_err(|_| Error::BadHeader("x-amz-date"))?
             .header("x-amz-content-sha256", &signed.content_sha256)
             .map_err(|_| Error::BadHeader("x-amz-content-sha256"))?
             .header("Authorization", &signed.authorization)
-            .map_err(|_| Error::BadHeader("Authorization"))?
-            .body(body);
+            .map_err(|_| Error::BadHeader("Authorization"))?;
+        if let Some(token) = &self.config.credentials.session_token {
+            request = request
+                .header("x-amz-security-token", token)
+                .map_err(|_| Error::BadHeader("x-amz-security-token"))?;
+        }
+        let request = request.body(body);
         let response = client::send(&request, &self.options).map_err(|e| {
             Error::Client(match e {
                 client::Error::BadUrl(_) => "the URL is not valid",
@@ -208,7 +243,8 @@ impl Store {
         }
         check_date(date)?;
         let path = self.object_path(key)?;
-        let (_, authority) = self.parse_url(&path)?;
+        let (url_text, authority) = self.parse_url(&path)?;
+        self.keep_token_private(&url_text)?;
         let params = sigv4::presign(
             &self.config.credentials,
             "GET",
@@ -221,7 +257,7 @@ impl Store {
             expires,
         );
         let query = encode_query(&params);
-        Ok(format!("http://{}{}?{}", self.config.endpoint, path, query))
+        Ok(format!("{}?{query}", self.url_of(&path)))
     }
 }
 

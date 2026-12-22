@@ -1,7 +1,8 @@
 //! TLS 1.3 (RFC 9846) as pure code, in two halves. The formats: records, handshake messages, the
 //! `ClientHello` that a server reads and the messages that it writes, and alerts: bytes in, values
 //! out, and values in, bytes out. And the keys: the key schedule and the protection of records
-//! for `TLS_CHACHA20_POLY1305_SHA256`. No input or output.
+//! for `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256` (the server side takes only the first).
+//! No input or output.
 //!
 //! Plain Rust, tested and not proved. A grammar in AnTT with a theorem that
 //! what is read is the one reading is the goal (as for `http`, see
@@ -55,6 +56,8 @@ pub mod stream;
 
 pub use error::{Alert, AlertDescription, AlertLevel, Error, Result};
 
+#[cfg(test)]
+mod proved;
 #[cfg(test)]
 mod builder;
 // The live tests start `openssl`, and Rattle's std has no `process::Child`. Rustc's test build unwinds on a
