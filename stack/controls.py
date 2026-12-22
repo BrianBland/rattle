@@ -32,6 +32,12 @@ STACK = os.path.dirname(os.path.abspath(__file__))
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ("gpu", "gpu/src/cublas.rs",
+     "if rem > 0x1000 || (rem == 0x1000 && (out_mant & 1) != 0) {", "if rem >= 0x1000 {",
+     "f32_to_f16_bits_rounds_to_the_nearest_and_ties_to_even"),
+    ("gpu", "gpu/src/cublas.rs",
+     "[(a, m, k), (b, k, n), (c, m, n)]", "[(a, m, k), (b, k, n), (c, c, 1)]",
+     ("a_product_takes_only_buffers_of_its_sizes", "?cublas_multiplies_and_adds_as_the_host_does")),
     ("gpu-core", "gpu-core/src/launch.rs",
      "|| threads > MAX_BLOCK_THREADS {", "{",
      "a_launch_over_items_rounds_up_to_whole_blocks"),

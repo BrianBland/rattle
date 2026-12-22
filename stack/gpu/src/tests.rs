@@ -141,7 +141,7 @@ fn what_cannot_be_right_is_refused_before_the_driver_runs_it() {
 }
 
 #[test]
-fn f32_to_f16_bits_handles_special_values() {
+fn f32_to_f16_bits_rounds_to_the_nearest_and_ties_to_even() {
     assert_eq!(f32_to_f16_bits(0.0), 0x0000);
     assert_eq!(f32_to_f16_bits(-0.0), 0x8000);
     assert_eq!(f32_to_f16_bits(1.0), 0x3C00);
@@ -151,6 +151,34 @@ fn f32_to_f16_bits_handles_special_values() {
     assert_eq!(f32_to_f16_bits(f32::NEG_INFINITY), 0xFC00);
     assert_eq!(f32_to_f16_bits(f32::NAN) & 0x7C00, 0x7C00);
     assert_ne!(f32_to_f16_bits(f32::NAN) & 0x03FF, 0);
+    // Halfway between two numbers, the even one; past it, the nearest.
+    assert_eq!(f32_to_f16_bits(2049.0), 0x6800);
+    assert_eq!(f32_to_f16_bits(2051.0), 0x6802);
+    assert_eq!(f32_to_f16_bits(2049.0_f32.next_up()), 0x6801);
+    // The carry goes into the exponent, and at the top to infinity.
+    assert_eq!(f32_to_f16_bits(4095.0), 0x6C00);
+    assert_eq!(f32_to_f16_bits(65520.0_f32.next_down()), 0x7BFF);
+    assert_eq!(f32_to_f16_bits(65520.0), 0x7C00);
+    assert_eq!(f32_to_f16_bits(-f32::MAX), 0xFC00);
+    // Subnormal numbers: the smallest, half of it (a tie, to 0), and the step up to the normal ones.
+    let least = 2.0_f32.powi(-24);
+    assert_eq!(f32_to_f16_bits(least), 0x0001);
+    assert_eq!(f32_to_f16_bits(least / 2.0), 0x0000);
+    assert_eq!(f32_to_f16_bits((least / 2.0).next_up()), 0x0001);
+    assert_eq!(f32_to_f16_bits(least * 1.5), 0x0002);
+    assert_eq!(f32_to_f16_bits(least * 1023.5), 0x0400);
+    assert_eq!(f32_to_f16_bits(-least / 4.0), 0x8000);
+}
+
+#[test]
+fn a_product_takes_only_buffers_of_its_sizes() {
+    use crate::cublas::gemm_sizes;
+    assert!(matches!(gemm_sizes((2, 4, 3), (6, 12, 8)), Ok((2, 4, 3))));
+    assert!(matches!(gemm_sizes((2, 4, 3), (5, 12, 8)), Err(Error::Lengths { buffer: 5, slice: 6 })));
+    assert!(matches!(gemm_sizes((2, 4, 3), (6, 8, 8)), Err(Error::Lengths { buffer: 8, slice: 12 })));
+    assert!(matches!(gemm_sizes((2, 4, 3), (6, 12, 12)), Err(Error::Lengths { buffer: 12, slice: 8 })));
+    assert!(matches!(gemm_sizes((usize::MAX, 1, 2), (0, 2, 0)), Err(Error::TooLarge)));
+    assert!(matches!(gemm_sizes((1 << 31, 0, 0), (0, 0, 0)), Err(Error::TooLarge)));
 }
 
 fn cpu_gemm(m: usize, n: usize, k: usize, alpha: f32, a: &[f32], b: &[f32], beta: f32, c: &[f32]) -> Vec<f32> {
@@ -168,9 +196,9 @@ fn cpu_gemm(m: usize, n: usize, k: usize, alpha: f32, a: &[f32], b: &[f32], beta
 }
 
 #[test]
-fn cublas_gemm_dot_axpy_and_stream() {
+fn cublas_multiplies_and_adds_as_the_host_does() {
     let Some(gpu) = first() else { return };
-    let mut blas = match gpu.blas() {
+    let blas = match gpu.blas() {
         Ok(b) => b,
         Err(Error::NoCublas) => {
             eprintln!("no cuBLAS library here: skipping cuBLAS GPU test");
@@ -188,7 +216,6 @@ fn cublas_gemm_dot_axpy_and_stream() {
     let b_d = gpu.buffer_from(&b_h).unwrap();
     let mut c_d = gpu.buffer_from(&c_h).unwrap();
     blas.sgemm(m, n, k, 1.5, &a_d, &b_d, -0.5, &mut c_d).unwrap();
-    gpu.synchronize().unwrap();
     let mut got = vec![0.0_f32; m * n];
     c_d.read(&mut got).unwrap();
     let exp = cpu_gemm(m, n, k, 1.5, &a_h, &b_h, -0.5, &c_h);
@@ -205,7 +232,6 @@ fn cublas_gemm_dot_axpy_and_stream() {
     let b2_d = gpu.buffer_from(&b2).unwrap();
     let mut c2_d = gpu.buffer_from(&c2).unwrap();
     blas.sgemm(s, s, s, 1.0, &a2_d, &b2_d, 0.0, &mut c2_d).unwrap();
-    gpu.synchronize().unwrap();
     let mut got2 = vec![0.0_f32; s * s];
     c2_d.read(&mut got2).unwrap();
     let exp2 = cpu_gemm(s, s, s, 1.0, &a2, &b2, 0.0, &c2);
@@ -222,7 +248,6 @@ fn cublas_gemm_dot_axpy_and_stream() {
     let bt_d = gpu.buffer_from(&bt).unwrap();
     let mut ct_d = gpu.buffer_from(&ct).unwrap();
     blas.gemm_tf32(t, t, t, 1.0, &at_d, &bt_d, 0.0, &mut ct_d).unwrap();
-    gpu.synchronize().unwrap();
     let mut gott = vec![0.0_f32; t * t];
     ct_d.read(&mut gott).unwrap();
     let expt = cpu_gemm(t, t, t, 1.0, &at, &bt, 0.0, &ct);
@@ -241,7 +266,6 @@ fn cublas_gemm_dot_axpy_and_stream() {
     let bh_d = gpu.buffer_from(&bh_u16).unwrap();
     let mut ch_d = gpu.buffer_from(&ch).unwrap();
     blas.gemm_f16_f32(h, h, h, 1.0, &ah_d, &bh_d, 0.0, &mut ch_d).unwrap();
-    gpu.synchronize().unwrap();
     let mut goth = vec![0.0_f32; h * h];
     ch_d.read(&mut goth).unwrap();
     let exph = cpu_gemm(h, h, h, 1.0, &ah_f, &bh_f, 0.0, &ch);
@@ -260,7 +284,6 @@ fn cublas_gemm_dot_axpy_and_stream() {
     assert!((dot_gpu - dot_cpu).abs() < 1e-3, "sdot mismatch: {dot_gpu} vs {dot_cpu}");
 
     blas.saxpy(2.25, &x_d, &mut y_d).unwrap();
-    gpu.synchronize().unwrap();
     let mut y_out = vec![0.0_f32; len];
     y_d.read(&mut y_out).unwrap();
     for i in 0..len {
@@ -268,16 +291,20 @@ fn cublas_gemm_dot_axpy_and_stream() {
         assert!((y_out[i] - e).abs() < 1e-4, "saxpy mismatch at {i}: {} vs {e}", y_out[i]);
     }
 
-    // Stream binding.
-    let stream = gpu.stream().unwrap();
-    blas.set_stream(Some(&stream)).unwrap();
-    let mut c_s = gpu.buffer_from(&c_h).unwrap();
-    blas.sgemm(m, n, k, 1.5, &a_d, &b_d, -0.5, &mut c_s).unwrap();
-    stream.synchronize().unwrap();
-    let mut got_s = vec![0.0_f32; m * n];
-    c_s.read(&mut got_s).unwrap();
-    assert_eq!(got_s, got);
-    blas.set_stream(None).unwrap();
+    // With nothing to sum, `beta * C` is left.
+    let none = gpu.buffer::<f32>(0).unwrap();
+    let none_f16 = gpu.buffer::<u16>(0).unwrap();
+    let mut left = gpu.buffer_from(&[1.0_f32, 2.0, 3.0, 4.0]).unwrap();
+    blas.sgemm(2, 2, 0, 1.0, &none, &none, 0.5, &mut left).unwrap();
+    blas.gemm_tf32(2, 2, 0, 1.0, &none, &none, 0.5, &mut left).unwrap();
+    blas.gemm_f16_f32(2, 2, 0, 1.0, &none_f16, &none_f16, 0.5, &mut left).unwrap();
+    let mut got_left = [0.0_f32; 4];
+    left.read(&mut got_left).unwrap();
+    assert_eq!(got_left, [0.125, 0.25, 0.375, 0.5]);
+
+    let other = Gpu::new(0).unwrap();
+    let theirs = other.buffer::<f32>(len).unwrap();
+    assert!(matches!(blas.sdot(&x_d, &theirs), Err(Error::OtherGpu)));
 
     // Empty and mismatch paths.
     let e0 = gpu.buffer::<f32>(0).unwrap();

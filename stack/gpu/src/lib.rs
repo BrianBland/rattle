@@ -42,7 +42,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 pub enum Error {
     /// This machine has no CUDA driver.
     NoDriver,
-    /// This machine has no cuBLAS library (`cublas64_13.dll` / `cublas64_12.dll` / `libcublas.so`).
+    /// This machine has no cuBLAS of CUDA 12 or 13.
     NoCublas,
     /// The driver lacks this function.
     OldDriver(&'static str),
@@ -50,8 +50,8 @@ pub enum Error {
     Driver { call: &'static str, code: i32 },
     /// A call of cuBLAS failed, with its `cublasStatus_t`.
     Cublas { call: &'static str, code: i32 },
-    /// Invalid arguments supplied by the caller.
-    InvalidArgument(&'static str),
+    /// A buffer was given to the cuBLAS of another `Gpu`.
+    OtherGpu,
     /// The driver refused a module, with what its compiler said.
     Module(String),
     /// The module has no kernel of this name, or its PTX declares a parameter that isn't one number.
@@ -72,7 +72,7 @@ impl std::fmt::Display for Error {
             Error::OldDriver(name) => write!(f, "the CUDA driver lacks `{name}`"),
             Error::Driver { call, code } => write!(f, "{call} failed with CUDA error {code}"),
             Error::Cublas { call, code } => write!(f, "{call} failed with cuBLAS status {code}"),
-            Error::InvalidArgument(msg) => f.write_str(msg),
+            Error::OtherGpu => f.write_str("the buffer belongs to another GPU"),
             Error::Module(log) => write!(f, "the driver refuses the module: {log}"),
             Error::NoKernel(name) => write!(f, "the module has no kernel `{name}` that takes only numbers"),
             Error::Arguments(error) => error.fmt(f),
@@ -145,7 +145,7 @@ impl Gpu {
         result("cuCtxSynchronize", unsafe { (self.api.context_synchronize)() })
     }
 
-    /// Creates a cuBLAS handle on this GPU.
+    /// Loads cuBLAS for this GPU.
     pub fn blas(&self) -> Result<Blas<'_>, Error> {
         Blas::new(self)
     }

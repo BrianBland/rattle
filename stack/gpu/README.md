@@ -2,7 +2,7 @@
 
 Runs kernels on NVIDIA GPUs through the CUDA driver: it loads a module of PTX, allocates the device's memory, copies to and from it, and launches kernels, at once or on a stream that events time. It loads `nvcuda.dll` or `libcuda.so.1` when a program asks for a GPU, so it needs no CUDA toolkit, and a program that has it starts on a machine with no driver. Tracked in [#41](https://github.com/rattle-foundation/rattle/issues/41).
 
-`Gpu::blas` adds dynamic cuBLAS bindings (`cublas64_13.dll` / `cublas64_12.dll` with `%CUDA_PATH%` fallbacks on Windows; `libcublas.so.13` / `libcublas.so.12` / `libcublas.so` on Linux) for row-major `sgemm`, `gemm_tf32`, `gemm_f16_f32` (with IEEE-754 helper `f32_to_f16_bits`), `sdot`, `saxpy`, and stream binding via `Blas::set_stream`. On a machine without cuBLAS, `Gpu::blas` returns `Error::NoCublas`.
+`Gpu::blas` loads cuBLAS of CUDA 12 or 13, which comes with the CUDA toolkit: `sgemm`, `gemm_tf32` and `gemm_f16_f32` multiply row-major matrices, `sdot` and `saxpy` take vectors, and each call waits for the GPU. On Windows only the toolkit that `CUDA_PATH` names is searched, never the current folder or `PATH`. On a machine without cuBLAS it returns `Error::NoCublas`.
 
 **Nothing here is proved.** It trusts the driver, cuBLAS, the GPU and the declarations of `src/driver.rs` and `src/cublas.rs`. On Linux `libcuda.so.1` and `libcublas.so` are found by name, as by every CUDA program, so whoever sets `LD_LIBRARY_PATH` for the process chooses the library. A launch is `unsafe`: the number and types of a kernel's arguments are checked against its PTX, and nothing checks what the kernel does with them.
 

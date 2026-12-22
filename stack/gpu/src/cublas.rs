@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Dynamic cuBLAS bindings (`cublas64_13.dll` / `cublas64_12.dll` on Windows;
-//! `libcublas.so.13` / `libcublas.so.12` / `libcublas.so` on Linux).
-//!
-//! **Nothing here is proved.** Every constant and signature follows CUDA 12/13
-//! `cublas_api.h` and `library_types.h`, and both cuBLAS and the GPU driver are
-//! trusted.
+//! cuBLAS, loaded when a program asks for it. **Each declaration and constant here is taken from `cublas_api.h` and
+//! `library_types.h` of CUDA 12 and 13 and trusted**, as is the library.
 
-use crate::driver::{Address, Handle};
-use crate::{Buffer, Error, Gpu, Stream};
+use crate::driver::{platform, Address, Handle};
+use crate::{Buffer, Element, Error, Gpu};
 use std::ffi::{c_int, c_void};
-
-const CUBLAS_STATUS_SUCCESS: c_int = 0;
 
 const CUBLAS_OP_N: c_int = 0;
 
@@ -25,217 +19,115 @@ const CUBLAS_GEMM_DEFAULT: c_int = -1;
 const CUBLAS_GEMM_DEFAULT_TENSOR_OP: c_int = 99;
 
 #[cfg(windows)]
-mod platform {
-    use std::ffi::{c_char, c_void};
-    use std::path::PathBuf;
+fn open() -> Option<*mut c_void> {
+    use std::os::windows::ffi::OsStrExt;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn LoadLibraryW(name: *const u16) -> *mut c_void;
         fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
-        fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *mut c_void;
-        fn FreeLibrary(library: *mut c_void) -> i32;
     }
 
-    const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+    /// The folder of the library itself, where `cublasLt` is, and System32: never the current folder, the program's or
+    /// `PATH`, so a file of this name there isn't loaded.
+    const DLL_LOAD_DIR_AND_SYSTEM32: u32 = 0x100 | 0x800;
 
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
+    // The toolkit's installer sets it.
+    let root = std::path::PathBuf::from(std::env::var_os("CUDA_PATH")?);
+    if !root.is_absolute() {
+        return None;
     }
-
-    pub fn open() -> Option<*mut c_void> {
-        for name in ["cublas64_13.dll", "cublas64_12.dll"] {
-            let w = wide(name);
-            // SAFETY: nul-terminated UTF-16 DLL name.
-            let h = unsafe { LoadLibraryW(w.as_ptr()) };
-            if !h.is_null() {
-                return Some(h);
-            }
-        }
-        if let Some(root) = std::env::var_os("CUDA_PATH") {
-            let base = PathBuf::from(root);
-            for rel in [
-                "bin\\x64\\cublas64_13.dll",
-                "bin\\x64\\cublas64_12.dll",
-                "bin\\cublas64_13.dll",
-                "bin\\cublas64_12.dll",
-            ] {
-                let candidate = base.join(rel);
-                if candidate.is_file() {
-                    let w = wide(&candidate.to_string_lossy());
-                    // SAFETY: altered search path lets Windows locate cublasLt beside cublas.
-                    let h = unsafe {
-                        LoadLibraryExW(w.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH)
-                    };
-                    if !h.is_null() {
-                        return Some(h);
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    pub unsafe fn symbol(library: *mut c_void, name: &core::ffi::CStr) -> *mut c_void {
-        // SAFETY: library was returned by LoadLibrary and name is nul-terminated.
-        unsafe { GetProcAddress(library, name.as_ptr()) }
-    }
-
-    pub unsafe fn close(library: *mut c_void) {
-        if !library.is_null() {
-            // SAFETY: library was returned by LoadLibrary and is freed once.
-            unsafe {
-                let _ = FreeLibrary(library);
-            }
-        }
-    }
+    ["cublas64_13.dll", "cublas64_12.dll"].into_iter().flat_map(|name| [("bin\\x64", name), ("bin", name)]).find_map(
+        |(folder, name)| {
+            let path: Vec<u16> = root.join(folder).join(name).as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: the path is whole and ends in 0, and the other arguments are as the function's page asks.
+            let library = unsafe { LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), DLL_LOAD_DIR_AND_SYSTEM32) };
+            (!library.is_null()).then_some(library)
+        },
+    )
 }
 
-#[cfg(not(windows))]
-mod platform {
-    use std::ffi::{CStr, c_char, c_int, c_void};
+#[cfg(target_os = "linux")]
+fn open() -> Option<*mut c_void> {
+    #[link(name = "dl")]
+    unsafe extern "C" {
+        fn dlopen(name: *const std::ffi::c_char, flags: c_int) -> *mut c_void;
+    }
 
     const RTLD_NOW: c_int = 2;
 
-    unsafe extern "C" {
-        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-        fn dlclose(handle: *mut c_void) -> c_int;
-    }
+    [c"libcublas.so.13", c"libcublas.so.12", c"libcublas.so"].into_iter().find_map(|name| {
+        // SAFETY: the name ends in 0.
+        let library = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+        (!library.is_null()).then_some(library)
+    })
+}
 
-    pub fn open() -> Option<*mut c_void> {
-        for name in [c"libcublas.so.13", c"libcublas.so.12", c"libcublas.so"] {
-            // SAFETY: static nul-terminated soname.
-            let h = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
-            if !h.is_null() {
-                return Some(h);
+/// There is no cuBLAS for the other systems.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn open() -> Option<*mut c_void> {
+    None
+}
+
+macro_rules! api {
+    ($($field:ident = $symbol:literal ($($argument:ty),*);)*) => {
+        struct Api {
+            $($field: unsafe extern "C" fn($($argument),*) -> c_int,)*
+        }
+
+        impl Api {
+            /// The library's functions. It stays loaded until the process ends, so they stay good.
+            fn load() -> Result<Api, Error> {
+                let library = open().ok_or(Error::NoCublas)?;
+                Ok(Api {
+                    $($field: {
+                        // SAFETY: the library is from `open`, and the name ends in 0.
+                        let symbol = unsafe { platform::symbol(library, concat!($symbol, "\0")) };
+                        if symbol.is_null() {
+                            return Err(Error::NoCublas);
+                        }
+                        // SAFETY: `cublas_api.h` declares the function of this name with these types.
+                        unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($argument),*) -> c_int>(symbol) }
+                    },)*
+                })
             }
         }
-        None
-    }
-
-    pub unsafe fn symbol(library: *mut c_void, name: &CStr) -> *mut c_void {
-        // SAFETY: library was returned by dlopen and name is nul-terminated.
-        unsafe { dlsym(library, name.as_ptr()) }
-    }
-
-    pub unsafe fn close(library: *mut c_void) {
-        if !library.is_null() {
-            // SAFETY: library was returned by dlopen and is closed once.
-            unsafe {
-                let _ = dlclose(library);
-            }
-        }
-    }
+    };
 }
 
-type FnCreate = unsafe extern "C" fn(*mut Handle) -> c_int;
-type FnDestroy = unsafe extern "C" fn(Handle) -> c_int;
-type FnSetStream = unsafe extern "C" fn(Handle, Handle) -> c_int;
-type FnSgemm = unsafe extern "C" fn(
-    Handle,
-    c_int,
-    c_int,
-    c_int,
-    c_int,
-    c_int,
-    *const f32,
-    Address,
-    c_int,
-    Address,
-    c_int,
-    *const f32,
-    Address,
-    c_int,
-) -> c_int;
-type FnGemmEx = unsafe extern "C" fn(
-    Handle,
-    c_int,
-    c_int,
-    c_int,
-    c_int,
-    c_int,
-    *const c_void,
-    Address,
-    c_int,
-    c_int,
-    Address,
-    c_int,
-    c_int,
-    *const c_void,
-    Address,
-    c_int,
-    c_int,
-    c_int,
-    c_int,
-) -> c_int;
-type FnSdot = unsafe extern "C" fn(Handle, c_int, Address, c_int, Address, c_int, *mut f32) -> c_int;
-type FnSaxpy =
-    unsafe extern "C" fn(Handle, c_int, *const f32, Address, c_int, Address, c_int) -> c_int;
-
-struct Api {
-    library: *mut c_void,
-    create: FnCreate,
-    destroy: FnDestroy,
-    set_stream: FnSetStream,
-    sgemm: FnSgemm,
-    gemm_ex: FnGemmEx,
-    sdot: FnSdot,
-    saxpy: FnSaxpy,
-}
-
-impl Drop for Api {
-    fn drop(&mut self) {
-        // SAFETY: library was opened in Api::load and is closed once.
-        unsafe { platform::close(self.library) };
-    }
-}
-
-macro_rules! sym {
-    ($lib:expr, $name:expr, $ty:ty) => {{
-        let p = unsafe { platform::symbol($lib, $name) };
-        if p.is_null() {
-            unsafe { platform::close($lib) };
-            return Err(Error::NoCublas);
-        }
-        // SAFETY: symbol matches the cublas_api.h C signature in $ty.
-        unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
-    }};
-}
-
-impl Api {
-    fn load() -> Result<Self, Error> {
-        let library = platform::open().ok_or(Error::NoCublas)?;
-        let create = sym!(library, c"cublasCreate_v2", FnCreate);
-        let destroy = sym!(library, c"cublasDestroy_v2", FnDestroy);
-        let set_stream = sym!(library, c"cublasSetStream_v2", FnSetStream);
-        let sgemm = sym!(library, c"cublasSgemm_v2", FnSgemm);
-        let gemm_ex = sym!(library, c"cublasGemmEx", FnGemmEx);
-        let sdot = sym!(library, c"cublasSdot_v2", FnSdot);
-        let saxpy = sym!(library, c"cublasSaxpy_v2", FnSaxpy);
-        Ok(Self {
-            library,
-            create,
-            destroy,
-            set_stream,
-            sgemm,
-            gemm_ex,
-            sdot,
-            saxpy,
-        })
-    }
+api! {
+    create = "cublasCreate_v2"(*mut Handle);
+    destroy = "cublasDestroy_v2"(Handle);
+    sgemm = "cublasSgemm_v2"(
+        Handle, c_int, c_int, c_int, c_int, c_int, *const f32, Address, c_int, Address, c_int, *const f32, Address, c_int
+    );
+    gemm_ex = "cublasGemmEx"(
+        Handle, c_int, c_int, c_int, c_int, c_int, *const c_void, Address, c_int, c_int, Address, c_int, c_int,
+        *const c_void, Address, c_int, c_int, c_int, c_int
+    );
+    sdot = "cublasSdot_v2"(Handle, c_int, Address, c_int, Address, c_int, *mut f32);
+    saxpy = "cublasSaxpy_v2"(Handle, c_int, *const f32, Address, c_int, Address, c_int);
 }
 
 fn check(call: &'static str, code: c_int) -> Result<(), Error> {
-    if code == CUBLAS_STATUS_SUCCESS {
-        Ok(())
-    } else {
-        Err(Error::Cublas { call, code })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Cublas { call, code }) }
 }
 
 fn dim(value: usize) -> Result<c_int, Error> {
     c_int::try_from(value).map_err(|_| Error::TooLarge)
+}
+
+/// The sizes of a product as cuBLAS takes them, if the lengths of the three buffers are `m * k`, `k * n` and `m * n`.
+pub(crate) fn gemm_sizes(
+    (m, n, k): (usize, usize, usize),
+    (a, b, c): (usize, usize, usize),
+) -> Result<(c_int, c_int, c_int), Error> {
+    for (buffer, rows, columns) in [(a, m, k), (b, k, n), (c, m, n)] {
+        let slice = rows.checked_mul(columns).ok_or(Error::TooLarge)?;
+        if buffer != slice {
+            return Err(Error::Lengths { buffer, slice });
+        }
+    }
+    Ok((dim(m)?, dim(n)?, dim(k)?))
 }
 
 /// Convert an IEEE-754 `f32` to binary16 (`f16`) bits using round-to-nearest-even.
@@ -288,7 +180,7 @@ pub fn f32_to_f16_bits(x: f32) -> u16 {
     sign | ((out_exp << 10) as u16) | (out_mant as u16)
 }
 
-/// A cuBLAS handle bound to one `Gpu`.
+/// cuBLAS on one GPU. Each call waits until the GPU is done, as `Module::launch` does.
 pub struct Blas<'g> {
     gpu: &'g Gpu,
     api: Api,
@@ -299,62 +191,24 @@ impl<'g> Blas<'g> {
     pub(crate) fn new(gpu: &'g Gpu) -> Result<Self, Error> {
         gpu.enter()?;
         let api = Api::load()?;
-        let mut handle: Handle = std::ptr::null_mut();
-        // SAFETY: `handle` points to writable memory of type `cublasHandle_t`.
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: the pointer leads to a handle.
         check("cublasCreate_v2", unsafe { (api.create)(&mut handle) })?;
         Ok(Self { gpu, api, handle })
     }
 
-    /// Bind subsequent cuBLAS calls on this handle to `stream`, or the default stream when `None`.
-    pub fn set_stream(&mut self, stream: Option<&Stream<'g>>) -> Result<(), Error> {
-        self.gpu.enter()?;
-        let raw = match stream {
-            Some(s) => {
-                if !std::ptr::eq(s.gpu, self.gpu) {
-                    return Err(Error::InvalidArgument("stream belongs to a different GPU"));
-                }
-                s.handle
-            }
-            None => std::ptr::null_mut(),
-        };
-        // SAFETY: `self.handle` is live and `raw` is null or a live stream on the same GPU.
-        check("cublasSetStream_v2", unsafe { (self.api.set_stream)(self.handle, raw) })
+    fn mine<T: Element>(&self, buffer: &Buffer<'_, T>) -> Result<(), Error> {
+        if std::ptr::eq(buffer.gpu, self.gpu) { Ok(()) } else { Err(Error::OtherGpu) }
     }
 
-    fn check_gemm_buffers<T: crate::Element, U: crate::Element>(
-        &self,
-        m: usize,
-        n: usize,
-        k: usize,
-        a: &Buffer<'g, T>,
-        b: &Buffer<'g, T>,
-        c: &Buffer<'g, U>,
-    ) -> Result<(c_int, c_int, c_int), Error> {
-        if !std::ptr::eq(a.gpu, self.gpu)
-            || !std::ptr::eq(b.gpu, self.gpu)
-            || !std::ptr::eq(c.gpu, self.gpu)
-        {
-            return Err(Error::InvalidArgument("buffer belongs to a different GPU"));
-        }
-        let mk = m.checked_mul(k).ok_or(Error::TooLarge)?;
-        let kn = k.checked_mul(n).ok_or(Error::TooLarge)?;
-        let mn = m.checked_mul(n).ok_or(Error::TooLarge)?;
-        if a.len() != mk {
-            return Err(Error::Lengths { buffer: a.len(), slice: mk });
-        }
-        if b.len() != kn {
-            return Err(Error::Lengths { buffer: b.len(), slice: kn });
-        }
-        if c.len() != mn {
-            return Err(Error::Lengths { buffer: c.len(), slice: mn });
-        }
-        if mn > 0 && ((mk > 0 && c.address == a.address) || (kn > 0 && c.address == b.address)) {
-            return Err(Error::InvalidArgument("output buffer aliases an input buffer"));
-        }
-        Ok((dim(m)?, dim(n)?, dim(k)?))
+    /// Waits also when the call failed, so that nothing uses the buffers once their borrows end.
+    fn finish(&self, call: &'static str, code: c_int) -> Result<(), Error> {
+        let waited = self.gpu.synchronize();
+        check(call, code)?;
+        waited
     }
 
-    /// Row-major `C = alpha * A * B + beta * C` (`f32`, exact FP32 CUDA cores).
+    /// `C = alpha * A * B + beta * C`, where `A` is `m x k`, `B` is `k x n` and `C` is `m x n`, all row-major.
     #[allow(clippy::too_many_arguments)]
     pub fn sgemm(
         &self,
@@ -362,39 +216,32 @@ impl<'g> Blas<'g> {
         n: usize,
         k: usize,
         alpha: f32,
-        a: &Buffer<'g, f32>,
-        b: &Buffer<'g, f32>,
+        a: &Buffer<'_, f32>,
+        b: &Buffer<'_, f32>,
         beta: f32,
-        c: &mut Buffer<'g, f32>,
+        c: &mut Buffer<'_, f32>,
     ) -> Result<(), Error> {
-        let (mi, ni, ki) = self.check_gemm_buffers(m, n, k, a, b, c)?;
+        self.mine(a)?;
+        self.mine(b)?;
+        self.mine(c)?;
+        let (m, n, k) = gemm_sizes((m, n, k), (a.len(), b.len(), c.len()))?;
         if m == 0 || n == 0 {
             return Ok(());
         }
         self.gpu.enter()?;
-        // Column-major C^T (n x m) = alpha * B^T (n x k) * A^T (k x m) + beta * C^T.
-        // SAFETY: validated non-aliasing device buffers of exact row-major sizes.
-        check("cublasSgemm_v2", unsafe {
+        // cuBLAS is column-major, so this is `C^T = alpha * B^T * A^T + beta * C^T`. It wants a leading dimension of at
+        // least 1, also where `k` is 0.
+        // SAFETY: the buffers are of this GPU and have the sizes given, and `finish` waits while they are borrowed.
+        let code = unsafe {
             (self.api.sgemm)(
-                self.handle,
-                CUBLAS_OP_N,
-                CUBLAS_OP_N,
-                ni,
-                mi,
-                ki,
-                &alpha,
-                b.address,
-                ni,
-                a.address,
-                ki,
-                &beta,
-                c.address,
-                ni,
+                self.handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &alpha, b.address, n, a.address, k.max(1), &beta,
+                c.address, n,
             )
-        })
+        };
+        self.finish("cublasSgemm_v2", code)
     }
 
-    /// Row-major `C = alpha * A * B + beta * C` (`f32` I/O, TF32 Tensor Cores).
+    /// As `sgemm`, but the GPU may round the inputs to TF32, which keeps 10 bits of the fraction and is faster.
     #[allow(clippy::too_many_arguments)]
     pub fn gemm_tf32(
         &self,
@@ -402,43 +249,16 @@ impl<'g> Blas<'g> {
         n: usize,
         k: usize,
         alpha: f32,
-        a: &Buffer<'g, f32>,
-        b: &Buffer<'g, f32>,
+        a: &Buffer<'_, f32>,
+        b: &Buffer<'_, f32>,
         beta: f32,
-        c: &mut Buffer<'g, f32>,
+        c: &mut Buffer<'_, f32>,
     ) -> Result<(), Error> {
-        let (mi, ni, ki) = self.check_gemm_buffers(m, n, k, a, b, c)?;
-        if m == 0 || n == 0 {
-            return Ok(());
-        }
-        self.gpu.enter()?;
-        // SAFETY: validated non-aliasing device buffers of exact row-major sizes.
-        check("cublasGemmEx(TF32)", unsafe {
-            (self.api.gemm_ex)(
-                self.handle,
-                CUBLAS_OP_N,
-                CUBLAS_OP_N,
-                ni,
-                mi,
-                ki,
-                (&alpha as *const f32).cast(),
-                b.address,
-                CUDA_R_32F,
-                ni,
-                a.address,
-                CUDA_R_32F,
-                ki,
-                (&beta as *const f32).cast(),
-                c.address,
-                CUDA_R_32F,
-                ni,
-                CUBLAS_COMPUTE_32F_FAST_TF32,
-                CUBLAS_GEMM_DEFAULT_TENSOR_OP,
-            )
-        })
+        let how = (CUDA_R_32F, CUBLAS_COMPUTE_32F_FAST_TF32, CUBLAS_GEMM_DEFAULT_TENSOR_OP);
+        self.gemm_ex((m, n, k), alpha, a, b, beta, c, how)
     }
 
-    /// Row-major `C = alpha * A * B + beta * C` (`f16` bits inputs in `u16`, `f32` accumulate/output).
+    /// As `sgemm`, with the bits of binary16 numbers in `a` and `b` (see `f32_to_f16_bits`). The sums are `f32`.
     #[allow(clippy::too_many_arguments)]
     pub fn gemm_f16_f32(
         &self,
@@ -446,95 +266,83 @@ impl<'g> Blas<'g> {
         n: usize,
         k: usize,
         alpha: f32,
-        a: &Buffer<'g, u16>,
-        b: &Buffer<'g, u16>,
+        a: &Buffer<'_, u16>,
+        b: &Buffer<'_, u16>,
         beta: f32,
-        c: &mut Buffer<'g, f32>,
+        c: &mut Buffer<'_, f32>,
     ) -> Result<(), Error> {
-        let (mi, ni, ki) = self.check_gemm_buffers(m, n, k, a, b, c)?;
+        self.gemm_ex((m, n, k), alpha, a, b, beta, c, (CUDA_R_16F, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT))
+    }
+
+    /// `input` has to be cuBLAS's name for a type of the size of `T`.
+    #[allow(clippy::too_many_arguments)]
+    fn gemm_ex<T: Element>(
+        &self,
+        sizes: (usize, usize, usize),
+        alpha: f32,
+        a: &Buffer<'_, T>,
+        b: &Buffer<'_, T>,
+        beta: f32,
+        c: &mut Buffer<'_, f32>,
+        (input, compute, algorithm): (c_int, c_int, c_int),
+    ) -> Result<(), Error> {
+        self.mine(a)?;
+        self.mine(b)?;
+        self.mine(c)?;
+        let (m, n, k) = gemm_sizes(sizes, (a.len(), b.len(), c.len()))?;
         if m == 0 || n == 0 {
             return Ok(());
         }
         self.gpu.enter()?;
-        // SAFETY: validated non-aliasing device buffers; u16 holds binary16 bits.
-        check("cublasGemmEx(F16->F32)", unsafe {
+        let (alpha, beta): (*const f32, *const f32) = (&alpha, &beta);
+        // SAFETY: as in `sgemm`, and with these compute types the two factors are `f32`.
+        let code = unsafe {
             (self.api.gemm_ex)(
-                self.handle,
-                CUBLAS_OP_N,
-                CUBLAS_OP_N,
-                ni,
-                mi,
-                ki,
-                (&alpha as *const f32).cast(),
-                b.address,
-                CUDA_R_16F,
-                ni,
-                a.address,
-                CUDA_R_16F,
-                ki,
-                (&beta as *const f32).cast(),
-                c.address,
-                CUDA_R_32F,
-                ni,
-                CUBLAS_COMPUTE_32F,
-                CUBLAS_GEMM_DEFAULT,
+                self.handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, alpha.cast(), b.address, input, n, a.address, input,
+                k.max(1), beta.cast(), c.address, CUDA_R_32F, n, compute, algorithm,
             )
-        })
+        };
+        self.finish("cublasGemmEx", code)
     }
 
-    /// Dot product `sum(x[i] * y[i])` using `cublasSdot_v2`.
-    pub fn sdot(&self, x: &Buffer<'g, f32>, y: &Buffer<'g, f32>) -> Result<f32, Error> {
-        if !std::ptr::eq(x.gpu, self.gpu) || !std::ptr::eq(y.gpu, self.gpu) {
-            return Err(Error::InvalidArgument("buffer belongs to a different GPU"));
-        }
-        if x.len() != y.len() {
-            return Err(Error::Lengths { buffer: x.len(), slice: y.len() });
-        }
+    /// The sum of `x[i] * y[i]`.
+    pub fn sdot(&self, x: &Buffer<'_, f32>, y: &Buffer<'_, f32>) -> Result<f32, Error> {
+        self.mine(x)?;
+        self.mine(y)?;
+        x.matching(y.len())?;
         if x.is_empty() {
             return Ok(0.0);
         }
         let n = dim(x.len())?;
         self.gpu.enter()?;
-        let mut out = 0.0_f32;
-        // SAFETY: validated buffers on the same GPU with matching length `n`.
-        check("cublasSdot_v2", unsafe {
-            (self.api.sdot)(self.handle, n, x.address, 1, y.address, 1, &mut out)
-        })?;
-        Ok(out)
+        let mut sum = 0.0;
+        // SAFETY: both buffers are of this GPU and have `n` numbers, and the pointer leads to an `f32`.
+        let code = unsafe { (self.api.sdot)(self.handle, n, x.address, 1, y.address, 1, &mut sum) };
+        self.finish("cublasSdot_v2", code)?;
+        Ok(sum)
     }
 
-    /// `y[i] += alpha * x[i]` using `cublasSaxpy_v2`.
-    pub fn saxpy(
-        &self,
-        alpha: f32,
-        x: &Buffer<'g, f32>,
-        y: &mut Buffer<'g, f32>,
-    ) -> Result<(), Error> {
-        if !std::ptr::eq(x.gpu, self.gpu) || !std::ptr::eq(y.gpu, self.gpu) {
-            return Err(Error::InvalidArgument("buffer belongs to a different GPU"));
-        }
-        if x.len() != y.len() {
-            return Err(Error::Lengths { buffer: x.len(), slice: y.len() });
-        }
+    /// `y[i] += alpha * x[i]`.
+    pub fn saxpy(&self, alpha: f32, x: &Buffer<'_, f32>, y: &mut Buffer<'_, f32>) -> Result<(), Error> {
+        self.mine(x)?;
+        self.mine(y)?;
+        x.matching(y.len())?;
         if x.is_empty() {
             return Ok(());
         }
         let n = dim(x.len())?;
         self.gpu.enter()?;
-        // SAFETY: validated buffers on the same GPU with matching length `n`.
-        check("cublasSaxpy_v2", unsafe {
-            (self.api.saxpy)(self.handle, n, &alpha, x.address, 1, y.address, 1)
-        })
+        // SAFETY: both buffers are of this GPU and have `n` numbers, and `finish` waits while they are borrowed.
+        let code = unsafe { (self.api.saxpy)(self.handle, n, &alpha, x.address, 1, y.address, 1) };
+        self.finish("cublasSaxpy_v2", code)
     }
 }
 
 impl Drop for Blas<'_> {
     fn drop(&mut self) {
         if self.gpu.enter().is_ok() {
-            // SAFETY: handle was created in Blas::new and is destroyed once.
-            unsafe {
-                let _ = (self.api.destroy)(self.handle);
-            }
+            // SAFETY: the handle was created once.
+            unsafe { (self.api.destroy)(self.handle) };
         }
     }
 }
