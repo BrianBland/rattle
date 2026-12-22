@@ -24,8 +24,8 @@ entries:
   context: Read-only review of main at db1bacdb9.
   ruling: The process on paper was ahead of the process in force; land the real gate, narrow the roadmap, and open
     issues outsiders can take.
-  do_not_re_escalate: The verdict and plan in the report.
-  verify_instead: TODO.yaml and the report.
+  do_not_re_escalate: The ruling above.
+  verify_instead: TODO.yaml.
 - id: 2026-12-19-optimize-layout
   kind: consultation
   host: Claude
