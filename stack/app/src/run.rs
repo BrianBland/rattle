@@ -300,6 +300,7 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
     put(contents.join("Info.plist"), package::info_plist(&config, program).as_bytes())?;
     if let Some(folder) = &config.resources {
         let folder = beside_config.join(folder);
+        plain_folder(&folder)?;
         let whole = |path: &Path| fs::canonicalize(path).map_err(|e| shown(path, e));
         if whole(&work.0)?.starts_with(whole(&folder)?) {
             return Err(format!("{} would be copied into itself: write outside it", folder.display()));
@@ -369,6 +370,7 @@ pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String>
     let icon = settings.icon.as_ref().map(|icon| read(&beside_config.join(icon))).transpose()?;
     let mut resources = Vec::new();
     if let Some(folder) = &settings.resources {
+        plain_folder(&beside_config.join(folder))?;
         collect(&beside_config.join(folder), "", &mut resources)?;
     }
     let made = deb::build(&settings, name, &bytes, icon.as_deref(), &resources)?;
@@ -426,6 +428,16 @@ impl Work {
 impl Drop for Work {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The folder of the resources must be a folder, not a link to one: a link among the files in it is
+/// refused, and the folder itself is the same thing.
+fn plain_folder(folder: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(folder) {
+        Ok(about) if about.is_dir() => Ok(()),
+        Ok(_) => Err(format!("{}: the resources are a folder, and not a link or a file", folder.display())),
+        Err(e) => Err(format!("{}: {e}", folder.display())),
     }
 }
 
