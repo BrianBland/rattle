@@ -1,22 +1,22 @@
-error: a pinned value can't be moved or borrowed as `&mut`
+error: a pinned value can't be moved, changed in part or borrowed as `&mut`
   --> pinned_locals.rt:23:5
    |
 23 |     fixed
    |     ^^^^^
 
-error: a pinned value can't be moved or borrowed as `&mut`
+error: a pinned value can't be moved, changed in part or borrowed as `&mut`
   --> pinned_locals.rt:28:12
    |
 28 |     change(&mut value);
    |            ^^^^^^^^^^
 
-error: a pinned value can't be moved or borrowed as `&mut`
+error: a pinned value can't be moved, changed in part or borrowed as `&mut`
   --> pinned_locals.rt:33:16
    |
 33 |         change(&mut fixed);
    |                ^^^^^^^^^^
 
-error: a pinned value can't be moved or borrowed as `&mut`
+error: a pinned value can't be moved, changed in part or borrowed as `&mut`
   --> pinned_locals.rt:40:12
    |
 40 |     change(&mut pair.1);
@@ -40,7 +40,7 @@ error: a lifetime may not live long enough
 61 |     value
    |     ^^^^^
 
-error: a pinned value can't be moved or borrowed as `&mut`
+error: a pinned value can't be moved, changed in part or borrowed as `&mut`
   --> pinned_locals.rt:70:5
    |
 70 |     pointer(fixed);
