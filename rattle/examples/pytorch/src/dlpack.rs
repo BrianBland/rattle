@@ -53,9 +53,9 @@ pub struct DLManagedTensor {
 }
 
 struct ManagedCtx {
-    _data: Box<[f32]>,
-    _shape: Box<[i64]>,
-    _strides: Box<[i64]>,
+    _data: Vec<f32>,
+    _shape: Vec<i64>,
+    _strides: Vec<i64>,
 }
 
 static LIVE_ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn rattle_dlpack_squared_relu_alloc(
         Err(code) => return code,
     };
 
-    let mut data: Box<[f32]> = vec![0.0_f32; numel].into_boxed_slice();
+    let mut data: Vec<f32> = vec![0.0_f32; numel];
     if numel > 0 {
         // SAFETY: validated aligned, contiguous source buffer of `numel` elements,
         // and freshly allocated destination buffer of `numel` elements.
@@ -218,25 +218,22 @@ pub unsafe extern "C" fn rattle_dlpack_squared_relu_alloc(
     }
 
     let ndim = tensor.ndim as usize;
-    let mut shape_vec = Vec::with_capacity(ndim);
-    let mut strides_vec = Vec::with_capacity(ndim);
+    let mut shape: Vec<i64> = Vec::with_capacity(ndim);
+    let mut strides: Vec<i64> = Vec::with_capacity(ndim);
     if ndim > 0 {
         // SAFETY: validate_cpu_f32_contiguous verified tensor.shape is non-null for ndim > 0.
         let src_shape = unsafe { core::slice::from_raw_parts(tensor.shape, ndim) };
-        shape_vec.extend_from_slice(src_shape);
-        strides_vec.resize(ndim, 1_i64);
+        shape.extend_from_slice(src_shape);
+        strides.resize(ndim, 1_i64);
         let mut stride: i64 = 1;
         for i in (0..ndim).rev() {
-            strides_vec[i] = stride;
+            strides[i] = stride;
             let dim = src_shape[i];
             if dim > 0 {
                 stride = stride.saturating_mul(dim);
             }
         }
     }
-
-    let mut shape: Box<[i64]> = shape_vec.into_boxed_slice();
-    let mut strides: Box<[i64]> = strides_vec.into_boxed_slice();
 
     let data_ptr = data.as_mut_ptr() as *mut c_void;
     let shape_ptr = if ndim == 0 {
