@@ -45,6 +45,8 @@ python3 tools/mutate.py               # the same, about each mutant
 python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
 python3 tools/library.py KERNEL       # antt/lib, against antt-core
+python3 tools/library_mutants.py KERNEL COUNT SEED FILE...   # wrong versions of a library's items
+python3 tools/closures.py KERNEL FOLDER FILE.antt...   # modules with all that they rest on, one library
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
 python3 tools/controls.py BUILD       # plants each of 530 faults in a copy of the kernel
 ```
@@ -134,6 +136,29 @@ kernel gets them as one more file.
 | Items that are ill typed by this kernel and not by `antt-core` | 0 |
 | Modules accepted here whole | 285 |
 | `unsupported wide-numeral`, or resting on such an item | 34 items |
-| Time, one thread | 10 seconds, on a busy machine |
 
-`antt-core` takes 4 seconds. `antt/port` passes too, item by item: 161 modules of `cubical` (7,971 items), and 218 of `collections` and `seplogic` (13,665 items), with no refusal.
+`antt/port` passes too, item by item: 161 modules of `cubical` (7,971 items), and 218 of `collections` and `seplogic` (13,665 items), with no refusal.
+
+**Mathlib.** Printing each of its modules would take about 50 hours of processor time, so `tools/closures.py` takes some modules with everything that they rest on (`antt print --standalone`) and makes one library of them.
+
+| Closures, core text | Items | Accepted here | Time and memory here | `antt-core --kernel new` |
+|---|---:|---:|---:|---:|
+| `Geometry.Euclidean.Angle.Incenter`, `Probability.BorelCantelli`, `CategoryTheory.Abelian.FreydMitchell`; 1.4 GB | 119,864 | all | 258 s, 2.4 GB | passed, 181 s, 5.5 GB |
+| these and `RepresentationTheory.Homological.TateCohomology.Basic`, `InformationTheory.KullbackLeibler.DataProcessing`, `LinearAlgebra.RootSystem.GeckConstruction.Basis`, `NumberTheory.ModularForms.EisensteinSeries.QExpansion`; 3.5 GB | 204,587 | all | 596 s, 3.9 GB | passed in four runs of 121 to 181 s, 4.7 to 5.5 GB |
+
+In one run over all seven, `antt-core` finds its table of terms full, so it had the first three together and the others in three runs. `antt` itself cannot print the closure of `ElladicCohomology`: it has more than 5,000,000 nodes.
+
+## Time
+
+The median of five runs of `tools/bench.py`, one job, on a machine of 32 cores whose load was 36: seconds of processor time, and the most memory of a process.
+
+| | This kernel | `--kernel new` | `--kernel proved` |
+|---|---:|---:|---:|
+| AnTT's 1,116 fixtures in `accept`, a process each | 2.48, 68 MB | 18.30, 20 MB | 18.44, 37 MB |
+| `std.Sorted`, with what it rests on | 0.20, 32 MB | 0.30, 52 MB | 0.31, 48 MB |
+| `std.Former` | 0.14, 28 MB | 0.19, 39 MB | 0.21, 43 MB |
+| `solver.Order` | 0.52, 60 MB | 0.46, 65 MB | 0.49, 67 MB |
+| `native.Bits` | 0.35, 59 MB | 0.42, 62 MB | 0.38, 70 MB |
+| `antt/lib` | 9.06, 407 MB | 4.16, 212 MB | 5.14, 234 MB |
+
+`antt-core` starts slowly, which is most of its time on the fixtures. All three refuse two of the 1,116, whose names stand under `Prim`.
