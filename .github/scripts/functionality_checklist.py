@@ -34,8 +34,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from project_dir import PROJECT
+
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "FUNCTIONALITY-CHECKLIST.yaml"
+PATH = f"{PROJECT}/{NAME}"
 FIELDS = {
     "id", "area", "feature", "rust", "openrattle", "origin", "evidence",
     "test_file", "test_name", "issue", "reason", "owner_decision", "achieved_at", "renamed_from",
@@ -217,9 +220,11 @@ def deleted(rows: list[dict], base: str | None) -> list[str]:
         if probe.returncode:
             return []
         base = "origin/main"
-    old = subprocess.run(
-        ["git", "show", f"{base}:{NAME}"], cwd=ROOT, capture_output=True, text=True
-    )
+    # A BASE from before the notes moved still holds the file at the root: compare with it all the same.
+    for where in (PATH, NAME):
+        old = subprocess.run(["git", "show", f"{base}:{where}"], cwd=ROOT, capture_output=True, text=True)
+        if not old.returncode:
+            break
     if old.returncode:
         return []  # the file is new at BASE
     _, old_rows = parse(old.stdout)
@@ -253,7 +258,7 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--fix", action="store_true")
     ap.add_argument("--base")
     args = ap.parse_args(argv)
-    path = ROOT / NAME
+    path = ROOT / PATH
     text = path.read_text()
     try:
         meta, rows = parse(text)

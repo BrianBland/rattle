@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 import floor_docs
+from project_dir import PROJECT
 
 GOOD = """schema: cicd
 document: CICD
@@ -17,14 +18,15 @@ body:
 def tree(text):
     d = Path(tempfile.mkdtemp())
     (d / "check.sh").write_text("")
-    (d / "CICD.yaml").write_text(text)
+    (d / PROJECT).mkdir(parents=True)
+    (d / PROJECT / "CICD.yaml").write_text(text)
     return d
 
 
 class FloorDocs(unittest.TestCase):
     def test_the_real_files_pass(self):
         root = Path(__file__).resolve().parents[2]
-        if not (root / "DOCUMENTATION.yaml").is_file():
+        if not (root / PROJECT / "DOCUMENTATION.yaml").is_file():
             self.skipTest("a copy of .github alone (ci_controls); floor_docs.py runs on the checkout in CI")
         self.assertEqual(floor_docs.check(root), [])
 
@@ -52,7 +54,7 @@ class FloorDocs(unittest.TestCase):
 
     def test_a_required_document_that_names_another_is_refused(self):
         d = tree(GOOD)
-        (d / "FIXLOG.yaml").write_text("schema: fixlog\ndocument: CICD\nbody: {}\n")
+        (d / PROJECT / "FIXLOG.yaml").write_text("schema: fixlog\ndocument: CICD\nbody: {}\n")
         p = floor_docs.check(d, required=("FIXLOG",))
         self.assertEqual(p, ["FIXLOG.yaml: has no 'document: FIXLOG' line"])
 
@@ -62,7 +64,7 @@ class FloorDocs(unittest.TestCase):
         for n in ("gate.py", "build.sh", "test_gate.py"):
             (d / ".github" / "scripts" / n).write_text("")
         body = "".join(f"  {n}: Words.\n" for n in listed)
-        (d / "DEVELOPMENT-CHECKS.yaml").write_text(f"document: DEVELOPMENT-CHECKS\nscripts:\n{body}other:\n  x.py: not a script row\n")
+        (d / PROJECT / "DEVELOPMENT-CHECKS.yaml").write_text(f"document: DEVELOPMENT-CHECKS\nscripts:\n{body}other:\n  x.py: not a script row\n")
         return floor_docs.check(d, required=())
 
     def test_every_check_script_listed_passes(self):

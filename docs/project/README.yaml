@@ -1,0 +1,14 @@
+schema: readme
+document: README
+body:
+  project: Open Rattle, a community fork of Rattle (Apache 2.0) that takes contributions from people and from AI agents.
+  repository: github.com/openrattleorg/rattle
+  site: https://openrattle.org
+  upstream: github.com/anthropics/rattle, synced through reviewed pull requests (docs/project/OPERATIONS.yaml upstream-sync-is-reviewed).
+  start_here:
+    README.md: What Rattle is and how to build it.
+    CONTRIBUTING.md: How a change lands.
+    AGENTS.md: How an AI agent works in the repo.
+    SECURITY.md: How to report a soundness or security bug.
+    docs/project/DOCUMENTATION.yaml: Every document and what it owns.
+  rules: In this folder, SECURITY, PRIVACY, ARCHITECTURE, CICD, LINT-RULES, OPERATIONS, UPSTREAM, OWNERSHIP and UI-DESIGN hold the rules; .github/scripts/floor_docs.py fails a rule with no check.

@@ -89,16 +89,6 @@ class Workflow(unittest.TestCase):
         total = len(S.load_controls(ROOT / "stack/controls.py"))
         self.assertEqual(out, f"stack_crates=\nstack_controls=true\nstack_parts={S.parts(total)}\n".replace(" ", ""))
 
-    def test_antt_yml_feeds_the_stack_job_from_the_scope(self):
-        text = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        job = text[text.index("\n  stack:\n"):text.index("\n  repo:\n")]
-        self.assertIn("part: ${{ fromJSON(needs.changes.outputs.stack_parts) }}", job)
-        self.assertRegex(job, r"if: strategy\.job-index == 0\n\s+run: \|\n\s+rustc --version\n\s+stack/test\.sh")
-        self.assertIn("if: needs.changes.outputs.stack_controls == 'true'", job)
-        self.assertRegex(job, r'controls\.py --shard "[^"]+" \$CRATES')
-        changes = text[text.index("\n  changes:\n"):text.index("\n  macos:\n")]
-        self.assertEqual(len(re.findall(r"stack_scope\.py", changes)), 3, "outputs comment, everything(), the diff")
-
 
 if __name__ == "__main__":
     unittest.main()

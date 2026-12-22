@@ -115,6 +115,9 @@ pub struct Config {
     pub tls: Option<Tls>,
 }
 
+/// How long a pooled connection may take to answer `DISCARD ALL` when it goes back to the pool.
+pub(crate) const RESET_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// What it takes to talk TLS to the server. This is libpq's `sslmode=verify-full`: the chain must lead to one of
 /// `roots` and the certificate must be for `name`, or the connection is refused before the start-up message, a
 /// password or a statement is sent. There is no default set of roots, and no setting that skips a check
@@ -196,7 +199,8 @@ pub struct Options {
     pub max_message: usize,
     /// The most rows in one answer.
     pub max_rows: usize,
-    /// The most bytes of values in one answer.
+    /// The most bytes of values in one answer, each value counted as its bytes and `exchange::CELL_BYTES`
+    /// (24) more, so a row of NULLs is not free.
     pub max_result_bytes: usize,
     /// The most PBKDF2 iterations we do for a server (PostgreSQL's default is 4096).
     pub max_iterations: u32,
@@ -219,7 +223,7 @@ impl Default for Options {
             timeout: Duration::from_secs(30),
             max_message: 16 * 1024 * 1024,
             max_rows: 1_000_000,
-            max_result_bytes: 64 * 1024 * 1024,
+            max_result_bytes: 256 * 1024 * 1024,
             max_iterations: 600_000,
             max_notifications: 1000,
             max_notification_bytes: 64 * 1024 * 1024,
@@ -516,6 +520,12 @@ impl Connection {
                 Step::Ready(status) => break status,
             }
         };
+        // A password was given and nothing secures the connection: only SCRAM proves who the server is. A server
+        // (or whoever sits on the path) that says `AuthenticationOk` at once gets every statement and every row
+        // after it, and the password is never asked for. With TLS the certificate has proved the server.
+        if config.password.is_some() && config.tls.is_none() && !login.proved {
+            return Err(Error::Auth("a password was given, but the server did not ask for it and so did not prove that it knows it; without TLS this may not be the server you meant (if the server is meant to trust you, with `trust` in pg_hba.conf, leave the password out of the Config)"));
+        }
         Ok(Connection { wire, options: *options, tx, unusable: false, ended: false, params: login.params, key: login.key, notifications, channels: Vec::new() })
     }
 
@@ -615,6 +625,21 @@ impl Connection {
     /// notification of the one before.
     pub(crate) fn drop_notifications(&mut self) {
         self.notifications.clear();
+    }
+
+    /// For the pool: ends everything that the last caller set up in the session (`SET` and `set_config`, a role,
+    /// temporary tables, advisory locks, prepared statements) so that the next caller starts from a clean one.
+    /// Only on a connection that is idle: `DISCARD ALL` cannot run inside a transaction.
+    ///
+    /// It runs in the thread of whoever drops the guard, so it has a time of its own, `RESET_TIMEOUT` or the
+    /// statement timeout if that is shorter: a server that has stopped answering costs a moment, not the whole
+    /// statement time, and the connection is closed.
+    pub(crate) fn reset(&mut self) -> Result<(), Error> {
+        let saved = self.options.timeout;
+        self.options.timeout = saved.min(RESET_TIMEOUT);
+        let result = self.statement("DISCARD ALL", &[]).map(|_| ());
+        self.options.timeout = saved;
+        result
     }
 
     /// Records that the session listens on `channel`, once.

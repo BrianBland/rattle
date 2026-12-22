@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from test_cargo_rattle import _cwd, run_cargo_rattle
+from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
 from test_metadata import no_network, write_program
 
 
@@ -119,11 +119,11 @@ class VendorTests(unittest.TestCase):
         write_program(self.prog, {"http": entry})
         asked = []
 
-        def serve(url, filename):
+        def serve(url, most, missing_ok=False):
             asked.append(url)
-            shutil.copyfile(self.cache / "http-0.1.0.zip", filename)
+            return (self.cache / "http-0.1.0.zip").read_bytes()
 
-        with mock.patch.object(urllib.request, "urlretrieve", serve), _cwd(self.prog):
+        with mock.patch.object(cargo_rattle, "fetch", serve), _cwd(self.prog):
             code, out, err = run_cargo_rattle("vendor")
         self.assertEqual(code, 0, err)
         self.assertEqual(asked, [entry["url"]])
@@ -132,10 +132,10 @@ class VendorTests(unittest.TestCase):
     def test_a_failed_download_is_named_and_writes_nothing(self):
         write_program(self.prog, {"http": self.https_entry("http")})
 
-        def fail(url, filename):
-            raise urllib.error.URLError("no route")
+        def fail(url, most, missing_ok=False):
+            raise cargo_rattle.Refusal("dl-unreachable", "%s could not be read: no route" % url)
 
-        with mock.patch.object(urllib.request, "urlretrieve", fail), _cwd(self.prog):
+        with mock.patch.object(cargo_rattle, "fetch", fail), _cwd(self.prog):
             code, out, err = run_cargo_rattle("vendor")
         self.assertEqual(code, 1)
         self.assertIn("http: could not download https://example.org/http-0.1.0.zip", err)

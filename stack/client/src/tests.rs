@@ -776,3 +776,4 @@ mod cookie;
 mod websocket;
 mod pool;
 mod pooled_tls;
+mod proxy;

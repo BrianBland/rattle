@@ -3,7 +3,22 @@
 
 #[cfg(target_os = "macos")]
 mod webview {
-    use crate::webview::{Error, Follow, Request, Response, Window, quit, run};
+    use crate::webview::{Act, App, Error, Follow, Happened, Program, Request, Response, hotkey, quit, run};
+
+    struct Owner(#[allow(dead_code)] std::sync::Arc<()>);
+
+    impl Program for Owner {
+        fn serve(&mut self, _: u64, _: &Request<'_>) -> Response {
+            Response { status: 200, content_type: String::new(), body: Vec::new() }
+        }
+        fn happened(&mut self, _: u64, _: Happened) {}
+        fn chosen(&mut self, _: u64) {}
+        fn pressed(&mut self, _: u64) {}
+        fn refused(&mut self, _: u64, _: hotkey::Refusal) {}
+        fn next(&mut self) -> Option<(u64, Act)> {
+            None
+        }
+    }
 
     /// The window itself needs the main thread, which the test runner keeps: `stack/ui-desktop/test.py`
     /// opens a real one.
@@ -13,18 +28,31 @@ mod webview {
         let kept = owned.clone();
         let result = std::thread::spawn(move || {
             quit(); // with no window, nothing
-            let window = Window {
-                title: "t", size: (1.0, 1.0), min_size: (0.0, 0.0), resizable: true, visible: false, scheme: "app",
-                url: "app://localhost/", follow: |_, _| Follow::Refuse,
-            };
-            let serve = move |_: &Request<'_>| {
-                let _ = &kept;
-                Response { status: 200, content_type: String::new(), body: Vec::new() }
-            };
-            run(&window, Box::new(serve))
+            let app = App { title: "t", visible: false, scheme: "app", url: "app://localhost/", follow: |_, _| Follow::Refuse };
+            run(&app, Box::new(Owner(kept)))
         });
         assert_eq!(result.join().unwrap(), Err(Error::NotMainThread));
         assert_eq!(std::sync::Arc::strong_count(&owned), 1);
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use crate::platform::{Media, ask_media, badge, declared, media_status};
+
+    /// This test program is not in an app, so it has no `Info.plist`; `stack/ui-desktop/native.py` has one.
+    #[test]
+    fn without_a_reason_in_info_plist_nothing_is_asked() {
+        for media in [Media::Camera, Media::Microphone] {
+            assert!(!declared(media.key()));
+            assert!(!ask_media(media));
+            assert!(media_status(media).is_some_and(|status| (0..4).contains(&status)), "{media:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_icon_is_left_alone_without_a_window() {
+        assert_eq!(badge("3"), None);
     }
 }
 

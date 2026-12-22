@@ -11,7 +11,7 @@ pub const DEFAULT_PORT: u16 = 8000;
 /// The folder `bundle` writes into, inside the app's folder, when no `--out` is given.
 pub const DEFAULT_OUT: &str = "dist";
 
-pub const USAGE: &str = "usage: app new NAME\n       app serve [DIR] [--port N]\n       app bundle [DIR] [--out OUT]\n       app package PROGRAM [--config FILE] [--out OUT] [--sign IDENTITY] [--dmg]\n       app completions bash|zsh|fish\n       app help";
+pub const USAGE: &str = "usage: app new NAME\n       app serve [DIR] [--port N]\n       app bundle [DIR] [--out OUT]\n       app package PROGRAM [--config FILE] [--out OUT] [--sign IDENTITY] [--dmg | --deb]\n       app completions bash|zsh|fish\n       app doctor\n       app help";
 
 /// What the command line asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub enum Command {
     Bundle { dir: String, out: Option<String> },
     Package { program: String, config: String, out: String, sign: Option<String>, dmg: bool },
     Completions { shell: Shell },
+    Doctor,
+    Deb { program: String, config: String, out: String },
     Help,
 }
 
@@ -30,6 +32,10 @@ pub fn parse(args: &[&str]) -> Result<Command, String> {
     match command {
         "help" | "--help" | "-h" => match rest {
             [] => Ok(Command::Help),
+            [extra, ..] => Err(format!("unexpected {extra:?}")),
+        },
+        "doctor" => match rest {
+            [] => Ok(Command::Doctor),
             [extra, ..] => Err(format!("unexpected {extra:?}")),
         },
         "new" => match rest {
@@ -68,7 +74,7 @@ pub fn parse(args: &[&str]) -> Result<Command, String> {
 
 /// One program and each option at most once, in any order.
 fn package(words: &[&str]) -> Result<Command, String> {
-    let (mut program, mut config, mut out, mut sign, mut dmg) = (None, None, None, None, false);
+    let (mut program, mut config, mut out, mut sign, mut dmg, mut deb) = (None, None, None, None, false, false);
     let mut words = words.iter();
     while let Some(&word) = words.next() {
         let slot = match word {
@@ -77,6 +83,11 @@ fn package(words: &[&str]) -> Result<Command, String> {
                 continue;
             }
             "--dmg" => return Err("--dmg given twice".into()),
+            "--deb" if !deb => {
+                deb = true;
+                continue;
+            }
+            "--deb" => return Err("--deb given twice".into()),
             "--config" => &mut config,
             "--out" => &mut out,
             "--sign" => &mut sign,
@@ -89,13 +100,14 @@ fn package(words: &[&str]) -> Result<Command, String> {
             return Err(format!("{word} given twice"));
         }
     }
-    Ok(Command::Package {
-        program: program.ok_or("package needs the built program")?,
-        config: config.unwrap_or_else(|| crate::package::DEFAULT_CONFIG.into()),
-        out: out.unwrap_or_else(|| DEFAULT_OUT.into()),
-        sign,
-        dmg,
-    })
+    let program = program.ok_or("package needs the built program")?;
+    let config = config.unwrap_or_else(|| crate::package::DEFAULT_CONFIG.into());
+    let out = out.unwrap_or_else(|| DEFAULT_OUT.into());
+    match (deb, dmg || sign.is_some()) {
+        (true, true) => Err("--deb makes a Linux package; --dmg and --sign are for a macOS app".into()),
+        (true, false) => Ok(Command::Deb { program, config, out }),
+        (false, _) => Ok(Command::Package { program, config, out, sign, dmg }),
+    }
 }
 
 /// An optional folder (`.` when missing) and at most one `option VALUE`, in either order.

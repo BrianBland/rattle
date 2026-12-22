@@ -32,6 +32,15 @@ if (window === window.top) mount(document.getElementById("app"), {
     ui_stop: () => ask("stop"),
 });
 
+// What the program runs in this page when something happens to the window (windows.rs). The app hears of it as
+// an event on its root element. With `ask`, the window closes unless a handler cancels the event; the program
+// waits for the answer without stopping, so other windows go on.
+if (window === window.top) globalThis.__app = (name, detail, ask) => {
+    const event = new CustomEvent(name, {detail, cancelable: ask});
+    const close = document.getElementById("app").firstElementChild?.dispatchEvent(event) ?? true;
+    if (ask) fetch("/__app/" + (close ? "close" : "keep"), {method: "POST"});
+};
+
 // Going back can bring this page back as it was, while the app has since been started again for another page.
 addEventListener("pageshow", event => {
     if (event.persisted) location.reload();

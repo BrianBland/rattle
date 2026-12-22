@@ -11,6 +11,10 @@ use crate::parse::{self, Export, Item, Kind, Use};
 /// The most modules one crate may have.
 const MAX_MODULES: usize = 2000;
 
+/// The most bytes of source that one crate may have in all, a file counted each time a module reads it:
+/// `#[path]` can name one file in many modules, and each of them is kept.
+const MAX_SOURCE: usize = 64 << 20;
+
 /// The most `use`s that one name goes through.
 const MAX_STEPS: usize = 32;
 
@@ -57,6 +61,8 @@ struct Waiting {
     file: PathBuf,
     folder: PathBuf,
     condition: Option<String>,
+    /// The files that this module is inside of, itself included, for a file that names itself.
+    above: Vec<PathBuf>,
 }
 
 /// The file of `mod name;`: one of the places that Rattle looks in.
@@ -76,11 +82,20 @@ fn module_file(folder: &Path, name: &str, read: &dyn Fn(&Path) -> Result<Option<
 
 /// Reads the crate whose root is `root`. `read` gives a file's text, or `None` if there is none.
 pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, String>) -> Result<Crate, String> {
+    let total = std::cell::Cell::new(0usize);
+    let read = |file: &Path| -> Result<Option<String>, String> {
+        let text = read(file)?;
+        total.set(total.get() + text.as_ref().map_or(0, String::len));
+        if total.get() > MAX_SOURCE {
+            return Err(format!("{}: with it, the crate has more than {MAX_SOURCE} bytes of source", file.display()));
+        }
+        Ok(text)
+    };
     let mut all = Crate { modules: Vec::new(), items: Vec::new(), exports: Vec::new() };
     let parsed = |file: &Path, text: &str| parse::read(text).map_err(|error| format!("{}: {error}", file.display()));
     let text = read(root)?.ok_or_else(|| format!("{}: no such file", root.display()))?;
     let folder = root.parent().unwrap_or(Path::new("")).to_path_buf();
-    let mut waiting = vec![Waiting { path: Vec::new(), parent: 0, text: parsed(root, &text)?, file: root.to_path_buf(), folder, condition: None }];
+    let mut waiting = vec![Waiting { path: Vec::new(), parent: 0, text: parsed(root, &text)?, file: root.to_path_buf(), folder, condition: None, above: vec![root.to_path_buf()] }];
     while let Some(next) = waiting.pop() {
         if all.modules.len() >= MAX_MODULES {
             return Err(format!("more than {MAX_MODULES} modules"));
@@ -109,6 +124,7 @@ pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, St
             let mut path = next.path.clone();
             path.push(child.name.clone());
             let condition = child.condition.or(next.condition.clone());
+            let from_file = child.inside.is_none();
             let (text, file, folder) = match (child.inside, child.path) {
                 (Some(inside), None) => (inside, next.file.clone(), next.folder.join(&child.name)),
                 (Some(_), Some(_)) => return Err(format!("{}: `#[path]` on `mod {} {{ .. }}` isn't read", next.file.display(), child.name)),
@@ -120,13 +136,21 @@ pub fn read_crate(root: &Path, read: &dyn Fn(&Path) -> Result<Option<String>, St
                         None => return Err(format!("module {}: no {}", child.name, file.display())),
                     }
                 }
-                (None, None) => match module_file(&next.folder, &child.name, read)? {
+                (None, None) => match module_file(&next.folder, &child.name, &read)? {
                     Some((file, text)) => (parsed(&file, &text)?, file, next.folder.join(&child.name)),
                     None if condition.is_some() => continue,
                     None => return Err(format!("module {}: it has no file in {}", child.name, next.folder.display())),
                 },
             };
-            waiting.push(Waiting { path, parent: here, text, file, folder, condition });
+            // A file inside itself would be read again as many times as there are modules left.
+            if from_file && next.above.contains(&file) {
+                return Err(format!("module {}: {} is inside itself", child.name, file.display()));
+            }
+            let mut above = next.above.clone();
+            if from_file {
+                above.push(file.clone());
+            }
+            waiting.push(Waiting { path, parent: here, text, file, folder, condition, above });
         }
     }
     Ok(all)

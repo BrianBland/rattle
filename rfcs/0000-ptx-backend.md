@@ -4,9 +4,9 @@
 
 # Summary
 
-This RFC specifies **step 3** of the GPU compute plan introduced in [RFC #74 (`0000-gpu-compute.md`)](0000-gpu-compute.md): compiling `#[kernel]` Rattle functions from MIR to **CUDA-compatible PTX** (not a CUDA clone), defining the language/stdlib surface, lowering rules, host-side runtime path, trusted-base additions, and the exact checklist criteria to flip `compute-nvidia` to `"Yes"` in [`FUNCTIONALITY-CHECKLIST.yaml`](../FUNCTIONALITY-CHECKLIST.yaml).
+This RFC specifies **step 3** of the GPU compute plan introduced in [RFC #74 (`0000-gpu-compute.md`)](0000-gpu-compute.md): compiling `#[kernel]` Rattle functions from MIR to **CUDA-compatible PTX** (not a CUDA clone), defining the language/stdlib surface, lowering rules, host-side runtime path, trusted-base additions, and the exact checklist criteria to flip `compute-nvidia` to `"Yes"` in [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../docs/project/FUNCTIONALITY-CHECKLIST.yaml).
 
-GPU compute is the **most research-heavy row** of [`ROADMAP.yaml`](../ROADMAP.yaml) (`#22`, `#297`). This design stays at assurance level **A1**: kernel MIR is verified against Rattle's logic (and, in phase 2, a scoped PTX memory/synchronization extension), while the PTX backend emitter, NVIDIA's PTX-to-SASS compiler (`ptxas` or driver JIT), the CUDA driver, GPU firmware, GPU hardware, and every host-side driver or library FFI contract are **trusted**. Rattle emits PTX that NVIDIA's own driver loads, accepts CUDA device allocations and streams, and interoperates with NVIDIA libraries (cuBLAS, cuDNN, NCCL) and PyTorch on CUDA (`#26`) through FFI contracts; it does not reimplement the CUDA runtime, driver, or libraries, and it does not target non-NVIDIA silicon with CUDA binaries.
+GPU compute is the **most research-heavy row** of [`ROADMAP.md`](../ROADMAP.md) (`#22`, `#297`). This design stays at assurance level **A1**: kernel MIR is verified against Rattle's logic (and, in phase 2, a scoped PTX memory/synchronization extension), while the PTX backend emitter, NVIDIA's PTX-to-SASS compiler (`ptxas` or driver JIT), the CUDA driver, GPU firmware, GPU hardware, and every host-side driver or library FFI contract are **trusted**. Rattle emits PTX that NVIDIA's own driver loads, accepts CUDA device allocations and streams, and interoperates with NVIDIA libraries (cuBLAS, cuDNN, NCCL) and PyTorch on CUDA (`#26`) through FFI contracts; it does not reimplement the CUDA runtime, driver, or libraries, and it does not target non-NVIDIA silicon with CUDA binaries.
 
 This RFC does not ship compiler code. It builds directly on RFC #74 without contradicting its scope, architecture, or A1 stance, and incorporates concrete evidence from the five completed PTX research PRs:
 
@@ -320,7 +320,7 @@ To promote it into `stack/gpu` (following [`stack/README.md`](../stack/README.md
 
 ## 5. Staged delivery plan and `compute-nvidia` flip criteria
 
-Current entry in [`FUNCTIONALITY-CHECKLIST.yaml`](../FUNCTIONALITY-CHECKLIST.yaml) (lines 1823–1828):
+Current entry in [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../docs/project/FUNCTIONALITY-CHECKLIST.yaml) (lines 1823–1828):
 
 ```yaml
   - id: compute-nvidia
@@ -331,7 +331,7 @@ Current entry in [`FUNCTIONALITY-CHECKLIST.yaml`](../FUNCTIONALITY-CHECKLIST.yam
     issue: 297
 ```
 
-Per [`FUNCTIONALITY-CHECKLIST.yaml`](../FUNCTIONALITY-CHECKLIST.yaml)'s rules, the row is append-only and flips from `"No"` to `"Yes"` only when the whole feature works and a test proves it — with `origin: fork`, `evidence`, `test_file`, `test_name`, and `achieved_at`, verified by `python3 -B .github/scripts/functionality_checklist.py --fix` and `--check`.
+Per [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../docs/project/FUNCTIONALITY-CHECKLIST.yaml)'s rules, the row is append-only and flips from `"No"` to `"Yes"` only when the whole feature works and a test proves it — with `origin: fork`, `evidence`, `test_file`, `test_name`, and `achieved_at`, verified by `python3 -B .github/scripts/functionality_checklist.py --fix` and `--check`.
 
 ### Stages
 
@@ -378,7 +378,7 @@ Nothing is removed from the existing trusted base.
 
 - **Phase 1 (MVP)**: For any `#[kernel]` compiled with a verdict, MIR-level **totality / panic freedom** (`#[total]`, no `Abort`), **bounds safety** (every `DeviceSlice<T>` access stays within `len` for all thread indices under the kernel's `requires`), and **type-distinctness** (host pointers cannot enter kernels). The host side retains Rust/Rattle ownership guarantees over `DeviceBuffer<T>` lifetimes and exclusive `&mut` writes, conditional on the driver FFI axioms.
 - **Phase 2 (logic extension)**: Under the formal scoped PTX model (building on `ptx-model/` and Lustig et al., ASPLOS 2019), kernels additionally prove **data-race freedom** (no conflicting unordered accesses across threads/CTAs), **barrier uniformity** (all CTA threads reach each `bar.sync`), and **functional `ensures`** (output buffer contents equal the specification modulo proved floating-point rounding rules).
-- **Why a false proof cannot pass AnTT**: Every kernel contract is still checked by the unchanged AnTT kernel against the explicit definitions of MIR and (in phase 2) the PTX model. The residual risk is a wrong model, a buggy PTX emitter, a vendor miscompile/hardware defect, or a false FFI axiom — explicitly stated at **A1**, matching `ROADMAP.yaml`.
+- **Why a false proof cannot pass AnTT**: Every kernel contract is still checked by the unchanged AnTT kernel against the explicit definitions of MIR and (in phase 2) the PTX model. The residual risk is a wrong model, a buggy PTX emitter, a vendor miscompile/hardware defect, or a false FFI axiom — explicitly stated at **A1**, matching `ROADMAP.md`.
 
 # Drawbacks
 
@@ -395,13 +395,13 @@ Nothing is removed from the existing trusted base.
    - *Pros*: Mature instruction selection, register allocation, and optimization; reuses potential future LLVM backend work.
    - *Cons*: Adds all of LLVM + NVVM/NVPTX (~millions of lines) to the trusted base instead of a small, auditable direct PTX emitter (a few thousand lines, mirroring the 259-line prototype in `ptx.rs` (PR `#987`)), ties Rattle to LLVM release churn, and still requires NVIDIA's `ptxas`/driver JIT downstream. For A1 kernels targeting a virtual ISA that already performs physical register allocation and optimization in `ptxas`, direct PTX emission is smaller and cleaner. Not permanently ruled out if complex tensor-core/vector codegen later demands LLVM's optimizer.
 2. **SPIR-V first instead of PTX**:
-   - *Pros*: Vendor-neutral (NVIDIA, AMD, Intel, Arm, MoltenVK) and testable on CPU in CI via Vulkan `lavapipe` (`ROADMAP.yaml`).
+   - *Pros*: Vendor-neutral (NVIDIA, AMD, Intel, Arm, MoltenVK) and testable on CPU in CI via Vulkan `lavapipe` (`ROADMAP.md`).
    - *Cons*: Reverses RFC #74's settled decision. PTX already has a published, machine-checked memory consistency model (Lustig et al., ASPLOS 2019), direct interoperability with CUDA/cuBLAS/cuDNN/NCCL and PyTorch on CUDA (`#26`), and working co-simulation/hardware evidence (`#883`, `#888`, `#915`, `#987`, `#988`). SPIR-V remains the planned **second** backend (`#299`).
 3. **CUDA C++ FFI only (do nothing for PTX compilation)**:
    - *Pros*: Works today with zero new compiler work and covers libraries like cuBLAS/cuDNN/NCCL immediately.
    - *Cons*: Leaves custom kernels completely unproved (data races, out-of-bounds writes, and barrier divergence stay with the user) and leaves `compute-nvidia` permanently `"No"`. Rattle already uses FFI for vendor libraries; direct PTX emission is for user-written kernels that need proof coverage.
 4. **Reimplement CUDA runtime/libraries or prove `ptxas`**:
-   - Explicitly rejected by RFC #74 and `ROADMAP.yaml`: cloning CUDA is unbounded and always behind; `ptxas` is closed-source.
+   - Explicitly rejected by RFC #74 and `ROADMAP.md`: cloning CUDA is unbounded and always behind; `ptxas` is closed-source.
 
 # Prior art
 

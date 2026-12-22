@@ -293,9 +293,38 @@ fn check_line(line: &str) -> Result<(), Error> {
 /// already have been checked for injection and encoded.
 fn push_line(out: &mut String, name: &'static str, value: &str) -> Result<(), Error> {
     let line = format!("{name}: {value}\r\n");
-    check_line(&line)?;
-    out.push_str(&line);
+    if line.len() <= MAX_LINE + 2 {
+        out.push_str(&line);
+        return Ok(());
+    }
+    // A header over the limit is folded (RFC 5322 section 2.2.3): a CRLF in front of a space that is already
+    // there, so that unfolding gives the same value. Only a stretch with no space in it can still be too long.
+    let folded = fold(&format!("{name}: {value}"));
+    if folded.split("\r\n").any(|physical| physical.len() > MAX_LINE) {
+        return Err(Error::LineTooLong);
+    }
+    out.push_str(&folded);
+    out.push_str("\r\n");
     Ok(())
+}
+
+/// `text` with a fold in front of some of its spaces, so that no line is much over 76 bytes.
+fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 40 * 2);
+    let mut width = 0;
+    for (i, token) in text.split(' ').enumerate() {
+        if i > 0 {
+            if width + 1 + token.len() > 76 && !token.is_empty() {
+                out.push_str("\r\n");
+                width = 0;
+            }
+            out.push(' ');
+            width += 1;
+        }
+        out.push_str(token);
+        width += token.len();
+    }
+    out
 }
 
 /// Encodes one address header value. In `Name <addr>`, only the display
