@@ -845,11 +845,11 @@ impl Project {
             .filter(|_| !m.name.is_empty())?;
         let [beside, inside] = Self::places_below(src, &m.name);
         let mut check = |p: &Path| -> Result<Option<std::fs::FileType>, String> {
-            let noted = look(p);
-            match look_at(p) {
-                Ok(it) => Ok(noted.or(it)),
-                Err(e) => Err(format!("cannot inspect {}: {e}", p.display())),
+            let seen = look(p);
+            if let Err(e) = look_at(p) {
+                return Err(format!("cannot inspect {}: {e}", p.display()));
             }
+            Ok(seen)
         };
         let parent = inside.parent()?;
         let parent_link = match check(parent) {
@@ -896,26 +896,26 @@ impl Project {
         };
         for seg in folders.split('.').filter(|s| !s.is_empty()) {
             folder.push(seg);
-            let _ = look(&folder);
-            match look_at(&folder) {
-                Ok(Some(it)) if it.is_symlink() => {
-                    return Some(format!(
-                        "its file would be reached through {}, a symbolic link: no folder of modules is a link (a module's file stands at its real place under the source root)",
-                        folder.display()
-                    ));
-                }
-                Ok(_) => {}
-                Err(e) => return Some(format!("cannot inspect {}: {e}", folder.display())),
+            let seen = look(&folder);
+            if let Err(e) = look_at(&folder) {
+                return Some(format!("cannot inspect {}: {e}", folder.display()));
+            }
+            if seen.is_some_and(|it| it.is_symlink()) {
+                return Some(format!(
+                    "its file would be reached through {}, a symbolic link: no folder of modules is a link (a module's file stands at its real place under the source root)",
+                    folder.display()
+                ));
             }
         }
         if let Some(why) = self.has_two_files(m, look) {
             return Some(why);
         }
-        let _ = look(&file);
-        let meta = match look_at(&file) {
-            Ok(Some(it)) => it,
-            Ok(None) => return None,
-            Err(e) => return Some(format!("cannot inspect {}: {e}", file.display())),
+        let seen = look(&file);
+        if let Err(e) = look_at(&file) {
+            return Some(format!("cannot inspect {}: {e}", file.display()));
+        }
+        let Some(meta) = seen else {
+            return None;
         };
         match meta {
             it if it.is_file() || it.is_symlink() && file.is_file() => None,
@@ -1833,5 +1833,94 @@ mod tests {
         // a common prefix is not nesting
         let apart = of(&[("a", "s", &[]), ("b", "s2", &[])]);
         apart.held_together().expect("disjoint roots");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_module_file_and_has_two_files_follow_look_snapshot() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        struct Temp(PathBuf);
+        impl Drop for Temp {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "antt-e291-look-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let temp = Temp(root.clone());
+        let src = temp.0.join("src");
+        let sub = src.join("sub");
+        std::fs::create_dir_all(&sub).expect("create src/sub");
+        std::fs::write(sub.join("M.antt"), "").expect("write M.antt");
+        std::fs::write(sub.join("Lib.antt"), "").expect("write Lib.antt");
+        let beside = src.join("sub.antt");
+        std::fs::write(&beside, "").expect("write sub.antt");
+        let link = temp.0.join("a_link");
+        std::os::unix::fs::symlink(&sub, &link).expect("create symlink");
+        let symlink_ft = std::fs::symlink_metadata(&link)
+            .expect("stat symlink")
+            .file_type();
+
+        let project = Project {
+            file: temp.0.join(PROJECT_FILE),
+            libraries: vec![Library::of_files("a", src.clone(), vec![])],
+            native_extensions: Vec::new(),
+            axioms: Vec::new(),
+            mounts: Vec::new(),
+            unread: Vec::new(),
+        };
+
+        // Case 1: look reports src/sub as a symlink even though disk has a real folder.
+        let mut look_link = |p: &Path| {
+            if p == sub {
+                Some(symlink_ft)
+            } else {
+                what_is_at(p)
+            }
+        };
+        let why = project
+            .no_module_file(
+                &ModuleRef {
+                    library: 0,
+                    name: "sub.M".into(),
+                },
+                &mut look_link,
+            )
+            .expect("snapshot symlink should refuse");
+        assert!(why.contains("symbolic link"), "{why}");
+
+        // Case 2: has_two_files sees src/sub as a symlink from look, so returns None.
+        assert_eq!(
+            project.has_two_files(
+                &ModuleRef {
+                    library: 0,
+                    name: "sub".into(),
+                },
+                &mut look_link,
+            ),
+            None
+        );
+
+        // Case 3: look reports src/sub.antt absent even though it exists on disk.
+        let mut look_absent = |p: &Path| {
+            if p == beside { None } else { what_is_at(p) }
+        };
+        assert_eq!(
+            project.has_two_files(
+                &ModuleRef {
+                    library: 0,
+                    name: "sub".into(),
+                },
+                &mut look_absent,
+            ),
+            None
+        );
     }
 }

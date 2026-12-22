@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Regression tests for E291: unreadable module paths (`EACCES`, `ELOOP`), mounts below a module
