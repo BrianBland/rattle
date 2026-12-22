@@ -2314,7 +2314,7 @@ rows:
     rust: "unused/dead_code/deprecated warnings; #[allow], #[deny], #[expect]"
     openrattle: "No"
     issue: 878
-    reason: "erase/attribute.rt says there are no lints: those attributes are accepted and ignored."
+    reason: "`rattle lint` finds unused variables, parameters, private items, imports and `mut`, and an unused Result or #[must_use] of a function of the same crate, and obeys allow, warn, deny and forbid. Still missing: warnings from an ordinary build, an unused result of another crate's function, #[must_use] on a type, unreachable code, deprecated, and an unfulfilled #[expect]."
   - id: compiler-opt-levels
     area: compiler
     feature: "Optimized builds"
@@ -2510,7 +2510,7 @@ rows:
     rust: "clippy"
     openrattle: "No"
     issue: 878
-    reason: "There are no lints yet; see compiler-warnings."
+    reason: "`rattle lint` has only the lints for unused code (unused_variables, dead_code, unused_imports, unused_mut and unused_must_use), and no style or correctness check; see compiler-warnings."
   - id: tool-bench
     area: tooling
     feature: "Benchmarks"
