@@ -67,6 +67,18 @@ pixels; the files of `resources` go into `Contents/Resources`, which the program
 finds beside its own folder (`../Resources`); `macos` is the oldest version it
 runs on, 11.0 if not given. A key it does not know is an error.
 
+Two more keys declare a permission, each with the reason that macOS shows when it asks
+the user:
+
+| Key | What it adds to the app |
+|---|---|
+| `camera` | `NSCameraUsageDescription`, and the camera entitlement in the signature |
+| `microphone` | `NSMicrophoneUsageDescription`, and the audio input entitlement |
+
+Without the key macOS does not ask: it ends a program that tries. A component asks and
+looks at the answer with [`ui_desktop::native`](../ui-desktop/README.md). A `.deb` has
+no such permissions, so there the two keys do nothing.
+
 | Option | What |
 |---|---|
 | `--out OUT` | The folder to write into, `dist` if not given |

@@ -36,6 +36,26 @@ mod webview {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod platform {
+    use crate::platform::{Media, ask_media, badge, declared, media_status};
+
+    /// This test program is not in an app, so it has no `Info.plist`; `stack/ui-desktop/native.py` has one.
+    #[test]
+    fn without_a_reason_in_info_plist_nothing_is_asked() {
+        for media in [Media::Camera, Media::Microphone] {
+            assert!(!declared(media.key()));
+            assert!(!ask_media(media));
+            assert!(media_status(media).is_some_and(|status| (0..4).contains(&status)), "{media:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_icon_is_left_alone_without_a_window() {
+        assert_eq!(badge("3"), None);
+    }
+}
+
 #[cfg(windows)]
 mod prng {
     use crate::prng::process_prng;

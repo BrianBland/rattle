@@ -2,13 +2,15 @@
 //! the system's web view shows it. macOS only for now; elsewhere `run` says `Unsupported`.
 //!
 //! Owns `Config`, `run` and `quit`, in `windows` the list of windows, in `menu` the menus, in `shortcuts` those for
-//! the whole system and in `host` what each window is answered. The page is drawn by `ui-web`'s own `ui.js`, so
+//! the whole system, in `host` what each window is answered and in `native` the features of the system that a
+//! component calls. The page is drawn by `ui-web`'s own `ui.js`, so
 //! events, forms, focus and scripts behave as in a browser. Never absorbs a call to the system, which `foreign::webview` makes; this crate has no `unsafe`.
 
 pub mod host;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod menu;
+pub mod native;
 pub mod shortcuts;
 pub mod windows;
 

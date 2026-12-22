@@ -27,7 +27,7 @@ def build(directory):
         subprocess.run([*flags, "--crate-type=rlib", "--crate-name", name, HERE.parent / folder / "src/lib.rs",
                         "-o", target], check=True)
         flags.extend(["--extern", f"{name}={target}"])
-    for example in ("counter", "check"):
+    for example in ("counter", "check", "native"):
         subprocess.run([*flags, HERE / f"examples/{example}.rs", "-o", directory / example], check=True)
     return directory / "check"
 

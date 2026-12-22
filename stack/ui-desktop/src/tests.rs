@@ -187,6 +187,61 @@ fn a_window_that_cannot_open_is_an_error() {
     quit();
 }
 
+/// A plugin that needs both permissions and says when it runs.
+struct Record<'a>(&'a std::cell::Cell<u32>);
+
+impl native::Plugin for Record<'_> {
+    type Answer = &'static str;
+    const NEEDS: &'static [native::Permission] = &[native::Permission::Camera, native::Permission::Microphone];
+
+    fn run(self) -> &'static str {
+        self.0.set(self.0.get() + 1);
+        "recorded"
+    }
+}
+
+#[test]
+fn a_plugin_runs_only_when_all_it_needs_is_allowed() {
+    use native::{Access, Denied, Permission};
+    let ran = std::cell::Cell::new(0);
+    for access in [Access::Undeclared, Access::NotAsked, Access::Refused, Access::Blocked, Access::Unsupported] {
+        for missing in [Permission::Camera, Permission::Microphone] {
+            let state = |asked| if asked == missing { access } else { Access::Allowed };
+            assert_eq!(native::call_with(Record(&ran), state), Err(Denied { permission: missing, access }));
+        }
+    }
+    assert_eq!(ran.get(), 0, "it ran without a permission");
+    assert_eq!(native::call_with(Record(&ran), |_| Access::Allowed), Ok("recorded"));
+    assert_eq!(ran.get(), 1);
+}
+
+#[test]
+fn a_permission_without_a_reason_in_the_metadata_is_undeclared_whatever_the_system_says() {
+    use native::{Access, access_of};
+    for status in 0..5 {
+        assert_eq!(access_of(false, Some(status)), Access::Undeclared);
+    }
+    let read = [0, 1, 2, 3, 4].map(|status| access_of(true, Some(status)));
+    assert_eq!(read, [Access::NotAsked, Access::Blocked, Access::Refused, Access::Allowed, Access::Blocked]);
+    assert_eq!(access_of(true, None), Access::Unsupported);
+}
+
+/// This test program is not in an app, so nothing is declared; asking must not stop it, and shows nothing.
+#[test]
+fn outside_an_app_nothing_is_asked_and_a_plugin_says_why() {
+    use native::{Access, Badge, Permission, access, ask, call};
+    let expected = if cfg!(target_os = "macos") { Access::Undeclared } else { Access::Unsupported };
+    for permission in [Permission::Camera, Permission::Microphone] {
+        ask(permission);
+        assert_eq!(access(permission), expected);
+    }
+    let denied = call(Record(&std::cell::Cell::new(0))).unwrap_err();
+    assert_eq!((denied.permission, denied.access), (Permission::Camera, expected));
+    let said = denied.to_string();
+    assert!(said.starts_with("camera: ") && (said.contains("app.json") || !cfg!(target_os = "macos")), "{said}");
+    assert_eq!(call(Badge("3".into())), Ok(None), "no window is open");
+}
+
 #[test]
 fn a_place_that_is_not_a_number_is_no_place() {
     assert_eq!(Config::new("Here").position(1.0, 2.0).position, Some((1.0, 2.0)));

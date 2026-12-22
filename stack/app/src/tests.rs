@@ -363,7 +363,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     let config = package::config(SHOP).unwrap();
     assert_eq!((config.name.as_str(), config.id.as_str(), config.version.as_str()), ("Shop & <Co>", "com.example.shop", "1.4.2"));
     assert_eq!((config.icon, config.resources, config.macos, config.copyright), (None, None, None, None));
-    assert_eq!((config.maintainer, config.description, config.depends), (None, None, None));
+    assert_eq!((config.maintainer, config.description, config.depends, config.camera, config.microphone), (None, None, None, None, None));
     let with = |key: &str, value: &str| {
         let mut fields = vec![("name", "Shop"), ("id", "com.example.shop"), ("version", "1.0")];
         fields.retain(|(k, _)| *k != key);
@@ -374,7 +374,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     let long = "é".repeat(package::MAX_NAME);
     for (key, good) in [("name", "Shop"), ("name", "Tea & co."), ("name", &long), ("id", "a.b"), ("id", "com.Ex-1.shop2"),
                         ("version", "0"), ("version", "10.0.9999"), ("macos", "13.3"), ("copyright", "© 2026 A <b>"), ("maintainer", "Tea é Co. <a.b+c@example.com>"),
-                        ("description", "Sells tea: 3 \\ cup"), ("depends", "libc6"), ("depends", "libc6 (>= 2.34), libssl3|libssl1.1 (<< 1:2~rc1)")] {
+                        ("description", "Sells tea: 3 \\ cup"), ("camera", "To scan a <code>"), ("microphone", "Pour parler à l'équipe"), ("depends", "libc6"), ("depends", "libc6 (>= 2.34), libssl3|libssl1.1 (<< 1:2~rc1)")] {
         let good = good.trim_end_matches('.');
         assert!(with(key, good).is_ok(), "{key} {good:?} was refused");
     }
@@ -385,6 +385,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
                        ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop"),
                        ("maintainer", ""), ("maintainer", "Shop"), ("maintainer", "<a@b>"), ("maintainer", "A <a>"), ("maintainer", "A <a@b> c"),
                        ("maintainer", "A <a@b>, B <a@b>"), ("maintainer", "A\nDepends: x <a@b>"), ("maintainer", "A <a@b@c>"), ("maintainer", "A <a @b>"),
+                       ("camera", ""), ("camera", " "), ("camera", "a\nb"), ("microphone", ""), ("microphone", "a\0"),
                        ("description", ""), ("description", " a"), ("description", "a\nPriority: required"),
                        ("depends", ""), ("depends", "libc6,"), ("depends", "Libc6"), ("depends", "libc6 (2.34)"), ("depends", "libc6 (>= 2.34"),
                        ("depends", "libc6 (~> 2)"), ("depends", "a b"), ("depends", "a\nEssential: yes")] {
@@ -411,6 +412,24 @@ fn the_property_list_names_the_program_and_escapes_what_it_is_given() {
     (config.icon, config.macos, config.copyright) = (Some("i.png".into()), Some("13.3".into()), Some("© A".into()));
     let full = package::info_plist(&config, "shop");
     assert!(has(&full, "CFBundleIconFile", "AppIcon.icns") && has(&full, "LSMinimumSystemVersion", "13.3") && has(&full, "NSHumanReadableCopyright", "© A"), "{full}");
+}
+
+#[test]
+fn a_declared_permission_is_in_the_property_list_and_the_entitlements() {
+    let mut config = package::config(SHOP).unwrap();
+    assert!(!package::info_plist(&config, "shop").contains("UsageDescription"));
+    assert_eq!(package::entitlements(&config), None);
+    config.camera = Some("To scan a <code>".into());
+    let plist = package::info_plist(&config, "shop");
+    assert!(plist.contains("<key>NSCameraUsageDescription</key>\n  <string>To scan a &lt;code&gt;</string>\n"), "{plist}");
+    assert!(!plist.contains("NSMicrophone"), "{plist}");
+    let entitlements = package::entitlements(&config).unwrap();
+    assert!(entitlements.contains("<key>com.apple.security.device.camera</key>\n  <true/>\n"), "{entitlements}");
+    assert!(entitlements.ends_with("</dict>\n</plist>\n") && !entitlements.contains("audio-input"), "{entitlements}");
+    config.microphone = Some("To talk".into());
+    let plist = package::info_plist(&config, "shop");
+    assert!(plist.contains("<key>NSMicrophoneUsageDescription</key>\n  <string>To talk</string>\n"), "{plist}");
+    assert!(package::entitlements(&config).unwrap().contains("<key>com.apple.security.device.audio-input</key>\n  <true/>\n"));
 }
 
 #[test]

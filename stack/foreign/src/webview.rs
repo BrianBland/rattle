@@ -150,9 +150,9 @@ pub enum Error {
     NoFramework,
 }
 
-type Id = *mut c_void;
-type Sel = *const c_void;
-type Class = *mut c_void;
+pub(crate) type Id = *mut c_void;
+pub(crate) type Sel = *const c_void;
+pub(crate) type Class = *mut c_void;
 type Method = *const c_void;
 
 #[repr(C)]
@@ -185,23 +185,23 @@ unsafe extern "C" {
     fn objc_registerClassPair(class: Class);
     fn class_addMethod(class: Class, name: Sel, method: Method, types: *const c_char) -> bool;
     fn sel_registerName(name: *const c_char) -> Sel;
-    fn objc_autoreleasePoolPush() -> *mut c_void;
-    fn objc_autoreleasePoolPop(pool: *mut c_void);
+    pub(crate) fn objc_autoreleasePoolPush() -> *mut c_void;
+    pub(crate) fn objc_autoreleasePoolPop(pool: *mut c_void);
 }
 
 unsafe extern "C" {
-    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    pub(crate) fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
 }
-const RTLD_LAZY: c_int = 1;
+pub(crate) const RTLD_LAZY: c_int = 1;
 
 // `objc_msgSend` has no one signature: each call has to go through the exact type of the method it reaches.
 // One declaration for each shape used below, named after its arguments.
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
     #[link_name = "objc_msgSend"]
-    fn send(to: Id, sel: Sel) -> Id;
+    pub(crate) fn send(to: Id, sel: Sel) -> Id;
     #[link_name = "objc_msgSend"]
-    fn send_id(to: Id, sel: Sel, a: Id) -> Id;
+    pub(crate) fn send_id(to: Id, sel: Sel, a: Id) -> Id;
     #[link_name = "objc_msgSend"]
     fn send_id_id(to: Id, sel: Sel, a: Id, b: Id) -> Id;
     #[link_name = "objc_msgSend"]
@@ -323,18 +323,18 @@ fn refuse(_: &str, _: bool) -> Follow {
     Follow::Refuse
 }
 
-fn class(name: &CStr) -> Class {
+pub(crate) fn class(name: &CStr) -> Class {
     // SAFETY: `name` is a C string; an unknown name gives null.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
-fn sel(name: &CStr) -> Sel {
+pub(crate) fn sel(name: &CStr) -> Sel {
     // SAFETY: `name` is a C string, which the runtime copies.
     unsafe { sel_registerName(name.as_ptr()) }
 }
 
 /// An `NSString` with this text, released with the current pool.
-fn string(text: &str) -> Id {
+pub(crate) fn string(text: &str) -> Id {
     const UTF8: usize = 4;
     // SAFETY: `NSString` copies `length` bytes, all inside `text`, and a `str` is valid UTF-8.
     unsafe {
@@ -348,7 +348,7 @@ fn string(text: &str) -> Id {
 ///
 /// # Safety
 /// `from` is null or an `NSString`.
-unsafe fn text(from: Id) -> String {
+pub(crate) unsafe fn text(from: Id) -> String {
     // SAFETY: by the contract. `UTF8String` is null or a C string that lives as long as the pool.
     unsafe {
         let start = send_for_bytes(from, sel(c"UTF8String"));
@@ -729,6 +729,11 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     SHARED.set(None);
     RUNNING.set(false);
     Ok(())
+}
+
+/// Whether `run` has a window open on this thread, which is then the main one.
+pub(crate) fn open() -> bool {
+    RUNNING.get()
 }
 
 /// Ends the event loop, so that `run` closes every window and returns. Safe to call while a request is being

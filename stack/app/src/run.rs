@@ -319,7 +319,15 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         fs::set_permissions(&inside, fs::Permissions::from_mode(0o755)).map_err(|e| shown(&inside, e))?;
     }
     if mac {
-        sign(&new, ask.sign)?;
+        let entitlements = match package::entitlements(&config) {
+            None => None,
+            Some(plist) => {
+                let path = work.0.join("entitlements.plist");
+                put(path.clone(), plist.as_bytes())?;
+                Some(path)
+            }
+        };
+        sign(&new, ask.sign, entitlements.as_deref())?;
         tool("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), "--deep".as_ref(), new.as_ref()])?;
     }
     let mut dmg = None;
@@ -328,7 +336,7 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         let image = work.0.join(&name);
         disk_image(&work.0, &new, &config.name, &image)?;
         if ask.sign.is_some() {
-            sign(&image, ask.sign)?;
+            sign(&image, ask.sign, None)?;
         }
         dmg = Some((image, ask.out.join(name)));
     }
@@ -446,10 +454,14 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Signs an app or a disk image. A real identity also gets what Apple asks of
 /// an app before it will notarise it: the hardened runtime and a timestamp.
-fn sign(path: &Path, identity: Option<&str>) -> Result<(), String> {
+/// `entitlements` is the property list of what the app may ask for.
+fn sign(path: &Path, identity: Option<&str>, entitlements: Option<&Path>) -> Result<(), String> {
     let mut args: Vec<&OsStr> = vec!["--force".as_ref(), "--sign".as_ref(), identity.unwrap_or("-").as_ref()];
     if identity.is_some() {
         args.extend(["--options", "runtime", "--timestamp"].map(OsStr::new));
+    }
+    if let Some(entitlements) = entitlements {
+        args.extend([OsStr::new("--entitlements"), entitlements.as_os_str()]);
     }
     args.push(path.as_ref());
     tool("/usr/bin/codesign", &args)

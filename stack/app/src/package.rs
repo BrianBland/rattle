@@ -41,10 +41,17 @@ pub struct Config {
     pub description: Option<String>,
     /// The Debian packages the program needs: "libc6 (>= 2.34), libssl3".
     pub depends: Option<String>,
+    /// Why the app wants the camera. macOS shows it when it asks the user, and
+    /// does not ask without it.
+    pub camera: Option<String>,
+    /// Why the app wants the microphone.
+    pub microphone: Option<String>,
 }
 
 /// Every key of the settings file, each a string. The first three are required.
-pub const KEYS: [&str; 10] = ["name", "id", "version", "icon", "resources", "macos", "copyright", "maintainer", "description", "depends"];
+pub const KEYS: [&str; 12] = [
+    "name", "id", "version", "icon", "resources", "macos", "copyright", "maintainer", "description", "depends", "camera", "microphone",
+];
 
 /// Only macOS can sign an app and make a disk image. Refused before anything is
 /// written, so nobody ships an app that they take for signed.
@@ -80,6 +87,8 @@ pub fn config(text: &str) -> Result<Config, String> {
         maintainer: given("maintainer"),
         description: given("description"),
         depends: given("depends"),
+        camera: given("camera"),
+        microphone: given("microphone"),
     };
     if !valid_app_name(&config.name) {
         return Err(format!("name: {:?} can't be an app's name: no \"/\", \":\" or control character, no dot or space at either end, at most {MAX_NAME} characters", config.name));
@@ -94,6 +103,11 @@ pub fn config(text: &str) -> Result<Config, String> {
     }
     if config.copyright.as_ref().is_some_and(|text| text.chars().any(char::is_control)) {
         return Err("copyright: a control character".into());
+    }
+    for (key, why) in [("camera", &config.camera), ("microphone", &config.microphone)] {
+        if why.as_ref().is_some_and(|text| text.trim().is_empty() || text.chars().any(char::is_control)) {
+            return Err(format!("{key}: not one line that says why the app wants it"));
+        }
     }
     if config.maintainer.as_ref().is_some_and(|text| !valid_maintainer(text)) {
         return Err(format!("maintainer: {:?} is not like \"Example <shop@example.com>\"", config.maintainer.unwrap_or_default()));
@@ -185,6 +199,9 @@ pub fn info_plist(config: &Config, program: &str) -> String {
     if let Some(copyright) = &config.copyright {
         keys.push(("NSHumanReadableCopyright", copyright));
     }
+    for permission in permissions(config) {
+        keys.push((permission.plist, permission.why));
+    }
     keys.sort();
     let mut out = String::from(PLIST_START);
     for (key, value) in keys {
@@ -193,6 +210,27 @@ pub fn info_plist(config: &Config, program: &str) -> String {
     // Without it the window is drawn small and scaled up, so its text is blurred.
     out.push_str("  <key>NSHighResolutionCapable</key>\n  <true/>\n</dict>\n</plist>\n");
     out
+}
+
+/// A permission the app declares.
+struct Permission<'a> {
+    /// The key of `Info.plist` for the reason.
+    plist: &'static str,
+    /// What the signature has to say, for the hardened runtime to let the app ask.
+    entitlement: &'static str,
+    why: &'a str,
+}
+
+fn permissions(config: &Config) -> impl Iterator<Item = Permission<'_>> {
+    let camera = ("NSCameraUsageDescription", "com.apple.security.device.camera", &config.camera);
+    let microphone = ("NSMicrophoneUsageDescription", "com.apple.security.device.audio-input", &config.microphone);
+    [camera, microphone].into_iter().filter_map(|(plist, entitlement, why)| Some(Permission { plist, entitlement, why: why.as_deref()? }))
+}
+
+/// The property list to sign the app with, if it declares a permission.
+pub fn entitlements(config: &Config) -> Option<String> {
+    let keys: String = permissions(config).map(|p| format!("  <key>{}</key>\n  <true/>\n", p.entitlement)).collect();
+    (!keys.is_empty()).then(|| format!("{PLIST_START}{keys}</dict>\n</plist>\n"))
 }
 
 const PLIST_START: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
