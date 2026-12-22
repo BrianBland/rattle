@@ -1,6 +1,6 @@
 # ui-live
 
-A server-driven page ([#343](https://github.com/openrattleorg/rattle/issues/343)). The [`ui-state`](../ui-state/README.md) app runs on the server, one session per browser, and drives the page over a WebSocket. The browser gets `live.js`, a small client that applies the server's patches with [`ui-web`](../ui-web/README.md)'s own `apply` and sends events back. It needs no wasm bundle, and the app's code and data never leave the server.
+A server-driven page. The [`ui-state`](../ui-state/README.md) app runs on the server, one session per browser, and drives the page over a WebSocket. The browser gets `live.js`, a small client that applies the server's patches with [`ui-web`](../ui-web/README.md)'s own `apply` and sends events back. It needs no wasm bundle, and the app's code and data never leave the server.
 
 ```rust
 fn js(source: &'static str) -> Handler {
