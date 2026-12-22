@@ -17,6 +17,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | `src/format.rs` | Formatter: lays out every `markup!` in a Rust file, leaving what it cannot read as written |
 | `src/lint.rs` | Hook rules and server-only references: reports unsafe hook calls and calls to server-marked functions from unmarked callers |
 | `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook and server-only rules) |
+| `editor/` | Editor extension: `ui fmt` and HTML to `markup!` as commands |
 | `src/a11y.rs` | Accessible output: the accessibility tree (roles, names, states), keyboard focus order and a check for unnamed controls |
 | `src/tests.rs` | The properties below, checked on thousands of generated trees |
 
@@ -47,6 +48,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | A user gets the first of their languages that the catalog has | `plural::a_user_gets_the_first_of_their_languages_that_the_catalog_has` |
 | Unknown tags, bad or repeated attributes, unknown entities, stray and unclosed tags are flagged; the rest is kept | `html::unsupported_parts_are_flagged_and_the_rest_is_kept` |
 | A messy file formats to the frozen expected layout | `format::golden_files_format_to_their_expected_layout` |
+| The editor extension formats and translates with the real `ui` program, and leaves a file alone that changed meanwhile | `editor::the_extension_formats_and_translates_with_the_real_program` |
 | Formatting every example twice changes nothing more and keeps every token | `format::formatting_every_example_twice_changes_nothing_and_keeps_its_tokens` |
 | Markup the formatter cannot read is left byte for byte as written | `format::markup_it_cannot_read_is_left_as_written` |
 | Comments, strings and names beyond ASCII are read whole | `format::text_beyond_ascii_is_read_whole_in_comments_strings_and_names` |
@@ -338,6 +340,26 @@ still make an unqualified call approximate; this is not a complete Rust parser. 
 `not(wasm32)` does not prove that every non-wasm target is a server. The rule
 does not strip code from a client build; the marker remains the build-time
 mechanism.
+
+### In an editor
+
+[`editor/`](editor/extension.js) is an extension for editors that run
+`vscode` extensions. It adds two commands, each a run of the `ui` program:
+
+| Command | What it does |
+|---|---|
+| Rattle UI: Format markup | `ui fmt` on the open file; replaces only what differs |
+| Rattle UI: Turn HTML into markup | Translates the selected HTML in its place, or the HTML on the clipboard when nothing is selected |
+
+What the program could not carry over is shown as a warning. Unsaved text is
+read as it is on the screen, and nothing is changed if you type while the
+program runs.
+
+Build the program with `STACK_OUT=/tmp/ui stack/test.sh ui`, install the
+`stack/ui/editor` folder with the editor's command "Developer: Install
+Extension from Location...", and set `rattle-ui.program` in your user settings
+to `/tmp/ui/ui` (or put the program in `PATH`). A folder's own settings can't
+name the program, so opening a folder never picks one to run.
 
 ## Translations
 
