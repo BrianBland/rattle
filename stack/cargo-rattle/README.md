@@ -10,6 +10,7 @@ author and a user run outside Bazel:
 $ cargo rattle new NAME         # start a package in a new folder (init: in this one)
 $ cargo rattle run [-- ARGS]    # build the program with its dependencies, and run it
 $ cargo rattle build            # build, with no proofs (also: check, clean)
+$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
 $ cargo rattle add NAME[@VERSION] # write the entry that the index has for a package
@@ -184,6 +185,54 @@ again; for a small program that is 0.3 seconds), and a dependency's `requires`.
 
 A package is a `.zip` of source files with a manifest, `Rattle.json`, at the
 root of its one top folder. Nothing in it runs when it is fetched.
+
+## Prove a package
+
+`build` and `run` prove nothing. `cargo rattle prove` does: it checks every contract and proof of the package
+and of the crates it needs, and says yes or no. It needs no Bazel and no checkout of Rattle's repository, only a
+compiler package that has a `prove/` folder, the proof kit (a package without one cannot prove, and says so).
+
+```console
+$ cd sift
+$ cargo rattle prove
+    Checking the proof kit of /home/me/rattle-x86_64-linux
+      Proving sift v0.1.0 (.)
+       Proved `sift` (5 steps, 3.5s)
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard
+library's proofs, which are taken from the proof kit, which was checked when it was made.
+```
+
+A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
+`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
+is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
+
+```console
+$ cargo rattle prove
+      Proving sift v0.1.0 (.)
+error: `small` has goals that its tactic doesn't prove
+...
+error: the theorem of `sift` failed, so nothing is proved
+```
+
+What `prove` does, in order, for each crate (the crates it needs come first): the interface, the theorem of the
+crate's tests, its contracts, its theorem and its typing. A program (`src/main.rt`) gets its theorem and then a
+verdict over the whole program, and `target/prove/bin/NAME` is the proved executable. These are the steps and
+the arguments of `rattle/bazel/proofs.bzl`, so the answer is the one that `bazel build` of the same crates gives.
+
+**What a "yes" rests on.** The compiler's own checker, which is not itself verified; the logic and the standard
+library's proofs; and the files of the kit. The kit's results were made by Bazel's steps when the package was made,
+and `prove` checks each of the kit's files against the size and sha256 in its `KIT.json` before it starts. A file
+that is missing, changed or added is an error, never a yes. That says the files are whole, and not who made them:
+compare the archive's own `SHA256SUMS` with the release page. To trust nothing of the kit, run
+`cargo rattle prove --recheck`: it checks the logic and the standard library again from their texts, which the kit
+holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
+A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
+`--check-kit` only checks the kit's files.
+
+**What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `const_eval`, `test_deps` or
+`unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
+Programs that call foreign code, and Windows (nothing models it), are refused too. A crate of the library other
+than `core`, `os`, `access`, `global`, `alloc`, `heap` and `std` is not in the kit.
 
 ## Add
 
