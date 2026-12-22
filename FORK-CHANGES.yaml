@@ -1016,3 +1016,10 @@ files:
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Documents the contract warnings and what they cannot find (#9)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Points misleading contracts at the warnings (#9)"}
   - {"path": "rattle/compiler/cli/specs/Allows.antt", "change": "edited", "why": "What `disk::warn` and `lints::report` may do: write (#9)"}
+  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "A second table of system calls, in `unproved_calls.rt`, that only a build with no theorem links (#12)"}
+  - {"path": "rattle/compiler/backend/codegen/src/program.rt", "change": "edited", "why": "Links the routines of that table in the builds that have no theorem (#12)"}
+  - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "Names the call when a build with a theorem reaches one of that table (#12)"}
+  - {"path": "rattle/compiler/cli/rattle/src/sources.rt", "change": "edited", "why": "The refusal of a program that reaches `std::process` says what `Command` needs (#12)"}
+  - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "`os-unproved` is an `unproved` module of `std`: it makes the calls that start a program (#12)"}
+  - {"path": "rattle/library/std/src/os.rt", "change": "edited", "why": "`pub mod unproved;`, the calls that start a program (#12)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Says that starting another program is outside every guarantee (#12)"}
