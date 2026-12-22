@@ -145,7 +145,6 @@ files:
   - {"path": "antt/docs/surface-syntax.md", "change": "edited", "why": "No longer says an `unfold … in` is never lifted around a recursive call's result (#31)"}
   - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122); a proof that was copied along with its sources is checked against the copy too"}
   - {"path": "rattle/logic/floats/antt-project.json", "change": "edited", "why": "Enable the `char` and `string` extensions its mounted libraries use (#131)"}
-  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); The messages name `\"system\"` among the accepted ABIs (#886); the message for a misplaced `#[kernel]`"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); an error for a `PartialOrd` that is derived before `Ord`; an error for a derive whose name is imported for another trait"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "`ForeignError::Variadic` (#879)"}
@@ -940,3 +939,7 @@ files:
   - {"path": "rattle/library/core/README.md", "change": "edited", "why": "what `next_if_map` promises (#881)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/collections/binary_heap.rt", "change": "edited", "why": "`try_reserve_exact` and `shrink_to` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Linked/Answers.antt", "change": "edited", "why": "#881 the answer for `LinkedList::push_back_mut`"}
+  - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Export a `#[kernel]` function for the host under `KERNEL_PREFIX` and its name, so that safe code can't replace a function of the C library (#297)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Add `KERNEL_PREFIX`, which the host's symbol of a `#[kernel]` function has; `emit_ptx` takes it off (#297)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A row in \"What is trusted\" for what a GPU kernel trusts"}
+  - {"path": "rattle/tests/ffi/libc/src/main.rt", "change": "edited", "why": "A `#[kernel]` named like a C library function, which the calls must still reach (#297)"}

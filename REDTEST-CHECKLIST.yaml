@@ -22,6 +22,11 @@ inventory:
     production: 26981
     test: 19551
     vendored: 12972
+  tracked_files: 60912
+  classes:
+    production: 26967
+    test: 19560
+    vendored: 12978
     tooling: 1227
     docs: 180
   exclusions:
@@ -51,6 +56,13 @@ test_inventory:
       files: 79
     - harness: "rattle system tests (.rt with expected .txt)"
       files: 3325
+      files: 5508
+    - harness: "javascript (bun test)"
+      files: 5
+    - harness: "python (unittest and self-tests)"
+      files: 82
+    - harness: "rattle system tests (.rt with expected .txt)"
+      files: 3334
     - harness: "rust (cargo test / rustc --test)"
       files: 1123
   rust_test_functions_in_production_files: 1014
@@ -139,6 +151,7 @@ modules:
   - id: patched-vendored
     production_files: 18
     production_files: 25
+    production_files: 19
     check_ids: [antt-landing-gate]
   - id: rattle-antt
     production_files: 3
@@ -151,6 +164,7 @@ modules:
   - id: rattle-compiler
     production_files: 17732
     production_files: 17754
+    production_files: 17744
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-examples
@@ -159,6 +173,7 @@ modules:
     gaps: [no check covers this module yet]
   - id: rattle-library
     production_files: 2770
+    production_files: 2772
     check_ids: [antt-release-macos]
   - id: rattle-logic
     production_files: 1392

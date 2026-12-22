@@ -46,7 +46,7 @@ Each foreign function's contract becomes an axiom, and one false axiom voids eve
 
 ## With GPU kernels
 
-The guarantees don't reach a GPU. The program that writes PTX, `emit_ptx`, has no theorem, and its output is not MIR, which proofs are about. A program that launches a kernel trusts it, NVIDIA's compiler (`ptxas` or the driver's), the driver, the firmware and the GPU. It reaches them through foreign code, whose contracts are axioms (above). Even a proved kernel is proved for one thread that runs alone, so nothing is known of threads that use the same memory.
+The guarantees don't reach a GPU. The program that writes PTX, `emit_ptx`, has no theorem, and its output is not MIR, which proofs are about. A program that launches a kernel trusts it, NVIDIA's compiler (`ptxas` or the driver's), the driver, the firmware and the GPU. It reaches them through foreign code, whose contracts are axioms (above). Even a proved kernel is proved for one thread that runs alone, so nothing is known of threads that use the same memory. The `gpu` crate, which a kernel is written with, is not proved either: its types keep a host's pointer out of a kernel written in Rattle, but a host may still pass a wrong address, and nothing shows that a `DeviceSlice` has the length it was given.
 
 ## With axioms in proofs
 

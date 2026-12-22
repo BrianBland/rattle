@@ -24,6 +24,28 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         }
     }
 
+    /// Reads the parameter `name` into a local that is a struct of one pointer, such as `gpu::DevicePtr`: a launch
+    /// passes it as the pointer, as C does. `false`, with nothing written, for a local of any other type.
+    pub fn pointer_parameter(&mut self, local: Local, name: &str) -> Result<bool, String> {
+        let Some(shape) = self.aggregate_of(local)? else {
+            return Ok(false);
+        };
+        let is_one = matches!(self.layouts.kind(shape), Kind::Instance)
+            && self.layouts.find_shape(shape).and_then(|found| found.field_count(0)) == Some(1)
+            && self
+                .layouts
+                .field(shape, 0, 0)
+                .is_some_and(|field| matches!(self.layouts.kind(field), Kind::Scalar(Ty::RawPointer)));
+        if !is_one {
+            return Ok(false);
+        }
+        let pointer = self.fresh(Class::Pointer);
+        self.load(".param", Class::Pointer, &format!("{pointer}"), name);
+        let to = self.slot(local, shape)?;
+        self.instruction(&format!("st.u64 [{to}], {pointer}"));
+        Ok(true)
+    }
+
     pub fn aggregate_of(&self, local: Local) -> Result<Option<ShapeId>, String> {
         Ok(self.aggregate_shape(self.type_of(local)?))
     }
