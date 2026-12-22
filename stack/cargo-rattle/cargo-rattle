@@ -69,6 +69,7 @@ import posixpath
 import random
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -93,7 +94,7 @@ MOST_BYTES = 32 << 20
 # A package name: lowercase letters and digits, starting with a letter. What
 # crates.bzl accepts. Dashes (the rattle-* repo convention) are refused there,
 # so a package is named by its crate, not by its repo.
-_NAME_OK = re.compile(r"^[a-z][a-z0-9]*$")
+_NAME_OK = re.compile(r"[a-z][a-z0-9]*\Z")  # `$` would also take a newline at the end
 # Build wiring, in lowercase, the files crates.bzl's _sources refuses inside a
 # crate folder (it regenerates the build file from the manifest, so a package
 # carries none). Plus .git. Everything else is package content and goes in.
@@ -129,6 +130,21 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def read_regular(path, most, follow=False):
+    """The bytes of the regular file `path`, or None if it is not one (a pipe, a device, a folder, and a
+    link unless `follow`), is over `most` bytes, or cannot be read. A folder that came with a cloned
+    project can hold a link to `/dev/zero`, or a pipe, where a file is expected, and reading it would
+    never end."""
+    try:
+        if not stat.S_ISREG((os.stat if follow else os.lstat)(path).st_mode):
+            return None
+        with open(path, "rb") as f:
+            data = f.read(most + 1)
+    except OSError:
+        return None
+    return data if len(data) <= most else None
 
 
 def read_json(path):
@@ -1441,19 +1457,18 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
     elif offline:
         return None, "its archive is not here and --offline allows no download of %s" % url
     elif url.startswith("https://"):
-        source = Path(tmp) / spelled
-        try:
-            urllib.request.urlretrieve(url, source)
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            return None, "could not download %s: %s" % (url, e)
+        source = None
+        try:  # at most MOST_BYTES, in a minute, and only https:// all the way, as `add` does
+            data = fetch(url, MOST_BYTES)
+        except Refusal as refusal:
+            return None, "could not download %s: %s" % (url, refusal.detail)
     else:
         return None, "its url has to start with https:// or file:///, not %s" % q(url)
-    try:
-        if source.stat().st_size > MOST_BYTES:
-            return None, "%s is over %d bytes" % (source.name, MOST_BYTES)
-        data = source.read_bytes()
-    except OSError as e:
-        return None, "could not read %s: %s" % (source, e)
+    if source is not None:
+        # A url of file:/// can name `/dev/zero` or a pipe, which a read would never end.
+        data = read_regular(source, MOST_BYTES, follow=True)
+        if data is None:
+            return None, "%s is not a file of at most %d bytes that can be read" % (source, MOST_BYTES)
     digest = hashlib.sha256(data).hexdigest()
     if digest != entry["sha256"]:
         return None, ("the archive has the sha256 %s, and the entry names %s"
@@ -5029,7 +5044,7 @@ NOT_CHECKED = "note: nothing was proved: this read the code and checked its type
 _COMPILER_NOTE = re.compile(r"^note: this build checks no proof\b")
 _STD_NEEDED = ("core", "alloc", "std")  # the standard library crates that a library crate sees
 _STD_PROGRAM = ("core", "std")  # and a program
-_CRATE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+_CRATE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 _BUILD_SECONDS = 3600  # a build that takes longer is a hang
 # What the compiler says of a program that calls the C library (rattle/compiler/cli/src/messages.rt,
 # `needs_image`; an -O3 build says the second one, from its whole-program step): such a program is
@@ -5271,10 +5286,14 @@ def _holds_archive(folder, data):
 
 def _put_away(path):
     """Remove what is at `path`, a link itself and not what it leads to."""
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.exists():
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(mode):
         shutil.rmtree(path)
+    else:  # a file, a link, and also a pipe or a device that a cloned project can put there
+        path.unlink()
 
 
 def _unpacked_package(name, entry, folder, args):
@@ -5284,10 +5303,7 @@ def _unpacked_package(name, entry, folder, args):
     project. So the archive stays beside the folder, and each build checks its sha256 and that the
     folder holds its files; what differs is fetched and unpacked again."""
     archive = folder.with_name(folder.name + ".zip")
-    try:
-        data = archive.read_bytes()
-    except OSError:
-        data = b""
+    data = read_regular(archive, MOST_BYTES) or b""
     fresh = hashlib.sha256(data).hexdigest() != entry["sha256"]
     if not fresh and _holds_archive(folder, data):
         return
@@ -5492,6 +5508,23 @@ class Build:
         self.out = self.target / ("check" if mode == "check" else self.profile)
         self.started = time.monotonic()
         self.announced = []
+        self.drop_links()
+
+    def drop_links(self):
+        """`target` can come with a cloned project, and a build writes to names that are known in advance
+        (the program's temporary file, the `.fingerprint` of each crate, the interfaces and objects). A link
+        or a pipe at one of them would lead the compiler's output, or a read, to any file of yours. So
+        what is not a plain file or folder in the folders that a build uses is removed (the link itself,
+        and never what it leads to)."""
+        for folder in (self.out, self.out / ".fingerprint"):
+            if folder.is_symlink():
+                folder.unlink()
+            if not folder.is_dir():
+                continue
+            for path in folder.iterdir():
+                mode = os.lstat(path).st_mode
+                if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                    path.unlink()
 
     # the options that every step of one build shares
     def libraries(self):
@@ -5540,11 +5573,8 @@ class Build:
         return self.out / ".fingerprint" / name
 
     def is_fresh(self, name, key, outputs):
-        try:
-            return self.key_file(name).read_text(encoding="utf-8") == key and \
-                all(p.is_file() for p in outputs)
-        except OSError:
-            return False
+        kept = read_regular(self.key_file(name), 4096)
+        return kept is not None and kept == key.encode("utf-8") and all(p.is_file() for p in outputs)
 
     def remember(self, name, key):
         file = self.key_file(name)
@@ -5625,10 +5655,10 @@ class Build:
     def known_foreign(self, crate, key):
         """The function through which an earlier build of this very source called foreign code, so
         that this build goes to the image route at once, or None."""
-        try:
-            first, _, function = self.foreign_marker(crate).read_text(encoding="utf-8").partition("\n")
-        except OSError:
+        kept = read_regular(self.foreign_marker(crate), 4096)
+        if kept is None:
             return None
+        first, _, function = kept.decode("utf-8", "replace").partition("\n")
         return function if first == key else None
 
     def mark_foreign(self, crate, key, function):

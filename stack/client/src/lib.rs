@@ -2,7 +2,8 @@
 //!
 //! Owns: `send`, which connects, writes one request and reads the answer,
 //! and `open`, which gives the head and leaves the body to be read as it
-//! arrives (a stream of events).
+//! arrives (a stream of events). `send_via` and `open_via` do the same
+//! through a forward proxy (`proxy`), with the target in absolute-form.
 //! `websocket::connect` opens a WebSocket over the same connecting code.
 //! `pool::Pool` keeps idle connections and sends over them, reusing a
 //! connection only when the answer was read whole, is HTTP/1.1, neither
@@ -42,7 +43,8 @@
 //!
 //! Everything it decides is in the pure modules: `url` reads a URL,
 //! `request` writes the request bytes, `response` reads the head and finds the
-//! end of the body; chunks are decoded by `http::chunked`. `cookie` keeps a
+//! end of the body, `proxy` holds a forward proxy address; chunks are decoded
+//! by `http::chunked`. `cookie` keeps a
 //! jar of `Set-Cookie` answers and sends `Cookie` on later requests, off
 //! unless the caller creates one. What stays here is trusted I/O.
 //!
@@ -62,11 +64,13 @@
 
 pub mod cookie;
 pub mod pool;
+pub mod proxy;
 pub mod request;
 pub mod response;
 pub mod url;
 pub mod websocket;
 
+use proxy::Proxy;
 use request::Request;
 use url::Url;
 use http::chunked::Decoder;
@@ -151,12 +155,18 @@ pub enum Error {
 
 /// Sends `request` and reads the final answer.
 pub fn send(request: &Request, options: &Options) -> Result<Response, Error> {
+    send_via(request, None, options)
+}
+
+/// `send` through `proxy`, when there is one: connects to the proxy and
+/// writes the target in absolute-form.
+pub fn send_via(request: &Request, proxy: Option<&Proxy>, options: &Options) -> Result<Response, Error> {
     let deadline = Instant::now().checked_add(options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
-    let mut conn = dial(request.url(), options, deadline)?;
+    let mut conn = dial_via(request.url(), proxy, options, deadline)?;
     // A server may answer, with 413 say, and close before it has read the
     // whole body. The writing fails then, but the answer is there to read.
     // (a secure connection says goodbye with a `close_notify` when it is dropped here)
-    let (written, answer, _) = converse(&mut conn, request, options, deadline, false);
+    let (written, answer, _) = converse(&mut conn, request, proxy, options, deadline, false);
     match answer {
         Ok(answered) => Ok(answered.response),
         Err(error) => written.and(Err(error)),
@@ -185,16 +195,16 @@ impl Link for Conn {
 /// sent (so the connection cannot be kept: the server may still wait for it);
 /// if no answer comes in time the body is sent anyway. Bytes read during the
 /// wait are kept, since they may be the start of the answer.
-pub(crate) fn converse<L: Link>(link: &mut L, request: &Request, options: &Options, deadline: Instant, keep_alive: bool) -> (Result<(), Error>, Result<Answered, Error>, bool) {
+pub(crate) fn converse<L: Link>(link: &mut L, request: &Request, proxy: Option<&Proxy>, options: &Options, deadline: Instant, keep_alive: bool) -> (Result<(), Error>, Result<Answered, Error>, bool) {
     let method = request.method();
     if !(request.expects_continue() && !request.body_bytes().is_empty()) {
         // A server may answer, with 413 say, and close before it has read the
         // whole body. The writing fails then, but the answer is there to read.
-        let bytes = if keep_alive { request.to_bytes_keep_alive() } else { request.to_bytes() };
+        let bytes = if keep_alive { request.to_bytes_keep_alive() } else { request.write_to(proxy) };
         let written = link.write_all(&bytes).map_err(|e| link.explain(e));
         return (written, receive_framed(link, method, options), false);
     }
-    let head = if keep_alive { request.head_bytes_keep_alive() } else { request.head_bytes() };
+    let head = if keep_alive { request.head_bytes_keep_alive() } else { request.head_bytes_to(proxy) };
     let head_written = link.write_all(&head).map_err(|e| link.explain(e));
     // Wait for the interim answer with a short deadline, never past the
     // overall one. Other 1xx answers are skipped on the way.
@@ -260,6 +270,19 @@ impl Write for Conn {
     }
 }
 
+/// The connection for `url`: to `proxy` when there is one (a plain connection, since only `http://` goes
+/// through a proxy), else as `dial`.
+fn dial_via(url: &Url, proxy: Option<&Proxy>, options: &Options, deadline: Instant) -> Result<Conn, Error> {
+    match proxy {
+        // Only `http://` goes through a proxy: for `https://` the request would have to be
+        // tunnelled with `CONNECT`, which is not here yet. Refused before anything is connected,
+        // so a secure request is never written to the proxy in clear text.
+        Some(_) if url.secure => Err(Error::BadUrl("an https:// URL through a proxy needs CONNECT, which is not here yet")),
+        Some(p) => Ok(Conn::Plain(Within { stream: connect_to(p.host(), p.port(), deadline)?, deadline })),
+        None => dial(url, options, deadline),
+    }
+}
+
 /// Connects to the host of `url` by `deadline` and, for `https`, runs the TLS handshake in the time that is
 /// left. Nothing is sent before the certificate has been checked.
 fn dial(url: &Url, options: &Options, deadline: Instant) -> Result<Conn, Error> {
@@ -287,7 +310,12 @@ fn secure_config(url: &Url, options: &Options) -> Result<Arc<ClientConfig>, Erro
 
 /// Connects to the host of `url` by `deadline`, trying each address.
 fn connect(url: &Url, deadline: Instant) -> Result<TcpStream, Error> {
-    let (host, port) = (url.host.clone(), url.port);
+    connect_to(&url.host, url.port, deadline)
+}
+
+/// Connects to `host`:`port` by `deadline`, trying each address.
+fn connect_to(host: &str, port: u16, deadline: Instant) -> Result<TcpStream, Error> {
+    let host = host.to_string();
     let mut addresses = resolve(deadline, move || (host.as_str(), port).to_socket_addrs().map(Iterator::collect))?.into_iter();
     let mut failed = io::ErrorKind::NotFound;
     loop {
@@ -357,9 +385,15 @@ impl Read for Body {
 /// read of the body waits at most that long. A chunked answer is refused:
 /// ask for a stream that is written until the connection closes.
 pub fn open(request: &Request, options: &Options) -> Result<Opened, Error> {
+    open_via(request, None, options)
+}
+
+/// `open` through `proxy`, when there is one: connects to the proxy and
+/// writes the target in absolute-form.
+pub fn open_via(request: &Request, proxy: Option<&Proxy>, options: &Options) -> Result<Opened, Error> {
     let deadline = Instant::now().checked_add(options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
-    let mut conn = dial(request.url(), options, deadline)?;
-    conn.write_all(&request.to_bytes()).map_err(|e| conn.explain(e))?;
+    let mut conn = dial_via(request.url(), proxy, options, deadline)?;
+    conn.write_all(&request.write_to(proxy)).map_err(|e| conn.explain(e))?;
     let (head, _, early) = read_head(&mut conn, options)?;
     let (stream, left) = match framing(request.method(), &head, options)? {
         Framing::None => (None, Some(0)),

@@ -80,3 +80,5 @@ mod having_tests;
 mod review_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;

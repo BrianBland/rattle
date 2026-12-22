@@ -58,7 +58,7 @@ total = refl
 
 ## Getting started
 
-You will need [rustup](https://rustup.rs/), which fetches the Rust 1.99 nightly[^4] pinned in `rust-toolchain.toml`, and a C compiler, which is used to build `mimalloc`. We have only extensively tested AnTT on x86-64 Linux and can't vouch for compilation on other targets. The build takes about 15 minutes and 9 GiB of memory.
+You will need [rustup](https://rustup.rs/), which fetches the Rust 1.99 nightly[^4] pinned in `rust-toolchain.toml`, and a C compiler, which is used to build `mimalloc`. We have only extensively tested AnTT on x86-64 Linux and can't vouch for compilation on other targets. In this fork, CI also builds it on macOS arm64 ([building on macOS](docs/building-on-macos.md)) and on Linux arm64 when a pull request changes `antt/`, and tries Windows in experimental lanes. The build takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 cargo build --release -p antt -p antt-core

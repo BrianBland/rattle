@@ -1,8 +1,8 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! What goes into a macOS app: its settings checked, its `Info.plist` and
-//! its icon. Pure. Issue #355.
+//! What a package is made from: its settings checked, and for a macOS app its
+//! `Info.plist` and its icon. Pure. Issue #355. `deb` makes the Linux package.
 //!
 //! An app on macOS is a folder, `NAME.app`, that the system shows as one
 //! file: `Contents/Info.plist` says what it is, `Contents/MacOS/` has the
@@ -29,16 +29,29 @@ pub struct Config {
     pub version: String,
     /// A square PNG of 128, 256, 512 or 1024 pixels.
     pub icon: Option<String>,
-    /// A folder whose files go into `Contents/Resources`.
+    /// A folder whose files go into the package's `Resources`.
     pub resources: Option<String>,
     /// The oldest macOS it runs on.
     pub macos: Option<String>,
     /// "Copyright 2026 Example", for the About panel.
     pub copyright: Option<String>,
+    /// Who to write to about a `.deb`: "Example <shop@example.com>".
+    pub maintainer: Option<String>,
+    /// What the app is, in one line, for a `.deb`.
+    pub description: Option<String>,
+    /// The Debian packages the program needs: "libc6 (>= 2.34), libssl3".
+    pub depends: Option<String>,
+    /// Why the app wants the camera. macOS shows it when it asks the user, and
+    /// does not ask without it.
+    pub camera: Option<String>,
+    /// Why the app wants the microphone.
+    pub microphone: Option<String>,
 }
 
 /// Every key of the settings file, each a string. The first three are required.
-pub const KEYS: [&str; 7] = ["name", "id", "version", "icon", "resources", "macos", "copyright"];
+pub const KEYS: [&str; 12] = [
+    "name", "id", "version", "icon", "resources", "macos", "copyright", "maintainer", "description", "depends", "camera", "microphone",
+];
 
 /// Only macOS can sign an app and make a disk image. Refused before anything is
 /// written, so nobody ships an app that they take for signed.
@@ -71,6 +84,11 @@ pub fn config(text: &str) -> Result<Config, String> {
         resources: given("resources"),
         macos: given("macos"),
         copyright: given("copyright"),
+        maintainer: given("maintainer"),
+        description: given("description"),
+        depends: given("depends"),
+        camera: given("camera"),
+        microphone: given("microphone"),
     };
     if !valid_app_name(&config.name) {
         return Err(format!("name: {:?} can't be an app's name: no \"/\", \":\" or control character, no dot or space at either end, at most {MAX_NAME} characters", config.name));
@@ -83,8 +101,27 @@ pub fn config(text: &str) -> Result<Config, String> {
             return Err(format!("{key}: {:?} is not one to three numbers with dots between", version.map_or("", |v| v)));
         }
     }
+    for (key, path) in [("icon", &config.icon), ("resources", &config.resources)] {
+        if path.as_ref().is_some_and(|path| !beside_config(path)) {
+            return Err(format!("{key}: {:?} is not a place inside the folder of this file: no \"..\", no start with a slash or a drive", path.as_deref().unwrap_or_default()));
+        }
+    }
     if config.copyright.as_ref().is_some_and(|text| text.chars().any(char::is_control)) {
         return Err("copyright: a control character".into());
+    }
+    for (key, why) in [("camera", &config.camera), ("microphone", &config.microphone)] {
+        if why.as_ref().is_some_and(|text| text.trim().is_empty() || text.chars().any(char::is_control)) {
+            return Err(format!("{key}: not one line that says why the app wants it"));
+        }
+    }
+    if config.maintainer.as_ref().is_some_and(|text| !valid_maintainer(text)) {
+        return Err(format!("maintainer: {:?} is not like \"Example <shop@example.com>\"", config.maintainer.unwrap_or_default()));
+    }
+    if config.description.as_ref().is_some_and(|text| text.trim() != text || text.is_empty() || text.chars().any(char::is_control)) {
+        return Err("description: not one line of text".into());
+    }
+    if config.depends.as_ref().is_some_and(|text| !valid_depends(text)) {
+        return Err(format!("depends: {:?} is not like \"libc6 (>= 2.34), libssl3\"", config.depends.unwrap_or_default()));
     }
     Ok(config)
 }
@@ -99,6 +136,13 @@ pub fn valid_app_name(name: &str) -> bool {
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | ':'))
 }
 
+/// Whether `path` names a place inside the folder that it is given from: not empty, not absolute (on
+/// either system), and without `..`. A project that is cloned brings its own `app.json`, and a
+/// `"resources": "/home/me/.ssh"` would otherwise put those files into the app that is then handed out.
+pub fn beside_config(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with(['/', '\\']) && !path.contains(':') && path.split(['/', '\\']).all(|part| part != "..")
+}
+
 /// `com.example.shop`: what macOS allows in a bundle identifier.
 pub fn valid_id(id: &str) -> bool {
     let part = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
@@ -109,6 +153,39 @@ pub fn valid_id(id: &str) -> bool {
 pub fn valid_version(version: &str) -> bool {
     let number = |n: &str| (1..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) && (n == "0" || !n.starts_with('0'));
     version.split('.').count() <= 3 && version.split('.').all(number)
+}
+
+/// `Example <shop@example.com>`: a name and an address on one line.
+pub fn valid_maintainer(text: &str) -> bool {
+    let Some((name, address)) = text.strip_suffix('>').and_then(|t| t.split_once(" <")) else { return false };
+    let plain = |part: &str| !part.is_empty() && !part.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '@' | ','));
+    !name.is_empty()
+        && name.trim() == name
+        && !name.chars().any(|c| c.is_control() || matches!(c, '<' | '>' | '@' | ','))
+        && address.split_once('@').is_some_and(|(user, host)| plain(user) && plain(host))
+}
+
+/// Package names between commas or bars, each with at most one version in
+/// parentheses. Whether such a package exists is for the user's system to say.
+pub fn valid_depends(text: &str) -> bool {
+    let word = |word: &str, more: &[u8]| {
+        word.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && word.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b) || more.contains(&b))
+    };
+    text.split([',', '|']).all(|one| {
+        let one = one.strip_prefix(' ').unwrap_or(one);
+        let one = one.strip_suffix(' ').unwrap_or(one);
+        match one.split_once(" (") {
+            None => word(one, b""),
+            Some((name, version)) => {
+                let version = version.strip_suffix(')').and_then(|v| v.split_once(' '));
+                word(name, b"")
+                    && version.is_some_and(|(sign, v)| {
+                        matches!(sign, "<<" | "<=" | "=" | ">=" | ">>") && word(v, b"~:ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                    })
+            }
+        }
+    })
 }
 
 /// The name of the icon's file in `Contents/Resources`.
@@ -134,6 +211,9 @@ pub fn info_plist(config: &Config, program: &str) -> String {
     if let Some(copyright) = &config.copyright {
         keys.push(("NSHumanReadableCopyright", copyright));
     }
+    for permission in permissions(config) {
+        keys.push((permission.plist, permission.why));
+    }
     keys.sort();
     let mut out = String::from(PLIST_START);
     for (key, value) in keys {
@@ -142,6 +222,27 @@ pub fn info_plist(config: &Config, program: &str) -> String {
     // Without it the window is drawn small and scaled up, so its text is blurred.
     out.push_str("  <key>NSHighResolutionCapable</key>\n  <true/>\n</dict>\n</plist>\n");
     out
+}
+
+/// A permission the app declares.
+struct Permission<'a> {
+    /// The key of `Info.plist` for the reason.
+    plist: &'static str,
+    /// What the signature has to say, for the hardened runtime to let the app ask.
+    entitlement: &'static str,
+    why: &'a str,
+}
+
+fn permissions(config: &Config) -> impl Iterator<Item = Permission<'_>> {
+    let camera = ("NSCameraUsageDescription", "com.apple.security.device.camera", &config.camera);
+    let microphone = ("NSMicrophoneUsageDescription", "com.apple.security.device.audio-input", &config.microphone);
+    [camera, microphone].into_iter().filter_map(|(plist, entitlement, why)| Some(Permission { plist, entitlement, why: why.as_deref()? }))
+}
+
+/// The property list to sign the app with, if it declares a permission.
+pub fn entitlements(config: &Config) -> Option<String> {
+    let keys: String = permissions(config).map(|p| format!("  <key>{}</key>\n  <true/>\n", p.entitlement)).collect();
+    (!keys.is_empty()).then(|| format!("{PLIST_START}{keys}</dict>\n</plist>\n"))
 }
 
 const PLIST_START: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -158,12 +259,17 @@ pub fn plist_id(plist: &str) -> Option<&str> {
     Some(rest.split_once("</string>")?.0)
 }
 
+/// The width and height that a PNG image says it has.
+pub fn png_size(png: &[u8]) -> Result<(u32, u32), String> {
+    let header = png.get(..24).filter(|h| h.starts_with(b"\x89PNG\r\n\x1a\n") && &h[12..16] == b"IHDR").ok_or("not a PNG image")?;
+    let side = |at: usize| u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
+    Ok((side(16), side(20)))
+}
+
 /// The PNG `png` as a macOS icon file, which holds PNG images by size.
 /// macOS scales the one image to the smaller sizes it shows.
 pub fn icns(png: &[u8]) -> Result<Vec<u8>, String> {
-    let header = png.get(..24).filter(|h| h.starts_with(b"\x89PNG\r\n\x1a\n") && &h[12..16] == b"IHDR").ok_or("not a PNG image")?;
-    let side = |at: usize| u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
-    let (width, height) = (side(16), side(20));
+    let (width, height) = png_size(png)?;
     let kind = match (width, height) {
         (128, 128) => b"ic07",
         (256, 256) => b"ic08",

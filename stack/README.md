@@ -2,7 +2,19 @@
 
 Open Rattle's libraries for building apps in Rattle: front end, back end and cloud side. Each is a separate crate in its own folder.
 
-**Almost nothing in `stack/` is proved yet.** Only the parts of `crypto` that its [README](crypto/README.md#read-this-first) names as proved have a theorem behind them; everything else is plain Rust held to its tests. `crypto` is also checked against RFC test vectors and part of Wycheproof, and `tls` against RFC 8448 and recorded OpenSSL sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. Apart from its head reader, which is proved (below), the request parser of `http` is compared with the proved grammar of [`rattle/examples/http`](../rattle/examples/http/README.md) case by case, which is a test, not a proof. The rest of what Open Rattle proves is under `rattle/`: the compiler, the standard library and its example programs, whose documents say where the proofs stop, as on the Windows target. Proving the rest of the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
+**Almost nothing in `stack/` is proved yet.** Only the parts of `crypto` that its [README](crypto/README.md#read-this-first) names as proved, and the request-head reader of `http` (below), have a theorem behind them. Everything else is plain Rust held to its tests. `crypto` and `tls` are checked against RFC test vectors and recorded sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. The rest of what Open Rattle proves is under `rattle/`. Proving the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
+
+## Where to start
+
+| You want | Read |
+|---|---|
+| A web server | `http` (requests and routes), `server` (the socket), `files`, `middleware`, `session`, `auth`; `https` for TLS. `notes` is an example app that uses most of them |
+| A page in a browser, a terminal or a desktop window (macOS only for now) | `ui` and `ui-state`, then one renderer: `ui-web`, `ui-terminal` or `ui-desktop` |
+| Storage | `db` (one file), `postgres`, `redis`, `migrate`; `json`, `csv`, `toml` for formats |
+| Cryptography | `crypto`, `tls`, `x509`. Read what `crypto` says about its proofs first |
+| Command-line tools | `cargo-rattle` (packages), `app`, `docs`, `lsp`, `bindgen`, `cbindgen` |
+
+Every crate below has a README. The table lists each one with the crates it uses and its tracking issue.
 
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|
@@ -17,10 +29,11 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`json`](json/README.md) | JSON values, strict decode and encode, JSON Schema validation (a 2020-12 subset) | | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`csv`](csv/README.md) | CSV (RFC 4180) reading and writing in plain Rust, pure with no I/O: a reader over bytes that may arrive in any split, quoted fields with commas, quotes and line breaks, CRLF and LF, a configurable delimiter, an optional header row with lookup by name, limits on the field size, the fields per record and the records, and a writer whose formula guard neutralises spreadsheet formula injection | | |
 | [`toml`](toml/README.md) | TOML 1.0 reader for configuration files: tables, arrays of tables, inline tables, arrays, all four string forms, integers in four bases with underscores, floats with inf and nan, booleans, and offset and local date-times kept as their text after validation | | |
+| [`ui-terminal`](ui-terminal/README.md) | Terminal renderer for `ui-state` apps: layout, form controls, keyboard and mouse | `ui`, `ui-state` | [#885](https://github.com/openrattleorg/rattle/issues/885) |
 | [`ui-web`](ui-web/README.md) | Browser renderer for WebAssembly apps, with a counter and a size check | `ui`, `ui-state`, `json` | [#259](https://github.com/openrattleorg/rattle/issues/259) |
 | [`server`](server/README.md) | The socket: many requests per connection, through `http`, handed over after a `101`, and a `Transport` seam for carrying a connection another way than plain TCP, and HTTP/2, with prior knowledge on the same port or on a connection that a transport says speaks it (ALPN `h2` over TLS); `serve_async` keeps thousands of connections on a few threads with `runtime` ([#270](https://github.com/openrattleorg/rattle/issues/270)), HTTP/1.1 only | `http`, `http2`, `runtime` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`https`](https/README.md) | HTTPS for `server`: a certificate chain and a P-256 key from PEM files, served with TLS 1.3 by `https::serve`, HTTP/2 or HTTP/1.1 by ALPN; tested against `openssl s_client` and `curl`, not proved | `http`, `crypto`, `tls`, `server` | [#271](https://github.com/openrattleorg/rattle/issues/271) |
-| [`ui-desktop`](ui-desktop/README.md) | A desktop window for a `ui-state` app: the app runs as native code and the system's web view shows it, with no port opened. macOS only for now | `foreign` (macOS), `ui`, `ui-state`, `ui-web` | [#261](https://github.com/openrattleorg/rattle/issues/261) |
+| [`ui-desktop`](ui-desktop/README.md) | Desktop windows for `ui-state` apps: each app runs as native code and the system's web view shows it, with no port opened. macOS only for now | `foreign` (macOS), `ui`, `ui-state`, `ui-web` | [#261](https://github.com/openrattleorg/rattle/issues/261) |
 | [`metrics`](metrics/README.md) | Counters, gauges and histograms in the Prometheus text format, alive and ready checks, and a wrapper that counts requests by route | `http`, `server` | [#288](https://github.com/openrattleorg/rattle/issues/288) |
 | [`client`](client/README.md) | HTTP/1.1 client: `http://`, and `https://` over TLS 1.3 with the roots the caller names (the certificate is checked: chain, name, time); one request per connection, with limits and a deadline; WebSockets over `ws://` and `wss://` | `http`, `ws`, `server` (tests only), `tls`, `x509` | [#280](https://github.com/openrattleorg/rattle/issues/280) |
 | [`object-store`](object-store/README.md) | S3-compatible object storage: AWS Signature Version 4 (header signing and presigned URLs) on `crypto`, GET/PUT/HEAD/DELETE over `client`, path-style addressing, percent-encoded keys, errors from the status and the XML `Code` | `crypto`, `client` | |
