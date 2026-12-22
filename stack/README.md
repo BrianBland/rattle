@@ -2,7 +2,19 @@
 
 Open Rattle's libraries for building apps in Rattle: front end, back end and cloud side. Each is a separate crate in its own folder.
 
-**Almost nothing in `stack/` is proved yet.** Only the parts of `crypto` that its [README](crypto/README.md#read-this-first) names as proved have a theorem behind them; everything else is plain Rust held to its tests. `crypto` is also checked against RFC test vectors and part of Wycheproof, and `tls` against RFC 8448 and recorded OpenSSL sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. Apart from its head reader, which is proved (below), the request parser of `http` is compared with the proved grammar of [`rattle/examples/http`](../rattle/examples/http/README.md) case by case, which is a test, not a proof. The rest of what Open Rattle proves is under `rattle/`: the compiler, the standard library and its example programs, whose documents say where the proofs stop, as on the Windows target. Proving the rest of the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
+**Almost nothing in `stack/` is proved yet.** Only the parts of `crypto` that its [README](crypto/README.md#read-this-first) names as proved, and the request-head reader of `http` (below), have a theorem behind them. Everything else is plain Rust held to its tests. `crypto` and `tls` are checked against RFC test vectors and recorded sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. The rest of what Open Rattle proves is under `rattle/`. Proving the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
+
+## Where to start
+
+| You want | Read |
+|---|---|
+| A web server | `http` (requests and routes), `server` (the socket), `files`, `middleware`, `session`, `auth`; `https` for TLS. `notes` is an example app that uses most of them |
+| A page in a browser, a terminal or a desktop window (macOS only for now) | `ui` and `ui-state`, then one renderer: `ui-web`, `ui-terminal` or `ui-desktop` |
+| Storage | `db` (one file), `postgres`, `redis`, `migrate`; `json`, `csv`, `toml` for formats |
+| Cryptography | `crypto`, `tls`, `x509`. Read what `crypto` says about its proofs first |
+| Command-line tools | `cargo-rattle` (packages), `app`, `docs`, `lsp`, `bindgen`, `cbindgen` |
+
+Every crate below has a README. The table lists each one with the crates it uses and its tracking issue.
 
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|

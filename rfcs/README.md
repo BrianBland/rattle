@@ -25,6 +25,23 @@ An RFC may be written by a person, an agent, or both. The rules in [CONTRIBUTING
 
 ## Index
 
-| RFC | Title | Status |
+| RFC | Subject | Tracking issue |
 |---|---|---|
-| [0058](0058-front-end.md) | A front end and UI library | Accepted |
+| [0058-front-end](0058-front-end.md) | A front end and UI library | [#56](https://github.com/openrattleorg/rattle/issues/56) |
+| [0000-antt-agent-tools](0000-antt-agent-tools.md) | AnTT run reports for editors and agents, over MCP | [#128](https://github.com/openrattleorg/rattle/issues/128) |
+| [0000-diagnostic-index](0000-diagnostic-index.md) | A versioned index of the diagnostics of one AnTT run | [#127](https://github.com/openrattleorg/rattle/issues/127) |
+| [0000-environment-changes](0000-environment-changes.md) | `env::set_var` and `env::remove_var` | [#1152](https://github.com/openrattleorg/rattle/issues/1152) |
+| [0000-gpu-compute](0000-gpu-compute.md) | GPU compute: kernels, contracts, what a proof covers | [#22](https://github.com/openrattleorg/rattle/issues/22) |
+| [0000-https](0000-https.md) | HTTPS with TLS 1.3, in small steps | [#271](https://github.com/openrattleorg/rattle/issues/271) |
+| [0000-llvm-backend](0000-llvm-backend.md) | An unproved LLVM backend, for more targets | [#779](https://github.com/openrattleorg/rattle/issues/779) |
+| [0000-macos-target](0000-macos-target.md) | macOS on Apple silicon, as host and target | [#15](https://github.com/openrattleorg/rattle/issues/15) |
+| [0000-ml-accelerators](0000-ml-accelerators.md) | TPU, Trainium and Inferentia, through StableHLO | [#24](https://github.com/openrattleorg/rattle/issues/24) |
+| [0000-package-index](0000-package-index.md) | An index of packages | [#405](https://github.com/openrattleorg/rattle/issues/405) |
+| [0000-packages](0000-packages.md) | `cargo rattle` and packages | [#69](https://github.com/openrattleorg/rattle/issues/69) |
+| [0000-ptx-backend](0000-ptx-backend.md) | Compiling kernels to PTX | [#22](https://github.com/openrattleorg/rattle/issues/22) |
+| [0000-python-interop](0000-python-interop.md) | Calling proved Rattle code from Python | [#26](https://github.com/openrattleorg/rattle/issues/26) |
+| [0000-source-validation](0000-source-validation.md) | Checking the source against the MIR after every compile | none yet |
+| [0000-wasm-target](0000-wasm-target.md) | WebAssembly with WASI | [#20](https://github.com/openrattleorg/rattle/issues/20) |
+| [0000-windows-target](0000-windows-target.md) | Windows x86-64, as target and host | [#16](https://github.com/openrattleorg/rattle/issues/16) |
+
+An accepted RFC is renamed to its PR number (step 4), so only 0058 is accepted so far. The files that still start with `0000-` are proposals.
