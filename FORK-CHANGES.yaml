@@ -950,3 +950,4 @@ files:
   - {"path": "rattle/reference/mounts/generate.sh", "change": "edited", "why": "Keep license headers when regenerating and use portable awk and sed syntax"}
   - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "Copy the parser's BeforeBound constructor into the reference mount"}
   - {"path": "antt/crates/antt/tests/small_texts/found.txt", "change": "edited", "why": "Two texts that import one operator with two fixities leave the pack: antt-elab now refuses them (E172) and a pack cannot mark a refused file"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}
