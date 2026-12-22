@@ -150,6 +150,9 @@ logic_test(
     compiler = "//bazel:rattle",
     data = ["//library/core:core_files"],
     program = "explained.sh",
+)
+
+logic_test(
     name = "lints_test",
     size = "small",
     compiler = "//bazel:rattle",
