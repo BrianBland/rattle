@@ -15,6 +15,7 @@ pub mod Text
 pub mod Substitution
 pub mod Numerals
 pub mod Records
+pub mod Rows
 pub mod Steps
 pub mod Faces
 pub mod Together

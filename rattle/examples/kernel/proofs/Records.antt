@@ -91,7 +91,7 @@ empty [] [] = grind
 empty (f ∷ Θ) [] = grind
 empty Θ (a ∷ rest) = empty Θ rest
 
-nothing_after : {A : Type 0} (l : List A) → l ++ [] ≡ l
+pub nothing_after : {A : Type 0} (l : List A) → l ++ [] ≡ l
 nothing_after [] = grind
 nothing_after (x ∷ l) = (λ j. x ∷ nothing_after l j)
 

@@ -9,7 +9,7 @@ from Rattle.kernel.crate.given use
     cof-has-given, fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given,
     fragment-is_name-given, fragment-sides-given, fragment-tubes-given, level-copy_of-given, level-instance-given, level-max-given, level-plus-given,
     steps-beta-given, steps-component-given, steps-cube_at-given, steps-live-given, steps-live_side-given, steps-under_dimensions-given, term-apply-given,
-    eval-impl-Fields-at-given, eval-impl-Fields-in_literal-given, eval-impl-Fields-literal-given, eval-impl-Fields-of-given, numerals-power-given, term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
+    conv-rows_at-given, conv-tubes_at-given, eval-impl-Fields-at-given, eval-impl-Fields-in_literal-given, eval-impl-Fields-literal-given, eval-impl-Fields-of-given, numerals-power-given, term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
     term-impl-Facts-fields-given, term-impl-Facts-levels-given, term-impl-Facts-rows-given, term-impl-Facts-sides-given,
     term-impl-Facts-telescope-given, term-impl-Facts-trees-given, term-is_telescope-given, term-put_levels-given, term-walk_all-given, term-walk_fields-given,
     term-unwind-given, term-walk_rows-given, term-walk_sides-given, term-walk_telescope-given
@@ -27,6 +27,7 @@ from Rattle.kernel.specs.Instances use
     level_at, many_fields, many_levels, many_rows, many_sides, many_trees, read_fields, read_rows, read_sides, read_trees, under
 from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
 from Rattle.kernel.specs.Tables use IsTelescope
+from Rattle.kernel.specs.Rows use rows_of_boundary, sides_of_composite
 from Rattle.kernel.specs.Records use tuple_of, type_of
 from Rattle.kernel.specs.Substitution use
     Put, replace, values, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees,
@@ -395,4 +396,14 @@ abbrev pub term-is_telescope {𝓁} : term-is_telescope-given {𝓁, _}
 term-is_telescope = record {
   loop-k = λ now. (IsTelescope (now.args.outside + now.k) (drop now.k now.args.entries.now) → IsTelescope now.args.outside now.args.entries.now)
       × now.k ≤ length now.args.entries.now;
+}
+
+abbrev pub conv-rows_at {𝓁} : conv-rows_at-given {𝓁, _}
+conv-rows_at = record {
+  loop-row = λ now. now.out ++ rows_of_boundary now.row-iterator now.args.rs.now ≡ rows_of_boundary now.args.rows.now now.args.rs.now;
+}
+
+abbrev pub conv-tubes_at {𝓁} : conv-tubes_at-given {𝓁, _}
+conv-tubes_at = record {
+  loop-tube = λ now. now.out ++ sides_of_composite now.tube-iterator now.args.z.now ≡ sides_of_composite now.args.tubes.now now.args.z.now;
 }

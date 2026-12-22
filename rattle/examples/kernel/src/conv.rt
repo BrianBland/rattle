@@ -12,8 +12,12 @@ use crate::term::{T, Term, app, apply, are_same_levels, at, instantiate, is_same
 use crate::universe::{Composite, VType};
 use std::rc::Rc;
 
+ghost { from Rattle.kernel.specs.Rows use rows_of_boundary, sides_of_composite };
+
 /// The rows of an extension type at these dimensions.
-pub fn rows_at(rows: &[(T, T)], rs: &[T]) -> Vec<(T, T)> {
+pub fn rows_at(rows: &[(T, T)], rs: &[T]) -> Vec<(T, T)>
+    ensures { result ≡ rows_of_boundary rows.now rs.now }
+{
     let mut out = Vec::new();
     for row in rows {
         out.push((under_dimensions(&row.0, rs), under_dimensions(&row.1, rs)));
@@ -22,7 +26,9 @@ pub fn rows_at(rows: &[(T, T)], rs: &[T]) -> Vec<(T, T)> {
 }
 
 /// The tubes of a composite at a dimension. (No face is under it.)
-pub fn tubes_at(tubes: &[(T, T)], z: &T) -> Vec<(T, T)> {
+pub fn tubes_at(tubes: &[(T, T)], z: &T) -> Vec<(T, T)>
+    ensures { result ≡ sides_of_composite tubes.now z.now }
+{
     let mut out = Vec::new();
     for tube in tubes {
         out.push((tube.0.clone(), instantiate(&tube.1, z)));

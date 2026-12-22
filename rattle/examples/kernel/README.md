@@ -82,7 +82,7 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt`, `src/steps.rt`, `src/numerals.rt` and the records' fields in `src/eval.rt`. `fragment` lets a file through only if every node
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt`, `src/steps.rt`, `src/numerals.rt`, the records' fields in `src/eval.rt`, and two functions of `src/conv.rt`. `fragment` lets a file through only if every node
 of every declaration is of a kind that `specs/Fragment.antt` lists with the row of its rule, and every axiom is one that the caller allows. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
 in order, under every assignment.
@@ -114,6 +114,8 @@ definitions, and has the Kan operations' and the eliminators' rules besides.
 
 `specs/Records.antt` transcribes which type a record's field has: in a literal, after the elements before it (M2), and in an element, after its projections (P3). `Fields` in `src/eval.rt` is
 proved to give those types, and to build a record from the elements for its fields.
+
+`specs/Rows.antt` transcribes the boundary of an extension type at dimensions (P4) and a composite's sides at one (H1), and `rows_at` and `tubes_at` in `src/conv.rt` are proved to be those.
 
 `specs/Tables.antt` says what the kernel's tables hold: the type and the body of a definition, a record's type, and the types of a sort and its eliminator are closed terms, and each field of
 a record names only the parameters and the fields before it. It is an invariant of the tables' types, so no code can break it. This is about scope only, and says nothing of typing.
