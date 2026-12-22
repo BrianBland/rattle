@@ -3555,6 +3555,7 @@ def doc_crates(package):
         root = next((folder / "src" / ("lib" + ext) for ext in (".rt", ".rs")
                      if (folder / "src" / ("lib" + ext)).is_file()), None)
         if root is not None:
+            plain_sources(package, root.parent)  # what reads or compiles the crate reads these
             deps = [d for d in entry.get("deps", []) if type(d) is str]
             found.append((name, root, deps))
     return found
@@ -3773,6 +3774,7 @@ def bench_targets(package):
     folder = package / "benches"
     if not folder.is_dir():
         return []
+    plain_sources(package, folder)
     found = {}
     for entry in sorted(folder.iterdir()):
         if entry.is_file() and entry.suffix in (".rt", ".rs"):
@@ -4105,6 +4107,7 @@ def fuzz_targets(package):
     folder = package.joinpath(*_FUZZ_TARGETS)
     if not folder.is_dir():
         return []
+    plain_sources(package, folder)
     found = {}
     for entry in sorted(folder.iterdir()):
         if entry.is_file() and entry.suffix in (".rt", ".rs"):
@@ -5768,15 +5771,42 @@ def crate_order(project, wanted):
     return order
 
 
+def plain_sources(package, folder):
+    """The files that a compiler can read below `folder`, a folder of the package `package`, as sorted
+    pairs of the path below `folder` and the file. Links inside the package are followed, as the compiler
+    does. One that leads out of the package stops the command: a cloned project could otherwise bring
+    any file of yours into a program or a message. So does a pipe or a device, which has no end."""
+    whole = Path(package).resolve()
+
+    def visit(at, rel, above):
+        real = at.resolve()
+        if real != whole and whole not in real.parents:
+            die("%s leads out of the package, to %s, and a build reads only the package's own files. "
+                "Put the file itself there, or remove the link" % (at, real))
+        try:
+            mode = os.stat(at).st_mode
+        except OSError:
+            return  # a link to nothing: the compiler finds no file there either
+        if stat.S_ISREG(mode):
+            yield rel, at
+        elif not stat.S_ISDIR(mode):
+            die("%s is not a plain file, and a build reads only files and folders" % at)
+        elif real not in above:  # else a link to a folder that it is in
+            for name in os.listdir(at):
+                yield from visit(at / name, rel + "/" + name if rel else name, above | {real})
+
+    return sorted(visit(Path(folder), "", frozenset()))
+
+
 def source_digest(project, order):
-    """One hash of the sources of these crates: every file below each crate's `src/`."""
+    """One hash of the sources of these crates: every file below each crate's `src/`. Each build asks for it
+    before the compiler starts, so it is also where a source that `plain_sources` refuses stops one."""
     h = hashlib.sha256()
     for name in order:
         crate = project.crates[name]
         h.update(("crate %s %s\n" % (name, crate.kind)).encode("utf-8"))
-        src = crate.folder / "src"
-        for path in sorted(p for p in src.rglob("*") if p.is_file()):
-            h.update(path.relative_to(src).as_posix().encode("utf-8") + b"\0")
+        for rel, path in plain_sources(crate.package.folder, crate.folder / "src"):
+            h.update(rel.encode("utf-8", "surrogateescape") + b"\0")
             h.update(sha256_file(path).encode("ascii"))
     return h.hexdigest()
 
@@ -5906,14 +5936,31 @@ class Build:
     def key_file(self, name):
         return self.out / ".fingerprint" / name
 
+    @staticmethod
+    def made(key, outputs):
+        """What a fingerprint holds: the key, and which files the build left. `target` can come with a
+        cloned project, with a right key beside another program. So the files count only while they are
+        the very ones that a build here wrote: a copy, a checkout or a later write gives a file another
+        number or time of change, and nobody can choose these for a file on your disk."""
+        lines = [key]
+        for path in outputs:
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError("%s is not a plain file" % path)
+            lines.append("%s %d %d %d %d" % (path.name, info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns))
+        return "\n".join(lines).encode("utf-8")
+
     def is_fresh(self, name, key, outputs):
         kept = read_regular(self.key_file(name), 4096)
-        return kept is not None and kept == key.encode("utf-8") and all(p.is_file() for p in outputs)
+        try:
+            return kept is not None and kept == self.made(key, outputs)
+        except OSError:
+            return False
 
-    def remember(self, name, key):
+    def remember(self, name, key, outputs):
         file = self.key_file(name)
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(key, encoding="utf-8", newline="\n")
+        file.write_bytes(self.made(key, outputs))
 
     def key(self, order, extra):
         h = hashlib.sha256()
@@ -5979,7 +6026,7 @@ class Build:
         finally:
             if part.exists():
                 part.unlink()  # a stopped or failed build leaves no half of a program
-        self.remember(crate.name, key)
+        self.remember(crate.name, key, [final])
         return final
 
     # a program that calls the C library
@@ -5993,7 +6040,7 @@ class Build:
         if kept is None:
             return None
         first, _, function = kept.decode("utf-8", "replace").partition("\n")
-        return function if first == key else None
+        return function if first == key and re.fullmatch(r"\w{1,200}", function) else None
 
     def mark_foreign(self, crate, key, function):
         file = self.foreign_marker(crate)
@@ -6073,7 +6120,7 @@ class Build:
             below = [n for n in crate_order(self.project, [name]) if n != name]
             outs = {ext: self.out / (name + ext) for ext in (".rti", ".rtc", ".rtb", ".rtg", ".rto")}
             key = self.key(below + [name], [upto, "steps"])
-            wanted = [outs[".rti"], outs[".rtg"]] + ([outs[".rto"]] if upto == "object" else [])
+            wanted = [path for ext, path in outs.items() if ext != ".rto" or upto == "object"]
             if self.is_fresh(name, key, wanted):
                 continue
             self.announce([name])
@@ -6107,7 +6154,7 @@ class Build:
                 if not self.compile(command):
                     self.fail(crate)
                     return False
-            self.remember(name, key)
+            self.remember(name, key, wanted)
         return True
 
     def announce(self, names):

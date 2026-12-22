@@ -7,6 +7,7 @@ a path, does not lead a write out of the folder, and `pack` takes nothing from o
 Run: python3 -m unittest discover -s tests -v
 """
 
+import contextlib
 import json
 import os
 import tempfile
@@ -39,6 +40,23 @@ class ProjectLinkTests(unittest.TestCase):
     def entry(self, url=None):
         return {"version": "0.1.0", "url": url or self.archive.as_uri(), "sha256": self.digest}
 
+    @contextlib.contextmanager
+    def compiler(self):
+        """A compiler package that is only a name, and the list of what it was started with."""
+        calls, folder = [], self.dir / "compiler"
+        (folder / "std").mkdir(parents=True, exist_ok=True)
+        (folder / "rattle").write_text("#!/bin/sh\n")
+        (folder / "rattle").chmod(0o755)
+        for lib in ("core", "os", "access", "heap", "global", "alloc", "std"):
+            (folder / "std" / (lib + ".rti")).write_text("")
+
+        def run(command, cwd):
+            calls.append(command)
+            return 1, "", ""
+        with mock.patch.object(cargo_rattle, "run_compiler", run), \
+                mock.patch.dict(os.environ, {"RATTLE_COMPILER": str(folder)}):
+            yield calls
+
     def refused(self, *argv, says="link"):
         with _cwd(self.prog):
             code, out, err = run_cargo_rattle(*argv)
@@ -51,6 +69,42 @@ class ProjectLinkTests(unittest.TestCase):
         with _cwd(self.prog):
             code, _, err = run_cargo_rattle(*argv)
         self.assertEqual(code, 0, err)
+
+    def test_a_source_that_leads_out_of_the_package_stops_a_build(self):
+        for name, target in (("s.txt", self.victim), ("dir", self.away), ("m.rt", self.victim)):
+            link = self.prog / "src" / name
+            link.symlink_to(target)
+            with self.subTest(name), self.compiler() as calls:
+                for command in ("build", "check"):
+                    self.refused(command, says="leads out of the package")
+                self.assertEqual(calls, [])
+            link.unlink()
+        for folder, command in (("benches", "bench"), ("fuzz/fuzz_targets", "fuzz")):
+            (self.prog / folder).mkdir(parents=True)
+            (self.prog / folder / "one.rt").symlink_to(self.victim)
+            argv = (command, "run", "one") if command == "fuzz" else (command,)
+            with self.subTest(command):
+                self.refused(*argv, says="leads out of the package")
+
+    def test_a_pipe_among_the_sources_stops_a_build(self):
+        os.mkfifo(self.prog / "src/pipe")
+        with self.compiler() as calls:
+            self.refused("check", says="not a plain file")
+            self.assertEqual(calls, [])
+
+    def test_links_inside_the_package_are_followed_and_counted(self):
+        (self.prog / "shared").mkdir()
+        (self.prog / "shared/t.txt").write_text("one")
+        (self.prog / "src/dir").symlink_to(self.prog / "shared")
+        (self.prog / "shared/again").symlink_to(self.prog / "shared")
+        (self.prog / "src/gone").symlink_to(self.prog / "nothing")
+        found = [rel for rel, _ in cargo_rattle.plain_sources(self.prog, self.prog / "src")]
+        self.assertEqual(found, ["dir/t.txt", "lib.rt"])
+        project = cargo_rattle.load_project(mock.Mock(
+            manifest_path=str(self.prog / "Rattle.json"), locked=False))
+        before = cargo_rattle.source_digest(project, ["app"])
+        (self.prog / "shared/t.txt").write_text("two")  # a build after this must not pass as fresh
+        self.assertNotEqual(cargo_rattle.source_digest(project, ["app"]), before)
 
     def test_the_manifest_and_the_lock_are_not_written_through_a_link(self):
         (self.prog / "Rattle.lock.json").symlink_to(self.victim)
