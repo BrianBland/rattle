@@ -8,7 +8,7 @@ use crate::conv::{rows_at, tubes_at};
 use crate::eval::{Fields, Kernel};
 use crate::level::{self, Level};
 use crate::scope::Fault;
-use crate::steps::under_dimensions;
+use crate::steps::{live, under_dimensions};
 use crate::term::{T, Label, Term, apply, at_levels, instantiate, instantiate_all, node, number, replace_free, universe, unwind};
 use crate::tree::BinderSort;
 use crate::universe::{Composite, VType, tubes_of};
@@ -150,7 +150,7 @@ impl Kernel {
 
     /// Some face holds.
     fn covers(&self, rows: &[(T, T)]) -> Result<(), Fault> {
-        if self.live(rows).is_some() { Ok(()) } else { Err(Fault::No("CofibrationNotEntailed")) }
+        if live(&self.assumed, rows).is_some() { Ok(()) } else { Err(Fault::No("CofibrationNotEntailed")) }
     }
 
     /// The component is equal to each one before it where both faces hold.

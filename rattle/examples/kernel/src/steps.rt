@@ -1,15 +1,20 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The steps of evaluation that ask nothing of the context: β, a field of a literal, and a cube at dimensions. Each is proved to be a step of
-//! `specs/Computes.antt`.
+//! The steps of evaluation that ask nothing of the context: β, a field of a literal, and a cube at dimensions, each proved to be a step of
+//! `specs/Computes.antt`. And those at a face that the assumed cofibrations entail, each proved to be one of `specs/Faces.antt`.
 
-use crate::term::{apply, instantiate, instantiate_all, Label, T, Term};
+use crate::cof::{Atom, holds, same_dimension};
+use crate::term::{app, apply, instantiate, instantiate_all, Label, node, proj, T, Term};
+use crate::scope::FIRST;
 
 ghost { use Rattle.kernel.specs.Trees as trees };
 ghost { from Rattle.kernel.specs.Substitution use replace, values };
 ghost { from Rattle.kernel.specs.Computes use Component, Computes, applied };
-ghost { from std.List use reverse };
+ghost { from Rattle.kernel.specs.Assumed use Meets, True, read_cofibration };
+ghost { from Rattle.kernel.specs.Cofibrations use Bounds, Cofibration };
+ghost { from Rattle.kernel.specs.Faces use AtFace, Meet, RowOf, SideOf };
+ghost { from std.List use List, reverse };
 ghost { from std.Option use some };
 
 /// The step of a term that needs nothing computed before it, if it is one: a `let`, a term with its type, and `out_s` of an `in_s`.
@@ -89,4 +94,127 @@ pub fn cube_at(cube: &T, rs: &[T]) -> T
         };
     }
     under_dimensions(&body, rs)
+}
+
+/// The first component whose face holds.
+pub fn live(assumed: &[Atom], rows: &[(T, T)]) -> Option<T>
+    ensures {
+        (u : trees.Tree) → result ≡ some u → (bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ assumed.now
+        → (φ : trees.Tree) × RowOf φ u (trees.rows_of rows.now) × True bounds Γ (read_cofibration φ)
+    }
+{
+    for row in rows {
+        if holds(assumed, &row.0) {
+            return Some(row.1.clone());
+        }
+    }
+    None
+}
+
+/// The element of the first side whose face holds.
+fn live_side(assumed: &[Atom], sides: &[(T, (T, T))]) -> Option<T>
+    ensures {
+        (u : trees.Tree) → result ≡ some u → (bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ assumed.now
+        → (φ : trees.Tree) × SideOf φ u (trees.sides_of sides.now) × True bounds Γ (read_cofibration φ)
+    }
+{
+    for side in sides {
+        if holds(assumed, &side.0) {
+            return Some(side.1.1.clone());
+        }
+    }
+    None
+}
+
+fn is_zero(assumed: &[Atom], r: &T) -> bool
+    ensures {
+        result ≡ true → (bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ assumed.now → Meet bounds Γ r.now trees.dimension_zero
+    }
+{
+    same_dimension(assumed, r, &node(Term::Zero))
+}
+
+fn is_one(assumed: &[Atom], r: &T) -> bool
+    ensures {
+        result ≡ true → (bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ assumed.now → Meet bounds Γ r.now trees.dimension_one
+    }
+{
+    same_dimension(assumed, r, &node(Term::One))
+}
+
+/// What a term is by a face of its own that holds, if one does.
+pub fn at_face(assumed: &[Atom], t: &T) -> Option<T>
+    ensures {
+        (u : trees.Tree) → result ≡ some u → (bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ assumed.now
+        → AtFace bounds Γ t.now u
+    }
+{
+    match &t.term {
+        Term::System(rows) => {
+            return live(assumed, rows);
+        }
+        Term::Coe(r, s, _, u) => {
+            if same_dimension(assumed, r, s) {
+                return Some(u.clone());
+            }
+        }
+        Term::Fcoe(r, s, _, u) => {
+            if same_dimension(assumed, r, s) {
+                return Some(u.clone());
+            }
+        }
+        Term::Tcoe(r, s, _, _, u) => {
+            if same_dimension(assumed, r, s) {
+                return Some(u.clone());
+            }
+        }
+        Term::Hcom(r, s, _, tubes, cap) => {
+            if same_dimension(assumed, r, s) {
+                return Some(cap.clone());
+            }
+            if let Some(tube) = live(assumed, tubes) {
+                return Some(instantiate(&tube, s));
+            }
+        }
+        Term::V(r, a, b, _) => {
+            if is_zero(assumed, r) {
+                return Some(a.clone());
+            }
+            if is_one(assumed, r) {
+                return Some(b.clone());
+            }
+        }
+        Term::Vin(r, _, _, _, u, v) => {
+            if is_zero(assumed, r) {
+                return Some(u.clone());
+            }
+            if is_one(assumed, r) {
+                return Some(v.clone());
+            }
+        }
+        Term::Vproj(r, _, _, e, u) => {
+            if is_zero(assumed, r) {
+                return Some(app(&proj(e, FIRST), u));
+            }
+            if is_one(assumed, r) {
+                return Some(u.clone());
+            }
+        }
+        Term::Box(r, s, _, sides, cap) => {
+            if same_dimension(assumed, r, s) {
+                return Some(cap.clone());
+            }
+            return live_side(assumed, sides);
+        }
+        Term::Cap(r, s, _, tubes, u) => {
+            if same_dimension(assumed, r, s) {
+                return Some(u.clone());
+            }
+            if let Some(line) = live(assumed, tubes) {
+                return Some(node(Term::Coe(s.clone(), r.clone(), line, u.clone())));
+            }
+        }
+        _ => {}
+    }
+    None
 }

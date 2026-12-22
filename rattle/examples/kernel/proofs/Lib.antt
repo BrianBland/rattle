@@ -14,6 +14,7 @@ pub mod Text
 pub mod Substitution
 pub mod Numerals
 pub mod Steps
+pub mod Faces
 pub mod Together
 pub mod Instances
 pub mod Truth

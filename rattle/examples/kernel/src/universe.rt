@@ -11,6 +11,7 @@ use crate::eval::Kernel;
 use crate::kan::{coe, com, hcom};
 use crate::level::{self, Level};
 use crate::scope::{FIRST, Fault, SECOND};
+use crate::steps::live;
 use crate::term::{T, Term, app, at, bind, bind_outside, instantiate, instantiate_under, node, proj, universe};
 
 fn zero() -> T {
@@ -244,14 +245,8 @@ impl Kernel {
         end.boxed(&sides, &hcom(&end.r, &end.s, &end.a, &h_tubes, &p))
     }
 
-    /// The next step of `vproj`, or its argument in head form.
+    /// The next step of `vproj` where its dimension is no end, or its argument in head form.
     pub fn vproj_step(&mut self, v: &VType, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
-        if same_dimension(&self.assumed, &v.r, &zero()) {
-            return Ok(Ok(app(&proj(&v.e, FIRST), t)));
-        }
-        if same_dimension(&self.assumed, &v.r, &one()) {
-            return Ok(Ok(t.clone()));
-        }
         let t = self.head_form(t, unfolds)?;
         if let Term::Vin(_, _, _, _, _, b) = &t.term {
             return Ok(Ok(b.clone()));
@@ -260,30 +255,11 @@ impl Kernel {
     }
 
     pub fn cap_step(&mut self, c: &Composite, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
-        if same_dimension(&self.assumed, &c.r, &c.s) {
-            return Ok(Ok(t.clone()));
-        }
-        if let Some(line) = self.live(&c.tubes) {
-            return Ok(Ok(coe(&c.s, &c.r, &line, t)));
-        }
         let t = self.head_form(t, unfolds)?;
         if let Term::Box(_, _, _, _, cap) = &t.term {
             return Ok(Ok(cap.clone()));
         }
         Ok(Err(t))
-    }
-
-    /// What the side of a box is where its face holds.
-    pub fn box_step(&self, r: &T, s: &T, sides: &[(T, (T, T))], cap: &T) -> Option<T> {
-        if same_dimension(&self.assumed, r, s) {
-            return Some(cap.clone());
-        }
-        for side in sides {
-            if crate::cof::holds(&self.assumed, &side.0) {
-                return Some(side.1.1.clone());
-            }
-        }
-        None
     }
 
     /// The V type is formed, at this level.
@@ -327,7 +303,7 @@ impl Kernel {
         let found = self.composite_formation(c)?;
         if !self.equal_types(&found, ty)? {
             let ty = self.whnf(ty)?;
-            let computes = same_dimension(&self.assumed, &c.r, &c.s) || self.live(&c.tubes).is_some();
+            let computes = same_dimension(&self.assumed, &c.r, &c.s) || live(&self.assumed, &c.tubes).is_some();
             return Err(Fault::No(match &ty.term {
                 Term::Hcom(r, s, _, _, _) if same_dimension(&self.assumed, r, &c.r) && same_dimension(&self.assumed, s, &c.s) => "AnnotationMismatch",
                 _ if computes => "TypeMismatch",

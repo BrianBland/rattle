@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof six parts exist: the fence, levels, substitution, the plain steps of evaluation, the arithmetic of numerals, and the procedure that decides what cofibrations entail.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof six parts exist: the fence, levels, substitution, the steps of evaluation that need no type (β, and those at a face), the arithmetic of numerals, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -102,7 +102,11 @@ variables of its own, which would need renumbering and which no caller but `beta
 the term at the values of those levels, as `specs/Instances.antt` reads both.
 
 `specs/Computes.antt` transcribes the β rules (P1, P3, P4, J5, J6) and those of `let` and `the` (Δ2) as a relation between terms. In `src/steps.rt`, β at any number of arguments, a field of a
-literal, a cube at dimensions, `out_s` of an `in_s`, `let` and `the` are proved to be such steps. It is a claim about terms without their types. Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
+literal, a cube at dimensions, `out_s` of an `in_s`, `let` and `the` are proved to be such steps. It is a claim about terms without their types.
+
+`specs/Faces.antt` transcribes what a term is where a cofibration is true: a system (X1), `coe` and `hcom` where `r = s` or on a tube (H1, H2), `fcoe` and `tcoe` (N5, N6), and V types and composites with their
+elements (P6.1 to P6.6, P7.3 to P7.6). `at_face` in `src/steps.rt` is the one place where the kernel uses these rules on a term, and each of its answers is proved to be by one of them, from the
+assumed atoms by the theorem on cofibrations above. (The boundary of an extension type and of a cubical subtype is not among them, since it needs the type of the term.) Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
 definitions, and has the Kan operations' and the eliminators' rules besides.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
@@ -145,6 +149,9 @@ kernel gets them as one more file.
 |---|---:|---:|---:|---:|
 | `Geometry.Euclidean.Angle.Incenter`, `Probability.BorelCantelli`, `CategoryTheory.Abelian.FreydMitchell`; 1.4 GB | 119,864 | all | 258 s, 2.4 GB | passed, 181 s, 5.5 GB |
 | these and `RepresentationTheory.Homological.TateCohomology.Basic`, `InformationTheory.KullbackLeibler.DataProcessing`, `LinearAlgebra.RootSystem.GeckConstruction.Basis`, `NumberTheory.ModularForms.EisensteinSeries.QExpansion`; 3.5 GB | 204,587 | all | 596 s, 3.9 GB | passed in four runs of 121 to 181 s, 4.7 to 5.5 GB |
+
+Of 4,000 wrong versions of items of the first three closures (`tools/library_mutants.py`) this kernel accepts 103, and `antt-core` accepts these too: the change was one that keeps them well typed.
+Of 8,000 of `antt/lib` it is 369.
 
 In one run over all seven, `antt-core` finds its table of terms full, so it had the first three together and the others in three runs. `antt` itself cannot print the closure of `ElladicCohomology`: it has more than 5,000,000 nodes.
 

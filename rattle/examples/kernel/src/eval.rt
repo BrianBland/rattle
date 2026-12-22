@@ -3,13 +3,13 @@
 
 //! What the rules are read against: the items that were admitted, and the context. And evaluation, by plain substitution.
 
-use crate::cof::{Atom, holds, same_dimension};
+use crate::cof::{Atom, holds};
 use crate::data::{DataType, Sort};
 use crate::level::Level;
 use crate::native::{Numbers, Operation};
 use crate::scope::Fault;
 use crate::signature::Constructor;
-use crate::steps::{at_once, beta, component, cube_at, under_dimensions};
+use crate::steps::{at_face, at_once, beta, component, cube_at, under_dimensions};
 use crate::term::{apply, at, at_levels, free, instantiate, instantiate_all, is_same_text, Label, node, proj, T, Term, unwind};
 use crate::universe::{Composite, VType};
 use std::collections::HashMap;
@@ -501,6 +501,9 @@ impl Kernel {
         if let Some(next) = at_once(t) {
             return Ok(Ok(next));
         }
+        if let Some(next) = at_face(&self.assumed, t) {
+            return Ok(Ok(next));
+        }
         let next = match &t.term {
             Term::App(_, _) => match self.application(t, unfolds)? {
                 Ok(next) => next,
@@ -517,10 +520,7 @@ impl Kernel {
                     _ => return Ok(Err(proj(&head, *label))),
                 }
             }
-            Term::System(rows) => match self.live(rows) {
-                Some(value) => value,
-                None => panic!("a system none of whose faces holds"),
-            },
+            Term::System(_) => panic!("a system none of whose faces holds"),
             Term::At(e, rs) => {
                 // the boundary is asked before anything is unfolded, which could take long
                 let mut head = self.head_form(e, false)?;
@@ -560,29 +560,10 @@ impl Kernel {
                 Some(next) => next,
                 None => return Ok(Err(t.clone())),
             },
-            Term::Fcoe(r, s, _, u) if same_dimension(&self.assumed, r, s) => u.clone(),
             Term::Tcoe(r, s, line, indices, u) => match self.tcoe_step(r, s, line, indices, u)? {
                 Some(next) => next,
                 None => return Ok(Err(t.clone())),
             },
-            Term::V(r, a, b, _) => {
-                if same_dimension(&self.assumed, r, &node(Term::Zero)) {
-                    a.clone()
-                } else if same_dimension(&self.assumed, r, &node(Term::One)) {
-                    b.clone()
-                } else {
-                    return Ok(Err(t.clone()));
-                }
-            }
-            Term::Vin(r, _, _, _, u, v) => {
-                if same_dimension(&self.assumed, r, &node(Term::Zero)) {
-                    u.clone()
-                } else if same_dimension(&self.assumed, r, &node(Term::One)) {
-                    v.clone()
-                } else {
-                    return Ok(Err(t.clone()));
-                }
-            }
             Term::Vproj(r, a, b, e, u) => {
                 let v = VType::new(r, a, b, e);
                 match self.vproj_step(&v, u, unfolds)? {
@@ -590,10 +571,6 @@ impl Kernel {
                     Err(stuck) => return Ok(Err(if Rc::ptr_eq(&stuck, u) { t.clone() } else { v.vproj(&stuck) })),
                 }
             }
-            Term::Box(r, s, _, sides, cap) => match self.box_step(r, s, sides, cap) {
-                Some(next) => next,
-                None => return Ok(Err(t.clone())),
-            },
             Term::Cap(r, s, a, tubes, u) => {
                 let c = Composite::new(r, s, a, tubes);
                 match self.cap_step(&c, u, unfolds)? {

@@ -8,7 +8,7 @@ from Rattle.kernel.crate.given use
     cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given,
     cof-has-given, fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given,
     fragment-is_name-given, fragment-sides-given, fragment-tubes-given, level-copy_of-given, level-instance-given, level-max-given, level-plus-given,
-    steps-beta-given, steps-component-given, steps-cube_at-given, steps-under_dimensions-given, term-apply-given,
+    steps-beta-given, steps-component-given, steps-cube_at-given, steps-live-given, steps-live_side-given, steps-under_dimensions-given, term-apply-given,
     numerals-power-given, term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
     term-impl-Facts-fields-given, term-impl-Facts-levels-given, term-impl-Facts-rows-given, term-impl-Facts-sides-given,
     term-impl-Facts-telescope-given, term-impl-Facts-trees-given, term-put_levels-given, term-walk_all-given, term-walk_fields-given,
@@ -18,6 +18,7 @@ from Rattle.kernel.crate.proofs.Normal use Ordered
 from Rattle.kernel.crate.proofs.Together use Closed
 from Rattle.kernel.specs.Assumed use Covers, Fits, Meets, True, Within, atom_of, dimension_of, or_faces, read_cofibration
 from Rattle.kernel.specs.Cofibrations use Bounds, C8_bottom, Cofibration, Derives, Has, SameDimension
+from Rattle.kernel.specs.Faces use RowOf, SideOf
 from Rattle.kernel.specs.Fragment use AllInside, Among, InsideFile
 use Rattle.kernel.specs.Texts as texts
 from Rattle.kernel.specs.Computes use Component, Computes, applied, cubes
@@ -357,3 +358,9 @@ steps-cube_at = record { loop-k = λ now. cubes now.k now.body ≡ now.args.cube
 
 abbrev pub numerals-power {𝓁} : numerals-power-given {𝓁, _}
 numerals-power = record { loop-left = λ now. now.left ≤ now.args.n × now.out ≡ now.args.m ^ (now.args.n - now.left); }
+
+abbrev pub steps-live {𝓁} : steps-live-given {𝓁, _}
+steps-live = record { loop-row = λ now. (φ u : Tree) → RowOf φ u (rows_of now.row-iterator) → RowOf φ u (rows_of now.args.rows.now); }
+
+abbrev pub steps-live_side {𝓁} : steps-live_side-given {𝓁, _}
+steps-live_side = record { loop-side = λ now. (φ u : Tree) → SideOf φ u (sides_of now.side-iterator) → SideOf φ u (sides_of now.args.sides.now); }

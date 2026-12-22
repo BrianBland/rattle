@@ -561,7 +561,9 @@ pub fn app(f: &T, x: &T) -> T
     node(Term::App(f.clone(), x.clone()))
 }
 
-pub fn proj(t: &T, label: Label) -> T {
+pub fn proj(t: &T, label: Label) -> T
+    ensures { result ≡ trees.project t.now label }
+{
     node(Term::Proj(t.clone(), label))
 }
 

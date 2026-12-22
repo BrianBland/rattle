@@ -8,6 +8,7 @@ pub mod Trees
 pub mod Substitution
 pub mod Computes
 pub mod Instances
+pub mod Faces
 pub mod Texts
 pub mod Fragment
 pub mod Cofibrations

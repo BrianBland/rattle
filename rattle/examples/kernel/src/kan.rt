@@ -4,7 +4,7 @@
 //! `coe` and `hcom` (theory.md, section 7, and the Kan equations of P1, P3, P4 and P5; section 20 of theory-data.md at data), and `tcoe`. Which rule
 //! applies is read off the type in head form. Where a rule is not written yet, the answer is that the file is unsupported.
 
-use crate::cof::{clauses, conjunction, holds, same_dimension};
+use crate::cof::{clauses, conjunction};
 use crate::eval::{Fields, Kernel};
 use crate::level::Level;
 use crate::scope::Fault;
@@ -109,21 +109,8 @@ impl Kernel {
         }
     }
 
-    /// The first component whose face holds.
-    pub fn live(&self, rows: &[(T, T)]) -> Option<T> {
-        for row in rows {
-            if holds(&self.assumed, &row.0) {
-                return Some(row.1.clone());
-            }
-        }
-        None
-    }
-
-    /// The next step of `coe r s (z. A) t`, or None if there is none.
+    /// The next step of `coe r s (z. A) t` where r and s differ, or None if there is none.
     pub fn coe_step(&mut self, r: &T, s: &T, line: &T, t: &T) -> Result<Option<T>, Fault> {
-        if same_dimension(&self.assumed, r, s) {
-            return Ok(Some(t.clone()));
-        }
         let mark = self.context.len() as u32;
         let z = self.assume_dimension();
         let ty = self.whnf(&instantiate(line, &z))?;
@@ -228,14 +215,8 @@ impl Kernel {
         out
     }
 
-    /// The next step of `hcom r s A [φ ↦ z. t] b`, or None if there is none.
+    /// The next step of `hcom r s A [φ ↦ z. t] b` where r and s differ and no φ holds, or None if there is none.
     pub fn hcom_step(&mut self, r: &T, s: &T, a: &T, tubes: &[(T, T)], cap: &T) -> Result<Option<T>, Fault> {
-        if same_dimension(&self.assumed, r, s) {
-            return Ok(Some(cap.clone()));
-        }
-        if let Some(tube) = self.live(tubes) {
-            return Ok(Some(instantiate(&tube, s)));
-        }
         let ty = self.whnf(a)?;
         let ty_ref: &T = &ty;
         match &ty_ref.term {
@@ -383,9 +364,6 @@ impl Kernel {
     }
 
     pub fn tcoe_step(&mut self, r: &T, s: &T, line: &T, indices: &[T], t: &T) -> Result<Option<T>, Fault> {
-        if same_dimension(&self.assumed, r, s) {
-            return Ok(Some(t.clone()));
-        }
         let line = self.line_of(line);
         let answer = self.coe_total(&line, r, s, indices, t);
         self.forget();
