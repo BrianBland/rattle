@@ -3,6 +3,11 @@
 
 //! The Windows twin of `host.rt`, which Windows reads in its place.
 
+/// The target that this program runs on, as `--target` spells it.
+pub fn target() -> &'static str {
+    "x86_64-windows"
+}
+
 /// Whether this program can write a program for Windows: only a compiler built for Windows has its linker.
 pub fn links_windows() -> bool {
     true

@@ -100,6 +100,9 @@ Unlike in Rust, a value isn't dropped at the end of its scope unless its type im
 `Drop`. Any other value has to be passed on, returned or taken apart on every path, so that
 none is forgotten. A generic parameter needs the bound `T: Drop` for the same reason.
 
+Ported Rust code can ask for Rust's rule instead: `#![dialect(Rust)]` at the top of its module drops
+every value that has no `Drop` of its own, with no derive. Rattle's own linear types stay linear there.
+
 This gives the error:
 
     struct Ticket(u8);
