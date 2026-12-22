@@ -66,13 +66,27 @@ class Shards(unittest.TestCase):
         self.assertEqual(text.count("--lib"), 2)   # a and b
         self.assertEqual(text.count("--doc"), 2)
 
+    def test_the_doc_tests_never_share_a_cargo_call_with_other_targets(self):
+        # the first real run failed with: error: can't mix --doc with other target selecting options
+        for n in (1, 2, 3, 5):
+            for i in range(1, n + 1):
+                for line in S.commands(META, ["a", "b", "c"], TIMES, i, n):
+                    if "--doc" in line:
+                        self.assertNotRegex(line, r"--(test|lib|bin)\b", line)
+
+    def test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue(self):
+        times = {"units": {"a::test/t1": 30, "a::lib": 900, "b::lib": 10}}
+        self.assertEqual(S.queue_only(times), {"a::lib"})
+        # and it does not make the shards more numerous
+        self.assertEqual(S.shard_matrix(["a"], {**times, "antt": {"a": 930}}), S.shard_matrix(["a"], {"antt": {"a": 30}}))
+
     def test_a_crate_that_fits_one_shard_is_run_whole(self):
         self.assertEqual(S.commands(META, ["b"], TIMES, 1, 1), ["cargo test --locked --no-fail-fast -p b"])
 
     def test_a_skipped_program_is_left_out_and_the_crate_is_then_named_by_its_programs(self):
         lines = S.commands(META, ["b"], TIMES, 1, 1, skip={"b::test/u1"})
-        self.assertEqual(len(lines), 1)
-        self.assertNotIn("u1", lines[0])
+        self.assertEqual(len(lines), 2)   # the targets, and the doc tests on a call of their own
+        self.assertNotIn("u1", " ".join(lines))
         self.assertIn("--bin tool", lines[0])
 
     def test_landing_skip_is_read_from_devloop(self):

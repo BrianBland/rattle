@@ -60,8 +60,21 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - id: pick
+        # The tools come from the base. Only a base that has no tools/ci yet (the change that brings them)
+        # falls back to the change's own copy, and the summary says so.
+        env:
+          WHAT: plan.py
+        run: |
+          if [ -f "trusted/tools/ci/$WHAT" ]; then
+            echo "dir=trusted" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=subject" >> "$GITHUB_OUTPUT"
+            echo "This change brings tools/ci: its base has none, so $WHAT is the change's own copy. This happens once; every later base has the folder." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - id: plan
         env:
+          DIR: ${{ steps.pick.outputs.dir }}
           EVENT: ${{ github.event_name }}
           MG_BASE: ${{ github.event.merge_group.base_sha }}
           MG_HEAD: ${{ github.event.merge_group.head_sha }}
@@ -72,7 +85,7 @@ jobs:
           args=(--root subject --event "$EVENT" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
           if [ "$EVENT" = merge_group ]; then args+=(--base "$MG_BASE" --head "$MG_HEAD"); fi
           if [ "$DRAFT" = true ]; then args+=(--draft); fi
-          python3 -B trusted/tools/ci/plan.py "${args[@]}"
+          python3 -B "$DIR/tools/ci/plan.py" "${args[@]}"
 
   stage1-repo:
     name: stage 1, repository checks
@@ -343,7 +356,7 @@ jobs:
     needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
     if: ${{ !cancelled() && !failure() && fromJSON(needs.plan.outputs.plan).stack.controls && !fromJSON(needs.plan.outputs.plan).draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
     strategy:
@@ -363,6 +376,8 @@ jobs:
         env:
           # Empty means every crate; crate folder names never hold a space.
           CRATES: ${{ join(fromJSON(needs.plan.outputs.plan).stack.crates, ' ') }}
+          # Some tests watch a clock; at the default (the CPU count, 4 here) they failed under load in the first run.
+          STACK_JOBS: "2"
           PART: ${{ matrix.part }}
           PARTS: ${{ strategy.job-total }}
         run: |
@@ -492,9 +507,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
+          path: trusted
           sparse-checkout: tools/ci
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: subject
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - id: pick
+        # The tools come from the base. Only a base that has no tools/ci yet (the change that brings them)
+        # falls back to the change's own copy, and the summary says so.
+        env:
+          WHAT: gate.py
+        run: |
+          if [ -f "trusted/tools/ci/$WHAT" ]; then
+            echo "dir=trusted" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=subject" >> "$GITHUB_OUTPUT"
+            echo "This change brings tools/ci: its base has none, so $WHAT is the change's own copy. This happens once; every later base has the folder." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Every job that had to run ran and passed
         env:
+          DIR: ${{ steps.pick.outputs.dir }}
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 -B tools/ci/gate.py --needs "$NEEDS" --summary "$GITHUB_STEP_SUMMARY"
+        run: python3 -B "$DIR/tools/ci/gate.py" --needs "$NEEDS" --summary "$GITHUB_STEP_SUMMARY"

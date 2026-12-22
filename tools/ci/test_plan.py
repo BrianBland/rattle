@@ -193,9 +193,33 @@ class Workflow(unittest.TestCase):
     def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
         self.assertIn("github.event.pull_request.base.sha", plan_job)
-        self.assertIn("python3 -B trusted/tools/ci/plan.py", plan_job)
+        self.assertIn('python3 -B "$DIR/tools/ci/plan.py"', plan_job)
         block = self.text[self.text.index("\n  ci-ok:\n"):]
         self.assertIn("github.event.pull_request.base.sha", block)
+
+    def test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        if sys.platform == "win32" or not shutil.which("bash"):
+            self.skipTest("the step is bash on a Linux runner")
+        for job, what in (("plan", "plan.py"), ("ci-ok", "gate.py")):
+            block = self.text[self.text.index(f"\n  {job}:\n"):]
+            block = block[block.index("      - id: pick"):]
+            script = re.search(r"run: \|\n((?:          .*\n)+)", block).group(1)
+            script = "\n".join(line[10:] for line in script.splitlines())
+            for has_tools in (True, False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp = Path(tmp)
+                    if has_tools:
+                        (tmp / "trusted/tools/ci").mkdir(parents=True)
+                        (tmp / "trusted/tools/ci" / what).write_text("")
+                    out, summary = tmp / "out", tmp / "summary"
+                    env = dict(os.environ, WHAT=what, GITHUB_OUTPUT=out.as_posix(), GITHUB_STEP_SUMMARY=summary.as_posix())
+                    subprocess.run(["bash", "-c", script], cwd=tmp, env=env, check=True)
+                    self.assertEqual(out.read_text().strip(), "dir=trusted" if has_tools else "dir=subject", (job, has_tools))
+                    self.assertEqual(summary.exists() and "brings tools/ci" in summary.read_text(), not has_tools, (job, has_tools))
 
     def test_stage_two_does_not_start_after_a_failure_in_stage_one(self):
         for job in ("antt-shards", "antt-proofs", "stack-controls", "x86-run"):

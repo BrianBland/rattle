@@ -49,6 +49,7 @@ def repo_steps(base, upstream):
     """Checks of the files in the repository: names, links, paths, secrets, the project's own rules."""
     s = []
     add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
+    add("whitespace", "repo", "no whitespace error in the change", ["git", "diff", "--check", base, "HEAD"])
     add("windows-paths", "repo", "every path can be checked out on Windows", script("windows_paths.py"))
     add("test-ports", "repo", "no test picks a port by dropping its listener", script("free_ports.py"))
     add("codeowners", "repo", "CODEOWNERS matches MAINTAINERS", script("codeowners.py", "--check"))
@@ -104,7 +105,12 @@ def antt_fast_steps(plan):
     fast = plan["antt"]["fast"]
     if not fast:
         return []
-    return [Step("antt-fast", "antt-fast", "tests of " + ", ".join(fast), PY + ["tools/ci/shards.py", "run", "--crates", ",".join(fast), "--shard", "1/1"],
+    # Two steps, so a slow first stage says whether the build or the tests took the time.
+    pk = [x for c in fast for x in ("-p", c)]
+    return [Step("antt-fast-build", "antt-fast", "build the tests of " + ", ".join(fast),
+                 ["cargo", "test", "--locked", "--no-run", *pk], "antt", need="cargo", hint="cargo is not installed (rustup.rs)"),
+            Step("antt-fast", "antt-fast", "tests of " + ", ".join(fast),
+                 PY + ["tools/ci/shards.py", "run", "--crates", ",".join(fast), "--shard", "1/1"],
                  need="cargo", hint="cargo is not installed (rustup.rs)")]
 
 

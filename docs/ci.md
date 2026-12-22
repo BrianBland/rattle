@@ -39,9 +39,21 @@ a time limit on every job; a concurrency group on every workflow; `persist-crede
 no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
 a change cannot loosen the rule that judges it.
 
+A test program that takes more than 400 seconds on the build machine (today `antt-elab`'s unit tests, and the programs that `devloop.sh` already leaves out of its landing gate) is not in a pull request's shards: the first run showed that one program can outlast the job's limit on a 4-CPU runner. The merge queue runs it, in the landing gate. `tools/ci/timings.json` holds the times; `python3 tools/ci/timings.py LOG` rebuilds it.
+
 ## Testing a change to the CI itself
 
 The plan and the gate always come from the base of a pull request, so a change to `tools/ci/` or the workflows is judged by the old version: run `ci.yml` by hand on the branch (Actions, ci, Run workflow) to test the new one, and `ci-ok` on such a pull request says so.
+
+The one exception is the pull request that brings `tools/ci/` itself: its base has no such folder, so `plan` and `ci-ok` take the change's own copy and say so in their summary. That can happen once.
+
+## What does not run yet
+
+The plan names the Bazel packages and the Lean models a change reaches, and the summary says "not run in CI yet" next to them: no job builds or checks either, so a broken proof in `rattle/` or in a model is not caught by `ci-ok`. The tool that runs the proofs a change reaches is issue 23.
+
+## Who approves
+
+The ruleset asks for a pull request, the required checks (`ci-ok`, `description`), no deletion, no force push and the merge queue. It does not say who approves: that is in GOVERNANCE.md, and the approval settings of the ruleset are off. Enforcing it for the trusted paths is the open step: a small change of its own after the governance change, because `CODEOWNERS` has to lose its `*` line first; then `require_code_owner_review` can be turned on in `rulesets/main.json`.
 
 ## Settings on GitHub
 

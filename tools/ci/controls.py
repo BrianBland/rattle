@@ -87,8 +87,16 @@ CONTROLS = [
     (CI + "shards.py", "return {u: max(known.get(u, default), 0.1) for u in units}", "return {u: known.get(u, 0.0) for u in units}",
      "test_shards", "test_a_unit_without_a_time_gets_the_median_never_zero"),
     # The doc tests are never run.
+    # A program of any length stays in a pull request's shards.
+    (CI + "shards.py", "if sec > HEAVY_SECONDS}", "if sec > 10 ** 9}",
+     "test_shards", "test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue"),
+    # The doc tests go on the same cargo call as the other targets, which cargo refuses.
+    (CI + "shards.py", '            lines.append(cargo + " --doc")', '            lines.append(cargo + " " + " ".join(args) + " --doc")',
+     "test_shards", ("test_the_doc_tests_never_share_a_cargo_call_with_other_targets",
+                     "test_the_commands_of_all_shards_together_run_every_program")),
     (CI + "shards.py", 'if t.get("doctest", True) and "lib" in kind:', "if False:",
-     "test_shards", ("test_the_units_of_a_crate_are_its_programs", "test_the_commands_of_all_shards_together_run_every_program")),
+     "test_shards", ("test_the_units_of_a_crate_are_its_programs", "test_the_commands_of_all_shards_together_run_every_program",
+                     "test_a_skipped_program_is_left_out_and_the_crate_is_then_named_by_its_programs")),
     # --- workflow_rules.py
     (CI + "workflow_rules.py", r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$"', r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{7,40}$"',
      "test_workflow_rules", "test_an_action_pinned_to_a_short_commit_is_refused"),
@@ -108,13 +116,45 @@ CONTROLS = [
      "    if: ${{ !cancelled() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "test_plan", "test_stage_two_does_not_start_after_a_failure_in_stage_one"),
     # The planner is taken from the change itself.
-    (WF, "          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n          path: trusted",
-     "          path: trusted",
+    (WF, "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n",
+     "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n",
      "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
+    # The gate is taken from the change itself.
+    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+     "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+     "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
+    # The fallback is taken even when the base has the tools: the change judges itself.
+    (WF, "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=trusted\"",
+     "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
+     "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
+    (WF, "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=trusted\"",
+     "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
+     "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
     # The long gate runs on every pull request.
     (WF, "    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
      "    if: ${{ !cancelled() && !failure() && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
      "test_plan", "test_the_landing_gate_runs_only_in_the_merge_queue"),
+    # --- the repository checks that the old planted-bug list covered (they still run, and are still tested)
+    # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
+    (".github/scripts/tracked_binaries.py", "if what and size > EXECUTABLE:", "if what and size > LARGEST:",
+     "test_tracked_binaries", ("test_a_large_executable_is_refused", "test_a_staged_build_output_fails_and_is_named",
+                              "test_one_git_process_reads_every_large_file")),
+    # A rule with no check slips through: only refs that are listed get looked at.
+    (".github/scripts/floor_docs.py", "        for k in sorted(body - set(enforcement)):\n", "        for k in sorted(set()):\n",
+     "test_floor_docs", "test_a_rule_with_no_check_is_refused"),
+    # A required document that is missing passes.
+    (".github/scripts/floor_docs.py", "            problems.append(f\"{name}.yaml: missing, and every checkout holds it\")\n", "            pass\n",
+     "test_floor_docs", "test_a_missing_required_document_is_refused"),
+    # Any `document:` line passes, even one naming another document.
+    (".github/scripts/floor_docs.py", 'rf"^document: {re.escape(name)}$"', 'r"^document: "',
+     "test_floor_docs", "test_a_required_document_that_names_another_is_refused"),
+    # A ref that names a missing file is taken on trust.
+    (".github/scripts/floor_docs.py", "                p = resolve(r, root)\n", "                p = None if r else resolve(r, root)\n",
+     "test_floor_docs", "test_a_ref_that_does_not_resolve_is_refused"),
+    (".github/scripts/floor_docs.py", "for n in sorted(real - listed)]", "for n in sorted(set())]",
+     "test_floor_docs", "test_a_check_script_missing_from_the_list_is_refused"),
+    (".github/scripts/floor_docs.py", "for n in sorted(listed - real)]", "for n in sorted(set())]",
+     "test_floor_docs", "test_a_listed_script_that_is_gone_is_refused"),
 ]
 
 COPY = [CI.rstrip("/"), ".github/workflows", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
@@ -145,8 +185,10 @@ def run(control):
                 shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
             else:
                 shutil.copy2(src, dst)
+        (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=base / "tools" / "ci",
+        where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}

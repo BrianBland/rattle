@@ -29,6 +29,9 @@ ROOT = HERE.parents[1]
 SHARD_SECONDS = 420   # one shard should take about this long
 MAX_SHARDS = 8
 DEFAULT_SECONDS = 5.0
+# A test program that takes longer than this (measured on the build machine, 12 CPUs) is left to the merge
+# queue: on a 4-CPU runner it took over 40 minutes, longer than a pull request should wait for one program.
+HEAVY_SECONDS = 400
 
 
 def load_timings(path):
@@ -42,6 +45,11 @@ def load_timings(path):
         crates[key.split("::", 1)[0]] = crates.get(key.split("::", 1)[0], 0.0) + sec
     data["antt"] = crates
     return data
+
+
+def queue_only(timings):
+    """The test programs too long for a pull request's shards; the landing gate in the merge queue runs them."""
+    return {u for u, sec in timings.get("units", {}).items() if sec > HEAVY_SECONDS}
 
 
 def lpt(weights, n):
@@ -102,6 +110,7 @@ def shard_matrix(slow_crates, timings, meta=None):
     if not slow_crates:
         return {"include": [{"shard": 1, "of": 1}]}  # a matrix needs one entry; the job's `if` keeps it from running
     total = sum(timings.get("antt", {}).get(c, DEFAULT_SECONDS) for c in slow_crates)
+    total -= sum(sec for u, sec in timings.get("units", {}).items() if u in queue_only(timings) and u.split("::")[0] in slow_crates)
     n = shard_count(total)
     return {"include": [{"shard": i, "of": n} for i in range(1, n + 1)]}
 
@@ -120,14 +129,20 @@ def commands(meta, crates, timings, i, n, skip=frozenset()):
         for w in whats:
             if w == "lib":
                 args.append("--lib")
-            elif w == "doc":
-                args.append("--doc")
             elif w.startswith("bin/"):
                 args += ["--bin", w[4:]]
-            else:
+            elif w != "doc":
                 args += ["--test", w[5:]]
         every = len(whats) == len(unit_names(meta, {crate}))
-        lines.append("cargo test --locked --no-fail-fast -p " + crate + ("" if every else " " + " ".join(args)))
+        cargo = "cargo test --locked --no-fail-fast -p " + crate
+        if every:
+            lines.append(cargo)
+            continue
+        # cargo refuses --doc beside the other target options, so the doc tests are a call of their own
+        if args:
+            lines.append(cargo + " " + " ".join(args))
+        if "doc" in whats:
+            lines.append(cargo + " --doc")
     return lines
 
 
@@ -149,12 +164,12 @@ def main(argv):
     meta = metadata(a.antt)
     timings = load_timings(a.timings)
     if a.what == "units":
-        units = [u for u in unit_names(meta, set(crates)) if u not in landing_skip(a.antt)]
+        units = [u for u in unit_names(meta, set(crates)) if u not in landing_skip(a.antt) | queue_only(timings)]
         for u, s in sorted(weights_for(units, timings).items()):
             print(f"{s:8.1f}  {u}")
         return 0
     i, n = (int(x) for x in a.shard.split("/"))
-    lines = commands(meta, crates, timings, i, n, landing_skip(a.antt))
+    lines = commands(meta, crates, timings, i, n, landing_skip(a.antt) | queue_only(timings))
     if a.what == "args":
         print("\n".join(lines))
         return 0

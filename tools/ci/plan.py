@@ -322,8 +322,9 @@ def render_summary(plan):
     rows = [("antt crates", f"{len(a['crates'])} ({'all' if a['all'] else 'affected'}); quick tier {len(a['fast'])}, shards {len(a['slow'])}"),
             ("stack", "everything" if s["all"] else (", ".join(s["tests"]) or "nothing") if s["run"] else "nothing"),
             ("stack controls", f"{'yes' if s['controls'] else 'no'}, {len(s['parts'])} part(s)"),
-            ("Bazel proofs", "everything" if plan["bazel"]["all"] else ", ".join(plan["bazel"]["packages"]) or "nothing"),
-            ("Lean models", ", ".join(plan["lean"]) or "nothing")]
+            ("Bazel proofs", ("everything" if plan["bazel"]["all"] else ", ".join(plan["bazel"]["packages"]) or "nothing")
+             + " (not run in CI yet)"),
+            ("Lean models", (", ".join(plan["lean"]) or "nothing") + " (not run in CI yet)")]
     out = ["## What this change selects", "", "| | |", "|---|---|", *[f"| {k} | {v} |" for k, v in rows], ""]
     if plan["full"]:
         out += ["**Everything is selected**, because:", "", *[f"- {r}" for r in plan["reasons"][:10]], ""]

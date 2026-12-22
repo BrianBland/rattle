@@ -61,7 +61,10 @@ class Rules(unittest.TestCase):
     def test_a_write_permission_outside_the_allowed_list_is_refused(self):
         bad = GOOD.replace("      contents: read", "      contents: write")
         self.assertTrue(any("write permission contents" in p for p in problems(bad)))
-        self.assertEqual([p for p in problems(bad.replace("pull_request:", "push:"), "provenance.yml") if "write" in p], [])
+        ok = GOOD.replace("      contents: read", "      security-events: write").replace("pull_request:", "push:")
+        self.assertEqual([p for p in problems(ok, "codeql.yml") if "write" in p], [])
+        # a workflow that does not exist yet has no write permission to spare; it is added with the workflow
+        self.assertTrue(any("write" in p for p in problems(ok, "provenance.yml")))
 
     def test_pull_request_target_is_refused(self):
         self.assertTrue(any("pull_request_target" in p for p in problems(GOOD.replace("pull_request:", "pull_request_target:"))))

@@ -28,9 +28,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WRITES = {
     "codeql.yml": {"security-events"},
     "dependency-review.yml": set(),
-    "provenance.yml": {"id-token", "attestations", "contents", "packages"},
-    "nightly.yml": {"issues"},
-    "main.yml": {"actions"},
 }
 USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)(.*)$")
 PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
