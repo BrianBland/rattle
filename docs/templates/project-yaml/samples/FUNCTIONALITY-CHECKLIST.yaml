@@ -5,15 +5,15 @@
 # No row into TODO.yaml. Flip No to Yes only when the whole feature works and
 # a test proves it; partial work stays No with a reason. The owner states need
 # the owner's own words in owner_decision. Keep row_count and the counts equal
-# to the rows; see .github/scripts/functionality_checklist.py in the Open
-# Rattle repository for a checker you can copy.
+# to the rows; see .github/scripts/functionality_checklist.py in the Rattle
+# repository for a checker you can copy.
 schema: functionality-checklist-v1
 document: FUNCTIONALITY-CHECKLIST
 enforced_by: "a functionality_checklist.py --check in CI keeps the counts and states honest"
 row_shapes:
-  rows: [id, area, feature, rust, openrattle]
+  rows: [id, area, feature, rust, rattle]
 meta:
-  implementation_column: openrattle
+  implementation_column: rattle
   reference_column: rust
   allowed_states:
     - "Yes"
@@ -25,7 +25,7 @@ meta:
   sole_open_state: "No"
   areas: [notes, search]
   row_count: 2
-  openrattle_state_counts:
+  rattle_state_counts:
     "Yes": 1
     "No": 1
     "Owner don't need it": 0
@@ -37,7 +37,7 @@ rows:
     area: notes
     feature: "Create a note with a title and a body"
     rust: "A plain text editor saves a new file"
-    openrattle: "Yes"
+    rattle: "Yes"
     origin: fork
     evidence: [src/api/routes.rt, src/store/save.rt]
     test_file: src/api/tests.rt
@@ -47,6 +47,6 @@ rows:
     area: search
     feature: "Find a note by a word in its body"
     rust: "A plain text editor searches inside files"
-    openrattle: "No"
+    rattle: "No"
     issue: 12
     reason: "Only titles are searched today"

@@ -4,7 +4,7 @@
 schema: fork-changes-v1
 document: FORK-CHANGES
 title: What this fork changes in upstream's files
-purpose: "Open Rattle adds files freely, but every file it edits, renames or deletes from anthropics/rattle (https://github.com/anthropics/rattle) is listed here with the reason. Each one can conflict when we merge upstream, and Apache 2.0 section 4(b) asks that changed files say so."
+purpose: "This project adds files freely, but every file it edits, renames or deletes from anthropics/rattle (https://github.com/anthropics/rattle) is listed here with the reason. Each one can conflict when we merge upstream, and Apache 2.0 section 4(b) asks that changed files say so."
 rules:
   wrap-dont-edit: Prefer a new file to an edit of an upstream file.
   same-pr: "An edit, rename or delete of an upstream file adds or updates its entry here in the same PR."

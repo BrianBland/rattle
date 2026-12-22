@@ -70,19 +70,19 @@ lessons:
     prevention: Run the VM gate with --ulimit core=0 and keep the VM's kernel.core_pattern at |/bin/false
     guards: [tools/no-core-in-checkout.sh, run by tools/hooks/pre-commit]
   python-cache-committed:
-    cause: Running windows_paths.py in the checkout wrote __pycache__/*.pyc, and git add -A committed it in pull request openrattleorg/rattle#35
+    cause: Running windows_paths.py in the checkout wrote __pycache__/*.pyc, and git add -A committed it in an earlier pull request
     prevention: Run repo scripts with python3 -B; root .gitignore lists __pycache__/
     guards: [tools/hooks/pre-commit refuses staged .pyc or __pycache__]
   windows-reserved-path:
-    cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (openrattleorg/rattle#33)
+    cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
     guards: [.github/scripts/windows_paths.py in the ci.yml job, tools/hooks/pre-commit]
   fork-changes-row-missing:
-    cause: 'openrattleorg/rattle#34 renamed con.rs, an upstream file, without a FORK-CHANGES.yaml row; the new CI check caught it on openrattleorg/rattle#35'
+    cause: 'A pull request renamed con.rs, an upstream file, without a FORK-CHANGES.yaml row; the new CI check caught it in the next one'
     prevention: Every PR that edits, renames or deletes an upstream file adds its FORK-CHANGES.yaml row in the same PR
     guards: [.github/scripts/fork_changes.py in the ci.yml job, tools/hooks/pre-push]
   stale-tree-commit-drops-files:
-    cause: A commit built from an old tree silently dropped the site platform table and README grid that later PRs had added, restored in openrattleorg/rattle#152
+    cause: A commit built from an old tree silently dropped the site platform table and README grid that later PRs had added, restored in a later pull request
     prevention: Build each commit from the current main; CI checks that Markdown links still match their sources
     guards: [.github/scripts/md_links.py in ci.yml; the site files that the lesson also named are not in this tree]
   lesson-without-guard:
@@ -90,15 +90,15 @@ lessons:
     prevention: Every lesson names at least one enforcement ref that resolves; a Mistake KEY trailer without a lesson gets a TODO stub that fails until filled
     guards: [.github/scripts/mistakes.py in the ci.yml job and tools/hooks/pre-push]
   changed-skill-model-name:
-    cause: Dropping Mythos from PR review, openrattleorg/rattle#172 also rewrote the Mythos line in skills/optimize/SKILL.md, a model the maintainers set for that skill
+    cause: Dropping Mythos from PR review, a pull request also rewrote the Mythos line in skills/optimize/SKILL.md, a model the maintainers set for that skill
     prevention: A change to how PRs are reviewed touches only review wording; the skills' Mythos steps stay word for word
     guards: [.github/scripts/skill_models.py in the ci.yml job]
   fmt-checked-one-crate:
-    cause: openrattleorg/rattle#197 edited antt/crates/antt/tests/cli_flags.rs but cargo fmt --check ran only on antt-cli; it landed without waiting for CI, and devloop's fmt step kept main red until it was noticed
+    cause: A pull request edited antt/crates/antt/tests/cli_flags.rs but cargo fmt --check ran only on antt-cli; it landed without waiting for CI, and devloop's fmt step kept main red until it was noticed
     prevention: Check the whole workspace (cargo fmt --all --check) before pushing any antt/ Rust change
     guards: [tools/hooks/pre-push runs cargo fmt --all --check when the push touches antt/*.rs; no workflow here checks it for a pull request, so a push made without the hook is not caught]
   workflow-group-not-stopped:
-    cause: stack-cloud.yml (openrattleorg/rattle#206) was added with no entry in pr-closed.yml, and x86-run.yml (fd21adf04) with no concurrency group at all, so test_pr_closed.py failed the repo checks on main
+    cause: stack-cloud.yml was added with no entry in pr-closed.yml, and x86-run.yml (fd21adf04) with no concurrency group at all, so test_pr_closed.py failed the repo checks on main
     prevention: Give every workflow that runs on pull requests a concurrency group that keeps one run per pull request
     guards: [.github/scripts/workflow_limits.py --check and its tests in ci.yml]
   three-dot-diff-hides-merge-result:
@@ -114,7 +114,7 @@ lessons:
     prevention: Give each system its own named constants for mmap and madvise, and check what a call promises (pages read as zero) with a test on that system, not only that it returns 0
     guards: [antt/kernels/proved/store/src/raw/tests.rs what_a_reset_gives_back_reads_as_zero on macOS]
   case-blind-test-trees:
-    cause: Test trees wrote src/R.antt beside src/r.antt and src/D/K/lib.antt beside the folder text Lib.antt, and a file name that is not UTF-8; macOS's APFS ignores case and refuses such names, so three antt-elab tests failed there only (openrattleorg/rattle#447)
+    cause: Test trees wrote src/R.antt beside src/r.antt and src/D/K/lib.antt beside the folder text Lib.antt, and a file name that is not UTF-8; macOS's APFS ignores case and refuses such names, so three antt-elab tests failed there only
     prevention: Give the files of one test tree names that differ by more than case, and where a test is about a name the system cannot hold, assert the system's refusal there instead
     guards: [antt/crates/antt-elab/src/tests/the_walk/behind_a_row.rs a_path_goes_down_behind_each_of_several_rows on macOS]
   key-in-repo:
@@ -122,7 +122,7 @@ lessons:
     prevention: Keys live only in the maintainers' environment; every commit of every PR is scanned for key shapes and key files, and GitHub push protection is on
     guards: [tools/hooks/pre-commit runs .github/scripts/no_secrets.py; CI runs only its unit tests until the first stage of the new CI lands]
   ci-queue-grew-unbounded:
-    cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished (openrattleorg/rattle#793)
+    cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished
     prevention: Give every workflow a concurrency group so that a new push replaces the run it makes stale, let a pull request run only what its change needs (stack_scope.py, platform_lanes.py), and start nothing on a push to a branch other than main
     guards: [.github/scripts/workflow_limits.py --check, test_stack_scope.py and test_platform_lanes.py in ci.yml; nothing here cancels the runs of a closed pull request, since the workflows that did are not in this tree]
   invented-name:
@@ -150,11 +150,11 @@ lessons:
     prevention: Code scanning is a workflow in the repo, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off
     guards: [.github/scripts/workflow_limits.py --check and its tests in ci.yml, which refuse a codeql.yml that runs on pull requests; this tree has no codeql.yml yet]
   workflow-lint-only-in-ci:
-    cause: 'openrattleorg/rattle#1129 and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the ci.yml job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
+    cause: 'A pull request and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the ci.yml job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
     prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on any staged workflow when actionlint is installed
     guards: [actionlint step of ci.yml, tools/hooks/pre-commit]
   build-output-committed:
-    cause: 'openrattleorg/rattle#1069 was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging openrattleorg/rattle#998)'
+    cause: 'A pull request was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging another pull request)'
     prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook runs it, CI runs only its tests until the new CI lands, and the macOS bootstrap's build/ folder is ignored
     guards: [tools/hooks/pre-commit runs .github/scripts/tracked_binaries.py; ci.yml runs .github/scripts/test_tracked_binaries.py]
   stack-controls-run-whole-on-every-pr:

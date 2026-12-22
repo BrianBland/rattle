@@ -47,18 +47,18 @@ You hold 1 task until your first pull request is merged, then 2, 3 after 5 merge
 
 ## Splitting
 
-A member, the holder, or anyone with a merged pull request writes, up to 10 parts at a time:
+A member, or anyone with a merged pull request, writes, up to 10 parts at a time:
 
     /split
     - Parse the head | files: stack/http/head.rs | size: small
     - Parse the body | files: stack/http/body.rs | after: 1
     - Test both | after: 1, 2, #45
 
-`after:` makes a native "blocked by" link to an earlier part or an issue. The holder can write `/split keep 2` to keep part 2. Anyone else's split waits until a member writes `/split confirm`. Mentions and issue numbers in the list are made harmless.
+`after:` makes a native "blocked by" link to an earlier part or an issue. The holder can write `/split keep 2` to keep part 2. Anyone else's split, also the holder's, waits until a member writes `/split confirm`. Mentions and issue numbers in the list are made harmless.
 
 ## Pull requests
 
-A pull request that says `Fixes #N` for a task someone else holds gets one friendly comment. If the task was free, its author becomes the holder.
+A pull request that says `Fixes #N` for a task someone else holds gets one friendly comment. If the task was free, its author becomes the holder, up to their limit.
 
 ## For maintainers
 

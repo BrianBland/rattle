@@ -65,6 +65,10 @@ enforcement:
   - gate:tools/check.py
   - test:tools/ci/test_steps.py::test_every_group_that_ci_runs_is_a_job_of_ci_yml
   - test:tools/ci/test_steps.py::test_a_failing_step_is_reported_with_the_command_that_shows_it
+  weakened-contracts-are-named:
+  - lint:.github/scripts/contracts.py
+  - test:.github/scripts/test_contracts.py::test_a_weakening_fails_until_it_is_named
+  - test:.github/scripts/test_contracts.py::test_each_weakening_is_a_risky_row
 body:
   one-required-check-is-green-only-if-everything-ran: ci-ok is green only if every job the plan required succeeded; a skipped or cancelled required job fails it, and so does a plan that is missing.
   the-plan-is-read-from-the-base-of-the-change: The plan and the gate run from the base of a pull request or merge group, so a change cannot loosen the rule that judges it.
@@ -82,3 +86,4 @@ body:
   code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, never GitHub's default setup.
   the-ci-tools-are-tested-by-planted-bugs: The CI tools have unit tests, and each planted bug in tools/ci/controls.py fails exactly its named tests.
   the-first-stage-is-one-command: python3 tools/check.py runs on a contributor's machine the same steps that the first-stage jobs of ci.yml run, and a failure names the command that shows it.
+  weakened-contracts-are-named: A pull request that removes or shortens an ensures, adds a requires, changes a spec a contract cites, adds an axiom or turns a proof switch off names it in a `## Contracts` section, and the run shows the table (.github/workflows/contracts.yml).

@@ -6061,7 +6061,7 @@ def _prove_exec(command, cwd, env, what):
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.communicate()
-        die("the %s took more than %d seconds" % (what, _BUILD_SECONDS))
+        raise StepTimedOut("the %s took more than %d seconds" % (what, _BUILD_SECONDS))
     except BaseException:
         proc.kill()
         proc.wait()
@@ -6235,6 +6235,10 @@ class Prove:
         self.items = {}
         self.unsnapped = []
         self.lock = None
+        self.json = None
+        if getattr(args, "message_format", "human") == "json":
+            self.json = JsonReport(self.source_line, self.shown)
+        self.lines = {}
 
     # --- running the compiler
     def say(self, verb, text):
@@ -6254,19 +6258,38 @@ class Prove:
         status, out_text, err_text = _prove_exec(command, cwd, self.env(), what)
         text = out_text, err_text
         if status != 0:
-            for t, stream in zip(text, (sys.stdout, sys.stderr)):
-                if t.strip():
-                    print(self.shown(t).rstrip("\n"), file=stream)
+            self.print_text(text)
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
             raise Refused("the %s said that it checks no proof" % what)
-        for t, stream in zip(text, (sys.stdout, sys.stderr)):
-            if t.strip():
-                print(self.shown(t).rstrip("\n"), file=stream)
+        self.print_text(text)
         for path in outputs:
             if not Path(path).exists():
                 raise Refused("the %s ended with status 0 and made no %s" % (what, Path(path).name))
         self.ran += 1
+
+    def print_text(self, text):
+        """What a step printed: as it is, or as the lines of `--message-format json`."""
+        if self.json is not None:
+            for t in text:
+                self.json.take(t)
+            return
+        for t, stream in zip(text, (sys.stdout, sys.stderr)):
+            if t.strip():
+                print(self.shown(t).rstrip("\n"), file=stream)
+
+    def source_line(self, path, number):
+        """Line `number` (from 1) of a file that a step named, as the step read it, or None."""
+        path = Path(path)
+        path = path if path.is_absolute() else Path(self.project.folder) / path
+        if path not in self.lines:
+            try:
+                data = read_regular(path, _PROVE_CRATE_BYTES)
+                self.lines[path] = data.decode("utf-8", "replace").splitlines() if data is not None else None
+            except OSError:
+                self.lines[path] = None
+        lines = self.lines[path]
+        return lines[number - 1] if lines is not None and 1 <= number <= len(lines) else None
 
     # --- the standard library, from the kit or checked again
     def recheck_library(self):
@@ -6511,6 +6534,8 @@ class Prove:
     def prove_crate(self, item):
         crate, pc = item["crate"], item["pc"]
         name, root = crate.name, self.path(crate.root)
+        if self.json is not None:
+            self.json.crate = name
         pc.folder.mkdir(parents=True, exist_ok=True)
         specs, impls, proofs = self.groups(crate)
         before = [d for d in item["deps"]]
@@ -6673,6 +6698,200 @@ class Refused(Exception):
     pass
 
 
+class StepTimedOut(Exception):
+    """A step ran longer than `_BUILD_SECONDS`. `prove` stops, and words it as it always did."""
+
+
+# --- prove --message-format json: the compiler's text about goals, one JSON object per line -------
+#
+# The page that says what each line holds is stack/cargo-rattle/PROVE-JSON.md, and a test keeps it
+# true. The compiler prints goals as text only (rattle/compiler/cli/rattle/src/sources.rt and
+# rattle/compiler/proving/proof-terms/src/terms/text.rt), so this reads that text. The names of the
+# fields `id`, `kind`, `severity`, `code`, `declaration` and `message` are those of an entry in
+# rfcs/0000-diagnostic-index.md, so that a producer inside the compiler can fill the same entries later.
+
+PROVE_JSON_VERSION = 1
+_BLOCK_HEAD = re.compile(r"^(error|warning)(?:\[([^\]\n]*)\])?: (.*)$")
+_BLOCK_PLACE = re.compile(r"^\s*--> (.+):(\d+):(\d+)\s*$")
+_BLOCK_GUTTER = re.compile(r"^\s*\d*\s*\|")  # the excerpt of the source under a place
+_GOALS_HEAD = re.compile(r"^`(.+)` has goals that (proofs/ doesn't answer|its tactic doesn't prove)$")
+_GOAL_LINE = re.compile(r"^goal (\S+?)(?:, line (\d+))? : (.*)$")
+_FACT_LINE = re.compile(r"^  (\S+) : (.*)$")
+_PASTE_FILE = re.compile(r"proofs/(?:[\w./-]*\.antt)?")
+_PASTE_NAME = re.compile(r"^pub (\S+) ")
+# What a tactic says when a limit stopped it, and not the goal: `omega` "gave up: for that it has N steps".
+_LIMIT_WORDS = re.compile(r"ran out of steps|gave up|step limit|time limit|timed out", re.I)
+
+
+def _blocks_of(text):
+    """(blocks, rest): each block is the lines of one `error:` or `warning:` up to the next empty line;
+    `rest` is the other lines (`found 2 errors`, a `note:`)."""
+    blocks, rest, block = [], [], None
+    for line in text.splitlines():
+        if block is not None:
+            if line.strip() == "":
+                blocks.append(block)
+                block = None
+            else:
+                block.append(line)
+        elif _BLOCK_HEAD.match(line):
+            block = [line]
+        elif line.strip() != "":
+            rest.append(line)
+    if block is not None:
+        blocks.append(block)
+    return blocks, rest
+
+
+def _parse_block(lines):
+    """One block as a dict: its heading, its place (or None), and the lines below the excerpt, each with
+    the four spaces that `diagnostic` puts before a message's later lines taken off."""
+    severity, code, message = _BLOCK_HEAD.match(lines[0]).groups()
+    place, at = None, 1
+    found = _BLOCK_PLACE.match(lines[1]) if len(lines) > 1 else None
+    if found:
+        place = (found.group(1), int(found.group(2)), int(found.group(3)))
+        at = 2
+        while at < len(lines) and _BLOCK_GUTTER.match(lines[at]):
+            at += 1
+    body = [ln[4:] if ln.startswith("    ") else ln for ln in lines[at:]]
+    return {"severity": severity, "code": code, "message": message, "place": place, "body": body,
+            "rendered": "\n".join(lines) + "\n"}
+
+
+def _parse_goals(body, name):
+    """The goals in the body of a `has goals that ...` block: [{name, line, text, facts, notes, paste}].
+    `facts` are what is printed above a goal and not yet gone (`-- no longer known: ...`). `paste` holds
+    each text that the compiler says to put into proofs/."""
+    facts, last_fact, goals, current, pasting, pastes = {}, None, [], None, None, []
+    early = []  # what the compiler says about a `given` before the first goal
+    for text in body:
+        if pasting is not None and text.startswith("  "):
+            pasting["lines"].append(text[2:])
+        elif text.startswith("given "):
+            fact, _, kind = text[6:].partition(" : ")
+            # A later fact may have the same name (`given loop-x` and the loop's own `loop-x`): keep both.
+            facts["given " + fact] = {"name": fact, "text": kind, "given": True}
+            last_fact = "given " + fact
+            pasting = None
+        elif _GOAL_LINE.match(text):
+            goal_name, line, claim = _GOAL_LINE.match(text).groups()
+            current = {"name": goal_name, "line": int(line) if line else None, "text": claim,
+                       "facts": [dict(f) for f in facts.values()], "notes": early}
+            early = []
+            goals.append(current)
+            last_fact, pasting = None, None
+        elif text.startswith("  -- no longer known: "):
+            for gone in text[len("  -- no longer known: "):].split(", "):
+                facts.pop(gone.strip(), None)
+            last_fact = None
+        elif text.startswith("  -- "):
+            (current["notes"] if current is not None else early).append(text[5:])
+        elif _FACT_LINE.match(text) and not text.startswith("   "):
+            fact, kind = _FACT_LINE.match(text).groups()
+            facts[fact] = {"name": fact, "text": kind, "given": False}
+            last_fact = fact
+        elif text.startswith("   ") and last_fact is not None:
+            facts[last_fact]["text"] += "\n" + text[2:]  # a join's ways, below the fact that they belong to
+        elif text and not text.startswith(" "):
+            pasting = None
+            if text.endswith(":") and "proofs/" in text:
+                purpose = ("default_tactic" if "default tactic" in text else
+                           "answer" if "answer" in text else
+                           "invariants" if "Invariants.antt" in text else "other")
+                file = _PASTE_FILE.search(text).group(0)
+                pasting = {"purpose": purpose, "file": file, "lines": []}
+                pastes.append(pasting)
+    out = []
+    for p in pastes:
+        first = _PASTE_NAME.match(next((ln for ln in p["lines"] if ln.startswith("pub ")), ""))
+        out.append((p, first.group(1) if first else None))
+    for goal in goals:
+        goal["paste"] = []
+        for p, names in out:
+            if p["purpose"] == "answer" and names != "%s-%s" % (name, goal["name"]):
+                continue
+            goal["paste"].append({"purpose": p["purpose"], "file": p["file"], "text": "\n".join(p["lines"]) + "\n"})
+    return goals
+
+
+class JsonReport:
+    """Turns what the steps print into the lines of `--message-format json`, and counts them."""
+
+    def __init__(self, read_line, shown, out=None):
+        self.read_line, self.shown = read_line, shown  # a line of a source file, a path as the crate's own
+        self.out = out or sys.stdout
+        self.ids = self.goals = self.errors = 0
+        self.crate = None
+
+    def emit(self, entry):
+        entry = dict(reason=entry.pop("reason"), version=PROVE_JSON_VERSION, **entry)
+        print(json.dumps(entry, ensure_ascii=True, separators=(",", ":")), file=self.out, flush=True)
+
+    def take(self, text):
+        """Every block of `text` becomes a line. What is not in a block goes on to stderr."""
+        blocks, rest = _blocks_of(text)
+        for lines in blocks:
+            block = _parse_block(lines)
+            heading = _GOALS_HEAD.match(block["message"])
+            goals = _parse_goals(block["body"], heading.group(1)) if heading else []
+            if goals:
+                self.goal_lines(block, heading.group(1), heading.group(2), goals)
+            else:
+                self.error_line(block)
+        if rest:
+            print(self.shown("\n".join(rest)), file=sys.stderr)
+
+    def place(self, block, wanted=None):
+        """(file, line, column) of a place: the file as the crate's own, the column from the source."""
+        if block["place"] is None:
+            return None, None, None
+        path, line, column = block["place"]
+        if wanted is not None:
+            text = self.read_line(path, wanted)
+            if text is not None and text.strip():
+                return self.shown(path), wanted, len(text) - len(text.lstrip()) + 1
+        return self.shown(path), line, column
+
+    def goal_lines(self, block, function, how, goals):
+        _, fn_line, fn_column = self.place(block)
+        for goal in goals:
+            file, line, column = self.place(block, goal["line"])
+            notes = goal["notes"]
+            status = "open" if how.startswith("proofs/") else (
+                "timed_out" if any(_LIMIT_WORDS.search(n) for n in notes) else "refused")
+            self.emit({
+                "reason": "goal", "id": self.ids, "kind": "goal", "severity": "error", "code": "rattle.open-goal",
+                "status": status, "crate": self.crate, "declaration": function,
+                "declaration_at": {"line": fn_line, "column": fn_column},
+                "name": goal["name"], "message": goal["text"], "file": file, "line": line, "column": column,
+                "facts": goal["facts"], "notes": notes, "paste": goal["paste"]})
+            self.ids += 1
+            self.goals += 1
+
+    def error_line(self, block):
+        file, line, column = self.place(block)
+        self.emit({
+            "reason": "error", "id": self.ids, "kind": "error", "severity": block["severity"],
+            "code": block["code"], "crate": self.crate, "message": block["message"],
+            "file": file, "line": line, "column": column, "rendered": self.shown(block["rendered"])})
+        self.ids += 1
+        self.errors += 1
+
+    def finish(self, verdict, exit_status, message=None):
+        self.emit({"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
+                   "goals": self.goals, "errors": self.errors, "message": message})
+
+
+def _prove_json_end(job, wants_json, verdict, exit_status, message=None):
+    """The last line of `--message-format json`, whatever way `prove` ended. A command that stopped before
+    its steps (no proof kit, a bad setting) has no job to count with, and still says how it ended."""
+    if not wants_json:
+        return
+    report = job.json if job is not None and job.json is not None else JsonReport(None, str)
+    report.finish(verdict, exit_status, message)
+
+
 def cmd_prove(args):
     _safe_streams()
     if getattr(args, "check_kit", False):
@@ -6681,18 +6900,29 @@ def cmd_prove(args):
         say("Checked", "the proof kit in %s (%d files)" % (kit.folder, len(kit.data["files"])), False)
         return
     job = None
+    wants_json = getattr(args, "message_format", "human") == "json"
     try:
         job = Prove(args)
         order, results = job.run()
     except KeyboardInterrupt:
         print("\ninterrupted", file=sys.stderr)
+        _prove_json_end(job, wants_json, "failed", _BUILD_INTERRUPTED, "interrupted")
         sys.exit(_BUILD_INTERRUPTED)
     except Refused as why:
         print("error: %s, so nothing is proved" % why, file=sys.stderr)
+        _prove_json_end(job, wants_json, "refused", FAILED)
         sys.exit(FAILED)
+    except StepTimedOut as why:
+        _prove_json_end(job, wants_json, "timed_out", 1, str(why))
+        die(str(why))
+    except SystemExit as stop:
+        if isinstance(stop.code, str):  # a die(): the message is on stderr, and a reader of stdout gets the end
+            _prove_json_end(job, wants_json, "failed", 1, stop.code)
+        raise
     finally:
         if job is not None and job.lock is not None:
             job.lock.close()  # the lock is only for the steps
+    _prove_json_end(job, wants_json, "proved", 0)
     job.finish(order, results)
 
 
@@ -7652,6 +7882,9 @@ def main():
                    "(takes minutes, and gigabytes of disk in target)")
     p.add_argument("--check-kit", action="store_true", help="only check the files of the kit "
                    "against its KIT.json")
+    p.add_argument("--message-format", choices=("human", "json"), default="human",
+                   help="json: one JSON object per line on standard output, a line for each open goal "
+                   "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")
     p.set_defaults(fn=cmd_prove)
 
     p = sub.add_parser(

@@ -460,6 +460,9 @@ class Hardening(ProveBase):
         self.exec.say_on = ("theorem", "note: this build checks no proof, so nothing in it is proved.\n")
         self.prove_refused(pkg, "said that it checks no proof", status=101)
 
+    # Windows has no `fcntl`, and `prove` takes no lock there. The test puts a stand-in for it in `sys.modules`,
+    # which gets as far as `os.O_NOFOLLOW`, that Windows does not have: a fault of the test, not of `prove`.
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "the lock is taken only where os.O_NOFOLLOW and fcntl are")
     def test_a_second_command_in_the_same_target_folder_is_refused(self):
         pkg = self.two_files()
         fake = mock.Mock()
