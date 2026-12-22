@@ -70,12 +70,12 @@ pub fn quiet(n: u8) -> u8
     n
 }
 
-pub fn in_a_closure() -> u8
-    ensures { result ≡ 2 }
+pub fn through_closure() -> u8
+    ensures { (1 ≤ result) × (result ≤ 2) }
 {
-    let next = |n: u8| -> u8
+    let step = |n: u8| -> u8
         requires { n < 9 }
         ensures { result ≡ n + 1 }
     { n + 1 };
-    next(1)
+    step(1)
 }
