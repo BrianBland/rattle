@@ -88,6 +88,8 @@ CRATES=(
   "serverless:serverless:http,json,server,client"
   "azure-blob:azure_blob:crypto,datetime,client"
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
+  "aws:aws:client,json,object_store"
+  "aws-live:aws_live:client,json,object_store,secrets,monitoring,postgres,datetime,tls,aws"
 )
 
 # A typo must not report success without running any tests. Check the
