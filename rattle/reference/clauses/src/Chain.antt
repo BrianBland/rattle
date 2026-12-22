@@ -15,10 +15,10 @@ from std.List use [], ◌∷◌
 
 -- The marks of each crate's root.
 abbrev pub core : Marks
-core = record { is_total = true; never_panics = true }
+core = record { is_total = true; never_panics = true; is_core = true }
 
 abbrev pub shapes : Marks
-shapes = record { is_total = false; never_panics = false }
+shapes = record { is_total = false; never_panics = false; is_core = false }
 
 mod _ where
   unfolding
@@ -148,102 +148,102 @@ mod _ where
     Rattle.syntax.specs.Tokens.word_end
     Rattle.syntax.specs.Tokens.word_token
 
-  pub array-impl-T-N-as_slice : (T : Type 0) (N : ℕ) (self : RefValue (List T)) (result : RefValue (List T)) →
-      Says core Texts.array-impl-T-N-as_slice (only T) [ nat, shared (list (parameter 0)) ] (shared (list (parameter 0))) result (N, (self, tt)) (Compiler.array-impl-T-N-as_slice T N self result)
-  array-impl-T-N-as_slice T N self result = says (get (read_item core Texts.array-impl-T-N-as_slice)) refl
+  pub array-impl-T-N-as_slice : (usize_bits : ℕ) (T : Type 0) (N : ℕ) (self : RefValue (List T)) (result : RefValue (List T)) →
+      Says core Texts.array-impl-T-N-as_slice (only T) [ nat, shared (list (parameter 0)) ] (shared (list (parameter 0))) result (N, (self, usize_bits)) (Compiler.array-impl-T-N-as_slice T N self result)
+  array-impl-T-N-as_slice usize_bits T N self result = says (get (read_item core Texts.array-impl-T-N-as_slice)) refl
 
-  pub char-impl-char-from_u32_unchecked : (code : ℕ) (result : ℕ) →
-      Says core Texts.char-impl-char-from_u32_unchecked (only ⊤) [ nat ] nat result (code, tt) (Compiler.char-impl-char-from_u32_unchecked code result)
-  char-impl-char-from_u32_unchecked code result = says (get (read_item core Texts.char-impl-char-from_u32_unchecked)) refl
+  pub char-impl-char-from_u32_unchecked : (usize_bits : ℕ) (code : ℕ) (result : ℕ) →
+      Says core Texts.char-impl-char-from_u32_unchecked (only ⊤) [ nat ] nat result (code, usize_bits) (Compiler.char-impl-char-from_u32_unchecked code result)
+  char-impl-char-from_u32_unchecked usize_bits code result = says (get (read_item core Texts.char-impl-char-from_u32_unchecked)) refl
 
-  pub cmp-impl-u32-min : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.cmp-impl-u32-min (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.cmp-impl-u32-min self other result)
-  cmp-impl-u32-min self other result = says (get (read_item core Texts.cmp-impl-u32-min)) refl
+  pub cmp-impl-u32-min : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.cmp-impl-u32-min (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.cmp-impl-u32-min self other result)
+  cmp-impl-u32-min usize_bits self other result = says (get (read_item core Texts.cmp-impl-u32-min)) refl
 
-  pub cmp-impl-u32-max : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.cmp-impl-u32-max (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.cmp-impl-u32-max self other result)
-  cmp-impl-u32-max self other result = says (get (read_item core Texts.cmp-impl-u32-max)) refl
+  pub cmp-impl-u32-max : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.cmp-impl-u32-max (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.cmp-impl-u32-max self other result)
+  cmp-impl-u32-max usize_bits self other result = says (get (read_item core Texts.cmp-impl-u32-max)) refl
 
-  pub convert-identity : (T : Type 0) (value : T) (result : T) →
-      Says core Texts.convert-identity (only T) [ (parameter 0) ] (parameter 0) result (value, tt) (Compiler.convert-identity T value result)
-  convert-identity T value result = says (get (read_item core Texts.convert-identity)) refl
+  pub convert-identity : (usize_bits : ℕ) (T : Type 0) (value : T) (result : T) →
+      Says core Texts.convert-identity (only T) [ (parameter 0) ] (parameter 0) result (value, usize_bits) (Compiler.convert-identity T value result)
+  convert-identity usize_bits T value result = says (get (read_item core Texts.convert-identity)) refl
 
-  pub hint-assert_unchecked : (condition : Bool) (result : ⊤) →
-      Says core Texts.hint-assert_unchecked (only ⊤) [ bool ] unit result (condition, tt) (Compiler.hint-assert_unchecked condition result)
-  hint-assert_unchecked condition result = says (get (read_item core Texts.hint-assert_unchecked)) refl
+  pub hint-assert_unchecked : (usize_bits : ℕ) (condition : Bool) (result : ⊤) →
+      Says core Texts.hint-assert_unchecked (only ⊤) [ bool ] unit result (condition, usize_bits) (Compiler.hint-assert_unchecked condition result)
+  hint-assert_unchecked usize_bits condition result = says (get (read_item core Texts.hint-assert_unchecked)) refl
 
-  pub hint-unreachable_unchecked : (result : ⊤) →
-      Says core Texts.hint-unreachable_unchecked (only ⊤) [] unit result tt (Compiler.hint-unreachable_unchecked result)
-  hint-unreachable_unchecked result = says (get (read_item core Texts.hint-unreachable_unchecked)) refl
+  pub hint-unreachable_unchecked : (usize_bits : ℕ) (result : ⊤) →
+      Says core Texts.hint-unreachable_unchecked (only ⊤) [] unit result usize_bits (Compiler.hint-unreachable_unchecked result)
+  hint-unreachable_unchecked usize_bits result = says (get (read_item core Texts.hint-unreachable_unchecked)) refl
 
-  pub mem-swap : (T : Type 0) (one : MutValue T) (other : MutValue T) (result : ⊤) →
-      Says core Texts.mem-swap (only T) [ unique (parameter 0), unique (parameter 0) ] unit result (one, (other, tt)) (Compiler.mem-swap T one other result)
-  mem-swap T one other result = says (get (read_item core Texts.mem-swap)) refl
+  pub mem-swap : (usize_bits : ℕ) (T : Type 0) (one : MutValue T) (other : MutValue T) (result : ⊤) →
+      Says core Texts.mem-swap (only T) [ unique (parameter 0), unique (parameter 0) ] unit result (one, (other, usize_bits)) (Compiler.mem-swap T one other result)
+  mem-swap usize_bits T one other result = says (get (read_item core Texts.mem-swap)) refl
 
-  pub num-unsigned-arithmetic-impl-u32-abs_diff : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-arithmetic-impl-u32-abs_diff (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-arithmetic-impl-u32-abs_diff self other result)
-  num-unsigned-arithmetic-impl-u32-abs_diff self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-abs_diff)) refl
+  pub num-unsigned-arithmetic-impl-u32-abs_diff : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-arithmetic-impl-u32-abs_diff (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-arithmetic-impl-u32-abs_diff self other result)
+  num-unsigned-arithmetic-impl-u32-abs_diff usize_bits self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-abs_diff)) refl
 
-  pub num-unsigned-arithmetic-impl-u32-midpoint : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-arithmetic-impl-u32-midpoint (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-arithmetic-impl-u32-midpoint self other result)
-  num-unsigned-arithmetic-impl-u32-midpoint self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-midpoint)) refl
+  pub num-unsigned-arithmetic-impl-u32-midpoint : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-arithmetic-impl-u32-midpoint (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-arithmetic-impl-u32-midpoint self other result)
+  num-unsigned-arithmetic-impl-u32-midpoint usize_bits self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-midpoint)) refl
 
-  pub num-unsigned-arithmetic-impl-u16-strict_neg : (self : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-arithmetic-impl-u16-strict_neg (only ⊤) [ nat ] nat result (self, tt) (Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result)
-  num-unsigned-arithmetic-impl-u16-strict_neg self result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u16-strict_neg)) refl
+  pub num-unsigned-arithmetic-impl-u16-strict_neg : (usize_bits : ℕ) (self : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-arithmetic-impl-u16-strict_neg (only ⊤) [ nat ] nat result (self, usize_bits) (Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result)
+  num-unsigned-arithmetic-impl-u16-strict_neg usize_bits self result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u16-strict_neg)) refl
 
-  pub num-unsigned-arithmetic-impl-u32-strict_sub : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-arithmetic-impl-u32-strict_sub (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-arithmetic-impl-u32-strict_sub self other result)
-  num-unsigned-arithmetic-impl-u32-strict_sub self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-strict_sub)) refl
+  pub num-unsigned-arithmetic-impl-u32-strict_sub : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-arithmetic-impl-u32-strict_sub (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-arithmetic-impl-u32-strict_sub self other result)
+  num-unsigned-arithmetic-impl-u32-strict_sub usize_bits self other result = says (get (read_item core Texts.num-unsigned-arithmetic-impl-u32-strict_sub)) refl
 
-  pub num-unsigned-dividing-impl-u32-wrapping_div : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-dividing-impl-u32-wrapping_div (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-dividing-impl-u32-wrapping_div self other result)
-  num-unsigned-dividing-impl-u32-wrapping_div self other result = says (get (read_item core Texts.num-unsigned-dividing-impl-u32-wrapping_div)) refl
+  pub num-unsigned-dividing-impl-u32-wrapping_div : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-dividing-impl-u32-wrapping_div (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-dividing-impl-u32-wrapping_div self other result)
+  num-unsigned-dividing-impl-u32-wrapping_div usize_bits self other result = says (get (read_item core Texts.num-unsigned-dividing-impl-u32-wrapping_div)) refl
 
-  pub num-unsigned-dividing-impl-u64-strict_rem : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-dividing-impl-u64-strict_rem (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-dividing-impl-u64-strict_rem self other result)
-  num-unsigned-dividing-impl-u64-strict_rem self other result = says (get (read_item core Texts.num-unsigned-dividing-impl-u64-strict_rem)) refl
+  pub num-unsigned-dividing-impl-u64-strict_rem : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-dividing-impl-u64-strict_rem (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-dividing-impl-u64-strict_rem self other result)
+  num-unsigned-dividing-impl-u64-strict_rem usize_bits self other result = says (get (read_item core Texts.num-unsigned-dividing-impl-u64-strict_rem)) refl
 
-  pub num-unsigned-powers-impl-u32-isqrt : (self : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-powers-impl-u32-isqrt (only ⊤) [ nat ] nat result (self, tt) (Compiler.num-unsigned-powers-impl-u32-isqrt self result)
-  num-unsigned-powers-impl-u32-isqrt self result = says (get (read_item core Texts.num-unsigned-powers-impl-u32-isqrt)) refl
+  pub num-unsigned-powers-impl-u32-isqrt : (usize_bits : ℕ) (self : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-powers-impl-u32-isqrt (only ⊤) [ nat ] nat result (self, usize_bits) (Compiler.num-unsigned-powers-impl-u32-isqrt self result)
+  num-unsigned-powers-impl-u32-isqrt usize_bits self result = says (get (read_item core Texts.num-unsigned-powers-impl-u32-isqrt)) refl
 
-  pub num-unsigned-shifts-impl-u32-unbounded_shr : (self : ℕ) (amount : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-shifts-impl-u32-unbounded_shr (only ⊤) [ nat, nat ] nat result (self, (amount, tt)) (Compiler.num-unsigned-shifts-impl-u32-unbounded_shr self amount result)
-  num-unsigned-shifts-impl-u32-unbounded_shr self amount result = says (get (read_item core Texts.num-unsigned-shifts-impl-u32-unbounded_shr)) refl
+  pub num-unsigned-shifts-impl-u32-unbounded_shr : (usize_bits : ℕ) (self : ℕ) (amount : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-shifts-impl-u32-unbounded_shr (only ⊤) [ nat, nat ] nat result (self, (amount, usize_bits)) (Compiler.num-unsigned-shifts-impl-u32-unbounded_shr self amount result)
+  num-unsigned-shifts-impl-u32-unbounded_shr usize_bits self amount result = says (get (read_item core Texts.num-unsigned-shifts-impl-u32-unbounded_shr)) refl
 
-  pub num-unsigned-unchecked-impl-u32-unchecked_sub : (self : ℕ) (other : ℕ) (result : ℕ) →
-      Says core Texts.num-unsigned-unchecked-impl-u32-unchecked_sub (only ⊤) [ nat, nat ] nat result (self, (other, tt)) (Compiler.num-unsigned-unchecked-impl-u32-unchecked_sub self other result)
-  num-unsigned-unchecked-impl-u32-unchecked_sub self other result = says (get (read_item core Texts.num-unsigned-unchecked-impl-u32-unchecked_sub)) refl
+  pub num-unsigned-unchecked-impl-u32-unchecked_sub : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+      Says core Texts.num-unsigned-unchecked-impl-u32-unchecked_sub (only ⊤) [ nat, nat ] nat result (self, (other, usize_bits)) (Compiler.num-unsigned-unchecked-impl-u32-unchecked_sub self other result)
+  num-unsigned-unchecked-impl-u32-unchecked_sub usize_bits self other result = says (get (read_item core Texts.num-unsigned-unchecked-impl-u32-unchecked_sub)) refl
 
-  pub ops-shl-shift_amount : (amount : ℕ) (result : ℕ) →
-      Says core Texts.ops-shl-shift_amount (only ⊤) [ nat ] nat result (amount, tt) (Compiler.ops-shl-shift_amount amount result)
-  ops-shl-shift_amount amount result = says (get (read_item core Texts.ops-shl-shift_amount)) refl
+  pub ops-shl-shift_amount : (usize_bits : ℕ) (amount : ℕ) (result : ℕ) →
+      Says core Texts.ops-shl-shift_amount (only ⊤) [ nat ] nat result (amount, usize_bits) (Compiler.ops-shl-shift_amount amount result)
+  ops-shl-shift_amount usize_bits amount result = says (get (read_item core Texts.ops-shl-shift_amount)) refl
 
-  pub slice-views-impl-MutSlice-a-T-as_mut : (T : Type 0) (self : MutValue (List T)) (result : MutValue (List T)) →
-      Says core Texts.slice-views-impl-MutSlice-a-T-as_mut (only T) [ unique (list (parameter 0)) ] (unique (list (parameter 0))) result (self, tt) (Compiler.slice-views-impl-MutSlice-a-T-as_mut T self result)
-  slice-views-impl-MutSlice-a-T-as_mut T self result = says (get (read_item core Texts.slice-views-impl-MutSlice-a-T-as_mut)) refl
+  pub slice-views-impl-MutSlice-a-T-as_mut : (usize_bits : ℕ) (T : Type 0) (self : MutValue (List T)) (result : MutValue (List T)) →
+      Says core Texts.slice-views-impl-MutSlice-a-T-as_mut (only T) [ unique (list (parameter 0)) ] (unique (list (parameter 0))) result (self, usize_bits) (Compiler.slice-views-impl-MutSlice-a-T-as_mut T self result)
+  slice-views-impl-MutSlice-a-T-as_mut usize_bits T self result = says (get (read_item core Texts.slice-views-impl-MutSlice-a-T-as_mut)) refl
 
-  pub max2 : (a : ℕ) (b : ℕ) (result : ℕ) →
-      Says shapes Texts.max2 (only ⊤) [ nat, nat ] nat result (a, (b, tt)) (Compiler.max2 a b result)
-  max2 a b result = says (get (read_item shapes Texts.max2)) refl
+  pub max2 : (usize_bits : ℕ) (a : ℕ) (b : ℕ) (result : ℕ) →
+      Says shapes Texts.max2 (only ⊤) [ nat, nat ] nat result (a, (b, usize_bits)) (Compiler.max2 a b result)
+  max2 usize_bits a b result = says (get (read_item shapes Texts.max2)) refl
 
-  pub pick : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
-      Says shapes Texts.pick (only ⊤) [ nat, nat, bool ] nat result (a, (b, (first, tt))) (Compiler.pick a b first result)
-  pick a b first result = says (get (read_item shapes Texts.pick)) refl
+  pub pick : (usize_bits : ℕ) (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
+      Says shapes Texts.pick (only ⊤) [ nat, nat, bool ] nat result (a, (b, (first, usize_bits))) (Compiler.pick a b first result)
+  pick usize_bits a b first result = says (get (read_item shapes Texts.pick)) refl
 
-  pub half_open : (low : ℕ) (high : ℕ) (result : ℕ) →
-      Says shapes Texts.half_open (only ⊤) [ nat, nat ] nat result (low, (high, tt)) (Compiler.half_open low high result)
-  half_open low high result = says (get (read_item shapes Texts.half_open)) refl
+  pub half_open : (usize_bits : ℕ) (low : ℕ) (high : ℕ) (result : ℕ) →
+      Says shapes Texts.half_open (only ⊤) [ nat, nat ] nat result (low, (high, usize_bits)) (Compiler.half_open low high result)
+  half_open usize_bits low high result = says (get (read_item shapes Texts.half_open)) refl
 
-  pub within : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →
-      Says shapes Texts.within (only ⊤) [ nat, nat, nat ] bool result (value, (low, (high, tt))) (Compiler.within value low high result)
-  within value low high result = says (get (read_item shapes Texts.within)) refl
+  pub within : (usize_bits : ℕ) (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →
+      Says shapes Texts.within (only ⊤) [ nat, nat, nat ] bool result (value, (low, (high, usize_bits))) (Compiler.within value low high result)
+  within usize_bits value low high result = says (get (read_item shapes Texts.within)) refl
 
-  pub first_or : (items : RefValue (List ℕ)) (other : ℕ) (result : ℕ) →
-      Says shapes Texts.first_or (only ⊤) [ shared (list (nat)), nat ] nat result (items, (other, tt)) (Compiler.first_or items other result)
-  first_or items other result = says (get (read_item shapes Texts.first_or)) refl
+  pub first_or : (usize_bits : ℕ) (items : RefValue (List ℕ)) (other : ℕ) (result : ℕ) →
+      Says shapes Texts.first_or (only ⊤) [ shared (list (nat)), nat ] nat result (items, (other, usize_bits)) (Compiler.first_or items other result)
+  first_or usize_bits items other result = says (get (read_item shapes Texts.first_or)) refl
 
-  pub set_both : (left : MutValue ℕ) (right : MutValue ℕ) (value : ℕ) (result : ⊤) →
-      Says shapes Texts.set_both (only ⊤) [ unique (nat), unique (nat), nat ] unit result (left, (right, (value, tt))) (Compiler.set_both left right value result)
-  set_both left right value result = says (get (read_item shapes Texts.set_both)) refl
+  pub set_both : (usize_bits : ℕ) (left : MutValue ℕ) (right : MutValue ℕ) (value : ℕ) (result : ⊤) →
+      Says shapes Texts.set_both (only ⊤) [ unique (nat), unique (nat), nat ] unit result (left, (right, (value, usize_bits))) (Compiler.set_both left right value result)
+  set_both usize_bits left right value result = says (get (read_item shapes Texts.set_both)) refl

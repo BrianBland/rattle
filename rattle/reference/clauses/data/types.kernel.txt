@@ -1,0 +1,6 @@
+"Rattle-core-crate-declarations.slice-MutSlice-Value" = (lam T ((def "RattleGenerated.Logic.Types.Values.mut_slice-Value") T))
+"Rattle-core-crate-declarations.option-Option-Value" = (lam T ((def "Rattle-core-types.option-Option") T))
+"Rattle-core-crate-declarations.slice-RefSlice-Value" = (lam T ((def "RattleGenerated.Logic.Types.Values.ref_slice-Value") T))
+"Rattle-core-crate-declarations.str-RefStr-Value" = ((record "RattleOwnership.References.RefValue") ((data "std.List.Defs.List" 0) (data "Prim.Native.Nat.ℕ")))
+"Rattle-core-crate-declarations.num-nonzero-NonZero-Value" = (lam T (lam T-Inner T))
+"Rattle-core-types.option-Option" = (lam T ((data "std.Option.Option" 0) T))

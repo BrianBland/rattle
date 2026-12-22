@@ -8,12 +8,16 @@
 from Prim.Native.Nat use Ordering, suc, zero, ℕ
 from Prim.Native.String use String, compare
 from RattleClauses.Clauses use at_number, at_sort
-from RattleClauses.Meaning use Types, Value, Values, each, ending, meaning, panicking, statement, value
+from RattleClauses.Meaning use
+    Row, Types, Value, Values, all_meanings, all_values, each, ending, meaning, panicking, statement, usize_bits, value
+from RattleClauses.Operations use
+    Kind, Meanings, Width, at_width, operation, relation, w128, w16, w32, w64, w8, word
 from RattleClauses.Syntax use
-    Binders, Clause, Contract, Limit, Named, Sort, Term, Variable, always, at_least, at_most, bool, both,
-    by_clause, by_mark, differ, either, equal, four, greater, greatest, here, implies, least, length_of, less, list,
-    minus, nat, never, new_of, next, now_of, number, old_of, over, parameter, plus, power, rest, shared, three, times,
-    truth, unique, unit, unsaid, variable
+    Arguments, Binders, Clause, Contract, Limit, Named, Sort, Term, Terms, Variable, always, and_clause, and_term,
+    and_value, at_bits, at_least, at_most, bool, both, by_clause, by_mark, called, differ, either, equal, fails,
+    first_of, four, greater, greatest, here, implies, integer, least, length_of, less, list, minus, nat, never, new_of,
+    next, no_more, no_terms, none_of, now_of, number, old_of, option, over, pair, parameter, plus, power, rest,
+    second_of, shared, stated, three, times, truth, unique, unit, unsaid, variable, where_is, word_bits
 from RattleGenerated.Prelude use
     List, length, max, min, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌≡◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from native.Decide use ℕ_discrete
@@ -56,41 +60,28 @@ abbrev pub the_new : {T : Types} → Total T → Total T
 the_new (unique s, r) = (s, r.new)
 the_new x = x
 
+abbrev pub the_first : {T : Types} → Total T → Total T
+the_first (pair s t, p) = (s, p.0)
+the_first x = x
+
+abbrev pub the_second : {T : Types} → Total T → Total T
+the_second (pair s t, p) = (t, p.1)
+the_second x = x
+
 abbrev pub ap_two {ℓ} : {A B : Type 0} {C : Type ℓ} (f : A → B → C) {a c : A} {b d : B} → a ≡ c → b ≡ d → f a b ≡ f c d
 ap_two f p q = λ i. f (p i) (q i)
 
-abbrev pub with_both {ℓ} : {A B C : Type ℓ} → Option A → Option B → (A → B → C) → Option C
+abbrev pub with_both {ℓ₁ ℓ₂ ℓ₃} : {A : Type ℓ₁} {B : Type ℓ₂} {C : Type ℓ₃} → Option A → Option B → (A → B → C) → Option C
 with_both (some a) (some b) f = some (f a b)
 with_both _ _ f = none
 
-abbrev pub pair {ℓ} : {A B : Type ℓ} → Option A → Option B → Option (A × B)
-pair (some a) (some b) = some (a, b)
-pair _ _ = none
+abbrev pub two_of {ℓ} : {A B : Type ℓ} → Option A → Option B → Option (A × B)
+two_of (some a) (some b) = some (a, b)
+two_of _ _ = none
 
 abbrev pub if_equal {ℓ} : {A : Type 0} {C : Type ℓ} {a b : A} → Dec (a ≡ b) → (a ≡ b → C) → Option C
 if_equal (yes e) f = some (f e)
 if_equal (no _) f = none
-
-abbrev pub same_term : {Γ : Binders} {s t : Sort} (a : Term Γ s) (b : Term Γ t) → Option (Same_terms a b)
-same_term (variable x) (variable y) = same_variable x y
-same_term (number n) (number m) = if_equal (ℕ_discrete n m) λ e T v. ap (λ k. (nat, k)) e
-same_term (truth true) (truth true) = some λ T v. refl
-same_term (truth false) (truth false) = some λ T v. refl
-same_term (plus a b) (plus c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌+◌) (p T v) (q T v)
-same_term (minus a b) (minus c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌-◌) (p T v) (q T v)
-same_term (times a b) (times c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌*◌) (p T v) (q T v)
-same_term (over a b) (over c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌/◌) (p T v) (q T v)
-same_term (rest a b) (rest c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌%◌) (p T v) (q T v)
-same_term (power a b) (power c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌^◌) (p T v) (q T v)
-same_term (least a b) (least c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers min) (p T v) (q T v)
-same_term (greatest a b) (greatest c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers max) (p T v) (q T v)
-same_term (length_of a) (length_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_length (e T v) ]
-same_term (now_of a) (now_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_now (e T v) ]
-same_term (old_of a) (old_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_old (e T v) ]
-same_term (new_of a) (new_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_new (e T v) ]
-same_term _ _ = none
-
--- Clauses
 
 pub at_number-same : (P : ℕ → Type 0) (n : ℕ) (p : P n) → at_number P n n p ≡ some p
 at_number-same P zero p = refl
@@ -98,12 +89,81 @@ at_number-same P (suc n) p = at_number-same (λ k. P (suc k)) n p
 
 pub at_sort-same : (P : Sort → Type 0) (s : Sort) (p : P s) → at_sort P s s p ≡ some p
 at_sort-same P nat p = refl
+at_sort-same P integer p = refl
 at_sort-same P bool p = refl
 at_sort-same P unit p = refl
 at_sort-same P (parameter n) p = at_number-same (λ k. P (parameter k)) n p
 at_sort-same P (list s) p = at_sort-same (λ r. P (list r)) s p
+at_sort-same P (option s) p = at_sort-same (λ r. P (option r)) s p
+at_sort-same P (pair s u) p =
+    ap (λ o. elim o as (λ _. Option (P (pair s u))) [ none ↦ none | some q ↦ at_sort (λ r. P (pair s r)) u u q ])
+      (at_sort-same (λ r. P (pair r u)) s p)
+    ∙ at_sort-same (λ r. P (pair s r)) u p
 at_sort-same P (shared s) p = at_sort-same (λ r. P (shared r)) s p
 at_sort-same P (unique s) p = at_sort-same (λ r. P (unique r)) s p
+
+-- Two values of one sort are equal if they are with their sorts.
+abbrev pub pick_from : {A : Type 0} → A → Option A → A
+pick_from other none = other
+pick_from other (some a) = a
+
+abbrev pub pick : {T : Types} (s : Sort) → Value T s → Total T → Value T s
+pick {T} s other x = pick_from other (at_sort (Value T) x.0 s x.1)
+
+pub pick-same : {T : Types} (s : Sort) (other a : Value T s) → pick {T = T} s other (s, a) ≡ a
+pick-same {T} s other a = ap (pick_from other) (at_sort-same (Value T) s a)
+
+pub without_sorts : {T : Types} (s : Sort) (a b : Value T s) → ◌≡◌ {A = Total T} (s, a) (s, b) → a ≡ b
+without_sorts {T} s a b p = sym (pick-same {T = T} s a a) ∙ ap (pick {T = T} s a) p ∙ pick-same {T = T} s a b
+
+abbrev pub flat {ℓ} : {A : Type ℓ} → Option (Option A) → Option A
+flat (some a) = a
+flat none = none
+
+abbrev pub with_argument {ℓ} : {A : Type 0} {B : A → Type ℓ} (a : A) → Option ((x : A) → B x) → Option (B a)
+with_argument a none = none
+with_argument a (some f) = some (f a)
+
+abbrev mutual
+  pub same_term : {Γ : Binders} {s t : Sort} (a : Term Γ s) (b : Term Γ t) → Option (Same_terms a b)
+  same_term (variable x) (variable y) = same_variable x y
+  same_term (number n) (number m) = if_equal (ℕ_discrete n m) λ e T v. ap (λ k. (nat, k)) e
+  same_term (truth true) (truth true) = some λ T v. refl
+  same_term (truth false) (truth false) = some λ T v. refl
+  same_term (plus a b) (plus c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌+◌) (p T v) (q T v)
+  same_term (minus a b) (minus c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌-◌) (p T v) (q T v)
+  same_term (times a b) (times c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌*◌) (p T v) (q T v)
+  same_term (over a b) (over c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌/◌) (p T v) (q T v)
+  same_term (rest a b) (rest c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌%◌) (p T v) (q T v)
+  same_term (power a b) (power c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers ◌^◌) (p T v) (q T v)
+  same_term (least a b) (least c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers min) (p T v) (q T v)
+  same_term (greatest a b) (greatest c d) = with_both (same_term a c) (same_term b d) λ p q T v. ap_two (on_numbers max) (p T v) (q T v)
+  same_term (length_of a) (length_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_length (e T v) ]
+  same_term (now_of a) (now_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_now (e T v) ]
+  same_term (old_of a) (old_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_old (e T v) ]
+  same_term (new_of a) (new_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_new (e T v) ]
+  same_term (first_of a) (first_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_first (e T v) ]
+  same_term (second_of a) (second_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_second (e T v) ]
+  same_term (none_of s) (none_of t) = at_sort (λ r. Same_terms (none_of s) (none_of r)) s t λ T v. refl
+  same_term word_bits word_bits = some λ T v. refl
+  same_term {Γ} (called f s xs) (called g t ys) =
+      flat (with_argument ys (at_number
+        (λ h. (ys : Terms Γ ((operation h).takes t)) → Option (Same_terms (called f s xs) (called h t ys))) f g
+        λ ys. flat (with_argument ys (at_sort
+          (λ r. (ys : Terms Γ ((operation f).takes r)) → Option (Same_terms (called f s xs) (called f r ys))) s t
+          λ ys. elim (same_terms xs ys) [
+            | none ↦ none
+            | some e ↦ some λ T v. ap (λ r. ((operation f).gives s, (operation f).means T s r)) (e T v) ]))))
+  same_term _ _ = none
+
+  pub same_terms : {Γ ss : Binders} (xs ys : Terms Γ ss) →
+      Option ((T : Types) (v : Values T Γ) → ◌≡◌ {A = Row T ss} (all_values xs v) (all_values ys v))
+  same_terms no_terms no_terms = some λ T v. refl
+  same_terms (and_term {s = s} a xs) (and_term b ys) =
+      with_both (same_term a b) (same_terms xs ys)
+        λ p q T v i. (without_sorts {T = T} s (value a v) (value b v) (p T v) i, q T v i)
+
+-- Clauses
 
 -- `a ≡ b` and `a ≢ b` of values with their sorts.
 abbrev pub equate_at : {T : Types} (s : Sort) → Value T s → Option (Value T s) → Type 0
@@ -132,33 +192,68 @@ abbrev pub same_two : {Γ : Binders} {a b c d : Clause Γ} (f : Type 0 → Type 
     Same_clauses a c → Same_clauses b d → (T : Types) (v : Values T Γ) → f (meaning a v) (meaning b v) ≡ f (meaning c v) (meaning d v)
 same_two f p q T v i = f (p T v i) (q T v i)
 
-abbrev pub same_clause : {Γ : Binders} (c d : Clause Γ) → Option (Same_clauses c d)
-same_clause always always = some λ T v. refl
-same_clause never never = some λ T v. refl
-same_clause (equal s a b) (equal t c d) = with_both (same_term a c) (same_term b d) (same_equation a b c d)
-same_clause (differ s a b) (differ t c d) =
-    with_both (same_term a c) (same_term b d) λ p q T v. ap (λ (A : Type 0). A → ⊥) (same_equation a b c d p q T v)
-same_clause (less a b) (less c d) =
-    with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌<◌) (p T v) (q T v)
-same_clause (at_most a b) (at_most c d) =
-    with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌≤◌) (p T v) (q T v)
-same_clause (greater a b) (greater c d) =
-    with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌>◌) (p T v) (q T v)
-same_clause (at_least a b) (at_least c d) =
-    with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌≥◌) (p T v) (q T v)
-same_clause (both a b) (both c d) =
-    with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i × q T v i
-same_clause (three a b c) (three d e f) =
-    with_both (same_clause a d) (pair (same_clause b e) (same_clause c f))
-      λ p r T v i. p T v i × r.0 T v i × r.1 T v i
-same_clause (four a b c d) (four e f g h) =
-    with_both (pair (same_clause a e) (same_clause b f)) (pair (same_clause c g) (same_clause d h))
-      λ l r T v i. l.0 T v i × l.1 T v i × r.0 T v i × r.1 T v i
-same_clause (either a b) (either c d) =
-    with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i ⊎ q T v i
-same_clause (implies a b) (implies c d) =
-    with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i → q T v i
-same_clause _ _ = none
+abbrev pub same_width : (w u : Width) → Option (w ≡ u)
+same_width w8 w8 = some refl
+same_width w16 w16 = some refl
+same_width w32 w32 = some refl
+same_width w64 w64 = some refl
+same_width w128 w128 = some refl
+same_width word word = some refl
+same_width _ _ = none
+
+abbrev mutual
+  pub same_clause : {Γ : Binders} (c d : Clause Γ) → Option (Same_clauses c d)
+  same_clause always always = some λ T v. refl
+  same_clause never never = some λ T v. refl
+  same_clause (equal s a b) (equal t c d) = with_both (same_term a c) (same_term b d) (same_equation a b c d)
+  same_clause (differ s a b) (differ t c d) =
+      with_both (same_term a c) (same_term b d) λ p q T v. ap (λ (A : Type 0). A → ⊥) (same_equation a b c d p q T v)
+  same_clause (less a b) (less c d) =
+      with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌<◌) (p T v) (q T v)
+  same_clause (at_most a b) (at_most c d) =
+      with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌≤◌) (p T v) (q T v)
+  same_clause (greater a b) (greater c d) =
+      with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌>◌) (p T v) (q T v)
+  same_clause (at_least a b) (at_least c d) =
+      with_both (same_term a c) (same_term b d) λ p q T v. ap_two (relate ◌≥◌) (p T v) (q T v)
+  same_clause (both a b) (both c d) =
+      with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i × q T v i
+  same_clause (three a b c) (three d e f) =
+      with_both (same_clause a d) (two_of (same_clause b e) (same_clause c f))
+        λ p r T v i. p T v i × r.0 T v i × r.1 T v i
+  same_clause (four a b c d) (four e f g h) =
+      with_both (two_of (same_clause a e) (same_clause b f)) (two_of (same_clause c g) (same_clause d h))
+        λ l r T v i. l.0 T v i × l.1 T v i × r.0 T v i × r.1 T v i
+  same_clause (either a b) (either c d) =
+      with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i ⊎ q T v i
+  same_clause (implies a b) (implies c d) =
+      with_both (same_clause a c) (same_clause b d) λ p q T v i. p T v i → q T v i
+  same_clause (fails a) (fails b) = elim (same_clause a b) [ none ↦ none | some e ↦ some λ T v. ap (λ A. ¬ A) (e T v) ]
+  same_clause {Γ} (stated r s xs) (stated q t ys) =
+      flat (with_argument ys (at_number
+        (λ h. (ys : Arguments Γ ((relation h).takes t)) → Option (Same_clauses (stated r s xs) (stated h t ys))) r q
+        λ ys. flat (with_argument ys (at_sort
+          (λ u. (ys : Arguments Γ ((relation r).takes u)) → Option (Same_clauses (stated r s xs) (stated r u ys))) s t
+          λ ys. elim (same_arguments xs ys) [
+            | none ↦ none
+            | some e ↦ some λ T v. ap ((relation r).means T s) (e T v) ]))))
+  same_clause {Γ} (where_is s a c) (where_is t b d) =
+      flat (with_argument (b, d) (at_sort
+        (λ r. (it : Term Γ r × Clause (r ∷ Γ)) → Option (Same_clauses (where_is s a c) (where_is r it.0 it.1))) s t
+        λ it. with_both (same_term a it.0) (same_clause c it.1) λ p q T v.
+          q T (value a v, v) ∙ ap (λ x. meaning it.1 (x, v)) (without_sorts {T = T} s (value a v) (value it.0 v) (p T v))))
+  same_clause (at_bits w c) (at_bits u d) =
+      with_both (same_width w u) (same_clause c d) λ p q T v i. at_width (p i) (usize_bits v) λ bits. q T (bits, v) i
+  same_clause _ _ = none
+
+  pub same_arguments : {Γ : Binders} {ks : List Kind} (xs ys : Arguments Γ ks) →
+      Option ((T : Types) (v : Values T Γ) → ◌≡◌ {A = Meanings T ks} (all_meanings xs v) (all_meanings ys v))
+  same_arguments no_more no_more = some λ T v. refl
+  same_arguments (and_value {s = s} a xs) (and_value b ys) =
+      with_both (same_term a b) (same_arguments xs ys)
+        λ p q T v i. (without_sorts {T = T} s (value a v) (value b v) (p T v) i, q T v i)
+  same_arguments (and_clause c xs) (and_clause d ys) =
+      with_both (same_clause c d) (same_arguments xs ys) λ p q T v i. (p T v i, q T v i)
 
 -- Contracts
 
@@ -199,8 +294,8 @@ Agree {Γ} {s} c d = (T : Types) (result : Value T s) (v : Values T Γ) → stat
 
 abbrev pub same : {Γ : Binders} {s : Sort} (c d : Contract Γ s) → Option (Agree c d)
 same c d =
-    with_both (pair (same_each c.requires d.requires) (same_each c.ensures d.ensures))
-      (pair (same_ending c.ends d.ends) (same_panicking c.panics d.panics))
+    with_both (two_of (same_each c.requires d.requires) (same_each c.ensures d.ensures))
+      (two_of (same_ending c.ends d.ends) (same_panicking c.panics d.panics))
       λ l r T result v i. record {
         requires = l.0 T v i;
         ensures = l.1 T (result, v) i;

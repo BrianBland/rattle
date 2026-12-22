@@ -4,71 +4,80 @@
 -- What a clause states. The operators are those that a clause's text gets from `RattleGenerated.Prelude`, and the
 -- references are the logic's own records, so nothing is defined again here.
 from Prim.Native.String use String
+from RattleClauses.Operations use Kind, Meanings, at_width, operation, relation
 from RattleClauses.Syntax use
-    Binders, Clause, Contract, Limit, Named, Sort, Term, Variable, always, at_least, at_most, bool, both,
-    by_clause, by_mark, differ, either, equal, four, greater, greatest, here, implies, least, length_of, less, list,
-    minus, nat, never, new_of, next, now_of, number, old_of, parameter, over, plus, power, rest, shared, three, times,
-    truth, unique, unit, unsaid, variable
+    Arguments, Binders, Clause, Contract, Limit, Named, Sort, Term, Terms, Variable, always, and_clause, and_term,
+    and_value, at_bits, at_least, at_most, both, by_clause, by_mark, called, differ, either, equal, fails, first_of, four,
+    greater, greatest, here, implies, least, length_of, less, minus, never, new_of, next, no_more, no_terms, none_of,
+    now_of, number, old_of, over, plus, power, rest, second_of, stated, three, times, truth, unsaid, variable, where_is,
+    word_bits
 from RattleGenerated.Logic.Claims use AllOf, AnyOf
 from RattleGenerated.Prelude use
-    Bool, List, length, max, min, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌,
-    ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+    List, length, max, min, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from RattleOwnership.Formula.Forms use Never, Trivial
-from RattleOwnership.References use MutValue, RefValue
 from std.List use [], map, ◌∷◌
-
--- The type that each type parameter stands for.
-abbrev pub Types : Type 1
-Types = ℕ → Type 0
-
-abbrev pub Value : Types → Sort → Type 0
-Value T nat = ℕ
-Value T bool = Bool
-Value T unit = ⊤
-Value T (parameter k) = T k
-Value T (list s) = List (Value T s)
-Value T (shared s) = RefValue (Value T s)
-Value T (unique s) = MutValue (Value T s)
-
-abbrev pub Values : Types → Binders → Type 0
-Values T [] = ⊤
-Values T (s ∷ Γ) = Value T s × Values T Γ
+from std.Option use none
+pub from RattleClauses.Sorts use Row, Types, Value, Values
 
 abbrev pub look : {T : Types} {Γ : Binders} {s : Sort} → Variable Γ s → Values T Γ → Value T s
 look here v = v.0
 look (next x) v = look x v.1
 
-abbrev pub value : {T : Types} {Γ : Binders} {s : Sort} → Term Γ s → Values T Γ → Value T s
-value (variable x) v = look x v
-value (number n) v = n
-value (truth b) v = b
-value (plus a b) v = value a v + value b v
-value (minus a b) v = value a v - value b v
-value (times a b) v = value a v * value b v
-value (over a b) v = value a v / value b v
-value (rest a b) v = value a v % value b v
-value (power a b) v = value a v ^ value b v
-value (least a b) v = min (value a v) (value b v)
-value (greatest a b) v = max (value a v) (value b v)
-value (length_of a) v = length (value a v)
-value (now_of a) v = (value a v).now
-value (old_of a) v = (value a v).old
-value (new_of a) v = (value a v).new
+abbrev pub usize_bits : {T : Types} {Γ : Binders} → Values T Γ → ℕ
+usize_bits {Γ = []} v = v
+usize_bits {Γ = _ ∷ Γ} v = usize_bits {Γ = Γ} v.1
 
-abbrev pub meaning : {T : Types} {Γ : Binders} → Clause Γ → Values T Γ → Type 0
-meaning always v = ⊤
-meaning never v = ⊥
-meaning {T} (equal s a b) v = ◌≡◌ {A = Value T s} (value a v) (value b v)
-meaning {T} (differ s a b) v = ◌≢◌ {A = Value T s} (value a v) (value b v)
-meaning (less a b) v = value a v < value b v
-meaning (at_most a b) v = value a v ≤ value b v
-meaning (greater a b) v = value a v > value b v
-meaning (at_least a b) v = value a v ≥ value b v
-meaning (both a b) v = meaning a v × meaning b v
-meaning (three a b c) v = meaning a v × meaning b v × meaning c v
-meaning (four a b c d) v = meaning a v × meaning b v × meaning c v × meaning d v
-meaning (either a b) v = meaning a v ⊎ meaning b v
-meaning (implies a b) v = meaning a v → meaning b v
+abbrev mutual
+  pub value : {T : Types} {Γ : Binders} {s : Sort} → Term Γ s → Values T Γ → Value T s
+  value (variable x) v = look x v
+  value (number n) v = n
+  value (truth b) v = b
+  value (plus a b) v = value a v + value b v
+  value (minus a b) v = value a v - value b v
+  value (times a b) v = value a v * value b v
+  value (over a b) v = value a v / value b v
+  value (rest a b) v = value a v % value b v
+  value (power a b) v = value a v ^ value b v
+  value (least a b) v = min (value a v) (value b v)
+  value (greatest a b) v = max (value a v) (value b v)
+  value (length_of a) v = length (value a v)
+  value (now_of a) v = (value a v).now
+  value (old_of a) v = (value a v).old
+  value (new_of a) v = (value a v).new
+  value (first_of a) v = (value a v).0
+  value (second_of a) v = (value a v).1
+  value (none_of s) v = none
+  value word_bits v = usize_bits v
+  value {T} (called f s xs) v = (operation f).means T s (all_values xs v)
+
+  pub all_values : {T : Types} {Γ ss : Binders} → Terms Γ ss → Values T Γ → Row T ss
+  all_values no_terms v = tt
+  all_values (and_term a xs) v = (value a v, all_values xs v)
+
+abbrev mutual
+  pub meaning : {T : Types} {Γ : Binders} → Clause Γ → Values T Γ → Type 0
+  meaning always v = ⊤
+  meaning never v = ⊥
+  meaning {T} (equal s a b) v = ◌≡◌ {A = Value T s} (value a v) (value b v)
+  meaning {T} (differ s a b) v = ◌≢◌ {A = Value T s} (value a v) (value b v)
+  meaning (less a b) v = value a v < value b v
+  meaning (at_most a b) v = value a v ≤ value b v
+  meaning (greater a b) v = value a v > value b v
+  meaning (at_least a b) v = value a v ≥ value b v
+  meaning (both a b) v = meaning a v × meaning b v
+  meaning (three a b c) v = meaning a v × meaning b v × meaning c v
+  meaning (four a b c d) v = meaning a v × meaning b v × meaning c v × meaning d v
+  meaning (either a b) v = meaning a v ⊎ meaning b v
+  meaning (implies a b) v = meaning a v → meaning b v
+  meaning (fails a) v = ¬ meaning a v
+  meaning {T} (stated r s xs) v = (relation r).means T s (all_meanings xs v)
+  meaning (where_is s a c) v = meaning c (value a v, v)
+  meaning (at_bits w c) v = at_width w (usize_bits v) λ bits. meaning c (bits, v)
+
+  pub all_meanings : {T : Types} {Γ : Binders} {ks : List Kind} → Arguments Γ ks → Values T Γ → Meanings T ks
+  all_meanings no_more v = tt
+  all_meanings (and_value a xs) v = (value a v, all_meanings xs v)
+  all_meanings (and_clause c xs) v = (meaning c v, all_meanings xs v)
 
 -- What a contract makes AnTT prove of one call: each clause's statement under its name, when the call ends and when it
 -- may panic. The compiler's terms have the same parts, so a clause that is lost, renamed or moved shows.

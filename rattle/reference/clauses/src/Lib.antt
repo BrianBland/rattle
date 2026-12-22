@@ -2,6 +2,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Whether the contract that AnTT is given is the one that the source says. README.md says what a pass means.
+pub mod Sorts
+pub mod Operations
 pub mod Syntax
 pub mod Meaning
 pub mod Statements

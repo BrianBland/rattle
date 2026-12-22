@@ -16,29 +16,50 @@ import collections, json, os, re, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(100000)
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bodies/tools'))
+import items
 from chain import marks, unfolding
-from statements import Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
+from statements import OPERATIONS, Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
 from statements_to_antt import HEAD as STATEMENTS_HEAD, source
 from texts import HERE, Crate, as_antt, indent
 
 KEYWORDS = ('requires', 'ensures', 'total_if', 'panics_only_if')
-SYNTAX = ('Contract, always, at_least, at_most, bool, both, by_clause, by_mark, differ, either, equal, four, greater, '
-          'greatest, here, implies, least, length_of, less, list, minus, nat, never, new_of, next, now_of, number, '
-          'old_of, over, parameter, plus, power, rest, shared, three, times, truth, unique, unit, unsaid, variable')
+SYNTAX = ('Arguments, Contract, Terms, always, and_clause, and_term, and_value, at_bits, at_least, at_most, bool, both, by_clause, '
+          'by_mark, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, integer, least, '
+          'length_of, less, list, minus, nat, never, new_of, next, no_more, no_terms, none_of, now_of, number, old_of, option, '
+          'over, pair, parameter, plus, power, rest, second_of, shared, stated, three, times, truth, unique, unit, unsaid, '
+          'variable, where_is, word_bits')
+# What the statements of a whole crate may name, besides what src/Statements.antt does.
+MORE = '''use Rattle.core.specs.Numbers.BitOrder as BitOrder
+use Rattle.core.specs.Numbers.Bits as Bits
+use Rattle.core.specs.Numbers.Int as Int
+use Rattle.core.specs.Numbers.Int.Widths as Widths
+use Rattle.core.specs.Numbers.Unsigned as Unsigned
+from RattleGenerated.Logic use cons, nil
+from RattleGenerated.Logic.Types.Values use TupleOf
+from RattleIntegers.Integer use ltb_ℤ, magnitude, neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, leb, ltb
+from std.Option use Option, none, some
+'''
 IMPORTS = f'''use RattleReport.Statements as Compiler
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 from RattleClauses.Check use Verdict, check_clauses, validated-says
 from RattleClauses.Functions use Marks
 from RattleClauses.Meaning use statement
+from RattleClauses.Operations use w128, w16, w32, w64, w8, word
 from RattleClauses.Says use Says
 from RattleClauses.Summary use Summary, given, summarize
 from RattleClauses.Syntax use {SYNTAX}
 from RattleClauses.Words use Text
+from RattleGenerated.Logic use cons, nil
+from RattleGenerated.Logic.Types.Values use TupleOf
 from RattleGenerated.Prelude use Bool, List, ⊤, ◌≡◌
+from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use MutValue, RefValue
 from std.Bool use false, true
 from std.List use [], ◌∷◌
+from std.Option use Option
 from std.Path use refl
 '''
 
@@ -68,9 +89,16 @@ def block():
 def numbers(contract, text):
     """What to try for a counterexample, of both sides. A power of a large number is never computed."""
     clauses = ' '.join(re.findall(r'^ *(?:requires|ensures|total_if|panics_only_if)\b(.*)$', text, re.M))
+    # A bit function of `specs` counts up to its argument, which may be a negative number's 2 ^ 128 - 1 in a wrong clause.
+    # So may a power that stands in a wrong place, such as that of a width. Without a value to try, a clause that differs is
+    # undecided and not a mismatch.
+    counting = '|'.join(str(row.number) for it, row in OPERATIONS.items() if it.startswith(('Bits.', 'BitOrder.')))
+    if re.search(rf'called (?:{counting}) |and_term \(power ', contract) or re.search(r'\bspecs(?:\.bit|::Numbers::Bit)', clauses):
+        return '[]'
     found = {int(it) for it in re.findall(r'number (\d+)', contract)}
     found |= {int(it, 0) for it in re.findall(r'(?<![\w.])(0x[0-9a-f]+|[1-9]\d*)\b', clauses)}
-    if re.search(r'power \([^()]*\) \((?!number)', contract) or re.search(r'\^ [a-z(]', clauses):
+    # Nor is a function of `specs`, which may count up to a large number.
+    if re.search(r'power \([^()]*\) \((?!number)|called ', contract) or re.search(r'\^ [a-z(]|\bspecs\b', clauses):
         found = {it for it in found if it <= 64}
     near = sorted({n + k for n in found for k in (-1, 0, 1) if n + k >= 0} - {0, 1, 2, 3})
     return '[ ' + ', '.join(map(str, [0, 1, 2, 3] + near[:10])) + ' ]'
@@ -85,6 +113,17 @@ def clauses_in(text):
     end = next((k for k in range(at, len(lines)) if lines[k] == ' ' * indent(lines[at]) + '{'), at)
     header = '\n'.join(re.sub(r'//.*', '', line) for line in lines[at:end + 1])
     return re.findall(r'(?<![\w-])(requires\*?|ensures\*?|total_if|panics_only_if|spec)(?=[^\w-][^{};]*\{)', header)
+
+def text_for(texts, expanded, name):
+    """The function's text as it stands in the file, or as a macro of the crate writes it, or None and why."""
+    text, why = texts.text(name)
+    if text is not None and '$' not in text:
+        return text, None
+    it = expanded.items.get(name)
+    if it is None or it.kind != 'fn' or it.is_unplain or it.has_cfg or it.owner and not it.head:
+        return None, why or 'a macro that is not read'
+    text = it.render(it.toks)
+    return (None, 'a macro that is not read') if '$' in text else (text, None)
 
 def without_clause(contracts, texts, name):
     """The outcome of a function for which the compiler shows no clause as it was written."""
@@ -114,9 +153,9 @@ def why_not(contracts, name, unknown):
 def values(it):
     """`statement`'s arguments for the `Statement` it."""
     types = [name for name, text in it.binders if text == 'Type 0']
-    rest = 'tt'
+    rest = 'usize_bits'
     for name, text in reversed(it.binders):
-        if text != 'Type 0':
+        if text != 'Type 0' and name != 'usize_bits':
             rest = f'({name}, {rest})'
     return ('given [ ' + ', '.join(types) + ' ]' if types else 'given []'), rest
 
@@ -124,8 +163,10 @@ def case(own, it, contract, text_of, sorts, result, tried):
     """The declarations for one function: the compiler's contract, that it is the compiler's, and the verdict."""
     taken = set(re.findall(r'[\w-]+', IMPORTS))  # A parameter's name may be one of these, and any other will do.
     it = it._replace(binders=[(f'{name}-given' if name in taken else name, ty) for name, ty in it.binders])
-    binders = ' '.join(f'({name} : {ty})' for name, ty in it.binders + [('result', it.result)])
-    names = ' '.join(name for name, _ in it.binders + [('result', it.result)])
+    names = ' '.join(name for name, _ in it.binders + [('result', it.result)])  # of the compiler's statement
+    every = ([] if it.binders[:1] == [('usize_bits', 'ℕ')] else [('usize_bits', 'ℕ')]) + it.binders + [('result', it.result)]
+    binders = ' '.join(f'({name} : {ty})' for name, ty in every)
+    own_names = ' '.join(name for name, _ in every)
     types, v = values(it)
     return f'''
 abbrev pub {own}-theirs : Contract {sorts} ({result})
@@ -133,28 +174,28 @@ abbrev pub {own}-theirs : Contract {sorts} ({result})
 ''', f'''
 pub {own}-moved : {binders} →
     statement {{T = {types}}} {own}-theirs result {v} ≡ Compiler.{it.name} {names}
-{own}-moved {names} = refl
+{own}-moved {own_names} = refl
 ''', f'summarize (check_clauses crate {text_of} {own}-theirs {tried})', f'''
   pub {own} : {binders} →
       Says crate {text_of} ({types}) {sorts} ({result}) result {v} (Compiler.{it.name} {names})
-  {own} {names} =
+  {own} {own_names} =
       validated-says (check_clauses crate {text_of} {own}-theirs {tried}) refl
-        ({types}) result {v} (Compiler.{it.name} {names}) ({own}-moved {names})
+        ({types}) result {v} (Compiler.{it.name} {names}) ({own}-moved {own_names})
 '''
 
 def shown(text):
     """A counterexample in words: `differs "ensures" (at_values …)`."""
     text = re.sub(r'\b[\w.]+\.(?=\w)', '', text)
     if m := re.match(r'differs "(\w+)" (.*)$', text):
-        found = re.findall(r'number (\d+)|(true|false)', m[2])
+        found = re.findall(r'(number|negative) (\d+)|(true|false)', m[2])
         if 'at_values' in m[2]:
-            return f'{m[1]}: ' + ', '.join(a or b for a, b in found)
+            return f'{m[1]}: ' + ', '.join(b and '-' * (a == 'negative') + b or c for a, b, c in found)
         return f'{m[1]}: {m[2].replace("_", " ")}'
     return text
 
 def compute(work, asked):
     """{name: summary} for the verdicts, as antt computes them."""
-    done = antt(work, 'nf', 'src/Report.antt', 'all')
+    done = antt(work, 'nf', '--step-limit', '4000000000', 'src/Report.antt', 'all')
     text = re.sub(r'\s+', ' ', done.stdout)
     # `("NAME", summary) ∷ ("NAME", summary) ∷ … ∷ []`
     found = dict(re.findall(r'\("([^"]+)", ((?:(?! ∷ (?:\("|\[\])).)*)\)(?= ∷ )', text))
@@ -167,7 +208,7 @@ LIB = '-- Written by tools/report.py.\n'
 def main():
     crate, root, work, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     project(work, 'RattleReport')
-    contracts, texts = Contracts(kernels), Crate(root)
+    contracts, texts, expanded = Contracts(kernels), Crate(root), items.Crate(root)
     names = [it for it in contracts.functions() if has_clause(contracts, it)]
     outcome, chosen = {it: without_clause(contracts, texts, it) for it in contracts.functions() if it not in set(names)}, []
     for name in names:
@@ -177,7 +218,7 @@ def main():
         except Unknown as unknown:
             outcome[name] = 'unvalidated: ' + why_not(contracts, name, unknown)
             continue
-        text, why = texts.text(name)
+        text, why = text_for(texts, expanded, name)
         if text is None:
             outcome[name] = f'unvalidated: {why}'
         else:
@@ -191,7 +232,7 @@ def main():
             for it in open(path, encoding='utf-8'):
                 if (m := line.match(it)) and m[1] in kept:
                     out.write(it)
-    write(work, 'Statements', STATEMENTS_HEAD + ''.join(source(it) for _, it, *_ in chosen))
+    write(work, 'Statements', STATEMENTS_HEAD + MORE + ''.join(source(it) for _, it, *_ in chosen))
     cases = {name: case(name, it, contract, f'{name}-text', sorts, result, numbers(contract, text))
              for name, it, sorts, result, contract, text in chosen}
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))

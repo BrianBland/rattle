@@ -61,7 +61,8 @@ def mistakes(text):
         if m[1] in ('requires', 'ensures'):
             yield 'unread: an IO clause', *(m.span(2) if m[2] else (m.end(1), m.end(1))), ' io'
         yield 'unread: a star', m.end(1), m.end(1), '*'
-        yield 'unread: another operator', start, m.end(3), f'¬ ({said})'
+        yield 'a negation', start, m.end(3), f'¬ ({said})'
+        yield 'unread: another operator', start, m.end(3), f'({said}) ↔ ({said})'
         for it in re.finditer(r'(?<![\w.)] )\b([\w.]+) ([-<≤/%]) ([\w.]+)\b(?! [-*/%^+(\w])', said):
             if it[1] != it[3]:
                 yield 'swapped operands', start + it.start(), start + it.end(), f'{it[3]} {it[2]} {it[1]}'

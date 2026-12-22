@@ -31,9 +31,9 @@ array-impl-T-N-as_slice = record {
   panics = by_mark;
 }
 
-pub array-impl-T-N-as_slice-same : (T : Type 0) (N : ℕ) (self : RefValue (List T)) (result : RefValue (List T)) →
-    statement {T = only T} array-impl-T-N-as_slice result (N, (self, tt)) ≡ Compiler.array-impl-T-N-as_slice T N self result
-array-impl-T-N-as_slice-same T N self result = refl
+pub array-impl-T-N-as_slice-same : (usize_bits : ℕ) (T : Type 0) (N : ℕ) (self : RefValue (List T)) (result : RefValue (List T)) →
+    statement {T = only T} array-impl-T-N-as_slice result (N, (self, usize_bits)) ≡ Compiler.array-impl-T-N-as_slice T N self result
+array-impl-T-N-as_slice-same usize_bits T N self result = refl
 
 -- library/core/src/char.rt: `requires { code < 0x110000 × (0xd800 ≤ code → 0xe000 ≤ code) } ensures { result ≡ code }`
 abbrev pub char-impl-char-from_u32_unchecked : Contract [ nat ] nat
@@ -44,9 +44,9 @@ char-impl-char-from_u32_unchecked = record {
   panics = by_mark;
 }
 
-pub char-impl-char-from_u32_unchecked-same : (code : ℕ) (result : ℕ) →
-    statement {T = only ⊤} char-impl-char-from_u32_unchecked result (code, tt) ≡ Compiler.char-impl-char-from_u32_unchecked code result
-char-impl-char-from_u32_unchecked-same code result = refl
+pub char-impl-char-from_u32_unchecked-same : (usize_bits : ℕ) (code : ℕ) (result : ℕ) →
+    statement {T = only ⊤} char-impl-char-from_u32_unchecked result (code, usize_bits) ≡ Compiler.char-impl-char-from_u32_unchecked code result
+char-impl-char-from_u32_unchecked-same usize_bits code result = refl
 
 -- library/core/src/cmp.rt: `ensures { result ≡ min self other }`
 abbrev pub cmp-impl-u32-min : Contract [ nat, nat ] nat
@@ -57,9 +57,9 @@ cmp-impl-u32-min = record {
   panics = by_mark;
 }
 
-pub cmp-impl-u32-min-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} cmp-impl-u32-min result (self, (other, tt)) ≡ Compiler.cmp-impl-u32-min self other result
-cmp-impl-u32-min-same self other result = refl
+pub cmp-impl-u32-min-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} cmp-impl-u32-min result (self, (other, usize_bits)) ≡ Compiler.cmp-impl-u32-min self other result
+cmp-impl-u32-min-same usize_bits self other result = refl
 
 -- library/core/src/cmp.rt: `ensures { result ≡ max self other }`
 abbrev pub cmp-impl-u32-max : Contract [ nat, nat ] nat
@@ -70,9 +70,9 @@ cmp-impl-u32-max = record {
   panics = by_mark;
 }
 
-pub cmp-impl-u32-max-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} cmp-impl-u32-max result (self, (other, tt)) ≡ Compiler.cmp-impl-u32-max self other result
-cmp-impl-u32-max-same self other result = refl
+pub cmp-impl-u32-max-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} cmp-impl-u32-max result (self, (other, usize_bits)) ≡ Compiler.cmp-impl-u32-max self other result
+cmp-impl-u32-max-same usize_bits self other result = refl
 
 -- library/core/src/convert.rt: `ensures { result ≡ value }`
 abbrev pub convert-identity : Contract [ (parameter 0) ] (parameter 0)
@@ -83,9 +83,9 @@ convert-identity = record {
   panics = by_mark;
 }
 
-pub convert-identity-same : (T : Type 0) (value : T) (result : T) →
-    statement {T = only T} convert-identity result (value, tt) ≡ Compiler.convert-identity T value result
-convert-identity-same T value result = refl
+pub convert-identity-same : (usize_bits : ℕ) (T : Type 0) (value : T) (result : T) →
+    statement {T = only T} convert-identity result (value, usize_bits) ≡ Compiler.convert-identity T value result
+convert-identity-same usize_bits T value result = refl
 
 -- library/core/src/hint.rt: `requires { condition ≡ true }`
 abbrev pub hint-assert_unchecked : Contract [ bool ] unit
@@ -96,9 +96,9 @@ hint-assert_unchecked = record {
   panics = by_mark;
 }
 
-pub hint-assert_unchecked-same : (condition : Bool) (result : ⊤) →
-    statement {T = only ⊤} hint-assert_unchecked result (condition, tt) ≡ Compiler.hint-assert_unchecked condition result
-hint-assert_unchecked-same condition result = refl
+pub hint-assert_unchecked-same : (usize_bits : ℕ) (condition : Bool) (result : ⊤) →
+    statement {T = only ⊤} hint-assert_unchecked result (condition, usize_bits) ≡ Compiler.hint-assert_unchecked condition result
+hint-assert_unchecked-same usize_bits condition result = refl
 
 -- library/core/src/hint.rt: `requires { ⊥ } ensures { ⊥ }`
 abbrev pub hint-unreachable_unchecked : Contract [] unit
@@ -109,9 +109,9 @@ hint-unreachable_unchecked = record {
   panics = by_mark;
 }
 
-pub hint-unreachable_unchecked-same : (result : ⊤) →
-    statement {T = only ⊤} hint-unreachable_unchecked result tt ≡ Compiler.hint-unreachable_unchecked result
-hint-unreachable_unchecked-same result = refl
+pub hint-unreachable_unchecked-same : (usize_bits : ℕ) (result : ⊤) →
+    statement {T = only ⊤} hint-unreachable_unchecked result usize_bits ≡ Compiler.hint-unreachable_unchecked result
+hint-unreachable_unchecked-same usize_bits result = refl
 
 -- library/core/src/mem.rt: `ensures { one.new ≡ other.old } ensures { other.new ≡ one.old }`
 abbrev pub mem-swap : Contract [ unique (parameter 0), unique (parameter 0) ] unit
@@ -122,9 +122,9 @@ mem-swap = record {
   panics = by_mark;
 }
 
-pub mem-swap-same : (T : Type 0) (one : MutValue T) (other : MutValue T) (result : ⊤) →
-    statement {T = only T} mem-swap result (one, (other, tt)) ≡ Compiler.mem-swap T one other result
-mem-swap-same T one other result = refl
+pub mem-swap-same : (usize_bits : ℕ) (T : Type 0) (one : MutValue T) (other : MutValue T) (result : ⊤) →
+    statement {T = only T} mem-swap result (one, (other, usize_bits)) ≡ Compiler.mem-swap T one other result
+mem-swap-same usize_bits T one other result = refl
 
 -- library/core/src/num/unsigned/arithmetic.rt: `ensures { result ≡ (self - other) + (other - self) }`
 abbrev pub num-unsigned-arithmetic-impl-u32-abs_diff : Contract [ nat, nat ] nat
@@ -135,9 +135,9 @@ num-unsigned-arithmetic-impl-u32-abs_diff = record {
   panics = by_mark;
 }
 
-pub num-unsigned-arithmetic-impl-u32-abs_diff-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-abs_diff result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-abs_diff self other result
-num-unsigned-arithmetic-impl-u32-abs_diff-same self other result = refl
+pub num-unsigned-arithmetic-impl-u32-abs_diff-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-abs_diff result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-abs_diff self other result
+num-unsigned-arithmetic-impl-u32-abs_diff-same usize_bits self other result = refl
 
 -- library/core/src/num/unsigned/arithmetic.rt: `ensures { result ≡ (self + other) / 2 }`
 abbrev pub num-unsigned-arithmetic-impl-u32-midpoint : Contract [ nat, nat ] nat
@@ -148,9 +148,9 @@ num-unsigned-arithmetic-impl-u32-midpoint = record {
   panics = by_mark;
 }
 
-pub num-unsigned-arithmetic-impl-u32-midpoint-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-midpoint result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-midpoint self other result
-num-unsigned-arithmetic-impl-u32-midpoint-same self other result = refl
+pub num-unsigned-arithmetic-impl-u32-midpoint-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-midpoint result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-midpoint self other result
+num-unsigned-arithmetic-impl-u32-midpoint-same usize_bits self other result = refl
 
 -- library/core/src/num/unsigned/arithmetic.rt: `ensures { (result ≡ 0) × (self ≡ 0) } panics_only_if { 0 < self }`
 abbrev pub num-unsigned-arithmetic-impl-u16-strict_neg : Contract [ nat ] nat
@@ -161,9 +161,9 @@ num-unsigned-arithmetic-impl-u16-strict_neg = record {
   panics = by_clause (less (number 0) (variable here));
 }
 
-pub num-unsigned-arithmetic-impl-u16-strict_neg-same : (self : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-arithmetic-impl-u16-strict_neg result (self, tt) ≡ Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result
-num-unsigned-arithmetic-impl-u16-strict_neg-same self result = refl
+pub num-unsigned-arithmetic-impl-u16-strict_neg-same : (usize_bits : ℕ) (self : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u16-strict_neg result (self, usize_bits) ≡ Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result
+num-unsigned-arithmetic-impl-u16-strict_neg-same usize_bits self result = refl
 
 -- library/core/src/num/unsigned/arithmetic.rt: `ensures { result + other ≡ self } panics_only_if { self < other }`
 abbrev pub num-unsigned-arithmetic-impl-u32-strict_sub : Contract [ nat, nat ] nat
@@ -174,9 +174,9 @@ num-unsigned-arithmetic-impl-u32-strict_sub = record {
   panics = by_clause (less (variable here) (variable (next here)));
 }
 
-pub num-unsigned-arithmetic-impl-u32-strict_sub-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-strict_sub result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-strict_sub self other result
-num-unsigned-arithmetic-impl-u32-strict_sub-same self other result = refl
+pub num-unsigned-arithmetic-impl-u32-strict_sub-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-strict_sub result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-strict_sub self other result
+num-unsigned-arithmetic-impl-u32-strict_sub-same usize_bits self other result = refl
 
 -- library/core/src/num/unsigned/dividing.rt: `ensures value { result ≡ self / other } ensures nonzero { 0 < other } panics_only_if { other ≡ 0 }`
 abbrev pub num-unsigned-dividing-impl-u32-wrapping_div : Contract [ nat, nat ] nat
@@ -187,9 +187,9 @@ num-unsigned-dividing-impl-u32-wrapping_div = record {
   panics = by_clause (equal nat (variable (next here)) (number 0));
 }
 
-pub num-unsigned-dividing-impl-u32-wrapping_div-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-dividing-impl-u32-wrapping_div result (self, (other, tt)) ≡ Compiler.num-unsigned-dividing-impl-u32-wrapping_div self other result
-num-unsigned-dividing-impl-u32-wrapping_div-same self other result = refl
+pub num-unsigned-dividing-impl-u32-wrapping_div-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-dividing-impl-u32-wrapping_div result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-dividing-impl-u32-wrapping_div self other result
+num-unsigned-dividing-impl-u32-wrapping_div-same usize_bits self other result = refl
 
 -- library/core/src/num/unsigned/dividing.rt: `ensures value { result ≡ self % other } ensures nonzero { 0 < other } panics_only_if { other ≡ 0 }`
 abbrev pub num-unsigned-dividing-impl-u64-strict_rem : Contract [ nat, nat ] nat
@@ -200,9 +200,9 @@ num-unsigned-dividing-impl-u64-strict_rem = record {
   panics = by_clause (equal nat (variable (next here)) (number 0));
 }
 
-pub num-unsigned-dividing-impl-u64-strict_rem-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-dividing-impl-u64-strict_rem result (self, (other, tt)) ≡ Compiler.num-unsigned-dividing-impl-u64-strict_rem self other result
-num-unsigned-dividing-impl-u64-strict_rem-same self other result = refl
+pub num-unsigned-dividing-impl-u64-strict_rem-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-dividing-impl-u64-strict_rem result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-dividing-impl-u64-strict_rem self other result
+num-unsigned-dividing-impl-u64-strict_rem-same usize_bits self other result = refl
 
 -- library/core/src/num/unsigned/powers.rt: `ensures { (result * result ≤ self) × (self < (result + 1) * (result + 1)) }`
 abbrev pub num-unsigned-powers-impl-u32-isqrt : Contract [ nat ] nat
@@ -213,9 +213,9 @@ num-unsigned-powers-impl-u32-isqrt = record {
   panics = by_mark;
 }
 
-pub num-unsigned-powers-impl-u32-isqrt-same : (self : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-powers-impl-u32-isqrt result (self, tt) ≡ Compiler.num-unsigned-powers-impl-u32-isqrt self result
-num-unsigned-powers-impl-u32-isqrt-same self result = refl
+pub num-unsigned-powers-impl-u32-isqrt-same : (usize_bits : ℕ) (self : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-powers-impl-u32-isqrt result (self, usize_bits) ≡ Compiler.num-unsigned-powers-impl-u32-isqrt self result
+num-unsigned-powers-impl-u32-isqrt-same usize_bits self result = refl
 
 -- library/core/src/num/unsigned/shifts.rt: `ensures { result ≡ self / 2 ^ amount }`
 abbrev pub num-unsigned-shifts-impl-u32-unbounded_shr : Contract [ nat, nat ] nat
@@ -226,9 +226,9 @@ num-unsigned-shifts-impl-u32-unbounded_shr = record {
   panics = by_mark;
 }
 
-pub num-unsigned-shifts-impl-u32-unbounded_shr-same : (self : ℕ) (amount : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-shifts-impl-u32-unbounded_shr result (self, (amount, tt)) ≡ Compiler.num-unsigned-shifts-impl-u32-unbounded_shr self amount result
-num-unsigned-shifts-impl-u32-unbounded_shr-same self amount result = refl
+pub num-unsigned-shifts-impl-u32-unbounded_shr-same : (usize_bits : ℕ) (self : ℕ) (amount : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-shifts-impl-u32-unbounded_shr result (self, (amount, usize_bits)) ≡ Compiler.num-unsigned-shifts-impl-u32-unbounded_shr self amount result
+num-unsigned-shifts-impl-u32-unbounded_shr-same usize_bits self amount result = refl
 
 -- library/core/src/num/unsigned/unchecked.rt: `requires { other ≤ self } ensures { result ≡ self - other }`
 abbrev pub num-unsigned-unchecked-impl-u32-unchecked_sub : Contract [ nat, nat ] nat
@@ -239,9 +239,9 @@ num-unsigned-unchecked-impl-u32-unchecked_sub = record {
   panics = by_mark;
 }
 
-pub num-unsigned-unchecked-impl-u32-unchecked_sub-same : (self : ℕ) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} num-unsigned-unchecked-impl-u32-unchecked_sub result (self, (other, tt)) ≡ Compiler.num-unsigned-unchecked-impl-u32-unchecked_sub self other result
-num-unsigned-unchecked-impl-u32-unchecked_sub-same self other result = refl
+pub num-unsigned-unchecked-impl-u32-unchecked_sub-same : (usize_bits : ℕ) (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-unchecked-impl-u32-unchecked_sub result (self, (other, usize_bits)) ≡ Compiler.num-unsigned-unchecked-impl-u32-unchecked_sub self other result
+num-unsigned-unchecked-impl-u32-unchecked_sub-same usize_bits self other result = refl
 
 -- library/core/src/ops/shl.rt: `ensures { (amount < 2 ^ 64 → result ≡ amount) × (2 ^ 64 ≤ amount → result ≡ 2 ^ 64 - 1) }`
 abbrev pub ops-shl-shift_amount : Contract [ nat ] nat
@@ -252,9 +252,9 @@ ops-shl-shift_amount = record {
   panics = by_mark;
 }
 
-pub ops-shl-shift_amount-same : (amount : ℕ) (result : ℕ) →
-    statement {T = only ⊤} ops-shl-shift_amount result (amount, tt) ≡ Compiler.ops-shl-shift_amount amount result
-ops-shl-shift_amount-same amount result = refl
+pub ops-shl-shift_amount-same : (usize_bits : ℕ) (amount : ℕ) (result : ℕ) →
+    statement {T = only ⊤} ops-shl-shift_amount result (amount, usize_bits) ≡ Compiler.ops-shl-shift_amount amount result
+ops-shl-shift_amount-same usize_bits amount result = refl
 
 -- library/core/src/slice/views.rt: `ensures before { result.old ≡ self.old } ensures after { self.new ≡ result.new }`
 abbrev pub slice-views-impl-MutSlice-a-T-as_mut : Contract [ unique (list (parameter 0)) ] (unique (list (parameter 0)))
@@ -265,9 +265,9 @@ slice-views-impl-MutSlice-a-T-as_mut = record {
   panics = by_mark;
 }
 
-pub slice-views-impl-MutSlice-a-T-as_mut-same : (T : Type 0) (self : MutValue (List T)) (result : MutValue (List T)) →
-    statement {T = only T} slice-views-impl-MutSlice-a-T-as_mut result (self, tt) ≡ Compiler.slice-views-impl-MutSlice-a-T-as_mut T self result
-slice-views-impl-MutSlice-a-T-as_mut-same T self result = refl
+pub slice-views-impl-MutSlice-a-T-as_mut-same : (usize_bits : ℕ) (T : Type 0) (self : MutValue (List T)) (result : MutValue (List T)) →
+    statement {T = only T} slice-views-impl-MutSlice-a-T-as_mut result (self, usize_bits) ≡ Compiler.slice-views-impl-MutSlice-a-T-as_mut T self result
+slice-views-impl-MutSlice-a-T-as_mut-same usize_bits T self result = refl
 
 -- crates/shapes: `#[total] ensures { (result ≥ a) × (result ≥ b) }`
 abbrev pub max2 : Contract [ nat, nat ] nat
@@ -278,9 +278,9 @@ max2 = record {
   panics = by_mark;
 }
 
-pub max2-same : (a : ℕ) (b : ℕ) (result : ℕ) →
-    statement {T = only ⊤} max2 result (a, (b, tt)) ≡ Compiler.max2 a b result
-max2-same a b result = refl
+pub max2-same : (usize_bits : ℕ) (a : ℕ) (b : ℕ) (result : ℕ) →
+    statement {T = only ⊤} max2 result (a, (b, usize_bits)) ≡ Compiler.max2 a b result
+max2-same usize_bits a b result = refl
 
 -- crates/shapes: `#[total] ensures { (result ≡ a) ⊎ (result ≡ b) } ensures chosen { first ≡ true → result ≡ a }`
 abbrev pub pick : Contract [ nat, nat, bool ] nat
@@ -291,9 +291,9 @@ pick = record {
   panics = by_mark;
 }
 
-pub pick-same : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
-    statement {T = only ⊤} pick result (a, (b, (first, tt))) ≡ Compiler.pick a b first result
-pick-same a b first result = refl
+pub pick-same : (usize_bits : ℕ) (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
+    statement {T = only ⊤} pick result (a, (b, (first, usize_bits))) ≡ Compiler.pick a b first result
+pick-same usize_bits a b first result = refl
 
 -- crates/shapes: `requires { low < high } requires small { high ≤ 1000 } ensures { result > 0 × result + low ≡ high }`
 abbrev pub half_open : Contract [ nat, nat ] nat
@@ -304,9 +304,9 @@ half_open = record {
   panics = unsaid;
 }
 
-pub half_open-same : (low : ℕ) (high : ℕ) (result : ℕ) →
-    statement {T = only ⊤} half_open result (low, (high, tt)) ≡ Compiler.half_open low high result
-half_open-same low high result = refl
+pub half_open-same : (usize_bits : ℕ) (low : ℕ) (high : ℕ) (result : ℕ) →
+    statement {T = only ⊤} half_open result (low, (high, usize_bits)) ≡ Compiler.half_open low high result
+half_open-same usize_bits low high result = refl
 
 -- crates/shapes: `#[total] ensures { result ≡ true → (low ≤ value) × value ≤ high }`
 abbrev pub within : Contract [ nat, nat, nat ] bool
@@ -317,9 +317,9 @@ within = record {
   panics = by_mark;
 }
 
-pub within-same : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →
-    statement {T = only ⊤} within result (value, (low, (high, tt))) ≡ Compiler.within value low high result
-within-same value low high result = refl
+pub within-same : (usize_bits : ℕ) (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →
+    statement {T = only ⊤} within result (value, (low, (high, usize_bits))) ≡ Compiler.within value low high result
+within-same usize_bits value low high result = refl
 
 -- crates/shapes: `#[total] ensures { length items.now ≡ 0 → result ≡ other }`
 abbrev pub first_or : Contract [ shared (list (nat)), nat ] nat
@@ -330,9 +330,9 @@ first_or = record {
   panics = by_mark;
 }
 
-pub first_or-same : (items : RefValue (List ℕ)) (other : ℕ) (result : ℕ) →
-    statement {T = only ⊤} first_or result (items, (other, tt)) ≡ Compiler.first_or items other result
-first_or-same items other result = refl
+pub first_or-same : (usize_bits : ℕ) (items : RefValue (List ℕ)) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} first_or result (items, (other, usize_bits)) ≡ Compiler.first_or items other result
+first_or-same usize_bits items other result = refl
 
 -- crates/shapes: `ensures { left.new ≡ value × right.new ≡ value × left.new ≢ value + 1 }`
 abbrev pub set_both : Contract [ unique (nat), unique (nat), nat ] unit
@@ -343,6 +343,6 @@ set_both = record {
   panics = unsaid;
 }
 
-pub set_both-same : (left : MutValue ℕ) (right : MutValue ℕ) (value : ℕ) (result : ⊤) →
-    statement {T = only ⊤} set_both result (left, (right, (value, tt))) ≡ Compiler.set_both left right value result
-set_both-same left right value result = refl
+pub set_both-same : (usize_bits : ℕ) (left : MutValue ℕ) (right : MutValue ℕ) (value : ℕ) (result : ⊤) →
+    statement {T = only ⊤} set_both result (left, (right, (value, usize_bits))) ≡ Compiler.set_both left right value result
+set_both-same usize_bits left right value result = refl

@@ -5,6 +5,7 @@ This checks that the contract which AnTT is given for a function is the one that
 | File | Content |
 |---|---|
 | `src/Syntax.antt` | `Contract`: named clauses, when a call ends, and when it may panic. Its terms have sorts |
+| `src/Sorts.antt`, `src/Operations.antt` | The sorts, and a table of the names that a clause may use from core's `specs` and the integers: how each is written, what it takes and which definition it means. The definitions are core's own files, by the links in `mounts/core` |
 | `src/Meaning.antt` | `statement`: what a `Contract` says of a call, with the operators that a clause's text gets from `RattleGenerated.Prelude` |
 | `src/Statements.antt` | The compiler's statements for 25 functions, moved by a script |
 | `src/Readings.antt` | The same contracts, read by hand from the source, and `NAME-same`: both are equal for all arguments |
@@ -24,8 +25,9 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 |---|---|
 | `$ANTT check --no-cache src` | Every declaration is admitted |
 | `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
-| `tools/controls.sh` | `429 of 429 planted bugs refused`, and `392 of 392 wrong texts refused`. Each wrong text can still be read, which AnTT checks too. 67 harmless edits are admitted, and 186 texts of forms that are left out are not read |
-| `tools/mutate.sh core TERMS` | The counts for core below, and `2386 of 2386 mutants of 127 functions refused` |
+| `tools/controls.sh` | `429 of 429 planted bugs refused`, and `431 of 431 wrong texts refused`. Each wrong text can still be read, which AnTT checks too. 67 harmless edits are admitted, and 186 texts of forms that are left out are not read |
+| `tools/specs_test.sh` | The controls of clauses about signed integers, `Option`, pairs and core's `specs`, on 34 functions that use every width and row of the table between them: `477 of 477 mutants of 34 functions refused` and `322 of 322 changed texts of 34 functions refused` |
+| `tools/mutate.sh core TERMS` | The counts for core below, `23428 of 23428 mutants of 1404 functions refused` and `4063 of 4063 changed texts of 365 functions refused` |
 | `tools/report_test.sh` | `3 of 3 edited statements found`, and `18 of 18 misleading sources read rightly` |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
@@ -43,18 +45,18 @@ Then give what `antt print` shows of each `Rattle-core-contracts*.oantt` in `cor
 
 | Outcome | Functions |
 |---|---|
-| validated: AnTT admits that its text says the compiler's statement | 127 |
+| validated: AnTT admits that its text says the compiler's statement | 1,404 |
 | mismatch | 0 |
-| unvalidated | 8,777 |
+| unvalidated | 7,500 |
 | without a clause, in the text and for the compiler | 233 |
 
-The compiler shows 7,984 functions with a clause of the usual form, so 1.6% of these are covered. The first thing that stands in the way is mostly a method of a trait's `impl`, which has the trait's clauses (4,229), a bound's methods (1,746), a type of the crate (903) or a signed integer (733).
+The compiler shows 7,984 functions with a clause of the usual form, so 17.6% of these are covered. Most of the 1,404 are copies that a macro makes for each integer type: there are 365 ways in which their clauses are written. The first thing that stands in the way of the others is mostly a method of a trait's `impl`, which has the trait's clauses (4,229), a bound's methods (1,746), a type of the crate (522), a floating number (209) or a predicate of the crate (125).
 
 Only `validated` is AnTT's verdict. That a function is in the last row, or that it is a mismatch because the compiler lost all of its clauses, is what `tools/report.py` finds in the text. For 315 functions the compiler has no clause and the script finds no text, so a lost clause of theirs would not be seen as one. They count as unvalidated.
 
 A mismatch comes with values for which the clauses differ, or with how their form does, such as another name or a clause too few.
 
-The mutants change the compiler's term in one place each, in the seven ways that `tools/mutate.py` lists. For 2,153 of them the checker gives values or another form. It leaves 233 undecided, many of which only swap the sides of an `≡`. None is validated. They are no proof that every other change would be refused: `validated-says` is.
+The mutants change the compiler's term in one place each, in the ways that `tools/mutate.py` lists, and the changed texts do the same on the other side, for one function of each of the 365 ways. The checker gives values or another form for 13,161 of the mutants and leaves 10,267 undecided: it tries no values for the relations of `specs`, and an `≡` with its sides swapped is not the same to it. None is validated. They are no proof that every other change would be refused: `validated-says` is.
 
 ## Using the checker
 
@@ -81,7 +83,7 @@ It doesn't say that the reading is right. A person compares it with the text. No
 
 ## What the reader leaves out
 
-It gives nothing for a text with something that it has no rule for: a word that is no binder, number or operator of the table, `¬`, `↔`, `λ`, a type ascription, a signed or a floating type, a bound on a type parameter, a trait's `impl`, a starred clause, one named `io`, two clauses of one name, a function called `main`, a `spec`, a ghost parameter, an attribute that it doesn't know. So a function is left out rather than read wrongly.
+It gives nothing for a text with something that it has no rule for: a word that is no binder, number, operator or row of the table, `↔`, a `λ` that isn't a width's, a type ascription, a floating type, a bound on a type parameter, a trait's `impl`, a starred clause, one named `io`, two clauses of one name, a function called `main`, a `spec`, a ghost parameter, an attribute that it doesn't know. So a function is left out rather than read wrongly.
 
 A line break counts as a space. AnTT's layout would end a term at a line that is too far to the left, so the compiler refuses such a text and has no statement for it.
 
@@ -90,6 +92,7 @@ A line break counts as a space. AnTT's layout would end a term at a line that is
 - The compiler binary that wrote the terms, and `antt print`.
 - `tools/compare_statements.py`. Its head lists the rewrites that it makes. One replaces a level variable by 0, and one leaves out `these-ghosts` and `this-call`, which it checks are unused. `tools/statements_to_antt.py` isn't trusted, since its result is compared.
 - That the `-requires`, `-ensures`, `-total_if` and `-panics_only_if` of a function are what its contract is built from. The record `NAME-contract` is not read.
-- `tools/texts.py`, which finds a function by the name that the compiler gives it, cuts it out of its file and writes a macro's type for `$T`. That the compiler expands the macro so is not checked.
-- The rules of `src/Functions.antt` that no relation states apart from the reader: the sort of each type, how clauses are named, and what a mark means. `char` and the unsigned types are `nat`, and `RefSlice` and `MutSlice` are core's.
+- `src/Operations.antt`, which says what a name of `specs` means. `tools/names_test.py` compares it with core's files. A clause that names `specs` is read only in core.
+- `tools/texts.py`, which finds a function by the name that the compiler gives it, cuts it out of its file and writes a macro's type for `$T`. That the compiler expands the macro so is not checked. A function whose macro has more parts than a type is expanded by `../bodies/tools/items.py`.
+- The rules of `src/Functions.antt` that no relation states apart from the reader: the sort of each type, how clauses are named, and what a mark means. `char` and the unsigned types are `nat`, the signed ones are `integer`, a `NonZero` is its number, and `RefSlice` and `MutSlice` are core's.
 - The logic's definitions, which both sides use.

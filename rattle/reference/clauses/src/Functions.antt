@@ -14,8 +14,8 @@ from Rattle.syntax.specs.Grammar use file
 from RattleClauses.Clauses use Scope, States, binder, is_free, nobody, read_clause, see
 from RattleClauses.Expressions use Expression, Reads, read
 from RattleClauses.Syntax use
-    Binders, Clause, Contract, Limit, Named, Sort, bool, by_clause, by_mark, list, nat, parameter, shared, unique, unit,
-    unsaid
+    Binders, Clause, Contract, Limit, Named, Sort, bool, by_clause, by_mark, integer, list, nat, option, pair, parameter,
+    shared, unique, unit, unsaid
 from RattleClauses.Words use Splits, Text, Token, same_text, split
 from RattleGenerated.Terms use string_of
 from RattleLemmas.Text use codes
@@ -136,7 +136,8 @@ position_from n (one ∷ others) w = cond (same_text one w) (some n) (position_f
 abbrev pub primitive : Text → Option Sort
 primitive w =
     cond (is_any [ "u8", "u16", "u32", "u64", "u128", "usize", "char" ] w) (some nat)
-      (cond (same_text (codes "bool") w) (some bool) none)
+      (cond (is_any [ "i8", "i16", "i32", "i64", "i128", "isize" ] w) (some integer)
+        (cond (same_text (codes "bool") w) (some bool) none))
 
 -- A type's name: a type parameter's, `Self`, or a primitive one.
 abbrev pub sort_named : Generics → Option Sort → Text → Option Sort
@@ -148,15 +149,27 @@ sort_named generics self w =
 abbrev pub referred : Access → Sort → Option Sort
 referred access s = cond access.is_pinned none (some (cond access.is_mutable (unique s) (shared s)))
 
+-- core's `Option<T>`, and `NonZero<T>` of a number, which a contract takes as that number: the compiler has
+-- `num-nonzero-NonZero-Value = λ T _. T`.
+abbrev pub wrapped_sort : Text → Option Sort → Option Sort
+wrapped_sort w none = none
+wrapped_sort w (some s) =
+    cond (same_text (codes "Option") w) (some (option s))
+      (cond (same_text (codes "NonZero") w) (elim s [ nat ↦ some nat | integer ↦ some integer | _ ↦ none ]) none)
+
 -- An array and a slice are both the list of their elements. The compiler reads `&[T]` as core's `RefSlice<T>`.
 abbrev pub sort_of : Generics → Option Sort → Ast ast.Sort.type → Option Sort
 sort_of generics self ast.never_type = some unit
 sort_of generics self (ast.tuple_type ast.nil) = some unit
+sort_of generics self (ast.tuple_type (ast.cons first (ast.cons second ast.nil))) =
+    and_then (sort_of generics self first) λ s. and_then (sort_of generics self second) λ t. some (pair s t)
 sort_of generics self (ast.reference_type lifetime access target) = and_then (sort_of generics self target) (referred access)
 sort_of generics self (ast.slice_type element) = and_then (sort_of generics self element) λ s. some (list s)
 sort_of generics self (ast.array_type element count) = and_then (sort_of generics self element) λ s. some (list s)
 sort_of generics self (ast.named_type (ast.plain_path (ast.cons (ast.plain_segment w ast.nil) ast.nil))) =
     sort_named generics self w
+sort_of generics self (ast.named_type (ast.plain_path (ast.cons (ast.plain_segment w
+      (ast.cons (ast.type_argument element) ast.nil)) ast.nil))) = wrapped_sort w (sort_of generics self element)
 sort_of generics self (ast.named_type (ast.plain_path (ast.cons (ast.plain_segment w
       (ast.cons (ast.lifetime_argument _) (ast.cons (ast.type_argument element) ast.nil))) ast.nil))) =
     cond (same_text (codes "RefSlice") w) (and_then (sort_of generics self element) λ s. some (shared (list s)))
@@ -219,16 +232,32 @@ all_differ (binder own s scope) = is_free scope own && all_differ scope
 
 -- Marks
 
+-- What a crate says of all its functions, and whether it is core, whose `specs` the names in `Operations` are.
 pub record Marks : Type 0 where
   pub is_total : Bool
   pub never_panics : Bool
+  pub is_core : Bool
+
+abbrev pub starts_with : Text → Text → Bool
+starts_with [] w = true
+starts_with (a ∷ x) (b ∷ y) = eqb a b && starts_with x y
+starts_with _ _ = false
+
+abbrev pub mentions : Text → Text → Bool
+mentions w [] = false
+mentions w (byte ∷ text) = starts_with w (byte ∷ text) || mentions w text
+
+-- Another crate's `specs` are other definitions.
+abbrev pub all_known : (is_core : Bool) → List Written → Bool
+all_known is_core [] = true
+all_known is_core (one ∷ others) = (is_core || not (mentions (codes "specs") one.1.1)) && all_known is_core others
 
 -- Attributes that say nothing of a contract are passed over, and one that isn't known here is refused.
 abbrev pub marks_of : Marks → Ast (ast.Sort.many ast.Sort.attribute) → Option Marks
 marks_of marks ast.nil = some marks
 marks_of marks (ast.cons (ast.attribute_named false name _ _) later) =
-    cond (same_text (codes "total") name) (marks_of (record { is_total = true; never_panics = true }) later)
-      (cond (same_text (codes "never_panics") name) (marks_of (record { is_total = marks.is_total; never_panics = true }) later)
+    cond (same_text (codes "total") name) (marks_of (record { is_total = true; never_panics = true; is_core = marks.is_core }) later)
+      (cond (same_text (codes "never_panics") name) (marks_of (record { is_total = marks.is_total; never_panics = true; is_core = marks.is_core }) later)
         (cond (is_any [ "inline", "lang", "must_use", "cold", "doc" ] name) (marks_of marks later) none))
 marks_of marks _ = none
 
@@ -249,7 +278,7 @@ function_header marks outer self (ast.function_item none name generics parameter
     and_then (result_sort all self result) λ s.
     and_then (written clauses) λ cs.
     let every = outer.1 ++ (own.1 ++ bound) in
-    cond (all_differ (scope_of ((codes "result", s) ∷ every)) && not (same_text (codes "main") name))
+    cond (all_differ (scope_of ((codes "result", s) ∷ every)) && not (same_text (codes "main") name) && all_known marks.is_core cs)
       (some (record { bound = every; result = s; clauses = cs; marks = marks }))
       none
 function_header marks outer self _ = none

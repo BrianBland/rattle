@@ -2,6 +2,7 @@
   "name": "RattleClausesControls",
   "mounts": {
     "Rattle.base.specs": "../../mounts/base",
+    "Rattle.core.specs": "../mounts/core",
     "Rattle.limits.specs": "../../mounts/limits",
     "Rattle.syntax.specs": "../../mounts/syntax",
     "Rattle.syntax.types": "../../mounts/syntax_types",

@@ -1,17 +1,19 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- Values at which two contracts differ. Every type parameter stands for the numbers here, so each clause can be decided,
+-- Values at which two contracts differ. Every type parameter stands for the numbers here, and most clauses can be decided,
 -- and a difference that is found is proved: one clause holds at the values, and the other doesn't.
 from Prim.Native.Nat use ℕ
-from RattleClauses.Meaning use Types, Value, Values, meaning, value
+from RattleClauses.Meaning use Types, Value, Values, meaning, usize_bits, value
+from RattleClauses.Operations use Width, w128, w16, w32, w64, w8, word
 from RattleClauses.Syntax use
-    Binders, Clause, Sort, always, at_least, at_most, bool, both, differ,
-    either, equal, four, greater, implies, less, list, nat, never, parameter, shared, three, unique, unit
+    Binders, Clause, Sort, always, at_bits, at_least, at_most, bool, both, differ, either, equal, fails, four, greater,
+    implies, integer, less, list, nat, never, option, pair, parameter, shared, stated, three, unique, unit, where_is
 from RattleGenerated.Prelude use Bool, List, ⊤, ◌≡◌, ◌⊎◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Decide use dec_le, dec_lt, map_dec, ℕ_discrete
 from std.Bool use false, true
-from std.List use [], flat_map, map, ◌∷◌
+from std.List use [], flat_map, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, transport
@@ -57,12 +59,44 @@ equal_both (yes p) (yes q) = yes (p, q)
 equal_both (no p) _ = no λ e. p e.0
 equal_both _ (no q) = no λ e. q e.1
 
+abbrev pub inside_of : {A : Type 0} → A → Option A → A
+inside_of a none = a
+inside_of _ (some a) = a
+
+abbrev pub is_there : {A : Type 0} → Option A → Type 0
+is_there none = ⊥
+is_there (some _) = ⊤
+
+abbrev pub equal_options : {A : Type 0} → Discrete A → Discrete (Option A)
+equal_options d none none = yes refl
+equal_options d none (some b) = no λ e. transport (λ i. is_there (sym e i)) tt
+equal_options d (some a) none = no λ e. transport (λ i. is_there (e i)) tt
+equal_options d (some a) (some b) = map_dec (λ e i. some (e i)) (ap (inside_of a)) (d a b)
+
+abbrev pub natural : ℤ → ℕ
+natural (pos n) = n
+natural (negsuc n) = n
+
+abbrev pub is_pos : ℤ → Type 0
+is_pos (pos _) = ⊤
+is_pos (negsuc _) = ⊥
+
+abbrev pub equal_integers : Discrete ℤ
+equal_integers (pos n) (pos m) = map_dec (λ e i. pos (e i)) (ap natural) (ℕ_discrete n m)
+equal_integers (negsuc n) (negsuc m) = map_dec (λ e i. negsuc (e i)) (ap natural) (ℕ_discrete n m)
+equal_integers (pos n) (negsuc m) = no λ e. transport (λ i. is_pos (e i)) tt
+equal_integers (negsuc n) (pos m) = no λ e. transport (λ i. is_pos (sym e i)) tt
+
 abbrev pub equal_values : (s : Sort) → Discrete (Value Example s)
 equal_values nat a b = ℕ_discrete a b
+equal_values integer a b = equal_integers a b
 equal_values bool a b = equal_bool a b
 equal_values unit a b = yes refl
 equal_values (parameter _) a b = ℕ_discrete a b
 equal_values (list s) a b = equal_lists (equal_values s) a b
+equal_values (option s) a b = equal_options (equal_values s) a b
+equal_values (pair s t) a b =
+    map_dec (λ e i. (e.0 i, e.1 i)) (λ e. ((λ i. (e i).0), λ i. (e i).1)) (equal_both (equal_values s a.0 b.0) (equal_values t a.1 b.1))
 equal_values (shared s) a b =
     map_dec (λ e i. record { now = e i }) (λ e i. (e i).now) (equal_values s a.now b.now)
 equal_values (unique s) a b =
@@ -88,24 +122,48 @@ abbrev pub decide_not : {A : Type 0} → Dec A → Dec (A → ⊥)
 decide_not (yes a) = no λ f. f a
 decide_not (no a) = yes a
 
-abbrev pub holds : {Γ : Binders} (c : Clause Γ) (v : Values Example Γ) → Dec (meaning c v)
-holds always v = yes tt
-holds never v = no λ x. x
-holds (equal s a b) v = equal_values s (value a v) (value b v)
-holds (differ s a b) v = decide_not (equal_values s (value a v) (value b v))
-holds (less a b) v = dec_lt (value a v) (value b v)
-holds (at_most a b) v = dec_le (value a v) (value b v)
-holds (greater a b) v = dec_lt (value b v) (value a v)
-holds (at_least a b) v = dec_le (value b v) (value a v)
-holds (both a b) v = decide_both (holds a v) (holds b v)
+abbrev pub bits_of : Width → ℕ → ℕ
+bits_of w8 n = 8
+bits_of w16 n = 16
+bits_of w32 n = 32
+bits_of w64 n = 64
+bits_of w128 n = 128
+bits_of word n = n
+
+-- Whether a clause holds, if it is of a form that is decided here. A relation of the logic or of core's `specs` isn't.
+abbrev pub if_both : {A B C : Type 0} → Option A → Option B → (A → B → C) → Option C
+if_both (some a) (some b) f = some (f a b)
+if_both _ _ f = none
+
+abbrev pub holds : {Γ : Binders} (c : Clause Γ) (v : Values Example Γ) → Option (Dec (meaning c v))
+holds always v = some (yes tt)
+holds never v = some (no λ x. x)
+holds (equal s a b) v = some (equal_values s (value a v) (value b v))
+holds (differ s a b) v = some (decide_not (equal_values s (value a v) (value b v)))
+holds (less a b) v = some (dec_lt (value a v) (value b v))
+holds (at_most a b) v = some (dec_le (value a v) (value b v))
+holds (greater a b) v = some (dec_lt (value b v) (value a v))
+holds (at_least a b) v = some (dec_le (value b v) (value a v))
+holds (both a b) v = if_both (holds a v) (holds b v) decide_both
 holds (three a b c) v =
-    map_dec (λ p. (p.0, p.1.0, p.1.1)) (λ p. (p.0, (p.1, p.2)))
-      (decide_both (holds a v) (decide_both (holds b v) (holds c v)))
+    if_both (holds a v) (if_both (holds b v) (holds c v) decide_both)
+      λ p q. map_dec (λ p. (p.0, p.1.0, p.1.1)) (λ p. (p.0, (p.1, p.2))) (decide_both p q)
 holds (four a b c d) v =
-    map_dec (λ p. (p.0, p.1.0, p.1.1.0, p.1.1.1)) (λ p. (p.0, (p.1, (p.2, p.3))))
-      (decide_both (holds a v) (decide_both (holds b v) (decide_both (holds c v) (holds d v))))
-holds (either a b) v = decide_either (holds a v) (holds b v)
-holds (implies a b) v = decide_implies (holds a v) (holds b v)
+    if_both (holds a v) (if_both (holds b v) (if_both (holds c v) (holds d v) decide_both) decide_both)
+      λ p q. map_dec (λ p. (p.0, p.1.0, p.1.1.0, p.1.1.1)) (λ p. (p.0, (p.1, (p.2, p.3)))) (decide_both p q)
+holds (either a b) v = if_both (holds a v) (holds b v) decide_either
+holds (implies a b) v = if_both (holds a v) (holds b v) decide_implies
+holds (fails a) v = elim (holds a v) [ none ↦ none | some d ↦ some (decide_not d) ]
+holds (stated r s xs) v = none
+holds (where_is s a c) v = holds c (value a v, v)
+holds (at_bits w c) v = holds_at w (holds c (bits_of w (usize_bits v), v)) where
+  holds_at : (k : Width) → Option (Dec (meaning c (bits_of k (usize_bits v), v))) → Option (Dec (meaning (at_bits k c) v))
+  holds_at w8 d = d
+  holds_at w16 d = d
+  holds_at w32 d = d
+  holds_at w64 d = d
+  holds_at w128 d = d
+  holds_at word d = d
 
 -- Values where just one of two clauses holds, with the proof.
 pub data Differ_at {Γ : Binders} (c d : Clause Γ) : Values Example Γ → Type 0 where
@@ -118,9 +176,9 @@ Example_of {Γ} c d = (v : Values Example Γ) × Differ_at c d v
 abbrev pub try : {Γ : Binders} (c d : Clause Γ) (v : Values Example Γ) → Option (Example_of c d)
 try c d v = go (holds c v) (holds d v)
   where
-    go : Dec (meaning c v) → Dec (meaning d v) → Option (Example_of c d)
-    go (yes p) (no q) = some (v, only_first p q)
-    go (no p) (yes q) = some (v, only_second p q)
+    go : Option (Dec (meaning c v)) → Option (Dec (meaning d v)) → Option (Example_of c d)
+    go (some (yes p)) (some (no q)) = some (v, only_first p q)
+    go (some (no p)) (some (yes q)) = some (v, only_second p q)
     go _ _ = none
 
 -- The first example among the values that `numbers` make. What to try is up to who asks: an example is proved.
@@ -130,17 +188,20 @@ find_among f (a ∷ others) = elim (f a) [ some b ↦ some b | none ↦ find_amo
 
 abbrev pub values_of : (numbers : List ℕ) (s : Sort) → List (Value Example s)
 values_of numbers nat = numbers
+values_of numbers integer = map pos numbers ++ map negsuc numbers
 values_of numbers bool = [ false, true ]
 values_of numbers unit = [ tt ]
 values_of numbers (parameter _) = [ 0, 1 ]
 values_of numbers (list s) = [] ∷ map (λ x. [ x ]) (values_of numbers s)
+values_of numbers (option s) = none ∷ map some (values_of numbers s)
+values_of numbers (pair s t) = flat_map (λ a. map (λ b. (a, b)) (values_of numbers t)) (values_of numbers s)
 values_of numbers (shared s) = map (λ x. record { now = x }) (values_of numbers s)
 values_of numbers (unique s) =
     flat_map (λ a. map (λ b. record { old = a; new = b }) (values_of numbers s)) (values_of numbers s)
 
 -- Each binder is chosen in turn, so no list of all the choices is made.
 abbrev pub search : (numbers : List ℕ) (Γ : Binders) {A : Type 0} → (Values Example Γ → Option A) → Option A
-search numbers [] f = f tt
+search numbers [] f = f 64
 search numbers (s ∷ Γ) f = find_among (λ x. search numbers Γ λ v. f (x, v)) (values_of numbers s)
 
 abbrev pub example : {Γ : Binders} (numbers : List ℕ) (c d : Clause Γ) → Option (Example_of c d)

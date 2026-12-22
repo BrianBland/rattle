@@ -24,12 +24,14 @@ same_text _ _ = false
 -- An infix operator, but for `×`.
 pub data Operator : Type 0 where
   arrow sum equals differs below up_to above at_or_above add subtract multiply divide remainder raise : Operator
+  add_int subtract_int multiply_int below_int up_to_int : Operator  -- `+ℤ` and so on, of signed numbers
 
 pub data Token : Type 0 where
   word : Text → Token  -- a name, a numeral, or something that has no meaning here
   field : Text → Token  -- `.new`, right behind what it belongs to
   infix_word : Operator → Token
   cross left_paren right_paren : Token
+  denial lambda dot let_word is_word in_word : Token  -- `¬`, `λ`, the `.` after a `λ`'s name, `let`, `=`, `in`
 
 abbrev pub is_space : ℕ → Bool
 is_space byte = eqb byte 32 || eqb byte 10
@@ -68,6 +70,16 @@ operators = [
   ([ 47 ], infix_word divide),  -- /
   ([ 37 ], infix_word remainder),  -- %
   ([ 94 ], infix_word raise),  -- ^
+  ([ 43, 226, 132, 164 ], infix_word add_int),  -- +ℤ
+  ([ 45, 226, 132, 164 ], infix_word subtract_int),  -- -ℤ
+  ([ 42, 226, 132, 164 ], infix_word multiply_int),  -- *ℤ
+  ([ 60, 226, 132, 164 ], infix_word below_int),  -- <ℤ
+  ([ 226, 137, 164, 226, 132, 164 ], infix_word up_to_int),  -- ≤ℤ
+  ([ 194, 172 ], denial),  -- ¬
+  ([ 206, 187 ], lambda),  -- λ
+  ([ 61 ], is_word),  -- =
+  ([ 108, 101, 116 ], let_word),  -- let
+  ([ 105, 110 ], in_word),  -- in
 ]
 
 abbrev pub token_among : List (Text × Token) → Text → Token
@@ -81,6 +93,10 @@ abbrev pub starts_comment : Text → Bool
 starts_comment (a ∷ b ∷ _) = eqb a 45 && eqb b 45
 starts_comment _ = false
 
+abbrev pub first_is_space : Text → Bool
+first_is_space [] = false
+first_is_space (byte ∷ _) = is_space byte
+
 -- `Splits touches text tokens`: `touches` is whether the text follows a word or a `)` with nothing between.
 pub data Splits : Bool → Text → List Token → Type 0 where
   end : {t : Bool} → Splits t [] []
@@ -93,6 +109,8 @@ pub data Splits : Bool → Text → List Token → Type 0 where
   projection : {text w later : Text} {dot byte : ℕ} {ts : List Token} →
       eqb dot 46 ≡ true → Taken text (byte ∷ w) later → Splits true later ts →
       Splits true (dot ∷ text) (field (byte ∷ w) ∷ ts)
+  stop_mark : {t : Bool} {byte : ℕ} {text : Text} {ts : List Token} →
+      eqb byte 46 ≡ true → first_is_space text ≡ true → Splits false text ts → Splits t (byte ∷ text) (dot ∷ ts)
   letters : {text w later : Text} {byte : ℕ} {ts : List Token} →
       Taken text (byte ∷ w) later → starts_comment (byte ∷ w) ≡ false → Splits true later ts →
       Splits false text (token_of (byte ∷ w) ∷ ts)
@@ -153,7 +171,13 @@ split_within (suc n) t (byte ∷ text) =
         | some e ↦ elim (split_within n false text) [ none ↦ none | some r ↦ some (left_paren ∷ r.0, opening e r.1) ]
         | none ↦ elim (decide (eqb byte 41)) [
           | some e ↦ elim (split_within n true text) [ none ↦ none | some r ↦ some (right_paren ∷ r.0, closing e r.1) ]
-          | none ↦ split_name (split_within n) t byte text ] ] ]
+          | none ↦ elim (decide (eqb byte 46)) [
+            | none ↦ split_name (split_within n) t byte text
+            | some e ↦ elim (decide (first_is_space text)) [
+              | none ↦ split_name (split_within n) t byte text
+              | some b ↦ elim (split_within n false text) [
+                | none ↦ none
+                | some r ↦ some (dot ∷ r.0, stop_mark e b r.1) ] ] ] ] ] ]
 
 abbrev pub split : (text : Text) → Split false text
 split text = split_within (suc (length text)) false text

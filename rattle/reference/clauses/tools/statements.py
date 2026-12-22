@@ -6,7 +6,7 @@
 A library of the scripts beside it. It knows a fixed list of kernel forms and stops at any other one with Unknown,
 which names it. So a statement is taken over whole, or not at all.
 """
-import re
+import os, re
 from collections import namedtuple
 
 class Unknown(Exception):
@@ -63,7 +63,21 @@ def spine(x):
 def numeral(word):
     return sum(int(byte, 16) << 8 * k for k, byte in enumerate(word.strip('[]').split()))
 
-SCALARS = {'Prim.Native.Nat.ℕ': 'ℕ', 'std.Bool.Bool': 'Bool', 'RattleGenerated.Prelude.⊤': '⊤'}
+WORD = [['def', '"RattleSpecs.ThisTarget.usize_bits"'], 'this_target']
+
+def without_macros(x, given=()):
+    """The term with the macro's variables (`let $at = At32 in …`) replaced by what they stand for, and with the target's
+    word width as the variable `usize_bits`."""
+    if isinstance(x, str):
+        name = x.split('@')[0]
+        return dict(given).get(name, x) if name.startswith('$') else x
+    if x == WORD:
+        return 'usize_bits'
+    if x[:1] == ['let'] and x[1].startswith('$'):
+        return without_macros(x[4], [*given, (x[1], without_macros(x[3], given))])
+    return [without_macros(it, given) for it in x]
+
+SCALARS = {'RattleIntegers.Integer.ℤ': 'ℤ', 'Prim.Native.Nat.ℕ': 'ℕ', 'std.Bool.Bool': 'Bool', 'RattleGenerated.Prelude.⊤': '⊤'}
 WRAPPERS = {
     'std.List.Defs.List': 'List', 'RattleGenerated.Logic.Types.Values.ListOf': 'List',
     'RattleOwnership.References.RefValue': 'RefValue', 'RattleOwnership.References.MutValue': 'MutValue',
@@ -87,12 +101,73 @@ def type_text(x, known):
         return SCALARS[name]
     if len(arguments) == 1 and name in WRAPPERS:
         return f'{WRAPPERS[name]} ({type_text(arguments[0], known)})'
+    if name == 'RattleGenerated.Logic.Types.Values.TupleOf' and len(arguments) == 1:
+        return f'TupleOf ({types_text(arguments[0], known)})'
     if name and (own := CRATE.match(name)):
         if len(arguments) == 1 and own[1] in SLICES:
             return f'{SLICES[own[1]]} (List ({type_text(arguments[0], known)}))'
+        if len(arguments) == 1 and own[1] == 'option-Option-Value':
+            return f'Option ({type_text(arguments[0], known)})'
+        if len(arguments) == 2 and own[1] == 'num-nonzero-NonZero-Value':
+            return type_text(arguments[0], known)
         if not arguments and own[1] == 'str-RefStr-Value':
             return 'RefValue (List ℕ)'
     raise Unknown(f'type {name or (x if isinstance(x, str) else x[0])}')
+
+def types_text(x, known):
+    """The list of types that a tuple has."""
+    function, arguments = spine(x)
+    if head(function) == 'RattleGenerated.Logic.cons' and len(arguments) == 3:
+        return f'cons ({type_text(arguments[1], known)}) ({types_text(arguments[2], known)})'
+    if head(function) == 'RattleGenerated.Logic.nil':
+        return 'nil'
+    raise Unknown('a tuple')
+
+class Row:
+    """A row of src/Operations.antt: its number, and the sorts of what it takes and gives if they are fixed."""
+    def __init__(self, number, takes, gives):
+        self.number, self.takes, self.gives = number, takes, gives
+
+ALIASES = {'Int.magnitude': 'magnitude', 'Int.negated': 'neg_ℤ', 'Int.is_below': 'ltb_ℤ'}
+
+def rows():
+    """The two tables, by what each row means."""
+    found = []
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../src/Operations.antt'), encoding='utf-8').read()
+    for table in ('operations', 'relations'):
+        body = re.search(rf'^{table} = \[\n(.*?)^\]$', text, re.M | re.S)[1]
+        entries = re.findall(r'^  (fixed|holding) \[ .*? \] \[ (.*?) \] (.*?)λ T v\. (.*),$|^  record \{\n    written = \[ "([^"]*)" \]', body, re.M)
+        them = {}
+        for number, (_, takes, gives, means, written) in enumerate(entries):
+            name = written.split('.')[-1] if written else \
+                f'◌{means.split()[1]}◌' if means.startswith('v.') else means.split()[0]
+            if written:
+                them['Int.' + name if name == 'SomeIf' else name] = Row(number, None, None)
+            else:
+                them[ALIASES.get(name, name)] = Row(number, [it.strip('() ') for it in takes.split(',')], gives.strip().strip('()'))
+        found.append(them)
+    return found
+
+OPERATIONS, RELATIONS = rows()
+AT = {'Int.At8': 'w8', 'Int.At16': 'w16', 'Int.At32': 'w32', 'Int.At64': 'w64', 'Int.At128': 'w128', 'Int.AtWord': 'word'}
+SPECS = re.compile(r'^Rattle-core-specs\.Numbers\.(.*)$')
+
+def short(name):
+    """How the tables name a constant of the kernel, or None."""
+    if m := SPECS.match(name or ''):
+        return m[1].replace('Int.Widths.', 'Widths.')
+    if m := re.match(r'^(?:RattleIntegers\.Integer|native\.Bool)\.(.*)$', name or ''):
+        return m[1]
+    return None
+
+INTEGERS = ('"RattleIntegers.Integer.pos"', '"RattleIntegers.Integer.negsuc"')
+OPTIONS = ('"std.Option.some"', '"std.Option.none"')
+
+def outside(name, known):
+    """A name that AnTT has to look up outside the function, unless a binder hides it."""
+    if name.split('.')[0] in known:
+        raise Unknown(f'a binder named {name}')
+    return name
 
 def term_text(x, known):
     """AnTT source for a statement or a value in it, with every operation in parentheses."""
@@ -105,7 +180,14 @@ def term_text(x, known):
         return f'{numeral(x[2])}'
     if x[0] == 'con' and x[1] == '"std.Bool.Bool"' and len(x) == 4:
         return {'"std.Bool.true"': 'true', '"std.Bool.false"': 'false'}[x[3]]
-    if x[0] == '.' and len(x) == 3 and x[2] in ('now', 'old', 'new'):
+    if x[0] == 'con' and x[3] in INTEGERS + OPTIONS[:1] and len(x) == 5:
+        return f'({outside(x[3].strip(chr(34)).split(".")[-1], known)} ({term_text(x[4], known)}))'
+    if x[0] == 'con' and x[3] == OPTIONS[1] and len(x) == 4:
+        return outside('none', known)
+    if x[0] == 'let' and re.fullmatch(r'[a-z_]\w*', x[1]) and x[1] not in known:
+        type_text(x[2], known)
+        return f'(let {x[1]} = {term_text(x[3], known)} in {term_text(x[4], {**known, x[1]: x[1]})})'
+    if x[0] == '.' and len(x) == 3 and x[2] in ('now', 'old', 'new', '0', '1'):
         return f'({term_text(x[1], known)}).{x[2]}'
     if x[0] == 'Sg':
         if [part[0] for part in x[1:]] != [str(k) for k in range(len(x) - 1)]:
@@ -117,8 +199,23 @@ def term_text(x, known):
     name = head(function)
     if name in INFIX and len(arguments) == 2:
         return f'({term_text(arguments[0], known)} {INFIX[name]} {term_text(arguments[1], known)})'
+    if name == 'Prim.¬◌' and len(arguments) == 1:
+        return f'(¬ {term_text(arguments[0], known)})'
+    own = short(name)
+    if own:
+        outside(own, known)
+    if own in AT and len(arguments) == 2 and arguments[0] == 'usize_bits' and arguments[1][0] == 'lam' and arguments[1][1] not in known:
+        bits = arguments[1][1]
+        return f'({own} usize_bits λ {bits}. {term_text(arguments[1][2], {**known, bits: bits, "usize_bits": "usize_bits"})})'
+    if own == 'Int.SomeIf' and len(arguments) == 4:
+        return f'({own} {{A = {type_text(arguments[0], known)}}} ' + ' '.join(f'({term_text(it, known)})' for it in arguments[1:]) + ')'
+    row = own and (OPERATIONS.get(own) or RELATIONS.get(own))
+    if row and row.takes and len(arguments) == len(row.takes):
+        if own[0] == '◌':
+            return f'({term_text(arguments[0], known)} {own[1:-1]} {term_text(arguments[1], known)})'
+        return f'({own} ' + ' '.join(f'({term_text(it, known)})' for it in arguments) + ')'
     if name in PREFIX and len(arguments) == 2:
-        return f'({PREFIX[name]} ({term_text(arguments[0], known)}) ({term_text(arguments[1], known)}))'
+        return f'({outside(PREFIX[name], known)} ({term_text(arguments[0], known)}) ({term_text(arguments[1], known)}))'
     if name == 'native.List.length' and len(arguments) == 2:
         return f'(length {{A = {type_text(arguments[0], known)}}} ({term_text(arguments[1], known)}))'
     if name in PATHS and len(arguments) == 3:
@@ -143,7 +240,7 @@ def definition(contracts, name):
     body = contracts.bodies.get(name)
     if body is None:
         raise Unknown(f'no definition {name}')
-    body, ty = tree(body), tree(contracts.types[name])
+    body, ty = without_macros(tree(body)), without_macros(tree(contracts.types[name]))
     names = []
     while body[0] == 'lam':
         names.append(body[1])
@@ -174,11 +271,12 @@ def bound(binders):
     for name, ty in binders:
         if name in IGNORED:
             continue
-        if name in known or not re.fullmatch(r'[A-Za-z_][\w-]*', name) or name == 'unnamed-variable':
+        if name in known or name == 'usize_bits' or not re.fullmatch(r'[A-Za-z_][\w-]*', name) or name == 'unnamed-variable':
             raise Unknown('a binder with no name of its own')
         text = 'Type 0' if ty == ['Type', '0'] else type_text(ty, known)
         known[name] = name
         kept.append((name, text))
+    known['usize_bits'] = 'usize_bits'
     return kept, known
 
 def cites(x, name, binders):
@@ -244,9 +342,11 @@ def statement(contracts, function):
     ensures, outputs = clauses(contracts, function, 'ensures')
     if outputs[:-1] != inputs or outputs[-1][0] != 'result':
         raise Unknown('an ensures with other binders')
-    return Statement(function, inputs, outputs[-1][1], requires, ensures,
-                     limit(contracts, function, 'total_if', inputs),
-                     limit(contracts, function, 'panics_only_if', inputs))
+    ends, panics = limit(contracts, function, 'total_if', inputs), limit(contracts, function, 'panics_only_if', inputs)
+    said = ' '.join([it for _, it in requires + ensures] + [ends, panics])
+    if re.search(r'(?<![\w-])usize_bits(?![\w-])', said):
+        inputs = [('usize_bits', 'ℕ')] + inputs
+    return Statement(function, inputs, outputs[-1][1], requires, ensures, ends, panics)
 
 # The same as a `Contract` of src/Syntax.antt. Not trusted: what is written here is claimed equal to the `Statement`.
 
@@ -261,60 +361,129 @@ PRODUCTS = {2: 'both', 3: 'three', 4: 'four'}
 
 def sort_text(text, parameters):
     """The sort of a type that `type_text` wrote."""
-    simple = {'ℕ': 'nat', 'Bool': 'bool', '⊤': 'unit'}
-    if text in simple:
-        return simple[text]
-    if text in parameters:
-        return f'parameter {parameters.index(text)}'
-    kind, rest = text.split(' ', 1)
-    return f'{({"List": "list", "RefValue": "shared", "MutValue": "unique"})[kind]} ({sort_text(rest[1:-1] if rest[0] == "(" else rest, parameters)})'
+    def go(x):
+        while isinstance(x, list) and len(x) == 1:
+            x = x[0]
+        if isinstance(x, str):
+            return {'ℕ': 'nat', 'ℤ': 'integer', 'Bool': 'bool', '⊤': 'unit'}.get(x) or f'parameter {parameters.index(x)}'
+        if x[0] == 'TupleOf':
+            them = []
+            x = x[1]
+            while x[0] == 'cons':
+                them.append(go(x[1]))
+                x = x[2]
+            if len(them) != 2:
+                raise Unknown('a tuple of more than two')
+            return f'pair ({them[0]}) ({them[1]})'
+        return f'{({"List": "list", "RefValue": "shared", "MutValue": "unique", "Option": "option"})[x[0]]} ({go(x[1])})'
+    return go(tree('(' + text + ')'))
 
-def deep_text(x, places, known, parameters):
-    """A `Term` or a `Clause` for what `term_text` can read."""
-    go = lambda it: f'({deep_text(it, places, known, parameters)})'
-    if isinstance(x, str):
-        return 'variable ' + places[x.split('@')[0]]
-    if x[0] == 'lit':
-        return f'number {numeral(x[2])}'
-    if x[0] == 'con':
-        return 'truth true' if x[3] == '"std.Bool.true"' else 'truth false'
-    if x[0] == '.':
-        return f'{x[2]}_of {go(x[1])}'
-    if x[0] == 'Sg':
-        if len(x) - 1 not in PRODUCTS:
-            raise Unknown('a product of more than four')
-        return PRODUCTS[len(x) - 1] + ''.join(f' {go(part[1])}' for part in x[1:])
-    if x[0] == 'Pi':
-        return f'implies {go(x[2])} {go(x[3])}'
-    function, arguments = spine(x)
-    name = head(function)
-    if name in DEEP and len(arguments) == 2:
-        return f'{DEEP[name]} {go(arguments[0])} {go(arguments[1])}'
-    if name == 'native.List.length':
-        return f'length_of {go(arguments[1])}'
-    if name in PATHS:
-        sort = sort_text(type_text(arguments[0], known), parameters)
-        return f'{"equal" if PATHS[name] == "◌≡◌" else "differ"} ({sort}) {go(arguments[1])} {go(arguments[2])}'
-    if name == 'RattleGenerated.Prelude.⊤':
-        return 'always'
-    if x[0] == '⊥' or name and name.endswith('.⊥'):
-        return 'never'
-    raise Unknown(f'term {name or x[0]}')
+class Deep:
+    """Writes a `Term` or a `Clause` for what `term_text` can read. `env` has the binders, the innermost first, with sorts."""
+    def __init__(self, known, parameters):
+        self.known, self.parameters = known, parameters
+
+    def sort(self, x):
+        return sort_text(type_text(x, self.known), self.parameters)
+
+    def sort_of(self, x, env):
+        """The sort of a term, or None if its place has to say."""
+        if isinstance(x, str):
+            return 'nat' if x == 'usize_bits' else dict(reversed(env)).get(x.split('@')[0])
+        if x[0] == 'lit':
+            return 'nat'
+        if x[0] == 'con':
+            if x[3] in INTEGERS:
+                return 'integer'
+            if x[3] in OPTIONS:
+                inner = self.sort_of(x[4], env) if len(x) == 5 else None
+                return inner and f'option ({inner})'
+            return 'bool'
+        if x[0] == '.':
+            of = self.sort_of(x[1], env)
+            parts = tree('(' + of + ')') if of else None
+            show = lambda it: it if isinstance(it, str) else ' '.join(i if isinstance(i, str) else '(' + show(i) + ')' for i in it)
+            return parts and show(parts[1 + (x[2] == '1')])
+        own = short(head(spine(x)[0]))
+        return OPERATIONS[own].gives if own in OPERATIONS and OPERATIONS[own].gives else 'nat'
+
+    def text(self, x, env, wanted=None):
+        go = lambda it, wanted=None: f'({self.text(it, env, wanted)})'
+        if isinstance(x, str):
+            name = x.split('@')[0]
+            if name == 'usize_bits':
+                return 'word_bits'
+            k = [it for it, _ in env].index(name)
+            return 'variable ' + ('(next ' * k + 'here' + ')' * k if k else 'here')
+        if x[0] == 'lit':
+            return f'number {numeral(x[2])}'
+        if x[0] == 'con' and x[3] in INTEGERS:
+            return f'called {OPERATIONS[x[3].strip(chr(34)).split(".")[-1]].number} unit (and_term {go(x[4])} no_terms)'
+        if x[0] == 'con' and x[3] in OPTIONS:
+            inner = wanted[len('option '):].strip() if wanted and wanted.startswith('option ') else \
+                self.sort_of(x[4], env) if len(x) == 5 else None
+            if not inner:
+                raise Unknown('an option of no known sort')
+            inner = inner if inner.startswith('(') else f'({inner})'
+            return f'none_of {inner}' if len(x) == 4 else f'called {OPERATIONS["Some"].number} {inner} (and_term {go(x[4])} no_terms)'
+        if x[0] == 'con':
+            return 'truth true' if x[3] == '"std.Bool.true"' else 'truth false'
+        if x[0] == 'let':
+            sort = self.sort(x[2])
+            return f'where_is ({sort}) {go(x[3], sort)} ({self.text(x[4], [(x[1], sort)] + env)})'
+        if x[0] == '.':
+            return f'{({"0": "first", "1": "second"}).get(x[2], x[2])}_of {go(x[1])}'
+        if x[0] == 'Sg':
+            if len(x) - 1 not in PRODUCTS:
+                raise Unknown('a product of more than four')
+            return PRODUCTS[len(x) - 1] + ''.join(f' {go(part[1])}' for part in x[1:])
+        if x[0] == 'Pi':
+            return f'implies {go(x[2])} {go(x[3])}'
+        function, arguments = spine(x)
+        name = head(function)
+        if name in DEEP and len(arguments) == 2:
+            return f'{DEEP[name]} {go(arguments[0])} {go(arguments[1])}'
+        if name == 'native.List.length':
+            return f'length_of {go(arguments[1])}'
+        if name in PATHS:
+            sort = self.sort(arguments[0])
+            return f'{"equal" if PATHS[name] == "◌≡◌" else "differ"} ({sort}) {go(arguments[1], sort)} {go(arguments[2], sort)}'
+        if name == 'RattleGenerated.Prelude.⊤':
+            return 'always'
+        if name == 'Prim.¬◌':
+            return f'fails {go(arguments[0])}'
+        if x[0] == '⊥' or name and name.endswith('.⊥'):
+            return 'never'
+        own = short(name)
+        if own in AT:
+            return f'at_bits {AT[own]} ({self.text(arguments[1][2], [(arguments[1][1], "nat")] + env)})'
+        if own == 'Int.SomeIf':
+            sort = self.sort(arguments[0])
+            return (f'stated {RELATIONS[own].number} ({sort}) (and_value {go(arguments[1], f"option ({sort})")} (and_clause {go(arguments[2])} '
+                    f'(and_value {go(arguments[3], sort)} no_more)))')
+        if own in OPERATIONS:
+            row = OPERATIONS[own]
+            return f'called {row.number} unit ' + ''.join(f'(and_term {go(it, s)} ' for it, s in zip(arguments, row.takes)) + 'no_terms' + ')' * len(arguments)
+        if own in RELATIONS:
+            row = RELATIONS[own]
+            return f'stated {row.number} unit ' + ''.join(
+                f'(and_clause {go(it)} ' if s == 'clause' else f'(and_value {go(it, s.removeprefix("of ").strip("()"))} '
+                for it, s in zip(arguments, row.takes)) + 'no_more' + ')' * len(arguments)
+        raise Unknown(f'term {name or x[0]}')
 
 def deep_clause(contracts, name):
     binders, body = definition(contracts, name)
     kept, known = bound(binders)
     parameters = [it for it, text in kept if text == 'Type 0']
-    values = [it for it, text in kept if text != 'Type 0']
-    if values[-1:] == ['result']:
-        values = ['result'] + values[:-1]
-    places = {it: '(next ' * k + 'here' + ')' * k if k else 'here' for k, it in enumerate(values)}
-    return deep_text(without_self(body), places, known, parameters)
+    values = [(it, sort_text(text, parameters)) for it, text in kept if text != 'Type 0']
+    if values[-1:] and values[-1][0] == 'result':
+        values = values[-1:] + values[:-1]
+    return Deep(known, parameters).text(without_self(body), values)
 
 def deep_contract(contracts, it):
     """(the sorts of the binders, the sort of the result, the `Contract`) of a function that `statement` has read."""
     parameters = [name for name, text in it.binders if text == 'Type 0']
-    sorts = [sort_text(text, parameters) for _, text in it.binders if text != 'Type 0']
+    sorts = [sort_text(text, parameters) for name, text in it.binders if text != 'Type 0' and name != 'usize_bits']
     def named(keyword, parts):
         return '[ ' + ', '.join(
             'record { name = "%s"; states = %s }' % (label, deep_clause(contracts, f'{it.name}-{keyword}-{label or "as-written"}'))

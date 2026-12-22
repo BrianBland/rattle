@@ -9,19 +9,23 @@
 -- | 0 | `→` | built in, looser than every operator | to the right |
 -- | 1 | `⊎` | `std.Logic`: infixr 1 | to the right |
 -- | 2 | `×` | built in: infixr 2, flat | all parts of one product |
--- | 3 | `≡`, `≢` | `std.Path`, `std.Logic`: infix 4 | not at all |
--- | 4 | `<`, `≤`, `>`, `≥` | native, `RattleGenerated.Prelude`: infix 50 | not at all |
--- | 5 | `+`, `-` | native: infixl 65 | to the left |
--- | 6 | `*`, `/`, `%` | native: infixl 70 | to the left |
+-- | 3 | `¬` before the rest; `≡`, `≢` | the prelude: infix 3; `std.Path`, `std.Logic`: infix 4 | not at all |
+-- | 4 | `<`, `≤`, `>`, `≥`, `<ℤ`, `≤ℤ` | native, `RattleGenerated.Prelude`, `RattleIntegers.Integer`: infix 50 | not at all |
+-- | 5 | `+`, `-`, `+ℤ`, `-ℤ` | native, `RattleIntegers.Integer`: infixl 65 | to the left |
+-- | 6 | `*`, `/`, `%`, `*ℤ` | native, `RattleIntegers.Integer`: infixl 70 | to the left |
 -- | 7 | `^` | native: infixr 75 | to the right |
 -- | 8 | application, then `.field` | built in | to the left |
+--
+-- `let x = a in b` stands at the level 0, and `λ x. b` as a last argument. Both go on as far as they can: to a `)`, an
+-- `in` or the end.
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleClauses.Words use
-    Operator, Text, Token, above, add, arrow, at_or_above, below, cross, decide, differs, divide, equals, field,
-    infix_word, left_paren, multiply, raise, remainder, right_paren, subtract, sum, up_to, word
+    Operator, Text, Token, above, add, add_int, arrow, at_or_above, below, below_int, cross, decide, denial, differs,
+    divide, dot, equals, field, in_word, infix_word, is_word, lambda, left_paren, let_word, multiply, multiply_int, raise,
+    remainder, right_paren, subtract, subtract_int, sum, up_to, up_to_int, word
 from native.Bool use eqb
 from native.List use length
-from std.Bool use true
+from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
@@ -33,6 +37,9 @@ mutual
     apply : Expression → Expression → Expression
     operation : Operator → Expression → Expression → Expression
     product : Expression → Others → Expression
+    negation : Expression → Expression
+    abstraction : Text → Expression → Expression  -- `λ x. e`
+    binding : Text → Expression → Expression → Expression  -- `let x = a in e`
 
   -- The parts of a product after its first one.
   pub data Others : Type 0 where
@@ -54,6 +61,11 @@ level multiply = 6
 level divide = 6
 level remainder = 6
 level raise = 7
+level below_int = 4
+level up_to_int = 4
+level add_int = 5
+level subtract_int = 5
+level multiply_int = 6
 
 pub data Side : Type 0 where
   to_left to_right neither : Side
@@ -67,7 +79,17 @@ side subtract = to_left
 side multiply = to_left
 side divide = to_left
 side remainder = to_left
+side add_int = to_left
+side subtract_int = to_left
+side multiply_int = to_left
 side _ = neither
+
+-- Where a `let` or a `λ` ends.
+abbrev pub ends_here : List Token → Bool
+ends_here [] = true
+ends_here (right_paren ∷ _) = true
+ends_here (in_word ∷ _) = true
+ends_here _ = false
 
 mutual
   pub data Reads : ℕ → List Token → Expression → List Token → Type 0 where
@@ -87,6 +109,10 @@ mutual
         Reads k ts (operation op a b) later
     times : {ts middle later : List Token} {a : Expression} {others : Others} →
         Reads 3 ts a (cross ∷ middle) → Parts middle others later → Reads 2 ts (product a others) later
+    denied : {ts later : List Token} {e : Expression} → Reads 3 ts e later → Reads 3 (denial ∷ ts) (negation e) later
+    bound : {x : Text} {ts middle later : List Token} {a b : Expression} →
+        Reads 0 ts a (in_word ∷ middle) → Reads 0 middle b later → ends_here later ≡ true →
+        Reads 0 (let_word ∷ word x ∷ is_word ∷ ts) (binding x a b) later
 
   -- What follows the first `×` of a product.
   pub data Parts : List Token → Others → List Token → Type 0 where
@@ -98,6 +124,9 @@ mutual
     one : {ts later : List Token} {e : Expression} → Atom ts e later → Applies ts e later
     to : {ts middle later : List Token} {f a : Expression} →
         Applies ts f middle → Atom middle a later → Applies ts (apply f a) later
+    to_function : {x : Text} {ts middle later : List Token} {f b : Expression} →
+        Applies ts f (lambda ∷ word x ∷ dot ∷ middle) → Reads 0 middle b later → ends_here later ≡ true →
+        Applies ts (apply f (abstraction x b)) later
 
   pub data Atom : List Token → Expression → List Token → Type 0 where
     name : {w : Text} {later : List Token} → Atom (word w ∷ later) (leaf w) later
@@ -126,12 +155,21 @@ read_atom inner (word w ∷ later) = read_fields (word w ∷ later) later (leaf 
 read_atom inner (left_paren ∷ ts) = read_group ts (inner ts)
 read_atom inner _ = none
 
+abbrev pub read_function : Reader 0 → (ts later : List Token) (f : Expression) → Applies ts f later → Found (Applies ts)
+read_function inner ts (lambda ∷ word x ∷ dot ∷ middle) f found =
+    elim (inner middle) [
+      | none ↦ none
+      | some b ↦ elim (decide (ends_here b.1)) [
+        | none ↦ none
+        | some e ↦ some (apply f (abstraction x b.0), b.1, to_function found b.2 e) ] ]
+read_function inner ts later f found = some (f, later, found)
+
 -- The fuel bounds the number of arguments.
 abbrev pub read_arguments : ℕ → Reader 0 → (ts later : List Token) (f : Expression) → Applies ts f later → Found (Applies ts)
 read_arguments zero inner ts later f found = some (f, later, found)
 read_arguments (suc n) inner ts later f found =
     elim (read_atom inner later) [
-      | none ↦ some (f, later, found)
+      | none ↦ read_function inner ts later f found
       | some a ↦ read_arguments n inner ts a.1 (apply f a.0) (to found a.2) ]
 
 abbrev pub read_application : ℕ → Reader 0 → Reader 8
@@ -219,12 +257,32 @@ abbrev pub read_product : ℕ → Reader 3 → Reader 2
 read_product n next ts =
     elim (next ts) [ none ↦ none | some a ↦ read_product_from (read_parts n next) ts a.0 a.1 a.2 ]
 
+abbrev pub read_denied : ℕ → Reader 3 → Reader 3
+read_denied (suc n) next (denial ∷ ts) =
+    elim (read_denied n next ts) [ none ↦ none | some a ↦ some (negation a.0, a.1, denied a.2) ]
+read_denied n next ts = next ts
+
+abbrev pub read_body : (x : Text) (ts middle : List Token) (a : Expression) → Reads 0 ts a (in_word ∷ middle) →
+    Found (Reads 0 middle) → Found (Reads 0 (let_word ∷ word x ∷ is_word ∷ ts))
+read_body x ts middle a first none = none
+read_body x ts middle a first (some b) =
+    elim (decide (ends_here b.1)) [ none ↦ none | some e ↦ some (binding x a b.0, b.1, bound first b.2 e) ]
+
+abbrev pub read_bound : (inner : Reader 0) (x : Text) (ts : List Token) → Found (Reads 0 ts) →
+    Found (Reads 0 (let_word ∷ word x ∷ is_word ∷ ts))
+read_bound inner x ts (some (a, in_word ∷ middle, found)) = read_body x ts middle a found (inner middle)
+read_bound inner x ts _ = none
+
+abbrev pub read_let : (inner next : Reader 0) → Reader 0
+read_let inner next (let_word ∷ word x ∷ is_word ∷ ts) = read_bound inner x ts (inner ts)
+read_let inner next ts = next ts
+
 -- An expression whose parentheses nest at most `n` deep. The tokens' number is enough fuel for all.
 abbrev pub read_within : ℕ → Reader 0
 read_within zero ts = none
 read_within (suc n) ts =
-    read_level n (read_level n (read_product n (read_level n (read_level n (read_level n (read_level n (read_level n
-      (read_application n (read_within n))))))))) ts
+    read_let (read_within n) (read_level n (read_level n (read_product n (read_denied n (read_level n (read_level n
+      (read_level n (read_level n (read_level n (read_application n (read_within n))))))))))) ts
 
 abbrev pub finished : (ts : List Token) → Found (Reads 0 ts) → Option ((e : Expression) × Reads 0 ts e [])
 finished ts (some (e, [], found)) = some (e, found)

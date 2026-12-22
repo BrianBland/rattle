@@ -32,7 +32,8 @@ def marks(root):
     text = without_comments(open(os.path.join(ROOT, root), encoding='utf-8').read())
     total = bool(re.search(r'^#!\[total\]$', text, re.M))
     never = total or bool(re.search(r'^#!\[never_panics\]$', text, re.M))
-    return f'record {{ is_total = {str(total).lower()}; never_panics = {str(never).lower()} }}'
+    core = root.startswith('library/core/')
+    return f'record {{ is_total = {str(total).lower()}; never_panics = {str(never).lower()}; is_core = {str(core).lower()} }}'
 
 HEAD = '''-- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0

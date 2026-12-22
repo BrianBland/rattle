@@ -14,7 +14,11 @@ the compiler's side, and no others:
 3. `NAME-ensures` has to lift `NAME-ensures-as-written` at its own binders. Each labeled field of that has to cite
    `NAME-ensures-LABEL` at the same binders, and becomes the pair of the label and that definition's body.
 4. The empty list of a mark (`AllOf []`, `AnyOf []`) is the logic's in one and the library's in the other.
-5. The names that the compiler has for a list, a slice and a string's reference are written out.
+5. The names that the compiler has for a list, a slice, a string's reference, an `Option` and a `NonZero` are written out.
+   tools/names_test.py compares its definitions with that.
+6. A macro's variable, `let $at = At32 in …`, is replaced by the closed definition that it stands for.
+7. The target's `usize_bits` is the statement's first argument, if it has one of that name.
+8. Core's own `specs` have the name of the library here that is made of links to its files, `ClausesCore`.
 
 A line of the compiler's terms that no statement uses is a difference too.
 
@@ -37,12 +41,29 @@ UNUSED = ('this_target', 'these-ghosts', 'this-call')
 THIS_TARGET = '(record "RattleSpecs.ThisTarget.ThisTarget")'
 NAT = ['data', '"Prim.Native.Nat.ℕ"']
 LIST = lambda ty: [['data', '"std.List.Defs.List"', '0'], ty]
+OPTION = lambda ty: [['data', '"std.Option.Option"', '0'], ty]
 REF = lambda kind, ty: [['record', f'"RattleOwnership.References.{kind}Value"'], ty]
 
-def plain(x):
-    """Rewrites 2 and 5."""
+WORD = [['def', '"RattleSpecs.ThisTarget.usize_bits"'], 'this_target']
+
+def without_macros(x, given):
+    """Rewrites 6 and 7."""
     if isinstance(x, str):
-        return x
+        name = x.split('@')[0]
+        need(not name.startswith('$') or name in given, f'{x}, which nothing binds')
+        return given.get(name, x)
+    if x == WORD:
+        return 'usize_bits'
+    if x[0] == 'let' and isinstance(x[1], str) and x[1].startswith('$'):
+        value = x[3]
+        need(value[0] == 'def' and len(value) in (2, 3) and value[2:] in ([], ['𝓁'], ['0']), f'{x[1]} is no definition')
+        return without_macros(x[4], {**given, x[1]: value})
+    return [without_macros(it, given) for it in x]
+
+def plain(x):
+    """Rewrites 2, 5 and 8."""
+    if isinstance(x, str):
+        return x.replace('"Rattle-core-specs.', '"ClausesCore.', 1)
     x = [plain(it) for it in x]
     if len(x) == 2 and isinstance(x[0], list) and x[0][0] == 'def':
         if x[0][1] == '"RattleGenerated.Logic.Types.Values.ListOf"':
@@ -51,6 +72,10 @@ def plain(x):
             return REF('Ref', LIST(x[1]))
         if x[0][1] == '"Rattle-core-crate-declarations.slice-MutSlice-Value"':
             return REF('Mut', LIST(x[1]))
+        if x[0][1] == '"Rattle-core-crate-declarations.option-Option-Value"':
+            return OPTION(x[1])
+    if len(x) == 2 and isinstance(x[0], list) and len(x[0]) == 2 and x[0][0] == ['def', '"Rattle-core-crate-declarations.num-nonzero-NonZero-Value"']:
+        return x[0][1]
     if x[0] == 'def' and x[1] == '"Rattle-core-crate-declarations.str-RefStr-Value"':
         return REF('Ref', LIST(NAT))
     if x == ['def', '"RattleGenerated.Logic.nil"', '𝓁', '+', '1']:
@@ -85,12 +110,13 @@ class Theirs:
                  and self.lines[name, ':'] == f'(Pi this_target {THIS_TARGET} {self.lines[short, ":"]})',
                  f'{name} is not its .@abbrev under this_target')
             name = short
-        body, ty = (plain(tree(self.lines[name, sign])) for sign in '=:')
+        body, ty = (plain(without_macros(tree(self.lines[name, sign]), {})) for sign in '=:')
         binders = []
         while body[0] == 'lam':
             need(ty[0] == 'Pi', f'the type of {name}')
             if body[1] in UNUSED:
                 need(not uses(ty[3], body[1]) and (not uses(body[2], body[1]) or self.cited(body[2])), f'{body[1]} in {name}')
+            need(body[1] != 'usize_bits', f'a binder usize_bits in {name}')
             binders.append((body[1], ty[2]))
             body, ty = body[2], ty[3]
         while body[0] == 'let' and body[1] == 'Self':
@@ -173,6 +199,8 @@ def mine(ty, body):
     while body[0] == 'lam':
         binders.append((body[1], ty[2]))
         body, ty = body[2], ty[3]
+    if binders[:1] == [('usize_bits', NAT)]:
+        binders.pop(0)
     need(body[0] == 'rec' and [it[0] for it in body[1:]] == ['requires', 'ensures', 'ends', 'panics'], 'no Statement')
     fields = {name: it for name, it in body[1:]}
     limit = lambda x: [x[0], 'nil'] if isinstance(x[1], list) and x[1][:1] == ['con'] and x[1][3] == '"std.List.Defs.[]"' else x

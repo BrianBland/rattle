@@ -14,4 +14,4 @@ stage0/check-library.sh
 "${ANTT:-antt}" check .
 "${ANTT:-antt}" check --step-limit 400000000000 --memory-limit 256GiB ../bootstrap/proof
 "${ANTT:-antt}" check stage0/src
-for it in clauses/tools/{check_statements,controls,report_test}.sh calls/tools/check.sh; do "$it"; done
+for it in clauses/tools/{check_statements,controls,report_test,specs_test}.sh calls/tools/check.sh; do "$it"; done
