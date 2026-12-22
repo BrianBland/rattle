@@ -12,7 +12,7 @@
 // argument on. Python's own Ctrl+C handling does the work, so this program ignores Ctrl+C and waits.
 use std::env;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{exit, Command, Stdio};
 
 #[cfg(windows)]
 mod console {
@@ -38,7 +38,23 @@ mod console {
     pub fn ignore_ctrl_c() {}
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
+fn is_store_folder(file: &Path) -> bool {
+    file.to_string_lossy().to_lowercase().contains("\\windowsapps\\")
+}
+
+fn runs_python(file: &Path, first: &[&str]) -> bool {
+    Command::new(file)
+        .args(first)
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn on_path(name: &str, first: &[&str]) -> Option<PathBuf> {
     let paths = env::var_os("PATH")?;
     for folder in env::split_paths(&paths) {
         // An empty or relative entry means the current folder, where a cloned project could put
@@ -47,13 +63,9 @@ fn on_path(name: &str) -> Option<PathBuf> {
             continue;
         }
         let file = folder.join(name);
-        // The Microsoft Store's stand-in for python.exe only opens the Store: it is no Python.
-        if file.is_file()
-            && !file
-                .to_string_lossy()
-                .to_lowercase()
-                .contains("windowsapps")
-        {
+        // The Microsoft Store's stand-in for python.exe only opens the Store: it is no Python. A Python that was
+        // installed from the Store is in the same folder, so a program there is taken only if it runs code.
+        if file.is_file() && (!is_store_folder(&file) || runs_python(&file, first)) {
             return Some(file);
         }
     }
@@ -65,10 +77,10 @@ fn python(here: &Path) -> Option<(PathBuf, Vec<&'static str>)> {
     if own.is_file() {
         return Some((own, vec![]));
     }
-    if let Some(py) = on_path("py.exe") {
+    if let Some(py) = on_path("py.exe", &["-3"]) {
         return Some((py, vec!["-3"]));
     }
-    on_path("python.exe").map(|p| (p, vec![]))
+    on_path("python.exe", &[]).map(|p| (p, vec![]))
 }
 
 fn main() {
