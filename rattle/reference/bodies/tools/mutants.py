@@ -11,7 +11,7 @@ A mutant that is still validated is a survivor. WORK/survivors.txt lists them. T
 `is_alike` holds mean the same as the original; any other makes the exit status 1. A text that the
 checker can't read is refused too, but it says nothing about the comparison, so those are counted apart.
 """
-import collections, json, os, random, re, sys
+import collections, itertools, json, os, random, re, sys
 from concurrent.futures import ThreadPoolExecutor
 from crate import *
 from items import CLAUSES, close, text_of, tokens
@@ -86,6 +86,7 @@ def of_mir(x, types, signatures):
     if head == 'Mir.copy':
         for new in others(x[1]): yield 'another local read', [head, new]
     if head == 'Mir.cond' and x[2] != x[3]: yield 'swapped arms', x[:2] + [x[3], x[2]]
+    if head == 'Mir.loop': yield 'a loop that runs once', ['Mir.block', x[1]]
     if head == 'Mir.exit': yield 'an exit from another block', [head, str(int(x[1]) + 1)]
     for k in range(isinstance(head, str), len(x)):
         for kind, new in of_mir(x[k], types, signatures): yield kind, x[:k] + [new] + x[k + 1:]
@@ -131,6 +132,7 @@ def of_text(text, is_const, names_of_type):
                 yield 'swapped arms', text_of(toks[:a] + toks[b + 1:c] + toks[b:b + 1] + toks[a:b] + toks[c:])
             if b < len(words) and words[b] != 'else': yield 'a dropped `if`', text_of(toks[:k] + toks[b:])
         if t == 'return': yield 'a dropped `return`', made(k, 1)
+        if t == 'while': yield 'a loop that runs once', made(k, 1, 'if')
         if t == ';' and k + 1 < len(words) and words[k + 1] != '}':
             a = k - 1
             while a >= start and words[a] not in (';', '{', '}'): a -= 1
@@ -168,10 +170,48 @@ def is_alike(side, kind, name, is_const, old, new):
     if kind == 'another local read':  # `x = copy y; return x` against `return y`
         for m in re.finditer(r'\(Mir\.seq \(Mir\.assign (\d+) \(Mir\.operand \(Mir\.copy (\d+)\)\)\) (\(Mir\.seq \(Mir\.return \(Mir\.copy )\1(?=\)\))', old):
             if old[:m.start(3)] + m[3] + m[2] + old[m.end():] == new: return True
-        return False
+        return same_reads(*(tree(text[text.index('body = ') + len('body = '):-2]) for text in (old, new)))
     if kind != 'an exit from another block': return False
     body = lambda text: outermost(tree(text[text.index('body = ') + len('body = '):-2]), [])
     return body(old) == body(new)
+
+def same_reads(old, new):
+    """Whether the two bodies differ only in which of two locals is read where one is a copy of the other. `held` has a number
+    for each local, which two share if one was last set to a copy of the other and neither was set since."""
+    fresh = itertools.count()
+    def number(held, local): return held.setdefault(local, next(fresh))
+    def reads(x, y, held):
+        if isinstance(x, str) or isinstance(y, str): return x == y
+        if x[0] == y[0] == 'Mir.copy': return number(held, x[1]) == number(held, y[1])
+        return len(x) == len(y) and all(reads(a, b, held) for a, b in zip(x, y))
+    def set_in(x):
+        if isinstance(x, str): return set()
+        return ({x[1]} if x[0] in ('Mir.assign', 'Mir.call') else set()).union(*map(set_in, x))
+    def forget(held, x):
+        for local in set_in(x): held[local] = next(fresh)
+    def body(x, y, held):
+        while x != 'Mir.skip':
+            if y == 'Mir.skip' or not statement(x[1], y[1], held): return False
+            x, y = x[2], y[2]
+        return y == 'Mir.skip'
+    def statement(x, y, held):
+        if x[0] != y[0]: return False
+        if x[0] in ('Mir.assign', 'Mir.call'):
+            if x[1] != y[1] or not reads(x[2:], y[2:], held): return False
+            is_copy = x[0] == 'Mir.assign' and x[2][0] == 'Mir.operand' and x[2][1][0] == 'Mir.copy'
+            held[x[1]] = number(held, x[2][1][1]) if is_copy else next(fresh)
+            return True
+        if x[0] in ('Mir.block', 'Mir.loop'):
+            if x[0] == 'Mir.loop': forget(held, x)  # A later round starts with what the one before left.
+            good = body(x[1], y[1], dict(held)); forget(held, x)
+            return good
+        if x[0] == 'Mir.cond':
+            for local in set_in(x): number(held, local)
+            good = reads(x[1], y[1], held) and all(body(a, b, dict(held)) for a, b in zip(x[2:], y[2:])); forget(held, x)
+            return good
+        return reads(x, y, held)
+    # A local that wasn't set yet has a number of its own.
+    return body(old, new, {str(k): next(fresh) for k in range(1000)})
 
 def is_a_product(old, new):
     """Whether the two differ in the operands of one `mul`."""
@@ -191,6 +231,8 @@ def outermost(x, ends, direct=True):
         k = int(x[1])
         while k < len(ends) and ends[k]: k += 1
         return ['Mir.exit', str(k)]
+    # To leave a loop's frame is to go round again, as at the end of its body.
+    if x[0] == 'Mir.loop': return [x[0], outermost(x[1], [False] + ends)]
     if x[0] == 'Mir.seq' and x[1][0] == 'Mir.block':
         return [x[0], ['Mir.block', outermost(x[1][1], [bool(ends) and direct and x[2] == 'Mir.skip'] + ends)], outermost(x[2], ends, direct)]
     if x[0] == 'Mir.seq': return [x[0], outermost(x[1], ends, direct), outermost(x[2], ends, direct)]
@@ -225,7 +267,7 @@ from RattleLanguage.Value use Value
 from RattleValidate.Result use Result, ok
 from native.Bool use eqb
 from native.List use length
-from std.Bool use cond, not, ◌&&◌
+from std.Bool use cond, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 
@@ -253,10 +295,10 @@ with_entry new (e ∷ rest) = cond (eqb new.number e.number) (new ∷ rest) (e �
 
 abbrev verdict : Entries → Functions → FunctionId → Verdict
 verdict fns code id =
-    cond (check_entry bits64 members constants fns (without id checked) (RattleBodies.Program.entry_of id fns) (function_of id code))
+    cond (check_entry bits64 members constants fns true (without id checked) (RattleBodies.Program.entry_of id fns) (function_of id code))
       validated
       (judged bits64 members constants fns code [ pos 0, pos 1, pos 2, pos 7, pos 100, pos 200, negative 1 ] id (suc (length checked))
-        (stage_of bits64 members constants fns (without id checked) (RattleBodies.Program.entry_of id fns) (function_of id code)))
+        (stage_of bits64 members constants fns true (without id checked) (RattleBodies.Program.entry_of id fns) (function_of id code)))
 
 abbrev same_value : Entries → Functions → FunctionId → Verdict
 same_value all code id =

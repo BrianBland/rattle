@@ -70,7 +70,7 @@ def canon_pairs(term):
     return [(it['0'], it['1'][1]) for it in canon(tree(term))]
 
 COVERED = {
-    'Statement': {'assign', 'call', 'cond', 'return', 'block', 'exit'},
+    'Statement': {'assign', 'call', 'cond', 'return', 'block', 'exit', 'loop'},
     'Rvalue': {'operand', 'binary', 'unary', 'cast', 'truncating_cast', 'saturating_cast'},
     'Ty': {'int', 'bool', 'usize', 'isize', 'unit', 'non_null', 'raw_pointer'},  # The last three are of variables for unwinding.
     'Operand': {'copy', 'constant'},
@@ -178,6 +178,16 @@ class Library:
         """The functions that its MIR calls, by name."""
         if not hasattr(self, 'by_number'): self.by_number = {n: k for k, (n, _) in self.kernel.functions.items()}
         return [self.by_number[int(n)] for n in dict.fromkeys(called(self.term(name)[1])) if int(n) in self.by_number]
+
+def never_loop(library, names):
+    """Those of the names that have no loop and call only such ones."""
+    held, left = {}, set(names)
+    def visit(name):
+        if name not in held:
+            held[name] = False
+            held[name] = name in left and 'Syntax.loop"' not in library.term(name)[1] and all(visit(it) for it in library.callees(name))
+        return held[name]
+    return [name for name in names if visit(name)]
 
 def called(term):
     # A number is printed in base 2 ^ 32 or so as `(lit nat [a b])`; `nat` reads it.

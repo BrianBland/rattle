@@ -7,9 +7,10 @@ from Prim.Native.Nat use ℕ, suc
 from RattleBodies.Operators use convert
 from RattleBodies.Source use Domain
 from RattleBodies.Steps use
-    Machine, Operand, Tree, binary, casting, flag, invoke, leaf, num, or_faulted, then_do, tmp, unary
+    Machine, Operand, Tree, again, beyond, binary, casting, flag, go_round, invoke, leaf, loop, num, or_faulted, spent, then_do,
+    tmp, tmps, unary
 from RattleBodies.MirTree use branch_on
-from RattleCalls.Types use CoreType, value_type
+from RattleCalls.Types use value_type
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Operators use binary_value, unary_value
 from RattleLanguage.Syntax use FunctionId, Ty
@@ -17,7 +18,6 @@ from RattleLanguage.Value use Value, bool, int
 from RattleValidate.Normal use then_option
 from RattleValidate.Result use Result, bind, ok, unsupported
 from std.Bool use Bool, cond, false, true
-from std.List use List
 from std.Option use Option, none, some
 
 abbrev pub number_of : Ty → ℤ → Value
@@ -34,6 +34,7 @@ values m = record {
   casting = λ how from to a k. bind (or_faulted (convert how (value_type m.word to) a)) k;
   invoke = λ id vs t k. bind (m.run id vs) k;
   branch = λ v a b. elim v as (λ _. Result Value) [ | bool true ↦ a | bool false ↦ b | _ ↦ unsupported ];
+  loop = λ vs round. go_round (spent m.fuel.faults) round m.fuel.count vs;
   give = ok;
   refuse = unsupported;
 }
@@ -42,9 +43,9 @@ values m = record {
 abbrev pub Writer : Type 0
 Writer = ℕ → Option Tree
 
--- `may_call` says which functions a tree may call.
-abbrev pub trees : (may_call : FunctionId → Bool) → Domain Operand Writer
-trees may_call = record {
+-- `may_call` says which functions a tree may call, and `may_loop` whether it may have a loop.
+abbrev pub trees : (may_call : FunctionId → Bool) (may_loop : Bool) → Domain Operand Writer
+trees may_call may_loop = record {
   number = num;
   truth = flag;
   binary = λ op t a b k n. then_option (k (tmp n) (suc n)) λ rest. some (then_do (binary op t a b) rest);
@@ -53,6 +54,8 @@ trees may_call = record {
   invoke = λ id os t k n.
     cond (may_call id) (then_option (k (tmp n) (suc n)) λ rest. some (then_do (invoke id os t) rest)) none;
   branch = λ o a b n. branch_on o (a n) (b n);
+  loop = λ os round n. cond may_loop
+    (then_option (round (λ ps _. some (again n ps)) (tmps (suc n) os) (beyond (suc n) os)) λ body. some (loop os body)) none;
   give = λ o n. some (leaf o);
   refuse = λ n. none;
 }

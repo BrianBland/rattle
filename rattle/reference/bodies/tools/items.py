@@ -350,6 +350,8 @@ class Crate:
     def item(self, toks, start, path, module, counts, is_macro, own, waiting, here):
         attributes, at = self.attributes(toks, start)
         if at >= len(toks): return at
+        # The attributes of the file, or of the module around, are not the first item's.
+        while toks[start][1] == '#' and toks[start + 1][1] == '!': start = close(toks, start + 2)
         if toks[at][1] == 'macro_rules':
             end = close(toks, at + 3)
             # Of two in one place the text between them decides which is meant, and a `cfg` which there is.

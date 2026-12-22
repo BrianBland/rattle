@@ -25,10 +25,11 @@ from RattleLanguage.Syntax use FunctionId
 from RattleLanguage.Target use bits64
 from RattleLanguage.Value use Value
 from RattleValidate.Result use Result
+from std.Bool use true
 from std.List use List, [], ◌∷◌
 
 abbrev pub kept : List FunctionId
-kept = keep bits64 members constants functions mir ids
+kept = keep bits64 members constants functions true mir ids
 
 abbrev pub others : List (FunctionId × Verdict)
 others = refused bits64 members constants functions mir [ pos 0, pos 1, pos 2, pos 7, pos 100, negative 1 ] kept ids
@@ -74,7 +75,7 @@ def elements_of(text):
     return out + ([last] if last and last != '[]' else [])
 
 MAIN = [  # What MIR has that keeps a function out, with the form to name first when it has several.
-    ('Statement loop', 'a loop'), ('Rvalue float', 'a float'), ('Ty float', 'a float'), ('Ty vector', 'a vector'),
+    ('Rvalue float', 'a float'), ('Ty float', 'a float'), ('Ty vector', 'a vector'),
     ('Statement unreachable', 'a panic or `unreachable`'),
     ('Rvalue load', 'memory'), ('Statement store', 'memory'), ('Rvalue address_of', 'memory'), ('Statement with_storage', 'memory'),
     ('Statement switch', 'a `match`, an enum'), ('Rvalue variant_of', 'a `match`, an enum'), ('Rvalue construct', 'a tuple or a struct'),
@@ -114,7 +115,7 @@ def judge(work, library, functions, constants):
 TYPES = {'bool': ('Bool', 'bool {}'), 'usize': ('ℤ', 'int u64 {}'), 'isize': ('ℤ', 'int i64 {}'),
          **{f'{s}{w}': ('ℤ', f'int {s}{w} {{}}') for s in 'ui' for w in (8, 16, 32, 64, 128)}}
 
-PASSES = """from RattleBodies.Denotes use Denoted, Within, all_plain, constant_denoted, crate_denoted, result_type
+PASSES = """from RattleBodies.Denotes use Denoted, LoopsDenoted, Within, all_plain, constant_denoted, crate_denoted, crate_loops_denoted, result_type
 from RattleBodies.Ends use Ends
 from RattleBodies.Program use check_program, constant_by_mir, function_of
 from RattleCrate.Crate use constant-mir, constants, functions, members, mir
@@ -125,23 +126,24 @@ from RattleLanguage.Value use Value
 from RattleValidate.Result use ok
 from std.Option use some
 from RattleLanguage.Target use bits64
-from std.Bool use true
+from std.Bool use false, true
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 
 """
 
 CLAIMS = """from Prim.Native.Nat use ℕ, ◌≤◌
-from RattleBodies.Program use constant_by_mir, constant_by_text, function_agrees, run_mir, run_source
+from RattleBodies.Program use constant_by_mir, constant_by_text, function_agrees, looping_agrees, run_mir, run_source
+from RattleBodies.Steps use Fuel
 from RattleCalls.Types use c_bool, c_int, c_isize, c_usize
 from RattleCrate.Crate use constant-mir, constants, functions, members, mir
-from RattleCrate.Passes use checked, passes
+from RattleCrate.Passes use checked, passes, straight, straight-passes
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Syntax use i128, i16, i32, i64, i8, u128, u16, u32, u64, u8
 from RattleLanguage.Target use bits64
 from RattleLanguage.Value use bool, int
 from RattleValidate.Check use Agree
-from RattleValidate.Result use ok
+from RattleValidate.Result use Defined, ok
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -157,18 +159,23 @@ def types_of(term):
     fields = dict((it[0], it[1]) for it in tree(term)[1:])
     return [conv(it).strip('()').split('Mir.')[-1] for it in elements(fields['parameters']) + [fields['result']]]
 
-def claim(name, number, term, count):
-    """At all arguments of the parameters' types the text and MIR give the same value, or both fault."""
+def claim(name, number, term, count, loops):
+    """At all arguments of the parameters' types the text and MIR give the same value, or both fault. If there may be loops
+    then for any number of rounds that they may take they give the same, and what isn't covered isn't met."""
     *parameters, result = types_of(term)
     binders = ''.join(f' (x{k} : {TYPES[ty][0]})' for k, ty in enumerate(parameters))
     values = '[ ' + ', '.join(TYPES[ty][1].format(f'x{k}') for k, ty in enumerate(parameters)) + ' ]' if parameters else '[]'
     types = '[ ' + ', '.join(CORE_TYPES[ty] for ty in parameters) + ' ]' if parameters else '[]'
+    source = f'run_source bits64 members constants functions fuel depth {number} {values}'
+    mir = f'run_mir bits64 members constants functions mir fuel depth {number} {values}'
+    said = f'({source} ≡ {mir})\n        × (fuel.faults ≡ true → Defined ({source}))' if loops else f'Agree ({source})\n        ({mir})'
+    by = 'looping_agrees bits64 members constants functions fuel mir checked passes' if loops else \
+        'function_agrees bits64 members constants functions fuel mir straight straight-passes'
     return f"""
-  pub {name}-agrees : (depth : ℕ) → {count} ≤ depth →{binders + ' →' if binders else ''}
-      Agree (run_source bits64 members constants functions depth {number} {values})
-        (run_mir bits64 members constants functions mir depth {number} {values})
-  {name}-agrees depth deep{''.join(f' x{k}' for k in range(len(parameters)))} =
-      function_agrees bits64 members constants functions mir checked passes {number} ({types}, {CORE_TYPES[result]})
+  pub {name}-agrees : (fuel : Fuel) (depth : ℕ) → {count} ≤ depth →{binders + ' →' if binders else ''}
+      {said}
+  {name}-agrees fuel depth deep{''.join(f' x{k}' for k in range(len(parameters)))} =
+      {by} {number} ({types}, {CORE_TYPES[result]})
         refl refl depth deep {values} grind
 """
 
@@ -183,22 +190,28 @@ def prove(work, library, functions, constants, everything, values):
     """Has AnTT admit a theorem for each of these, from an empty cache, and compares the terms with the compiler's. The
     crate's module is written again with the validated functions alone, which call only each other."""
     write(work, 'Crate', program(library, everything, functions))
-    write(work, 'Passes', PASSES + 'abbrev pub checked : List FunctionId\nchecked = [ '
+    straight = never_loop(library, functions)
+    write(work, 'Passes', PASSES + '-- Those that never come to a loop, about which more is said, and all.\nabbrev pub straight : List FunctionId\nstraight = [ '
+          + ', '.join(str(library.number(n)) for n in straight) + ' ]\n\nabbrev pub checked : List FunctionId\nchecked = [ '
           + ', '.join(str(library.number(n)) for n in functions) + ' ]\n\n' + unfolded()
-          + '\n  pub passes : check_program bits64 members constants functions mir checked ≡ true\n  passes = refl\n'
+          + '\n  pub straight-passes : check_program bits64 members constants functions false mir straight ≡ true\n  straight-passes = refl\n'
+          + '\n  pub passes : check_program bits64 members constants functions true mir checked ≡ true\n  passes = refl\n'
           # What all the claims together say of MIR's own semantics: in any program that has these functions, on any target
           # whose words have 64 bits, the tree of each checked function ends in what its text gives.
           + '\n  pub plain : all_plain mir ≡ true\n  plain = refl\n'
           + '\n  pub denoted : (program : Program) → program.declarations.target.pointer_size ≡ bits64 → Within program mir →\n'
-          + '      Denoted program members constants functions mir checked bits64\n'
-          + '  denoted program wide within = crate_denoted program members constants functions mir checked bits64 wide within plain\n'
+          + '      Denoted program members constants functions mir straight bits64\n'
+          + '  denoted program wide within = crate_denoted program members constants functions mir straight bits64 wide within plain\n'
+          + '\n  pub loops-denoted : (program : Program) → program.declarations.target.pointer_size ≡ bits64 → Within program mir →\n'
+          + '      LoopsDenoted program members constants functions mir checked bits64\n'
+          + '  loops-denoted program wide within = crate_loops_denoted program members constants functions mir checked bits64 wide within plain\n'
           # The same of the constants, as the functions without parameters that MIR has for them.
           + '\n  pub constants-plain : all_plain constant-mir ≡ true\n  constants-plain = refl\n'
           + '\n  pub constants-denoted : (program : Program) → program.declarations.target.pointer_size ≡ bits64 → Within program constant-mir →\n'
           + '      (id : FunctionId) (f : Function) → function_of id constant-mir ≡ some f → (v : Value) → constant_by_mir bits64 members constant-mir id ≡ ok v →\n'
           + '      Ends program (enter program (call (record { id = id; generic_args = [] }) [] (result_type program f))) (ok v)\n'
           + '  constants-denoted program wide within = constant_denoted program members constant-mir bits64 wide within constants-plain\n')
-    claims = [claim(n, library.number(n), library.term(n)[1], len(functions)) for n in functions]
+    claims = [claim(n, library.number(n), library.term(n)[1], len(functions) if n not in straight else len(straight), n not in straight) for n in functions]
     claims += [constant_claim(n, library.number(n), values[n][0]) for n in constants]
     modules = [f'Claims{k}' for k in range(0, len(claims), SIZE)]
     for k, module in zip(range(0, len(claims), SIZE), modules):
@@ -210,9 +223,9 @@ def prove(work, library, functions, constants, everything, values):
     open(os.path.join(work, 'check.txt'), 'w', encoding='utf-8').write(done.stdout)
     if done.returncode: sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
     admitted = sum(int(n) for n in re.findall(r'^src/Claims\d+\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M))
-    if not re.search(r'^src/Passes\.antt: 6 declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M): sys.exit('not all of Passes was admitted')
+    if not re.search(r'^src/Passes\.antt: 9 declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M): sys.exit('not all of Passes was admitted')
     if admitted != len(claims): sys.exit(f'{admitted} claims admitted, not {len(claims)}')
-    print(f'{admitted} of {len(claims)} claims admitted by antt, from an empty cache, at 64 bits, and two that tie them to MIR\'s own semantics: all {len(functions)} functions, and all {len(constants)} constants')
+    print(f'{admitted} of {len(claims)} claims admitted by antt, from an empty cache, at 64 bits, and three that tie them to MIR\'s own semantics: all {len(functions)} functions, {len(functions) - len(straight)} of them with loops, and all {len(constants)} constants')
     compare(work, library, functions + constants)
 
 def compare(work, library, names):

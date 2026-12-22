@@ -4,7 +4,7 @@
 -- The normal form of a function's body: a tree of steps, at whose leaves the function returns. Both the source and MIR are
 -- brought to it. Names and local variables are gone, and what follows a branch is copied into both arms. Every operation
 -- that can fault stays, in its order, with the types that it is done at.
-from Prim.Native.Nat use ℕ, suc
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
 from RattleBodies.Operators use Cast, convert, exactly, saturating, truncating
 from RattleCalls.Types use CoreType, eq_ct, eq_ct_sound, has, value_type
 from RattleIntegers.Integer use eqb_ℤ, ℤ
@@ -13,8 +13,8 @@ from RattleLanguage.Syntax use BinaryOp, FunctionId, Mode, Ty, UnaryOp
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value, bool, int
 from RattleValidate.Mir use update
-from RattleValidate.Normal use Fresh, Temps, then_option
-from RattleValidate.Result use Result, bind, faulted, ok
+from RattleValidate.Normal use Temps, then_option, then_some
+from RattleValidate.Result use Result, bind, faulted, ok, unsupported
 from native.Bool use eqb
 from native.List use get_elem?
 from std.Bool use Bool, beq, cond, false, true, ◌&&◌
@@ -38,11 +38,59 @@ pub data Tree : Type 0 where
   leaf : Operand → Tree
   then_do : Step → Tree → Tree
   branch : Operand → Tree → Tree → Tree
+  -- A loop with what its variables start with, and what a round does. The loop has the number of the step where it stands, and
+  -- its variables are the steps after it.
+  loop : List Operand → Tree → Tree
+  again : (which : ℕ) → List Operand → Tree  -- one more round of that loop, with these values of its variables
 
--- What a run of MIR needs from its surroundings: how wide a word is, and what a call of each function gives.
+-- How many rounds a loop may take, and whether a loop that wants more is a fault or `unsupported`. A claim is about both: if
+-- a run doesn't depend on `faults` then no loop ran out.
+pub record Fuel : Type 0 where
+  pub count : ℕ
+  pub faults : Bool
+
+abbrev pub spent : Bool → Result Value
+spent true = faulted
+spent false = unsupported
+
+-- `round` says what one round does, from what the next one gives.
+abbrev pub go_round : {A B : Type 0} → B → ((A → B) → A → B) → ℕ → A → B
+go_round last round zero a = last
+go_round last round (suc count) a = round (go_round last round count) a
+
+-- What a run needs from its surroundings: how wide a word is, what a call of each function gives, and how long a loop may run.
 pub record Machine : Type 0 where
   pub word : PointerSize
   pub run : FunctionId → List Value → Result Value
+  pub fuel : Fuel
+
+-- What a run has behind it: the value of each step, and for each loop that it is in what one more round gives.
+pub record Past : Type 0 where
+  pub temps : Temps
+  pub rounds : ℕ → Option (List Value → Result Value)
+
+abbrev pub after : Past → ℕ → Value → Past
+after t n v = record { temps = update t.temps n v; rounds = t.rounds }
+
+abbrev pub fill : Past → ℕ → List Value → Past
+fill t n [] = t
+fill t n (v ∷ vs) = fill (after t n v) (suc n) vs
+
+-- The number after those of a loop's variables, and the variables.
+abbrev pub beyond : {A : Type 0} → ℕ → List A → ℕ
+beyond n [] = n
+beyond n (_ ∷ rest) = beyond (suc n) rest
+
+abbrev pub tmps : {A : Type 0} → ℕ → List A → List Operand
+tmps n [] = []
+tmps n (_ ∷ rest) = tmp n ∷ tmps (suc n) rest
+
+abbrev pub within : Past → ℕ → (List Value → Result Value) → Past
+within t n next = record { temps = t.temps; rounds = λ k. cond (eqb k n) (some next) (t.rounds k) }
+
+-- Nothing is there from this number on.
+abbrev pub Fresh : Past → ℕ → Type 0
+Fresh t n = (k : ℕ) → n ≤ k → (t.temps k ≡ none) × (t.rounds k ≡ none)
 
 abbrev pub number_of_type : Ty → ℤ → Option Value
 number_of_type (Ty.int a) n = some (int a n)
@@ -58,18 +106,18 @@ need (some a) f = f a
 need none _ = faulted
 
 mod _ (m : Machine) (args : List Value) where
-  abbrev pub sem : Temps → Operand → Option Value
+  abbrev pub sem : Past → Operand → Option Value
   sem t (arg i) = get_elem? args i
-  sem t (tmp k) = t k
+  sem t (tmp k) = t.temps k
   sem t (num ty n) = number_of_type (value_type m.word ty) n
   sem t (flag b) = some (bool b)
 
-  abbrev pub sems : Temps → List Operand → Option (List Value)
+  abbrev pub sems : Past → List Operand → Option (List Value)
   sems t [] = some []
   sems t (o ∷ os) = then_option (sem t o) λ v. then_option (sems t os) λ vs. some (v ∷ vs)
 
   -- An operand that hasn't the type that the step names is a fault, as in the machine, and so is such a result of a call.
-  abbrev pub step_value : Temps → Step → Result Value
+  abbrev pub step_value : Past → Step → Result Value
   step_value t (binary op ty a b) =
       need (sem t a) λ x. need (sem t b) λ y. or_faulted (cond (has m.word ty x) (binary_value op x y) none)
   step_value t (unary op ty a) = need (sem t a) λ x. or_faulted (cond (has m.word ty x) (unary_value op x) none)
@@ -84,26 +132,58 @@ mod _ (m : Machine) (args : List Value) where
   branch_at _ a b = faulted
 
   -- What running a tree gives, from step number n on.
-  abbrev pub run_tree : Temps → ℕ → Tree → Result Value
+  abbrev pub run_tree : Past → ℕ → Tree → Result Value
   run_tree t n (leaf o) = or_faulted (sem t o)
-  run_tree t n (then_do s rest) = bind (step_value t s) λ v. run_tree (update t n v) (suc n) rest
+  run_tree t n (then_do s rest) = bind (step_value t s) λ v. run_tree (after t n v) (suc n) rest
   run_tree t n (branch c a b) = branch_at (sem t c) (run_tree t n a) (run_tree t n b)
+  run_tree t n (loop os body) = need (sems t os)
+    (go_round (spent m.fuel.faults) (λ next vs. run_tree (fill (within t n next) (suc n) vs) (beyond (suc n) os) body) m.fuel.count)
+  run_tree t n (again which os) = need (t.rounds which) λ next. need (sems t os) next
 
-  pub fresh_step : (t : Temps) (n : ℕ) (v : Value) → Fresh t n → Fresh (update t n v) (suc n)
-  fresh_step t n v fresh = grind
+  pub fresh_step : (t : Past) (n : ℕ) (v : Value) → Fresh t n → Fresh (after t n v) (suc n)
+  fresh_step t n v fresh k h = (grind (fresh k), grind (fresh k))
 
-  -- Later values leave the earlier ones as they are.
-  abbrev pub Extends : Temps → Temps → Type 0
-  Extends t t' = (k : ℕ) (v : Value) → t k ≡ some v → t' k ≡ some v
+  pub fresh_open : (t : Past) (n : ℕ) (next : List Value → Result Value) → Fresh t n → Fresh (within t n next) (suc n)
+  fresh_open t n next fresh k h = (grind (fresh k), grind (fresh k))
 
-  pub extends_step : (t : Temps) (n : ℕ) (v : Value) → Fresh t n → Extends t (update t n v)
-  extends_step t n v fresh k x h = grind (fresh n)
+  -- What comes later leaves what is there as it is.
+  abbrev pub Extends : Past → Past → Type 0
+  Extends t t' = ((k : ℕ) (v : Value) → t.temps k ≡ some v → t'.temps k ≡ some v)
+      × ((k : ℕ) (next : List Value → Result Value) → t.rounds k ≡ some next → t'.rounds k ≡ some next)
 
-  pub sem_extends : (t t' : Temps) → Extends t t' → (o : Operand) (v : Value) → sem t o ≡ some v → sem t' o ≡ some v
-  sem_extends t t' e (tmp k) v h = e k v h
+  pub extends_refl : (t : Past) → Extends t t
+  extends_refl t = (λ k v h. h, λ k next h. h)
+
+  pub extends_trans : (a b c : Past) → Extends a b → Extends b c → Extends a c
+  extends_trans a b c p q = (λ k v h. q.0 k v (p.0 k v h), λ k next h. q.1 k next (p.1 k next h))
+
+  pub extends_step : (t : Past) (n : ℕ) (v : Value) → Fresh t n → Extends t (after t n v)
+  extends_step t n v fresh = (λ k x h. grind (fresh n), λ k next h. h)
+
+  pub extends_open : (t : Past) (n : ℕ) (next : List Value → Result Value) → Fresh t n → Extends t (within t n next)
+  extends_open t n next fresh = (λ k x h. h, λ k f h. grind (fresh n))
+
+  pub sem_extends : (t t' : Past) → Extends t t' → (o : Operand) (v : Value) → sem t o ≡ some v → sem t' o ≡ some v
+  sem_extends t t' e (tmp k) v h = e.0 k v h
   sem_extends t t' e (arg i) v h = h
   sem_extends t t' e (num ty n) v h = h
   sem_extends t t' e (flag b) v h = h
+
+  -- The variables of a loop hold what it is given.
+  pub filled : (t : Past) (n : ℕ) (vs : List Value) → Fresh t n →
+      Extends t (fill t n vs) × Fresh (fill t n vs) (beyond n vs)
+  filled t n [] fresh = (extends_refl t, fresh)
+  filled t n (v ∷ vs) fresh =
+      let q = filled (after t n v) (suc n) vs (fresh_step t n v fresh) in
+      (extends_trans t (after t n v) (fill (after t n v) (suc n) vs) (extends_step t n v fresh) q.0, q.1)
+
+  pub as_many : (t : Past) (n : ℕ) (os : List Operand) (vs : List Value) → sems t os ≡ some vs → beyond n os ≡ beyond n vs
+  as_many t n [] [] h = refl
+  as_many t n [] (v ∷ vs) h = grind
+  as_many t n (o ∷ os) vs h =
+      let a = then_some (sem t o) (λ v. then_option (sems t os) λ us. some (v ∷ us)) vs h in
+      let b = then_some (sems t os) (λ us. some (a.0 ∷ us)) vs a.2 in
+      let p : a.0 ∷ b.0 ≡ vs = grind (b.2) in rw⁻¹ p (as_many t (suc n) os b.0 b.1)
 
 -- Equality
 
@@ -176,6 +256,8 @@ abbrev pub eq_tree : Tree → Tree → Bool
 eq_tree (leaf o) (leaf o') = eq_operand o o'
 eq_tree (then_do s a) (then_do s' a') = eq_step s s' && eq_tree a a'
 eq_tree (branch c a b) (branch c' a' b') = eq_operand c c' && eq_tree a a' && eq_tree b b'
+eq_tree (loop os a) (loop os' a') = eq_operands os os' && eq_tree a a'
+eq_tree (again k os) (again k' os') = eqb k k' && eq_operands os os'
 eq_tree _ _ = false
 
 pub eq_operand_sound : (a b : Operand) → eq_operand a b ≡ true → a ≡ b
@@ -214,4 +296,6 @@ eq_tree_sound (leaf o) (leaf o') h = grind (eq_operand_sound o o')
 eq_tree_sound (then_do s a) (then_do s' a') h = grind (eq_step_sound s s', eq_tree_sound a a')
 eq_tree_sound (branch c a b) (branch c' a' b') h =
     grind (eq_operand_sound c c', eq_tree_sound a a', eq_tree_sound b b')
+eq_tree_sound (loop os a) (loop os' a') h = grind (eq_operands_sound os os', eq_tree_sound a a')
+eq_tree_sound (again k os) (again k' os') h = grind (eq_operands_sound os os')
 eq_tree_sound a b h = grind

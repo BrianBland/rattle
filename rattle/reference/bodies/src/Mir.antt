@@ -5,13 +5,13 @@
 -- their exits. It follows the machine of `logic/semantics/denotation` statement by statement, also in what it faults at:
 -- a variable that isn't set, and a value that hasn't the type of its variable or of its operator.
 from Prim.Native.Nat use ℕ, suc, zero
-from RattleBodies.Operators use Cast, convert, exactly, saturating, truncating
-from RattleBodies.Steps use Machine, or_faulted
+from RattleBodies.Operators use convert, exactly, saturating, truncating
+from RattleBodies.Steps use Machine, go_round, or_faulted
 from RattleCalls.Types use has_type, on_target
 from RattleLanguage.Operators use binary_value, constant_value, unary_value
 from RattleLanguage.Syntax use
     Body, Function, Local, Rvalue, Statement, Ty, assign, binary, block, call, cond as cond_statement, constant, copy,
-    exit, function, local_types, operand, return, seq, skip, unary
+    exit, function, local_types, loop, operand, return, seq, skip, unary
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value, bool
@@ -37,6 +37,17 @@ after_block flow = flow
 abbrev pub and_then : Flow → (Locals → Flow) → Flow
 and_then (proceed l) rest = rest l
 and_then flow rest = flow
+
+-- What follows a round of a loop: another one, unless control leaves for somewhere else.
+abbrev pub after_round : Flow → (Locals → Flow) → Flow
+after_round (proceed l) next = next l
+after_round (leaving zero l) next = next l
+after_round (leaving (suc depth) l) next = leaving depth l
+after_round flow next = flow
+
+abbrev pub spent_flow : Bool → Flow
+spent_flow true = crashed
+spent_flow false = outside
 
 abbrev pub continue : Result Value → (Value → Flow) → Flow
 continue (ok v) f = f v
@@ -91,6 +102,8 @@ mod _ (m : Machine) (types : List Ty) where
       | bool false ↦ run_body l on_false
       | _ ↦ crashed ]
     run_statement l (block body) = after_block (run_body l body)
+    run_statement l (loop body) =
+        go_round (spent_flow m.fuel.faults) (λ next l'. after_round (run_body l' body) next) m.fuel.count l
     run_statement l (exit depth) = leaving depth l
     run_statement l (return o) = continue (read l o) returned
     run_statement _ _ = outside

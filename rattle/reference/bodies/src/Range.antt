@@ -5,10 +5,10 @@
 -- operators, casts and constants give only such values. `Mir.antt` doesn't ask whether an integer is in range, and the
 -- machine does, so `Denotes.antt` needs this.
 from Prim.Native.Nat use ℕ, ◌^◌, ◌≤◌
-from RattleBodies.Operators use Cast, Kind, arithmetic, bitwise, comparing, convert, exactly, kind_of, saturating, shifting, truncating, uncovered
+from RattleBodies.Operators use Cast, convert, exactly, kind_of, saturating, truncating, uncovered
 from RattleIntegers.Integer use ltb_ℤ, magnitude, negsuc, pos, ℤ, ◌%ℤ◌
-from RattleLanguage.Operators use binary_mode, binary_value, constant_value, int_result, unary_mode, unary_value
-from RattleLanguage.Proofs.Value use eq_of_eqb_IntTy, eqb_IntTy_refl, fits-from_bits
+from RattleLanguage.Operators use binary_value, constant_value, int_result, unary_value
+from RattleLanguage.Proofs.Value use eq_of_eqb_IntTy, fits-from_bits
 from RattleLanguage.Syntax use
     BinaryOp, IntTy, Mode, Ty, UnaryOp, abs, add, any_nan, bit_and, bit_or, bit_xor, count_ones, div, eq, ge, gt, le,
     leading_zeros, lt, max, min, mul, ne, neg, rem, reverse_bits, rotate_left, rotate_right, saturating as saturating_mode, shl,

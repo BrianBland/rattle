@@ -1,11 +1,12 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- What a function's syntax tree means, for bodies of `bool` and integers without loops and without memory.
+-- What a function's syntax tree means, for bodies of `bool` and integers without memory. A loop runs for
+-- as many rounds as the domain lets it, and may have no `break` or `continue`.
 --
 -- `expr env hint e k` runs `e` and goes on with `k` at its value; a `return` doesn't go on. What a value is, and what an
--- operator does to it, is a `Domain`. At `Concrete.values` a value is a `Value` and this file is the meaning of the source.
--- At `Symbolic.trees` it is an operand, and the same rules give the function's normal form. So nothing is said twice, and
+-- operator does to it, is a `Domain`. At `Domains.values` a value is a `Value` and this file is the meaning of the source.
+-- At `Domains.trees` it is an operand, and the same rules give the function's normal form. So nothing is said twice, and
 -- `Sound` relates the two domains only.
 --
 -- `hint` is the type that the place of an expression asks for, if it is known. It types literals and `truncating_cast`,
@@ -30,7 +31,7 @@ from RattleLanguage.Value use fits
 from RattleValidate.Normal use then_option
 from RattleValidate.Source use bound_name, eq_text, single_name
 from native.List use length
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -43,6 +44,8 @@ pub record Domain (V R : Type 0) : Type 0 where
   pub casting : Cast → (from to : CoreType) → V → (V → R) → R
   pub invoke : FunctionId → List V → (result : CoreType) → (V → R) → R
   pub branch : V → R → R → R
+  -- What a loop comes to, from what its variables hold and what a round does, which may ask for one more.
+  pub loop : List V → ((List V → R) → List V → R) → R
   pub give : V → R
   pub refuse : R  -- what isn't covered
 
@@ -131,6 +134,24 @@ operator_of EqEq = some eq
 operator_of Ne = some ne
 operator_of _ = none
 
+-- The operator of an assignment such as `+=`.
+abbrev pub compound_of : TokenKind → Option BinaryOp
+compound_of PlusEq = some (add strict)
+compound_of MinusEq = some (sub strict)
+compound_of StarEq = some (mul strict)
+compound_of SlashEq = some (div strict)
+compound_of PercentEq = some (rem strict)
+compound_of ShlEq = some (shl strict)
+compound_of ShrEq = some (shr strict)
+compound_of AndEq = some bit_and
+compound_of OrEq = some bit_or
+compound_of CaretEq = some bit_xor
+compound_of _ = none
+
+abbrev pub is_assignment : TokenKind → Bool
+is_assignment Eq = true
+is_assignment op = is_some (compound_of op)
+
 abbrev pub is_shift : BinaryOp → Bool
 is_shift op = elim (kind_of op) as (λ _. Bool) [ shifting ↦ true | _ ↦ false ]
 
@@ -161,6 +182,35 @@ has_no_item Ast.nil = true
 has_no_item (Ast.cons (Ast.evaluate e _) rest) = not (is_macro e) && has_no_item rest
 has_no_item (Ast.cons (Ast.let_statement _ _ _ _) rest) = has_no_item rest
 has_no_item _ = false
+
+-- Whether a piece of text that is covered assigns to the variable that has this name where the text begins.
+abbrev pub assigns : {sort : Sort} → Text → Ast sort → Bool
+assigns name (Ast.binary (Ast.named path) op right) =
+    is_assignment op && elim (single_name path) as (λ _. Bool) [ some own ↦ eq_text name own | none ↦ false ]
+      || assigns name right
+assigns name (Ast.binary left _ right) = assigns name left || assigns name right
+assigns name (Ast.literal _) = false
+assigns name (Ast.named _) = false
+assigns name (Ast.unary _ e) = assigns name e
+assigns name (Ast.if_else test on_true on_false) = assigns name test || assigns name on_true || assigns name on_false
+assigns name (Ast.block body) = assigns name body
+assigns name (Ast.unsafe body) = assigns name body
+assigns name (Ast.while _ test body) = assigns name test || assigns name body
+assigns name (Ast.loop _ body) = assigns name body
+assigns name (Ast.cast e _) = assigns name e
+assigns name (Ast.call function arguments) = assigns name function || assigns name arguments
+assigns name (Ast.method_call e _ arguments) = assigns name e || assigns name arguments
+assigns name (Ast.return e) = assigns name e
+assigns name (Ast.evaluate e _) = assigns name e
+assigns name (Ast.let_statement _ _ e _) = assigns name e
+assigns name Ast.nil = false
+assigns name (Ast.cons (Ast.let_statement pattern _ e _) rest) =
+    -- After a `let` of the same name it is another variable.
+    assigns name e || not (elim (bound_name pattern) as (λ _. Bool) [ some own ↦ eq_text name own | none ↦ false ]) && assigns name rest
+assigns name (Ast.cons first rest) = assigns name first || assigns name rest
+assigns name Ast.none = false
+assigns name (Ast.some e) = assigns name e
+assigns name _ = true
 
 mod _ (s : Surroundings) where
   abbrev pub core_type : Ast Sort.type → Option CoreType
@@ -376,6 +426,25 @@ mod _ (s : Surroundings) where
     is_nothing nothing = true
     is_nothing _ = false
 
+    -- The variables that a loop's text assigns to, each with its type, if they all have one.
+    abbrev pub changed : {sort : Sort} → Ast sort → Env → Option (List (Text × CoreType))
+    changed body [] = some []
+    changed body ((name, value) ∷ rest) = then_option (changed body rest) λ others.
+      cond (assigns name body) (then_option (type_of value) λ t. some ((name, t) ∷ others)) (some others)
+
+    -- Their values, in their order.
+    abbrev pub collect : List (Text × CoreType) → Env → (List V → R) → R
+    collect [] env k = k []
+    collect ((name, t) ∷ rest) env k = given (lookup name env) λ value. at_type t value λ v. collect rest env λ vs. k (v ∷ vs)
+
+    abbrev pub refill : List (Text × CoreType) → List V → Env → Env
+    refill ((name, t) ∷ rest) (v ∷ vs) env = refill rest vs (put name (typed t v) env)
+    refill _ _ env = env
+
+    -- The end of a round, where the variables of its own are gone.
+    abbrev pub next_round : List (Text × CoreType) → Env → (List V → R) → Env → SV V → R
+    next_round variables outer again env value = provided (is_nothing value) (collect variables (leave outer env) again)
+
     mod _ (result : CoreType) where
       abbrev mutual
         pub expr : Env → Option CoreType → Ast Sort.expr → Rest → R
@@ -396,6 +465,14 @@ mod _ (s : Surroundings) where
         expr env hint (Ast.binary (Ast.named path) Eq right) k = given (place_of path env) λ place.
             expr env (type_of place.1) right λ env1 new.
               assigned place.1 new λ v. k (put place.0 v env1) nothing
+        -- `x += e` runs `e` first and reads `x` afterwards.
+        expr env hint (Ast.binary (Ast.named path) op right) k = elim (compound_of op) [
+          | some mop ↦ given (place_of path env) λ before. expr env (right_hint mop before.1 none) right λ env1 b.
+              given (place_of path env1) λ place. binary_on (c_int i32) mop place.1 b λ new.
+                assigned place.1 new λ v. k (put place.0 v env1) nothing
+          | none ↦ given (operator_of op) λ mop.
+              expr env (left_hint mop hint) (Ast.named path) λ env1 a. expr env1 (right_hint mop a hint) right λ env2 b.
+                binary_on (c_int i32) mop a b (k env2) ]
         expr env hint (Ast.binary left op right) k = given (operator_of op) λ mop.
             expr env (left_hint mop hint) left λ env1 a. expr env1 (right_hint mop a hint) right λ env2 b.
               binary_on (c_int i32) mop a b (k env2)
@@ -407,6 +484,15 @@ mod _ (s : Surroundings) where
             provided (has_no_item body) (statements env hint body λ env1 v. k (leave env env1) v)
         expr env hint (Ast.unsafe body) k =
             provided (has_no_item body) (statements env hint body λ env1 v. k (leave env env1) v)
+        -- Each round starts with the variables as the one before left them. What isn't assigned to stays what it was. A `break`
+        -- or a `continue` isn't covered, so a `loop` is left by a `return` only.
+        expr env hint (Ast.while _ test body) k = provided (has_no_item body) (given (changed (Ast.while none test body) env) λ variables.
+            collect variables env λ start. domain.loop start λ again vs.
+              expr (refill variables vs env) none test λ env1 a. branch_on a
+                (statements env1 none body (next_round variables env1 again)) (k env1 nothing))
+        expr env hint (Ast.loop _ body) k = provided (has_no_item body) (given (changed body env) λ variables.
+            collect variables env λ start. domain.loop start λ again vs.
+              let env1 = refill variables vs env in statements env1 none body (next_round variables env1 again))
         expr env hint (Ast.cast e ty) k = given (core_type ty) λ t.
             expr env none e λ env1 a. cast_on exactly t a (k env1)
         expr env hint (Ast.call (Ast.named path) arguments) k = elim (callee (is_some (variable_of path env)) (resolve path)) [

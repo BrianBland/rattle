@@ -2,11 +2,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- A function or a constant, alone or as the one member of an `impl`: its types, and what it comes to.
-from Prim.Native.Nat use ℕ, suc
 from Rattle.base.specs.Text use Text
-from Rattle.syntax.specs.Ast use Ast, Modifiers, Sort
+from Rattle.syntax.specs.Ast use Ast, Sort
 from Rattle.syntax.specs.Grammar use body, file
-from RattleBodies.Source use Domain, SV, Signature, Surroundings, core_type, new_name, of_body, of_value, self-text, typed
+from RattleBodies.Source use Domain, Surroundings, core_type, new_name, of_body, of_value, self-text, typed
 use RattleBodies.Source as S
 from RattleCalls.Source use is_ordinary, type_of_name
 from RattleCalls.Types use CoreType

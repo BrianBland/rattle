@@ -9,7 +9,7 @@ from RattleBodies.Program use
     Entries, Functions, Stage, entry_of, function_of, is_listed, no_mir_tree, no_source_tree, other_types, run_mir,
     run_source, signature_in, stage_of, trees, unread, untyped
 from RattleBodies.Source use Members, Signature
-from RattleBodies.Steps use Tree, branch, invoke, leaf, then_do
+from RattleBodies.Steps use Fuel, Tree, again, branch, invoke, leaf, loop, then_do
 use RattleCalls.Report as Calls
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Syntax use FunctionId
@@ -17,7 +17,7 @@ from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value
 from RattleValidate.Result use Result
 from native.List use length
-from std.Bool use Bool, cond, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 
@@ -37,6 +37,8 @@ callees (leaf _) = []
 callees (then_do (invoke f _ _) rest) = f ∷ callees rest
 callees (then_do _ rest) = callees rest
 callees (branch _ a b) = callees a ++ callees b
+callees (loop _ body) = callees body
+callees (again _ _) = []
 
 abbrev pub all_among : (those these : List FunctionId) → Bool
 all_among those [] = true
@@ -46,10 +48,14 @@ abbrev pub same_callees : Tree → Tree → Bool
 same_callees a b = all_among (callees a) (callees b) && all_among (callees b) (callees a)
 
 mod _ (w : PointerSize) (members : Members) (constants functions : Entries) (mir : Functions) (tried : List ℤ) where
+  -- For a counterexample. The two sides may differ in how many rounds of a loop they take, so one that ran out is none.
+  abbrev pub tried_rounds : Fuel
+  tried_rounds = record { count = 64; faults = false }
+
   abbrev pub compared : FunctionId → ℕ → Option Signature → Verdict
   compared id depth none = types_not_covered
   compared id depth (some its) =
-      found (Calls.search (run_source w members constants functions depth id) (run_mir w members constants functions mir depth id)
+      found (Calls.search (run_source w members constants functions tried_rounds depth id) (run_mir w members constants functions mir tried_rounds depth id)
         (Calls.argument_lists w tried its.0)) where
     found : Calls.Verdict → Verdict
     found (Calls.mismatch vs a b) = mismatch vs a b
@@ -74,7 +80,7 @@ mod _ (w : PointerSize) (members : Members) (constants functions : Entries) (mir
   refused kept (id ∷ rest) =
       cond (is_listed kept id) (refused kept rest)
         ((id, judged id (suc (length kept))
-          (stage_of w members constants functions kept (entry_of id functions) (function_of id mir))) ∷ refused kept rest)
+          (stage_of w members constants functions true kept (entry_of id functions) (function_of id mir))) ∷ refused kept rest)
 
   -- Both values of each constant.
   abbrev pub constant_values : Entries → List (FunctionId × Result Value × Result Value)

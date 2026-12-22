@@ -26,6 +26,10 @@ def body(files, name):
     toks = it.expanded(it.items[name])
     return toks and ' '.join(t for _, t in toks[[t for _, t in toks].index('{') + 1:-1])
 
+def text(files, name):
+    it = crate(files)
+    return it.items[name].render(it.expanded(it.items[name])).strip()
+
 def hides(files, module=()):
     it = crate(files)
     return it.hides_types(it.modules[module])
@@ -94,6 +98,7 @@ CONTROLS.update({
     'two-items-of-one-name': (two_items, {'lib.rt': '#[cfg(x)] fn f() -> u8 { 1 }\n#[cfg(not(x))] fn f() -> u8 { 2 }'}, 'f', True),
     'an-item-in-a-comment': (is_there, {'lib.rt': '/* fn f() -> u8 { 1 } */ // fn f() -> u8 { 2 }\n'}, 'f', False),
     'an-item-in-a-string': (is_there, {'lib.rt': 'const S: &str = "; fn f() -> u8 { 1 }";'}, 'f', False),
+    'the-first-item-after-the-attributes-of-its-file': (text, {'lib.rt': '#![targets("x")]\n#![total]\n#[inline] ' + F}, 'f', '#[inline] ' + F.strip()),
     'an-item-of-a-module-under-a-cfg': (is_there, {'lib.rt': '#[cfg(x)] mod a { ' + F + '}'}, 'a-f', False),
 })
 

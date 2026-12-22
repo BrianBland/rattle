@@ -6,15 +6,21 @@
 -- A tree there leaves two things open that a function without memory does: a call, and the test for room on the stack or for
 -- tables. A call is answered here by what the callee's own tree ends in, where the tree is the one that the program enters
 -- (`Program.enter`). The test passes: where it doesn't, the program aborts, and this says nothing of such a run.
--- A tree that does anything else, such as a load, an abort or a choice, has no end here.
+-- A loop takes a silent step before each further round, which is a choice of one. A tree that does anything else, such as a
+-- load, an abort or a choice of more, has no end here, and neither has a loop that is never left.
+from Prim.Native.Nat use Fin, zero
 from RattleDenotation.Operations use Call, Op, Room, reserve
 from RattleDenotation.Program use Program, enter
-from RattleTrees.Node use Node, fault, graft, op, ret, ◌⊕◌
-from RattleTrees.Proofs.Tree use pure-bind, root-bind, root-node
-from RattleTrees.Tree use Tree, node, pure, root, ◌>>=◌
+from RattleTrees.Node use Node, choose, fault, fin, graft, op, ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use root-bind, root-node
+from RattleTrees.Tree use Tree, node, pure, root, step, ◌>>=◌
 from RattleValidate.Result use Result, faulted, ok
 from std.Logic use inl, inr
 from std.Path use refl, subst, sym, ◌≡◌
+
+-- The one way that a choice of one can go.
+pub first : Fin 1
+first = (zero, grind)
 
 mod _ (program : Program) where
   pub data EndsAt : {A : Type 0} → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → Result A → Type 1 where
@@ -22,6 +28,8 @@ mod _ (program : Program) where
     faults : {A : Type 0} → EndsAt {A = A} fault faulted
     reserves : {A : Type 0} (room : Room) (next : Unit → Tree (Op ⊕ Call) A) (r : Result A) →
         EndsAt (root (next tt)) r → EndsAt (op (inl (reserve room)) next) r
+    steps : {A : Type 0} (next : Fin 1 → Tree (Op ⊕ Call) A) (r : Result A) → EndsAt (root (next first)) r →
+        EndsAt (choose (fin 0) next) r
     calls : {A : Type 0} (it : Call.Operation) (next : RattleLanguage.Value.Value → Tree (Op ⊕ Call) A) (v : RattleLanguage.Value.Value) (r : Result A) →
         EndsAt (root (enter program it)) (ok v) → EndsAt (root (next v)) r → EndsAt (op (inr it) next) r
     call_faults : {A : Type 0} (it : Call.Operation) (next : RattleLanguage.Value.Value → Tree (Op ⊕ Call) A) →
@@ -35,6 +43,7 @@ mod _ (program : Program) where
   ends_once _ _ _ (returns a) (returns _) = refl
   ends_once _ _ _ faults faults = refl
   ends_once _ _ _ (reserves room next r h) (reserves _ _ s k) = ends_once _ r s h k
+  ends_once _ _ _ (steps next r h) (steps _ s k) = ends_once _ r s h k
   ends_once _ _ _ (calls it next v r h k) (calls _ _ u s h' k') =
       ends_once _ r s k (subst (λ x. EndsAt (root (next x)) s) (sym (value (ends_once _ (ok v) (ok u) h h'))) k') where
     value : ok v ≡ ok u → v ≡ u
@@ -53,12 +62,17 @@ mod _ (program : Program) where
       Ends (node (op (inl (reserve room)) λ _. t)) r
   ends_reserving room t r h = rw (root-node (op (inl (reserve room)) λ _. t)) (reserves room (λ _. t) r h)
 
+  pub ends_step : {A : Type 0} (t : Tree (Op ⊕ Call) A) (r : Result A) → Ends t r → Ends (step t) r
+  ends_step t r h = rw (root-node (choose (fin 0) λ _. t)) (steps (λ _. t) r h)
+
   mod _ {A B : Type 0} (next : A → Tree (Op ⊕ Call) B) where
     grafted : (n : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A)) (a : A) (r : Result B) → EndsAt n (ok a) → Ends (next a) r →
         EndsAt (graft (λ x. root (next x)) (λ u. u >>= next) n) r
     grafted _ _ r (returns a) k = k
     grafted _ a r (reserves room t _ h) k =
         reserves room (λ u. t u >>= next) r (rw (root-bind (t tt) next) (grafted (root (t tt)) a r h k))
+    grafted _ a r (steps t _ h) k =
+        steps (λ u. t u >>= next) r (rw (root-bind (t first) next) (grafted (root (t first)) a r h k))
     grafted _ a r (calls it t v _ h h') k =
         calls it (λ u. t u >>= next) v r h (rw (root-bind (t v) next) (grafted (root (t v)) a r h' k))
 
@@ -67,6 +81,8 @@ mod _ (program : Program) where
     grafted_fault _ faults = faults
     grafted_fault _ (reserves room t _ h) =
         reserves room (λ u. t u >>= next) faulted (rw (root-bind (t tt) next) (grafted_fault (root (t tt)) h))
+    grafted_fault _ (steps t _ h) =
+        steps (λ u. t u >>= next) faulted (rw (root-bind (t first) next) (grafted_fault (root (t first)) h))
     grafted_fault _ (calls it t v _ h h') =
         calls it (λ u. t u >>= next) v faulted h (rw (root-bind (t v) next) (grafted_fault (root (t v)) h'))
     grafted_fault _ (call_faults it t h) = call_faults it (λ u. t u >>= next) h

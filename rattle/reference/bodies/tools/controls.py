@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """usage: controls.py CRATE SOURCE KERNEL WORK
 
-After mutants.py, for core: has AnTT refuse the claim about planted bugs. Two of each kind of mutant with arguments at which
+After mutants.py, for core and the crate `loops`: has AnTT refuse the claim about planted bugs. Two of each kind of mutant with arguments at which
 the two sides differ, and the wrong texts below. For a bug `B`, `B` claims by `refl` that the checker accepts the function,
 and has to be refused with TypeMismatch in `B`; `B-differs` has to be admitted, and says what the two sides give at those
 arguments. A wrong text that isn't covered has `B-parses` instead, so that it isn't refused as a syntax error."""
@@ -24,6 +24,10 @@ UNCOVERED = [  # (name, what to replace in SIGN's text, by what)
     ('generic', 'is_negative(self)', 'is_negative<T>(self)'),
     ('another-parameter', '(self)', '(self, other: i8)'),
     ('loop', BODY, 'while self < 0 {} self < 0'),
+    ('break', BODY, 'while self < 0 { break; } self < 0'),
+    ('labeled-continue', BODY, "'a: while self < 0 { continue 'a; } self < 0"),
+    ('for', BODY, 'for i in 0..1 {} self < 0'),
+    ('compound-assignment-of-a-constant', BODY, 'let x = 1_i8; x += 0_u8; self < 0'),
     ('macro-after-a-return', BODY, 'return self < 0; M! { }'),
     ('macro-after-a-return-in-a-block', BODY, '{ return self < 0; a::M! { } }'),
     ('macro-before', BODY, 'M! { } self < 0'),
@@ -85,13 +89,57 @@ with_body body = record {
 }
 
 """
+ROUNDS = """abbrev rounds-64 : Fuel
+rounds-64 = record { count = 64; faults = false }
+
+"""
+LOOP_ENDS = """
+  -- With enough rounds the tree ends in the value of the text, and in no other.
+  pub gcd-ends : (f : Function) → function_of GCD mir ≡ some f →
+      Ends program (enter program (Operations.call (record { id = GCD; generic_args = [] }) [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ] (result_type program f)))
+        (ok (int Mir.u64 (pos 6)))
+  gcd-ends f listed = loops-denoted program refl (λ id f e. e) passes GCD f listed refl _ refl [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ]
+    (refl, (refl, tt)) refl 4 (length checked) grind (ok (int Mir.u64 (pos 6))) refl λ p. grind
+
+  pub gcd-another-value : (f : Function) → function_of GCD mir ≡ some f →
+      Ends program (enter program (Operations.call (record { id = GCD; generic_args = [] }) [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ] (result_type program f)))
+        (ok (int Mir.u64 (pos 3)))
+  gcd-another-value f listed = loops-denoted program refl (λ id f e. e) passes GCD f listed refl _ refl [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ]
+    (refl, (refl, tt)) refl 4 (length checked) grind (ok (int Mir.u64 (pos 3))) refl λ p. grind
+
+  -- Three rounds are what it takes, and the test after them needs one more.
+  pub gcd-too-few-rounds : run_source bits64 members constants functions (record { count = 3; faults = false }) (length checked) GCD
+      [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ] ≡ RattleValidate.Result.unsupported
+  gcd-too-few-rounds = refl
+
+  pub gcd-of-too-few : run_source bits64 members constants functions (record { count = 3; faults = false }) (length checked) GCD
+      [ int Mir.u64 (pos 12), int Mir.u64 (pos 18) ] ≡ ok (int Mir.u64 (pos 6))
+  gcd-of-too-few = refl
+
+  -- A loop that is never left has no value, whatever the number of rounds.
+  pub waits-ends : run_source bits64 members constants functions rounds-64 (length checked) WAITS [ int Mir.u32 (pos 1) ] ≡ ok (int Mir.u32 (pos 1))
+  waits-ends = refl
+
+  pub waits-runs-out : run_source bits64 members constants functions rounds-64 (length checked) WAITS [ int Mir.u32 (pos 1) ]
+      ≡ RattleValidate.Result.unsupported
+  waits-runs-out = refl
+
+  pub waits-or-faults : run_source bits64 members constants functions (record { count = 64; faults = true }) (length checked) WAITS [ int Mir.u32 (pos 1) ]
+      ≡ faulted
+  waits-or-faults = refl
+
+  -- The claim for functions without loops isn't there for one that has some.
+  pub waits-has-no-loop : check_entry bits64 members constants functions false (without WAITS checked)
+      (RattleBodies.Program.entry_of WAITS functions) (function_of WAITS mir) ≡ true
+  waits-has-no-loop = refl
+"""
 ENDS = """
   pub machine-ends : (f : Function) → function_of NUMBER mir ≡ some f →
       ¬ (ok (bool true) ≡ RattleValidate.Result.unsupported)
         × Ends program (enter program (Operations.call (record { id = NUMBER; generic_args = [] }) [ int i8 (negsuc 0) ] (result_type program f)))
             (ok (bool true))
   machine-ends f listed =
-      denoted program refl (λ id f e. e) passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl (length checked) grind
+      denoted program refl (λ id f e. e) straight-passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl 0 (length straight) grind
         (ok (bool true)) refl
 
   pub machine-other-value : (f : Function) → function_of NUMBER mir ≡ some f →
@@ -99,7 +147,7 @@ ENDS = """
         × Ends program (enter program (Operations.call (record { id = NUMBER; generic_args = [] }) [ int i8 (negsuc 0) ] (result_type program f)))
             (ok (bool false))
   machine-other-value f listed =
-      denoted program refl (λ id f e. e) passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl (length checked) grind
+      denoted program refl (λ id f e. e) straight-passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl 0 (length straight) grind
         (ok (bool false)) refl
 
   -- A constant's tree, for the one of number CONSTANT.
@@ -119,13 +167,17 @@ ENDS = """
   pub machine-loop : is_plain (with_body (Mir.seq (Mir.loop Mir.skip) Mir.skip)) ≡ true
   machine-loop = refl
 
+  pub machine-unreachable : is_plain (with_body (Mir.seq (Mir.loop (Mir.seq Mir.unreachable Mir.skip)) Mir.skip)) ≡ true
+  machine-unreachable = refl
+
   pub machine-memory : is_plain (with_body (Mir.seq (Mir.assign 0 (Mir.address_of (Mir.deref (Mir.copy 0) Mir.bool))) Mir.skip)) ≡ true
   machine-memory = refl
 """
-IMPORTS = """from RattleBodies.Denotes use is_plain, result_type
+IMPORTS = """from RattleBodies.Steps use Fuel
+from RattleBodies.Denotes use is_plain, result_type
 from RattleBodies.Ends use Ends
 from RattleBodies.Range use AllInRange
-from RattleCrate.Passes use constants-denoted, denoted, passes
+from RattleCrate.Passes use constants-denoted, denoted, loops-denoted, passes, straight, straight-passes
 use RattleDenotation.Operations as Operations
 from RattleDenotation.Program use Program, enter, no_foreign_code
 from RattleLanguage.Target use x86_64
@@ -137,7 +189,7 @@ def main():
     planted = json.load(open(os.path.join(work, 'planted.json'), encoding='utf-8'))
     out, claims, wanted = [], [], {}
     def claim(name, fns, code, number):
-        claims.append(f'\n  pub {name} : check_entry bits64 members constants {fns} (without {number} checked)\n      '
+        claims.append(f'\n  pub {name} : check_entry bits64 members constants {fns} true (without {number} checked)\n      '
                       f'(RattleBodies.Program.entry_of {number} {fns}) (function_of {number} {code}) ≡ true\n  {name} = refl\n')
     for kind, them in planted.items():
         for k, (function, new, verdict) in enumerate(them):
@@ -156,11 +208,12 @@ def main():
                 if c == ' ' and not depth: parts.append(word); word = ''
                 else: word += c
             args, a, b = [it for it in parts if it]
-            claims.append(f'\n  pub {name}-differs : (run_source bits64 members constants {fns} (suc (length checked)) {number} {args} ≡ {a}) ×\n'
-                          f'      (run_mir bits64 members constants {fns} {code} (suc (length checked)) {number} {args} ≡ {b})\n  {name}-differs = (refl, refl)\n')
+            claims.append(f'\n  pub {name}-differs : (run_source bits64 members constants {fns} rounds-64 (suc (length checked)) {number} {args} ≡ {a}) ×\n'
+                          f'      (run_mir bits64 members constants {fns} {code} rounds-64 (suc (length checked)) {number} {args} ≡ {b})\n  {name}-differs = (refl, refl)\n')
             wanted[f'{name}-differs'] = True
-    text, number = library.entry(SIGN)[0][0], library.number(SIGN)
-    for them, good in ((UNCOVERED, False), (ALIKE, True)):
+    is_core = crate == 'core'
+    text, number = (library.entry(SIGN)[0][0], library.number(SIGN)) if is_core else ('', 0)
+    for them, good in ((UNCOVERED, False), (ALIKE, True)) if is_core else ():
         for name, old, new in them:
             if text.count(old) != 1: sys.exit(f'{name}: the text has {old!r} {text.count(old)} times')
             name = f'text-{name}' if not good else f'alike-{name}'
@@ -171,13 +224,18 @@ def main():
                 claims.append(f'\n  pub {name}-parses : elim (file {name}-new) as (λ _. Bool) [ none ↦ false | some _ ↦ true ] ≡ true\n  {name}-parses = refl\n')
                 wanted[f'{name}-parses'] = True
     head = MODULE.replace('MORE ++ ', '').replace('constant_by_text, eq_result, function_of, is_listed, stage_of', 'constant_by_text, eq_result, function_of, is_listed, run_mir, run_source, stage_of')
-    head = head.replace('from std.Bool use cond, not, ◌&&◌', 'from std.Bool use Bool, cond, false, not, true, ◌&&◌').replace('from std.List', 'from Rattle.syntax.specs.Grammar use file\nfrom RattleLanguage.Value use bool, int\nfrom RattleValidate.Result use faulted\nfrom std.List', 1)
+    head = head.replace('from std.Bool use cond, not, true, ◌&&◌', 'from std.Bool use Bool, cond, false, not, true, ◌&&◌').replace('from std.List', 'from Rattle.syntax.specs.Grammar use file\nfrom RattleLanguage.Value use bool, int\nfrom RattleValidate.Result use faulted\nfrom std.List', 1)
     head = head.replace('\n-- The methods that', 'from std.Path use refl, ◌≡◌\n\n-- The methods that', 1)
     # MIR's own semantics, in a program of these functions on x86-64: the tree of SIGN ends in `true` at -1, and in no other value.
+    out.append(ROUNDS)
     out.append(MACHINE.replace('NUMBER', str(number)))
-    claims.append(ENDS.replace('NUMBER', str(number)).replace('CONSTANT-VALUE', 'int Mir.u32 (pos 4913933)').replace('CONSTANT-OTHER', 'int Mir.u32 (pos 4913934)')
-                  .replace('CONSTANT', str(library.number('num-elementary-lanes-pairs-FIRST_TO_ONE'))))
-    wanted.update({'machine-ends': True, 'machine-constant': True, 'machine-constant-other': False, 'machine-other-value': False, 'machine-out-of-range': False, 'machine-loop': False, 'machine-memory': False})
+    if is_core:
+        claims.append(ENDS.replace('NUMBER', str(number)).replace('CONSTANT-VALUE', 'int Mir.u32 (pos 4913933)').replace('CONSTANT-OTHER', 'int Mir.u32 (pos 4913934)')
+                      .replace('CONSTANT', str(library.number('num-elementary-lanes-pairs-FIRST_TO_ONE'))))
+        wanted.update({'machine-ends': True, 'machine-constant': True, 'machine-constant-other': False, 'machine-other-value': False, 'machine-out-of-range': False, 'machine-loop': True, 'machine-unreachable': False, 'machine-memory': False})
+    else:
+        claims.append(LOOP_ENDS.replace('GCD', str(library.number('gcd'))).replace('WAITS', str(library.number('waits'))))
+        wanted.update({'gcd-ends': True, 'gcd-another-value': False, 'gcd-too-few-rounds': True, 'gcd-of-too-few': False, 'waits-ends': False, 'waits-runs-out': True, 'waits-or-faults': True, 'waits-has-no-loop': False})
     write(work, 'Controls', head.replace('from RattleIntegers', IMPORTS + 'from RattleIntegers', 1) + ''.join(out) + unfolded() + ''.join(claims))
     write(work, 'Lib', ''.join(f'pub mod {it}\n' for it in ['Crate', 'Passes', 'Controls']))
     done = antt(work, 'check', '--no-advice', 'src/Controls.antt').stdout
@@ -191,7 +249,7 @@ def main():
     if not count or int(count[2]) != bad: wrong.append(f'{count and count[0]}, and not {bad} rejected\n{done[:2500]}')
     if wrong: print('\n'.join(wrong)); sys.exit(1)
     pairs = sum(name.endswith('-differs') for name in wanted)
-    print(f'{bad} of {bad} planted bugs refused, {pairs} of them with arguments at which the two sides differ; {len(ALIKE)} texts that mean the same accepted')
+    print(f'{bad} of {bad} planted bugs refused, {pairs} of them with arguments at which the two sides differ; {sum(good for name, good in wanted.items() if name.startswith("alike-"))} texts that mean the same accepted')
 
 if __name__ == '__main__':
     main()

@@ -12,19 +12,19 @@ use RattleBodies.Source as S
 from RattleBodies.Source use Signature, Surroundings, core_type, of_body
 use RattleBodies.Sound as Sound
 from RattleBodies.Sound use Linked, Meets, SameAll, SameEnv
-from RattleBodies.Steps use Machine, Operand, Tree, arg, eq_tree, eq_tree_sound, run_tree
+from RattleBodies.Steps use Fresh, Fuel, Machine, Operand, Past, Tree, arg, eq_tree, eq_tree_sound, run_tree
 from RattleCalls.MirTree use core_of
 from RattleCalls.Types use CoreType, all_have, eq_ct, eq_ct_sound, has, on_target, value_type
-from RattleLanguage.Syntax use Function, FunctionId, Ty, local_types
+from RattleLanguage.Syntax use Function, FunctionId, Local, Ty, local_types
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value
 from RattleValidate.Mir use start
-from RattleValidate.Normal use Fresh, Temps, then_option, then_some
+from RattleValidate.Normal use then_option, then_some
 from RattleValidate.Result use Result, faulted
 from Rattle.base.specs.Text use Text
-from native.List use get_elem?
+from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Option use Option, none, some
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
@@ -38,14 +38,26 @@ cores_of (ty ∷ rest) = then_option (core_of ty) λ t. then_option (cores_of re
 abbrev pub at_start : List CoreType → Known
 at_start ts local = then_option (get_elem? ts local) λ t. some (t, arg local)
 
+-- The variables in the order in which a loop of the source carries them: the last `let` first, and then the parameters.
+abbrev pub numbers_from : ℕ → ℕ → List Local
+numbers_from start zero = []
+numbers_from start (suc count) = start ∷ numbers_from (suc start) count
+
+abbrev pub numbers_below : ℕ → ℕ → List Local
+numbers_below start zero = []
+numbers_below start (suc count) = (count + start) ∷ numbers_below start count
+
+abbrev pub order_of : Function → List Local
+order_of f = numbers_below (length f.parameters) (length f.variables) ++ numbers_from zero (length f.parameters)
+
 abbrev pub mir_tree : PointerSize → List CoreType → CoreType → Function → Option Tree
-mir_tree w ts result f = tree_of_body w (local_types f) result f.body (at_start ts) zero (λ _ _. none) []
+mir_tree w ts result f = tree_of_body w (local_types f) (order_of f) result f.body (at_start ts) zero (λ _ _. none) []
 
-abbrev pub no_temps : Temps
-no_temps k = none
+abbrev pub no_past : Past
+no_past = record { temps = λ _. none; rounds = λ _. none }
 
-fresh_start : Fresh no_temps zero
-fresh_start = λ k h. grind
+fresh_start : Fresh no_past zero
+fresh_start = λ k h. (refl, refl)
 
 pub nth_has : (w : PointerSize) (ts : List CoreType) (vs : List Value) → all_have w ts vs ≡ true → (i : ℕ) (t : CoreType) →
     get_elem? ts i ≡ some t → (v : Value) × (get_elem? vs i ≡ some v) × (has w t v ≡ true)
@@ -55,9 +67,9 @@ nth_has w (u ∷ ts) (v ∷ vs) h (suc i) t e = nth_has w ts vs (grind (h)) i t 
 nth_has w ts vs h i t e = grind
 
 mod _ (m : Machine) (args : List Value) where
-  pub start_agrees : (types : List Ty) (result : CoreType) (ts : List CoreType) → all_have m.word ts args ≡ true →
-      Agrees m args types result (at_start ts) (start args) no_temps
-  start_agrees types result ts h local it e =
+  pub start_agrees : (types : List Ty) (order : List Local) (result : CoreType) (ts : List CoreType) → all_have m.word ts args ≡ true →
+      Agrees m args types order result (at_start ts) (start args) no_past
+  start_agrees types order result ts h local it e =
       let q = then_some (get_elem? ts local) (λ t. some (t, arg local)) it e in
       let n = nth_has m.word ts args h local q.0 q.1 in
       (n.0, grind (n.1), grind (n.1, q.2), grind (n.2, q.2))
@@ -66,15 +78,15 @@ mod _ (m : Machine) (args : List Value) where
   pub mir_tree_sound : (ts : List CoreType) (result : CoreType) (f : Function) → all_have m.word ts args ≡ true →
       M.have_types m.word f.parameters args ≡ true →
       core_of f.result ≡ some result → (tree : Tree) → mir_tree m.word ts result f ≡ some tree →
-      M.run m f args ≡ run_tree m args no_temps zero tree
+      M.run m f args ≡ run_tree m args no_past zero tree
   mir_tree_sound ts result f h typed hr tree e =
-      let b = body_sound m args (local_types f) result f.body (at_start ts) (start args) no_temps zero
-        (start_agrees (local_types f) result ts h) fresh_start (λ _ _. none) (λ _. faulted) [] [] (λ known l t n tr ag fr no. grind)
+      let b = body_sound m args (local_types f) (order_of f) result f.body (at_start ts) (start args) no_past zero
+        (start_agrees (local_types f) (order_of f) result ts h) fresh_start (λ _ _. none) (λ _. faulted) [] [] (λ known l t n tr e ag fr no. grind)
         (λ depth next no. grind) tree e in
       (λ i. cond (typed i) (M.result_of m.word f.result (M.run_body m (local_types f) (start args) f.body)) faulted)
         ∙ same (M.run_body m (local_types f) (start args) f.body) ∙ b where
     same : (flow : M.Flow) → M.result_of m.word f.result flow
-        ≡ RattleBodies.MirTree.finish m args (local_types f) result (λ _. faulted) [] flow
+        ≡ RattleBodies.MirTree.finish m args (local_types f) (order_of f) result (λ _. faulted) [] flow
     same (M.returned v) = grind (RattleBodies.MirTree.core_of_sound f.result result hr)
     same (M.proceed l) = refl
     same (M.leaving depth l) = refl
@@ -91,31 +103,31 @@ abbrev pub signature_at : Surroundings → Ast (Sort.many Sort.parameter) → As
 signature_at s parameters result =
     then_option (parameters_of s parameters) λ its. then_option (core_type s result) λ t. some (types_in s its, t)
 
-abbrev pub source_tree : Surroundings → (FunctionId → Bool) → List CoreType → Ast (Sort.many Sort.parameter) → Ast Sort.type →
+abbrev pub source_tree : Surroundings → (FunctionId → Bool) → (may_loop : Bool) → List CoreType → Ast (Sort.many Sort.parameter) → Ast Sort.type →
     Ast (Sort.many Sort.statement) → Option Tree
-source_tree s may_call ts parameters result statements =
-    run_function s (trees may_call) parameters result statements (operands_from zero ts) zero
+source_tree s may_call may_loop ts parameters result statements =
+    run_function s (trees may_call may_loop) parameters result statements (operands_from zero ts) zero
 
 mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Value) (may_call : FunctionId → Bool)
-    (linked : Linked s.word s.signature may_call source mir) (args : List Value) where
+    (loops : Bool) (fuel : Fuel) (linked : Linked s.word loops fuel.faults s.signature may_call source mir) (args : List Value) where
   abbrev source-machine : Machine
-  source-machine = record { word = s.word; run = source }
+  source-machine = record { word = s.word; run = source; fuel = fuel }
 
   abbrev mir-machine : Machine
-  mir-machine = record { word = s.word; run = mir }
+  mir-machine = record { word = s.word; run = mir; fuel = fuel }
 
   operands_same : (result : CoreType) (k : ℕ) (ts : List CoreType) (vs : List Value) → all_have s.word ts vs ≡ true →
       ((i : ℕ) → get_elem? args (i + k) ≡ get_elem? vs i) →
-      SameAll s source mir may_call linked args result no_temps ts vs (operands_from k ts)
+      SameAll s source mir may_call loops fuel linked args result no_past ts vs (operands_from k ts)
   operands_same result k [] [] h from = tt
   operands_same result k (t ∷ ts) (v ∷ vs) h from =
       ((grind (from zero), grind (h)), operands_same result (suc k) ts vs (grind (h)) λ i. grind (from (suc i)))
   operands_same result k ts vs h from = grind
 
   start_same : (result : CoreType) (its : List (Text × CoreType)) (vs : List Value) (os : List Operand) →
-      SameAll s source mir may_call linked args result no_temps (types_in s its) vs os →
-      SameEnv s source mir may_call linked args result no_temps (start_with s (values source-machine) its vs)
-        (start_with s (trees may_call) its os)
+      SameAll s source mir may_call loops fuel linked args result no_past (types_in s its) vs os →
+      SameEnv s source mir may_call loops fuel linked args result no_past (start_with s (values source-machine) its vs)
+        (start_with s (trees may_call loops) its os)
   start_same result [] [] [] h = tt
   start_same result ((name, t) ∷ its) (v ∷ vs) (o ∷ os) h = (refl, (refl, h.0), start_same result its vs os h.1)
   start_same result its vs os h = grind
@@ -123,12 +135,12 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
   -- What the text's tree gives is what the text means.
   abbrev Tells : Option (List (Text × CoreType)) → Option CoreType → Ast (Sort.many Sort.statement) → Signature → Type 0
   Tells ps r statements its = all_have s.word its.0 args ≡ true → (tree : Tree) →
-      S.given s (trees may_call) ps (λ q. S.given s (trees may_call) r λ t.
-        of_body s (trees may_call) t (start_with s (trees may_call) q (operands_from zero its.0)) statements) zero ≡ some tree →
-      Meets s.word its.1
+      S.given s (trees may_call loops) ps (λ q. S.given s (trees may_call loops) r λ t.
+        of_body s (trees may_call loops) t (start_with s (trees may_call loops) q (operands_from zero its.0)) statements) zero ≡ some tree →
+      Meets s.word loops fuel.faults its.1
         (S.given s (values source-machine) ps λ q. S.given s (values source-machine) r λ t.
           of_body s (values source-machine) t (start_with s (values source-machine) q args) statements)
-        (run_tree mir-machine args no_temps zero tree)
+        (run_tree mir-machine args no_past zero tree)
 
   tells : (ps : Option (List (Text × CoreType))) (r : Option CoreType) (statements : Ast (Sort.many Sort.statement))
       (its : Signature) → (then_option ps λ q. then_option r λ t. some (types_in s q, t)) ≡ some its →
@@ -137,9 +149,9 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
       let p : (types_in s q, t) ≡ its = grind (e) in rw⁻¹ p known where
     known : Tells (some q) (some t) statements (types_in s q, t)
     known h tree e =
-        Sound.body_good s source mir may_call linked args t statements no_temps zero fresh_start
+        Sound.body_good s source mir may_call loops fuel linked args t statements no_past zero fresh_start
           (start_with s (values source-machine) q args)
-          (start_with s (trees may_call) q (operands_from zero (types_in s q)))
+          (start_with s (trees may_call loops) q (operands_from zero (types_in s q)))
           (start_same t q args (operands_from zero (types_in s q)) (operands_same t zero (types_in s q) args h λ i. grind))
           tree e
   tells ps r statements its e = grind
@@ -147,9 +159,9 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
   pub source_tree_sound : (parameters : Ast (Sort.many Sort.parameter)) (ty : Ast Sort.type)
       (statements : Ast (Sort.many Sort.statement)) (its : Signature) → signature_at s parameters ty ≡ some its →
       all_have s.word its.0 args ≡ true → (tree : Tree) →
-      source_tree s may_call its.0 parameters ty statements ≡ some tree →
-      Meets s.word its.1 (run_function s (values source-machine) parameters ty statements args)
-        (run_tree mir-machine args no_temps zero tree)
+      source_tree s may_call loops its.0 parameters ty statements ≡ some tree →
+      Meets s.word loops fuel.faults its.1 (run_function s (values source-machine) parameters ty statements args)
+        (run_tree mir-machine args no_past zero tree)
   source_tree_sound parameters ty statements its hs =
       tells (parameters_of s parameters) (core_type s ty) statements its hs
 
@@ -173,12 +185,12 @@ abbrev pub same_trees : Option Tree → Option Tree → Bool
 same_trees (some a) (some b) = eq_tree a b
 same_trees _ _ = false
 
-abbrev pub check_function : Surroundings → (FunctionId → Bool) → Ast (Sort.many Sort.parameter) → Ast Sort.type →
+abbrev pub check_function : Surroundings → (FunctionId → Bool) → (may_loop : Bool) → Ast (Sort.many Sort.parameter) → Ast Sort.type →
     Ast (Sort.many Sort.statement) → Signature → Function → Bool
-check_function s may_call parameters ty statements its f =
+check_function s may_call loops parameters ty statements its f =
     holds_types (core_of f.result) its.1
       && (are_types (cores_of f.parameters) its.0
-      && same_trees (source_tree s may_call its.0 parameters ty statements) (mir_tree s.word its.0 its.1 f))
+      && same_trees (source_tree s may_call loops its.0 parameters ty statements) (mir_tree s.word its.0 its.1 f))
 
 both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
 both true b h = (refl, h)
@@ -219,19 +231,19 @@ trees_same a b h = grind
 
 -- A function that passes means the same in both, if those that it calls do.
 pub function_sound : (s : Surroundings) (source mir : FunctionId → List Value → Result Value) (may_call : FunctionId → Bool) →
-    Linked s.word s.signature may_call source mir → (args : List Value) →
+    (loops : Bool) (fuel : Fuel) → Linked s.word loops fuel.faults s.signature may_call source mir → (args : List Value) →
     (parameters : Ast (Sort.many Sort.parameter)) (ty : Ast Sort.type) (statements : Ast (Sort.many Sort.statement))
     (its : Signature) (f : Function) → signature_at s parameters ty ≡ some its →
-    check_function s may_call parameters ty statements its f ≡ true → all_have s.word its.0 args ≡ true →
-    Meets s.word its.1 (run_function s (values (record { word = s.word; run = source })) parameters ty statements args)
-      (M.run (record { word = s.word; run = mir }) f args)
-function_sound s source mir may_call linked args parameters ty statements its f hs h ha =
+    check_function s may_call loops parameters ty statements its f ≡ true → all_have s.word its.0 args ≡ true →
+    Meets s.word loops fuel.faults its.1 (run_function s (values (record { word = s.word; run = source; fuel = fuel })) parameters ty statements args)
+      (M.run (record { word = s.word; run = mir; fuel = fuel }) f args)
+function_sound s source mir may_call loops fuel linked args parameters ty statements its f hs h ha =
     let c = both _ _ h in
-    let e = trees_same (source_tree s may_call its.0 parameters ty statements) (mir_tree s.word its.0 its.1 f) (both _ _ c.1).1 in
+    let e = trees_same (source_tree s may_call loops its.0 parameters ty statements) (mir_tree s.word its.0 its.1 f) (both _ _ c.1).1 in
     let r = result_holds (core_of f.result) its.1 c.0 in
     let typed = arguments_typed s.word f.parameters its.0 args (both _ _ c.1).0 ha in
-    let p = mir_tree_sound (record { word = s.word; run = mir }) args its.0 its.1 f ha typed r e.0 e.2 in
-    rw p (source_tree_sound s source mir may_call linked args parameters ty statements its hs ha e.0 e.1) where
+    let p = mir_tree_sound (record { word = s.word; run = mir; fuel = fuel }) args its.0 its.1 f ha typed r e.0 e.2 in
+    rw p (source_tree_sound s source mir may_call loops fuel linked args parameters ty statements its hs ha e.0 e.1) where
   result_holds : (o : Option CoreType) (t : CoreType) → holds_types o t ≡ true → o ≡ some t
   result_holds (some u) t h = grind (eq_ct_sound u t h)
   result_holds none t h = grind

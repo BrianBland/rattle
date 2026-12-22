@@ -7,32 +7,33 @@
 -- one for each block that an `exit` may leave.
 from Prim.Native.Nat use ℕ, suc, zero, ◌^◌
 from RattleBodies.Mir use
-    Flow, after_block, and_then, continue, crashed, declared, evaluate, leaving, outside, proceed, read, read_all, read_as,
-    result_of, returned, run_body, run_statement, write
+    Flow, after_block, after_round, and_then, continue, crashed, evaluate, leaving, outside, proceed, read, read_all, read_as,
+    returned, run_body, run_statement, spent_flow, write
 from RattleBodies.Operators use Cast, binary_type, binary_typed, convert, convert_typed, exactly, is_number, saturating, truncating, unary_type,
     unary_typed
 from RattleBodies.Steps use
-    Machine, Operand, Step, Tree, branch, extends_step, flag, fresh_step, invoke, leaf, need, num, or_faulted, run_tree,
-    sem, sem_extends, sems, step_value, then_do, tmp
+    Extends, Fresh, Machine, Operand, Past, Step, Tree, after, again, beyond, branch, eq_operand, eq_operand_sound,
+    extends_open, extends_refl, extends_step, extends_trans, fill, filled, flag, fresh_open, fresh_step, go_round, invoke,
+    leaf, num, or_faulted, run_tree, sem, sem_extends, sems, spent, step_value, then_do, tmp, within
 use RattleBodies.Steps as Steps
 from RattleCalls.MirTree use core_of
 from RattleCalls.Types use CoreType, c_bool, eq_ct, eq_ct_sound, has, has_type, mir_type, on_target, value_type
 from RattleLanguage.Operators use binary_value, constant_value, unary_value
 from RattleLanguage.Syntax use
-    Body, FunctionId, Local, Rvalue, Statement, Ty, assign, binary, block, call, cond as cond_statement, constant, copy,
-    exit, function, operand, return, seq, skip, unary
+    Body, Local, Rvalue, Statement, Ty, assign, binary, block, call, cond as cond_statement, constant, copy, exit, function,
+    loop, operand, return, seq, skip, unary
 use RattleLanguage.Syntax as Mir
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value, bool, from_bits, int, width
 from RattleValidate.Mir use Locals, update
-from RattleValidate.Normal use Fresh, Temps, then_option, then_some
+from RattleValidate.Normal use then_option, then_some
 from RattleValidate.Result use Result, bind, faulted, ok, unsupported
 from native.Bool use eqb, ltb
 from native.List use get_elem?
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- What each local holds, and at which type, as far as the run has gone.
 abbrev pub Known : Type 0
@@ -60,7 +61,60 @@ branch_on (flag true) a b = a
 branch_on (flag false) a b = b
 branch_on o a b = then_option a λ x. then_option b λ y. some (branch o x y)
 
-mod _ (w : PointerSize) (types : List Ty) (result : CoreType) where
+-- A variable that a loop starts with, and what is known of it.
+abbrev pub Held : Type 0
+Held = Local × CoreType × Operand
+
+abbrev pub with_all : Known → List Held → Known
+with_all known [] = known
+with_all known ((local, t, o) ∷ rest) = set (with_all known rest) local (t, o)
+
+-- The same variables, where the loop holds them in steps of its own.
+abbrev pub renewed : ℕ → List Held → List Held
+renewed n [] = []
+renewed n ((local, t, _) ∷ rest) = (local, t, tmp n) ∷ renewed (suc n) rest
+
+abbrev pub operands_of : List Held → List Operand
+operands_of [] = []
+operands_of ((_, _, o) ∷ rest) = o ∷ operands_of rest
+
+abbrev mutual
+  pub sets_in_body : Local → Body → Bool
+  sets_in_body local skip = false
+  sets_in_body local (seq statement rest) = sets_in statement local || sets_in_body local rest
+
+  pub sets_in : Statement → Local → Bool
+  sets_in (assign target _) local = eqb local target
+  sets_in (call target _ _) local = eqb local target
+  sets_in (cond_statement _ on_true on_false) local = sets_in_body local on_true || sets_in_body local on_false
+  sets_in (block body) local = sets_in_body local body
+  sets_in (loop body) local = sets_in_body local body
+  sets_in _ local = false
+
+-- What is known of each of these, for those that the test picks.
+abbrev pub pick : Known → (Local → Bool) → List Local → List Held
+pick known test [] = []
+pick known test (local ∷ rest) = cond (test local)
+    (elim (known local) [ some it ↦ (local, it.0, it.1) ∷ pick known test rest | none ↦ pick known test rest ]) (pick known test rest)
+
+-- The values that the next round starts with.
+abbrev pub gather : Known → List Held → Option (List Operand)
+gather known [] = some []
+gather known ((local, t, _) ∷ rest) = then_option (known local) λ it. then_option (at_type t it) λ o.
+    then_option (gather known rest) λ os. some (o ∷ os)
+
+abbrev pub same_held : CoreType × Operand → Option (CoreType × Operand) → Bool
+same_held (t, o) (some (u, p)) = eq_ct t u && eq_operand o p
+same_held it none = false
+
+-- Whether the variables that the loop doesn't carry are still what they were.
+abbrev pub all_kept : Known → List Held → Bool
+all_kept known [] = true
+all_kept known ((local, t, o) ∷ rest) = same_held (t, o) (known local) && all_kept known rest
+
+-- `order` lists the variables, so that a loop carries them in the order of the source. The proof holds for any list, and
+-- for any choice of what is carried: a round that changes another variable than those has no tree.
+mod _ (w : PointerSize) (types : List Ty) (order : List Local) (result : CoreType) where
   abbrev pub look : Known → Mir.Operand → Option (CoreType × Operand)
   look known (copy local) = known local
   look known (constant ty bits) =
@@ -108,6 +162,18 @@ mod _ (w : PointerSize) (types : List Ty) (result : CoreType) where
   store_call known n target next s = then_option (then_option (get_elem? types target) core_of) λ t.
       then_option (next (set known target (t, tmp n)) (suc n)) λ tree. some (then_do (s t) tree)
 
+  abbrev pub next_round : (carried kept : List Held) → ℕ → Next
+  next_round carried kept n known _ =
+      cond (all_kept known kept) (then_option (gather known carried) λ os. some (again n os)) none
+
+  -- A loop goes on for ever unless something in it leaves it, so what comes after it is no part of its tree.
+  abbrev pub looped : (Known → ℕ → Next → List Next → Option Tree) → (carried kept : List Held) → ℕ → List Next → Option Tree
+  looped body carried kept n exits =
+      then_option
+        (body (with_all (with_all (λ _. none) kept) (renewed (suc n) carried)) (beyond (suc n) carried)
+          (next_round carried kept n) (next_round carried kept n ∷ exits))
+        λ tree. some (Tree.loop (operands_of carried) tree)
+
   abbrev mutual
     pub tree_of_body : Body → Known → ℕ → Next → List Next → Option Tree
     tree_of_body skip known n next exits = next known n
@@ -126,6 +192,9 @@ mod _ (w : PointerSize) (types : List Ty) (result : CoreType) where
     tree_of_statement (exit depth) known n next exits = then_option (get_elem? exits depth) λ target. target known n
     tree_of_statement (return o) known n next exits =
         then_option (look known o) λ it. then_option (at_type result it) λ p. some (leaf p)
+    tree_of_statement (loop body) known n next exits =
+        looped (tree_of_body body) (pick known (λ local. sets_in_body local body) order)
+          (pick known (λ local. not (sets_in_body local body)) order) n exits
     tree_of_statement _ _ _ _ _ = none
 
 -- Soundness
@@ -140,13 +209,13 @@ at_type_some t (u, o) p h = let q = cond_some (eq_ct u t) (some o) p h in (eq_ct
 pub core_of_sound : (ty : Ty) (t : CoreType) → core_of ty ≡ some t → mir_type t ≡ ty
 core_of_sound ty t h = grind
 
-mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) where
+mod _ (m : Machine) (args : List Value) (types : List Ty) (order : List Local) (result : CoreType) where
   -- Each local that the tree's maker knows has the value of the operand, and the type.
-  abbrev pub Agrees : Known → Locals → Temps → Type 0
+  abbrev pub Agrees : Known → Locals → Past → Type 0
   Agrees known l t = (local : ℕ) (it : CoreType × Operand) → known local ≡ some it →
       (v : Value) × (l local ≡ some v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
 
-  pub constant_sound : (t : Temps) (ty : Ty) (c : CoreType) (bits : ℕ) (o : Operand) → value_type m.word c ≡ ty →
+  pub constant_sound : (t : Past) (ty : Ty) (c : CoreType) (bits : ℕ) (o : Operand) → value_type m.word c ≡ ty →
       constant_of ty c bits ≡ some o →
       (v : Value) × (constant_value ty bits ≡ some v) × (sem m args t o ≡ some v) × (has_type ty v ≡ true)
   constant_sound t (Ty.int a) c bits o e h =
@@ -156,8 +225,8 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
       let q = cond_some (ltb bits 2) (some (flag (eqb bits 1))) o h in (bool (eqb bits 1), grind, grind, refl)
   constant_sound t ty c bits o e h = grind
 
-  pub look_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (o : Mir.Operand) (it : CoreType × Operand) →
-      look m.word types result known o ≡ some it →
+  pub look_sound : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (o : Mir.Operand) (it : CoreType × Operand) →
+      look m.word types order result known o ≡ some it →
       (v : Value) × (read m types l o ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
   look_sound known l t ag (copy local) it h =
       let q = ag local it h in (q.0, grind (q.1), q.2, q.3)
@@ -168,49 +237,49 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
       let q = constant_sound t (value_type m.word s1.0) s1.0 bits s2.0 refl s2.1 in
       (q.0, grind (q.1, core_of_sound ty s1.0 s1.1), grind (q.2, s2.2), grind (q.3, s2.2))
 
-  pub look_as_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (ty : Ty) (o : Mir.Operand)
-      (it : CoreType × Operand) → look_as m.word types result known ty o ≡ some it →
+  pub look_as_sound : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (ty : Ty) (o : Mir.Operand)
+      (it : CoreType × Operand) → look_as m.word types order result known ty o ≡ some it →
       (v : Value) × (read_as m types l ty o ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
         × (core_of ty ≡ some it.0)
   look_as_sound known l t ag ty o it h =
-      let s1 = then_some (core_of ty) (λ c. then_option (look m.word types result known o) λ a.
+      let s1 = then_some (core_of ty) (λ c. then_option (look m.word types order result known o) λ a.
         then_option (at_type c a) λ p. some (c, p)) it h in
-      let s2 = then_some (look m.word types result known o) (λ a. then_option (at_type s1.0 a) λ p. some (s1.0, p)) it s1.2 in
+      let s2 = then_some (look m.word types order result known o) (λ a. then_option (at_type s1.0 a) λ p. some (s1.0, p)) it s1.2 in
       let s3 = then_some (at_type s1.0 s2.0) (λ p. some (s1.0, p)) it s2.2 in
       let a = at_type_some s1.0 s2.0 s3.0 s3.1 in
       let q = look_sound known l t ag o s2.0 s2.1 in
       (q.0, grind (q.1, q.3, a.0, core_of_sound ty s1.0 s1.1), grind (q.2, a.1, s3.2), grind (q.3, a.0, s3.2),
         grind (s1.1, s3.2))
 
-  pub look_all_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (os : List Mir.Operand)
-      (ps : List Operand) → look_all m.word types result known os ≡ some ps →
+  pub look_all_sound : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (os : List Mir.Operand)
+      (ps : List Operand) → look_all m.word types order result known os ≡ some ps →
       (vs : List Value) × (read_all m types l os ≡ ok vs) × (sems m args t ps ≡ some vs)
   look_all_sound known l t ag [] ps h = ([], refl, grind (h))
   look_all_sound known l t ag (o ∷ os) ps h =
-      let s1 = then_some (look m.word types result known o)
-        (λ it. then_option (look_all m.word types result known os) λ qs. some (it.1 ∷ qs)) ps h in
-      let s2 = then_some (look_all m.word types result known os) (λ qs. some (s1.0.1 ∷ qs)) ps s1.2 in
+      let s1 = then_some (look m.word types order result known o)
+        (λ it. then_option (look_all m.word types order result known os) λ qs. some (it.1 ∷ qs)) ps h in
+      let s2 = then_some (look_all m.word types order result known os) (λ qs. some (s1.0.1 ∷ qs)) ps s1.2 in
       let r1 = look_sound known l t ag o s1.0 s1.1 in
       let r2 = look_all_sound known l t ag os s2.0 s2.1 in
       (r1.0 ∷ r2.0, grind (r1.1, r2.1), grind (s2.2, r1.2, r2.2))
 
   -- What `find` says of an expression is what evaluating it does.
-  abbrev pub Finds : Temps → Found m.word types result → Result Value → Type 0
+  abbrev pub Finds : Past → Found m.word types order result → Result Value → Type 0
   Finds t (is_known it) r = (v : Value) × (r ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
   Finds t (is_step ty s) r =
       (r ≡ step_value m args t s) × ((v : Value) → step_value m args t s ≡ ok v → has m.word ty v ≡ true)
 
-  pub finds_cast : (f : Found m.word types result) {g : Found m.word types result} (t : Temps) (r : Result Value) → f ≡ g → Finds t f r → Finds t g r
+  pub finds_cast : (f : Found m.word types order result) {g : Found m.word types order result} (t : Past) (r : Result Value) → f ≡ g → Finds t f r → Finds t g r
   finds_cast f t r p h = rw⁻¹ p h
 
   pub ok_of : (o : Option Value) (v : Value) → or_faulted o ≡ ok v → o ≡ some v
   ok_of o v h = grind
 
-  casts_sound : (how : Cast) (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (from to : Ty) (o : Mir.Operand)
-      (f : Found m.word types result) → casts m.word types result how known from to o ≡ some f →
+  casts_sound : (how : Cast) (known : Known) (l : Locals) (t : Past) → Agrees known l t → (from to : Ty) (o : Mir.Operand)
+      (f : Found m.word types order result) → casts m.word types order result how known from to o ≡ some f →
       Finds t f (bind (read_as m types l from o) λ a. or_faulted (convert how (on_target m.word to) a))
   casts_sound how known l t ag from to o f h =
-      let s1 = then_some (look_as m.word types result known from o) (λ a. then_option (core_of to) λ c.
+      let s1 = then_some (look_as m.word types order result known from o) (λ a. then_option (core_of to) λ c.
         cond (is_number c) (some (is_step c (Steps.casting how a.0 c a.1))) none) f h in
       let s2 = then_some (core_of to)
         (λ c. cond (is_number c) (some (is_step c (Steps.casting how s1.0.0 c s1.0.1))) none) f s1.2 in
@@ -221,13 +290,13 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
       finds_cast (is_step s2.0 (Steps.casting how s1.0.0 s2.0 s1.0.1)) t _ (grind (s3.1)) (grind (a.1, same, core_of_sound to s2.0 s2.1),
         λ v e. convert_typed m.word how s2.0 a.0 v s3.0 (ok_of _ v (grind (same, e))))
 
-  pub find_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (rvalue : Rvalue)
-      (f : Found m.word types result) → find m.word types result known rvalue ≡ some f → Finds t f (evaluate m types l rvalue)
+  pub find_sound : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (rvalue : Rvalue)
+      (f : Found m.word types order result) → find m.word types order result known rvalue ≡ some f → Finds t f (evaluate m types l rvalue)
   find_sound known l t ag (operand o) f h =
-      let s1 = then_some (look m.word types result known o) (λ it. some (is_known it)) f h in
+      let s1 = then_some (look m.word types order result known o) (λ it. some (is_known it)) f h in
       finds_cast (is_known s1.0) t _ (grind (s1.2)) (look_sound known l t ag o s1.0 s1.1)
   find_sound known l t ag (unary op ty o) f h =
-      let s1 = then_some (look_as m.word types result known ty o) (λ a. then_option (unary_type op a.0) λ c.
+      let s1 = then_some (look_as m.word types order result known ty o) (λ a. then_option (unary_type op a.0) λ c.
         some (is_step c (Steps.unary op a.0 a.1))) f h in
       let s2 = then_some (unary_type op s1.0.0) (λ c. some (is_step c (Steps.unary op s1.0.0 s1.0.1))) f s1.2 in
       let a = look_as_sound known l t ag ty o s1.0 s1.1 in
@@ -235,10 +304,10 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
       finds_cast (is_step s2.0 (Steps.unary op s1.0.0 s1.0.1)) t _ (grind (s2.2)) (grind (a.1, same),
         λ v e. unary_typed m.word op s1.0.0 s2.0 a.0 v s2.1 a.3 (ok_of _ v (grind (same, e))))
   find_sound known l t ag (binary op ty left right) f h =
-      let s1 = then_some (look_as m.word types result known ty left)
-        (λ a. then_option (look m.word types result known right) λ b. then_option (binary_type op a.0 b.0) λ c.
+      let s1 = then_some (look_as m.word types order result known ty left)
+        (λ a. then_option (look m.word types order result known right) λ b. then_option (binary_type op a.0 b.0) λ c.
           some (is_step c (Steps.binary op a.0 a.1 b.1))) f h in
-      let s2 = then_some (look m.word types result known right) (λ b. then_option (binary_type op s1.0.0 b.0) λ c.
+      let s2 = then_some (look m.word types order result known right) (λ b. then_option (binary_type op s1.0.0 b.0) λ c.
         some (is_step c (Steps.binary op s1.0.0 s1.0.1 b.1))) f s1.2 in
       let s3 = then_some (binary_type op s1.0.0 s2.0.0)
         (λ c. some (is_step c (Steps.binary op s1.0.0 s1.0.1 s2.0.1))) f s2.2 in
@@ -265,18 +334,25 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
   finish c cs outside = unsupported
 
   -- What the tree's maker goes on with says what the run goes on with, wherever it may be asked.
-  abbrev pub Follows : Next → Then → Type 0
-  Follows next c = (known : Known) (l : Locals) (t : Temps) (n : ℕ) (tree : Tree) → Agrees known l t → Fresh t n →
-      next known n ≡ some tree → c l ≡ run_tree m args t n tree
+  abbrev pub Follows : Past → Next → Then → Type 0
+  Follows t0 next c = (known : Known) (l : Locals) (t : Past) (n : ℕ) (tree : Tree) → Extends m args t0 t → Agrees known l t →
+      Fresh t n → next known n ≡ some tree → c l ≡ run_tree m args t n tree
 
-  abbrev pub Follow : List Next → List Then → Type 0
-  Follow nexts cs = (depth : ℕ) (next : Next) → get_elem? nexts depth ≡ some next →
-      (c : Then) × (get_elem? cs depth ≡ some c) × Follows next c
+  abbrev pub Follow : Past → List Next → List Then → Type 0
+  Follow t0 nexts cs = (depth : ℕ) (next : Next) → get_elem? nexts depth ≡ some next →
+      (c : Then) × (get_elem? cs depth ≡ some c) × Follows t0 next c
 
-  pub follow_cons : (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs →
-      Follow (next ∷ nexts) (c ∷ cs)
-  follow_cons next c nexts cs f fs zero it h = (c, refl, (let p : next ≡ it = grind (h) in rw⁻¹ p f))
-  follow_cons next c nexts cs f fs (suc depth) it h = fs depth it h
+  pub follows_later : (t t' : Past) → Extends m args t t' → (next : Next) (c : Then) → Follows t next c → Follows t' next c
+  follows_later t t' e next c f known l t2 n tree e2 = f known l t2 n tree (extends_trans m args t t' t2 e e2)
+
+  pub follow_later : (t t' : Past) → Extends m args t t' → (nexts : List Next) (cs : List Then) → Follow t nexts cs →
+      Follow t' nexts cs
+  follow_later t t' e nexts cs f depth next h = let q = f depth next h in (q.0, q.1, follows_later t t' e next q.0 q.2)
+
+  pub follow_cons : (t : Past) (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows t next c →
+      Follow t nexts cs → Follow t (next ∷ nexts) (c ∷ cs)
+  follow_cons t next c nexts cs f fs zero it h = (c, refl, (let p : next ≡ it = grind (h) in rw⁻¹ p f))
+  follow_cons t next c nexts cs f fs (suc depth) it h = fs depth it h
 
   pub finish_block : (c : Then) (cs : List Then) (flow : Flow) → finish c cs (after_block flow) ≡ finish c (c ∷ cs) flow
   finish_block c cs (proceed l) = refl
@@ -294,7 +370,7 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
   finish_then c cs crashed rest = refl
   finish_then c cs outside rest = refl
 
-  pub agrees_set : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (target : Local)
+  pub agrees_set : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (target : Local)
       (it : CoreType × Operand) (v : Value) → sem m args t it.1 ≡ some v → has m.word it.0 v ≡ true →
       Agrees (set known target it) (update l target v) t
   agrees_set known l t ag target it v h hv local = at (eqb local target) refl where
@@ -303,18 +379,18 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
     at true e a q = let p : it ≡ a = grind (q, e) in rw⁻¹ p (v, grind, h, hv)
     at false e a q = let r = ag local a (grind (q, e)) in (r.0, grind (r.1), r.2, r.3)
 
-  pub agrees_step : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+  pub agrees_step : (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
       (ty : CoreType) (v : Value) → has m.word ty v ≡ true →
-      Agrees (set known target (ty, tmp n)) (update l target v) (update t n v)
+      Agrees (set known target (ty, tmp n)) (update l target v) (after t n v)
   agrees_step known l t n ag fresh target ty v hv =
-      agrees_set known l (update t n v)
+      agrees_set known l (after t n v)
         (λ local it h. let q = ag local it h in
-          (q.0, q.1, sem_extends m args t (update t n v) (extends_step m args t n v fresh) it.1 q.0 q.2, q.3))
+          (q.0, q.1, sem_extends m args t (after t n v) (extends_step m args t n v fresh) it.1 q.0 q.2, q.3))
         target (ty, tmp n) v grind hv
 
   -- The variable takes a value of the type that the tree's maker found.
   pub writes : (l : Locals) (target : Local) (ty : CoreType) (v : Value) →
-      is_declared m.word types result target ty ≡ true → has m.word ty v ≡ true →
+      is_declared m.word types order result target ty ≡ true → has m.word ty v ≡ true →
       write m types l target v ≡ proceed (update l target v)
   writes l target ty v h hv = at (get_elem? types target) refl where
     at : (o : Option Ty) → get_elem? types target ≡ o → write m types l target v ≡ proceed (update l target v)
@@ -325,17 +401,17 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
     at none e = grind (h, e)
 
   -- The value of a step goes into a variable of the step's type.
-  pub stepped : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
-      (next : Next) (c : Then) (cs : List Then) → Follows next c → (ty : CoreType) (s : Step) (tree : Tree) →
-      is_declared m.word types result target ty ≡ true →
+  pub stepped : (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+      (next : Next) (c : Then) (cs : List Then) → Follows t next c → (ty : CoreType) (s : Step) (tree : Tree) →
+      is_declared m.word types order result target ty ≡ true →
       (then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do s rest)) ≡ some tree →
       (r : Result Value) → step_value m args t s ≡ r → ((v : Value) → r ≡ ok v → has m.word ty v ≡ true) →
       finish c cs (continue r (write m types l target)) ≡ run_tree m args t n tree
   stepped known l t n ag fresh target next c cs follows ty s tree hd h (ok v) e hv =
       let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
       let w = writes l target ty v hd (hv v refl) in
-      let k = follows (set known target (ty, tmp n)) (update l target v) (update t n v) (suc n) q.0
-        (agrees_step known l t n ag fresh target ty v (hv v refl)) (fresh_step m args t n v fresh) q.1 in
+      let k = follows (set known target (ty, tmp n)) (update l target v) (after t n v) (suc n) q.0
+        (extends_step m args t n v fresh) (agrees_step known l t n ag fresh target ty v (hv v refl)) (fresh_step m args t n v fresh) q.1 in
       grind (q.2, w, k, e)
   stepped known l t n ag fresh target next c cs follows ty s tree hd h faulted e hv =
       let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
@@ -344,24 +420,24 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
       let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
       grind (q.2, e)
 
-  pub stored : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
-      (next : Next) (c : Then) (cs : List Then) → Follows next c → (f : Found m.word types result) (r : Result Value) →
-      Finds t f r → (tree : Tree) → store m.word types result known n target next f ≡ some tree →
+  pub stored : (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+      (next : Next) (c : Then) (cs : List Then) → Follows t next c → (f : Found m.word types order result) (r : Result Value) →
+      Finds t f r → (tree : Tree) → store m.word types order result known n target next f ≡ some tree →
       finish c cs (continue r (write m types l target)) ≡ run_tree m args t n tree
   stored known l t n ag fresh target next c cs follows (is_known it) r (v, e, se, hv) tree h =
-      let q = cond_some (is_declared m.word types result target it.0) (next (set known target it) n) tree h in
+      let q = cond_some (is_declared m.word types order result target it.0) (next (set known target it) n) tree h in
       let w = writes l target it.0 v q.0 hv in
-      let k = follows (set known target it) (update l target v) t n tree (agrees_set known l t ag target it v se hv)
+      let k = follows (set known target it) (update l target v) t n tree (extends_refl m args t) (agrees_set known l t ag target it v se hv)
         fresh q.1 in
       grind (e, w, k)
   stored known l t n ag fresh target next c cs follows (is_step ty s) r (e, hv) tree h =
-      let q = cond_some (is_declared m.word types result target ty)
+      let q = cond_some (is_declared m.word types order result target ty)
         (then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do s rest)) tree h in
       let k = stepped known l t n ag fresh target next c cs follows ty s tree q.0 q.1 (step_value m args t s) refl hv in
       grind (e, k)
 
   -- What a call gives is checked against its variable in the machine, and in the tree against the step's type.
-  pub called : (l : Locals) (target : Local) (ty : CoreType) → is_declared m.word types result target ty ≡ true →
+  pub called : (l : Locals) (target : Local) (ty : CoreType) → is_declared m.word types order result target ty ≡ true →
       (c : Then) (cs : List Then) (r : Result Value) →
       finish c cs (continue r (write m types l target))
         ≡ finish c cs (continue (bind r λ v. cond (has m.word ty v) (ok v) faulted) (write m types l target))
@@ -385,7 +461,7 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
   checked_has ty faulted v h = grind
   checked_has ty unsupported v h = grind
 
-  pub branch_goes : (t : Temps) (n : ℕ) (o : Operand) (a b : Option Tree) (tree : Tree) (v : Value) (x y : Result Value) →
+  pub branch_goes : (t : Past) (n : ℕ) (o : Operand) (a b : Option Tree) (tree : Tree) (v : Value) (x y : Result Value) →
       branch_on o a b ≡ some tree → sem m args t o ≡ some v → has_type Ty.bool v ≡ true →
       ((s : Tree) → a ≡ some s → x ≡ run_tree m args t n s) → ((s : Tree) → b ≡ some s → y ≡ run_tree m args t n s) →
       elim v as (λ _. Result Value) [ | bool true ↦ x | bool false ↦ y | _ ↦ faulted ] ≡ run_tree m args t n tree
@@ -406,37 +482,239 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
   tests (bool false) c cs a b = refl
   tests v c cs a b = grind
 
+  -- Loops
+
+  -- These variables have these values, and the operands that are held for them too.
+  abbrev pub Holds : Past → Locals → List Held → List Value → Type 0
+  Holds t l [] [] = Unit {0}
+  Holds t l ((local, ty, o) ∷ rest) (v ∷ vs) =
+      ((l local ≡ some v) × (sem m args t o ≡ some v) × (has m.word ty v ≡ true)) × Holds t l rest vs
+  Holds t l _ _ = ⊥
+
+  -- The same without the operands.
+  abbrev pub Carries : Locals → List Held → List Value → Type 0
+  Carries l [] [] = Unit {0}
+  Carries l ((local, ty, _) ∷ rest) (v ∷ vs) = ((l local ≡ some v) × (has m.word ty v ≡ true)) × Carries l rest vs
+  Carries l _ _ = ⊥
+
+  carried_of : (t : Past) (l : Locals) (held : List Held) (vs : List Value) → Holds t l held vs → Carries l held vs
+  carried_of t l [] [] h = tt
+  carried_of t l ((local, ty, o) ∷ rest) (v ∷ vs) h = ((h.0.0, h.0.2), carried_of t l rest vs h.1)
+  carried_of t l held vs h = grind
+
+  holds_later : (t t' : Past) → Extends m args t t' → (l : Locals) (held : List Held) (vs : List Value) → Holds t l held vs →
+      Holds t' l held vs
+  holds_later t t' e l [] [] h = tt
+  holds_later t t' e l ((local, ty, o) ∷ rest) (v ∷ vs) h =
+      ((h.0.0, sem_extends m args t t' e o v h.0.1, h.0.2), holds_later t t' e l rest vs h.1)
+  holds_later t t' e l held vs h = grind
+
+  picked : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (test : Local → Bool) (locals : List Local) →
+      (vs : List Value) × Holds t l (pick known test locals) vs
+  picked known l t ag test [] = ([], tt)
+  picked known l t ag test (local ∷ rest) = at (test local) (known local) refl (picked known l t ag test rest) where
+    at : (b : Bool) (o : Option (CoreType × Operand)) → known local ≡ o → (vs : List Value) × Holds t l (pick known test rest) vs →
+        (vs : List Value) × Holds t l (cond b
+          (elim o [ some it ↦ (local, it.0, it.1) ∷ pick known test rest | none ↦ pick known test rest ]) (pick known test rest)) vs
+    at true (some it) e q = let a = ag local it e in (a.0 ∷ q.0, ((a.1, a.2, a.3), q.1))
+    at true none e q = q
+    at false o e q = q
+
+  held_values : (t : Past) (l : Locals) (held : List Held) (vs : List Value) → Holds t l held vs →
+      sems m args t (operands_of held) ≡ some vs
+  held_values t l [] [] h = refl
+  held_values t l ((local, ty, o) ∷ rest) (v ∷ vs) h = grind (h.0.1, held_values t l rest vs h.1)
+  held_values t l held vs h = grind
+
+  with_all_agrees : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (held : List Held) (vs : List Value) →
+      Holds t l held vs → Agrees (with_all known held) l t
+  with_all_agrees known l t ag [] [] h = ag
+  with_all_agrees known l t ag ((target, ty, o) ∷ rest) (v ∷ vs) h = put (with_all_agrees known l t ag rest vs h.1) where
+    put : Agrees (with_all known rest) l t → Agrees (set (with_all known rest) target (ty, o)) l t
+    put before local = at (eqb local target) refl where
+      at : (b : Bool) → eqb local target ≡ b → (a : CoreType × Operand) →
+          set (with_all known rest) target (ty, o) local ≡ some a →
+          (u : Value) × (l local ≡ some u) × (sem m args t a.1 ≡ some u) × (has m.word a.0 u ≡ true)
+      at true e a q = let p : (ty, o) ≡ a = grind (q, e) in rw⁻¹ p (v, grind (h.0.0, e), h.0.1, h.0.2)
+      at false e a q = before local a (grind (q, e))
+  with_all_agrees known l t ag held vs h = grind
+
+  renewed_holds : (t : Past) (l : Locals) (n : ℕ) → Fresh t n → (held : List Held) (vs : List Value) → Carries l held vs →
+      Holds (fill t n vs) l (renewed n held) vs
+  renewed_holds t l n fresh [] [] h = tt
+  renewed_holds t l n fresh ((local, ty, o) ∷ rest) (v ∷ vs) h =
+      let f = filled m args (after t n v) (suc n) vs (fresh_step m args t n v fresh) in
+      ((h.0.0, sem_extends m args (after t n v) (fill (after t n v) (suc n) vs) f.0 (tmp n) v grind, h.0.1),
+        renewed_holds (after t n v) l (suc n) (fresh_step m args t n v fresh) rest vs h.1)
+  renewed_holds t l n fresh held vs h = grind
+
+  many_of : (l : Locals) (held : List Held) (vs : List Value) → Carries l held vs → (n : ℕ) → beyond n held ≡ beyond n vs
+  many_of l [] [] h n = refl
+  many_of l (_ ∷ rest) (v ∷ vs) h n = many_of l rest vs h.1 (suc n)
+  many_of l held vs h n = grind
+
+  many_operands : (held : List Held) (n : ℕ) → beyond n (operands_of held) ≡ beyond n held
+  many_operands [] n = refl
+  many_operands (_ ∷ rest) n = many_operands rest (suc n)
+
+  gathered : (known : Known) (l : Locals) (t : Past) → Agrees known l t → (held : List Held) (os : List Operand) →
+      gather known held ≡ some os → (vs : List Value) × (sems m args t os ≡ some vs) × Carries l held vs
+  gathered known l t ag [] os h = ([], grind (h), tt)
+  gathered known l t ag ((local, ty, old) ∷ rest) os h =
+      let a = then_some (known local) (λ it. then_option (at_type ty it) λ o. then_option (gather known rest) λ ps.
+        some (o ∷ ps)) os h in
+      let b = then_some (at_type ty a.0) (λ o. then_option (gather known rest) λ ps. some (o ∷ ps)) os a.2 in
+      let c = then_some (gather known rest) (λ ps. some (b.0 ∷ ps)) os b.2 in
+      let p = at_type_some ty a.0 b.0 b.1 in
+      let q = ag local a.0 a.1 in
+      let r = gathered known l t ag rest c.0 c.1 in
+      (q.0 ∷ r.0, grind (c.2, q.2, p.1, r.1), ((q.1, grind (q.3, p.0)), r.2))
+
+  -- What wasn't assigned to is there with the value that it had when the loop began.
+  kept_holds : (t0 t : Past) → Extends m args t0 t → (known : Known) (l0 l : Locals) → Agrees known l t →
+      (held : List Held) (vs : List Value) → Holds t0 l0 held vs → all_kept known held ≡ true → Holds t0 l held vs
+  kept_holds t0 t e known l0 l ag [] [] h k = tt
+  kept_holds t0 t e known l0 l ag ((local, ty, o) ∷ rest) (v ∷ vs) h k =
+      let q = cond_some (same_held (ty, o) (known local)) (some (all_kept known rest)) true (grind (k)) in
+      ((at (known local) refl q.0, h.0.1, h.0.2), kept_holds t0 t e known l0 l ag rest vs h.1 (grind (q.1))) where
+    at : (it : Option (CoreType × Operand)) → known local ≡ it → same_held (ty, o) it ≡ true → l local ≡ some v
+    at (some (u, p)) f s =
+        let a = ag local (u, p) f in
+        let w = sem_extends m args t0 t e o v h.0.1 in
+        grind (a.1, a.2, w, eq_operand_sound o p)
+    at none f s = grind
+  kept_holds t0 t e known l0 l ag held vs h k = grind
+
+  abbrev pub BodySound : Body → Type 0
+  BodySound body = (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n →
+      (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows t next c → Follow t nexts cs → (tree : Tree) →
+      tree_of_body m.word types order result body known n next nexts ≡ some tree →
+      finish c cs (run_body m types l body) ≡ run_tree m args t n tree
+
+  round_finish : (c : Then) (cs : List Then) (flow : Flow) (next : Locals → Flow) →
+      finish c cs (after_round flow next) ≡ finish (λ l. finish c cs (next l)) ((λ l. finish c cs (next l)) ∷ cs) flow
+  round_finish c cs (proceed l) next = refl
+  round_finish c cs (leaving zero l) next = refl
+  round_finish c cs (leaving (suc depth) l) next = refl
+  round_finish c cs (returned v) next = refl
+  round_finish c cs crashed next = refl
+  round_finish c cs outside next = refl
+
+  spent_finish : (c : Then) (cs : List Then) (b : Bool) → finish c cs (spent_flow b) ≡ spent b
+  spent_finish c cs true = refl
+  spent_finish c cs false = refl
+
+  mod _ (body : Body) (sound : BodySound body) (t : Past) (n : ℕ) (fresh : Fresh t n)
+      (carried kept : List Held) (ks : List Value)
+      (nexts : List Next) (cs : List Then) (c : Then) (fs : Follow t nexts cs) (inner : Tree)
+      (made : tree_of_body m.word types order result body (with_all (with_all (λ _. none) kept) (renewed (suc n) carried))
+        (beyond (suc n) carried) (next_round m.word types order result carried kept n)
+        (next_round m.word types order result carried kept n ∷ nexts) ≡ some inner) where
+    abbrev by_tree : (List Value → Result Value) → List Value → Result Value
+    by_tree next vs = run_tree m args (fill (within t n next) (suc n) vs) (beyond (suc n) (operands_of carried)) inner
+
+    abbrev by_run : (Locals → Flow) → Locals → Flow
+    by_run next l = after_round (run_body m types l body) next
+
+    -- One round, if the next ones agree.
+    mod _ (run : Locals → Flow) (tree : List Value → Result Value)
+        (others : (l : Locals) (vs : List Value) → Carries l carried vs → Holds t l kept ks → finish c cs (run l) ≡ tree vs)
+        (l : Locals) (vs : List Value) (h : Carries l carried vs) (k : Holds t l kept ks) where
+      abbrev goes : Then
+      goes l' = finish c cs (run l')
+      abbrev start : Past
+      start = within t n tree
+      abbrev now : Past
+      now = fill start (suc n) vs
+      all : Extends m args start now × Fresh now (beyond (suc n) vs)
+      all = filled m args start (suc n) vs (fresh_open m args t n tree fresh)
+      later : Extends m args t now
+      later = extends_trans m args t start now (extends_open m args t n tree fresh) all.0
+      there : Fresh now (beyond (suc n) carried)
+      there = rw (many_of l carried vs h (suc n)) all.1
+      agrees : Agrees (with_all (with_all (λ _. none) kept) (renewed (suc n) carried)) l now
+      agrees = with_all_agrees (with_all (λ _. none) kept) l now
+        (with_all_agrees (λ _. none) l now (λ local it e. grind) kept ks (holds_later t now later l kept ks k))
+        (renewed (suc n) carried) vs (renewed_holds start l (suc n) (fresh_open m args t n tree fresh) carried vs h)
+      next_is : now.rounds n ≡ some tree
+      next_is = all.0.1 n tree grind
+      follows : Follows now (next_round m.word types order result carried kept n) goes
+      follows known' l' t' n' tree' e ag' fresh' made' =
+          let q = cond_some (all_kept known' kept) (then_option (gather known' carried) λ os. some (again n os)) tree' made' in
+          let g = then_some (gather known' carried) (λ os. some (again n os)) tree' q.1 in
+          let v = gathered known' l' t' ag' carried g.0 g.1 in
+          let same = kept_holds t t' (extends_trans m args t now t' later e) known' l l' ag' kept ks k q.0 in
+          grind (others l' v.0 v.2 same, g.2, v.1, e.1 n tree next_is)
+      one_round : finish c cs (by_run run l) ≡ by_tree tree vs
+      one_round =
+          round_finish c cs (run_body m types l body) run
+            ∙ sound (with_all (with_all (λ _. none) kept) (renewed (suc n) carried)) l now (beyond (suc n) carried) agrees there
+                (next_round m.word types order result carried kept n) goes
+                (next_round m.word types order result carried kept n ∷ nexts) (goes ∷ cs) follows
+                (follow_cons now (next_round m.word types order result carried kept n) goes nexts cs follows
+                  (follow_later t now later nexts cs fs)) inner made
+            ∙ (λ i. run_tree m args now (sym (many_operands carried (suc n)) i) inner)
+
+    rounds_same : (count : ℕ) (l : Locals) (vs : List Value) → Carries l carried vs → Holds t l kept ks →
+        finish c cs (go_round (spent_flow m.fuel.faults) by_run count l) ≡ go_round (spent m.fuel.faults) by_tree count vs
+    rounds_same zero l vs h k = spent_finish c cs m.fuel.faults
+    rounds_same (suc count) l vs h k =
+        one_round (go_round (spent_flow m.fuel.faults) by_run count) (go_round (spent m.fuel.faults) by_tree count)
+          (λ l' vs' h' k'. rounds_same count l' vs' h' k') l vs h k
+
+  loop_sound : (body : Body) → BodySound body → (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n →
+      (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follow t nexts cs → (tree : Tree) →
+      tree_of_statement m.word types order result (loop body) known n next nexts ≡ some tree →
+      finish c cs (run_statement m types l (loop body)) ≡ run_tree m args t n tree
+  loop_sound body sound known l t n ag fresh next c nexts cs fs tree h =
+      let carried = pick known (λ local. sets_in_body local body) order in
+      let kept = pick known (λ local. not (sets_in_body local body)) order in
+      let a = picked known l t ag (λ local. sets_in_body local body) order in
+      let b = picked known l t ag (λ local. not (sets_in_body local body)) order in
+      let s = then_some
+        (tree_of_body m.word types order result body (with_all (with_all (λ _. none) kept) (renewed (suc n) carried))
+          (beyond (suc n) carried) (next_round m.word types order result carried kept n)
+          (next_round m.word types order result carried kept n ∷ nexts))
+        (λ inner. some (Tree.loop (operands_of carried) inner)) tree h in
+      let q = rounds_same body sound t n fresh carried kept b.0 nexts cs c fs s.0 s.1 m.fuel.count l a.0
+        (carried_of t l carried a.0 a.1) b.1 in
+      let e : run_tree m args t n tree
+          ≡ go_round (spent m.fuel.faults) (by_tree body sound t n fresh carried kept b.0 nexts cs c fs s.0 s.1) m.fuel.count a.0 =
+        grind (s.2, held_values t l carried a.0 a.1) in
+      q ∙ sym e
+
   mutual
     -- What a body's tree gives is what running the body gives.
-    pub body_sound : (body : Body) (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n →
-        (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs → (tree : Tree) →
-        tree_of_body m.word types result body known n next nexts ≡ some tree →
+    pub body_sound : (body : Body) (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t → Fresh t n →
+        (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows t next c → Follow t nexts cs → (tree : Tree) →
+        tree_of_body m.word types order result body known n next nexts ≡ some tree →
         finish c cs (run_body m types l body) ≡ run_tree m args t n tree
-    body_sound skip known l t n ag fresh next c nexts cs f fs tree h = f known l t n tree ag fresh h
+    body_sound skip known l t n ag fresh next c nexts cs f fs tree h = f known l t n tree (extends_refl m args t) ag fresh h
     body_sound (seq statement rest) known l t n ag fresh next c nexts cs f fs tree h =
-        let later : Next = λ known' n'. tree_of_body m.word types result rest known' n' next nexts in
+        let later : Next = λ known' n'. tree_of_body m.word types order result rest known' n' next nexts in
         let goes : Then = λ l'. finish c cs (run_body m types l' rest) in
-        let follows : Follows later goes = λ known' l' t' n' tree' ag' fresh' h'.
-          body_sound rest known' l' t' n' ag' fresh' next c nexts cs f fs tree' h' in
+        let follows : Follows t later goes = λ known' l' t' n' tree' e ag' fresh' h'.
+          body_sound rest known' l' t' n' ag' fresh' next c nexts cs (follows_later t t' e next c f) (follow_later t t' e nexts cs fs)
+            tree' h' in
         let k = statement_sound statement known l t n ag fresh later goes nexts cs follows fs tree h in
         grind (k, finish_then c cs (run_statement m types l statement) (λ l'. run_body m types l' rest))
 
-    pub statement_sound : (statement : Statement) (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t →
-        Fresh t n → (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs →
-        (tree : Tree) → tree_of_statement m.word types result statement known n next nexts ≡ some tree →
+    pub statement_sound : (statement : Statement) (known : Known) (l : Locals) (t : Past) (n : ℕ) → Agrees known l t →
+        Fresh t n → (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows t next c → Follow t nexts cs →
+        (tree : Tree) → tree_of_statement m.word types order result statement known n next nexts ≡ some tree →
         finish c cs (run_statement m types l statement) ≡ run_tree m args t n tree
     statement_sound (assign target rvalue) known l t n ag fresh next c nexts cs f fs tree h =
-        let s = then_some (find m.word types result known rvalue) (store m.word types result known n target next) tree h in
+        let s = then_some (find m.word types order result known rvalue) (store m.word types order result known n target next) tree h in
         stored known l t n ag fresh target next c cs f s.0 (evaluate m types l rvalue)
           (find_sound known l t ag rvalue s.0 s.1) tree s.2
     statement_sound (call target (function id []) operands) known l t n ag fresh next c nexts cs f fs tree h =
-        let s1 = then_some (look_all m.word types result known operands)
-          (λ os. store_call m.word types result known n target next (invoke id os)) tree h in
+        let s1 = then_some (look_all m.word types order result known operands)
+          (λ os. store_call m.word types order result known n target next (invoke id os)) tree h in
         let s2 = then_some (then_option (get_elem? types target) core_of)
           (λ ty. then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do (invoke id s1.0 ty) rest))
           tree s1.2 in
         let vs = look_all_sound known l t ag operands s1.0 s1.1 in
-        let d : is_declared m.word types result target s2.0 ≡ true = grind (s2.1) in
+        let d : is_declared m.word types order result target s2.0 ≡ true = grind (s2.1) in
         let r = bind (read_all m types l operands) (m.run id) in
         let e : (step_value m args t (invoke id s1.0 s2.0))
             ≡ bind r (λ v. cond (has m.word s2.0 v) (ok v) faulted) = grind (vs.1, vs.2) in
@@ -444,9 +722,9 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
           (bind r λ v. cond (has m.word s2.0 v) (ok v) faulted) e (checked_has s2.0 r) in
         called l target s2.0 d c cs r ∙ k
     statement_sound (cond_statement test on_true on_false) known l t n ag fresh next c nexts cs f fs tree h =
-        let a = tree_of_body m.word types result on_true known n next nexts in
-        let b = tree_of_body m.word types result on_false known n next nexts in
-        let s1 = then_some (look m.word types result known test)
+        let a = tree_of_body m.word types order result on_true known n next nexts in
+        let b = tree_of_body m.word types order result on_false known n next nexts in
+        let s1 = then_some (look m.word types order result known test)
           (λ it. then_option (at_type c_bool it) λ o. branch_on o a b) tree h in
         let s2 = then_some (at_type c_bool s1.0) (λ o. branch_on o a b) tree s1.2 in
         let q = look_sound known l t ag test s1.0 s1.1 in
@@ -459,16 +737,18 @@ mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) wh
         grind (q.1, k, tests q.0 c cs x y)
     statement_sound (block body) known l t n ag fresh next c nexts cs f fs tree h =
         finish_block c cs (run_body m types l body)
-          ∙ body_sound body known l t n ag fresh next c (next ∷ nexts) (c ∷ cs) f (follow_cons next c nexts cs f fs) tree h
+          ∙ body_sound body known l t n ag fresh next c (next ∷ nexts) (c ∷ cs) f (follow_cons t next c nexts cs f fs) tree h
     statement_sound (exit depth) known l t n ag fresh next c nexts cs f fs tree h =
         let s = then_some (get_elem? nexts depth) (λ target. target known n) tree h in
         let q = fs depth s.0 s.1 in
-        grind (q.1, q.2 known l t n tree ag fresh s.2)
+        grind (q.1, q.2 known l t n tree (extends_refl m args t) ag fresh s.2)
     statement_sound (return o) known l t n ag fresh next c nexts cs f fs tree h =
-        let s1 = then_some (look m.word types result known o)
+        let s1 = then_some (look m.word types order result known o)
           (λ it. then_option (at_type result it) λ p. some (leaf p)) tree h in
         let s2 = then_some (at_type result s1.0) (λ p. some (leaf p)) tree s1.2 in
         let q = look_sound known l t ag o s1.0 s1.1 in
         let p = at_type_some result s1.0 s2.0 s2.1 in
         grind (q.1, q.2, q.3, p.0, p.1, s2.2)
+    statement_sound (loop body) known l t n ag fresh next c nexts cs f fs tree h =
+        loop_sound body (body_sound body) known l t n ag fresh next c nexts cs fs tree h
     statement_sound statement known l t n ag fresh next c nexts cs f fs tree h = grind

@@ -4,17 +4,18 @@
 -- `Mir.run` against the meaning that MIR's own semantics gives a function (`logic/semantics/denotation`).
 --
 -- `Mir.run` is a small evaluator that is easy to compute with. Here it is shown that, for a function that `is_plain` accepts,
--- what it gives is what the function's tree there ends in (`Ends`), on every target and with any declarations.
+-- what it gives is what the function's tree there ends in (`Ends`), on every target and with any declarations. If a loop
+-- wants more rounds than `Mir.run` may take then nothing is said, and so nothing of a loop that is never left.
 from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
-from RattleBodies.Ends use Ends, call_faults, calls, ends_bind, ends_bind_fault, ends_fault, ends_pure, ends_reserving
+from RattleBodies.Ends use Ends, call_faults, calls, ends_bind, ends_bind_fault, ends_fault, ends_pure, ends_reserving, ends_step
 use RattleBodies.Mir as M
 from RattleBodies.Operators use Cast, convert, exactly, saturating, truncating
-from RattleBodies.Program use Entries, Functions, check_program, constant_by_mir, function_agrees, function_of, is_listed, or_unsupported, run_mir, run_source, signature_in
+from RattleBodies.Program use Entries, Functions, check_program, constant_by_mir, function_agrees, function_of, is_listed, looping_agrees, or_unsupported, run_mir, run_source, signature_in
 from RattleBodies.Range use
     AllInRange, IfAny, InRange, binary_in_range, constant_in_range, convert_in_range, is_covered, is_covered_unary,
     unary_in_range
 from RattleBodies.Source use Members, Signature
-from RattleBodies.Steps use Machine, or_faulted
+from RattleBodies.Steps use Fuel, Machine, go_round, or_faulted
 from RattleCalls.Types use all_have, has_type, on_target
 from RattleDenotation.Context use Action, Context
 use RattleDenotation.Context as C
@@ -29,14 +30,14 @@ from RattleLanguage.Options use all, bind, is_some, only_if, traverse
 from RattleLanguage.Proofs.Value use eq_of_eqb_IntTy, eqb_IntTy_refl
 from RattleLanguage.Syntax use
     Body, Function, FunctionId, IntTy, Local, Mode, Operand, Rvalue, Statement, Term, Ty, any_nan, assign, binary, block, call,
-    cond as cond_statement, constant, copy, exit, function, i32, i64, local_types, operand, return, seq, skip, type_term, u32,
+    cond as cond_statement, constant, copy, exit, function, i32, i64, local_types, loop, operand, return, seq, skip, type_term, u32,
     u64, unary
 from RattleLanguage.Target use PointerSize, bits32, bits64, signed_word, unsigned_word
 from RattleLanguage.Types use Concrete, Environment, scalar
-from RattleLanguage.Value use Value, bool, eqb_IntTy, fits, int, width
+from RattleLanguage.Value use Value, bool, eqb_IntTy, fits, int
 from RattleTrees.Node use Node, fault, ret, ◌⊕◌
-from RattleTrees.Proofs.Tree use root-node
-from RattleTrees.Tree use Tree, node, pure
+from RattleTrees.Proofs.Tree use iterate_unfold, root-node
+from RattleTrees.Tree use Tree, iterate, node, pure, step
 from RattleValidate.Check use Agree
 from RattleValidate.Mir use start, update
 from RattleValidate.Result use Result, faulted, ok, unsupported
@@ -98,6 +99,7 @@ abbrev mutual
   is_plain_statement (cond_statement test on_true on_false) =
       is_plain_operand test && (is_plain_body on_true && is_plain_body on_false)
   is_plain_statement (block body) = is_plain_body body
+  is_plain_statement (loop body) = is_plain_body body
   is_plain_statement (exit _) = true
   is_plain_statement (return o) = is_plain_operand o
   is_plain_statement _ = false
@@ -241,9 +243,9 @@ mod _ (program : Program) (environment : Environment) where
   concrete_known : (ty : Ty) → is_known ty ≡ true → ¬ (C.concrete context ty ≡ none)
   concrete_known ty k e = grind
 
-  mod _ (run : FunctionId → List Value → Result Value) (types : List Ty) where
+  mod _ (run : FunctionId → List Value → Result Value) (count : ℕ) (types : List Ty) where
     abbrev machine : Machine
-    machine = record { word = word; run = run }
+    machine = record { word = word; run = run; fuel = record { count = count; faults = false } }
 
     read_same : (l : Locals) → Good l → (o : Operand) → is_plain_operand o ≡ true →
         Same InRange (E.read context l o) (M.read machine types l o)
@@ -516,6 +518,7 @@ mod _ (program : Program) (environment : Environment) where
         early (call target (function id []) operands) p t = refl
         early (cond_statement test on_true on_false) p t = refl
         early (block body) p t = refl
+        early (loop body) p t = refl
         early (exit depth) p t = refl
         early (return o) p t = refl
         early statement p t = grind
@@ -536,6 +539,50 @@ mod _ (program : Program) (environment : Environment) where
         arguments l target id good _ _ (value vs h) =
             flows_after (pure vs) _ vs (ends_pure program vs) (M.continue (run id vs) (M.write machine types l target))
               (invoked l target id vs good h answers (get_elem? types target) refl)
+
+        flows_step : (t : Tree (Op ⊕ Call) Flow) (flow : M.Flow) → Flows t flow → Flows (step t) flow
+        flows_step t (M.proceed l) h = (ends_step program t _ h.0, h.1)
+        flows_step t (M.leaving depth l) h = (ends_step program t _ h.0, h.1)
+        flows_step t (M.returned v) h = (ends_step program t _ h.0, h.1)
+        flows_step t M.crashed h = ends_step program t _ h
+        flows_step t M.outside h = tt
+
+        -- A loop, whose body is `once` there and `once'` here. Nothing is said if the rounds don't suffice.
+        mod _ (once : Locals → Tree (Op ⊕ Call) Flow) (once' : Locals → M.Flow)
+            (same : (l : Locals) → Good l → Flows (once l) (once' l)) where
+          abbrev rounds : Locals → Tree (Op ⊕ Call) (Locals ⊎ Flow)
+          rounds l = RattleTrees.Tree.◌>>=◌ (once l) λ it. pure (D.after_iteration it)
+
+          abbrev after_one : Locals ⊎ Flow → Tree (Op ⊕ Call) Flow
+          after_one = RattleTrees.Proofs.Tree.again rounds
+
+          turned : (t : Tree (Op ⊕ Call) Flow) (flow : M.Flow) → Flows t flow → (next : Locals → M.Flow) →
+              ((l : Locals) → Good l → Flows (iterate rounds l) (next l)) →
+              Flows (RattleTrees.Tree.◌>>=◌ (RattleTrees.Tree.◌>>=◌ t λ it. pure (D.after_iteration it)) after_one)
+                (M.after_round flow next)
+          turned t (M.proceed l) h next others =
+              flows_after _ after_one (inl l) (ends_bind program _ t (normally l) _ h.0 (ends_pure program _)) (next l)
+                (flows_step (iterate rounds l) (next l) (others l h.1))
+          turned t (M.leaving zero l) h next others =
+              flows_after _ after_one (inl l) (ends_bind program _ t (exiting zero l) _ h.0 (ends_pure program _)) (next l)
+                (flows_step (iterate rounds l) (next l) (others l h.1))
+          turned t (M.leaving (suc depth) l) h next others =
+              (ends_bind program after_one _ (inr (exiting depth l)) _
+                (ends_bind program _ t (exiting (suc depth) l) _ h.0 (ends_pure program _)) (ends_pure program _), h.1)
+          turned t (M.returned v) h next others =
+              (ends_bind program after_one _ (inr (returning v)) _
+                (ends_bind program _ t (returning v) _ h.0 (ends_pure program _)) (ends_pure program _), h.1)
+          turned t M.crashed h next others = ends_bind_fault program after_one _ (ends_bind_fault program _ t h)
+          turned t M.outside h next others = tt
+
+          looped : (count : ℕ) (l : Locals) → Good l →
+              Flows (iterate rounds l) (go_round M.outside (λ next l'. M.after_round (once' l') next) count l)
+          looped zero l good = tt
+          looped (suc count) l good =
+              subst (λ t. Flows t (M.after_round (once' l) (go_round M.outside (λ next l'. M.after_round (once' l') next) count)))
+                (sym (iterate_unfold rounds l))
+                (turned (once l) (once' l) (same l good) (go_round M.outside (λ next l'. M.after_round (once' l') next) count)
+                  λ l' good'. looped count l' good')
 
         mutual
           body_flows : (body : Body) → is_plain_body body ≡ true → (l : Locals) → Good l →
@@ -561,6 +608,9 @@ mod _ (program : Program) (environment : Environment) where
               let q = both (is_plain_operand test) _ p in let k = both (is_plain_body on_true) _ q.1 in
               branches _ _ _ _ (body_flows on_true k.0 l good) (body_flows on_false k.1 l good) _ _ (read_same l good test q.0)
           statement_flows (block body) p l good = blocked _ _ (body_flows body p l good)
+          statement_flows (loop body) p l good =
+              looped (D.run_body context types body) (λ l'. M.run_body machine types l' body)
+                (λ l' good'. body_flows body p l' good') count l good
           statement_flows (exit depth) p l good = (ends_pure program _, good)
           statement_flows (return o) p l good = returned _ _ (read_same l good o p)
           statement_flows statement p l good = grind
@@ -640,12 +690,12 @@ mod _ (program : Program) where
   finished_after ty t next a h faulted k = ends_bind program next t a _ h k
   finished_after ty t next a h unsupported k = tt
 
-  abbrev Answering : (FunctionId → List Value → Result Value) → Type 1
-  Answering run = Answers program [] run [] refl
+  abbrev Answering : (count : ℕ) → (FunctionId → List Value → Result Value) → Type 1
+  Answering count run = Answers program [] run count [] refl
 
-  mod _ (run : FunctionId → List Value → Result Value) (answers : Answering run) (f : Function) (p : is_plain f ≡ true) where
+  mod _ (run : FunctionId → List Value → Result Value) (count : ℕ) (answers : Answering count run) (f : Function) (p : is_plain f ≡ true) where
     abbrev runner : Machine
-    runner = record { word = program.declarations.target.pointer_size; run = run }
+    runner = record { word = program.declarations.target.pointer_size; run = run; fuel = record { count = count; faults = false } }
 
     counted : (eqb zero f.generics.parameter_count ≡ true) × (all is_plain_term f.generics.terms ≡ true)
         × (all is_known (f.result ∷ local_types f) ≡ true) × (is_plain_body f.body ≡ true)
@@ -672,7 +722,7 @@ mod _ (program : Program) where
     own = context program environment
 
     -- How the body is left decides what the function returns.
-    left : (t : Tree (Op ⊕ Call) Flow) (flow : M.Flow) → Flows program environment run (local_types f) t flow →
+    left : (t : Tree (Op ⊕ Call) Flow) (flow : M.Flow) → Flows program environment run count (local_types f) t flow →
         Finished f.result (RattleTrees.Tree.◌>>=◌ t λ it. D.or_fault (D.returned_value own f.result it))
           (M.result_of runner.word f.result flow)
     left t (M.proceed l) h = ends_bind program _ t (normally l) _ h.0 (ends_fault program)
@@ -698,7 +748,7 @@ mod _ (program : Program) where
       by true =
           finished_after f.result (pure (get_elem? vs)) _ (get_elem? vs) (ends_pure program _)
             (M.result_of runner.word f.result (M.run_body runner (local_types f) (start vs) f.body))
-            (left _ _ (body_flows program environment run (local_types f) locals_known answers f.body counted.3 (get_elem? vs) (good_start vs h)))
+            (left _ _ (body_flows program environment run count (local_types f) locals_known answers f.body counted.3 (get_elem? vs) (good_start vs h)))
       by false = ends_bind_fault program _ (node fault) (ends_fault program)
 
     abbrev entered : List Value → Concrete → Tree (Op ⊕ Call) Value
@@ -752,14 +802,14 @@ mod _ (program : Program) where
 
     -- Entered as a call that expects this type.
     pub enters : (vs : List Value) (c : Concrete) → IsKnown program [] c → AllInRange vs →
-        Answered program [] run [] refl c (entered vs c) (M.run runner f vs)
+        Answered program [] run count [] refl c (entered vs c) (M.run runner f vs)
     enters vs c (ty, k, e) h = by (RattleLanguage.Types.same_type (scalar (written program [] f.result)) c) refl where
       by : (b : Bool) → RattleLanguage.Types.same_type (scalar (written program [] f.result)) c ≡ b →
-          Answered program [] run [] refl c (entered vs c) (M.run runner f vs)
+          Answered program [] run count [] refl c (entered vs c) (M.run runner f vs)
       by true q = same (M.run runner f vs)
           (subst (λ x. Finished f.result (entered vs x) (M.run runner f vs)) (same_type_if _ c (RattleLanguage.Types.compare_concrete _ c) q)
             (enters_own vs h)) where
-        same : (r : Result Value) → Finished f.result (entered vs c) r → Answered program [] run [] refl c (entered vs c) r
+        same : (r : Result Value) → Finished f.result (entered vs c) r → Answered program [] run count [] refl c (entered vs c) r
         same (ok v) a = (a.0, inl a.1)
         same faulted a = a
         same unsupported a = tt
@@ -777,7 +827,7 @@ mod _ (program : Program) where
           typed = (λ i. has_type (sym (written_same program [] ty) i) v) ∙ sym (typed_same program [] ty v k i)
             ∙ typed_by program [] ty c v (concrete_written program [] ty k ∙ λ i. some (sym e i)) ∙ x
         other : (r : Result Value) → Finished f.result (entered vs (scalar (written program [] f.result))) r →
-            Answered program [] run [] refl c (entered vs c) r
+            Answered program [] run count [] refl c (entered vs c) r
         other (ok v) a = (a.0, inr (fails, differs v a.0 a.2 (is_typed program [] c v) refl))
         other faulted a = fails
         other unsupported a = tt
@@ -805,19 +855,22 @@ abbrev pub result_type : Program → Function → Concrete
 result_type program f = scalar (on_target program.declarations.target.pointer_size f.result)
 
 mod _ (program : Program) (members : Members) (constants functions : Entries) (mir : Functions)
-    (within : Within program mir) (plain : all_plain mir ≡ true) where
-  abbrev running : ℕ → FunctionId → List Value → Result Value
-  running depth = run_mir program.declarations.target.pointer_size members constants functions mir depth
+    (within : Within program mir) (plain : all_plain mir ≡ true) (count : ℕ) where
+  abbrev fuel : Fuel
+  fuel = record { count = count; faults = false }
 
-  answering : (depth : ℕ) → Answering program (running depth)
+  abbrev running : ℕ → FunctionId → List Value → Result Value
+  running depth = run_mir program.declarations.target.pointer_size members constants functions mir fuel depth
+
+  answering : (depth : ℕ) → Answering program count (running depth)
   answering zero id vs c k h = tt
   answering (suc depth) id vs c k h = at (answering depth) (function_of id mir) refl where
-    at : Answering program (running depth) → (o : Option Function) → function_of id mir ≡ o →
-        Answered program [] (running (suc depth)) [] refl c (enter program (call_of (record { id = id; generic_args = [] }) vs c))
-          (or_unsupported o λ f. M.run (record { word = program.declarations.target.pointer_size; run = running depth }) f vs)
+    at : Answering program count (running depth) → (o : Option Function) → function_of id mir ≡ o →
+        Answered program [] (running (suc depth)) count [] refl c (enter program (call_of (record { id = id; generic_args = [] }) vs c))
+          (or_unsupported o λ f. M.run (record { word = program.declarations.target.pointer_size; run = running depth; fuel = fuel }) f vs)
     at before none e = tt
     at before (some f) e =
-        rw (within id f e) (enters program (running depth) before f (plain_one id f mir plain e) vs c k h)
+        rw (within id f e) (enters program (running depth) count before f (plain_one id f mir plain e) vs c k h)
 
 -- What `run_mir` gives for a function is what the function's tree ends in, in the semantics of MIR, when it is entered as the
 -- program enters a call that expects the function's own type. The arguments are any `bool`s and integers in the range of
@@ -830,9 +883,9 @@ mod _ (program : Program) (members : Members) (constants functions : Entries) (m
     finished zero = tt
     finished (suc depth) =
         let known : is_known f.result ≡ true =
-          result_known program (running depth) (answering depth) f (plain_one id f mir plain listed) in
-        let own = enters_own program (running depth) (answering depth) f (plain_one id f mir plain listed) vs h in
-        let there = subst (λ c. Finished program f.result (entered program (running depth) (answering depth) f
+          result_known program (running depth) count (answering depth) f (plain_one id f mir plain listed) in
+        let own = enters_own program (running depth) count (answering depth) f (plain_one id f mir plain listed) vs h in
+        let there = subst (λ c. Finished program f.result (entered program (running depth) count (answering depth) f
           (plain_one id f mir plain listed) vs c) (here f)) (λ i. scalar (sym (written_same program [] f.result) i)) own in
         subst (λ o. Finished program f.result (RattleDenotation.Program.tree_for program o
             (call_of (record { id = id; generic_args = [] }) vs (result_type program f))) (running (suc depth) id vs))
@@ -840,7 +893,7 @@ mod _ (program : Program) (members : Members) (constants functions : Entries) (m
           (subst (λ o. Finished program f.result (D.denotation program.declarations f [] vs (result_type program f)) (or_unsupported o here))
             (sym listed) there) where
       here : Function → Result Value
-      here f = M.run (record { word = program.declarations.target.pointer_size; run = running depth }) f vs
+      here f = M.run (record { word = program.declarations.target.pointer_size; run = running depth; fuel = fuel }) f vs
 
     pub value_denoted : (depth : ℕ) (v : Value) → running depth id vs ≡ ok v → Ends program its_tree (ok v)
     value_denoted depth v e = (subst (Finished program f.result its_tree) e (finished depth)).1
@@ -850,28 +903,46 @@ mod _ (program : Program) (members : Members) (constants functions : Entries) (m
 
     -- The two halves together, for a function of a list that the checker passes: what its text gives is what its tree ends in.
     pub text_denoted : (ids : List FunctionId) →
-        check_program program.declarations.target.pointer_size members constants functions mir ids ≡ true →
+        check_program program.declarations.target.pointer_size members constants functions false mir ids ≡ true →
         (its : Signature) → is_listed ids id ≡ true →
         signature_in program.declarations.target.pointer_size members constants functions id ≡ some its →
         (depth : ℕ) → length ids ≤ depth → all_have program.declarations.target.pointer_size its.0 vs ≡ true →
         (r : Result Value) →
-        run_source program.declarations.target.pointer_size members constants functions depth id vs ≡ r →
+        run_source program.declarations.target.pointer_size members constants functions fuel depth id vs ≡ r →
         ¬ (r ≡ unsupported) × Ends program its_tree r
     text_denoted ids passes its is_there signed depth deep typed r e =
-        by r (run_mir program.declarations.target.pointer_size members constants functions mir depth id vs) (finished depth)
+        by r (run_mir program.declarations.target.pointer_size members constants functions mir fuel depth id vs) (finished depth)
           (subst (λ x. Agree x (running depth id vs)) e
-            (function_agrees program.declarations.target.pointer_size members constants functions mir ids passes id its is_there signed depth deep vs typed)) where
+            (function_agrees program.declarations.target.pointer_size members constants functions fuel mir ids passes id its is_there
+              signed depth deep vs typed)) where
       by : (a b : Result Value) → Finished program f.result its_tree b → Agree a b → ¬ (a ≡ unsupported) × Ends program its_tree a
       by a b k g = grind
+
+    -- The same with loops, for an end that `count` rounds suffice for.
+    pub loops_denoted : (ids : List FunctionId) →
+        check_program program.declarations.target.pointer_size members constants functions true mir ids ≡ true →
+        (its : Signature) → is_listed ids id ≡ true →
+        signature_in program.declarations.target.pointer_size members constants functions id ≡ some its →
+        (depth : ℕ) → length ids ≤ depth → all_have program.declarations.target.pointer_size its.0 vs ≡ true →
+        (r : Result Value) →
+        run_source program.declarations.target.pointer_size members constants functions fuel depth id vs ≡ r →
+        ¬ (r ≡ unsupported) → Ends program its_tree r
+    loops_denoted ids passes its is_there signed depth deep typed r e =
+        by r (run_mir program.declarations.target.pointer_size members constants functions mir fuel depth id vs) (finished depth)
+          (sym e ∙ (looping_agrees program.declarations.target.pointer_size members constants functions fuel mir ids passes id its
+            is_there signed depth deep vs typed).0) where
+      by : (a b : Result Value) → Finished program f.result its_tree b → a ≡ b → ¬ (a ≡ unsupported) → Ends program its_tree a
+      by a b k g defined = grind
 
 -- The same for a checker that ran at a fixed width of a word.
 abbrev pub Denoted : Program → Members → Entries → Entries → Functions → List FunctionId → PointerSize → Type 1
 Denoted program members constants functions mir ids w =
-    check_program w members constants functions mir ids ≡ true →
+    check_program w members constants functions false mir ids ≡ true →
     (id : FunctionId) (f : Function) → function_of id mir ≡ some f → is_listed ids id ≡ true →
     (its : Signature) → signature_in w members constants functions id ≡ some its →
-    (vs : List Value) → AllInRange vs → all_have w its.0 vs ≡ true →
-    (depth : ℕ) → length ids ≤ depth → (r : Result Value) → run_source w members constants functions depth id vs ≡ r →
+    (vs : List Value) → AllInRange vs → all_have w its.0 vs ≡ true → (count : ℕ) →
+    (depth : ℕ) → length ids ≤ depth → (r : Result Value) →
+    run_source w members constants functions (record { count = count; faults = false }) depth id vs ≡ r →
     ¬ (r ≡ unsupported) × Ends program (enter program (call_of (record { id = id; generic_args = [] }) vs (result_type program f))) r
 
 pub crate_denoted : (program : Program) (members : Members) (constants functions : Entries) (mir : Functions) (ids : List FunctionId)
@@ -879,8 +950,29 @@ pub crate_denoted : (program : Program) (members : Members) (constants functions
     Denoted program members constants functions mir ids w
 crate_denoted program members constants functions mir ids w wide within plain =
     subst (Denoted program members constants functions mir ids) wide
-      λ passes id f listed is_there its signed vs h typed depth deep r e.
-        text_denoted program members constants functions mir within plain id f listed vs h ids passes its is_there signed depth
+      λ passes id f listed is_there its signed vs h typed count depth deep r e.
+        text_denoted program members constants functions mir within plain count id f listed vs h ids passes its is_there signed depth
+          deep typed r e
+
+-- The same with loops. A value or a fault that the text gives, with any number of rounds, is what the tree ends in. Where the
+-- text gives neither, however many rounds a loop may take, this says nothing.
+abbrev pub LoopsDenoted : Program → Members → Entries → Entries → Functions → List FunctionId → PointerSize → Type 1
+LoopsDenoted program members constants functions mir ids w =
+    check_program w members constants functions true mir ids ≡ true →
+    (id : FunctionId) (f : Function) → function_of id mir ≡ some f → is_listed ids id ≡ true →
+    (its : Signature) → signature_in w members constants functions id ≡ some its →
+    (vs : List Value) → AllInRange vs → all_have w its.0 vs ≡ true → (count : ℕ) →
+    (depth : ℕ) → length ids ≤ depth → (r : Result Value) →
+    run_source w members constants functions (record { count = count; faults = false }) depth id vs ≡ r → ¬ (r ≡ unsupported) →
+    Ends program (enter program (call_of (record { id = id; generic_args = [] }) vs (result_type program f))) r
+
+pub crate_loops_denoted : (program : Program) (members : Members) (constants functions : Entries) (mir : Functions)
+    (ids : List FunctionId) (w : PointerSize) → program.declarations.target.pointer_size ≡ w → Within program mir →
+    all_plain mir ≡ true → LoopsDenoted program members constants functions mir ids w
+crate_loops_denoted program members constants functions mir ids w wide within plain =
+    subst (LoopsDenoted program members constants functions mir ids) wide
+      λ passes id f listed is_there its signed vs h typed count depth deep r e.
+        loops_denoted program members constants functions mir within plain count id f listed vs h ids passes its is_there signed depth
           deep typed r e
 
 -- The same for constants, which MIR has as functions without parameters: the value that a constant's body comes to is what its
@@ -890,5 +982,5 @@ pub constant_denoted : (program : Program) (members : Members) (mir : Functions)
     (id : FunctionId) (f : Function) → function_of id mir ≡ some f → (v : Value) → constant_by_mir w members mir id ≡ ok v →
     Ends program (enter program (call_of (record { id = id; generic_args = [] }) [] (result_type program f))) (ok v)
 constant_denoted program members mir w wide within plain id f listed v e =
-    value_denoted program members [] [] mir within plain id f listed [] tt 1 v
+    value_denoted program members [] [] mir within plain zero id f listed [] tt 1 v
       (subst (λ u. constant_by_mir u members mir id ≡ ok v) (sym wide) e)
