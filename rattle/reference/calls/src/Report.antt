@@ -6,9 +6,8 @@
 -- `unvalidated`, which says nothing about it.
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.base.specs.Text use Text
-from Rattle.syntax.specs.Grammar use file
 from RattleCalls.Program use
-    Functions, Items, Names, function_agrees, keep, keep_passes, number_of, run_mir, run_source, signature_in
+    Functions, Items, Names, function_agrees, items_of, keep, keep_passes, number_of, run_mir, run_source, signature_in
 from RattleCalls.SourceNormal use Signature
 from RattleCalls.Types use CoreType, all_have, c_bool, value_type
 from RattleIntegers.Integer use eqb_ℤ, ℤ
@@ -85,7 +84,11 @@ mod _ (w : PointerSize) (items : Items) (functions : Functions) (names : Names) 
       Agree (run_source w items depth name args) (run_mir w functions depth id args)
   validated_agrees = function_agrees w items functions (keep w items functions names) (keep_passes w items functions names)
 
--- The verdicts for a file's text, or none if the text isn't Rattle.
+abbrev pub all_unvalidated : Names → List (Text × Verdict)
+all_unvalidated [] = []
+all_unvalidated ((name, id) ∷ rest) = (name, unvalidated) ∷ all_unvalidated rest
+
+-- The verdicts for a file's text. One that isn't Rattle, or that has items other than functions, has none validated.
 abbrev pub report : PointerSize → Text → Functions → Names → List ℤ → List (Text × Verdict)
 report w text functions names tried =
-    elim (file text) [ none ↦ [] | some items ↦ verdicts w items functions names tried names ]
+    elim (items_of text) [ none ↦ all_unvalidated names | some items ↦ verdicts w items functions names tried names ]

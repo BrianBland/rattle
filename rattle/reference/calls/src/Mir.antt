@@ -5,8 +5,8 @@
 -- operands and gives them to `Machine.run`. This is an evaluator beside the machine of `logic/semantics/denotation`, and
 -- isn't proved to agree with it.
 from RattleCalls.Steps use Machine
-from RattleCalls.Types use on_target
-from RattleLanguage.Operators use binary_value, constant_value
+from RattleCalls.Types use apply_at, on_target
+from RattleLanguage.Operators use constant_value
 from RattleLanguage.Syntax use
     Body, Function, Operand, Rvalue, Statement, assign, binary, call, cond as cond_statement, constant, copy, function,
     operand, return, seq, skip
@@ -38,8 +38,8 @@ mod _ (m : Machine) where
 
   abbrev pub evaluate : Locals → Rvalue → Result Value
   evaluate locals (operand o) = read locals o
-  evaluate locals (binary op _ left right) =
-      bind (read locals left) λ a. bind (read locals right) λ b. or_faulted (binary_value op a b)
+  evaluate locals (binary op ty left right) =
+      bind (read locals left) λ a. bind (read locals right) λ b. or_faulted (apply_at (on_target m.word ty) op a b)
   evaluate _ _ = unsupported
 
   abbrev mutual

@@ -1,15 +1,15 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- The normal form of a function with calls. As in `RattleValidate.Normal` a step applies an operator to two operands, or
+-- The normal form of a function with calls. As in `RattleValidate.Normal` a step applies an operator to two operands of a type, or
 -- it calls a function, and an operand is an argument, the result of an earlier step or a constant. A call isn't looked
 -- into: two sides agree on it if they call the same function with the same operands at the same place.
 from Prim.Native.Nat use ℕ, suc
-from RattleLanguage.Operators use binary_value, constant_value
+from RattleLanguage.Operators use constant_value
 from RattleLanguage.Syntax use FunctionId
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value
-from RattleCalls.Types use CoreType, eq_ct, eq_ct_sound, value_type
+from RattleCalls.Types use CoreType, apply_at, eq_ct, eq_ct_sound, value_type
 from RattleValidate.Mir use update
 from RattleValidate.Normal use COp, Fresh, Temps, eq_cop, eq_cop_sound, mop, then_option
 from RattleValidate.Result use Result, bind, faulted, ok, unsupported
@@ -46,16 +46,17 @@ eq_opds_sound (a ∷ xs) (b ∷ ys) h = grind (eq_opd_sound a b, eq_opds_sound x
 eq_opds_sound _ _ h = grind
 
 pub data Step : Type 0 where
-  apply : COp → Operand → Operand → Step
+  apply : COp → CoreType → Operand → Operand → Step
   invoke : FunctionId → List Operand → Step
 
 abbrev pub eq_step : Step → Step → Bool
-eq_step (apply c a b) (apply c' a' b') = eq_cop c c' && eq_opd a a' && eq_opd b b'
+eq_step (apply c u a b) (apply c' u' a' b') = eq_cop c c' && eq_ct u u' && eq_opd a a' && eq_opd b b'
 eq_step (invoke f xs) (invoke g ys) = eqb f g && eq_opds xs ys
 eq_step _ _ = false
 
 pub eq_step_sound : (a b : Step) → eq_step a b ≡ true → a ≡ b
-eq_step_sound (apply c a b) (apply c' a' b') h = grind (eq_cop_sound c c', eq_opd_sound a a', eq_opd_sound b b')
+eq_step_sound (apply c u a b) (apply c' u' a' b') h =
+    grind (eq_cop_sound c c', eq_ct_sound u u', eq_opd_sound a a', eq_opd_sound b b')
 eq_step_sound (invoke f xs) (invoke g ys) h = grind (eq_opds_sound xs ys)
 eq_step_sound a b h = grind
 
@@ -115,9 +116,9 @@ mod _ (m : Machine) where
   -- The steps, from step number n on, with the values they leave and the number of the next step.
   abbrev pub exec : List Value → Temps → ℕ → List Step → Result (Temps × ℕ)
   exec args t n [] = ok (t, n)
-  exec args t n (apply c a b ∷ rest) =
+  exec args t n (apply c u a b ∷ rest) =
       need (sem_opd args t a) λ x. need (sem_opd args t b) λ y.
-        need (binary_value (mop c) x y) λ v. exec args (update t n v) (suc n) rest
+        need (apply_at (value_type m.word u) (mop c) x y) λ v. exec args (update t n v) (suc n) rest
   exec args t n (invoke f os ∷ rest) =
       need (sem_opds args t os) λ vs. bind (m.run f vs) λ v. exec args (update t n v) (suc n) rest
 
@@ -130,14 +131,14 @@ mod _ (m : Machine) where
   stable args t n fresh o w v h = grind (fresh n)
 
   -- What it takes for a step to run.
-  pub apply_inv : (args : List Value) (t : Temps) (n : ℕ) (c : COp) (a b : Operand) (rest : List Step) (p : Temps × ℕ) →
-      exec args t n (apply c a b ∷ rest) ≡ ok p → (v : Value) × (exec args (update t n v) (suc n) rest ≡ ok p)
-  apply_inv args t n c a b rest p h =
+  pub apply_inv : (args : List Value) (t : Temps) (n : ℕ) (c : COp) (u : CoreType) (a b : Operand) (rest : List Step) (p : Temps × ℕ) →
+      exec args t n (apply c u a b ∷ rest) ≡ ok p → (v : Value) × (exec args (update t n v) (suc n) rest ≡ ok p)
+  apply_inv args t n c u a b rest p h =
       let s1 = need_ok (sem_opd args t a)
-        (λ x. need (sem_opd args t b) λ y. need (binary_value (mop c) x y) λ v. exec args (update t n v) (suc n) rest) p h in
+        (λ x. need (sem_opd args t b) λ y. need (apply_at (value_type m.word u) (mop c) x y) λ v. exec args (update t n v) (suc n) rest) p h in
       let s2 = need_ok (sem_opd args t b)
-        (λ y. need (binary_value (mop c) s1.0 y) λ v. exec args (update t n v) (suc n) rest) p s1.2 in
-      let s3 = need_ok (binary_value (mop c) s1.0 s2.0) (λ v. exec args (update t n v) (suc n) rest) p s2.2 in
+        (λ y. need (apply_at (value_type m.word u) (mop c) s1.0 y) λ v. exec args (update t n v) (suc n) rest) p s1.2 in
+      let s3 = need_ok (apply_at (value_type m.word u) (mop c) s1.0 s2.0) (λ v. exec args (update t n v) (suc n) rest) p s2.2 in
       (s3.0, s3.2)
 
   pub invoke_inv : (args : List Value) (t : Temps) (n : ℕ) (f : FunctionId) (os : List Operand) (rest : List Step)
@@ -153,8 +154,8 @@ mod _ (m : Machine) where
       exec args t n steps ≡ ok (t', k) → (o : Operand) (w : Value) →
       sem_opd args t o ≡ some w → sem_opd args t' o ≡ some w
   exec_stable args [] t n t' k fresh h o w s = grind
-  exec_stable args (apply c a b ∷ rest) t n t' k fresh h o w s =
-      let i = apply_inv args t n c a b rest (t', k) h in
+  exec_stable args (apply c u a b ∷ rest) t n t' k fresh h o w s =
+      let i = apply_inv args t n c u a b rest (t', k) h in
       exec_stable args rest (update t n i.0) (suc n) t' k (fresh_step t n i.0 fresh) i.1 o w
         (stable args t n fresh o w i.0 s)
   exec_stable args (invoke f os ∷ rest) t n t' k fresh h o w s =
@@ -165,10 +166,10 @@ mod _ (m : Machine) where
   pub exec_append : (args : List Value) (xs ys : List Step) (t : Temps) (n : ℕ) →
       exec args t n (xs ++ ys) ≡ bind (exec args t n xs) λ p. exec args p.0 p.1 ys
   exec_append args [] ys t n = refl
-  exec_append args (apply c a b ∷ rest) ys t n =
+  exec_append args (apply c u a b ∷ rest) ys t n =
       need_bind (sem_opd args t a) _ _ (λ p. exec args p.0 p.1 ys) λ x.
         need_bind (sem_opd args t b) _ _ (λ p. exec args p.0 p.1 ys) λ y.
-          need_bind (binary_value (mop c) x y) _ _ (λ p. exec args p.0 p.1 ys) λ v.
+          need_bind (apply_at (value_type m.word u) (mop c) x y) _ _ (λ p. exec args p.0 p.1 ys) λ v.
             exec_append args rest ys (update t n v) (suc n)
   exec_append args (invoke f os ∷ rest) ys t n =
       need_bind (sem_opds args t os) _ _ (λ p. exec args p.0 p.1 ys) λ vs.

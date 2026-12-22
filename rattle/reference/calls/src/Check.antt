@@ -10,7 +10,7 @@ from Rattle.syntax.specs.Input use Input
 from RattleCalls.Mir use run
 from RattleCalls.MirTree use Agrees, Known, core_of, mir_tree_sound, norm_tree
 from RattleCalls.Relation use Linked, Meets, Rel, meets_cast, rel_cons
-from RattleCalls.Source use Calls, bind_parameters, core_type, eval_block, eval_item, settle, signature_of, types_of
+from RattleCalls.Source use Calls, bind_parameters, core_type, eval_block, eval_item, is_ordinary, settle, signature_of, types_of
 from RattleCalls.SourceNormal use NEnv, Signature, Table, norm_params, norm_tail, ntyped
 from RattleCalls.Steps use Machine, arg
 from RattleCalls.TailSound use tail_sound
@@ -23,7 +23,7 @@ from RattleValidate.Check use fresh0, t0, to_result
 from RattleValidate.Mir use start
 from RattleValidate.Normal use Temps, then_option, then_some
 from RattleValidate.Params use Cover, below
-from RattleValidate.Result use bind
+from RattleValidate.Result use Result, bind, unsupported
 from RattleValidate.Source use Env, bound_name, typed
 from native.Bool use eqb
 from native.List use get_elem?, length
@@ -43,11 +43,13 @@ parameters_first count l = cond (below l count) (some (arg l)) none
 -- The tree of a function item. An item that this doesn't cover has none.
 abbrev pub norm_item : PointerSize → Table → Ast Sort.item → Option Tree
 norm_item w table
-    (Ast.declared Ast.nil _ _
+    (Ast.declared Ast.nil _ words
       (Ast.function_item none _ Ast.nil parameters (Ast.some result) Ast.nil _ (some input))) =
-  then_option (body input) λ statements.
-    then_option (norm_params 0 parameters) λ nenv.
-      then_option (core_type result) λ t. norm_tail w table t nenv 0 statements
+  cond (is_ordinary words)
+    (then_option (body input) λ statements.
+      then_option (norm_params 0 parameters) λ nenv.
+        then_option (core_type result) λ t. norm_tail w table t nenv 0 statements)
+    none
 norm_item _ _ _ = none
 
 abbrev pub is_type : Ty → CoreType → Bool
@@ -127,11 +129,11 @@ pub item_go : (m : Machine) (calls : Calls) (table : Table) → Linked m calls t
     norm_tree m.word fuel (parameters_first (length s.0)) 0 f.body ≡ some tr → all_have m.word s.0 args ≡ true →
     Meets m.word s.1
       (elim (body input) [
-        | none ↦ RattleValidate.Result.unsupported
+        | none ↦ unsupported
         | some statements ↦ elim (bind_parameters m.word parameters args) [
-          | none ↦ RattleValidate.Result.unsupported
+          | none ↦ unsupported
           | some env ↦ elim (core_type result) [
-            | none ↦ RattleValidate.Result.unsupported
+            | none ↦ unsupported
             | some t ↦ bind (eval_block m.word calls env statements) λ value. settle m.word t value ] ] ])
       (run m f args)
 item_go m calls table linked parameters result input f args s tr hi hs hm h =
@@ -151,6 +153,15 @@ item_go m calls table linked parameters result input f args s tr hi hs hm h =
     rw e1 (meets_cast m.word i3.0 _ (bind (eval_block m.word calls pr.0 i1.0) (settle m.word i3.0)) _
       (to_result (tres m args t0 0 tr)) (grind (i1.1, pr.1, i3.1)) (grind (ms)) ts)
 
+pub cond_is : {A : Type 0} (b : Bool) (x : Option A) (y : A) → cond b x none ≡ some y → (b ≡ true) × (x ≡ some y)
+cond_is true x y h = (refl, h)
+cond_is false x y h = grind
+
+pub meets_when : (w : PointerSize) (t : CoreType) (b : Bool) (x y : Result Value) → b ≡ true →
+    Meets w t x y → Meets w t (cond b x unsupported) y
+meets_when w t true x y h meets = meets
+meets_when w t false x y h meets = grind
+
 -- A function that passes means in the source what it does in MIR, for all arguments of its parameters' types: both fault
 -- or both give the same value, of the type that the source says, and neither is `unsupported`.
 pub item_sound : (m : Machine) (calls : Calls) (table : Table) → Linked m calls table →
@@ -158,9 +169,10 @@ pub item_sound : (m : Machine) (calls : Calls) (table : Table) → Linked m call
     check_item m.word table item f ≡ true → signature_of item ≡ some s → all_have m.word s.0 args ≡ true →
     Meets m.word s.1 (eval_item m.word calls item args) (run m f args)
 item_sound m calls table linked
-    (Ast.declared Ast.nil a b (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil c (some input)))
+    (Ast.declared Ast.nil a words (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil c (some input)))
     f s args hc hs h =
     let q = both (same_signature f s) _ (grind (hc, hs)) in
     let u = trees_unpack _ _ q.1 in
-    item_go m calls table linked parameters result input f args s u.0 u.1 hs u.2 h
+    let o = cond_is (is_ordinary words) _ u.0 u.1 in
+    meets_when m.word s.1 _ _ _ o.0 (item_go m calls table linked parameters result input f args s u.0 o.1 hs u.2 h)
 item_sound m calls table linked item f s args hc hs h = grind

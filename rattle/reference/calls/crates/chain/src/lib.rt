@@ -97,3 +97,24 @@ pub fn apart(a: u32, b: u32) -> u32
 {
     max2(over(a, b), over(b, a))
 }
+
+pub fn quotient(a: u32, b: u32) -> u32
+    requires { b > 0 }
+{
+    a / b
+}
+
+pub fn unused_call(a: u32, b: u32) -> u32
+    requires { b > 0 }
+{
+    let _unused = quotient(a, b);
+    a
+}
+
+pub fn two_calls(a: u32, b: u32) -> u32
+    requires { b > 0 }
+{
+    let first = quotient(a, b);
+    let second = over(a, b);
+    max2(first, second)
+}

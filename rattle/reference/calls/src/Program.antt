@@ -35,6 +35,21 @@ from std.Path use refl, sym, ◌≡◌
 abbrev pub Items : Type 0
 Items = Ast (Sort.many Sort.item)
 
+-- Whether these are functions with names of their own, and nothing else but the crate's `targets`. What a function means
+-- is read from the function alone, and any other item could change it: after `type u32 = u64;` another type is meant by
+-- `u32`, and `use` or a macro can do the same.
+abbrev pub only_functions : Items → Bool
+only_functions Ast.nil = true
+only_functions (Ast.cons (Ast.declared _ _ _ (Ast.function_item _ name _ _ _ _ _ _)) rest) =
+    elim (find_item name rest) as (λ _. Bool) [ none ↦ true | some _ ↦ false ] && only_functions rest
+only_functions (Ast.cons (Ast.declared Ast.nil _ _ (Ast.inner_attribute (Ast.attribute_named true name _ _))) rest) =
+    eq_text name (116 ∷ 97 ∷ 114 ∷ 103 ∷ 101 ∷ 116 ∷ 115 ∷ []) && only_functions rest
+only_functions _ = false
+
+-- The items of a file's text, if they are of that kind.
+abbrev pub items_of : Text → Option Items
+items_of text = then_option (file text) λ items. cond (only_functions items) (some items) none
+
 -- The compiler's functions by their numbers, as its `CrateCode.functions` lists them.
 abbrev pub Functions : Type 0
 Functions = List (FunctionId × Function)
@@ -159,11 +174,11 @@ function_agrees w items functions names h name id s hn hs depth deep args ha =
 -- The verdict for a file's text.
 abbrev pub check_text : PointerSize → Text → Functions → Names → Bool
 check_text w text functions names =
-    elim (file text) [ none ↦ false | some items ↦ check_program w items functions names ]
+    elim (items_of text) [ none ↦ false | some items ↦ check_program w items functions names ]
 
 -- The function that the text declares under that name, run at these arguments.
 abbrev pub run_text : PointerSize → Text → (depth : ℕ) → Text → List Value → Result Value
-run_text w text depth name args = or_unsupported (file text) λ items. run_source w items depth name args
+run_text w text depth name args = or_unsupported (items_of text) λ items. run_source w items depth name args
 
 pub parsed_agrees : (w : PointerSize) (parsed : Option Items) (functions : Functions) (names : Names) →
     elim parsed as (λ _. Bool) [ none ↦ false | some items ↦ check_program w items functions names ] ≡ true →
@@ -179,10 +194,22 @@ parsed_agrees w (some items) functions names h name id s hn hs depth deep args h
 pub text_agrees : (w : PointerSize) (text : Text) (functions : Functions) (names : Names) →
     check_text w text functions names ≡ true →
     (name : Text) (id : FunctionId) (s : Signature) → number_of name names ≡ some id →
-    then_option (file text) (λ items. signature_in items name) ≡ some s →
+    then_option (items_of text) (λ items. signature_in items name) ≡ some s →
     (depth : ℕ) → length names ≤ depth → (args : List Value) → all_have w s.0 args ≡ true →
     Agree (run_text w text depth name args) (run_mir w functions depth id args)
-text_agrees w text = parsed_agrees w (file text)
+text_agrees w text = parsed_agrees w (items_of text)
+
+-- The functions that the items declare and the list doesn't have. A report on the list says nothing about them.
+abbrev pub unlisted : Items → Names → List Text
+unlisted Ast.nil names = []
+unlisted (Ast.cons (Ast.declared _ _ _ (Ast.function_item _ name _ _ _ _ _ _)) rest) names =
+    elim (number_of name names) [ none ↦ name ∷ unlisted rest names | some _ ↦ unlisted rest names ]
+unlisted (Ast.cons _ rest) names = unlisted rest names
+unlisted _ names = []
+
+-- The same for a text. One that isn't covered has no such list.
+abbrev pub unlisted_in : Text → Names → Option (List Text)
+unlisted_in text names = then_option (items_of text) λ items. some (unlisted items names)
 
 -- The functions of a list that can be checked, from its end on: the others are left out, and so is each that calls one
 -- of them.

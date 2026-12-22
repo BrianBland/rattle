@@ -8,8 +8,9 @@ KERNEL.txt is what `antt print` shows of the crate's modules `src` and `code`, a
 this writes. Prints the outcome of each function, and then the counts.
 
 A function is `validated` only if AnTT admits the claim about it in WORK/src/Claims.antt, for the file's whole text and
-the compiler's list of functions. What this writes of the compiler's terms is compared with them afterwards. Exit status 0
-if no function is a mismatch, 1 if one is.
+the compiler's list of functions. What this writes of the compiler's terms is compared with KERNEL.txt afterwards; that
+KERNEL.txt is of this source is for tools/print_crate.sh to check. Exit status 0 if no function is a mismatch and the
+compiler's list has each function of the file, and 1 otherwise.
 """
 import json, os, re, subprocess, sys
 sys.dont_write_bytecode = True
@@ -143,31 +144,38 @@ def crate_module(source, functions):
             + '\nabbrev pub functions : Functions\nfunctions = [ ' + ', '.join(f'({n}, {name})' for name, n, _ in functions) + ' ]\n'
             + '\nabbrev pub names : Names\nnames = [ ' + ', '.join(f'({as_text(name.encode())}, {number[name]})' for name in order) + ' ]\n')
 
-REPORT = '''from RattleCalls.Report use Verdict, report
+REPORT = '''from RattleCalls.Program use unlisted_in
+from RattleCalls.Report use Verdict, report
 from RattleIntegers.Integer use negative, pos
 from RattleLanguage.Target use bits64
 from Rattle.base.specs.Text use Text
 from {module} use functions, names, text
 from std.List use List, [], ◌∷◌
+from std.Option use Option
 
 abbrev pub all : List (Text × Verdict)
 all = report bits64 text functions names [ pos 0, pos 1, pos 2, pos 7, pos 100, negative 1 ]
+
+-- The functions of the text that the compiler's list doesn't have, or none if the text isn't covered.
+abbrev pub missing : Option (List Text)
+missing = unlisted_in text names
 '''
 
 TYPES = {'bool': ('Bool', 'bool {}', 'c_bool'), 'usize': ('ℤ', 'int u64 {}', 'c_usize'), 'isize': ('ℤ', 'int i64 {}', 'c_isize')}
 TYPES.update({f'{sign}{width}': ('ℤ', f'int {sign}{width} {{}}', f'c_int {sign}{width}') for sign in 'ui' for width in (8, 16, 32, 64, 128)})
 
 CLAIMS = '''from Prim.Native.Nat use ℕ, ◌≤◌
-from RattleCalls.Program use Names, check_text, run_mir, run_text, text_agrees
+from RattleCalls.Program use Names, check_text, run_mir, run_text, text_agrees, unlisted_in
 from RattleCalls.Types use c_bool, c_int, c_isize, c_usize
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Syntax use i128, i16, i32, i64, i8, u128, u16, u32, u64, u8
 from RattleLanguage.Target use bits64
 from RattleLanguage.Value use bool, int
-from RattleCrate.Crate use functions, text
+from RattleCrate.Crate use functions, names, text
 from RattleValidate.Check use Agree
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
+from std.Option use some
 from std.Path use refl, ◌≡◌
 
 '''
@@ -177,13 +185,14 @@ def types_of(body):
     fields = dict((it[0], it[1]) for it in body[1:])
     return [conv(it).strip('()').split('Mir.')[-1] for it in elements(fields['parameters']) + [fields['result']]]
 
-def claims(functions, order):
+def claims(functions, order, is_complete):
     """A claim for each function in `order`: at all arguments its text and its MIR give the same value or both fault."""
     found = {name: (number, body) for name, number, body in functions}
     out = [CLAIMS, 'abbrev pub checked : Names\nchecked = [ '
            + ', '.join(f'({as_text(name.encode())}, {found[name][0]})' for name in order) + ' ]\n\nmod _ where\n  unfolding\n'
            + ''.join(f'    {it}\n' for it in unfolding())
-           + '\n  pub passes : check_text bits64 text functions checked ≡ true\n  passes = refl\n']
+           + '\n  pub passes : check_text bits64 text functions checked ≡ true\n  passes = refl\n'
+           + is_complete * '\n  pub all-are-listed : unlisted_in text names ≡ some []\n  all-are-listed = refl\n']
     for name in order:
         number, body = found[name]
         *parameters, result = types_of(body)
@@ -213,6 +222,18 @@ def verdicts(work, module, asked):
         sys.exit(f'antt gave {len(found)} of {len(asked)} verdicts:\n{done.stdout[:3000]}')
     return found
 
+def missing(work):
+    """The names of the functions that the text has and the compiler's list hasn't, or None if the text isn't covered."""
+    out = re.sub(r'\b(?:[A-Z]\w*\.)+(?=\w)', '', re.sub(r'\s+', ' ', antt(work, 'nf', 'src/Report.antt', 'missing').stdout))
+    if re.search(r'\bnone\b', out):
+        return None
+    if not (m := re.search(r'\bsome (.*)', out)):
+        sys.exit(f'antt gave no list of the missing functions:\n{out[:2000]}')
+    if m[1].strip().startswith('[]'):
+        return []
+    names = [bytes(map(int, re.findall(r'\d+', it))).decode() for it in re.findall(r'\[[\d, ]+\]|(?:\d+ ∷ )+\[\]', m[1])]
+    return names or sys.exit(f'a list of missing functions that this can\'t read:\n{out[:2000]}')
+
 def main():
     crate, source_file, kernel, work = sys.argv[1:]
     theirs, source = bodies(kernel), open(source_file, 'rb').read()
@@ -222,16 +243,18 @@ def main():
     write(work, 'Report', REPORT.replace('{module}', 'RattleCrate.Crate'))
     write(work, 'Lib', 'pub mod Crate\npub mod Report\n')
     outcome = verdicts(work, 'Report', [it[0] for it in functions])
+    lost = missing(work)
     good = [name for name in callers_first(functions) if outcome[name] == 'validated']
     if good:
-        write(work, 'Claims', claims(functions, good))
+        write(work, 'Claims', claims(functions, good, lost == []))
         write(work, 'Lib', 'pub mod Crate\npub mod Report\npub mod Claims\n')
     done = antt(work, 'check', '--no-cache', '-j', '2', 'src')
     if done.returncode:
         sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
     admitted = re.search(r'^src/Claims\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M)
-    if good and (not admitted or int(admitted[1]) != len(good) + 2):  # `checked` and `passes` are two more.
-        sys.exit(f'{admitted and admitted[1]} claims admitted, not {len(good) + 2}')
+    expected = len(good) + 2 + (lost == [])  # `checked`, `passes` and `all-are-listed` are more.
+    if good and (not admitted or int(admitted[1]) != expected):
+        sys.exit(f'{admitted and admitted[1]} claims admitted, not {expected}')
 
     antt(work, 'check', 'src/Crate.antt')
     printed = os.path.join(work, 'printed.txt')
@@ -244,8 +267,12 @@ def main():
         print(f'{name}: {outcome[name]}')
     count = {kind: sum(it.split()[0] == kind for it in outcome.values()) for kind in ('validated', 'mismatch', 'unvalidated')}
     print(f'{crate}: ' + ' + '.join(f'{n} {kind}' for kind, n in count.items()) + f' = {len(functions)}')
-    print(f'{len(functions)} of {len(functions)} functions are the compiler\'s, and so are their numbers and the text')
-    sys.exit(1 if count['mismatch'] else 0)
+    print(f'{len(functions)} of {len(functions)} functions are those of {os.path.basename(kernel)}, and so are their numbers; the text is the file\'s')
+    if lost is None:
+        print(f'{os.path.basename(source_file)}: not covered, since it doesn\'t parse, has an item that is no function, or has two of one name')
+    for name in lost or []:
+        print(f'{name}: the compiler\'s list has no such function')
+    sys.exit(1 if count['mismatch'] or lost else 0)
 
 if __name__ == '__main__':
     main()

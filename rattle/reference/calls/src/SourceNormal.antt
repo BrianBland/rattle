@@ -74,7 +74,7 @@ mod _ (w : PointerSize) where
   norm_lit (lit_bare n) = some (nuntyped n)
 
   abbrev pub norm_operator : COp → CoreType → Operand → Operand → ℕ → Option Normed
-  norm_operator c t a b n = then_option (result_type c t) λ r. some (apply c a b ∷ [], ntyped r (tmp n), suc n)
+  norm_operator c t a b n = then_option (result_type c t) λ r. some (apply c t a b ∷ [], ntyped r (tmp n), suc n)
 
   abbrev pub norm_apply : COp → NSV → NSV → ℕ → Option Normed
   norm_apply c (ntyped t a) (ntyped u b) n = cond (eq_ct t u) (norm_operator c t a b n) none

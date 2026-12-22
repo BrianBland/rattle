@@ -207,3 +207,51 @@ pub fn twice_isize(a: isize) -> isize
 {
     sum_isize(a, a)
 }
+
+pub fn difference_i8(a: i8, b: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 ≤ℤ b) × (b <ℤ pos 10) }
+{
+    a - b
+}
+
+pub fn product_i8(a: i8, b: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 ≤ℤ b) × (b <ℤ pos 10) }
+{
+    a * b
+}
+
+pub fn quotient_i8(a: i8, b: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 <ℤ b) × (b <ℤ pos 10) }
+{
+    a / b
+}
+
+pub fn remainder_i8(a: i8, b: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 <ℤ b) × (b <ℤ pos 10) }
+{
+    a % b
+}
+
+pub fn difference_i64(a: i64, b: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 ≤ℤ b) × (b <ℤ pos 10) }
+{
+    a - b
+}
+
+pub fn product_i64(a: i64, b: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 ≤ℤ b) × (b <ℤ pos 10) }
+{
+    a * b
+}
+
+pub fn quotient_i64(a: i64, b: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 <ℤ b) × (b <ℤ pos 10) }
+{
+    a / b
+}
+
+pub fn remainder_i64(a: i64, b: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 10) × (pos 0 <ℤ b) × (b <ℤ pos 10) }
+{
+    a % b
+}

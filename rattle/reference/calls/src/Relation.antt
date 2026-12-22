@@ -106,7 +106,7 @@ mod _ (m : Machine) where
       Fresh t k → sem_opd m args t a ≡ some x → sem_opd m args t b ≡ some y →
       has m.word ty x ≡ true → has m.word ty y ≡ true → result_type c ty ≡ some r →
       (bv : Option Value) → binary_value (mop c) x y ≡ bv →
-      Outcome args t k (apply c a b ∷ []) (suc k) (ntyped r (tmp k)) (apply_typed (mop c) x y)
+      Outcome args t k (apply c ty a b ∷ []) (suc k) (ntyped r (tmp k)) (apply_typed (mop c) x y)
   step_go args t k c ty r a b x y fresh sa sb hx hy hr none e = inl (grind, grind (kinds m.word ty x y hx hy))
   step_go args t k c ty r a b x y fresh sa sb hx hy hr (some v) e =
       inr (update t k v, grind, fresh_step m t k v fresh, typed v,
@@ -126,8 +126,8 @@ mod _ (m : Machine) where
       has m.word ty x ≡ true → has m.word ty y ≡ true → norm_operator m.word c ty a b k ≡ some z →
       Outcome args t k z.0 z.2 z.1 (apply_typed (mop c) x y)
   operator_go args t k c ty a b x y z fresh sa sb hx hy h =
-      let s = then_some (result_type c ty) (λ r. some (apply c a b ∷ [], ntyped r (tmp k), suc k)) z h in
-      arrive (apply c a b ∷ [], ntyped s.0 (tmp k), suc k) z (grind (s.2)) args t k
+      let s = then_some (result_type c ty) (λ r. some (apply c ty a b ∷ [], ntyped r (tmp k), suc k)) z h in
+      arrive (apply c ty a b ∷ [], ntyped s.0 (tmp k), suc k) z (grind (s.2)) args t k
         (step_go args t k c ty s.0 a b x y fresh sa sb hx hy s.1 _ refl)
 
   pub number_goes : (args : List Value) (t : Temps) (ty : CoreType) (n : ℕ) (o : Operand) →

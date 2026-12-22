@@ -7,8 +7,8 @@ from Prim.Native.Nat use ℕ, suc, zero, ◌^◌
 from RattleCalls.Mir use exec_body, exec_statement, or_faulted, read, read_all
 from RattleCalls.Steps use Machine, Operand, apply, fresh_step, invoke, num, sem_opd, sem_opds, stable, tmp
 from RattleCalls.Tree use Tree, branch, leaf, prepend, tres, tres_prepend
-from RattleCalls.Types use CoreType, c_bool, c_int, c_isize, c_usize, mir_type, on_target, value_type
-from RattleLanguage.Operators use binary_value, constant_value
+from RattleCalls.Types use CoreType, apply_at, c_bool, c_int, c_isize, c_usize, mir_type, on_target, value_type
+from RattleLanguage.Operators use constant_value
 from RattleLanguage.Syntax use
     BinaryOp, Body, FunctionId, Local, Statement, Ty, assign, binary, call, cond as cond_statement, constant,
     copy, function, operand, return, seq, skip
@@ -63,9 +63,9 @@ norm_tree _ zero _ _ _ = none
 norm_tree w (suc f) sl n skip = none
 norm_tree w (suc f) sl n (seq (assign target (operand o)) rest) =
     then_option (read_sym w sl o) λ p. norm_tree w f (set sl target p) n rest
-norm_tree w (suc f) sl n (seq (assign target (binary op _ left right)) rest) =
-    then_option (cop_of op) λ c. then_option (read_sym w sl left) λ x. then_option (read_sym w sl right) λ y.
-      then_option (norm_tree w f (set sl target (tmp n)) (suc n) rest) λ r. some (prepend (apply c x y ∷ []) r)
+norm_tree w (suc f) sl n (seq (assign target (binary op ty left right)) rest) =
+    then_option (cop_of op) λ c. then_option (core_of ty) λ u. then_option (read_sym w sl left) λ x. then_option (read_sym w sl right) λ y.
+      then_option (norm_tree w f (set sl target (tmp n)) (suc n) rest) λ r. some (prepend (apply c u x y ∷ []) r)
 norm_tree w (suc f) sl n (seq (call target (function id []) operands) rest) =
     then_option (read_syms w sl operands) λ ps.
       then_option (norm_tree w f (set sl target (tmp n)) (suc n) rest) λ r. some (prepend (invoke id ps ∷ []) r)
@@ -161,16 +161,16 @@ mod _ (m : Machine) where
   cond_go args locals t c on_true on_false rest p a b n v rd sv ia ib = grind
 
   pub binary_go : (args : List Value) (t : Temps) (n : ℕ) (c : COp) (x y : Operand) (vl vr : Value) (d : Local)
-      (op : BinaryOp) (ty : Ty) (left right : Mir.Operand) (rest : Body) (locals : Locals) (tr : Tree) →
+      (op : BinaryOp) (ty : Ty) (u : CoreType) (left right : Mir.Operand) (rest : Body) (locals : Locals) (tr : Tree) →
       read m locals left ≡ ok vl → read m locals right ≡ ok vr →
-      sem_opd m args t x ≡ some vl → sem_opd m args t y ≡ some vr → mop c ≡ op →
+      sem_opd m args t x ≡ some vl → sem_opd m args t y ≡ some vr → mop c ≡ op → mir_type u ≡ ty →
       ((v : Value) → exec_body m (update locals d v) rest ≡ tres m args (update t n v) (suc n) tr) →
-      (bv : Option Value) → binary_value op vl vr ≡ bv →
-      exec_body m locals (seq (assign d (binary op ty left right)) rest) ≡ tres m args t n (prepend (apply c x y ∷ []) tr)
-  binary_go args t n c x y vl vr d op ty left right rest locals tr rl rrr sx sy cs ih none e =
-      grind (tres_prepend m args (apply c x y ∷ []) tr t n)
-  binary_go args t n c x y vl vr d op ty left right rest locals tr rl rrr sx sy cs ih (some v) e =
-      grind (tres_prepend m args (apply c x y ∷ []) tr t n, ih v)
+      (bv : Option Value) → apply_at (on_target m.word ty) op vl vr ≡ bv →
+      exec_body m locals (seq (assign d (binary op ty left right)) rest) ≡ tres m args t n (prepend (apply c u x y ∷ []) tr)
+  binary_go args t n c x y vl vr d op ty u left right rest locals tr rl rrr sx sy cs us ih none e =
+      grind (tres_prepend m args (apply c u x y ∷ []) tr t n)
+  binary_go args t n c x y vl vr d op ty u left right rest locals tr rl rrr sx sy cs us ih (some v) e =
+      grind (tres_prepend m args (apply c u x y ∷ []) tr t n, ih v)
 
   pub call_go : (args : List Value) (t : Temps) (n : ℕ) (id : FunctionId) (ps : List Operand) (vs : List Value)
       (d : Local) (os : List Mir.Operand) (rest : Body) (locals : Locals) (tr : Tree) →
@@ -211,21 +211,25 @@ mod _ (m : Machine) where
         (mir_tree_sound f args (bapp on_false rest) sl n locals t ag fresh s3.0 s3.1), s3.2)
   mir_tree_sound (suc f) args (seq (assign d (binary op ty left right)) rest) sl n locals t ag fresh r h =
       let s1 = then_some (cop_of op)
-        (λ c. then_option (read_sym m.word sl left) λ x. then_option (read_sym m.word sl right) λ y.
-          then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply c x y ∷ []) r')) r h in
+        (λ c. then_option (core_of ty) λ u. then_option (read_sym m.word sl left) λ x.
+          then_option (read_sym m.word sl right) λ y.
+            then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply c u x y ∷ []) r')) r h in
+      let s0 = then_some (core_of ty)
+        (λ u. then_option (read_sym m.word sl left) λ x. then_option (read_sym m.word sl right) λ y.
+          then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply s1.0 u x y ∷ []) r')) r s1.2 in
       let s2 = then_some (read_sym m.word sl left)
         (λ x. then_option (read_sym m.word sl right) λ y.
-          then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply s1.0 x y ∷ []) r')) r s1.2 in
+          then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply s1.0 s0.0 x y ∷ []) r')) r s0.2 in
       let s3 = then_some (read_sym m.word sl right)
-        (λ y. then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply s1.0 s2.0 y ∷ []) r')) r s2.2 in
+        (λ y. then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (apply s1.0 s0.0 s2.0 y ∷ []) r')) r s2.2 in
       let s4 = then_some (norm_tree m.word f (set sl d (tmp n)) (suc n) rest)
-        (λ r'. some (prepend (apply s1.0 s2.0 s3.0 ∷ []) r')) r s3.2 in
+        (λ r'. some (prepend (apply s1.0 s0.0 s2.0 s3.0 ∷ []) r')) r s3.2 in
       let rl = read_sound args sl locals t ag left s2.0 s2.1 in
       let rr = read_sound args sl locals t ag right s3.0 s3.1 in
-      grind (binary_go args t n s1.0 s2.0 s3.0 rl.0 rr.0 d op ty left right rest locals s4.0 rl.1 rr.1 rl.2 rr.2
-        (cop_sound op s1.0 s1.1)
+      grind (binary_go args t n s1.0 s2.0 s3.0 rl.0 rr.0 d op ty s0.0 left right rest locals s4.0 rl.1 rr.1 rl.2 rr.2
+        (cop_sound op s1.0 s1.1) (core_of_sound ty s0.0 s0.1)
         (λ v. mir_tree_sound f args rest (set sl d (tmp n)) (suc n) (update locals d v) (update t n v)
-          (agrees_step args sl locals t n ag fresh d v) (fresh_step m t n v fresh) s4.0 s4.1) (binary_value op rl.0 rr.0) refl, s4.2)
+          (agrees_step args sl locals t n ag fresh d v) (fresh_step m t n v fresh) s4.0 s4.1) (apply_at (on_target m.word ty) op rl.0 rr.0) refl, s4.2)
   mir_tree_sound (suc f) args (seq (call d (function id []) os) rest) sl n locals t ag fresh r h =
       let s1 = then_some (read_syms m.word sl os)
         (λ ps. then_option (norm_tree m.word f (set sl d (tmp n)) (suc n) rest) λ r'. some (prepend (invoke id ps ∷ []) r')) r h in

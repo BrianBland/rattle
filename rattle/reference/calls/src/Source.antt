@@ -8,7 +8,7 @@
 -- would hide the function, and is `unsupported`.
 from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.base.specs.Text use Text
-from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.specs.Ast use Ast, Modifiers, Sort
 from Rattle.syntax.specs.Grammar use body
 from Rattle.syntax.types use AndAnd, OrOr
 from RattleCalls.Types use
@@ -21,7 +21,7 @@ from RattleValidate.Normal use then_option
 from RattleValidate.Result use Result, bind, faulted, from_option, ok, unsupported
 from RattleValidate.Source use
     Env, SV, bound_name, digits, eq_text, is_digit, is_end, lookup, mir_operator, single_name, typed, untyped
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -88,6 +88,12 @@ apply_operator _ (untyped _) (untyped _) = unsupported
 pub record Calls : Type 0 where
   pub signature : Text → Option (List CoreType × CoreType)
   pub run : Text → List Value → Result Value
+
+-- What the call of a function is said to be: an `async` function gives a future, and not its body's value. `const` and
+-- `unsafe` say who may call it, and not what it does.
+abbrev pub is_ordinary : Modifiers → Bool
+is_ordinary words =
+    not words.is_async && not words.is_final && elim words.word as (λ _. Bool) [ none ↦ true | some _ ↦ false ]
 
 mod _ (w : PointerSize) where
   -- The value of a typed value or of an integer literal, at a type, if it is one of that type.
@@ -185,16 +191,16 @@ mod _ (w : PointerSize) where
   -- A function item, and the values of its arguments. An attribute could change what it means, so it has none.
   abbrev pub eval_item : Calls → Ast Sort.item → List Value → Result Value
   eval_item calls
-      (Ast.declared Ast.nil _ _
+      (Ast.declared Ast.nil _ words
         (Ast.function_item none _ Ast.nil parameters (Ast.some result) Ast.nil _ (some input)))
       args =
-    elim (body input) [
+    cond (is_ordinary words) (elim (body input) [
       | none ↦ unsupported
       | some statements ↦ elim (bind_parameters parameters args) [
         | none ↦ unsupported
         | some env ↦ elim (core_type result) [
           | none ↦ unsupported
-          | some t ↦ bind (eval_block calls env statements) λ value. settle t value ] ] ]
+          | some t ↦ bind (eval_block calls env statements) λ value. settle t value ] ] ]) unsupported
   eval_item _ _ _ = unsupported
 
 abbrev pub types_of : Ast (Sort.many Sort.parameter) → Option (List CoreType)
