@@ -945,7 +945,12 @@ mod shutdown {
         match TcpStream::connect_timeout(&address, LONG) {
             Err(_) => {}
             Ok(mut stream) => {
-                stream.set_read_timeout(Some(LONG)).unwrap();
+                // (macOS says `InvalidInput` for a connection that is over: one that was still in the queue of the
+                // listener when that was closed.)
+                if let Err(e) = stream.set_read_timeout(Some(LONG)) {
+                    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "{e}");
+                    return;
+                }
                 let _ = stream.write_all(b"GET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
                 let mut out = Vec::new();
                 match stream.read_to_end(&mut out) {
