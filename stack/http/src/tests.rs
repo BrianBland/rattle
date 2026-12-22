@@ -107,6 +107,15 @@ fn a_head_is_cut_at_its_first_blank_line_and_at_the_limit() {
     }
 }
 
+#[test]
+fn bare_lf_does_not_end_the_head() {
+    let input = b"GET / HTTP/1.1\nHost: a\n\n";
+    assert_eq!(head::cut(input, MAX_HEAD), head::Cut::Wait);
+    assert_eq!(head::cut(input, input.len()), head::Cut::TooLarge);
+    assert_eq!(parse(input), Ok(Parsed::Incomplete));
+    assert_eq!(parse_by_lines(input), Ok(Parsed::Incomplete));
+}
+
 /// `head::cut` and `blank_line_from` against the search by `windows` that they replaced, on every text of CR, LF and
 /// another byte of up to 11 bytes, from which length the four-position loop takes a second turn.
 #[test]

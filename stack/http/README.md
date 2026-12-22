@@ -59,6 +59,7 @@ Where the body ends is proved too, in [`specs/Framing.antt`](specs/Framing.antt)
 
 Where the head ends is proved too, against [`specs/Boundary.antt`](specs/Boundary.antt), which says byte by byte that CR LF CR LF ends at a position:
 
+- Bare LF does not end a line here. With only LF line endings, `cut` waits for CR LF CR LF until the byte limit. A server timeout can end the wait earlier.
 - One function searches, `find_end(text, from)`: it gives the first end of a blank line that begins at `from` or later.
 - `cut(text, limit)`, which `parse` and `parse_by_lines` call with `MAX_HEAD`, answers `Wait` exactly when no blank line is there and `text` is shorter than `limit`; `TooLarge` exactly when no blank line is there and `text` has `limit` bytes or more, or the first one ends past `limit`; and `End(k)` exactly when the first one ends at `k`, `k` at most `limit`.
 - `blank_line_from(text, from)`, which `parse_more` in `server` asks before each `parse` of a buffer under `MAX_HEAD`, the first too, is true exactly when a blank line begins at `from` or later.
