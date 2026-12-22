@@ -186,3 +186,246 @@ fn a_window_that_cannot_open_is_an_error() {
     assert_eq!(opened, Err(expected));
     quit();
 }
+
+#[test]
+fn a_place_that_is_not_a_number_is_no_place() {
+    assert_eq!(Config::new("Here").position(1.0, 2.0).position, Some((1.0, 2.0)));
+    assert_eq!(Config::new("Nowhere").position(f64::NAN, 2.0).position, None);
+}
+
+mod several {
+    use super::*;
+    use crate::windows::{Act, Happened, Windows};
+
+    /// Opens windows and says what it hears. `count` is its number of clicks.
+    struct Desk;
+
+    #[derive(Default)]
+    struct Heard {
+        count: u32,
+        heard: Vec<WindowEvent>,
+        opened: Vec<Window>,
+        owned: std::rc::Rc<()>,
+    }
+
+    impl App for Desk {
+        type State = Heard;
+        type Msg = ();
+        fn update(_: &mut Heard, _: (), _: &mut Outbox<()>) {}
+        fn on_event(state: &mut Heard, name: &str, event: Event<'_>, control: &mut Control, _: &mut Outbox<()>) {
+            match name {
+                "add" => {
+                    state.count += 1;
+                    log(Level::Info, "desk", || format!("now {}", state.count));
+                }
+                "open" => {
+                    let owned = state.owned.clone();
+                    let first = move || Heard { owned: owned.clone(), ..Heard::default() };
+                    let config = Config::new("Panel").child(state.opened.is_empty()).position(3.0, 4.0);
+                    state.opened.push(open::<Desk>(&config, first).unwrap());
+                }
+                "act" => {
+                    let window = state.opened[0];
+                    window.set_title("New");
+                    window.set_size(f64::NAN, 50.0);
+                    window.set_position(f64::NAN, 1.0);
+                    window.set_position(5.0, 6.0);
+                    window.set_zoom(f64::NAN);
+                    window.set_zoom(99.0);
+                    window.set_on_top(true);
+                    window.set_full_screen(true);
+                    window.set_minimized(false);
+                    window.focus();
+                    window.ask_to_close();
+                    window.close();
+                }
+                "send" => state.opened[0].send("say \"hi\" </script>"),
+                "refuse" => control.prevent_default(),
+                _ => state.heard.extend(WindowEvent::read(&event)),
+            }
+        }
+        fn view(state: &Heard) -> Element {
+            let names = ["add", "open", "act", "send", "refuse", "hear"];
+            let button = |name| Element::node(Node::new("button").unwrap().attr("data-on-click", name).unwrap());
+            let main = names.into_iter().fold(Node::new("main").unwrap(), |main, name| main.child(button(name)).unwrap());
+            Element::node(main.child(Element::text(&format!("{} {:?}", state.count, state.heard))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    fn desk() -> Windows {
+        let config = Config::new("Desk");
+        let mut windows = Windows::new(&config, Host::new::<Desk>(&config, Heard::default));
+        let (first, act) = windows.next().unwrap();
+        assert_eq!((first, act), (1, Act::Open { config: Box::new(config), above: None }));
+        ask(&mut windows, 1, "start", b"");
+        windows
+    }
+
+    fn ask(windows: &mut Windows, window: u64, call: &str, body: &[u8]) -> (u16, String) {
+        let answer = windows.answer(window, "POST", &format!("app://localhost/__app/{call}"), body);
+        (answer.status, String::from_utf8(answer.body).unwrap())
+    }
+
+    /// Clicks the button with this place in `names`.
+    fn click(windows: &mut Windows, window: u64, button: u32) -> String {
+        let words = [0, 1, button, 0, 0].map(u32::to_le_bytes);
+        let (status, answer) = ask(windows, window, "event", words.as_flattened());
+        assert_eq!(status, 200);
+        answer
+    }
+
+    fn acts(windows: &mut Windows) -> Vec<(u64, Act)> {
+        std::iter::from_fn(|| windows.next()).collect()
+    }
+
+    /// The scripts that wait to run, without the name they all call.
+    fn scripts(windows: &mut Windows) -> Vec<(u64, String)> {
+        let script = |act| match act {
+            Act::Script(code) => String::from(code.strip_prefix("globalThis.__app?.").unwrap()),
+            other => format!("{other:?}"),
+        };
+        acts(windows).into_iter().map(|(window, act)| (window, script(act))).collect()
+    }
+
+    #[test]
+    fn each_window_runs_its_own_app_and_logs_its_own_records() {
+        let mut windows = desk();
+        click(&mut windows, 1, 0);
+        click(&mut windows, 1, 1);
+        ask(&mut windows, 2, "start", b"");
+        assert!(click(&mut windows, 2, 0).contains("\"1 []\""));
+        assert!(click(&mut windows, 1, 0).contains("\"2 []\""));
+        assert_eq!(ask(&mut windows, 2, "log", b"").1, r#"[["info","desk","now 1"]]"#);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 1"],["info","desk","now 2"]]"#);
+        assert_eq!(ask(&mut windows, 2, "stop", b"").0, 200);
+        click(&mut windows, 1, 0);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 3"]]"#, "the other window still logs");
+        assert_eq!(ask(&mut windows, 9, "start", b"").0, 404);
+    }
+
+    #[test]
+    fn what_a_handler_asks_of_a_window_is_done_in_order() {
+        let mut windows = desk();
+        click(&mut windows, 1, 1);
+        let config = Box::new(Config::new("Panel").child(true).position(3.0, 4.0));
+        assert_eq!(acts(&mut windows), [(2, Act::Open { config, above: Some(1) }), (2, Act::Position(3.0, 4.0))]);
+        click(&mut windows, 1, 2);
+        assert_eq!(acts(&mut windows), [
+            Act::Title("New".to_owned()), Act::Size(1.0, 50.0), Act::Position(5.0, 6.0), Act::Zoom(10.0),
+            Act::OnTop(true), Act::FullScreen(true), Act::Minimized(false), Act::Focus, Act::AskToClose, Act::Close,
+        ].map(|act| (2, act)));
+        assert_eq!(open::<Desk>(&Config::new("Lost"), Heard::default), Err(Error::NotRunning));
+        assert_eq!(this(), None);
+    }
+
+    #[test]
+    fn events_wait_for_the_app_and_text_arrives_as_text() {
+        let mut windows = desk();
+        click(&mut windows, 1, 1);
+        acts(&mut windows);
+        windows.happened(2, Happened::Focused);
+        windows.happened(2, Happened::Resized(300.5, 200.0));
+        click(&mut windows, 1, 3);
+        assert_eq!(acts(&mut windows), []);
+        ask(&mut windows, 2, "start", b"");
+        windows.happened(2, Happened::Moved(-1.0, 2.0));
+        windows.happened(2, Happened::Blurred);
+        let expected = [
+            r#"("window-focus", {}, false)"#, r#"("window-resize", {"width":300.5,"height":200}, false)"#,
+            r#"("window-message", {"from":1,"text":"say \"hi\" </script>"}, false)"#,
+            r#"("window-move", {"x":-1,"y":2}, false)"#, r#"("window-blur", {}, false)"#,
+        ];
+        assert_eq!(scripts(&mut windows), expected.map(|script| (2, script.to_owned())));
+    }
+
+    #[test]
+    fn a_window_closes_unless_its_app_keeps_it() {
+        let mut windows = desk();
+        let asked = [(1, r#"("window-close", {}, true)"#.to_owned())];
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows), asked);
+        assert_eq!(ask(&mut windows, 1, "keep", b"").0, 200);
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows), asked);
+        assert_eq!(windows.answer(1, "GET", "app://localhost/__app/close", b"").status, 404);
+        assert_eq!(acts(&mut windows), []);
+        assert_eq!(ask(&mut windows, 1, "close", b"").0, 200);
+        assert_eq!(acts(&mut windows), [(1, Act::Close)]);
+    }
+
+    #[test]
+    fn a_page_that_cannot_answer_does_not_keep_its_window_open() {
+        let mut windows = desk();
+        windows.happened(1, Happened::CloseAsked);
+        acts(&mut windows);
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(acts(&mut windows), [(1, Act::Close)], "it never answered the first time");
+        click(&mut windows, 1, 1);
+        acts(&mut windows);
+        windows.happened(2, Happened::CloseAsked);
+        assert_eq!(acts(&mut windows), [(2, Act::Close)], "its app has not started");
+        ask(&mut windows, 1, "start", b"");
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows)[0].1, r#"("window-close", {}, true)"#, "a new page is asked again");
+    }
+
+    #[test]
+    fn a_closed_window_drops_its_app_takes_its_dialogs_and_tells_its_opener() {
+        let owned = std::rc::Rc::new(());
+        let state = owned.clone();
+        let config = Config::new("Desk");
+        let first = move || Heard { owned: state.clone(), ..Heard::default() };
+        let mut windows = Windows::new(&config, Host::new::<Desk>(&config, first));
+        ask(&mut windows, 1, "start", b"");
+        click(&mut windows, 1, 1); // 2, a child
+        click(&mut windows, 1, 1); // 3, not one
+        ask(&mut windows, 3, "start", b"");
+        click(&mut windows, 3, 1); // 4, a child of 3
+        click(&mut windows, 1, 1); // 5, no child
+        acts(&mut windows);
+        // The closure and the app of 1, the closures of the other four, and the app of 3.
+        assert_eq!(std::rc::Rc::strong_count(&owned), 8);
+        windows.happened(3, Happened::Closed);
+        assert_eq!(std::rc::Rc::strong_count(&owned), 6);
+        assert_eq!(scripts(&mut windows), [
+            (4, "Close".to_owned()), (1, r#"("window-closed", {"window":3}, false)"#.to_owned()),
+        ]);
+        windows.happened(3, Happened::Closed);
+        windows.happened(4, Happened::Closed);
+        assert_eq!(acts(&mut windows), [], "nobody is left to hear of the closed window's own");
+        windows.happened(1, Happened::Closed);
+        assert_eq!(acts(&mut windows), [(2, Act::Close)]);
+        drop(windows);
+        assert_eq!(std::rc::Rc::strong_count(&owned), 1);
+    }
+
+    #[test]
+    fn a_second_run_that_is_refused_leaves_the_windows_alone() {
+        let mut windows = desk();
+        let config = Config::new("Second");
+        drop(Windows::new(&config, Host::new::<Desk>(&config, Heard::default)));
+        click(&mut windows, 1, 0);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 1"]]"#);
+    }
+
+    #[test]
+    fn each_event_is_read_and_no_other_is() {
+        let read = |name, detail| WindowEvent::read(&Event::Custom { name, detail });
+        let resized = WindowEvent::Resized { width: 3.5, height: 2.0 };
+        assert_eq!(read("window-resize", r#"{"width":3.5,"height":2}"#), Some(resized));
+        assert_eq!(read("window-move", r#"{"x":-1,"y":2}"#), Some(WindowEvent::Moved { x: -1.0, y: 2.0 }));
+        assert_eq!(read("window-focus", "{}"), Some(WindowEvent::Focused));
+        assert_eq!(read("window-blur", "{}"), Some(WindowEvent::Blurred));
+        assert_eq!(read("window-close", "{}"), Some(WindowEvent::CloseAsked));
+        let read_text = format!("{:?}", read("window-message", r#"{"from":4,"text":"a"}"#));
+        assert_eq!(read_text, r#"Some(Message { from: Window(4), text: "a" })"#);
+        assert_eq!(format!("{:?}", read("window-closed", r#"{"window":2}"#)), "Some(Closed { window: Window(2) })");
+        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("other", "{}")] {
+            assert_eq!(read(name, detail), None, "{name}");
+        }
+        assert_eq!(WindowEvent::read(&Event::Input { value: "{}" }), None);
+    }
+}

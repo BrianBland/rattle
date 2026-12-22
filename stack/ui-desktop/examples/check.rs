@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 use ui::element::{Element, Node};
-use ui_desktop::Config;
+use ui_desktop::{Config, Window, WindowEvent};
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 
@@ -16,6 +16,9 @@ struct State {
     saved: u32,
     script: String,
     second: String,
+    show: bool,
+    panel: Option<Window>,
+    heard: Vec<String>,
     _owned: Option<Owned>,
 }
 
@@ -54,6 +57,36 @@ impl App for Check {
                 let refused = ui_desktop::run::<Check>(&Config::new("Second").visible(false), State::default);
                 state.second = refused.map_or_else(|error| format!("{error:?}"), |()| "opened".to_owned());
             }
+            ("open", _) => {
+                let (opener, show) = (ui_desktop::this().unwrap(), state.show);
+                let config = Config::new("Panel").size(300.0, 200.0).position(40.0, 60.0).title_bar(false).child(true);
+                let config = config.visible(show).head(&format!("<script type=\"module\">{COMMON}{PANEL}</script>"));
+                let first = move || Panel { opener, size: String::new(), place: String::new(), asked: 0 };
+                state.panel = Some(ui_desktop::open::<Panel>(&config, first).unwrap());
+            }
+            ("window", event) => match WindowEvent::read(&event) {
+                Some(WindowEvent::Message { from, text }) => {
+                    assert_eq!(Some(from), state.panel);
+                    if text == "up" {
+                        from.set_size(420.0, 240.0);
+                        from.set_position(100.0, 120.0);
+                        from.set_title("Panel, changed");
+                        from.set_zoom(2.0);
+                        from.set_on_top(true);
+                    }
+                    if text.starts_with("Error") {
+                        println!("{text}");
+                        ui_desktop::quit();
+                    }
+                    state.heard.push(text);
+                }
+                Some(WindowEvent::Closed { window }) => {
+                    assert_eq!(Some(window), state.panel);
+                    window.send("nobody is there");
+                    state.heard.push("closed".to_owned());
+                }
+                other => panic!("{other:?}"),
+            },
             ("report", Event::Input { value }) => {
                 println!("{value}");
                 ui_desktop::quit();
@@ -64,10 +97,13 @@ impl App for Check {
 
     fn view(state: &State) -> Element {
         let shown = format!("{} {} {} {}{}", state.clicks, state.name, state.saved, state.script, state.second);
-        node("main", &[("data-on-sum", "sum")], vec![
+        let heard = [("data-on-window-message", "window"), ("data-on-window-closed", "window"), ("data-on-sum", "sum")];
+        node("main", &heard, vec![
             node("button", &[("id", "add"), ("data-on-click", "add")], vec![Element::text("Add")]),
             node("button", &[("id", "script"), ("data-on-click", "script")], vec![Element::text("Script")]),
             node("button", &[("id", "second"), ("data-on-click", "second")], vec![Element::text("Second")]),
+            node("button", &[("id", "open"), ("data-on-click", "open")], vec![Element::text("Open")]),
+            node("p", &[("id", "heard")], vec![Element::text(&state.heard.join(" "))]),
             node("form", &[("data-on-submit", "save"), ("action", "/gone")], vec![
                 node("input", &[("id", "name"), ("data-on-input", "name")], vec![]),
                 node("button", &[("id", "save")], vec![Element::text("Save")]),
@@ -82,11 +118,83 @@ impl App for Check {
     }
 }
 
-const SCRIPT: &str = r#"
+/// The second window's app.
+struct Panel {
+    opener: Window,
+    size: String,
+    place: String,
+    asked: u32,
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        println!("panel dropped");
+    }
+}
+
+impl App for Panel {
+    type State = Panel;
+    type Msg = ();
+
+    fn update(_: &mut Panel, _: (), _: &mut Outbox<()>) {}
+
+    fn on_event(state: &mut Panel, name: &str, event: Event<'_>, control: &mut Control, _: &mut Outbox<()>) {
+        match (name, event) {
+            ("say", Event::Input { value }) => state.opener.send(value),
+            ("ask", _) => ui_desktop::this().unwrap().ask_to_close(),
+            ("window", event) => match WindowEvent::read(&event) {
+                Some(WindowEvent::Resized { width, height }) => state.size = format!("{width}x{height}"),
+                Some(WindowEvent::Moved { x, y }) => state.place = format!("{x},{y}"),
+                Some(WindowEvent::CloseAsked) => {
+                    state.asked += 1;
+                    if state.asked == 1 {
+                        control.prevent_default();
+                    }
+                }
+                other => panic!("{other:?}"),
+            },
+            _ => {}
+        }
+    }
+
+    fn view(state: &Panel) -> Element {
+        let window =
+            [("data-on-window-resize", "window"), ("data-on-window-move", "window"), ("data-on-window-close", "window")];
+        node("main", &window, vec![
+            node("input", &[("id", "say"), ("data-on-input", "say")], vec![]),
+            node("button", &[("id", "ask"), ("data-on-click", "ask")], vec![Element::text("Close")]),
+            node("output", &[], vec![Element::text(&format!("{} {} {}", state.size, state.place, state.asked))]),
+        ])
+    }
+
+    fn message(_: &str) -> Option<()> {
+        None
+    }
+}
+
+const PANEL: &str = r#"
+try {
+    await until(() => $("say"), "the panel's app is in the page");
+    type("say", "up");
+    await until(() => shown() === "420x240 100,120 0", "the panel hears its new size and place");
+    await until(() => innerWidth === 210, "the panel's page is shown at twice its size");
+    $("ask").click();
+    await until(() => shown().endsWith(" 1"), "the panel is asked before it closes");
+    await new Promise(done => setTimeout(done, 200));
+    type("say", "kept");
+    $("ask").click();
+} catch (error) {
+    type("say", String(error));
+}
+"#;
+
+const COMMON: &str = r#"
 const $ = id => document.getElementById(id);
 const shown = () => document.querySelector("output").textContent;
 async function until(ok, what) {
-    for (let i = 0; i < 500 && !ok(); i++) await new Promise(done => setTimeout(done, 10));
+    // A request and not a timer: the web view all but stops the timers of a page that is not on the screen.
+    const end = performance.now() + 5000;
+    while (!ok() && performance.now() < end) await fetch("/missing");
     if (!ok()) throw new Error(what + "; the page shows " + JSON.stringify(document.body.innerText));
 }
 function type(id, value) {
@@ -96,6 +204,9 @@ function type(id, value) {
 function check(got, want, what) {
     if (got !== want) throw new Error(what + ": " + JSON.stringify(got));
 }
+"#;
+
+const SCRIPT: &str = r#"
 async function first() {
     await until(() => $("add"), "the app is in the page");
     $("add").click();
@@ -114,7 +225,12 @@ async function first() {
     check((await fetch("/missing")).status, 404, "a missing asset");
     check(await (await fetch("/my café.txt")).text(), "named", "an asset with a space and an accent in its name");
     $("second").click();
-    check(shown().endsWith("}AlreadyRunning"), true, "a second window from a handler is refused");
+    check(shown().endsWith("}AlreadyRunning"), true, "a second run from a handler is refused");
+    $("open").click();
+    await until(() => $("heard").textContent.includes("closed"), "the second window opens and closes");
+    check($("heard").textContent, "up kept closed", "what the first window heard of the second");
+    $("save").click();
+    check(shown().startsWith("2 東京 🦊 2 "), true, "the first window lives on");
     // The page in a frame does not take the app from the page around it.
     const inner = document.createElement("iframe");
     inner.src = "/";
@@ -166,12 +282,12 @@ fn main() {
         .visible(show)
         .asset("/data.bin", "application/octet-stream", &[0, 255, 128])
         .asset("/my café.txt", "text/plain", b"named")
-        .head(&format!("<script type=\"module\">{SCRIPT}</script>"));
+        .head(&format!("<script type=\"module\">{COMMON}{SCRIPT}</script>"));
     let alive = Rc::new(());
     let held = alive.clone();
     let state = move || {
         let _ = &held;
-        State { _owned: Some(Owned), ..State::default() }
+        State { show, _owned: Some(Owned), ..State::default() }
     };
     ui_desktop::run::<Check>(&config, state).unwrap();
     // The window is gone, and everything the app owned with it.
