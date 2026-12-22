@@ -4,7 +4,7 @@
 //! The part that touches the disk and the socket: each command, done.
 //!
 //! Every decision comes from the pure modules (`args`, `template`, `page`,
-//! `package`, `watch`, `doctor`); what stays here is making folders, reading and writing
+//! `package`, `deb`, `watch`, `doctor`); what stays here is making folders, reading and writing
 //! files, listening, running macOS's own signing and disk image tools, and
 //! starting the programs `doctor` asks about.
 
@@ -21,6 +21,7 @@ use http::response::Response;
 use http::router::Router;
 use server::{Call, Handler};
 
+use crate::deb;
 use crate::doctor;
 use crate::package;
 use crate::page;
@@ -345,6 +346,62 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         fs::rename(image, place).map_err(|e| shown(place, e))?;
     }
     Ok(Packaged { app, dmg: dmg.map(|(_, place)| place), signed: mac })
+}
+
+/// Makes the `.deb` of `program` in `out`, on any system, and gives its place.
+/// It is written beside its place first, so a failure leaves an earlier one whole.
+pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    let read = |path: &Path| fs::read(path).map_err(|e| shown(path, e));
+    let text = fs::read_to_string(config).map_err(|e| shown(config, e))?;
+    let settings = package::config(&text).map_err(|e| format!("{}: {e}", config.display()))?;
+    let beside_config = config.parent().unwrap_or(Path::new(""));
+    let name = program.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("{}: its name is not plain text", program.display()))?;
+    let bytes = read(program)?;
+    let icon = settings.icon.as_ref().map(|icon| read(&beside_config.join(icon))).transpose()?;
+    let mut resources = Vec::new();
+    if let Some(folder) = &settings.resources {
+        collect(&beside_config.join(folder), "", &mut resources)?;
+    }
+    let made = deb::build(&settings, name, &bytes, icon.as_deref(), &resources)?;
+    fs::create_dir_all(out).map_err(|e| shown(out, e))?;
+    if let Some(folder) = &settings.resources {
+        let whole = |path: &Path| fs::canonicalize(path).map_err(|e| shown(path, e));
+        let folder = beside_config.join(folder);
+        if whole(out)?.starts_with(whole(&folder)?) {
+            return Err(format!("{} would be packed into the next package: write outside it", folder.display()));
+        }
+    }
+    let (place, partial) = (out.join(&made.name), out.join(format!("{}.partial", made.name)));
+    let written = fs::write(&partial, &made.bytes).and_then(|()| fs::rename(&partial, &place));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&partial);
+        return Err(shown(&place, e));
+    }
+    Ok(place)
+}
+
+/// Reads the files under `folder` into `files`, their paths after `prefix`.
+/// A link is refused, as `copy_folder` does.
+fn collect(folder: &Path, prefix: &str, files: &mut Vec<deb::File>) -> Result<(), String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    for entry in fs::read_dir(folder).map_err(|e| shown(folder, e))? {
+        let path = entry.map_err(|e| shown(folder, e))?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("{}: its name is not plain text", path.display()))?;
+        let about = fs::symlink_metadata(&path).map_err(|e| shown(&path, e))?;
+        if about.is_dir() {
+            collect(&path, &format!("{prefix}{name}/"), files)?;
+        } else if !about.is_file() {
+            return Err(format!("{}: only files and folders can go into an app", path.display()));
+        } else if name != ".DS_Store" {
+            #[cfg(unix)]
+            let runs = std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o111 != 0;
+            #[cfg(not(unix))]
+            let runs = false;
+            files.push(deb::File { path: format!("{prefix}{name}"), bytes: fs::read(&path).map_err(|e| shown(&path, e))?, runs });
+        }
+    }
+    Ok(())
 }
 
 /// A folder of `package`'s own, removed with all in it when it is done or fails.

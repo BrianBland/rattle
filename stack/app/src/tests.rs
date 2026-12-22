@@ -10,6 +10,8 @@ use crate::args::{self, Command};
 use crate::doctor::{self, Answer, Ask, State, System};
 use crate::{complete, package, page, run, template, watch};
 
+mod deb;
+
 /// A fresh empty folder under the system's temporary folder.
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("app-{}-{name}", std::process::id()));
@@ -361,6 +363,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     let config = package::config(SHOP).unwrap();
     assert_eq!((config.name.as_str(), config.id.as_str(), config.version.as_str()), ("Shop & <Co>", "com.example.shop", "1.4.2"));
     assert_eq!((config.icon, config.resources, config.macos, config.copyright), (None, None, None, None));
+    assert_eq!((config.maintainer, config.description, config.depends), (None, None, None));
     let with = |key: &str, value: &str| {
         let mut fields = vec![("name", "Shop"), ("id", "com.example.shop"), ("version", "1.0")];
         fields.retain(|(k, _)| *k != key);
@@ -370,7 +373,8 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     };
     let long = "é".repeat(package::MAX_NAME);
     for (key, good) in [("name", "Shop"), ("name", "Tea & co."), ("name", &long), ("id", "a.b"), ("id", "com.Ex-1.shop2"),
-                        ("version", "0"), ("version", "10.0.9999"), ("macos", "13.3"), ("copyright", "© 2026 A <b>")] {
+                        ("version", "0"), ("version", "10.0.9999"), ("macos", "13.3"), ("copyright", "© 2026 A <b>"), ("maintainer", "Tea é Co. <a.b+c@example.com>"),
+                        ("description", "Sells tea: 3 \\ cup"), ("depends", "libc6"), ("depends", "libc6 (>= 2.34), libssl3|libssl1.1 (<< 1:2~rc1)")] {
         let good = good.trim_end_matches('.');
         assert!(with(key, good).is_ok(), "{key} {good:?} was refused");
     }
@@ -378,7 +382,12 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "a\nb"),
                        ("name", ".."), ("name", &longer), ("id", "shop"), ("id", ""), ("id", "com..shop"), ("id", "com.shop."), ("id", "com.my_shop"),
                        ("id", "com.é"), ("version", ""), ("version", "1.2.3.4"), ("version", "1."), ("version", "v1"), ("version", "01"),
-                       ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop")] {
+                       ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop"),
+                       ("maintainer", ""), ("maintainer", "Shop"), ("maintainer", "<a@b>"), ("maintainer", "A <a>"), ("maintainer", "A <a@b> c"),
+                       ("maintainer", "A <a@b>, B <a@b>"), ("maintainer", "A\nDepends: x <a@b>"), ("maintainer", "A <a@b@c>"), ("maintainer", "A <a @b>"),
+                       ("description", ""), ("description", " a"), ("description", "a\nPriority: required"),
+                       ("depends", ""), ("depends", "libc6,"), ("depends", "Libc6"), ("depends", "libc6 (2.34)"), ("depends", "libc6 (>= 2.34"),
+                       ("depends", "libc6 (~> 2)"), ("depends", "a b"), ("depends", "a\nEssential: yes")] {
         let error = with(key, bad).expect_err(&format!("{key} {bad:?} was taken"));
         assert!(error.contains(key), "{key} {bad:?}: {error}");
     }
