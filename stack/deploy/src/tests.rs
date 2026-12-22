@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_apps, fly, kubernetes, App, DeployError};
+use crate::{cloud_run, container_apps, ecs, fly, kubernetes, oci_container, App, DeployError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -155,4 +155,86 @@ fn azure_gets_one_of_its_sizes_and_no_more_than_it_gives() {
     let many = notes().instances(1, 1001).unwrap();
     assert_eq!(container_apps::app_yaml(&many), Err(DeployError::BadNumber("instances")));
     assert!(container_apps::app_yaml(&notes().instances(1, 1000).unwrap()).is_ok());
+}
+
+fn json_keys(doc: &str) -> Vec<&str> {
+    doc.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            let rest = trimmed.strip_prefix('"')?;
+            let (key, after) = rest.split_once("\":")?;
+            let _ = after;
+            Some(key)
+        })
+        .collect()
+}
+
+#[test]
+fn ecs_fargate_task_definition_matches_schema_and_sizing_rules() {
+    let app = notes().port(9000).unwrap().region("us-east-1").unwrap();
+    let plain = ecs::task_definition_json(&app).unwrap();
+    assert!(!plain.contains("logConfiguration"), "awslogs requires executionRoleArn");
+    assert!(!plain.contains("executionRoleArn"));
+    assert!(!plain.contains("healthCheck"), "scratch image has no shell/wget");
+
+    let allowed_plain = [
+        "family", "networkMode", "requiresCompatibilities", "cpu", "memory",
+        "containerDefinitions", "name", "image", "essential", "user",
+        "readonlyRootFilesystem", "linuxParameters", "capabilities", "drop",
+        "portMappings", "containerPort", "protocol", "environment", "value",
+    ];
+    for key in json_keys(&plain) {
+        assert!(allowed_plain.contains(&key), "unexpected ECS key: {key}");
+    }
+
+    let role = "arn:aws:iam::123456789012:role/ecsTaskExecutionRole";
+    let with_logs = ecs::task_definition_json_with_logs(&app, role).unwrap();
+    assert!(with_logs.contains(&format!("\"executionRoleArn\": \"{role}\"")));
+    assert!(with_logs.contains("\"logDriver\": \"awslogs\""));
+    assert!(with_logs.contains("\"awslogs-region\": \"us-east-1\""));
+    let allowed_logs = [
+        "family", "executionRoleArn", "networkMode", "requiresCompatibilities", "cpu", "memory",
+        "containerDefinitions", "name", "image", "essential", "user",
+        "readonlyRootFilesystem", "linuxParameters", "capabilities", "drop",
+        "portMappings", "containerPort", "protocol", "environment", "value",
+        "logConfiguration", "logDriver", "options", "awslogs-group",
+        "awslogs-region", "awslogs-stream-prefix",
+    ];
+    for key in json_keys(&with_logs) {
+        assert!(allowed_logs.contains(&key), "unexpected ECS key: {key}");
+    }
+    assert!(ecs::task_definition_json_with_logs(&app, "not-an-arn").is_err());
+
+    assert_eq!(ecs::fargate_size(256), Ok((256, 512)));
+    assert_eq!(ecs::fargate_size(1024), Ok((256, 1024)));
+    assert_eq!(ecs::fargate_size(3000), Ok((512, 3072)));
+    assert_eq!(ecs::fargate_size(6000), Ok((1024, 6144)));
+    assert_eq!(ecs::fargate_size(12000), Ok((2048, 12288)));
+    assert_eq!(ecs::fargate_size(30720), Ok((4096, 30720)));
+    assert_eq!(ecs::fargate_size(30721), Err(DeployError::BadNumber("memory")));
+    assert_eq!(ecs::fargate_size(40000), Err(DeployError::BadNumber("memory")));
+    assert_eq!(ecs::task_definition_json(&notes().memory_mb(40000).unwrap()), Err(DeployError::BadNumber("memory")));
+}
+
+#[test]
+fn oci_container_instance_matches_schema_keys_and_sizing() {
+    let app = notes().port(9000).unwrap().health("/ready").unwrap().memory_mb(2048).unwrap();
+    let json = oci_container::instance_json(&app);
+    assert!(json.contains("\"dropCapabilities\": [\"ALL\"]"));
+    assert!(!json.contains("\"drop\":"));
+    let allowed = [
+        "displayName", "shape", "shapeConfig", "ocpus", "memoryInGBs",
+        "containerRestartPolicy", "containers", "imageUrl", "environmentVariables",
+        "PORT", "securityContext", "securityContextType", "runAsUser", "runAsGroup",
+        "isNonRootUserCheckEnabled", "isRootFileSystemReadonly", "capabilities",
+        "dropCapabilities", "healthChecks", "healthCheckType", "port", "path",
+        "intervalInSeconds", "timeoutInSeconds", "failureThreshold", "failureAction",
+    ];
+    for key in json_keys(&json) {
+        assert!(allowed.contains(&key), "unexpected OCI key: {key}");
+    }
+    assert_eq!(oci_container::flex_size(256), (1, 1));
+    assert_eq!(oci_container::flex_size(2048), (1, 2));
+    assert_eq!(oci_container::flex_size(20000), (2, 20));
+    assert_eq!(json, oci_container::instance_json(&app));
 }
