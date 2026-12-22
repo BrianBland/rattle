@@ -177,10 +177,20 @@ class Unfolding:
         body = self.body_of(f'{function}-requires')
         while body[0] == 'lam':
             body = body[2]
-        name = self.constant(spine(body)[0]) or ''
-        # `NAME-requires` may also be `NAME-requires.@abbrev` under `this_target`.
+        name = self.cited(body)[0]
         method = name.removesuffix('-requires')
         return method if name.endswith('-requires') and method != function else None
+
+    def cited(self, x):
+        """The constant that x is at its arguments, and these. For `NAME.@abbrev` they are those of `NAME`, which is that one
+        under `this_target`."""
+        head, arguments = spine(x)
+        name = self.constant(head) or ''
+        if name.endswith('.@abbrev'):
+            whole = self.body_of(name.removesuffix('.@abbrev'))
+            need(whole[:2] == ['lam', 'this_target'] and self.constant(whole[2]) == name, f'{name} of another definition')
+            return name.removesuffix('.@abbrev'), ['this_target', *arguments]
+        return name, arguments
 
     def unfolded(self, function, parts_of):
         """{short name: (body, type)} as if the trait's clauses stood in the `impl`. `parts_of` lists a definition's labeled clauses
@@ -192,8 +202,8 @@ class Unfolding:
             while cited[0] == 'lam':
                 binders.append((cited[1], ty[2]))
                 cited, ty = cited[2], ty[3]
-            head, arguments = spine(cited)
-            need(self.constant(head) == f'{method}-{keyword}', f'{keyword} of another trait')
+            head, arguments = self.cited(cited)
+            need(head == f'{method}-{keyword}', f'{keyword} of another trait')
             need(binders[0][0] == 'this_target' and arguments[0] == 'this_target', 'no target')
             own = [it for it, _ in binders]
             # What the compiler has for the `impl` itself only cites the trait's.
@@ -202,7 +212,7 @@ class Unfolding:
                 for name in own:
                     need(body[0] == 'lam' and body[1] == name, f'the binders of {part}')
                     body = body[2]
-                need(self.constant(spine(body)[0]) == method + part[len(function):] and spine(body)[1] == arguments, f'{part} is not the trait\'s')
+                need(self.cited(body) == (method + part[len(function):], arguments), f'{part} is not the trait\'s')
             for part in [f'{method}-{keyword}', *parts_of(f'{method}-{keyword}-')]:
                 body, kind = self.whole(part)
                 body, kind = applied(body, arguments), applied(kind, arguments, 'Pi')
