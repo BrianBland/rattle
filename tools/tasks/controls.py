@@ -90,6 +90,15 @@ CONTROLS = [
      "test_bot", "test_somebody_taken_off_by_hand_frees_the_task"),
     (T + "bot.py", '            if self.is_bot(pr["user"]):\n                continue', "            if False:\n                continue",
      "test_bot", "test_a_bot_pull_request_is_ignored"),
+    # --- board.py: the page that shows who is working on what
+    (T + "board.py", '.replace("|", "\\\\|")', "", "test_board", "test_a_strangers_title_can_do_nothing_on_the_page"),
+    (T + "board.py", '            and r["user"]["login"] == cfg["bot_login"]]', "            ]",
+     "test_board", "test_a_page_that_somebody_else_wrote_is_not_taken_for_ours"),
+    (T + "board.py", '    if (page.get("body") or "").replace("\\r\\n", "\\n").strip() == text.strip():', "    if False:",
+     "test_board", "test_the_page_is_made_once_and_then_written_only_when_something_changed"),
+    (T + "board.py", ', exclude={v["number"] for v in easy})', ")", "test_board", "test_free_tasks_are_offered_and_taken_ones_and_tracking_issues_are_not"),
+    (T + "run.py", '    b.attempt("the page", board.refresh, client, b.cfg, b.now())\n', "",
+     "test_board", "test_both_runs_of_the_workflow_keep_the_page_and_a_failure_there_does_not_undo_a_claim"),
     # --- free.py and api.py
     (T + "free.py", '        elif b.get("state_reason") == "not_planned":', "        elif False:",
      "test_tools", "test_a_blocker_closed_as_not_planned_still_blocks_and_a_completed_one_does_not"),
@@ -99,7 +108,7 @@ CONTROLS = [
      "test_tools", "test_paging_follows_pages_until_a_short_one"),
     (T + "api.py", '        if self.readonly and method != "GET":', "        if False:",
      "test_tools", "test_the_tool_never_writes"),
-    (T + "run.py", '    return 0 if ok else 1', "    return 0",
+    (T + "run.py", '    return 1 if b.errors else 0', "    return 0",
      "test_tools", "test_an_event_file_is_read_and_a_failure_is_a_red_run"),
     # --- the workflow
     (WF, "        run: python3 -B tools/tasks/run.py event", "        run: echo \"${{ github.event.comment.body }}\" | python3 -B tools/tasks/run.py event",

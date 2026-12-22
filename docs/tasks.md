@@ -11,6 +11,10 @@ An issue is a task when one person can finish it. A bot keeps track of who has w
 
 On the web: [open issues with nobody on them](https://github.com/rattle-foundation/rattle/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee%20-label%3Atracking%20-is%3Ablocked). GitHub counts a blocker that was closed as "not planned" as done; `free.py` does not.
 
+## See who is working on what
+
+The issue [Who is working on what, right now](https://github.com/rattle-foundation/rattle/issues?q=is%3Aissue%20is%3Aopen%20in%3Atitle%20%22Who%20is%20working%20on%20what%22), pinned at the top of our issues, lists each task that somebody holds with its pull request, all open pull requests, and what is free. The bot writes it again after each command and every half hour, so nobody has to keep it.
+
 ## Commands
 
 Write one on the first line of a comment. `@rustbot claim` and the like work too.

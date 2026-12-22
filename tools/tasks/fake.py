@@ -178,6 +178,8 @@ class Fake:
             n, rest = int(r.group(1)), r.group(2)
             i = self.issues[n]
             if rest is None:
+                if m == "PATCH":
+                    i.update(b, updated_at=self.stamp())
                 return 200, self.view_issue(i)
             if rest == "comments":
                 if m == "GET":
