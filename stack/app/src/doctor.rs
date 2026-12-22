@@ -21,6 +21,10 @@ pub const RUSTC: (u32, u32) = (1, 85);
 /// The oldest Python that the repository's scripts are kept working on.
 pub const PYTHON: (u32, u32) = (3, 9);
 
+/// How long a program may take to answer, in seconds. A compiler on a slow
+/// machine takes several; one that takes this long is stuck.
+pub const TIME_LIMIT: u64 = 30;
+
 /// The target of a browser app.
 pub const WASM: &str = "wasm32-unknown-unknown";
 
@@ -54,6 +58,8 @@ pub enum Answer {
     Failed(String),
     /// There is no such program.
     Absent,
+    /// It did not end within [`TIME_LIMIT`] seconds, and was stopped.
+    Hung,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +101,7 @@ pub fn examine(system: System, chrome: Option<&str>, ask: &mut dyn FnMut(&Ask) -
                 Answer::Said(_) => ready(name, "a small program compiles".into()),
                 Answer::Failed(said) => missing(name, error_line(&said), fix),
                 Answer::Absent => missing(name, "rustc is gone".into(), RUSTC_FIX),
+                Answer::Hung => missing(name, hung("rustc"), fix),
             }
         } else {
             Finding { name, detail: "not checked: it needs rustc".into(), state: State::Skipped, optional: false }
@@ -169,6 +176,7 @@ fn versioned(name: &'static str, programs: &[&str], least: (u32, u32), fix: &str
                 None => format!("{program} --version said {:?}, which names no version", first_line(&said)),
             },
             Answer::Failed(said) => format!("{program} does not run: {}", error_line(&said)),
+            Answer::Hung => format!("{program} {}", hung_tail()),
             Answer::Absent => continue,
         };
         wrong.get_or_insert(detail);
@@ -188,15 +196,30 @@ fn browser(system: System, chrome: Option<&str>, ask: &mut dyn FnMut(&Ask) -> An
             programs.extend(["google-chrome", "chromium", "chromium-browser", "chrome"]);
         }
     }
+    let mut stuck = None;
     let found = programs.iter().find_map(|program| match ask(&Ask { program, args: &["--version"], source: "" }) {
         Answer::Said(said) => Some(first_line(&said)),
+        Answer::Hung => {
+            stuck.get_or_insert_with(|| hung(program));
+            None
+        }
         _ => None,
     });
     let finding = match found {
         Some(said) => ready("Chrome", said),
+        None if stuck.is_some() => missing("Chrome", stuck.unwrap_or_default(), "end the program that hangs, or set CHROME to another browser"),
         None => missing("Chrome", "not found; only the browser tests use it".into(), "install Chrome or Chromium, or set CHROME to its path"),
     };
     Finding { optional: true, ..finding }
+}
+
+/// What the report says of a program that was stopped for taking too long.
+fn hung(program: &str) -> String {
+    format!("{} {}", shown(program), hung_tail())
+}
+
+fn hung_tail() -> String {
+    format!("did not answer within {TIME_LIMIT} seconds, and was stopped")
 }
 
 fn ready(name: &'static str, detail: String) -> Finding {

@@ -804,6 +804,40 @@ fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
     assert_eq!(finding(&findings, "Chrome").detail, "Mine 1.0[2J", "a control character went to the terminal");
 }
 
+#[test]
+fn doctor_says_which_program_hangs() {
+    let findings = machine(System::Mac, None, |ask| (ask.program == "python3").then_some(Answer::Hung));
+    let python = finding(&findings, "Python");
+    assert!(is_missing(python) && python.detail.starts_with("python3 did not answer within"), "{python:?}");
+    assert!(!doctor::healthy(&findings));
+    let findings = machine(System::Mac, None, |ask| (ask.program == "rustc" && ask.source.is_empty()).then_some(Answer::Hung));
+    assert!(finding(&findings, "rustc").detail.contains("did not answer within"), "{findings:?}");
+    assert_eq!(finding(&findings, "WebAssembly").state, State::Skipped);
+    let findings = machine(System::Other, None, |ask| match ask.program {
+        "google-chrome" => Some(Answer::Hung),
+        "chromium" | "chromium-browser" | "chrome" => Some(Answer::Absent),
+        _ => None,
+    });
+    assert!(finding(&findings, "Chrome").detail.starts_with("google-chrome did not answer within"), "{findings:?}");
+    assert!(doctor::healthy(&findings), "Chrome is optional");
+    assert!(doctor::report(&findings).contains("did not answer within"));
+}
+
+/// A program that does not end is stopped at the limit and is `Hung`; one that ends is read as before.
+#[cfg(all(panic = "unwind", unix))]
+#[test]
+fn a_program_that_does_not_end_is_stopped() {
+    use std::time::{Duration, Instant};
+    let scratch = std::env::temp_dir();
+    let ask = |program, args| run::start(&Ask { program, args, source: "" }, &scratch, Duration::from_millis(400));
+    let begun = Instant::now();
+    assert_eq!(ask("sleep", &["5"]), Answer::Hung);
+    assert!(begun.elapsed() < Duration::from_secs(4), "it waited for the program: {:?}", begun.elapsed());
+    assert_eq!(ask("echo", &["fine"]), Answer::Said("fine\n".into()));
+    assert!(matches!(ask("false", &[]), Answer::Failed(_)));
+    assert_eq!(ask("no-such-program-here", &[]), Answer::Absent);
+}
+
 /// This test was compiled here, so rustc is here and links programs.
 #[cfg(panic = "unwind")]
 #[test]

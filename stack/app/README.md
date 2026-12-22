@@ -135,7 +135,8 @@ Windows, Android and iOS packages are still to come.
 - `doctor` looks for what an app written with `ui` needs to be compiled to
   WebAssembly: rustc, a linker, rustc's WebAssembly library and Python. It
   compiles two empty programs to be sure, in a temporary folder it deletes.
-  Under each missing tool is the way to get it; it installs nothing itself.
+  A program that has not answered in 30 seconds is stopped and
+  reported as hanging. Under each missing tool is the way to get it; it installs nothing itself.
   Chrome, which only the browser tests use, may be missing. The exit status
   is 1 when a needed tool is missing. An app of plain pages needs none of
   them. `doctor` itself has to be built with rustc: a program built with
