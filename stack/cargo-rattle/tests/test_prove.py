@@ -358,10 +358,27 @@ class Hardening(ProveBase):
         pkg = self.two_files()
         write(pkg / "crates/sift/extra.rt", "fn g() {}\n")
         write(pkg / "crates/sift/notes.antt", "-- x\n")
+        write(pkg / "crates/sift/src/data.txt", "text that a `crates.bzl` package would not have\n")
         self.assertEqual(self.prove(pkg)[0], 0)
         copied = {p.relative_to(pkg / "target/prove/in/sift").as_posix()
                   for p in (pkg / "target/prove/in/sift").rglob("*") if p.is_file()}
         self.assertEqual(copied, {"src/lib.rt", "specs/Lib.antt", "proofs/Lib.antt"})
+
+    def test_a_file_for_bazel_is_refused(self):
+        for name in ("src/BUILD.bazel", "src/build", "specs/MODULE.bazel", "proofs/x.bzl", "src/sub/WORKSPACE"):
+            with self.subTest(name):
+                pkg = self.two_files()
+                write(pkg / "crates/sift" / name, "x\n")
+                self.prove_refused(pkg, "is a file for Bazel")
+                self.exec.calls.clear()
+
+    def test_the_specs_and_lemmas_come_in_the_order_of_one_glob(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/lemmas/Z.antt", "-- lemma\n")
+        write(pkg / "crates/sift/specs/A.antt", "-- spec\n")
+        self.assertEqual(self.prove(pkg)[0], 0)
+        names = [w.split("=")[0] for w in self.exec.words(1, "--spec")]
+        self.assertEqual(names, ["Lemmas/Z.antt", "A.antt", "Lib.antt"])  # lemmas/ sorts before specs/
 
     def test_a_folder_that_is_a_link_is_refused(self):
         pkg = self.two_files()

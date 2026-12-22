@@ -5797,6 +5797,9 @@ def cmd_check(args):
 KIT_FOLDER = "prove"
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
+_PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
+# In lowercase, as crates.bzl lists them: a disk that ignores case finds BUILD.bazel as build.bazel.
+_PROVE_BAZEL_FILES = ("build", "build.bazel", "module.bazel", "repo.bazel", "workspace", "workspace.bazel")
 _PROVE_MOST = 1 << 20  # the largest number that crates.bzl takes for a setting
 _PROVE_BIN = "bazel-out/k8-fastbuild/bin"
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
@@ -6083,9 +6086,13 @@ class Prove:
                         continue
                     if not stat.S_ISREG(path.lstat().st_mode):
                         die("%s is not a plain file, which a crate cannot have" % path)
+                    if name.lower() in _PROVE_BAZEL_FILES or name.endswith(".bzl"):
+                        die("%s is a file for Bazel, which a package can't have" % path)
                     if folder != "src" and not name.endswith(".antt"):
                         die("%s: proofs/ and lemmas/ may have only .antt files" % path
                             if folder in ("proofs", "lemmas") else "%s is not an .antt file" % path)
+                    if not name.endswith(_PROVE_SOURCES):
+                        continue  # crates.bzl takes no other file of a package, so a step has none of them
                     copy = target / path.relative_to(crate.folder)
                     copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, copy)
@@ -6146,9 +6153,10 @@ class Prove:
 
     def groups(self, crate):
         specs, lemmas, proofs = self.antt_files(crate)
+        specs = sorted(specs + lemmas, key=lambda p: p.relative_to(crate.folder).as_posix())  # as one glob
         impls = [p for p in proofs if (p.relative_to(crate.folder).as_posix() == "proofs/Impls.antt"
                                        or p.relative_to(crate.folder).as_posix().startswith("proofs/Impls/"))]
-        return specs + lemmas, impls, proofs
+        return specs, impls, proofs
 
     def direct(self, crate):
         """The crates that `crate` names, in order: the library's `core`, then its `deps`."""
