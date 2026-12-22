@@ -116,6 +116,16 @@ fn assert_accepted(text: &str) {
 }
 
 #[test]
+fn an_inline_may_repeat_what_it_said() {
+    assert_accepted("#[inline(never)] #[inline(never)] fn f() {}");
+    assert_accepted("#[inline(always)] #[inline(always)] fn f() {}");
+    assert_accepted("#[inline] #[inline] fn f() {}");
+    assert_refused("#[inline] #[inline(never)] fn f() {}", Error::RepeatedAttribute);
+    assert_refused("#[inline(never)] #[inline] fn f() {}", Error::RepeatedAttribute);
+    assert_refused("#[inline(never)] #[inline(junk)] fn f() {}", Error::MalformedAttribute);
+}
+
+#[test]
 fn imports() {
     assert_refused("use core::Drop as Clone;", Error::DuplicateName);
     assert_refused(

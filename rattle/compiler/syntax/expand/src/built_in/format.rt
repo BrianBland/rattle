@@ -33,7 +33,7 @@ pub(super) enum Mode {
     Print,
     /// The same, with a line break at the end.
     PrintLine,
-    /// It only evaluates the arguments.
+    /// It only evaluates the arguments, and borrows the names that the format string captures.
     Silent,
 }
 
@@ -75,6 +75,7 @@ pub(super) fn write(
         written: values.len(),
         repeats_name: template.repeats_name(),
         is_in_place: false,
+        is_silent: mode == Mode::Silent,
         out: TokenBuf::new(),
     };
     // A proof names the steps of its function, so those stay as they are.
@@ -193,6 +194,8 @@ struct Writer<'a> {
     written: usize,
     repeats_name: bool,
     is_in_place: bool,
+    /// Then a captured name is written apart from its hole, which is left out. A closure captures it.
+    is_silent: bool,
     out: TokenBuf,
 }
 
@@ -337,7 +340,8 @@ impl Writer<'_> {
 
         let mut expression = TokenBuf::new();
         expression.push_with(&token.with_trace(self.literal), self.captured, false);
-        if self.is_in_place || (self.given.is_empty() && !self.repeats_name) {
+        let has_no_other = self.given.is_empty() && !self.repeats_name && !self.is_silent;
+        if self.is_in_place || has_no_other {
             self.quote("&")?;
             self.out.append(expression.input());
             return Ok(());

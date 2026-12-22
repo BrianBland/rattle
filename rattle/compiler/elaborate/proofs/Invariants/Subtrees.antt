@@ -6,7 +6,7 @@ mod Subtrees {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌-◌
 from Rattle.elaborate.crate.given {𝓁} use
     subtrees-impl-Exprs-a-enter_bodies-given, subtrees-impl-Exprs-a-enter_fields-given,
-    subtrees-impl-Patterns-a-enter-given
+    subtrees-impl-Patterns-a-enter-given, subtrees-impl-Patterns-a-enter_elements-given
 from Rattle.typeck.specs.Ids use HasArm, HasField, HasSubpattern
 from RattleLemmas.Quantifiers use All
 from std.Path use ◌≡◌
@@ -29,4 +29,15 @@ subtrees-impl-Patterns-a-enter = record {
   loop-part = λ now.
       (now.self.old ≡ now.self-initial.old)
       × All (HasSubpattern now.self-initial.old) now.part-iterator;
+}
+
+abbrev pub subtrees-impl-Patterns-a-enter_elements :
+    subtrees-impl-Patterns-a-enter_elements-given {0}
+subtrees-impl-Patterns-a-enter_elements = record {
+  loop-index = λ now.
+      (now.self.old ≡ now.self-initial.old)
+      × All (HasSubpattern now.self-initial.old) now.index-iterator;
+  loop-index-2 = λ now.
+      (now.self.old ≡ now.self-initial.old)
+      × All (HasSubpattern now.self-initial.old) now.index-iterator;
 }

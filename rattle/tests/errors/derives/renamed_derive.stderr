@@ -1,0 +1,7 @@
+error: not supported yet: a derive whose name is imported for another trait that can be derived (give that import a name of its own)
+ --> renamed_derive.rs:8:10
+  |
+8 | #[derive(Debug)]
+  |          ^^^^^
+
+found 1 error

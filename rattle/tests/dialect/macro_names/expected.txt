@@ -1,0 +1,15 @@
+one value
+drop value
+7 8
+panic's closure ends
+drop shown by a panic
+panics ends
+second panic's closure ends
+drop shown twice
+panics_twice ends
+assertion's closure ends
+drop shown by an assertion
+asserts ends
+todo's closure ends
+drop shown by a todo
+plans ends

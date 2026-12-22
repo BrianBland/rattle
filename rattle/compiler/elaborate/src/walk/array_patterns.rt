@@ -9,13 +9,14 @@
 ghost { from Rattle.elaborate.specs.Internal.Scheduling use IsSettled, Settles };
 ghost {
   from Rattle.elaborate.specs.Internal.Walking use
-    Has, HasPattern, HasTy, HasTys, HasValues, IsReady, Keeps
+    Has, HasAll, HasPattern, HasTy, HasTys, HasValues, IsReady, Keeps
 };
 ghost { from Rattle.typeck.specs.Ids use Column, HasRun };
 
 use crate::draft::Depth;
 use crate::op::{Callee, Op, Rvalue, Value};
 use crate::place::{Origin, Place, Step};
+use crate::subtrees::first_gap;
 use crate::walk::slice_patterns::Margins;
 use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
@@ -213,12 +214,28 @@ impl<'a> Walk<'a> {
         let types = self.cx.children(self.ty_of(array));
         let room = self.call_on_array(span, "room", types.as_slice(), &[]);
         let mut it = self.open_array(span, array, room);
+        let (mut parts, mut kept) = (Vec::new(), Vec::new());
         for &(index, part) in self.tree.subpatterns(elements) {
-            it = self.take_through(it, index, part);
+            it = self.take_through(it, index, part, &mut parts, &mut kept);
         }
 
-        it = self.skip_to(it, it.length);
+        it = self.skip_to(it, it.length, &mut parts, &mut kept);
         self.close_array(it, room);
+        self.release_in_order(array, &parts, &kept);
+    }
+
+    /// As in Rust, the parts are dropped from last to first, but those next to each other that the pattern
+    /// leaves whole are dropped as one slice, from first to last.
+    fn release_in_order(&mut self, array: Place, parts: &[Place], kept: &[bool])
+        requires places { Has self.old array × HasAll self.old parts.now }
+        requires known { IsReady self.old }
+        ensures { Keeps self.old self.new }
+    {
+        for index in release_order(kept) {
+            if let Some(&part) = parts.get(index) {
+                self.release_with(array, part);
+            }
+        }
     }
 
     fn open_array(&mut self, span: Span, array: Place, room: Place) -> Opened
@@ -253,32 +270,57 @@ impl<'a> Walk<'a> {
     }
 
     /// Takes the elements up to the end of a subpattern's.
-    fn take_through(&mut self, it: Opened, number: u32, part: Pattern) -> Opened
+    fn take_through(
+        &mut self,
+        it: Opened,
+        number: u32,
+        part: Pattern,
+        parts: &mut Vec<Place>,
+        kept: &mut Vec<bool>,
+    ) -> Opened
         requires it { Has self.old it.array × Has self.old it.left }
+        requires parts { HasAll self.old parts.old }
         requires known { IsReady self.old × HasPattern self.old part }
         ensures keeps { Keeps self.old self.new }
         ensures has { Has self.new result.array × Has self.new result.left }
+        ensures parts { HasAll self.new parts.new }
     {
         let (before, count) = if number == ARRAY_REST {
             (it, Some(self.cx.matched_length(self.tree.pattern_ty(part))))
         } else {
-            (self.skip_to(it, element_index(number, it.length)), None)
+            let end = element_index(number, it.length);
+            (self.skip_to(it, end, parts, kept), None)
         };
+        // A variable for no elements doesn't come between those around it.
+        let is_moved = self.need_of(part) == Need::Move;
+        kept.push(!is_moved || count == Some(0));
         let (taken, after) = self.take_from(before, count);
         self.open.draft.set_slice_part(part, taken);
+        parts.push(taken);
         after
     }
 
-    fn skip_to(&mut self, it: Opened, end: u64) -> Opened
+    fn skip_to(
+        &mut self,
+        it: Opened,
+        end: u64,
+        parts: &mut Vec<Place>,
+        kept: &mut Vec<bool>,
+    ) -> Opened
         requires it { Has self.old it.array × Has self.old it.left }
+        requires parts { HasAll self.old parts.old }
         requires known { IsReady self.old }
         ensures keeps { Keeps self.old self.new }
         ensures has { Has self.new result.array × Has self.new result.left }
+        ensures parts { HasAll self.new parts.new }
     {
         if end <= it.next {
             return it;
         }
-        self.take_from(it, Some(end - it.next)).1
+        kept.push(true);
+        let (taken, after) = self.take_from(it, Some(end - it.next));
+        parts.push(taken);
+        after
     }
 
     /// Moves the next element to a hidden variable, or an array of `count` of them.
@@ -299,7 +341,7 @@ impl<'a> Walk<'a> {
         );
 
         let (part, field) = (
-            self.declare_part(it.span, it.array, ty),
+            self.declare_unscheduled(it.span, it.array, ty),
             self.field(pair, 0, 0, ty),
         );
         let value = self.consume(it.span, field);
@@ -364,6 +406,29 @@ impl<'a> Walk<'a> {
         ensures keeps { Keeps self.old self.new }
         ensures has { Has self.new result }
     {
+        let part = self.declare_unscheduled(span, whole, ty);
+        self.release_with(whole, part);
+        part
+    }
+
+    /// Releases a part wherever `whole` is, after the parts for which this was called before.
+    fn release_with(&mut self, whole: Place, part: Place)
+        requires places { Has self.old whole × Has self.old part }
+        requires known { IsReady self.old }
+        ensures { Keeps self.old self.new }
+    {
+        let root = self.open.draft.places().root(whole);
+        let scope = self.open.draft.releaser_of(root);
+        self.open.draft.note_emptied(whole, part, scope, false);
+    }
+
+    /// The caller has to schedule its release.
+    fn declare_unscheduled(&mut self, span: Span, whole: Place, ty: Ty) -> Place
+        requires whole { Has self.old whole }
+        requires known { IsReady self.old × HasTy self.old ty }
+        ensures keeps { Keeps self.old self.new }
+        ensures has { Has self.new result }
+    {
         let root = self.open.draft.places().root(whole);
         let mut local = unnamed(span);
         if let Origin::Variable(owner) = self.open.draft.places().origin(root) {
@@ -371,9 +436,29 @@ impl<'a> Walk<'a> {
         }
 
         let scope = self.open.draft.releaser_of(root);
-        let part = self.open.draft.declare(scope, local, ty);
-        self.open.draft.note_emptied(whole, part, scope, false);
-        part
+        self.open.draft.declare(scope, local, ty)
+    }
+}
+
+/// The indices of an array's parts in the order of their drops, given which of them the pattern leaves whole.
+fn release_order(kept: &[bool]) -> Vec<usize> {
+    let (mut order, mut slice) = (Vec::new(), Vec::new());
+    for (index, &is_kept) in kept.iter().enumerate().rev() {
+        if !is_kept {
+            append_reversed(&mut order, &mut slice);
+            order.push(index);
+        } else {
+            slice.push(index);
+        }
+    }
+    append_reversed(&mut order, &mut slice);
+    order
+}
+
+/// `slice` has indices from last to first, and is empty after this.
+fn append_reversed(order: &mut Vec<usize>, slice: &mut Vec<usize>) {
+    while let Some(index) = slice.pop() {
+        order.push(index);
     }
 }
 
@@ -388,18 +473,4 @@ pub(crate) fn margins_of_rest(elements: &[(u32, Pattern)]) -> Margins {
         front,
         back: (elements.len() as u64).saturating_sub(front.saturating_add(1)),
     }
-}
-
-/// An array's `..` is where it is named, or else at the first index that has no pattern.
-fn first_gap(elements: &[(u32, Pattern)]) -> u32 {
-    let mut gap: u32 = 0;
-    for &(index, _) in elements {
-        if index == ARRAY_REST {
-            break;
-        }
-        if index == gap {
-            gap = gap.saturating_add(1);
-        }
-    }
-    gap
 }
