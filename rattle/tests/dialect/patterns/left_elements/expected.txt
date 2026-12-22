@@ -1,0 +1,12 @@
+f a b c d body e | before the last
+b c d e f body a | after a prefix
+f c d a body e b | three slices
+d e f a b body c | wildcards and a rest
+body e b f c d a | of a variable
+f c d a body e b | parts of tuples
+c2 c3 b1 b2 b3 a3 a1 body c1 a2 | nested
+f a body b c d e | around a named rest
+body e b f c d a | parameter
+body e c f d a b | match
+e body b f c d a | one moved on
+e f c a d b e f c a body d b | loop

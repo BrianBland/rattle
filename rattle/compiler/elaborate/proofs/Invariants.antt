@@ -213,7 +213,8 @@ pub from Rattle.elaborate.crate.invariants.Walk.Arguments {𝓁} use
     walk-arguments-impl-Walk-a-is_behind_raw_pointer, walk-arguments-impl-Walk-a-may_read
 pub from Rattle.elaborate.crate.invariants.Walk.ArrayPatterns {𝓁} use
     walk-array_patterns-impl-Walk-a-is_in_matched_element,
-    walk-array_patterns-impl-Walk-a-must_be_left, walk-array_patterns-impl-Walk-a-take_apart,
+    walk-array_patterns-impl-Walk-a-must_be_left,
+    walk-array_patterns-impl-Walk-a-release_in_order, walk-array_patterns-impl-Walk-a-take_apart,
     walk-array_patterns-impl-Walk-a-uses_up_elements
 pub from Rattle.elaborate.crate.invariants.Walk.Bindings {𝓁} use
     walk-bindings-impl-Walk-declare_bindings, walk-bindings-impl-Walk-release_bindings_later

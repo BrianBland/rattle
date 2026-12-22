@@ -584,9 +584,9 @@ files:
   - {"path": "rattle/compiler/syntax/src/parser/item_text.rt", "change": "edited", "why": "Treat `ghost` items as semicolon-terminated, so an item scanner does not cut them at their first brace group (#116)"}
   - {"path": "rattle/compiler/syntax/specs/ItemText.antt", "change": "edited", "why": "The spec of the same change: `ends_in_semicolon` includes `ghost` (#116)"}
   - {"path": "rattle/compiler/elaborate/src/subtrees.rt", "change": "edited", "why": "`Patterns::enter_elements` visits an array's elements in the order that Rust declares their variables, and `first_gap` moved here"}
-  - {"path": "rattle/compiler/elaborate/src/walk/array_patterns.rt", "change": "edited", "why": "`first_gap` moved to `subtrees.rt`"}
+  - {"path": "rattle/compiler/elaborate/src/walk/array_patterns.rt", "change": "edited", "why": "`first_gap` moved to `subtrees.rt`; what a pattern leaves of an array is dropped in rustc's order"}
   - {"path": "rattle/compiler/elaborate/src/walk/patterns.rt", "change": "edited", "why": "An array pattern's variables are dropped in Rust's order after a `..`"}
-  - {"path": "rattle/compiler/elaborate/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariant of `Patterns::enter_elements`"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariant of `Patterns::enter_elements`; the invariants of `take_apart` and `release_in_order`"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Subtrees.antt", "change": "edited", "why": "The invariant of `Patterns::enter_elements`"}
   - {"path": "rattle/compiler/typeck/src/checker/patterns/slices.rt", "change": "edited", "why": "A `..` that stands for no element is kept in an array's pattern where several follow it, since it changes the order of drops"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Subtrees.antt", "change": "edited", "why": "Answers the three goals of `Patterns::enter_elements` that the default tactic leaves"}
@@ -595,3 +595,5 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/constants/blocks.rt", "change": "edited", "why": "A repeated `const` block that may ask the size of a generic closure or future is refused"}
   - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Constants/Blocks.antt", "change": "edited", "why": "The invariants of `is_repeated` and `first_sized_by_closure`"}
   - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariants of the check of repeated `const` blocks"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/ArrayPatterns.antt", "change": "edited", "why": "The invariants of `take_apart` and `release_in_order`"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/ArrayPatterns.antt", "change": "edited", "why": "Answers the goals of the order in which the parts are released"}
