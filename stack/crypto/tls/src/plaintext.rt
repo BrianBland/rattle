@@ -1,5 +1,5 @@
-// The constants and the content types of plaintext.rs, which the proved record protection of record.rt uses. Nothing
-// here has a contract: `bazel build //:tls` in stack/crypto only reads it. Below this header, the file is the text
+// The constants and the content types of plaintext.rs, which the proved record protection of record.rt uses. The two
+// conversions of `ContentType` have contracts, the rest only constants: `bazel build //:tls` in stack/crypto reads it. Below this header, the file is the text
 // that plaintext.rs has between its marks `BEGIN tls/src/plaintext.rt` and `END tls/src/plaintext.rt`;
 // plaintext.rs's test `proved::text_is_that_of_plaintext_rt` checks that. Change both together.
 
@@ -24,7 +24,13 @@ pub enum ContentType {
 }
 
 impl ContentType {
-    pub fn from_u8(value: u8) -> Option<ContentType> {
+    pub fn from_u8(value: u8) -> Option<ContentType>
+        ensures {
+            (value ≡ 20 → result ≡ Some types.ChangeCipherSpec) × (value ≡ 21 → result ≡ Some types.Alert)
+            × (value ≡ 22 → result ≡ Some types.Handshake) × (value ≡ 23 → result ≡ Some types.ApplicationData)
+            × (20 ≢ value → 21 ≢ value → 22 ≢ value → 23 ≢ value → result ≡ None)
+        }
+    {
         match value {
             20 => Some(ContentType::ChangeCipherSpec),
             21 => Some(ContentType::Alert),
@@ -34,7 +40,12 @@ impl ContentType {
         }
     }
 
-    pub const fn to_u8(self) -> u8 {
+    pub const fn to_u8(self) -> u8
+        ensures {
+            (self ≡ types.ChangeCipherSpec → result ≡ 20) × (self ≡ types.Alert → result ≡ 21)
+            × (self ≡ types.Handshake → result ≡ 22) × (self ≡ types.ApplicationData → result ≡ 23)
+        }
+    {
         match self {
             ContentType::ChangeCipherSpec => 20,
             ContentType::Alert => 21,

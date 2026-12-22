@@ -55,7 +55,7 @@ let answer = pool.send(&request, &Options::default())?;
 
 A forward proxy (RFC 9110 section 7.6) is given by the caller: `Proxy::new("host:port")` names the proxy, and `send_via` or `open_via` connect to it and write the target in absolute-form (`GET http://example.com/path HTTP/1.1`), with the `Host` of the target. `Proxy-Authorization` is sent to the proxy only, and only when the proxy was given one with `Proxy::with_authorization`; the field is refused as a direct header, so it is never sent to a target without a proxy. It crosses the network to the proxy in clear text, like everything this client sends. No environment variable is read unless the caller asks: `proxy::from_env(url)` reads `http_proxy` and `no_proxy`, matching the names exactly (the system lookup of a name ignores case on Windows), and ignores `HTTP_PROXY` (uppercase), which a CGI script could set from the `Proxy:` header of a request. `Pool` uses no proxy yet.
 
-Not here yet: certificate paths that are built (a chain in another order is refused), the system's roots, AES-GCM for servers that need it, a request body that streams, a proxy for `https://` URLs (that needs `CONNECT`) or for a `Pool`. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+Not here yet: certificate paths that are built (a chain in another order is refused), the system's roots, the `TLS_AES_256_GCM_SHA384` suite for servers that take only that one, a request body that streams, a proxy for `https://` URLs (that needs `CONNECT`) or for a `Pool`. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
 
 ```sh
 stack/test.sh client

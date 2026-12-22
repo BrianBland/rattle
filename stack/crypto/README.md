@@ -502,7 +502,7 @@ What the proof does not say, beyond what the HKDF proof leaves out:
 `stack/tls/src/record.rs` seals and opens the records. Rattle proves the part of it where a mistake is silent: which
 nonce a record gets, and that the counter that makes it can neither repeat nor wrap. The text between the marks
 `BEGIN tls/src/record.rt` and `END tls/src/record.rt` is tied by `proved::text_is_that_of_record_rt` as above, and
-`plaintext.rs` has the marks of `tls/src/plaintext.rt` (the constants and `ContentType`, no contracts).
+`plaintext.rs` has the marks of `tls/src/plaintext.rt` (the constants and `ContentType`, whose two conversions have contracts).
 
 | Function | What Rattle proves |
 |---|---|
@@ -512,6 +512,23 @@ nonce a record gets, and that the counter that makes it can neither repeat nor w
 | `Sealer::new`, `Opener::new` | The key and IV of `specs.write_key`, `specs.write_iv` of the secret, and the counter at `Some 0`: a new key starts at 0 |
 | `Sealer::seal_into` | With the counter at `None`: `Err(SequenceExhausted)`, the buffer as it was, nothing encrypted. With the counter at `Some n` and a body that fits: the record is `specs.header ++ specs.sealed key (specs.nonce iv n) header plaintext`, and the counter after it is `After n`; key and IV are unchanged |
 | `Opener::open_body` | With the counter at `None`: `Err(SequenceExhausted)` before the tag is looked at. A tag that is wrong for `specs.nonce iv n` and the header, or a body that is too short or too long: `Err(BadRecordMac)`, and the counter is as it was. A tag that is right: the plaintext of `specs.crypt`, and the counter after it is `After n` |
+| `Sealer::seal` | A change-cipher-spec type: `Err(NotProtectable)`, nothing changed. Otherwise, for a content of a type whose byte is `t` (21, 22 or 23; 23 if the content is empty) and `length content + 1 + padding <= 16385`: with the counter at `Some n`, the record is `specs.seal_record key iv [3, 3] n (specs.inner content t padding)`, that is the header, then the AEAD of the inner plaintext of 5.4 (content, type byte, `padding` zero bytes); with the counter at `None`: `Err(SequenceExhausted)`. Key and IV are unchanged. A content that makes the inner plaintext longer than `16385` bytes is refused before anything is encrypted (the call of the inner plaintext requires it) |
+| `Opener::open_one`, `Opener::open` | Taken from a whole record, five header bytes and exactly the length they say, then `open_body`, then the removal of the padding. **Round trip:** for a record that is `specs.seal_record key iv [a, b] n (specs.inner c t p)` with a counter at `Some n` and `c`, `t`, `p` that fit a record, `open` returns `Ok` with that content `c` and that padding `p` and the content type of `t`, the counter is `After n`, key and IV are unchanged, `failed` is still false. **Only what was sealed:** for every `Ok o` that `open` returns, the record is `specs.seal_record key iv [version bytes of the record] n (specs.inner o.content t' o.padding)` with `t'` the byte of `o.content_type`. Nothing comes out that the sealer with this key and this number did not put in. After an error `open` has `failed` set and answers `Closed` |
+| `split_inner` | The inner plaintext `specs.inner c t p` (with a type byte of 21, 22 or 23, and `c` not empty unless the type is 23) is taken apart into content `c`, padding `p` and type; a result `Ok o` is always of the form `specs.inner o.content t o.padding`. The scan for the last nonzero byte (`last_nonzero`) has a loop invariant |
+| `inner_plaintext` | The vector is `specs.inner content type padding` |
+| `ContentType::from_u8`, `to_u8` | 20 to 23 are the four types, anything else is `None` |
+| `Sealer::rekey`, `Opener::rekey` | After a key update (RFC 9846, 7.2) the sealer or opener is replaced whole: the key and IV are those of `specs.write_key`, `specs.write_iv` of `specs.next_traffic_secret secret`, the counter is `Some 0` (and an opener has not failed). The contract says nothing of `self.old`, so no byte of the old key, counter or failure flag survives in the object, and the old key is not used again through it. `RecordLayer` and `client.rs` do not call `rekey` yet: `set_write_keys(&secret.next())` is the same two steps, unproved |
+
+**What the opener needs of the AEAD, and where it is proved.** The round trip and "only what was sealed" use three
+facts about `crypt` and `mac`: decrypting is the same function as encrypting (`crypt key n (crypt key n x) = x`,
+RFC 8439 2.4), `crypt` keeps the length, and a tag is 16 bytes. For AEAD_CHACHA20_POLY1305 they are theorems, proved
+from the specification of ChaCha20 and Poly1305 and not assumed: `chacha20/specs` proves that the block is 64 bytes
+and that encrypting twice with one key, counter and nonce gives the message back (`encrypt_twice`, `encrypt_length`;
+the proof writes `encrypt` as the message xored with the key stream, and the xor is its own inverse),
+`poly1305/specs` that a tag is 16 bytes, and `aead/specs` states the three about `crypt` and `mac`
+(`crypt_involutive`, `crypt_length`, `mac_length`). So the contracts `roundtrip` and `accepted` of `open_one` and `open`
+have no premise. `specs.AeadAssumption` in `tls/specs` is the same three facts as a type: for another AEAD, AES-GCM for
+one, a theorem would take it as a premise, and nobody has proved those facts for AES-GCM here.
 
 `tls/proofs/Facts.antt` proves, about the specification, that the padded sequence number tells the number
 (`padded_inj`), that two different 64-bit numbers give two different nonces under one IV (`nonce_distinct`), that after
@@ -522,9 +539,17 @@ records under one key get the same nonce, up to the limit where the code stops w
 
 What the record proof does not say:
 
-- **`seal` and `open`** (the wrappers that add and remove the padding and the content type, check the 2^14 limit and
-  read the header of the incoming record) are not proved; `seal_into` and `open_body` are the two functions that
-  take a buffer and a counter to the AEAD, and they are proved.
+- **AES-128-GCM** (`TLS_AES_128_GCM_SHA256`, added by PR 84) is beside the proved text, not in it: `GcmSealer` and
+  `GcmOpener` in `stack/tls/src/record.rs` repeat the checks of `seal` and `open` around `crypto::gcm`, which has no
+  specification in AnTT, and use the proved `nonce`, `header`, `after`, `inner_plaintext` and `split_inner`.
+  `SuiteSealer` and `SuiteOpener` choose between the two. When `crypto::gcm` is specified, the GCM halves move into
+  `record.rt` and `specs.AeadAssumption` is the premise to start from. The AES-GCM limit of 2^24 records per key and
+  the key update before it are tested, not proved.
+- **Secrecy and unforgeability.** That a record is secret, or cannot be forged, is a property of the cipher that no
+  proof here says: what is proved is that `open` hands out only what `seal_record` makes, by the tag check that
+  `open_body` does. **AES-GCM** is not in `stack/crypto`; for it the three facts above would be a premise.
+- **`TlsStream` and `RecordLayer`** (which choose the version bytes, read from a socket, and hold a `Sealer` and an
+  `Opener`) are plain Rust and not in the proved text.
 - **A new key is a new `Sealer` or `Opener`.** That a key update makes one, with the keys of `TrafficSecret::next`,
   and that nothing keeps using the old one, is the state machine's. The proof says that every new one starts at 0
   and that no counter of one object goes down.

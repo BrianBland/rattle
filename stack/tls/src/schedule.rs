@@ -219,6 +219,50 @@ pub struct Keys {
 pub struct FinishedKey([u8; HASH_LEN]);
 // END tls/src/schedule.rt
 
+// Below this mark nothing is proved: the second suite, whose keys differ from the first only in length.
+/// The length of a write key of AES-128-GCM. Its IV is as long as ChaCha20-Poly1305's.
+pub const AES_128_KEY_LEN: usize = 16;
+
+/// A cipher suite. Both hash with SHA-256, so there is one key schedule; the records differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suite {
+    /// `TLS_CHACHA20_POLY1305_SHA256`.
+    ChaCha20Poly1305,
+    /// `TLS_AES_128_GCM_SHA256`.
+    Aes128Gcm,
+}
+
+impl Suite {
+    /// The number of the suite on the wire (RFC 9846 appendix B.4).
+    pub const fn code(self) -> u16 {
+        match self {
+            Suite::ChaCha20Poly1305 => 0x1303,
+            Suite::Aes128Gcm => 0x1301,
+        }
+    }
+
+    /// The suite of a number on the wire, if it is one of these.
+    pub const fn from_code(code: u16) -> Option<Suite> {
+        match code {
+            0x1303 => Some(Suite::ChaCha20Poly1305),
+            0x1301 => Some(Suite::Aes128Gcm),
+            _ => None,
+        }
+    }
+}
+
+impl TrafficSecret {
+    /// The same for AES-128-GCM. The length of the key goes into its derivation, so it is not the
+    /// start of the key above.
+    pub(crate) fn aes_128_keys(&self) -> ([u8; AES_128_KEY_LEN], [u8; IV_LEN]) {
+        let mut short = [0u8; AES_128_KEY_LEN];
+        let mut base = [0u8; IV_LEN];
+        expand(&self.0, KEY, &[], &mut short);
+        expand(&self.0, IV, &[], &mut base);
+        (short, base)
+    }
+}
+
 /// The `HandshakeType` of the synthetic message that stands for ClientHello1 after a HelloRetryRequest.
 const MESSAGE_HASH: u8 = 254;
 /// The length of the header of a handshake message: type and a 24 bit length.

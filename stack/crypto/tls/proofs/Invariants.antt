@@ -7,8 +7,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_xor, ℕ
 from RattleGenerated.Prelude use ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, length
 from Rattle.aead.specs use item
-from Rattle.tls.crate.given use record-nonce-given
-from Rattle.tls.specs use padded
+from Rattle.tls.crate.given use record-inner_plaintext-given, record-last_nonzero-given, record-nonce-given
+from Rattle.tls.specs use inner, padded
 -- the imports above
 
 -- The loop of `nonce`: the first `i` bytes of the number are XORed into the bytes 4 to 4 + i of the nonce, and
@@ -21,4 +21,18 @@ record-nonce = record {
     × ((k : ℕ) → k < 12 →
           ((k < 4 + now.i) → item now.nonce k ≡ bit_xor (item now.args.iv.now k) (item (padded now.args.sequence) k))
         × ((4 + now.i ≤ k) → item now.nonce k ≡ item now.args.iv.now k));
+}
+
+-- The loop of `inner_plaintext`: the content, the type byte, and `for-counter` zeros so far.
+abbrev pub record-inner_plaintext {𝓁} : record-inner_plaintext-given {𝓁, _}
+record-inner_plaintext = record {
+  loop-inner = λ now. now.inner ≡ inner now.args.content.now now.args.type_byte now.for-counter;
+}
+
+-- The loop of `last_nonzero`: `at` is at most the length, and every byte from `at` on is zero.
+abbrev pub record-last_nonzero {𝓁} : record-last_nonzero-given {𝓁, _}
+record-last_nonzero = record {
+  loop-at = λ now.
+      (now.at ≤ length now.args.inner.now)
+    × ((k : ℕ) → now.at ≤ k → item now.args.inner.now k ≡ 0);
 }

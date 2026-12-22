@@ -8,8 +8,11 @@
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aead.specs use item
 from Rattle.core.specs.Numbers.Bits use big_endian
-from Rattle.tls.specs use After, nonce, padded, xor_bytes
+from Rattle.aead.specs use crypt, mac, sealed
+from Rattle.tls.specs use AeadAssumption, After, header, inner, nonce, padded, seal_record, xor_bytes
+from native.List use drop, take, take-append-drop, length-append, length-take_of_le, length-replicate
 from native.Bits use bit_xor_cancel_left
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
 from std.Logic use ◌≢◌
 from RattleGenerated.Prelude use None, Some
 from native.List use length, replicate
@@ -111,3 +114,213 @@ pub never_again : (iv : List ℕ) (n k m : ℕ) → length iv ≡ 12 → After (
 never_again iv n k m l a le hm =
     let s = after_some k n a in
     nonce_distinct iv n m l (omega only (s.1, le, hm)) hm (λ e. omega only (e, s.0, le))
+
+-- ---- Opening gives back only what was sealed.
+
+-- The assumption on the AEAD (RFC 8439, 2.4: "decrypting is the same function"): ChaCha20 with the same key and nonce
+-- twice gives the message back. It is a statement about `crypt`, proved by nobody here; the theorems below say
+-- "if it holds". It is not an axiom of the proof system: it is a premise of each theorem that uses it.
+abbrev pub CryptInvolutive : Type 0
+CryptInvolutive = (key nonce plain : List ℕ) → crypt key nonce (crypt key nonce plain) ≡ plain
+
+-- A body that the opener accepts (its tag is the tag of its ciphertext under the nonce and the header) is exactly what
+-- the sealer makes of the plaintext that comes out: nothing is accepted that `sealed` did not make.
+pub accepted_is_sealed : CryptInvolutive → (key nonce aad body : List ℕ) → 16 ≤ length body
+    → mac key nonce aad (take (length body - 16) body) ≡ drop (length body - 16) body
+    → body ≡ sealed key nonce aad (crypt key nonce (take (length body - 16) body))
+unfolding sealed
+accepted_is_sealed inv key nonce aad body big ok =
+    sym (take-append-drop (length body - 16) body)
+    ∙ ap (λ t. take (length body - 16) body ++ t) (sym ok)
+    ∙ sym (rw (inv key nonce (take (length body - 16) body)) refl)
+
+-- ---- The inner plaintext grows by one zero at a time.
+
+pub rep_snoc : (i : ℕ) → replicate {A = ℕ} (suc i) 0 ≡ replicate {A = ℕ} i 0 ++ [ 0 ]
+unfolding replicate
+rep_snoc zero = refl
+rep_snoc (suc i) = ap (λ l. 0 ∷ l) (rep_snoc i)
+
+pub snoc_mid : (c : List ℕ) (t : ℕ) (r : List ℕ) → c ++ (t ∷ (r ++ [ 0 ])) ≡ (c ++ (t ∷ r)) ++ [ 0 ]
+snoc_mid [] t r = refl
+snoc_mid (x ∷ c) t r = ap (λ l. x ∷ l) (snoc_mid c t r)
+
+pub inner_snoc : (c : List ℕ) (t i : ℕ) → inner c t (suc i) ≡ inner c t i ++ [ 0 ]
+unfolding inner
+inner_snoc c t i = ap (λ l. c ++ (t ∷ l)) (rep_snoc i) ∙ snoc_mid c t (replicate i 0)
+
+-- ---- Where the last byte that is not zero is.
+
+pub item_beyond : (l : List ℕ) (k : ℕ) → length l ≤ k → item l k ≡ 0
+unfolding item
+item_beyond [] k h = refl
+item_beyond (x ∷ l) zero h = absurd (omega only h)
+item_beyond (x ∷ l) (suc k) h = item_beyond l k (omega only h)
+
+pub zeros_rep : (l : List ℕ) → ((k : ℕ) → k < length l → item l k ≡ 0) → l ≡ replicate (length l) 0
+unfolding item replicate
+zeros_rep [] h = refl
+zeros_rep (x ∷ l) h =
+    let head : x ≡ 0 = h zero (omega) in
+    rw head (ap (λ r. 0 ∷ r) (zeros_rep l (λ k hk. h (suc k) (omega only hk))))
+
+-- An inner plaintext: the content first, then the type byte at its place, zeros after it.
+pub item_inner_content : (c : List ℕ) (t p k : ℕ) → k < length c → item (inner c t p) k ≡ item c k
+unfolding inner item
+item_inner_content [] t p k h = absurd (omega only h)
+item_inner_content (x ∷ c) t p zero h = refl
+item_inner_content (x ∷ c) t p (suc k) h = item_inner_content c t p k (omega only h)
+
+pub item_inner_type : (c : List ℕ) (t p : ℕ) → item (inner c t p) (length c) ≡ t
+unfolding inner item
+item_inner_type [] t p = refl
+item_inner_type (x ∷ c) t p = item_inner_type c t p
+
+pub item_rep_zero : (p k : ℕ) → item (replicate p 0) k ≡ 0
+unfolding item replicate
+item_rep_zero zero k = refl
+item_rep_zero (suc p) zero = refl
+item_rep_zero (suc p) (suc k) = item_rep_zero p k
+
+pub item_inner_after : (c : List ℕ) (t p k : ℕ) → length c < k → item (inner c t p) k ≡ 0
+unfolding inner item
+item_inner_after [] t p zero h = absurd (omega only h)
+item_inner_after [] t p (suc k) h = item_rep_zero p k
+item_inner_after (x ∷ c) t p zero h = absurd (omega only h)
+item_inner_after (x ∷ c) t p (suc k) h = item_inner_after c t p k (omega only h)
+
+pub length_inner : (c : List ℕ) (t p : ℕ) → length (inner c t p) ≡ length c + 1 + p
+unfolding inner
+length_inner c t p =
+    let lt : length (t ∷ replicate {A = ℕ} p 0) ≡ suc (length (replicate {A = ℕ} p 0)) = refl in
+    omega only (length-append c (t ∷ replicate p 0), length-replicate {A = ℕ} p 0, lt)
+
+pub take_inner : (c : List ℕ) (t p : ℕ) → take (length c) (inner c t p) ≡ c
+unfolding inner
+take_inner [] t p = refl
+take_inner (x ∷ c) t p = ap (λ r. x ∷ r) (take_inner c t p)
+
+-- Where `last_nonzero` stops, for an inner plaintext whose type byte is not zero: just after the type byte.
+pub last_is : (c : List ℕ) (t p r : ℕ) → t ≢ 0 → r ≤ length (inner c t p) → ((k : ℕ) → r ≤ k → item (inner c t p) k ≡ 0)
+    → (0 < r → item (inner c t p) (r - 1) ≢ 0) → r ≡ length c + 1
+last_is c t p r nz le zeros last =
+    let c1 : (length c < r) ⊎ (r ≤ length c) = omega in
+    let small : length c < r =
+        elim c1 [
+          | inl lt ↦ lt
+          | inr low ↦ absurd (nz (sym (item_inner_type c t p) ∙ zeros (length c) low))
+        ] in
+    let at = last (omega only small) in
+    let c2 : (r - 1 ≡ length c) ⊎ (length c < r - 1) = omega only small in
+    elim c2 [
+      | inl same ↦ omega only (same, small)
+      | inr more ↦ absurd (at (item_inner_after c t p (r - 1) more))
+    ]
+
+-- A list whose bytes after place `a` are zeros is what `inner` makes of what is before it, the byte at `a`, and the zeros.
+pub rebuild : (l : List ℕ) (a : ℕ) → a < length l → ((k : ℕ) → a < k → item l k ≡ 0)
+    → l ≡ inner (take a l) (item l a) (length l - a - 1)
+unfolding inner item
+rebuild [] a h z = absurd (omega only h)
+rebuild (x ∷ l) zero h z =
+    let lx : length (x ∷ l) ≡ suc (length l) = refl in
+    let e0 : length l ≡ length (x ∷ l) - 0 - 1 = omega only lx in
+    ap (λ r. x ∷ r) (zeros_rep l (λ k hk. z (suc k) (omega only hk)) ∙ ap (λ n. replicate n 0) e0)
+rebuild (x ∷ l) (suc a) h z =
+    let lx : length (x ∷ l) ≡ suc (length l) = refl in
+    let e : length (x ∷ l) - suc a - 1 ≡ length l - a - 1 = omega only lx in
+    rw e (ap (λ r. x ∷ r) (rebuild l a (omega only h) (λ k hk. z (suc k) (omega only hk))))
+
+-- What `last_nonzero` says of an inner plaintext whose type byte is not zero, in the terms that `split_inner` uses: the
+-- place of the type byte is the length of the content, so the byte is the type, the zeros after it are the padding, and
+-- the part before it is the content.
+pub split_core : (c : List ℕ) (t p r : ℕ) → t ≢ 0 → r ≤ length (inner c t p)
+    → ((k : ℕ) → r ≤ k → item (inner c t p) k ≡ 0) → (0 < r → item (inner c t p) (r - 1) ≢ 0)
+    → (r ≡ length c + 1) × (item (inner c t p) (r - 1) ≡ t) × (length (inner c t p) - (r - 1) - 1 ≡ p) × (take (r - 1) (inner c t p) ≡ c)
+split_core c t p r nz le zeros last =
+    let at : r ≡ length c + 1 = last_is c t p r nz le zeros last in
+    let place : r - 1 ≡ length c = omega only at in
+    ( at,
+      ap (λ a. item (inner c t p) a) place ∙ item_inner_type c t p,
+      omega only (length_inner c t p, at),
+      ap (λ a. take a (inner c t p)) place ∙ take_inner c t p )
+
+-- And back: whatever `last_nonzero` found in a list, the list is the inner plaintext of its parts.
+pub split_back : (l : List ℕ) (r : ℕ) → 0 < r → r ≤ length l → ((k : ℕ) → r ≤ k → item l k ≡ 0)
+    → l ≡ inner (take (r - 1) l) (item l (r - 1)) (length l - (r - 1) - 1)
+split_back l r pos le zeros = rebuild l (r - 1) (omega only (pos, le)) (λ k hk. zeros k (omega only (pos, hk)))
+
+-- ---- A sealed record, taken apart again.
+
+pub take_app : (x y : List ℕ) → take (length x) (x ++ y) ≡ x
+take_app [] y = refl
+take_app (x ∷ r) y = ap (λ l. x ∷ l) (take_app r y)
+
+pub drop_app : (x y : List ℕ) → drop (length x) (x ++ y) ≡ y
+drop_app [] y = refl
+drop_app (x ∷ r) y = drop_app r y
+
+-- The five bytes of the header and the body of a record that `seal_record` made, and what the opener checks of that
+-- body: the tag of its ciphertext is its tag, and the ciphertext decrypts to the inner plaintext (this uses the assumption
+-- on the AEAD).
+pub rt_facts : AeadAssumption → (key iv : List ℕ) (a b n : ℕ) (i : List ℕ)
+    → (take 5 (seal_record key iv [ a, b ] n i) ≡ header [ a, b ] (length i + 16))
+    × (length (drop 5 (seal_record key iv [ a, b ] n i)) ≡ length i + 16)
+    × (mac key (nonce iv n) (take 5 (seal_record key iv [ a, b ] n i))
+          (take (length (drop 5 (seal_record key iv [ a, b ] n i)) - 16) (drop 5 (seal_record key iv [ a, b ] n i)))
+        ≡ drop (length (drop 5 (seal_record key iv [ a, b ] n i)) - 16) (drop 5 (seal_record key iv [ a, b ] n i)))
+    × (crypt key (nonce iv n) (take (length (drop 5 (seal_record key iv [ a, b ] n i)) - 16) (drop 5 (seal_record key iv [ a, b ] n i))) ≡ i)
+unfolding seal_record header sealed
+rt_facts assume key iv a b n i =
+    let hd : List ℕ = header [ a, b ] (length i + 16) in
+    let c = crypt key (nonce iv n) i in
+    let t = mac key (nonce iv n) hd c in
+    let lc : length c ≡ length i = assume.1 key (nonce iv n) i in
+    let lt : length t ≡ 16 = assume.2 key (nonce iv n) hd c in
+    let body : drop 5 (hd ++ (c ++ t)) ≡ c ++ t = drop_app hd (c ++ t) in
+    let lbody : length (c ++ t) ≡ length i + 16 = omega only (length-append c t, lc, lt) in
+    let sub : length (c ++ t) - 16 ≡ length c = omega only (lbody, lc) in
+    let take5 : take 5 (hd ++ (c ++ t)) ≡ hd = take_app hd (c ++ t) in
+    rw (body, take5, sub, take_app c t, drop_app c t) ( refl, lbody, refl, assume.0 key (nonce iv n) i )
+
+-- Two lists of numbers are the same or not.
+pub list_dec : (x y : List ℕ) → (x ≡ y) ⊎ (x ≢ y)
+list_dec [] [] = inl refl
+list_dec [] (b ∷ y) = inr (λ e. absurd (cc only e))
+list_dec (a ∷ x) [] = inr (λ e. absurd (cc only e))
+list_dec (a ∷ x) (b ∷ y) =
+    elim (same_or_not a b) [
+      | inl same ↦
+          elim (list_dec x y) [
+            | inl rest ↦ inl (rw (same, rest) refl)
+            | inr diff ↦ inr (λ e. diff (cc only e))
+          ]
+      | inr diff ↦ inr (λ e. diff (cc only e))
+    ]
+
+-- A list of at least five numbers: its first five and the rest.
+pub shape5 : (l : List ℕ) → 5 ≤ length l → (r0 : ℕ) × (r1 : ℕ) × (r2 : ℕ) × (r3 : ℕ) × (r4 : ℕ) × (b : List ℕ)
+    × (l ≡ r0 ∷ r1 ∷ r2 ∷ r3 ∷ r4 ∷ b)
+shape5 [] h = absurd (omega only h)
+shape5 (x0 ∷ []) h = absurd (omega only h)
+shape5 (x0 ∷ x1 ∷ []) h = absurd (omega only h)
+shape5 (x0 ∷ x1 ∷ x2 ∷ []) h = absurd (omega only h)
+shape5 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) h = absurd (omega only h)
+shape5 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ b) h = (x0, x1, x2, x3, x4, b, refl)
+
+-- A whole record that the opener accepted: its five header bytes, then a body whose tag is right, is the record that
+-- `seal_record` makes of the plaintext that comes out, with the two version bytes it carried.
+pub rebuild_record : AeadAssumption → (key iv : List ℕ) (r0 r1 r2 r3 r4 n : ℕ) (b : List ℕ) → r0 ≡ 23 → r4 < 256
+    → r3 * 256 + r4 ≡ length b → 16 ≤ length b
+    → mac key (nonce iv n) [ r0, r1, r2, r3, r4 ] (take (length b - 16) b) ≡ drop (length b - 16) b
+    → r0 ∷ r1 ∷ r2 ∷ r3 ∷ r4 ∷ b ≡ seal_record key iv [ r1, r2 ] n (crypt key (nonce iv n) (take (length b - 16) b))
+unfolding seal_record header
+rebuild_record assume key iv r0 r1 r2 r3 r4 n b e0 lt4 lenb ge mc =
+    let ct : List ℕ = take (length b - 16) b in
+    let lct : length ct ≡ length b - 16 = length-take_of_le (length b - 16) b (omega only (ge)) in
+    let li : length (crypt key (nonce iv n) ct) ≡ length ct = assume.1 key (nonce iv n) ct in
+    let d3 : (length (crypt key (nonce iv n) ct) + 16) / 256 ≡ r3 = omega only (li, lct, lenb, lt4, ge) in
+    let d4 : (length (crypt key (nonce iv n) ct) + 16) % 256 ≡ r4 = omega only (li, lct, lenb, lt4, ge) in
+    let acc = accepted_is_sealed assume.0 key (nonce iv n) [ r0, r1, r2, r3, r4 ] b ge mc in
+    let acc2 = rw e0 at acc in
+    rw (e0, d3, d4) (ap (λ l. 23 ∷ r1 ∷ r2 ∷ r3 ∷ r4 ∷ l) acc2)

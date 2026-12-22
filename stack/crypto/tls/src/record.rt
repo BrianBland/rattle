@@ -6,7 +6,7 @@
 
 ghost { from std.List use [], ◌++◌ };
 ghost { from native.List use drop, take };
-ghost { from Rattle.aead.specs use crypt, mac, max_plaintext, sealed };
+ghost { from Rattle.aead.specs use crypt, is_ok, item, mac, max_plaintext, sealed };
 
 use crate::plaintext::{ContentType, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN, MAX_PROTECTED_LEN};
 use crate::schedule::{Keys, TrafficSecret, IV_LEN, KEY_LEN};
@@ -83,6 +83,20 @@ fn after(sequence: u64) -> Option<u64>
     ensures { specs.After result sequence }
 {
     sequence.checked_add(1)
+}
+
+/// The inner plaintext of section 5.4: the content, the type byte and `padding` zero bytes.
+fn inner_plaintext(content: &[u8], type_byte: u8, padding: usize) -> Vec<u8>
+    requires { length content.now + 1 + padding ≤ 16385 }
+    ensures { result ≡ specs.inner content.now type_byte padding }
+{
+    let mut inner = Vec::with_capacity(content.len() + 1 + padding);
+    inner.extend_from_slice(content);
+    inner.push(type_byte);
+    for _ in 0..padding {
+        inner.push(0);
+    }
+    inner
 }
 
 /// The writing half of a direction.
@@ -162,6 +176,7 @@ impl Opener {
     /// nonce of the next sequence number, and only then is anything decrypted. When all sequence numbers have been
     /// used it fails before the tag is looked at; when the tag is wrong the sequence number is not used.
     fn open_body(&mut self, header: &[u8], body: &[u8]) -> Result<Vec<u8>, OpenError>
+        ensures kept { self.new.failed ≡ self.old.failed }
         ensures exhausted {
             self.old.next ≡ None
             → (result ≡ Err types.SequenceExhausted)
@@ -201,5 +216,228 @@ impl Opener {
         }
         self.next = after(sequence);
         Ok(inner)
+    }
+}
+
+/// What `Opener::open` found in a record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub content_type: ContentType,
+    pub content: Vec<u8>,
+    /// How many zero bytes of padding followed the content type.
+    pub padding: usize,
+}
+
+/// The number of bytes up to and with the last one that is not zero (0 if all are zero).
+fn last_nonzero(inner: &[u8]) -> usize
+    ensures {
+        (result ≤ length inner.now) × ((k : ℕ) → result ≤ k → item inner.now k ≡ 0)
+        × (0 < result → item inner.now (result - 1) ≢ 0)
+    }
+{
+    let mut at = inner.len();
+    while at > 0 && inner[at - 1] == 0 {
+        at -= 1;
+    }
+    at
+}
+
+/// Takes the content type and the padding off an inner plaintext (section 5.4: from the end, the first byte that
+/// is not zero is the type).
+fn split_inner(mut inner: Vec<u8>) -> Result<Opened, OpenError>
+    ensures found {
+        (c : List ℕ) (t p : ℕ) → inner ≡ specs.inner c t p → length inner ≤ 16385 → 20 < t → t < 24
+        → (length c ≡ 0 → t ≡ 23)
+        → (is_ok result ≡ true)
+        × ((o : _) → result ≡ Ok o → (o.content ≡ c) × (o.padding ≡ p)
+            × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
+                × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
+    }
+    ensures accepted {
+        (o : _) → result ≡ Ok o
+        → (o.content_type ≡ types.Alert → inner ≡ specs.inner o.content 21 o.padding)
+        × (o.content_type ≡ types.Handshake → inner ≡ specs.inner o.content 22 o.padding)
+        × (o.content_type ≡ types.ApplicationData → inner ≡ specs.inner o.content 23 o.padding)
+    }
+{
+    if inner.len() > MAX_INNER {
+        return Err(OpenError::RecordOverflow);
+    }
+    let at = last_nonzero(&inner);
+    if at == 0 {
+        return Err(OpenError::NoContentType);
+    }
+    let at = at - 1;
+    let padding = inner.len() - at - 1;
+    let value = inner[at];
+    inner.truncate(at);
+    let content_type = match ContentType::from_u8(value) {
+        Some(ContentType::ChangeCipherSpec) | None => return Err(OpenError::UnknownContentType(value)),
+        Some(found) => found,
+    };
+    if inner.is_empty() && content_type.to_u8() != OUTER_TYPE {
+        return Err(OpenError::EmptyContent(content_type));
+    }
+    Ok(Opened { content_type, content: inner, padding })
+}
+
+/// `change_cipher_spec`, which is never protected.
+const CHANGE_CIPHER_SPEC: u8 = ContentType::ChangeCipherSpec.to_u8();
+
+impl Sealer {
+    /// The whole record (header and ciphertext) for `content` of type `content_type` with `padding` zero bytes
+    /// after the type byte. It fails, and changes nothing, if the inner plaintext would be over `MAX_INNER`
+    /// bytes, or if a handshake or alert has no content, or if the sequence numbers are used up.
+    pub fn seal(&mut self, content_type: ContentType, content: &[u8], padding: usize) -> Result<Vec<u8>, SealError>
+        ensures refused {
+            (content_type ≡ types.ChangeCipherSpec)
+            → (result ≡ Err types.NotProtectable) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+            × (self.new.next ≡ self.old.next)
+        }
+        ensures sealed {
+            (n t : ℕ) → self.old.next ≡ Some n → (content_type ≢ types.ChangeCipherSpec)
+            → (content_type ≡ types.Alert → t ≡ 21) → (content_type ≡ types.Handshake → t ≡ 22)
+            → (content_type ≡ types.ApplicationData → t ≡ 23)
+            → (length content.now ≡ 0 → t ≡ 23) → length content.now + 1 + padding ≤ 16385
+            → (result ≡ Ok (specs.seal_record self.old.key self.old.iv [ 3, 3 ] n (specs.inner content.now t padding)))
+            × (specs.After self.new.next n) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+        }
+        ensures exhausted {
+            (t : ℕ) → self.old.next ≡ None → (content_type ≢ types.ChangeCipherSpec)
+            → (content_type ≡ types.Alert → t ≡ 21) → (content_type ≡ types.Handshake → t ≡ 22)
+            → (content_type ≡ types.ApplicationData → t ≡ 23)
+            → (length content.now ≡ 0 → t ≡ 23) → length content.now + 1 + padding ≤ 16385
+            → (result ≡ Err types.SequenceExhausted) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+            × (self.new.next ≡ None)
+        }
+    {
+        let type_byte = content_type.to_u8();
+        if type_byte == CHANGE_CIPHER_SPEC {
+            return Err(SealError::NotProtectable);
+        }
+        if content.is_empty() && type_byte != OUTER_TYPE {
+            return Err(SealError::EmptyContent);
+        }
+        if content.len() >= MAX_INNER || padding > MAX_INNER - 1 - content.len() {
+            return Err(SealError::TooLong);
+        }
+        let mut inner = inner_plaintext(content, type_byte, padding);
+        self.seal_into(LEGACY_BYTES, &mut inner)
+    }
+}
+
+impl Opener {
+    /// Opens one whole record: the 5 byte header and exactly the number of bytes its length field says. On any
+    /// error the `Opener` is finished (see the table in the module doc).
+    pub fn open(&mut self, record: &[u8]) -> Result<Opened, OpenError>
+        ensures closed {
+            (self.old.failed ≡ true) → (result ≡ Err types.Closed) × (self.new.failed ≡ true)
+            × (self.new.next ≡ self.old.next) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+        }
+        ensures roundtrip {
+            (n t p a b : ℕ) (c : List ℕ) → self.old.failed ≡ false → self.old.next ≡ Some n
+            → record.now ≡ specs.seal_record self.old.key self.old.iv [ a, b ] n (specs.inner c t p)
+            → 20 < t → t < 24 → (length c ≡ 0 → t ≡ 23) → length c + 1 + p ≤ 16385
+            → (is_ok result ≡ true) × (self.new.failed ≡ false) × (specs.After self.new.next n)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+            × ((o : _) → result ≡ Ok o → (o.content ≡ c) × (o.padding ≡ p)
+                × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
+                    × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
+        }
+        ensures accepted {
+            (n : ℕ) → self.old.failed ≡ false → self.old.next ≡ Some n → (o : _)
+            → result ≡ Ok o
+            → (o.content_type ≡ types.Alert →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 21 o.padding))
+            × (o.content_type ≡ types.Handshake →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 22 o.padding))
+            × (o.content_type ≡ types.ApplicationData →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 23 o.padding))
+        }
+    {
+        if self.failed {
+            return Err(OpenError::Closed);
+        }
+        let result = self.open_one(record);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn open_one(&mut self, record: &[u8]) -> Result<Opened, OpenError>
+        ensures kept { self.new.failed ≡ self.old.failed }
+        ensures roundtrip {
+            (n t p a b : ℕ) (c : List ℕ) → self.old.next ≡ Some n
+            → record.now ≡ specs.seal_record self.old.key self.old.iv [ a, b ] n (specs.inner c t p)
+            → 20 < t → t < 24 → (length c ≡ 0 → t ≡ 23) → length c + 1 + p ≤ 16385
+            → (is_ok result ≡ true) × (specs.After self.new.next n) × (self.new.key ≡ self.old.key)
+            × (self.new.iv ≡ self.old.iv)
+            × ((o : _) → result ≡ Ok o → (o.content ≡ c) × (o.padding ≡ p)
+                × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
+                    × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
+        }
+        ensures accepted {
+            (n : ℕ) → self.old.next ≡ Some n → (o : _) → result ≡ Ok o
+            → (o.content_type ≡ types.Alert →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 21 o.padding))
+            × (o.content_type ≡ types.Handshake →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 22 o.padding))
+            × (o.content_type ≡ types.ApplicationData →
+                record.now ≡ specs.seal_record self.old.key self.old.iv (take 2 (drop 1 record.now)) n
+                    (specs.inner o.content 23 o.padding))
+        }
+    {
+        if record.len() < HEADER_LEN {
+            return Err(OpenError::Malformed);
+        }
+        let header = &record[..HEADER_LEN];
+        let body = &record[HEADER_LEN..];
+        let length = usize::from(header[3]) * 256 + usize::from(header[4]);
+        if length != body.len() {
+            return Err(OpenError::Malformed);
+        }
+        if header[0] != OUTER_TYPE {
+            return Err(OpenError::NotProtected);
+        }
+        if length > MAX_PROTECTED_LEN {
+            return Err(OpenError::RecordOverflow);
+        }
+        let inner = self.open_body(header, body)?;
+        split_inner(inner)
+    }
+}
+
+impl Sealer {
+    /// After a key update (section 7.2) with `secret`, the current secret of this direction: this sealer is replaced
+    /// whole by one with the keys of the next secret, at sequence number 0. What is left of the old key, of its
+    /// counter or of anything else in it is nothing: the contract says what every field is, and none of it is said
+    /// from `self.old`.
+    pub fn rekey(&mut self, secret: &TrafficSecret)
+        ensures {
+            (self.new.key ≡ specs.write_key 32 (specs.next_traffic_secret secret.now.field-0))
+            × (self.new.iv ≡ specs.write_iv (specs.next_traffic_secret secret.now.field-0))
+            × (self.new.next ≡ Some 0)
+        }
+    {
+        *self = Sealer::new(&secret.next());
+    }
+}
+
+impl Opener {
+    /// The same for the reading half: the opener is replaced whole, at sequence number 0, and it has not failed.
+    pub fn rekey(&mut self, secret: &TrafficSecret)
+        ensures {
+            (self.new.key ≡ specs.write_key 32 (specs.next_traffic_secret secret.now.field-0))
+            × (self.new.iv ≡ specs.write_iv (specs.next_traffic_secret secret.now.field-0))
+            × (self.new.next ≡ Some 0) × (self.new.failed ≡ false)
+        }
+    {
+        *self = Opener::new(&secret.next());
     }
 }

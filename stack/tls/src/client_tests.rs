@@ -87,6 +87,9 @@ mod tests {
         alpn: Option<Vec<u8>>,
         context: Vec<u8>,
         cert_extension: bool,
+        /// The context of a `CertificateRequest`, and whether it names signature algorithms.
+        request_context: Vec<u8>,
+        request_algorithms: bool,
         empty_chain: bool,
         scheme: u16,
         bad_signature: bool,
@@ -105,6 +108,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Msg {
         Ee,
+        Request,
         Cert,
         Cv,
         Fin,
@@ -131,6 +135,8 @@ mod tests {
                 alpn: Some(b"h2".to_vec()),
                 context: Vec::new(),
                 cert_extension: false,
+                request_context: Vec::new(),
+                request_algorithms: true,
                 empty_chain: false,
                 scheme: 0x0403,
                 bad_signature: false,
@@ -215,6 +221,12 @@ mod tests {
                 Event::Alert(alert) | Event::UnprotectedAlert(alert) => self.alerts.push(alert),
                 Event::Message(message) => match self.phase {
                     Phase::Hello => self.on_hello(message.as_bytes()),
+                    Phase::WaitFinished if message.msg_type() == ht::CERTIFICATE => {
+                        assert!(self.o.order.contains(&Msg::Request), "a certificate that nobody asked for");
+                        assert_eq!(message.body(), [0, 0, 0, 0], "no context and no certificate");
+                        self.client_messages.push(message.msg_type());
+                        self.transcript.add(message.as_bytes()).unwrap();
+                    }
                     Phase::WaitFinished => {
                         self.client_messages.push(message.msg_type());
                         assert_eq!(message.msg_type(), ht::FINISHED);
@@ -312,6 +324,9 @@ mod tests {
             let (client_hs, server_hs) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
             self.layer.write_handshake(&server_hello).unwrap();
             self.layer.write_compatibility_ccs().unwrap();
+            if let Some(suite) = crate::schedule::Suite::from_code(self.o.suite) {
+                self.layer.set_suite(suite);
+            }
             self.layer.set_write_keys(&server_hs);
             self.layer.set_read_keys(&client_hs).unwrap();
             let mut finished_hash = None;
@@ -325,6 +340,22 @@ mod tests {
                             list.push(Extension { kind: *kind, data });
                         }
                         server::write_encrypted_extensions(&list).unwrap()
+                    }
+                    Msg::Request => {
+                        let algorithms = [0, 2, 4, 3];
+                        // (an extension that the client does not know is passed over)
+                        let mut list = vec![Extension { kind: 0xfafa, data: &[1] }];
+                        if self.o.request_algorithms {
+                            list.push(Extension { kind: types::SIGNATURE_ALGORITHMS, data: &algorithms });
+                        }
+                        let mut w = crate::reader::Writer::new();
+                        w.vec(1, 0, |w| {
+                            w.bytes(&self.o.request_context);
+                            Ok(())
+                        })
+                        .unwrap();
+                        extension::write_extensions(&mut w, &list).unwrap();
+                        handshake::write_message(ht::CERTIFICATE_REQUEST, &w.finish()).unwrap()
                     }
                     Msg::Cert => {
                         let chain = server_harness::chain();
@@ -464,7 +495,7 @@ mod tests {
         let out = c.output();
         let hello = ClientHello::parse_message(&out[5..]).expect("the strict reader takes it");
         assert_eq!((out[0], out[1..3].to_vec()), (22, vec![3, 3]));
-        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [CIPHER_SUITE]);
+        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [0x1303, 0x1301]);
         assert_eq!(hello.supported_versions.unwrap().iter().collect::<Vec<_>>(), [0x0304]);
         assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
         assert_eq!(hello.signature_algorithms.unwrap().iter().collect::<Vec<_>>(), [ECDSA_SECP256R1_SHA256]);
@@ -774,7 +805,7 @@ mod tests {
     #[test]
     fn a_server_hello_with_a_bad_field_is_refused_with_the_alert_of_that_field() {
         let cases: [(&str, Box<dyn Fn(&mut Opts)>, A); 9] = [
-            ("a suite that was not offered", Box::new(|o| o.suite = 0x1301), A::IllegalParameter),
+            ("a suite that was not offered", Box::new(|o| o.suite = 0x1302), A::IllegalParameter),
             ("a group that was not sent", Box::new(|o| o.group = 0x0018), A::IllegalParameter),
             ("a short share", Box::new(|o| o.share = Some(vec![5; 31])), A::IllegalParameter),
             ("an all-zero share", Box::new(|o| o.share = Some(vec![0; 32])), A::IllegalParameter),
@@ -789,6 +820,12 @@ mod tests {
             change(&mut o);
             assert_eq!(alert_of(o), alert, "{what}");
         }
+        // A retry request with such a suite is refused by itself: no second hello answers it.
+        let mut o = Opts::honest();
+        (o.suite, o.retries, o.retry_group, o.retry_cookie) = (0x1302, 1, None, Some(vec![7]));
+        let (mut c, mut f) = (client(), Fake::new(o));
+        let request = f.on_bytes(&c.output());
+        assert!(feed(&mut c, &request, 1 << 20).is_err(), "the retry request was taken");
     }
 
     #[test]
@@ -918,6 +955,127 @@ mod tests {
             // (a request that asks for nothing would otherwise fail later, at the ServerHello, with the same alert)
             assert!(failed.reason.contains(reason), "{failed:?}");
         }
+    }
+
+    fn asks_for_a_certificate() -> Opts {
+        let mut o = Opts::honest();
+        o.order = vec![Msg::Ee, Msg::Request, Msg::Cert, Msg::Cv, Msg::Fin];
+        o
+    }
+
+    #[test]
+    fn a_server_that_asks_for_a_certificate_gets_an_empty_one_and_the_handshake_ends() {
+        for chunk in CHUNKS {
+            let mut c = client();
+            let mut f = Fake::new(asks_for_a_certificate());
+            handshake_with(&mut c, &mut f, chunk).unwrap();
+            assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+            assert_eq!(f.client_messages, [ht::CERTIFICATE, ht::FINISHED]);
+            assert_eq!(f.client_finished, Some(true));
+            assert_eq!(c.write(b"ping"), Ok(4));
+            f.on_bytes(&c.output());
+            assert_eq!(f.data, b"ping");
+            assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+        }
+    }
+
+    #[test]
+    fn a_certificate_request_with_a_context_or_without_algorithms_is_refused() {
+        let mut o = asks_for_a_certificate();
+        o.request_context = vec![1];
+        assert_eq!(alert_of(o), A::IllegalParameter);
+        let mut o = asks_for_a_certificate();
+        o.request_algorithms = false;
+        assert_eq!(alert_of(o), A::MissingExtension);
+    }
+
+    #[test]
+    fn a_certificate_request_is_taken_once_and_only_before_the_certificate() {
+        for order in [
+            vec![Msg::Ee, Msg::Request, Msg::Request, Msg::Cert, Msg::Cv, Msg::Fin],
+            vec![Msg::Ee, Msg::Cert, Msg::Request, Msg::Cv, Msg::Fin],
+            vec![Msg::Ee, Msg::Cert, Msg::Cv, Msg::Request, Msg::Fin],
+        ] {
+            let mut o = Opts::honest();
+            o.order = order.clone();
+            assert_eq!(alert_of(o), A::UnexpectedMessage, "{order:?}");
+        }
+    }
+
+    /// A client and a fake server in AES-128-GCM, both with `left` records to go on the client's first key.
+    fn near_the_limit(left: u64) -> (ClientConnection, Fake) {
+        let mut o = Opts::honest();
+        o.suite = 0x1301;
+        let mut c = client();
+        let mut f = Fake::new(o);
+        handshake_with(&mut c, &mut f, 1 << 20).unwrap();
+        let sequence = crate::record::AES_GCM_RECORDS - left;
+        harness::skip_to(&mut c, sequence);
+        f.layer.skip_to(None, Some(sequence));
+        (c, f)
+    }
+
+    #[test]
+    fn an_aes_gcm_connection_changes_its_key_before_the_limit_and_goes_on() {
+        let (mut c, mut f) = near_the_limit(2);
+        for piece in [b"a", b"b", b"c", b"d"] {
+            assert_eq!(c.write(piece), Ok(1));
+            f.on_bytes(&c.output());
+        }
+        assert_eq!(f.data, b"abcd");
+        // One update, in the last record that the first key had room for.
+        assert_eq!(f.client_messages, [ht::FINISHED, ht::KEY_UPDATE]);
+        assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+    }
+
+    #[test]
+    fn a_write_of_several_records_that_would_cross_the_limit_changes_the_key_first() {
+        let (mut c, mut f) = near_the_limit(3);
+        let data = vec![7u8; 3 * (1 << 14)];
+        assert_eq!(c.write(&data), Ok(data.len()));
+        f.on_bytes(&c.output());
+        assert_eq!(f.data, data);
+        assert_eq!(f.client_messages, [ht::FINISHED, ht::KEY_UPDATE]);
+    }
+
+    #[test]
+    fn the_close_after_the_last_write_under_a_key_still_fits() {
+        let (mut c, mut f) = near_the_limit(2);
+        assert_eq!(c.write(b"a"), Ok(1));
+        c.close();
+        f.on_bytes(&c.output());
+        assert_eq!(f.alerts.len(), 1, "{:?}", f.alerts);
+        assert_eq!(f.client_messages, [ht::FINISHED]);
+    }
+
+    #[test]
+    fn a_server_that_picks_aes_128_gcm_is_talked_to_in_it() {
+        let mut o = Opts::honest();
+        o.suite = 0x1301;
+        let mut c = client();
+        let mut f = Fake::new(o);
+        handshake_with(&mut c, &mut f, 7).unwrap();
+        assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+        assert_eq!(f.client_finished, Some(true));
+        assert_eq!(c.write(b"ping"), Ok(4));
+        f.on_bytes(&c.output());
+        assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+    }
+
+    #[test]
+    fn the_suite_of_the_server_hello_must_be_that_of_the_retry_request() {
+        let mut o = Opts::honest();
+        o.retries = 1;
+        o.retry_group = None;
+        o.retry_cookie = Some(vec![7, 7]);
+        let mut c = client();
+        let mut f = Fake::new(o);
+        let request = f.on_bytes(&c.output());
+        feed(&mut c, &request, 1 << 20).unwrap();
+        f.o.suite = 0x1301;
+        let answer = f.on_bytes(&c.output());
+        let failed = feed(&mut c, &answer, 1 << 20).expect_err("the client must refuse");
+        assert_eq!(failed.alert.description, A::IllegalParameter);
     }
 
     #[test]
@@ -1505,10 +1663,9 @@ mod tests {
         harness::also_allow(&mut c, 0x001c);
         // The hello goes out as the trace has it (the record header of the trace says 3.1, ours 3.3).
         assert_eq!(c.output()[5..], hello[..]);
-        for message in [server_hello.clone()].into_iter().chain(messages(&flight)) {
-            let mut reader = MessageReader::new(1 << 20);
-            reader.feed(&message).unwrap();
-            c.on_message(reader.next_message().unwrap().unwrap()).unwrap();
+        // The server's two records as they came over the wire: the second is under AES-128-GCM.
+        for record in [items(3, "server")[0].record, items(3, "server")[1].record] {
+            feed(&mut c, &unhex(record), 1 << 20).unwrap();
         }
         assert_eq!(c.status(), Status::Connected { alpn: None });
         // The bytes that were signed: the hash is made here from the messages of the trace.
@@ -1524,7 +1681,9 @@ mod tests {
         // Our Finished, opened with the client handshake traffic secret of the RFC, is the Finished of the trace.
         let secret = TrafficSecret::from_bytes(unhex(trace.client_handshake_traffic).try_into().unwrap());
         let out = c.output();
-        let mut opener = crate::record::Opener::new(&secret);
+        let mut opener = crate::record::GcmOpener::new(&secret);
+        // The trace is one of TLS_AES_128_GCM_SHA256, so the record is that of the RFC to the byte.
+        assert_eq!(out, unhex(items(3, "client")[1].record));
         let opened = opener.open(&out).unwrap();
         assert_eq!(opened.content_type, crate::plaintext::ContentType::Handshake);
         assert_eq!(opened.content, finished);

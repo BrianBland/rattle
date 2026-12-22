@@ -13,6 +13,7 @@ from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Numbers.Int use SomeIf
 from Rattle.hkdf.specs use expand_label, extract
 from Rattle.sha256.specs use sha256
+from Rattle.aead.specs use crypt, crypt_involutive, crypt_length, mac, mac_length, sealed
 from RattleGenerated.Prelude use Option
 from native.List use length, replicate
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -127,6 +128,29 @@ header version len = [ 23 ] ++ version ++ [ len / 256, len % 256 ]
 -- wrap". `After next n` says that `next` is what follows the use of n: n + 1 if that is a 64-bit number, else nothing.
 abbrev pub After : (next : Option ℕ) (n : ℕ) → Type 0
 After next n = SomeIf next (n + 1 < 2 ^ 64) (n + 1)
+
+-- 5.4: struct { opaque content[TLSPlaintext.length]; ContentType type; uint8 zeros[length_of_padding]; } TLSInnerPlaintext.
+abbrev pub inner : (content : List ℕ) (type padding : ℕ) → List ℕ
+inner content type padding = content ++ (type ∷ replicate padding 0)
+
+-- 5.2 and 5.3: the record that the sealer with this key and IV makes of an inner plaintext with the sequence number n:
+-- the header (the additional data), then the AEAD_CHACHA20_POLY1305 of the inner plaintext under the nonce of n.
+abbrev pub seal_record : (key iv version : List ℕ) (n : ℕ) (inner : List ℕ) → List ℕ
+seal_record key iv version n inner =
+    header version (length inner + 16) ++ sealed key (nonce iv n) (header version (length inner + 16)) inner
+
+-- What the proofs of opening take from an AEAD: the same function decrypts as encrypts (applied twice it gives the input
+-- back), it keeps the length, and a tag is 16 bytes. For AEAD_CHACHA20_POLY1305, the one of `stack/crypto/aead`, these
+-- are theorems (`chacha20_poly1305` below, from `crypt_involutive`, `crypt_length` and `mac_length`). For another AEAD,
+-- AES-GCM for one, a theorem about it takes this type as a premise and nobody has proved it here.
+abbrev pub AeadAssumption : Type 0
+AeadAssumption =
+    ((key nonce plain : List ℕ) → crypt key nonce (crypt key nonce plain) ≡ plain)
+    × ((key nonce plain : List ℕ) → length (crypt key nonce plain) ≡ length plain)
+    × ((key nonce aad ciphertext : List ℕ) → length (mac key nonce aad ciphertext) ≡ 16)
+
+pub chacha20_poly1305 : AeadAssumption
+chacha20_poly1305 = (crypt_involutive, crypt_length, mac_length)
 
 -- These evaluate the schedule on RFC 8448, section 3, which prints each secret of a simple handshake, and AnTT
 -- checks each by computing both sides. Each starts from the secret that the RFC prints before it, so each is a short

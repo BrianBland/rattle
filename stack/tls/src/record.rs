@@ -1,4 +1,5 @@
-//! Protecting and opening TLS 1.3 records with ChaCha20-Poly1305 (RFC 9846 sections 5.2, 5.3 and 5.4).
+//! Protecting and opening TLS 1.3 records with ChaCha20-Poly1305 or AES-128-GCM (RFC 9846 sections 5.2, 5.3 and
+//! 5.4).
 //!
 //! After the first keys are set, every record is a `TLSCiphertext`: a 5 byte header and the AEAD output.
 //!
@@ -89,13 +90,17 @@
 //! and the keys are not wiped from memory.
 //!
 //! Status: plain Rust, tested against records made by OpenSSL (both sides of two sessions, byte for byte) and
-//! the cases in the tests below. The nonce, the header, the counter and `seal_into` / `open_body` are also proved
-//! (`stack/crypto/tls/src/record.rt`, README of `stack/crypto`); `seal`, `open` and the rest are not.
+//! the cases in the tests below. For ChaCha20-Poly1305 the nonce, the header, the counter, `seal`, `open` (a record
+//! opens to what was sealed, and nothing opens that was not) and `rekey` are proved (`stack/crypto/tls/src/record.rt`,
+//! README of `stack/crypto`). **AES-128-GCM is not proved:** `GcmSealer` and `GcmOpener` below the proved text repeat
+//! its checks around `crypto::gcm`, which has no specification in AnTT yet, and use the proved `nonce`, `header`,
+//! `after`, `inner_plaintext` and `split_inner`. `SuiteSealer` and `SuiteOpener` pick one of the two.
 
 use crate::error::AlertDescription;
 use crate::plaintext::{ContentType, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN, MAX_PROTECTED_LEN};
-use crate::schedule::{Keys, TrafficSecret, IV_LEN, KEY_LEN};
+use crate::schedule::{Keys, Suite, TrafficSecret, IV_LEN, KEY_LEN};
 use crypto::aead;
+use crypto::gcm::Aes128Gcm;
 use std::fmt;
 // The record header and the two length limits are those of `plaintext` (HEADER_LEN, MAX_PLAINTEXT_LEN = 2^14,
 // MAX_PROTECTED_LEN = 2^14 + 256), and so is `ContentType`: there is one of each in the crate.
@@ -167,6 +172,17 @@ fn after(sequence: u64) -> Option<u64> {
     sequence.checked_add(1)
 }
 
+/// The inner plaintext of section 5.4: the content, the type byte and `padding` zero bytes.
+fn inner_plaintext(content: &[u8], type_byte: u8, padding: usize) -> Vec<u8> {
+    let mut inner = Vec::with_capacity(content.len() + 1 + padding);
+    inner.extend_from_slice(content);
+    inner.push(type_byte);
+    for _ in 0..padding {
+        inner.push(0);
+    }
+    inner
+}
+
 /// The writing half of a direction.
 pub struct Sealer {
     key: [u8; KEY_LEN],
@@ -233,6 +249,123 @@ impl Opener {
         Ok(inner)
     }
 }
+
+/// What `Opener::open` found in a record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub content_type: ContentType,
+    pub content: Vec<u8>,
+    /// How many zero bytes of padding followed the content type.
+    pub padding: usize,
+}
+
+/// The number of bytes up to and with the last one that is not zero (0 if all are zero).
+fn last_nonzero(inner: &[u8]) -> usize {
+    let mut at = inner.len();
+    while at > 0 && inner[at - 1] == 0 {
+        at -= 1;
+    }
+    at
+}
+
+/// Takes the content type and the padding off an inner plaintext (section 5.4: from the end, the first byte that
+/// is not zero is the type).
+fn split_inner(mut inner: Vec<u8>) -> Result<Opened, OpenError> {
+    if inner.len() > MAX_INNER {
+        return Err(OpenError::RecordOverflow);
+    }
+    let at = last_nonzero(&inner);
+    if at == 0 {
+        return Err(OpenError::NoContentType);
+    }
+    let at = at - 1;
+    let padding = inner.len() - at - 1;
+    let value = inner[at];
+    inner.truncate(at);
+    let content_type = match ContentType::from_u8(value) {
+        Some(ContentType::ChangeCipherSpec) | None => return Err(OpenError::UnknownContentType(value)),
+        Some(found) => found,
+    };
+    if inner.is_empty() && content_type.to_u8() != OUTER_TYPE {
+        return Err(OpenError::EmptyContent(content_type));
+    }
+    Ok(Opened { content_type, content: inner, padding })
+}
+
+/// `change_cipher_spec`, which is never protected.
+const CHANGE_CIPHER_SPEC: u8 = ContentType::ChangeCipherSpec.to_u8();
+
+impl Sealer {
+    /// The whole record (header and ciphertext) for `content` of type `content_type` with `padding` zero bytes
+    /// after the type byte. It fails, and changes nothing, if the inner plaintext would be over `MAX_INNER`
+    /// bytes, or if a handshake or alert has no content, or if the sequence numbers are used up.
+    pub fn seal(&mut self, content_type: ContentType, content: &[u8], padding: usize) -> Result<Vec<u8>, SealError> {
+        let type_byte = content_type.to_u8();
+        if type_byte == CHANGE_CIPHER_SPEC {
+            return Err(SealError::NotProtectable);
+        }
+        if content.is_empty() && type_byte != OUTER_TYPE {
+            return Err(SealError::EmptyContent);
+        }
+        if content.len() >= MAX_INNER || padding > MAX_INNER - 1 - content.len() {
+            return Err(SealError::TooLong);
+        }
+        let mut inner = inner_plaintext(content, type_byte, padding);
+        self.seal_into(LEGACY_BYTES, &mut inner)
+    }
+}
+
+impl Opener {
+    /// Opens one whole record: the 5 byte header and exactly the number of bytes its length field says. On any
+    /// error the `Opener` is finished (see the table in the module doc).
+    pub fn open(&mut self, record: &[u8]) -> Result<Opened, OpenError> {
+        if self.failed {
+            return Err(OpenError::Closed);
+        }
+        let result = self.open_one(record);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn open_one(&mut self, record: &[u8]) -> Result<Opened, OpenError> {
+        if record.len() < HEADER_LEN {
+            return Err(OpenError::Malformed);
+        }
+        let header = &record[..HEADER_LEN];
+        let body = &record[HEADER_LEN..];
+        let length = usize::from(header[3]) * 256 + usize::from(header[4]);
+        if length != body.len() {
+            return Err(OpenError::Malformed);
+        }
+        if header[0] != OUTER_TYPE {
+            return Err(OpenError::NotProtected);
+        }
+        if length > MAX_PROTECTED_LEN {
+            return Err(OpenError::RecordOverflow);
+        }
+        let inner = self.open_body(header, body)?;
+        split_inner(inner)
+    }
+}
+
+impl Sealer {
+    /// After a key update (section 7.2) with `secret`, the current secret of this direction: this sealer is replaced
+    /// whole by one with the keys of the next secret, at sequence number 0. What is left of the old key, of its
+    /// counter or of anything else in it is nothing: the contract says what every field is, and none of it is said
+    /// from `self.old`.
+    pub fn rekey(&mut self, secret: &TrafficSecret) {
+        *self = Sealer::new(&secret.next());
+    }
+}
+
+impl Opener {
+    /// The same for the reading half: the opener is replaced whole, at sequence number 0, and it has not failed.
+    pub fn rekey(&mut self, secret: &TrafficSecret) {
+        *self = Opener::new(&secret.next());
+    }
+}
 // END tls/src/record.rt
 
 impl fmt::Display for SealError {
@@ -281,36 +414,16 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// What `Opener::open` found in a record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opened {
-    pub content_type: ContentType,
-    pub content: Vec<u8>,
-    /// How many zero bytes of padding followed the content type.
-    pub padding: usize,
-}
 impl Sealer {
-    /// The whole record (header and ciphertext) for `content` of type `content_type` with `padding` zero bytes
-    /// after the type byte. It fails, and changes nothing, if the inner plaintext would be over `MAX_INNER`
-    /// bytes, or if a handshake or alert has no content, or if the sequence numbers are used up.
-    pub fn seal(&mut self, content_type: ContentType, content: &[u8], padding: usize) -> Result<Vec<u8>, SealError> {
-        if content_type == ContentType::ChangeCipherSpec {
-            return Err(SealError::NotProtectable);
-        }
-        if content.is_empty() && content_type != ContentType::ApplicationData {
-            return Err(SealError::EmptyContent);
-        }
-        let inner_len = content
-            .len()
-            .checked_add(1)
-            .and_then(|n| n.checked_add(padding))
-            .filter(|&n| n <= MAX_INNER)
-            .ok_or(SealError::TooLong)?;
-        let mut inner = Vec::with_capacity(inner_len + TAG_LEN);
-        inner.extend_from_slice(content);
-        inner.push(content_type.to_u8());
-        inner.resize(inner_len, 0);
-        self.seal_inner(LEGACY_BYTES, inner)
+    /// How many more records this key seals.
+    pub fn records_left(&self) -> u64 {
+        self.next.map_or(0, |next| (u64::MAX - next).saturating_add(1))
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
     }
 
     /// A sealer at a given sequence number, for the tests.
@@ -319,21 +432,108 @@ impl Sealer {
         Sealer { next: Some(sequence), ..Sealer::new(secret) }
     }
 
-    /// `seal_into` for an inner plaintext that is passed by value.
+    /// `seal_into` for an inner plaintext that is passed by value, for the tests.
+    #[cfg(test)]
     fn seal_inner(&mut self, version: [u8; 2], mut inner: Vec<u8>) -> Result<Vec<u8>, SealError> {
         self.seal_into(version, &mut inner)
     }
 }
 
 impl Opener {
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
+    }
+
     /// An opener at a given sequence number, for the tests.
     #[cfg(test)]
     pub(crate) fn starting_at(secret: &TrafficSecret, sequence: u64) -> Opener {
         Opener { next: Some(sequence), ..Opener::new(secret) }
     }
+}
 
-    /// Opens one whole record: the 5 byte header and exactly the number of bytes its length field says. On any
-    /// error the `Opener` is finished (see the table in the module doc).
+/// How many records one AES-GCM key seals. RFC 9846 section 5.5 puts the limit at 2^24.5 records of full size; a
+/// [`GcmSealer`] refuses the record with this sequence number and every one after it, as when the numbers are used up.
+pub const AES_GCM_RECORDS: u64 = 1 << 24;
+
+/// The writing half of a direction under `TLS_AES_128_GCM_SHA256`. Not proved (see the module doc).
+pub struct GcmSealer {
+    cipher: Aes128Gcm,
+    iv: [u8; IV_LEN],
+    /// The sequence number of the next record, or `None` when all have been used.
+    next: Option<u64>,
+}
+
+impl GcmSealer {
+    /// A sealer with the AES-128 keys of `secret`, at sequence number 0.
+    pub fn new(secret: &TrafficSecret) -> GcmSealer {
+        let (key, iv) = secret.aes_128_keys();
+        GcmSealer { cipher: Aes128Gcm::new(&key), iv, next: Some(0) }
+    }
+
+    /// As [`Sealer::seal`]: the same refusals, in the same order, and then the limit of the key.
+    pub fn seal(&mut self, content_type: ContentType, content: &[u8], padding: usize) -> Result<Vec<u8>, SealError> {
+        if content_type == ContentType::ChangeCipherSpec {
+            return Err(SealError::NotProtectable);
+        }
+        if content.is_empty() && content_type != ContentType::ApplicationData {
+            return Err(SealError::EmptyContent);
+        }
+        if content.len() >= MAX_INNER || padding > MAX_INNER - 1 - content.len() {
+            return Err(SealError::TooLong);
+        }
+        let sequence = self.next.ok_or(SealError::SequenceExhausted)?;
+        if sequence >= AES_GCM_RECORDS {
+            return Err(SealError::SequenceExhausted);
+        }
+        let mut inner = inner_plaintext(content, content_type.to_u8(), padding);
+        let header = header(LEGACY_BYTES, inner.len() + TAG_LEN);
+        let nonce = nonce(&self.iv, sequence);
+        self.cipher.seal_in_place(&nonce, &header, &mut inner).map_err(|_| SealError::TooLong)?;
+        self.next = after(sequence);
+        let mut record = Vec::with_capacity(HEADER_LEN + inner.len());
+        record.extend_from_slice(&header);
+        record.extend_from_slice(&inner);
+        Ok(record)
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
+    }
+
+    /// How many more records this key seals.
+    pub fn records_left(&self) -> u64 {
+        self.next.map_or(0, |n| AES_GCM_RECORDS.saturating_sub(n))
+    }
+}
+
+/// The reading half of a direction under `TLS_AES_128_GCM_SHA256`. Not proved (see the module doc).
+pub struct GcmOpener {
+    cipher: Aes128Gcm,
+    iv: [u8; IV_LEN],
+    /// The sequence number of the next record, or `None` when all have been used.
+    next: Option<u64>,
+    /// Set by the first error: nothing is read after it.
+    failed: bool,
+}
+
+impl GcmOpener {
+    /// An opener with the AES-128 keys of `secret`, at sequence number 0.
+    pub fn new(secret: &TrafficSecret) -> GcmOpener {
+        let (key, iv) = secret.aes_128_keys();
+        GcmOpener { cipher: Aes128Gcm::new(&key), iv, next: Some(0), failed: false }
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
+    }
+
+    /// As [`Opener::open`]: one whole record, and the opener is finished after an error.
     pub fn open(&mut self, record: &[u8]) -> Result<Opened, OpenError> {
         if self.failed {
             return Err(OpenError::Closed);
@@ -349,8 +549,9 @@ impl Opener {
         if record.len() < HEADER_LEN {
             return Err(OpenError::Malformed);
         }
-        let (header, body) = record.split_at(HEADER_LEN);
-        let length = (usize::from(header[3]) << 8) | usize::from(header[4]);
+        let header = &record[..HEADER_LEN];
+        let body = &record[HEADER_LEN..];
+        let length = usize::from(header[3]) * 256 + usize::from(header[4]);
         if length != body.len() {
             return Err(OpenError::Malformed);
         }
@@ -360,31 +561,86 @@ impl Opener {
         if length > MAX_PROTECTED_LEN {
             return Err(OpenError::RecordOverflow);
         }
-        let inner = self.open_body(header, body)?;
+        let sequence = self.next.ok_or(OpenError::SequenceExhausted)?;
+        let mut inner = body.to_vec();
+        let nonce = nonce(&self.iv, sequence);
+        self.cipher.open_in_place(&nonce, header, &mut inner).map_err(|_| OpenError::BadRecordMac)?;
+        self.next = after(sequence);
         split_inner(inner)
     }
 }
 
-/// Takes the content type and the padding off an inner plaintext (section 5.4: from the end, the first byte that
-/// is not zero is the type).
-fn split_inner(mut inner: Vec<u8>) -> Result<Opened, OpenError> {
-    if inner.len() > MAX_INNER {
-        return Err(OpenError::RecordOverflow);
+/// The writing half under the suite that was chosen.
+pub enum SuiteSealer {
+    ChaCha(Sealer),
+    Aes128(GcmSealer),
+}
+
+impl SuiteSealer {
+    /// A sealer at sequence number 0 with the keys of `secret` for `suite`.
+    pub fn new(suite: Suite, secret: &TrafficSecret) -> SuiteSealer {
+        match suite {
+            Suite::ChaCha20Poly1305 => SuiteSealer::ChaCha(Sealer::new(secret)),
+            Suite::Aes128Gcm => SuiteSealer::Aes128(GcmSealer::new(secret)),
+        }
     }
-    let Some(at) = inner.iter().rposition(|&b| b != 0) else {
-        return Err(OpenError::NoContentType);
-    };
-    let padding = inner.len() - at - 1;
-    let value = inner[at];
-    inner.truncate(at);
-    let content_type = match ContentType::from_u8(value) {
-        Some(found) if found != ContentType::ChangeCipherSpec => found,
-        _ => return Err(OpenError::UnknownContentType(value)),
-    };
-    if inner.is_empty() && content_type != ContentType::ApplicationData {
-        return Err(OpenError::EmptyContent(content_type));
+
+    pub fn seal(&mut self, content_type: ContentType, content: &[u8], padding: usize) -> Result<Vec<u8>, SealError> {
+        match self {
+            SuiteSealer::ChaCha(sealer) => sealer.seal(content_type, content, padding),
+            SuiteSealer::Aes128(sealer) => sealer.seal(content_type, content, padding),
+        }
     }
-    Ok(Opened { content_type, content: inner, padding })
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        match self {
+            SuiteSealer::ChaCha(sealer) => sealer.skip_to(sequence),
+            SuiteSealer::Aes128(sealer) => sealer.skip_to(sequence),
+        }
+    }
+
+    /// How many more records this key seals. The caller changes its key while this write and the `KeyUpdate`, which
+    /// is itself a record under the old key, still fit.
+    pub fn records_left(&self) -> u64 {
+        match self {
+            SuiteSealer::ChaCha(sealer) => sealer.records_left(),
+            SuiteSealer::Aes128(sealer) => sealer.records_left(),
+        }
+    }
+}
+
+/// The reading half under the suite that was chosen.
+pub enum SuiteOpener {
+    ChaCha(Opener),
+    Aes128(GcmOpener),
+}
+
+impl SuiteOpener {
+    /// An opener at sequence number 0 with the keys of `secret` for `suite`.
+    pub fn new(suite: Suite, secret: &TrafficSecret) -> SuiteOpener {
+        match suite {
+            Suite::ChaCha20Poly1305 => SuiteOpener::ChaCha(Opener::new(secret)),
+            Suite::Aes128Gcm => SuiteOpener::Aes128(GcmOpener::new(secret)),
+        }
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        match self {
+            SuiteOpener::ChaCha(opener) => opener.skip_to(sequence),
+            SuiteOpener::Aes128(opener) => opener.skip_to(sequence),
+        }
+    }
+
+    pub fn open(&mut self, record: &[u8]) -> Result<Opened, OpenError> {
+        match self {
+            SuiteOpener::ChaCha(opener) => opener.open(record),
+            SuiteOpener::Aes128(opener) => opener.open(record),
+        }
+    }
 }
 
 macro_rules! no_keys_in_debug {
@@ -397,7 +653,25 @@ macro_rules! no_keys_in_debug {
     )*};
 }
 
-no_keys_in_debug!(Sealer, Opener);
+no_keys_in_debug!(Sealer, Opener, GcmSealer, GcmOpener);
+
+impl fmt::Debug for SuiteSealer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SuiteSealer::ChaCha(sealer) => write!(f, "SuiteSealer::ChaCha({sealer:?})"),
+            SuiteSealer::Aes128(sealer) => write!(f, "SuiteSealer::Aes128({sealer:?})"),
+        }
+    }
+}
+
+impl fmt::Debug for SuiteOpener {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SuiteOpener::ChaCha(opener) => write!(f, "SuiteOpener::ChaCha({opener:?})"),
+            SuiteOpener::Aes128(opener) => write!(f, "SuiteOpener::Aes128({opener:?})"),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -407,6 +681,46 @@ mod tests {
 
     fn secret(n: u8) -> TrafficSecret {
         TrafficSecret::from_bytes([n; 32])
+    }
+
+
+    #[test]
+    fn an_aes_gcm_key_stops_sealing_at_its_limit_and_a_chacha_key_does_not() {
+        let data = ContentType::ApplicationData;
+        let mut aes = GcmSealer::new(&secret(1));
+        aes.next = Some(AES_GCM_RECORDS - 1);
+        assert_eq!(aes.records_left(), 1);
+        assert!(aes.seal(data, b"last", 0).is_ok());
+        assert_eq!(aes.records_left(), 0);
+        assert_eq!(aes.seal(data, b"over", 0), Err(SealError::SequenceExhausted));
+        let mut chacha = Sealer::starting_at(&secret(1), AES_GCM_RECORDS);
+        assert!(chacha.seal(data, b"on", 0).is_ok());
+    }
+
+    #[test]
+    fn the_two_suites_do_not_open_each_others_records() {
+        let record = GcmSealer::new(&secret(1)).seal(ContentType::ApplicationData, b"x", 0).unwrap();
+        assert!(GcmOpener::new(&secret(1)).open(&record).is_ok());
+        assert!(matches!(Opener::new(&secret(1)).open(&record), Err(OpenError::BadRecordMac)));
+        let record = Sealer::new(&secret(1)).seal(ContentType::ApplicationData, b"x", 0).unwrap();
+        assert!(matches!(GcmOpener::new(&secret(1)).open(&record), Err(OpenError::BadRecordMac)));
+    }
+
+    #[test]
+    fn the_gcm_halves_refuse_what_the_proved_halves_refuse() {
+        let mut s = GcmSealer::new(&secret(2));
+        assert_eq!(s.seal(ContentType::ChangeCipherSpec, b"x", 0), Err(SealError::NotProtectable));
+        assert_eq!(s.seal(ContentType::Alert, b"", 0), Err(SealError::EmptyContent));
+        assert_eq!(s.seal(ContentType::ApplicationData, &vec![0; MAX_INNER], 0), Err(SealError::TooLong));
+        assert_eq!(s.seal(ContentType::ApplicationData, b"a", MAX_INNER - 1), Err(SealError::TooLong));
+        let mut o = GcmOpener::new(&secret(2));
+        let good = GcmSealer::new(&secret(2)).seal(ContentType::Handshake, b"hello", 3).unwrap();
+        let mut bad = good.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        assert_eq!(o.open(&bad), Err(OpenError::BadRecordMac));
+        assert_eq!(o.open(&good), Err(OpenError::Closed));
+        let opened = GcmOpener::new(&secret(2)).open(&good).unwrap();
+        assert_eq!((opened.content_type, opened.content, opened.padding), (ContentType::Handshake, b"hello".to_vec(), 3));
     }
 
     /// A pair that talk to each other.
