@@ -950,3 +950,4 @@ files:
   - {"path": "rattle/tests/config/search_depth.sh", "change": "edited", "why": "The errors it checks carry a code now (`error[moved-value]:`)"}
   - {"path": "rattle/compiler/cli/src/queries.rt", "change": "edited", "why": "`--print compiler-path` builds its answer without `format!` of a path, so the proof that it never panics goes through"}
   - {"path": "rattle/compiler/cli/proofs/Answers/Render.antt", "change": "edited", "why": "The proof names the loop's `Some` as `in-Some-next`, since the match on the error code took `in-Some`"}
+  - {"path": "rattle/compiler/cli/rattle/src/lint/imports.rt", "change": "edited", "why": "`is_named` asks for `super` and `crate` with `||`, since the proof could not bound the sum of two counts"}
