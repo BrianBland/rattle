@@ -570,7 +570,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque.rt", "change": "edited", "why": "`mod lending` for `push_front_mut`, `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Deque.antt", "change": "edited", "why": "`pub mod Lending`: the answers for `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/compiler/syntax/src/view/items.rt", "change": "edited", "why": "The `Attribute` view says whether the attribute has arguments, for resolve's checks of `#[ignore]` and `#[should_panic]`"}
-  - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229)"}
+  - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229); `is_fieldless` is a loop, whose goals the default tactic proves"}
   - {"path": "rattle/tests/language/tags/src/main.rt", "change": "edited", "why": "Test `repr(C)` and `repr(C, u8)` enums without fields (#229)"}
   - {"path": "rattle/compiler/resolve/src/macros/whereabouts.rt", "change": "edited", "why": "Carry each `include_bytes!` file's bytes to expansion and write them as a `b\"...\"` literal (#231)"}
   - {"path": "rattle/compiler/syntax/expand/src/splice.rt", "change": "edited", "why": "The `Bytes` question that `include_bytes!` asks (#231)"}
