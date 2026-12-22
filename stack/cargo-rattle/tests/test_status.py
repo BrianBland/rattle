@@ -18,7 +18,8 @@ import unittest
 from pathlib import Path
 
 from test_cargo_rattle import cargo_rattle, run_cargo_rattle
-from test_prove import ProveBase, seal
+from test_prove import Exec, ProveBase, seal
+from unittest import mock
 
 # One function of each kind: it states a contract, it states none, it is foreign. A test, a
 # comment and a string hold text that looks like functions and must not be listed.
@@ -61,12 +62,53 @@ def write_package(folder, crates, files):
         file.write_text(text, encoding="utf-8")
 
 
+def exports_json(names):
+    """What the theorem step writes into the module of a crate's source: an `interface` line that
+    lists the spelling of each function (and, here as there, of things that are not functions)."""
+    items = [{"fixity": None, "global": i, "pub": True, "spelling": n, "unfoldable": True}
+             for i, n in enumerate(names)]
+    return json.dumps({"derived": [], "exports": items, "globals": [], "modules": [], "takes": 1, "uses": []})
+
+
+class Writer(Exec):
+    """The stand-in for the steps, which also writes what the theorem step writes of a crate's source: the
+    list of the functions that the compiler saw. `exports` is {crate: [spelling, ...]}, and a crate that it
+    does not name gets what the scan finds (the compiler saw everything), unless it is None."""
+
+    def __init__(self):
+        super().__init__()
+        self.exports = {}
+        self.cache_for = lambda crate: True  # False: no list is written for this crate
+
+    def __call__(self, command, cwd, env, what):
+        result = super().__call__(command, cwd, env, what)
+        if command[1] == "theorem" and "--tests" not in command and result[0] == 0:
+            crate = command[command.index("--crate-name") + 1]
+            output = Path(command[command.index("--output") + 1])
+            names = self.exports.get(crate, "scan")
+            if names == "scan":
+                project = cargo_rattle.load_project(type("A", (), {"manifest_path": str(Path(cwd) / "Rattle.json")})())
+                c = project.crates[crate]
+                scan = cargo_rattle._scan_crate(c, c.folder if cargo_rattle._under(c.root, c.folder) else c.root.parent)
+                names = [f.spelling for f in scan.functions if f.kind != "foreign"]
+            if names is not None:
+                cache = Path(str(output) + ".cache")
+                cache.mkdir(exist_ok=True)
+                (cache / ("Rattle-%s-crate-src.oantt" % crate)).write_bytes(
+                    b"--@ module x\n--@ interface " + exports_json(names).encode() + b"\n--@ digest x\nbody\x00\xff")
+        return result
+
+
 class StatusTests(ProveBase):
     """The package is in self.dir. A verdict is made by `prove` itself (its steps are a stand-in), so
     the record that `status` reads is the one that `prove` writes."""
 
     def setUp(self):
         super().setUp()
+        self.exec = Writer()
+        patcher = mock.patch.object(cargo_rattle, "_prove_exec", self.exec)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = self.work / "pkg"
         self.dir.mkdir()
 
@@ -112,7 +154,8 @@ class StatusTests(ProveBase):
         report = self.report()
         self.assertEqual(report["format"], 1)
         self.assertEqual(report["summary"], {"proved": 0, "proved-up-to": 0, "unproved": 2,
-                                             "no-contract": 1, "foreign": 1, "tests": 1})
+                                             "no-contract": 1, "foreign": 1, "not-compiled": 0,
+                                             "tests": 1})
         self.assertEqual([a["name"] for a in report["assumptions"]], ["app::getpid"])
         self.assertEqual(report["assumptions"][0]["abi"], "C")
 
@@ -417,6 +460,121 @@ class StatusTests(ProveBase):
         lines = cargo_rattle.status_lines(cargo_rattle.status_report(project, self.dir / "target",
                                                                      compiler=args.compiler))
         self.assertIn("0 are proved", lines[0])
+
+    # --- `proved` comes only from what the proof names
+
+    GOOD = "#[total]\nfn good() -> u8 ensures { result \u2261 1 } { 1 }\n"
+
+    def trap(self, files, exports="scan"):
+        """A program of src/main.rt with `good` and FILES, proved with a theorem step that names EXPORTS
+        (a list as the real compiler wrote it, or None for no list). Returns {function: state}."""
+        crate = {"app": {"path": ".", "deps": ["std"]}}
+        write_package(self.dir, crate, dict({"src/main.rt": self.GOOD + "#[unconfined]\nfn main() {}\n"}, **files))
+        if exports != "scan":
+            self.exec.exports = {"app": exports}
+        self.verdict()
+        return self.states()
+
+    def test_a_function_under_a_module_file_with_cfg_that_is_off_is_not_compiled(self):
+        # real run: the proof named `good` and `main` only, and the false `total` of `ghostly` was never seen
+        states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
+                            "src/m.rs": "#![cfg(any())]\n#[total]\npub fn ghostly() { loop {} }\n"},
+                           ["good", "main", "main-string-0"])
+        self.assertEqual(states, {"app::good": "proved", "app::main": "no-contract",
+                                  "app::m::ghostly": "not-compiled"})
+        self.assertIn("1 not compiled", self.status())
+
+    def test_cfg_on_a_function_cfg_attr_and_twins_are_never_proved(self):
+        states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
+                            "src/m.rs": "#[cfg(any())]\npub fn off() { loop {} }\n"
+                                        "#[cfg_attr(any(), inline)]\npub fn attr() {}\n"
+                                        "#[cfg(any())]\n#[total]\npub fn twin() { loop {} }\n"
+                                        "#[cfg(not(any()))]\npub fn twin() {}\n"},
+                           ["good", "main", "m-attr", "m-twin"])
+        self.assertEqual(states["app::m::off"], "not-compiled")
+        self.assertEqual(states["app::good"], "proved")
+        report = self.report()
+        notes = {f["name"]: f["notes"] for c in report["crates"] for f in c["functions"]}
+        self.assertTrue(any("cfg_attr" in n for n in notes["app::m::attr"]), notes)
+        twins = [f for c in report["crates"] for f in c["functions"] if f["name"] == "app::m::twin"]
+        self.assertEqual(len(twins), 2)
+        for twin in twins:  # which of the two the compiler read is not known
+            self.assertNotEqual(twin["state"], "proved")
+            self.assertTrue(any("spelled `m-twin` too" in n for n in twin["notes"]), twin)
+
+    def test_a_function_that_the_proof_does_not_name_is_not_proved_whatever_the_scan_says(self):
+        states = self.trap({"src/main.rt": self.GOOD + self.GOOD.replace("good", "unseen")
+                            + "#[unconfined]\nfn main() {}\n"}, ["good", "main"])
+        self.assertEqual(states["app::good"], "proved")
+        self.assertEqual(states["app::unseen"], "unproved")
+        self.assertIn("the proof names no function `unseen`", self.status())
+
+    def test_with_no_list_from_the_compiler_only_a_function_with_no_doubt_is_proved(self):
+        states = self.trap({"src/main.rt": self.GOOD + "mod m;\n#[unconfined]\nfn main() {}\n",
+                            "src/m.rs": "#[cfg(any())]\npub fn off() {}\n"}, None)
+        self.assertEqual(states["app::good"], "proved")
+        self.assertEqual(states["app::m::off"], "no-contract")
+        record = json.loads((self.dir / "target/prove/record.json").read_text(encoding="utf-8"))
+        self.assertIsNone(record["programs"]["app"]["named"])
+
+    def test_a_path_attribute_is_never_taken_even_when_the_name_is_listed(self):
+        states = self.trap({"src/main.rt": self.GOOD + '#[path = "other.rt"]\nmod m;\n'
+                            "#[unconfined]\nfn main() {}\n",
+                            "src/m.rt": "#[total]\npub fn here() ensures { result \u2261 1 } { 1 }\n"},
+                           ["good", "main", "m-here"])
+        self.assertEqual(states["app::m::here"], "unproved")
+        self.assertIn("path", self.status())
+
+    def test_a_function_that_a_macro_writes_is_not_listed_and_the_crate_says_so(self):
+        # real run: the compiler named `made` and `inner-zz`; the scan does not see them, so it says nothing of them
+        states = self.trap({"src/main.rt": self.GOOD + "macro_rules! m { () => { fn made() {} } }\nm!();\n"
+                            "#[unconfined]\nfn main() {}\n"}, ["good", "main", "made", "inner-zz"])
+        self.assertEqual(sorted(states), ["app::good", "app::main"])
+        self.assertEqual(self.report()["crates"][0]["macros"], 2)
+
+    def test_a_file_no_mod_names_a_tests_folder_and_a_nested_function_are_not_listed(self):
+        states = self.trap({"src/extra.rt": "#[total]\npub fn orphan() { loop {} }\n",
+                            "tests/a.rt": "#[total]\nfn in_tests() { loop {} }\n",
+                            "src/main.rt": self.GOOD + "fn outer() {\n    #[total]\n    fn nested() {}\n}\n"
+                            "#[unconfined]\nfn main() {}\n"},
+                           ["good", "main", "outer", "outer-block-1-nested"])
+        self.assertEqual(sorted(states), ["app::good", "app::main", "app::outer"])
+
+    def test_a_trait_method_with_and_without_an_override_an_unused_impl_and_an_uncalled_generic(self):
+        # real run: all of these were named, and a wrong override or a false generic contract was refused
+        text = (self.GOOD + "mod inner {\n    #[total]\n    pub fn one() -> u8 ensures { result \u2261 1 } { 1 }\n}\n"
+                "trait Tr {\n    #[total]\n    fn dflt(&self) -> u8 ensures { result \u2261 1 } { 1 }\n"
+                "    #[total]\n    fn over(&self) -> u8 ensures { result \u2261 1 } { 1 }\n}\n"
+                "struct Used;\nstruct Never;\nimpl Tr for Used {\n    fn over(&self) -> u8 { 1 }\n}\n"
+                "impl Never {\n    #[total]\n    fn lonely(&self) -> u8 ensures { result \u2261 3 } { 3 }\n}\n"
+                "#[total]\nfn generic<T>(x: T) -> T ensures { result \u2261 x } { x }\n"
+                "#[unconfined]\nfn main() {}\n")
+        states = self.trap({"src/main.rt": text}, ["Tr-dflt", "Tr-over", "generic", "good", "impl-Never-lonely",
+                                                    "impl-Tr-for-Used-over", "inner-one", "main"])
+        self.assertEqual(states, {
+            "app::good": "proved", "app::inner::one": "proved", "app::Tr::dflt": "proved",
+            "app::Tr::over": "proved", "app::Used::over": "no-contract", "app::Never::lonely": "proved",
+            "app::generic": "proved", "app::main": "no-contract"})
+        notes = {f["name"]: f["notes"] for c in self.report()["crates"] for f in c["functions"]}
+        self.assertIn("trait's impl", " ".join(notes["app::Used::over"]))
+
+    def test_the_names_that_the_proof_gave_are_part_of_the_record_and_a_bad_list_is_damage(self):
+        self.stand()
+        file = self.dir / "target/prove/record.json"
+        record = json.loads(file.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(record["programs"]["app"]["named"]), ["app", "base"])
+        for bad in ("x", {"app": "x"}, {"app": [1]}):
+            record["programs"]["app"]["named"] = bad
+            file.write_text(json.dumps(record), encoding="utf-8")
+            self.assert_unproved("damaged or cut short")
+        del record["programs"]["app"]["named"]
+        file.write_text(json.dumps(record), encoding="utf-8")
+        self.assert_unproved("damaged or cut short")
+
+    def test_the_compiler_names_what_the_scan_cannot_so_a_listed_name_changes_nothing_else(self):
+        # the proof names `ghost`; the scan has no such function: it is never listed as proved
+        states = self.trap({}, ["good", "main", "ghost"])
+        self.assertEqual(states, {"app::good": "proved", "app::main": "no-contract"})
 
 
 if __name__ == "__main__":

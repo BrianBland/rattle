@@ -5965,14 +5965,30 @@ class Build:
 #   no-contract   it states none, so nothing is claimed beyond "no undefined behavior", and that
 #                 only where a verdict covers it
 #   foreign       declared in an `extern` block: no body here, its contract is assumed
+#   not-compiled  the scan finds it, the proof does not name it, and it is under a `cfg`
 #
 # "Only tested" is not a word here. Nothing runs the tests to see which functions they reach, so
 # a list that said it would be guessing. A function that no verdict covers is `unproved`, tested
 # or not.
 #
 # What the scan cannot see is said, not guessed: a function that a macro writes is not listed
-# (the crate's `macros` count says that macros are there), and a verdict is judged up to date by
-# the times of the files, not by their contents.
+# (the crate's `macros` count says that macros are there).
+#
+# A verdict counts by contents, never by file times (`cp -p`, `tar x`, `git stash`, a clock that went
+# back and an edit in the same tick all make times lie). `prove` writes target/prove/record.json after
+# the verdicts exist: the SHA-256 of each verdict, of every file that the proof read, of the compiler
+# and of the proof kit's KIT.json. `status` says `proved` only if the record is whole and every sum
+# agrees now; the first thing that differs is named. A missing or damaged record counts for nothing.
+# It guards against a stale answer; it is not a signature: whoever can write target/ can write a record.
+#
+# `proved` also comes only from what the proof names. A function under a `cfg` that is off (a `.rs`
+# file may have one; a `.rt` file takes only `cfg(test)`) is in the source and not in the compiler's.
+# So `prove` writes, per crate, the spellings in the `interface` line of
+# `NAME.theorem.cache/Rattle-NAME-crate-src.oantt` (the module that the theorem step writes of the
+# crate's source: `mod-name`, `Trait-name`, `impl-Type-name`, `impl-Trait-for-Type-name`), and `status`
+# takes a function as proved only if its spelling is there, once, and nothing on it, its impl, trait,
+# module or file (`cfg`, `cfg_attr`, `path`, an attribute with a path) says that the compiler may have
+# read other text. With no list from the compiler, only the second rule is left.
 
 STATUS_FORMAT = 1
 # What a clause starts with (rattle/docs/REFERENCE.md, "Each clause"), and the marks that give a
@@ -6054,6 +6070,8 @@ class _Function:
         self.contract = []  # the clauses and marks that state one
         self.notes = []
         self.has_body = True
+        self.spelling = name  # as the compiler spells it in the module that it writes: `mod-Trait-name`
+        self.doubts = []  # why the compiler may not have seen it as written (a cfg, a path, a macro)
 
 
 class _Scan:
@@ -6092,11 +6110,46 @@ def _impl_label(head):
     return names[0] if names else "?"
 
 
+def _impl_spelling(head):
+    """The part of a function's spelling that its `impl` or `trait` gives: `Trait` for a trait,
+    `impl-Type` for an inherent impl and `impl-Trait-for-Type` for a trait's impl, as the compiler
+    spells them. A type with a path or generics may be spelled otherwise: then the proof's list does
+    not name the function, and it counts for nothing."""
+    words = head[1:]
+    if head[0] == "trait":
+        return _impl_label(head)
+    if words[:1] == ["<"]:
+        depth = 0
+        for k, w in enumerate(words):
+            depth += (w == "<") - (w == ">")
+            if depth == 0:
+                words = words[k + 1:]
+                break
+    if "for" in words:
+        at = words.index("for")
+        return "impl-%s-for-%s" % (_impl_label(["impl"] + words[:at]), _impl_label(["impl"] + words[at + 1:]))
+    return "impl-%s" % _impl_label(["impl"] + words)
+
+
+def _doubt_of(body):
+    """Why an attribute (its tokens) means that the compiler may not have seen the item as written,
+    or None. `cfg(test)` is not one: a test is counted apart. Rattle takes only `cfg(test)` in a `.rt`
+    file, but a `.rs` file takes any condition, so a function there may be left out."""
+    text = "".join(body)
+    if not body:
+        return None
+    if body[0] == "cfg" and not ("test" in body and "not" not in body):
+        return "`#[%s]`" % text
+    if body[0] in ("cfg_attr", "path", "macro_use", "macro_export") or "::" in body:
+        return "`#[%s]`" % text
+    return None
+
+
 def _scan_crate(crate, root_folder):
     scan = _Scan(crate)
     seen = set()
 
-    def read(file, path, defaults, in_test=False):
+    def read(file, path, defaults, in_test=False, trail=(), doubt=()):
         if file in seen:
             return
         seen.add(file)
@@ -6106,13 +6159,19 @@ def _scan_crate(crate, root_folder):
             scan.problems.append("%s: %s" % (file, e))
             return
         scan.files += 1
-        _scan_text(scan, file, text, path, defaults, root_folder, read, in_test)
+        _scan_text(scan, file, text, path, defaults, root_folder, read, in_test, trail, doubt)
 
     read(crate.root, [crate.name], set())
+    count = {}
+    for fn in scan.functions:
+        count[fn.spelling] = count.get(fn.spelling, 0) + 1
+    for fn in scan.functions:
+        if count[fn.spelling] > 1 and fn.kind != "foreign":
+            fn.doubts.append("another function of this crate is spelled `%s` too" % fn.spelling)
     return scan
 
 
-def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file):
+def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file, trail=(), doubt=()):
     rel = file.relative_to(root_folder).as_posix() if _under(file, root_folder) else file.as_posix()
     blanked = _blank(text)
     tokens, line, last = [], 1, 0
@@ -6205,12 +6264,14 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             i = end
         return outer, inner, i
 
-    def items(i, path, flags, in_test, until_brace):
+    def items(i, path, flags, in_test, until_brace, trail, doubt):
         while i < n:
             if tokens[i][0] == "}":
                 return i + 1 if until_brace else i
             outer, inner, i = attributes(i)
             for body in inner:
+                if _doubt_of(body):
+                    doubt = doubt + (_doubt_of(body) + " on the file or module",)
                 if body and body[0] in _MARKS and body[1:] != ["(", "derives", ")"]:
                     flags.add(body[0])
                 if body and body[0] == "partial":
@@ -6218,6 +6279,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             if i >= n or tokens[i][0] == "}":
                 continue
             names = [b[0] for b in outer if b]
+            here = tuple(d for d in (_doubt_of(b) for b in outer) if d)
             cfg_test = any(b[:2] == ["cfg", "("] and "test" in b and "not" not in b for b in outer)
             marks = [m for m in _MARKS if m in names]
             while i < n and tokens[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
@@ -6243,6 +6305,10 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             if word == "fn" and i + 1 < n:
                 name, line = tokens[i + 1][0], tokens[i + 1][1]
                 fn = _Function(name, path + [name], rel, line)
+                fn.spelling = "-".join(list(trail) + [name])
+                fn.doubts = list(doubt + here)
+                if trail and trail[-1].startswith("impl-") and "-for-" in trail[-1]:
+                    fn.notes.append("in a trait's impl: its contract is the trait's, which this list does not read")
                 fn.contract += marks
                 fn.contract += [m for m in sorted(flags) if m not in marks
                                 and not (m == "total" and "partial" in names)]
@@ -6261,13 +6327,15 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             if word == "mod" and i + 1 < n:
                 name = tokens[i + 1][0]
                 if i + 2 < n and tokens[i + 2][0] == "{":
-                    i = items(i + 3, path + [name], set(flags), in_test or cfg_test, True)
+                    i = items(i + 3, path + [name], set(flags), in_test or cfg_test, True,
+                              trail + (name,), doubt + here)
                 else:
                     found = _module_file(file, name, root_like)
                     if found is None:
                         scan.problems.append("%s:%d: no file for `mod %s;`" % (rel, tokens[i][1], name))
                     else:
-                        read(found, path + [name], set(flags), in_test or cfg_test)
+                        read(found, path + [name], set(flags), in_test or cfg_test, trail + (name,),
+                             doubt + here)
                     i = skip_item(i)
                 continue
             if word in ("impl", "trait"):
@@ -6276,7 +6344,8 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
                     j += 1
                 label = _impl_label([x[0] for x in tokens[i:j]])
                 if j < n and tokens[j][0] == "{":
-                    i = items(j + 1, path + [label], set(flags), in_test or cfg_test, True)
+                    i = items(j + 1, path + [label], set(flags), in_test or cfg_test, True,
+                              trail + (_impl_spelling([x[0] for x in tokens[i:j]]),), doubt + here)
                 else:
                     i = j + 1
                 continue
@@ -6305,7 +6374,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             j += 1
         return end
 
-    items(0, path, defaults, in_test_file, False)
+    items(0, path, defaults, in_test_file, False, tuple(trail), tuple(doubt))
 
 
 def _shown(path, folder):
@@ -6353,6 +6422,22 @@ def _manifest_files(project, names):
     return found
 
 
+def _named_functions(theorem):
+    """The functions that the proof names: the spellings in the list of exports that the theorem step
+    wrote of the crate's source module (`NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, its `interface`
+    line). None if there is no such list that can be read: nothing may then be taken from it."""
+    name = Path(theorem).name[:-len(".theorem")]
+    file = Path(str(theorem) + ".cache") / ("Rattle-%s-crate-src.oantt" % name)
+    try:
+        data = read_regular(file, _PROVE_CRATE_BYTES)
+        line = next(ln for ln in data.split(b"\n") if ln.startswith(b"--@ interface "))
+        exports = json.loads(line[len(b"--@ interface "):].decode("utf-8"))["exports"]
+        spellings = sorted({e["spelling"] for e in exports})
+        return spellings if all(type(x) is str for x in spellings) else None
+    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _sum_of(path):
     try:
         return _hash_file(path)
@@ -6381,6 +6466,9 @@ def _load_record(target):
             for part in ("files", "manifests"):
                 ok = ok and type(entry[part]) is dict and all(
                     type(k) is str and type(v) is str and _SUM.fullmatch(v) for k, v in entry[part].items())
+            named = entry["named"] if ok else None  # null: the compiler gave no list, and nothing is taken from one
+            ok = ok and (named is None or (type(named) is dict and all(
+                type(k) is str and type(v) is list and all(type(x) is str for x in v) for k, v in named.items())))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         ok = False
     if not ok:
@@ -6490,7 +6578,7 @@ def status_report(project, target, everything=False, compiler=None):
                                     "file": fn.file, "line": fn.line, "abi": fn.abi})
 
     report_crates, counts = [], {k: 0 for k in ("proved", "proved-up-to", "unproved", "no-contract",
-                                                "foreign", "tests")}
+                                                "foreign", "not-compiled", "tests")}
     for name in crate_order(project, list(crates)):
         c, scan = crates[name], scans[name]
         is_own = c.package is own
@@ -6511,19 +6599,39 @@ def status_report(project, target, everything=False, compiler=None):
             state, why = "unproved", "no verdict covers this library (a library alone is not enough)" + (
                 "; " + "; ".join(over) if over else "")
         functions = []
+        # The functions that the proof names. `proved` comes only from them: what the scan finds and the
+        # proof does not name was perhaps never compiled (a `cfg` that is off), and a verdict says
+        # nothing of it. With no list, only a function with no doubt on it is taken.
+        named = None
+        if state == "proved":
+            named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
+            named = None if named is None else set(named.get(name, ()))
         for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
             if fn.kind == "test":
                 counts["tests"] += 1
                 continue
+            notes = list(fn.notes)
             if fn.kind == "foreign":
                 word = "foreign"
             elif state == "proved":
-                word = "no-contract" if not fn.contract else ("proved-up-to" if needs else "proved")
+                if fn.doubts:
+                    why_not_seen = "under " + ", ".join(fn.doubts) + ", so the compiler may not have seen it as written"
+                elif named is not None and fn.spelling not in named:
+                    why_not_seen = "the proof names no function `%s`" % fn.spelling
+                else:
+                    why_not_seen = None
+                if why_not_seen is None:
+                    word = "no-contract" if not fn.contract else ("proved-up-to" if needs else "proved")
+                else:
+                    notes.append(why_not_seen)
+                    cfg_off = named is not None and fn.spelling not in named and any(
+                        d.startswith("`#[cfg") for d in fn.doubts)
+                    word = "not-compiled" if cfg_off else ("unproved" if fn.contract else "no-contract")
             else:
                 word = "unproved" if fn.contract else "no-contract"
             counts[word] += 1
             item = {"name": "::".join(fn.path), "file": fn.file, "line": fn.line, "state": word,
-                    "contract": sorted(set(fn.contract)), "notes": fn.notes}
+                    "contract": sorted(set(fn.contract)), "notes": notes}
             if fn.abi:
                 item["abi"] = fn.abi
             if word == "proved-up-to":
@@ -6541,10 +6649,11 @@ def status_report(project, target, everything=False, compiler=None):
 def status_lines(report):
     """The three lines at the end of a build."""
     s = report["summary"]
-    total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign"))
+    total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign", "not-compiled"))
     proved = s["proved"] + s["proved-up-to"]
     first = ("note: of %d functions, %d are proved, %d state a contract that nothing checked, "
-             "%d state none, and %d are foreign" % (total, proved, s["unproved"], s["no-contract"],
+             "%d state none, and %d are foreign" % (total, proved, s["unproved"] + s["not-compiled"],
+                                                     s["no-contract"],
                                                      s["foreign"]))
     foreign = report["assumptions"]
     second = ("note: assumed and not proved: %s, and %s"
@@ -6585,6 +6694,8 @@ def status_text(report):
     s = report["summary"]
     out.append("%d proved, %d proved up to assumptions, %d unproved, %d with no contract, %d foreign"
                % (s["proved"], s["proved-up-to"], s["unproved"], s["no-contract"], s["foreign"]))
+    if s["not-compiled"]:
+        out.append("%d not compiled: the proof does not name them, and they are under a `cfg`" % s["not-compiled"])
     if s["tests"]:
         out.append("%d #[test] functions are not counted" % s["tests"])
     if report["assumptions"]:
@@ -7368,8 +7479,10 @@ class Prove:
                     files[key] = _hash_file(path)
             manifests = {k: self.manifest_sums[k]
                          for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
+            lists = {c: _named_functions(self.items[c]["pc"].theorem) for c in closure}
             entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
-                             "manifests": manifests}
+                             "manifests": manifests,
+                             "named": None if any(v is None for v in lists.values()) else lists}
         record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
                   "kit_sha256": self.kit.json_sha, "programs": entries}
         tmp = self.out / (RECORD_FILE + ".tmp")
