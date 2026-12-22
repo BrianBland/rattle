@@ -1,0 +1,202 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Boundary ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, false, true
+from Rattle.head.crate.needs use find_end-returns-then-blank_first-clause-found-goal
+from Rattle.head.crate.needs use find_end-returns-then-blank_first-2-clause-found-goal
+from Rattle.head.crate.needs use find_end-returns-then-blank_first-3-clause-found-goal
+from Rattle.head.crate.needs use find_end-returns-then-blank_first-4-clause-found-goal
+from Rattle.head.crate.needs use find_end-returns-then-blank_first-5-clause-found-goal
+from Rattle.head.crate.needs use find_end-loop-rest-preserved-goal
+from Rattle.head.crate.needs use find_end-loop-rest-2-preserved-goal
+from Rattle.head.specs.Boundary use EndsAt, FirstFrom, Searched
+from native.List use drop, get_elem?, length, length-drop, drop-drop
+from Prim use no
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- what lies after `skip` bytes
+
+get_drop : (text : List ℕ) (skip i : ℕ) → get_elem? (drop skip text) i ≡ get_elem? text (skip + i)
+get_drop text zero i = let same : i ≡ zero + i = omega in ap (get_elem? text) same
+get_drop [] (suc skip) i = refl
+get_drop (x ∷ xs) (suc skip) i =
+    let same : suc (skip + i) ≡ suc skip + i = omega in get_drop xs skip i ∙ ap (get_elem? (x ∷ xs)) same
+
+-- ---- the loops of `find_end`
+--
+-- Each test is of `sub`, which is `rest` after `i` bytes.
+
+-- An end at the front of what lies after `n` bytes is an end `n` bytes on, and the other way round.
+shifted : (text sub : List ℕ) (n : ℕ) → sub ≡ drop n text → n + 4 ≤ length text → EndsAt sub 4 ↔ EndsAt text (n + 4)
+shifted text sub n picked fits =
+    let byte = λ (i : ℕ) (at : ℕ) (same : n + i ≡ at).
+        ap (λ t. get_elem? t i) picked ∙ get_drop text n i ∙ ap (get_elem? text) same in
+    let long : 4 ≤ length sub = omega only (ap length picked ∙ length-drop n text, fits) in
+    ( λ here.
+        ( omega
+        , fits
+        , sym (byte 0 (n + 4 - 4) omega) ∙ here.2
+        , sym (byte 1 (n + 4 - 3) omega) ∙ here.3
+        , sym (byte 2 (n + 4 - 2) omega) ∙ here.4
+        , sym (byte 3 (n + 4 - 1) omega) ∙ here.5
+        )
+    , λ here.
+        ( omega
+        , long
+        , byte 0 (n + 4 - 4) omega ∙ here.2
+        , byte 1 (n + 4 - 3) omega ∙ here.3
+        , byte 2 (n + 4 - 2) omega ∙ here.4
+        , byte 3 (n + 4 - 1) omega ∙ here.5
+        )
+    )
+
+-- `sub` lies `i` bytes into `rest`, so `skip + i` into the text.
+into : (text rest sub : List ℕ) (skip i : ℕ) → rest ≡ drop skip text → sub ≡ drop i rest → sub ≡ drop (skip + i) text
+into text rest sub skip i picked inner = inner ∙ ap (drop i) picked ∙ drop-drop i skip text
+
+-- A blank line found there is the first: all four returns of the first loop, and the second's.
+found : (text rest sub : List ℕ) (from i at k : ℕ) → {b : Bool} → Searched text from rest at → at ≡ length text - length rest + i
+    → sub ≡ drop i rest → i + 4 ≤ length rest → (b ≡ true ↔ EndsAt sub 4) → b ≡ true
+    → k ≡ length text - length rest + (i + 4) → FirstFrom text from k
+found text rest sub from i at k tried placed inner long says yes_it_is is =
+    let skip = length text - length rest in
+    let fits : skip + i + 4 ≤ length text = omega only (tried.0, long) in
+    let end : EndsAt text (skip + i + 4) =
+        (shifted text sub (skip + i) (into text rest sub skip i tried.1 inner) fits).0 (says.0 yes_it_is) in
+    let same : skip + i + 4 ≡ k = omega only is in
+    ( subst (λ n. EndsAt text n) same end
+    , omega only (same, tried.0, long)
+    , λ j other late. let at_least : at + 4 ≤ j = tried.2 j other late in omega only (at_least, placed, same)
+    )
+
+-- No blank line there: nothing begins before the next byte either.
+passes : (text rest sub : List ℕ) (from i at : ℕ) → {b : Bool} → Searched text from rest at → at ≡ length text - length rest + i
+    → sub ≡ drop i rest → i + 4 ≤ length rest → (b ≡ true ↔ EndsAt sub 4) → b ≡ false → Searched text from rest (at + 1)
+passes text rest sub from i at tried placed inner long says it_is_not =
+    ( tried.0
+    , tried.1
+    , λ j end late.
+        let skip = length text - length rest in
+        let fits : skip + i + 4 ≤ length text = omega only (tried.0, long) in
+        let at_least : at + 4 ≤ j = tried.2 j end late in
+        let not_here : ¬ (j ≡ skip + i + 4) = λ same.
+            let here : EndsAt sub 4 = (shifted text sub (skip + i) (into text rest sub skip i tried.1 inner) fits).1
+                (subst (λ n. EndsAt text n) same end) in
+            absurd (grind only (says.1 here, it_is_not)) in
+        omega only (at_least, placed, not_here)
+    )
+
+-- What a loop knows of `next` once `step` bytes of `rest` have been passed.
+onward : (text rest next : List ℕ) (from step at : ℕ) → Searched text from rest at → at ≡ length text - length rest + step
+    → next ≡ drop step rest → step ≤ length rest → Searched text from next (length text - length next)
+onward text rest next from step at tried placed inner long =
+    let skip = length text - length rest in
+    let shorter : length next ≡ length rest - step = ap length inner ∙ length-drop step rest in
+    let now : length text - length next ≡ skip + step = omega only (shorter, tried.0, long) in
+    ( omega only (shorter, tried.0, long)
+    , into text rest next skip step tried.1 inner ∙ ap (λ n. drop n text) (sym now)
+    , λ j end late. let at_least : at + 4 ≤ j = tried.2 j end late in omega only (at_least, placed, now)
+    )
+
+pub find_end-returns-then-blank_first-clause-found {𝓁} : find_end-returns-then-blank_first-clause-found-goal {𝓁}
+find_end-returns-then-blank_first-clause-found known =
+    λ k answer.
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let skip = length text - length rest in
+    let long : 7 ≤ length rest = omega only (known.loop-rest-test.is, known.len.ensures.value) in
+    let t0 : Searched text known.args.from rest skip = known.loop-rest.invariant in
+    found text rest rest known.args.from 0 (skip) k t0 omega refl
+        (omega only long) known.blank_first.ensures.value known.if-blank_first.is
+        (grind only (answer, known.len-then-blank_first.ensures.value, known.len-then-blank_first-2.ensures.value))
+
+pub find_end-returns-then-blank_first-2-clause-found {𝓁} : find_end-returns-then-blank_first-2-clause-found-goal {𝓁}
+find_end-returns-then-blank_first-2-clause-found known =
+    λ k answer.
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let skip = length text - length rest in
+    let long : 7 ≤ length rest = omega only (known.loop-rest-test.is, known.len.ensures.value) in
+    let t0 : Searched text known.args.from rest skip = known.loop-rest.invariant in
+    let t1 = passes text rest rest known.args.from 0 (skip) t0 omega refl
+            (omega only long) known.blank_first.ensures.value known.if-blank_first.is in
+    found text rest known.checked_subslice.result.now known.args.from 1 (skip + 1) k t1 omega known.checked_subslice.ensures.picks
+        (omega only long) known.blank_first-2.ensures.value known.if-blank_first-2.is
+        (grind only (answer, known.len-then-blank_first-3.ensures.value, known.len-then-blank_first-4.ensures.value))
+
+pub find_end-returns-then-blank_first-3-clause-found {𝓁} : find_end-returns-then-blank_first-3-clause-found-goal {𝓁}
+find_end-returns-then-blank_first-3-clause-found known =
+    λ k answer.
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let skip = length text - length rest in
+    let long : 7 ≤ length rest = omega only (known.loop-rest-test.is, known.len.ensures.value) in
+    let t0 : Searched text known.args.from rest skip = known.loop-rest.invariant in
+    let t1 = passes text rest rest known.args.from 0 (skip) t0 omega refl
+            (omega only long) known.blank_first.ensures.value known.if-blank_first.is in
+    let t2 = passes text rest known.checked_subslice.result.now known.args.from 1 (skip + 1) t1 omega known.checked_subslice.ensures.picks
+            (omega only long) known.blank_first-2.ensures.value known.if-blank_first-2.is in
+    found text rest known.checked_subslice-2.result.now known.args.from 2 (skip + 1 + 1) k t2 omega known.checked_subslice-2.ensures.picks
+        (omega only long) known.blank_first-3.ensures.value known.if-blank_first-3.is
+        (grind only (answer, known.len-then-blank_first-5.ensures.value, known.len-then-blank_first-6.ensures.value))
+
+pub find_end-returns-then-blank_first-4-clause-found {𝓁} : find_end-returns-then-blank_first-4-clause-found-goal {𝓁}
+find_end-returns-then-blank_first-4-clause-found known =
+    λ k answer.
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let skip = length text - length rest in
+    let long : 7 ≤ length rest = omega only (known.loop-rest-test.is, known.len.ensures.value) in
+    let t0 : Searched text known.args.from rest skip = known.loop-rest.invariant in
+    let t1 = passes text rest rest known.args.from 0 (skip) t0 omega refl
+            (omega only long) known.blank_first.ensures.value known.if-blank_first.is in
+    let t2 = passes text rest known.checked_subslice.result.now known.args.from 1 (skip + 1) t1 omega known.checked_subslice.ensures.picks
+            (omega only long) known.blank_first-2.ensures.value known.if-blank_first-2.is in
+    let t3 = passes text rest known.checked_subslice-2.result.now known.args.from 2 (skip + 1 + 1) t2 omega known.checked_subslice-2.ensures.picks
+            (omega only long) known.blank_first-3.ensures.value known.if-blank_first-3.is in
+    found text rest known.checked_subslice-3.result.now known.args.from 3 (skip + 1 + 1 + 1) k t3 omega known.checked_subslice-3.ensures.picks
+        (omega only long) known.blank_first-4.ensures.value known.if-blank_first-4.is
+        (grind only (answer, known.len-then-blank_first-7.ensures.value, known.len-then-blank_first-8.ensures.value))
+
+pub find_end-returns-then-blank_first-5-clause-found {𝓁} : find_end-returns-then-blank_first-5-clause-found-goal {𝓁}
+find_end-returns-then-blank_first-5-clause-found known =
+    λ k answer.
+    let text = known.args.text.now in
+    let rest = known.loop-rest-2.rest.now in
+    let skip = length text - length rest in
+    found text rest rest known.args.from 0 skip k known.loop-rest-2.invariant omega refl
+        (omega only (known.loop-rest-2-test.is, known.len-2.ensures.value))
+        known.blank_first-5.ensures.value known.if-blank_first-5.is
+        (grind only (answer, known.len-then-blank_first-9.ensures.value, known.len-then-blank_first-10.ensures.value))
+
+pub find_end-loop-rest-preserved {𝓁} : find_end-loop-rest-preserved-goal {𝓁}
+find_end-loop-rest-preserved known =
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let skip = length text - length rest in
+    let long : 7 ≤ length rest = omega only (known.loop-rest-test.is, known.len.ensures.value) in
+    let t0 : Searched text known.args.from rest skip = known.loop-rest.invariant in
+    let t1 = passes text rest rest known.args.from 0 (skip) t0 omega refl
+            (omega only long) known.blank_first.ensures.value known.if-blank_first.is in
+    let t2 = passes text rest known.checked_subslice.result.now known.args.from 1 (skip + 1) t1 omega known.checked_subslice.ensures.picks
+            (omega only long) known.blank_first-2.ensures.value known.if-blank_first-2.is in
+    let t3 = passes text rest known.checked_subslice-2.result.now known.args.from 2 (skip + 1 + 1) t2 omega known.checked_subslice-2.ensures.picks
+            (omega only long) known.blank_first-3.ensures.value known.if-blank_first-3.is in
+    let t4 = passes text rest known.checked_subslice-3.result.now known.args.from 3 (skip + 1 + 1 + 1) t3 omega known.checked_subslice-3.ensures.picks
+            (omega only long) known.blank_first-4.ensures.value known.if-blank_first-4.is in
+    onward text rest known.checked_subslice-rest.result.now known.args.from 4 (skip + 1 + 1 + 1 + 1) t4 omega
+        known.checked_subslice-rest.ensures.picks (omega only long)
+
+pub find_end-loop-rest-2-preserved {𝓁} : find_end-loop-rest-2-preserved-goal {𝓁}
+find_end-loop-rest-2-preserved known =
+    let text = known.args.text.now in
+    let rest = known.loop-rest-2.rest.now in
+    let skip = length text - length rest in
+    let long : 4 ≤ length rest = omega only (known.loop-rest-2-test.is, known.len-2.ensures.value) in
+    let t1 = passes text rest rest known.args.from 0 skip known.loop-rest-2.invariant omega refl
+            long known.blank_first-5.ensures.value known.if-blank_first-5.is in
+    onward text rest known.checked_subslice-rest-2.result.now known.args.from 1 (skip + 1) t1 omega
+        known.checked_subslice-rest-2.ensures.picks (omega only long)

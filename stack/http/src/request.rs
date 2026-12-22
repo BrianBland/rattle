@@ -72,7 +72,7 @@ pub enum Parsed {
 /// grammar reads the same way, and where its body ends (`Framing`) is the one reading that RFC 9112 section 6.3 allows. `parse_by_lines` is the older reader of the same head, line by line. It tells why a head is
 /// refused (so every refusal is the one it always was) and is the oracle of the tests; it never makes a request.
 pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
-    let end = match find_blank_line(input) {
+    let end = match head::find_end(input, 0) {
         Some(end) => end,
         None if input.len() >= MAX_HEAD => return Err(Refused::TooLarge),
         None => return Ok(Parsed::Incomplete),
@@ -114,7 +114,7 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
 
 /// The head read line by line: what `parse` was before `head::read`. See `parse`.
 pub(crate) fn parse_by_lines(input: &[u8]) -> Result<Parsed, Refused> {
-    let end = match find_blank_line(input) {
+    let end = match head::find_end(input, 0) {
         Some(end) => end,
         None if input.len() >= MAX_HEAD => return Err(Refused::TooLarge),
         None => return Ok(Parsed::Incomplete),
@@ -242,10 +242,6 @@ impl Request {
         }
         Ok(length.unwrap_or(0))
     }
-}
-
-fn find_blank_line(input: &[u8]) -> Option<usize> {
-    input.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 /// RFC 9110 `token` characters, used by methods and header names.

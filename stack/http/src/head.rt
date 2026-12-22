@@ -6,6 +6,7 @@
 ghost { from native.List use drop, take };
 ghost { from std.List use reverse };
 ghost { from Rattle.head.specs.Scan use count };
+ghost { from Rattle.head.specs.Boundary use EndsAt, FirstFrom, NoneFrom };
 ghost { from Rattle.head.specs.Reading use after, digit as read_digit, version };
 ghost { from Rattle.head.specs.Grammar use crlf };
 ghost { from std.Bool use cond };
@@ -565,6 +566,52 @@ fn framing(text: &[u8], major: u8, minor: u8, fields: &[Line]) -> Option<(bool, 
     }
     if state == 1 && !counted.0 && major == 1 && minor == 1 {
         return Some((true, 0));
+    }
+    None
+}
+
+/// Whether `text` begins with CR LF CR LF. They are compared as one word: `from_be_bytes` has a contract.
+#[inline]
+#[total]
+fn blank_first(text: &[u8]) -> bool
+    ensures { result ≡ true ↔ EndsAt text.now 4 }
+{
+    match text.first_chunk() {
+        Some(&word) => u32::from_be_bytes(word) == u32::from_be_bytes([CR, LF, CR, LF]),
+        None => false,
+    }
+}
+
+/// Where the first CR LF CR LF of `text` that begins at `from` or after it ends.
+///
+/// Four positions are tried each turn, and the last ones one at a time.
+#[inline]
+#[total]
+pub fn find_end(text: &[u8], from: usize) -> Option<usize>
+    ensures found { (k : ℕ) → result ≡ Some k → FirstFrom text.now from k }
+    ensures missing { result ≡ None → NoneFrom text.now from }
+{
+    let mut rest = text.get(from..)?;
+    while rest.len() >= 7 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        if blank_first(&rest[1..]) {
+            return Some(text.len() - rest.len() + 5);
+        }
+        if blank_first(&rest[2..]) {
+            return Some(text.len() - rest.len() + 6);
+        }
+        if blank_first(&rest[3..]) {
+            return Some(text.len() - rest.len() + 7);
+        }
+        rest = &rest[4..];
+    }
+    while rest.len() >= 4 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        rest = &rest[1..];
     }
     None
 }
