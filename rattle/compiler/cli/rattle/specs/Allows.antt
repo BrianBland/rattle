@@ -138,7 +138,7 @@ allowances = [
   ("inputs::impl-Inputs::set_written_at", calls_named [ "getcwd" ]),
   ("interpret::run", calls_named [ "close", "fstat", "openat", "read", "write" ]),
   ("notes", calls_named [ "write" ]),
-  ("print_usage", unrestricted),
+  ("print", unrestricted),
   ("proofs::begin_logic", unrestricted),
   ("proofs::beside::read", calls_named [ "close", "fstat", "openat", "read" ]),
   ("proofs::beside::write", calls_named [ "close", "openat", "write" ]),
