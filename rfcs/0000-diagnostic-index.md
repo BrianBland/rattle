@@ -1,6 +1,6 @@
 - Start date: 2026-12-19
 - RFC PR: (fill in after opening)
-- Tracking issue: [#127](https://github.com/openrattleorg/rattle/issues/127)
+- Tracking issue: none yet
 
 # Summary
 
@@ -8,7 +8,7 @@ Give tools a small, versioned index of diagnostics from one run. A client can lo
 
 # Motivation
 
-[The original request](https://github.com/anthropics/rattle/issues/64) asks how an agent can tell what failed and which assumptions are available. [Project goals](https://github.com/openrattleorg/rattle/pull/166) give AnTT that detail, but a client still has to understand the layout of a whole session. The report fixtures have 255 goals in 54 modules on `dd53502f0`. A client fixing one hole should be able to request just its context.
+[The original request](https://github.com/anthropics/rattle/issues/64) asks how an agent can tell what failed and which assumptions are available. Project goals give AnTT that detail, but a client still has to understand the layout of a whole session. The report fixtures have 255 goals in 54 modules on `dd53502f0`. A client fixing one hole should be able to request just its context.
 
 There is also a trap for CI. In the [primer](../antt/docs/primer/src/Holes.antt), allowing holes gives exit 0 with three unfinished proofs. Without that allowance the report says `rejected:user` even though `trust.clean` is true. Either field alone can mislead a client.
 

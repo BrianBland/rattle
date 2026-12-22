@@ -3,7 +3,7 @@ document: DEVELOPMENT-CHECKS
 # Every check script in .github/scripts and what it does. floor_docs.py fails when a
 # script there is missing from this list, or this list names one that is gone.
 run_all: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
-stack: stack/test.sh (crates), python3 stack/controls.py (negative controls)
+stack: stack/test.sh (crates), python3 stack/controls.py (negative controls: a planted bug names the one test that must fail; a control that only crashes the code proves nothing)
 controls: python3 -B .github/scripts/ci_controls.py plants a bug per rule and needs its one test to fail.
 scripts:
   ci_controls.py: Negative controls for the CI scripts.
@@ -14,7 +14,7 @@ scripts:
   fork_changes.py: Checks FORK-CHANGES.yaml against the real diff from upstream.
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
-  md_links.py: Fails a Markdown link to a repo file that is not there.
+  md_links.py: Fails a Markdown link to a repo file that is not there, and a link to an issue or pull request of Open Rattle's tracker.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
   naming.py: Enforces NAMING.yaml (Rust or plain names only).

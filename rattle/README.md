@@ -24,7 +24,7 @@ The final `rattle` executable is not verified, since it statically links AnTT an
 
 ## Limitations
 
-Rattle proves programs for x86-64 Linux only. A preview of the compiler can also make programs for Windows: they run, and nothing about them is proved ([Rattle on Windows](docs/windows.md)). Other targets are tracked in [ROADMAP.yaml](../docs/project/ROADMAP.yaml). The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
+Rattle proves programs for x86-64 Linux only. A preview of the compiler can also make programs for Windows: they run, and nothing about them is proved ([Rattle on Windows](docs/windows.md)). Other targets are tracked in [ROADMAP.md](../ROADMAP.md). The language and standard library are [incomplete](docs/GUIDE.md#what-is-missing).
 
 A verified program can still abort by running out of stack or heap, and the backend's theorem allows a stack overflow at any call. [The threat model](docs/THREAT_MODEL.md) enumerates the trusted base and lists known holes.
 
