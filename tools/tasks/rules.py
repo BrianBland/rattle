@@ -87,8 +87,18 @@ def target_login(arg):
 # ---------------------------------------------------------------- hostile text
 
 def strip_html_comments(text):
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    return text.split("<!--", 1)[0]
+    """The text without its HTML comments; one that is never closed hides the rest. One pass, whatever the text."""
+    out, at = [], 0
+    while True:
+        a = text.find("<!--", at)
+        if a < 0:
+            out.append(text[at:])
+            return "".join(out)
+        out.append(text[at:a])
+        b = text.find("-->", a + 4)
+        if b < 0:
+            return "".join(out)
+        at = b + 3
 
 
 def defang(text, limit=MAX_TITLE):
@@ -128,6 +138,7 @@ def parse_files(body):
     lines = strip_html_comments((body or "")[:MAX_TEXT * 2]).splitlines()
     found, under = [], False
     for line in lines:
+        line = " ".join(line.split())        # one blank at most, so that no pattern below can try them in many ways
         m = re.match(r"^\s*(?:[-*]\s*)?\**\s*files\s*:?\s*\**\s*:?\s*(.*)$", line, re.I)
         if m and not under and re.match(r"^\s*(?:[-*]\s*)?\**\s*files\s*\**\s*:", line, re.I):
             found += split_paths(m.group(1))
@@ -166,7 +177,7 @@ def shared_paths(wanted, other):
 def closes(text, repo=None, cap=5):
     """Issue numbers a pull request text promises to close. Other repositories do not count."""
     out = []
-    for m in re.finditer(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\b:?\s+(?:([\w.-]+/[\w.-]+))?#(\d+)", strip_html_comments(text or "")[:MAX_TEXT]):
+    for m in re.finditer(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\b:?\s+(?:([\w.-]+/[\w.-]+))?#(\d{1,9})(?!\d)", strip_html_comments(text or "")[:MAX_TEXT]):
         if m.group(1) and (repo is None or m.group(1).lower() != repo.lower()):
             continue
         n = int(m.group(2))
@@ -291,12 +302,12 @@ def parse_parts(rest, cfg):
                 for tok in re.split(r"[,\s]+", value.strip()):
                     if not tok:
                         continue
-                    if re.fullmatch(r"#\d+", tok):
+                    if re.fullmatch(r"#\d{1,9}", tok):
                         after.append(("issue", int(tok[1:])))
-                    elif re.fullmatch(r"\d+", tok) and 1 <= int(tok) <= len(parts):
+                    elif re.fullmatch(r"\d{1,3}", tok) and 1 <= int(tok) <= len(parts):
                         after.append(("part", int(tok)))
                     else:
-                        return None, f"part {len(parts) + 1}: `after: {tok}` must name an earlier part or an issue like #45"
+                        return None, f"part {len(parts) + 1}: `after: {defang(tok, 40)}` must name an earlier part or an issue like #45"
             elif key == "size":
                 if value.strip().lower() not in SIZES:
                     return None, f"part {len(parts) + 1}: size must be small, medium or large"

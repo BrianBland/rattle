@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """rules.py: commands, files, hidden state, leases, split lists and hostile text. No network, no clock."""
 import json
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -194,6 +195,24 @@ class Hostile(unittest.TestCase):
         for key in ("bot_login", "claim_label", "lease_days", "grace_days", "limits", "member_claims", "split_max", "suggestions"):
             self.assertIn(key, CFG)
         json.dumps(CFG)
+
+
+class Slow(unittest.TestCase):
+    def test_no_text_of_a_stranger_takes_long_to_read(self):
+        """Each of these took seconds to minutes with a pattern that could match blanks in many ways."""
+        texts = [" " * 40000 + "x", "files" + " " * 40000 + "x", "- **" + " \t" * 20000, "<!--" * 10000, "<!-- -" * 6000,
+                 "fixes " * 6000, "fixes" + " " * 19000 + "x", "/" * 20000, "C:/" + "a/" * 9000]
+        start = time.process_time()
+        for text in texts:
+            rules.parse_files(text)
+            rules.closes(text)
+            rules.parse_command(text)
+            rules.defang(text)
+        self.assertLess(time.process_time() - start, 2.0)
+
+    def test_comments_are_cut_out_in_one_pass_as_before(self):
+        for text, want in (("a <!-- x --> b", "a  b"), ("a <!-- x", "a "), ("<!-- a --><!-- b -->c", "c"), ("<!---->x", "x"), ("a --> b", "a --> b"), ("", "")):
+            self.assertEqual(rules.strip_html_comments(text), want)
 
 
 if __name__ == "__main__":

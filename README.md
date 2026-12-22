@@ -13,7 +13,7 @@
 
 Rattle is a language that looks like Rust and lets you prove what a function promises, for every input. This project is a group of volunteers, not a registered foundation, and everyone can contribute.
 
-> **Where this comes from.** Anthropic created [Rattle](https://github.com/anthropics/rattle) and released it under Apache 2.0. This project continues it with a direction of its own: the core first. It carries on work from [Open Rattle](https://github.com/openrattleorg/rattle), a community fork where [@AlxcBTW](https://github.com/AlxcBTW), who leads this project, was the second most active contributor, with 233 merged pull requests. Thank you to everyone whose work is in this history. Neither Anthropic nor Open Rattle is affiliated with this project or endorses it.
+> **Where this comes from.** Anthropic created [Rattle](https://github.com/anthropics/rattle) and released it under Apache 2.0. This project continues it with a direction of its own: the core first. It carries on work from [Open Rattle](https://github.com/openrattleorg/rattle), a community fork where [@AlxcBTW](https://github.com/AlxcBTW), who leads this project, was the second most active contributor, with 233 merged pull requests. Thank you to everyone whose work is in this history. Neither Anthropic nor Open Rattle is affiliated with this project or endorses it. There is no token and no coin.
 
 <p>
 <picture>
@@ -39,7 +39,37 @@ Rattle is a language that looks like Rust and lets you prove what a function pro
 
 ## Get started
 
-Build AnTT, the proof checker, and check a library of proofs, on Linux or a Mac. You need git, a C compiler and [rustup](https://rustup.rs). Building AnTT takes about 15 minutes and 9 GiB of memory.
+Download the preview, `0.1.0-preview.1`, from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1). It holds four archives and a file `SHA256SUMS`: `rattle-x86_64-linux.tar.gz`, `rattle-x86_64-windows.zip`, `antt-x86_64-linux.tar.gz` and `antt-x86_64-windows.zip`. Put the archive you want and `SHA256SUMS` in one folder.
+
+On Linux, check the archive, unpack it, and run a first program. You need an x86-64 processor with AVX2 and Python 3.11 or newer; nothing else.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar xzf rattle-x86_64-linux.tar.gz && cd rattle-x86_64-linux
+export PATH="$PWD:$PATH"
+cargo-rattle new hello && cd hello
+cargo-rattle run
+```
+
+It prints `Hello, Rattle! Twice 21 is 42.` The next step is [Your first proof in Rattle](rattle/docs/FIRST-PROOF.md).
+
+On Windows, in PowerShell, you build and run a program. Nothing is proved.
+
+```powershell
+(Get-FileHash rattle-x86_64-windows.zip -Algorithm SHA256).Hash; Select-String rattle-x86_64-windows.zip SHA256SUMS
+Expand-Archive rattle-x86_64-windows.zip -DestinationPath .
+cd rattle-x86_64-windows
+.\build.cmd hello.rt hello.exe
+.\hello.exe
+```
+
+The two hashes must be the same, apart from capital letters. Windows may warn that the programs are not signed: choose "More info", then "Run anyway".
+
+To try AnTT alone, unpack `antt-x86_64-linux.tar.gz` and run `./antt check lib` in it, or unpack `antt-x86_64-windows.zip` and run `.\antt.exe check lib`. Then write [your first proof in AnTT](antt/docs/first-proof.md).
+
+**The preview is early.** Security bugs in it are known and will be fixed in the next one: do not use it on code you do not trust, or for anything that matters. On Windows nothing is proved. Nothing is signed, so the checksums show that a file is the one published, not who made it. It is not affiliated with or endorsed by Anthropic PBC. The README inside each archive says more.
+
+To build AnTT yourself, on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 git clone https://github.com/rattle-foundation/rattle
@@ -48,7 +78,7 @@ cargo build --release -p antt -p antt-core
 target/release/antt check lib
 ```
 
-Then write [your first proof](antt/docs/first-proof.md). The Rattle compiler [builds from source](rattle/README.md#building-from-source) on Linux, which takes hours. There are no downloads: nothing is released yet.
+The Rattle compiler [builds from source](rattle/README.md#building-from-source) on Linux too, which takes hours.
 
 ## Platform support
 
@@ -82,7 +112,7 @@ Numbers count finished features. Click a symbol to follow the work or join it. "
 <tr><td nowrap>Google&nbsp;TPU</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; StableHLO</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td></tr>
 <tr><td nowrap>AWS&nbsp;Trainium</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; StableHLO</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/42"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; <a href="https://github.com/rattle-foundation/rattle/issues/42">#42</a></td></tr>
 <tr><td nowrap>Python</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress"></a>&nbsp; wheels</td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress"></a>&nbsp; NumPy</td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; the&nbsp;code</td></tr>
-<tr><td nowrap>PyTorch</td><td nowrap><img src="docs/images/readme/works.svg" width="16" height="16" align="absmiddle" alt="Works">&nbsp; operators</td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; DLPack</td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; the&nbsp;operator</td></tr>
+<tr><td nowrap>PyTorch</td><td nowrap><img src="docs/images/readme/works.svg" width="16" height="16" align="absmiddle" alt="Works">&nbsp; operators</td><td nowrap>–</td><td nowrap><img src="docs/images/readme/works.svg" width="16" height="16" align="absmiddle" alt="Works">&nbsp; DLPack</td><td nowrap>–</td><td nowrap><a href="https://github.com/rattle-foundation/rattle/issues/43"><img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned"></a>&nbsp; the&nbsp;operator</td></tr>
 </table>
 
 ### Cloud

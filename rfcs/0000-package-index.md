@@ -2,6 +2,8 @@
 - RFC PR: (fill in after opening)
 - Tracking issue: [#28](https://github.com/rattle-foundation/rattle/issues/28)
 
+> **Status in this project.** This RFC describes an index that does not exist here: no repository, site or bot is online, and `cargo rattle add NAME` finds nothing. The addresses, accounts and answers below belong to the project that this one began as a copy of. They are kept as history and are not ours. Where this project hosts an index is tracked in [#28](https://github.com/rattle-foundation/rattle/issues/28).
+
 # Summary
 
 Give `cargo rattle` ([rfcs/0000-packages.md](0000-packages.md)) a place to find packages: an **index**, which is a Git repository with one append-only JSON Lines file per package, read over plain HTTPS. `cargo rattle publish` opens a pull request on it, and a bot that never runs code from the package merges it when a validator passes. A version never changes and can only be yanked. A static **website** built from the index has search, versions and a page per package. The index and the bot live in one GitHub repository, the website is built from it by Cloudflare Pages, and no copies of archives are kept for now.

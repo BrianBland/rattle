@@ -505,6 +505,7 @@ class Splitting(World):
 
     def test_a_holder_whom_github_cannot_assign_yet_is_told_to_claim_the_part(self):
         p = self.parent()
+        self.g.merged["alice"] = 1
         self.send(p, "alice", "/claim")
         self.send(p, "alice", "/split keep 2\n- One\n- Two")
         k = self.g.issues[p]["sub"]
@@ -766,6 +767,58 @@ class Paging(World):
         b = self.sweep()
         self.assertEqual(b.errors, [])
         self.assertTrue(all(self.state(n) and self.state(n)["holder"] == "maint" for n in ids))
+
+
+class Abuse(World):
+    """What a stranger could do to a public repository with this bot, found in review."""
+
+    def test_a_holder_without_a_merged_pull_request_cannot_make_issues_in_bulk(self):
+        before = len(self.g.issues)
+        for i in range(3):
+            n = self.task(f"T{i}")
+            before += 1
+            self.send(n, "mallory", "/claim")
+            self.send(n, "mallory", "/split\n" + "\n".join(f"- part {k}" for k in range(10)))
+            self.send(n, "mallory", "/release")
+        self.assertEqual(len(self.g.issues), before, "no part is made before a member confirms")
+        self.assertTrue(all("/split confirm" in " ".join(self.says(n)) for n in self.g.issues))
+
+    def test_pull_requests_do_not_go_round_the_limit_of_claims(self):
+        ids = [self.task(f"T{i}") for i in range(4)]
+        for n in ids:
+            self.g.issues[n]["participants"].add("mallory")
+        self.g.add_pr("mallory", " ".join(f"fixes #{n}" for n in ids))
+        self.sweep()
+        self.assertEqual(sum(self.holder(n) == ["mallory"] for n in ids), 1, "one, as with /claim")
+        self.g.members.add("maint")
+        more = [self.task(f"M{i}") for i in range(3)]
+        self.g.add_pr("maint", " ".join(f"fixes #{n}" for n in more))
+        self.sweep()
+        self.assertTrue(all(self.holder(n) == ["maint"] for n in more), "a member has more room")
+
+    def test_a_split_that_waits_for_an_issue_that_does_not_exist_gets_an_answer_and_makes_nothing(self):
+        n, before = self.task(), None
+        pr = self.g.add_pr("bob", "")
+        before = len(self.g.issues)
+        for ref, word in ((999999, "no issue with that number"), (pr, "a pull request")):
+            self.send(n, "maint", f"/split\n- a\n- b | after: #{ref}", assoc="MEMBER")
+            self.assertIn(word, self.says(n)[-1])
+        self.assertEqual(len(self.g.issues), before)
+        b = self.sweep()
+        self.assertEqual(b.errors, [], "and it is not tried again on each run")
+
+    def test_the_answer_to_a_bad_list_mentions_nobody(self):
+        n = self.task()
+        self.send(n, "maint", "/split\n- a\n- b | after: `@everyone", assoc="MEMBER")
+        self.assertIn("must name an earlier part", self.says(n)[-1])
+        self.assertNotIn("@everyone", self.says(n)[-1])
+
+    def test_a_number_that_is_no_number_does_not_stop_the_run(self):
+        n = self.task()
+        self.g.add_pr("mallory", "fixes #" + "9" * 6000)
+        self.send(n, "alice", "/claim")
+        self.assertEqual(self.holder(n), ["alice"])
+        self.assertEqual(self.sweep().errors, [])
 
 
 class PullRequests(World):

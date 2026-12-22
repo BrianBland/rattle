@@ -78,7 +78,7 @@ Each crate's folder has the usual `src/`, `specs/`, `lemmas/` and `proofs/`. `ra
 
 ## The name
 
-We follow Rust. Cargo runs any program named `cargo-NAME` on `PATH` as `cargo NAME`, so our command is the program `cargo-rattle`, run as `cargo rattle`, beside Rust's own `cargo`, which AnTT still uses. A package's code is crates, the index lives at `crates.openrattle.org`, and the Bazel extension is `crates.bzl`. The manifest is `Rattle.json`, after `Cargo.toml`, but in JSON: Bazel's Starlark reads JSON and has no TOML reader, and the lowercase `rattle.toml` already names a repository's settings, which a case-blind disk would confuse with `Rattle.toml`. The draft's name, Buzztail (a nickname of a small rattlesnake), was dropped on 2026-12-21 for a plain name a newcomer reads at once.
+We follow Rust. Cargo runs any program named `cargo-NAME` on `PATH` as `cargo NAME`, so our command is the program `cargo-rattle`, run as `cargo rattle`, beside Rust's own `cargo`, which AnTT still uses. A package's code is crates, the index is a service that lists packages, and the Bazel extension is `crates.bzl`. The manifest is `Rattle.json`, after `Cargo.toml`, but in JSON: Bazel's Starlark reads JSON and has no TOML reader, and the lowercase `rattle.toml` already names a repository's settings, which a case-blind disk would confuse with `Rattle.toml`. The draft's name, Buzztail (a nickname of a small rattlesnake), was dropped on 2026-12-21 for a plain name a newcomer reads at once.
 
 # Reference-level explanation
 
@@ -180,5 +180,5 @@ Can wait:
 
 - 2026-12-19: first draft.
 - 2026-12-19: the name Buzztail.
-- 2026-12-21: names that follow Rust: `cargo rattle` (the program `cargo-rattle`), `Rattle.json`, `crates.bzl`, `crates.openrattle.org`.
+- 2026-12-21: names that follow Rust: `cargo rattle` (the program `cargo-rattle`), `Rattle.json`, `crates.bzl`, and the name of the package index.
 - 2026-12-19: step 2 takes a `.zip` with one folder, as above.

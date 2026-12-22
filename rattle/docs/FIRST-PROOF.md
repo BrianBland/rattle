@@ -18,18 +18,18 @@ Windows can compile and run Rattle, but it cannot prove yet. [The last section](
 
 ## 1. Unpack the download
 
-Download `rattle-prove-x86_64-linux.tar.gz` from the [releases page](https://github.com/rattle-foundation/rattle/releases) of the project. The page lists its sha256 checksum. Compute yours and compare the two:
+Download `rattle-x86_64-linux.tar.gz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
 
 ```console
-$ sha256sum rattle-prove-x86_64-linux.tar.gz
-<sha256>  rattle-prove-x86_64-linux.tar.gz
+$ sha256sum rattle-x86_64-linux.tar.gz
+<sha256>  rattle-x86_64-linux.tar.gz
 ```
 
 If the numbers differ, stop and download again. Unpack the archive. It is 3.2 GB when unpacked, so unpacking and checking take a few minutes, and the check prints nothing until it is done. It holds the compiler, the standard library and the proof kit, which are the proofs that the compiler's own library needs. A second file inside, `SHA256SUMS`, lists the checksum of every file. Check them, then put the folder on your `PATH`:
 
 ```console
-$ tar xzf rattle-prove-x86_64-linux.tar.gz
-$ cd rattle-prove-x86_64-linux
+$ tar xzf rattle-x86_64-linux.tar.gz
+$ cd rattle-x86_64-linux
 $ sha256sum --check --quiet SHA256SUMS
 $ export PATH="$PWD:$PATH"
 $ cd ..
@@ -85,7 +85,7 @@ This is Rust with two additions. The contract of `double` has two clauses:
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving hello v0.1.0 (.)
 error: `double` has goals that proofs/ doesn't answer
  --> src/main.rt:4:1
@@ -156,7 +156,7 @@ Prove again:
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving hello v0.1.0 (.)
      Proving the program `hello` as a whole
       Proved `hello` (5 steps, 4.0s)
@@ -226,7 +226,7 @@ Three of the four answers are right, and they are the three that you would think
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
 error: `midpoint` has goals that its tactic doesn't prove
  --> src/main.rt:3:1
@@ -272,7 +272,7 @@ The checker did not need your test. It found the numbers itself. Fix the code, s
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
       Proved `mid` (5 steps, 4.4s)
@@ -346,7 +346,7 @@ Prove it before you write any invariant. The output is long, so only its main li
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving spikes v0.1.0 (.)
 error: `count_above` has goals that its tactic doesn't prove
  --> src/main.rt:2:1
@@ -413,7 +413,7 @@ You can copy this file as it is. In short:
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving spikes v0.1.0 (.)
      Proving the program `spikes` as a whole
       Proved `spikes` (5 steps, 6.2s)
@@ -455,7 +455,7 @@ fn main() {
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
       Proved `mid` (5 steps, 4.4s)

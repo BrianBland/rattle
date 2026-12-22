@@ -22,4 +22,4 @@ The notes with which the maintainers run this project. You do not need them to u
 ## Tools
 
 - [DEVELOPMENT-CHECKS.yaml](DEVELOPMENT-CHECKS.yaml): every check script and what it does.
-- [SYNC.md](SYNC.md): how to take changes from Open Rattle.
+- [SYNC.md](SYNC.md): how to take changes from a related fork.

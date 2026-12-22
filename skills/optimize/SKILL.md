@@ -1,12 +1,12 @@
 ---
 name: optimize
-description: Review Open Rattle code for structure, performance and latent races, rule on each module (keep, split or simplify), and land the justified changes with tests. Use when asked to optimize, refactor, modularize, simplify or speed up part of the repository.
+description: Review Rattle code for structure, performance and latent races, rule on each module (keep, split or simplify), and land the justified changes with tests. Use when asked to optimize, refactor, modularize, simplify or speed up part of the repository.
 license: Apache-2.0
 ---
 
 # optimize
 
-This is the structural review the Open Rattle maintainers use, published so your agent can use it too. **You do not need it to contribute.** The maintainers review every pull request; use this skill when you want to improve the structure or speed of an area yourself.
+This is the structural review the maintainers use, published so your agent can use it too. **You do not need it to contribute.** The maintainers review every pull request; use this skill when you want to improve the structure or speed of an area yourself.
 
 A review is not a promise of no lag and not a release approval. Structural improvement can justify a refactor without a speed gain, but a latency, throughput or memory claim needs a measurement.
 

@@ -327,7 +327,7 @@ Current entry in [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../docs/project/F
     area: compute
     feature: "Run kernels on NVIDIA GPUs (CUDA-compatible PTX, not a CUDA clone)"
     rust: "rust-cuda, cudarc"
-    openrattle: "No"
+    rattle: "No"
     issue: 297
 ```
 

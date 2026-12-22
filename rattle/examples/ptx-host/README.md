@@ -1,6 +1,6 @@
 # ptx-host
 
-Zero-dependency Rust PTX emitter and cross-platform CUDA Driver API + cuBLAS host runner for Open Rattle issues `#22` and `#297` (CUDA-compatible PTX, not a CUDA clone).
+Zero-dependency Rust PTX emitter and cross-platform CUDA Driver API + cuBLAS host runner for Rattle's GPU work (CUDA-compatible PTX, not a CUDA clone).
 
 GPU compute is the **most research-heavy row** of the roadmap. This example sits at assurance level **A1**: the PTX emitter, NVIDIA's PTX-to-SASS compiler, the CUDA driver, cuBLAS/cuBLASLt, GPU firmware, and GPU hardware are all trusted, and every foreign function signature in `src/cuda_driver.rs` and `src/cublas.rs` is documented as an A1 axiom.
 
