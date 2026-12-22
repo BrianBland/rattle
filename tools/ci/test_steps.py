@@ -15,7 +15,7 @@ import steps as S  # noqa: E402
 import check as C  # noqa: E402
 
 PLAN = P.build(["antt/Cargo.lock", "stack/log/a.rs", ".github/workflows/ci.yml"], "pull_request",
-               {"core": ("antt/crates/core", set()), "cli": ("antt/crates/cli", {"core"})}, root=ROOT, timings={})
+               {"core": ("antt/crates/core", set()), "cli": ("antt/crates/cli", {"core"})}, root=ROOT, timings={"antt": {"core": 1.0, "cli": 1.0}})
 
 
 class Steps(unittest.TestCase):

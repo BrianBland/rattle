@@ -65,7 +65,7 @@ CONTROLS = [
      "test_plan", "test_an_unreadable_graph_selects_everything"),
     # A crate that was never timed counts as free, so it always lands in the quick tier.
     (CI + "plan.py", "shards.DEFAULT_SECONDS if measured else FAST_SECONDS + 1.0", "0.0",
-     "test_plan", "test_crates_that_were_never_timed_are_not_free", "test_with_no_timings_at_all_nothing_is_quick"),
+     "test_plan", ("test_crates_that_were_never_timed_are_not_free", "test_with_no_timings_at_all_nothing_is_quick")),
     # A change to the CI no longer says where to test it.
     (CI + "gate.py", "and plan.get(\"event\") == \"pull_request\"", "and False",
      "test_gate", "test_a_change_to_the_ci_says_where_to_test_it"),
