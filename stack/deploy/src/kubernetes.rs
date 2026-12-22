@@ -10,12 +10,14 @@ use crate::App;
 /// port 80 for `app`, with readiness and liveness probes on the health
 /// path. Put an Ingress or Gateway in front for TLS.
 pub fn manifest_yaml(app: &App) -> String {
-    let (mount, volume) = match &app.data {
+    // An empty volume has no limit of its own and comes out of the node's disk, so it gets one.
+    let (mount, disk, volume) = match &app.data {
         Some(dir) => (
             format!("\n        volumeMounts:\n        - name: data\n          mountPath: \"{dir}\""),
-            "      volumes:\n      - name: data\n        emptyDir: {}\n",
+            "            ephemeral-storage: 500Mi\n",
+            "      volumes:\n      - name: data\n        emptyDir:\n          sizeLimit: 500Mi\n",
         ),
-        None => (String::new(), ""),
+        None => (String::new(), "", ""),
     };
     format!(
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: \"{name}\"\n  labels:\n    app: \"{name}\"\n\
@@ -24,7 +26,7 @@ pub fn manifest_yaml(app: &App) -> String {
          \x20     securityContext:\n        runAsNonRoot: true\n        runAsUser: 65534\n        runAsGroup: 65534\n        seccompProfile:\n          type: RuntimeDefault\n\
          \x20     containers:\n      - name: \"{name}\"\n        image: \"{image}\"\n        env:\n        - name: PORT\n          value: \"{port}\"\n        ports:\n        - containerPort: {port}\n\
          \x20       securityContext:\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [\"ALL\"]{mount}\n\
-         \x20       resources:\n          requests:\n            memory: {mem}Mi\n          limits:\n            memory: {mem}Mi\n\
+         \x20       resources:\n          requests:\n            memory: {mem}Mi\n          limits:\n            memory: {mem}Mi\n{disk}\
          \x20       readinessProbe:\n          httpGet:\n            path: \"{health}\"\n            port: {port}\n          periodSeconds: 5\n\
          \x20       livenessProbe:\n          httpGet:\n            path: \"{health}\"\n            port: {port}\n          periodSeconds: 15\n\
          {volume}---\napiVersion: v1\nkind: Service\nmetadata:\n  name: \"{name}\"\nspec:\n  selector:\n    app: \"{name}\"\n  ports:\n  - port: 80\n    targetPort: {port}\n",

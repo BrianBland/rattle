@@ -797,9 +797,10 @@ fn a_data_directory_is_an_empty_volume_and_the_rest_stays_read_only() {
     let tofu = iac::aws_hcl(&app).unwrap();
     assert!(tofu.contains("volume {") && tofu.contains("containerPath = \"/data\""), "{tofu}");
     let kube = kubernetes::manifest_yaml(&app);
-    assert!(kube.contains("mountPath: \"/data\"") && kube.contains("emptyDir: {}"), "{kube}");
+    assert!(kube.contains("mountPath: \"/data\"") && kube.contains("emptyDir:\n          sizeLimit: 500Mi"), "{kube}");
+    assert!(kube.contains("ephemeral-storage: 500Mi"), "{kube}");
     for file in [ecs::task_definition_json(&notes()).unwrap(), iac::aws_hcl(&notes()).unwrap(), kubernetes::manifest_yaml(&notes())] {
-        assert!(!file.contains("volume") && !file.contains("mountPoints"), "{file}");
+        assert!(!file.contains("volume") && !file.contains("mountPoints") && !file.contains("ephemeral"), "{file}");
     }
 }
 
@@ -807,5 +808,12 @@ fn a_data_directory_is_an_empty_volume_and_the_rest_stays_read_only() {
 fn a_data_directory_that_is_not_a_plain_absolute_path_is_refused() {
     for dir in ["", "/", "data", "/a/../b", "/a b", "/a\"b", "/a\n"] {
         assert!(notes().data(dir).is_err(), "{dir:?}");
+    }
+    // Other forms of the root or of a folder, and folders of the system.
+    for dir in ["//", "/.", "/./", "/..", "/data/", "/data//x", "//data", "/data/.", "/etc", "/proc", "/sys", "/dev/shm"] {
+        assert!(notes().data(dir).is_err(), "{dir:?}");
+    }
+    for dir in ["/data", "/var/lib/app", "/a..b", "/.cache", "/developer"] {
+        assert!(notes().data(dir).is_ok(), "{dir:?}");
     }
 }

@@ -68,7 +68,7 @@ On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/REA
 | `kubernetes notes IMAGE /data` | applied to a one-node EKS cluster; the rollout finished and `/health` answered 200 |
 | `eventbridge` | the schedule invoked a Lambda function every minute |
 
-The workflow ran as written, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run.
+The workflow ran as written, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root, which this repository does not have: what ran was a copy of [`cloud/Containerfile`](../cloud/Containerfile) there. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run.
 
 No file here ever holds a secret. Keep secrets in the host (`fly secrets`, Secret Manager, a Kubernetes Secret).
 
