@@ -1102,3 +1102,6 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/forms.rt", "change": "edited", "why": "The hint for a path call's first argument asks `anticipate_call`"}
   - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "`has_closure`, for a call to tell that a closure is written among its arguments"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a call's expected type reaching its closure's body"}
+  - {"path": "rattle/compiler/resolve/src/steps/derive.rt", "change": "edited", "why": "A derive asks its trait of a projection that a bound fixes to a type with no projection in it"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the clause about a derive and a projection that a bound fixes"}
+  - {"path": "rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt", "change": "edited", "why": "Answer the goal for what push_open_parts returns, now that it can push after its loop"}
