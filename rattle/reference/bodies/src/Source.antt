@@ -1,0 +1,469 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a function's syntax tree means, for bodies of `bool` and integers without loops and without memory.
+--
+-- `expr env hint e k` runs `e` and goes on with `k` at its value; a `return` doesn't go on. What a value is, and what an
+-- operator does to it, is a `Domain`. At `Concrete.values` a value is a `Value` and this file is the meaning of the source.
+-- At `Symbolic.trees` it is an operand, and the same rules give the function's normal form. So nothing is said twice, and
+-- `Sound` relates the two domains only.
+--
+-- `hint` is the type that the place of an expression asks for, if it is known. It types literals and `truncating_cast`,
+-- and nothing else; a value of another type than its place's is refused. Anything that isn't covered is refused too.
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.types use
+    token-TokenKind as TokenKind, And, AndAnd, AndEq, Bang, Caret, CaretEq, Eq, EqEq, Ge, Gt, Le, Lt, Minus, MinusEq, Ne,
+    Or, OrEq, OrOr, Percent, PercentEq, Plus, PlusEq, Shl, ShlEq, Shr, ShrEq, Slash, SlashEq, Star, StarEq
+from RattleBodies.Literal use literal_value
+from RattleBodies.Operators use
+    Cast, binary_type, comparing, exactly, is_number, kind_of, shifting, unary_type
+from RattleCalls.Source use Lit, lit_bare, lit_bool, lit_typed, type_of_name
+from RattleCalls.Types use CoreType, c_bool, c_int, eq_ct, value_type
+from RattleIntegers.Integer use neg_ℤ, pos, ℤ
+from RattleLanguage.Syntax use
+    BinaryOp, FunctionId, Ty, UnaryOp, add, bit_and, bit_or, bit_xor, div, eq, ge, gt, i32, le, lt, mul, ne, neg, rem, shl,
+    shr, strict, sub, u32
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use fits
+from RattleValidate.Normal use then_option
+from RattleValidate.Source use bound_name, eq_text, single_name
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- What a program does with values, and what it comes to. V is a value, and R what a run gives.
+pub record Domain (V R : Type 0) : Type 0 where
+  pub number : CoreType → ℤ → V
+  pub truth : Bool → V
+  pub binary : BinaryOp → CoreType → V → V → (V → R) → R
+  pub unary : UnaryOp → CoreType → V → (V → R) → R
+  pub casting : Cast → (from to : CoreType) → V → (V → R) → R
+  pub invoke : FunctionId → List V → (result : CoreType) → (V → R) → R
+  pub branch : V → R → R → R
+  pub give : V → R
+  pub refuse : R  -- what isn't covered
+
+-- A value, an integer literal that has met no type yet, or no value, as after a `;`.
+pub data SV (V : Type 0) : Type 0 where
+  typed : CoreType → V → SV V
+  bare : ℤ → SV V
+  nothing : SV V
+
+-- What an intrinsic of the library does.
+pub data Builtin : Type 0 where
+  two : BinaryOp → Builtin
+  one : UnaryOp → Builtin
+  converting : Cast → Builtin
+
+-- What a name stands for: an item, by the number that the compiler gives it, or an intrinsic.
+pub data Target : Type 0 where
+  item : FunctionId → Target
+  intrinsic : Builtin → Target
+
+abbrev pub Scope : Type 0
+Scope = List (List Text × Target)
+
+-- The functions and constants that belong to a type, each with its type and its name.
+abbrev pub Members : Type 0
+Members = List (CoreType × Text × Target)
+
+abbrev pub Signature : Type 0
+Signature = List CoreType × CoreType
+
+pub data Constant : Type 0 where
+  is_number_of : CoreType → ℤ → Constant
+  is_truth : Bool → Constant
+
+-- What a function's text is read in: the type that `Self` is, what the names of its file stand for, and what the program
+-- knows of each item.
+pub record Surroundings : Type 0 where
+  pub word : PointerSize
+  pub own_type : Option CoreType
+  pub scope : Scope
+  pub members : Members
+  pub signature : FunctionId → Option Signature
+  pub constant : FunctionId → Option Constant
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some (some _) = true
+is_some none = false
+
+abbrev pub eq_texts : List Text → List Text → Bool
+eq_texts [] [] = true
+eq_texts (a ∷ xs) (b ∷ ys) = eq_text a b && eq_texts xs ys
+eq_texts _ _ = false
+
+abbrev pub in_scope : List Text → Scope → Option Target
+in_scope names [] = none
+in_scope names ((own, target) ∷ rest) = cond (eq_texts names own) (some target) (in_scope names rest)
+
+abbrev pub member_of : CoreType → Text → Members → Option Target
+member_of t name [] = none
+member_of t name ((u, own, target) ∷ rest) =
+    cond (eq_ct t u && eq_text name own) (some target) (member_of t name rest)
+
+abbrev pub Self-text : Text
+Self-text = 83 ∷ 101 ∷ 108 ∷ 102 ∷ []
+
+abbrev pub self-text : Text
+self-text = 115 ∷ 101 ∷ 108 ∷ 102 ∷ []
+
+-- The operators, in the mode that they have in Rattle: an overflow is a fault.
+abbrev pub operator_of : TokenKind → Option BinaryOp
+operator_of Plus = some (add strict)
+operator_of Minus = some (sub strict)
+operator_of Star = some (mul strict)
+operator_of Slash = some (div strict)
+operator_of Percent = some (rem strict)
+operator_of Shl = some (shl strict)
+operator_of Shr = some (shr strict)
+operator_of And = some bit_and
+operator_of Or = some bit_or
+operator_of Caret = some bit_xor
+operator_of Lt = some lt
+operator_of Le = some le
+operator_of Gt = some gt
+operator_of Ge = some ge
+operator_of EqEq = some eq
+operator_of Ne = some ne
+operator_of _ = none
+
+-- The operator of an assignment such as `+=`.
+abbrev pub updating : TokenKind → Option BinaryOp
+updating PlusEq = some (add strict)
+updating MinusEq = some (sub strict)
+updating StarEq = some (mul strict)
+updating SlashEq = some (div strict)
+updating PercentEq = some (rem strict)
+updating ShlEq = some (shl strict)
+updating ShrEq = some (shr strict)
+updating AndEq = some bit_and
+updating OrEq = some bit_or
+updating CaretEq = some bit_xor
+updating _ = none
+
+abbrev pub is_shift : BinaryOp → Bool
+is_shift op = elim (kind_of op) as (λ _. Bool) [ shifting ↦ true | _ ↦ false ]
+
+-- The type that the left operand's place asks for, when the operator's result has this one.
+abbrev pub left_hint : BinaryOp → Option CoreType → Option CoreType
+left_hint op hint = elim (kind_of op) as (λ _. Option CoreType) [ comparing ↦ none | _ ↦ hint ]
+
+abbrev pub type_of : {V : Type 0} → SV V → Option CoreType
+type_of (typed t _) = some t
+type_of _ = none
+
+-- The same for the right operand, after a left one.
+abbrev pub right_hint : {V : Type 0} → BinaryOp → SV V → Option CoreType → Option CoreType
+right_hint op left hint = cond (is_shift op) none (elim (type_of left) [ some t ↦ some t | none ↦ left_hint op hint ])
+
+abbrev pub number_fits : PointerSize → CoreType → ℤ → Bool
+number_fits w t n = elim (value_type w t) as (λ _. Bool) [ Ty.int a ↦ fits a n | _ ↦ false ]
+
+mod _ (s : Surroundings) where
+  abbrev pub core_type : Ast Sort.type → Option CoreType
+  core_type (Ast.named_type path) =
+      then_option (single_name path) λ name. cond (eq_text name Self-text) s.own_type (type_of_name name)
+  core_type _ = none
+
+  -- The names of a path, and the generic arguments of its last one.
+  abbrev pub names_of : Ast (Sort.many Sort.segment) → Option (List Text × Ast (Sort.many Sort.argument))
+  names_of (Ast.cons (Ast.plain_segment name arguments) Ast.nil) = some (name ∷ [], arguments)
+  names_of (Ast.cons (Ast.plain_segment name Ast.nil) rest) =
+      then_option (names_of rest) λ q. some (name ∷ q.0, q.1)
+  names_of _ = none
+
+  -- `u8::MAX` and `Self::MAX` are members of a type. Any other path is looked up as it is written.
+  abbrev pub target_of : List Text → Option Target
+  target_of (first ∷ second ∷ []) =
+      elim (cond (eq_text first Self-text) s.own_type (type_of_name first)) [
+        | some t ↦ member_of t second s.members
+        | none ↦ in_scope (first ∷ second ∷ []) s.scope ]
+  target_of names = in_scope names s.scope
+
+  abbrev pub resolve : Ast Sort.path → Option (Target × Ast (Sort.many Sort.argument))
+  resolve (Ast.plain_path segments) = then_option (names_of segments) λ q. then_option (target_of q.0) λ t. some (t, q.1)
+  resolve (Ast.qualified_path ty Ast.none (Ast.cons (Ast.plain_segment name arguments) Ast.nil)) =
+      then_option (core_type ty) λ t. then_option (member_of t name s.members) λ target. some (target, arguments)
+  resolve _ = none
+
+  abbrev pub is_plain : Ast (Sort.many Sort.argument) → Bool
+  is_plain Ast.nil = true
+  is_plain _ = false
+
+  -- The type to cast to: the second argument of `truncating_cast::<A, B>`, or what the place asks for.
+  abbrev pub cast_target : Ast (Sort.many Sort.argument) → Option CoreType → Option CoreType
+  cast_target Ast.nil hint = hint
+  cast_target (Ast.cons _ (Ast.cons (Ast.type_argument Ast.inferred_type) Ast.nil)) hint = hint
+  cast_target (Ast.cons _ (Ast.cons (Ast.type_argument ty) Ast.nil)) hint = core_type ty
+  cast_target _ hint = none
+
+  -- Whether the first argument names the type that the operand has.
+  abbrev pub cast_source : Ast (Sort.many Sort.argument) → CoreType → Bool
+  cast_source Ast.nil t = true
+  cast_source (Ast.cons (Ast.type_argument Ast.inferred_type) _) t = true
+  cast_source (Ast.cons (Ast.type_argument ty) _) t = elim (core_type ty) [ some u ↦ eq_ct u t | none ↦ false ]
+  cast_source _ t = false
+
+  abbrev pub is_free : Text → Bool
+  is_free name = elim (in_scope (name ∷ []) s.scope) as (λ _. Bool) [ none ↦ true | some _ ↦ false ]
+
+  abbrev pub cast_types : Ast (Sort.many Sort.argument) → Option CoreType → Option CoreType → Option CoreType
+  cast_types generics hint from = then_option from λ t. cond (cast_source generics t) (cast_target generics hint) none
+
+  -- The name that a pattern binds. A constant of that name would make it another pattern.
+  abbrev pub new_name : Ast Sort.pat → Option Text
+  new_name pattern = then_option (bound_name pattern) λ name. cond (is_free name) (some name) none
+
+  abbrev pub declared_as : Ast Sort.pat → Ast Sort.type → Option (Text × CoreType)
+  declared_as pattern ty = then_option (new_name pattern) λ name. then_option (core_type ty) λ t. some (name, t)
+
+  -- What a call names: a function of the program, or an intrinsic and its generic arguments. A variable of that name would
+  -- hide it.
+  pub data Callee : Type 0 where
+    function_of : FunctionId → Signature → Callee
+    builtin_of : Builtin → Ast (Sort.many Sort.argument) → Callee
+    no_callee : Callee
+
+  abbrev pub callee_at : Option (Target × Ast (Sort.many Sort.argument)) → Callee
+  callee_at (some (item id, Ast.nil)) = elim (s.signature id) [ some signature ↦ function_of id signature | none ↦ no_callee ]
+  callee_at (some (intrinsic it, arguments)) = builtin_of it arguments
+  callee_at _ = no_callee
+
+  abbrev pub callee : (is_variable : Bool) → Option (Target × Ast (Sort.many Sort.argument)) → Callee
+  callee true _ = no_callee
+  callee false found = callee_at found
+
+  -- The method of that name for a receiver of this type, by its value: the type's own function, whose first parameter is it.
+  abbrev pub method_at : CoreType → Text → Option (FunctionId × Signature)
+  method_at t name = elim (member_of t name s.members) as (λ _. Option (FunctionId × Signature)) [
+    | some (item id) ↦ then_option (s.signature id) λ signature. elim signature.0 as (λ _. Option (FunctionId × Signature)) [
+      | u ∷ rest ↦ cond (eq_ct u t) (some (id, (rest, signature.1))) none
+      | [] ↦ none ]
+    | _ ↦ none ]
+
+  mod _ {V R : Type 0} (domain : Domain V R) where
+    abbrev pub Env : Type 0
+    Env = List (Text × SV V)
+
+    abbrev pub Rest : Type 0
+    Rest = Env → SV V → R
+
+    abbrev pub lookup : Text → Env → Option (SV V)
+    lookup name [] = none
+    lookup name ((own, value) ∷ rest) = cond (eq_text name own) (some value) (lookup name rest)
+
+    -- The variable of that name gets another value.
+    abbrev pub put : Text → SV V → Env → Env
+    put name value [] = []
+    put name value ((own, old) ∷ rest) =
+        cond (eq_text name own) ((own, value) ∷ rest) ((own, old) ∷ put name value rest)
+
+    abbrev pub drop : ℕ → Env → Env
+    drop zero env = env
+    drop (suc n) [] = []
+    drop (suc n) (_ ∷ rest) = drop n rest
+
+    -- What is left of the variables where a block ends that started with `outer`.
+    abbrev pub leave : (outer inner : Env) → Env
+    leave outer inner = drop (length inner - length outer) inner
+
+    -- Goes on if there is one, or if it holds. Else the program isn't covered.
+    abbrev pub given : {A : Type 0} → Option A → (A → R) → R
+    given (some a) k = k a
+    given none k = domain.refuse
+
+    abbrev pub provided : Bool → R → R
+    provided true go = go
+    provided false go = domain.refuse
+
+    -- A number of this type.
+    abbrev pub number_at : CoreType → ℤ → (SV V → R) → R
+    number_at t n k = provided (number_fits s.word t n) (k (typed t (domain.number t n)))
+
+    -- A literal takes the type that its place asks for.
+    abbrev pub adopt : Option CoreType → SV V → (SV V → R) → R
+    adopt (some t) (bare n) k = number_at t n k
+    adopt _ value k = k value
+
+    -- The value of a `SV` that has to have this type.
+    abbrev pub at_type : CoreType → SV V → (V → R) → R
+    at_type t (typed u v) k = provided (eq_ct u t) (k v)
+    at_type t (bare n) k = provided (number_fits s.word t n) (k (domain.number t n))
+    at_type t nothing k = domain.refuse
+
+    abbrev pub binary_typed : BinaryOp → CoreType → V → CoreType → V → (SV V → R) → R
+    binary_typed op t a u b k = given (binary_type op t u) λ r. domain.binary op t a b λ v. k (typed r v)
+
+    abbrev pub binary_at : BinaryOp → CoreType → V → CoreType → ℤ → (SV V → R) → R
+    binary_at op t a u n k = provided (number_fits s.word u n) (binary_typed op t a u (domain.number u n) k)
+
+    -- An operator at two values. A literal takes the other's type, and as the amount of a shift the type `amount`.
+    abbrev pub binary_on : (amount : CoreType) → BinaryOp → SV V → SV V → (SV V → R) → R
+    binary_on amount op (typed t a) (typed u b) k = binary_typed op t a u b k
+    binary_on amount op (typed t a) (bare n) k = binary_at op t a (cond (is_shift op) amount t) n k
+    binary_on amount op (bare n) (typed u b) k =
+        provided (not (is_shift op)) (provided (number_fits s.word u n) (binary_typed op u (domain.number u n) u b k))
+    binary_on amount op _ _ k = domain.refuse
+
+    abbrev pub unary_on : UnaryOp → SV V → (SV V → R) → R
+    unary_on op (typed t a) k = given (unary_type op t) λ r. domain.unary op t a λ v. k (typed r v)
+    unary_on op _ k = domain.refuse
+
+    abbrev pub cast_on : Cast → (to : CoreType) → SV V → (SV V → R) → R
+    cast_on how to (typed t a) k = provided (is_number to) (domain.casting how t to a λ v. k (typed to v))
+    cast_on how to (bare n) k = provided (is_number to) (number_at to n k)
+    cast_on how to nothing k = domain.refuse
+
+    -- Two ways to go on, by a `bool`.
+    abbrev pub branch_on : SV V → R → R → R
+    branch_on (typed c_bool v) a b = domain.branch v a b
+    branch_on _ a b = domain.refuse
+
+    abbrev pub truth_of : Bool → SV V
+    truth_of b = typed c_bool (domain.truth b)
+
+    abbrev pub constant_at : Option Constant → (SV V → R) → R
+    constant_at (some (is_number_of t n)) k = number_at t n k
+    constant_at (some (is_truth b)) k = k (truth_of b)
+    constant_at none k = domain.refuse
+
+    abbrev pub literal_at : Option CoreType → Option Lit → (SV V → R) → R
+    literal_at hint (some (lit_bool b)) k = k (truth_of b)
+    literal_at hint (some (lit_typed t n)) k = number_at t (pos n) k
+    literal_at hint (some (lit_bare n)) k = adopt hint (bare (pos n)) k
+    literal_at hint none k = domain.refuse
+
+    -- A literal behind a `-`, whose number may be one below the least that the literal alone could be.
+    abbrev pub negative_at : Option CoreType → Option Lit → (SV V → R) → R
+    negative_at hint (some (lit_typed t n)) k = number_at t (neg_ℤ (pos n)) k
+    negative_at hint (some (lit_bare n)) k = adopt hint (bare (neg_ℤ (pos n))) k
+    negative_at hint _ k = domain.refuse
+
+    -- A path that is an item's: a constant.
+    abbrev pub named_item : Option (Target × Ast (Sort.many Sort.argument)) → (SV V → R) → R
+    named_item (some (item id, Ast.nil)) k = constant_at (s.constant id) k
+    named_item _ k = domain.refuse
+
+    -- A path that is a variable's name, if there is one of that name, or an item's.
+    abbrev pub variable_of : Ast Sort.path → Env → Option (SV V)
+    variable_of path env = then_option (single_name path) λ name. lookup name env
+
+    -- The value of a variable that a `let` declares, which has the type that is written with it.
+    abbrev pub settled : Option CoreType → SV V → (SV V → R) → R
+    settled (some t) value k = at_type t value λ v. k (typed t v)
+    settled none nothing k = domain.refuse
+    settled none value k = k value
+
+    -- What a variable holds after an assignment. A literal's variable takes the new value's type.
+    abbrev pub assigned : (old new : SV V) → (SV V → R) → R
+    assigned (typed t _) new k = at_type t new λ v. k (typed t v)
+    assigned (bare _) nothing k = domain.refuse
+    assigned (bare _) new k = k new
+    assigned nothing new k = domain.refuse
+
+    -- The variable that a path names, for an assignment.
+    abbrev pub place_of : Ast Sort.path → Env → Option (Text × SV V)
+    place_of path env = then_option (single_name path) λ name. then_option (lookup name env) λ old. some (name, old)
+
+    abbrev pub receiver_of : SV V → Option (CoreType × V)
+    receiver_of (typed t x) = some (t, x)
+    receiver_of _ = none
+
+    abbrev pub is_nothing : SV V → Bool
+    is_nothing nothing = true
+    is_nothing _ = false
+
+    mod _ (result : CoreType) where
+      abbrev mutual
+        pub expr : Env → Option CoreType → Ast Sort.expr → Rest → R
+        expr env hint (Ast.literal token) k = literal_at hint (literal_value token) (k env)
+        expr env hint (Ast.named path) k = elim (variable_of path env) [
+          | some value ↦ adopt hint value (k env)
+          | none ↦ named_item (resolve path) (k env) ]
+        expr env hint (Ast.unary Minus (Ast.literal token)) k = negative_at hint (literal_value token) (k env)
+        expr env hint (Ast.unary Minus e) k = expr env hint e λ env1 a. unary_on neg a (k env1)
+        expr env hint (Ast.unary Bang e) k = expr env hint e λ env1 a. unary_on UnaryOp.not a (k env1)
+        expr env hint (Ast.binary left AndAnd right) k =
+            expr env none left λ env1 a. branch_on a
+              (expr env1 none right λ env2 b. branch_on b (k env2 (truth_of true)) (k env2 (truth_of false)))
+              (k env1 (truth_of false))
+        expr env hint (Ast.binary left OrOr right) k =
+            expr env none left λ env1 a. branch_on a (k env1 (truth_of true))
+              (expr env1 none right λ env2 b. branch_on b (k env2 (truth_of true)) (k env2 (truth_of false)))
+        expr env hint (Ast.binary (Ast.named path) Eq right) k = given (place_of path env) λ place.
+            expr env (type_of place.1) right λ env1 new.
+              assigned place.1 new λ v. k (put place.0 v env1) nothing
+        expr env hint (Ast.binary left op right) k = given (operator_of op) λ mop.
+            expr env (left_hint mop hint) left λ env1 a. expr env1 (right_hint mop a hint) right λ env2 b.
+              binary_on (c_int i32) mop a b (k env2)
+        expr env hint (Ast.if_else test on_true on_false) k =
+            expr env none test λ env1 a. branch_on a (statements env1 hint on_true λ env2 v. k (leave env1 env2) v)
+              (otherwise env1 hint on_false k)
+        expr env hint (Ast.block body) k = statements env hint body λ env1 v. k (leave env env1) v
+        expr env hint (Ast.unsafe body) k = statements env hint body λ env1 v. k (leave env env1) v
+        expr env hint (Ast.cast e ty) k = given (core_type ty) λ t.
+            expr env none e λ env1 a. cast_on exactly t a (k env1)
+        expr env hint (Ast.call (Ast.named path) arguments) k = elim (callee (is_some (variable_of path env)) (resolve path)) [
+          | function_of id signature ↦ operands env signature.0 arguments λ env1 vs.
+              domain.invoke id vs signature.1 λ v. k env1 (typed signature.1 v)
+          | builtin_of it generics ↦ applied it generics env hint arguments k
+          | no_callee ↦ domain.refuse ]
+        expr env hint (Ast.method_call e (Ast.plain_segment name Ast.nil) arguments) k =
+            expr env none e λ env1 a. given (receiver_of a) λ it.
+              given (method_at it.0 name) λ method. operands env1 method.1.0 arguments λ env2 vs.
+                domain.invoke method.0 (it.1 ∷ vs) method.1.1 λ v. k env2 (typed method.1.1 v)
+        expr env hint (Ast.return (Ast.some e)) k = expr env (some result) e λ _ a. at_type result a domain.give
+        expr env hint _ k = domain.refuse
+
+        -- The arguments of a call, from left to right, each of its parameter's type.
+        pub operands : Env → List CoreType → Ast (Sort.many Sort.expr) → (Env → List V → R) → R
+        operands env [] Ast.nil k = k env []
+        operands env (t ∷ ts) (Ast.cons e rest) k =
+            expr env (some t) e λ env1 a. at_type t a λ v. operands env1 ts rest λ env2 vs. k env2 (v ∷ vs)
+        operands env _ _ k = domain.refuse
+
+        -- The call of an intrinsic. It wraps around or not by its name, and the amount of a shift is a `u32`.
+        pub applied : Builtin → Ast (Sort.many Sort.argument) → Env → Option CoreType → Ast (Sort.many Sort.expr) → Rest → R
+        applied (two op) generics env hint (Ast.cons left (Ast.cons right Ast.nil)) k = provided (is_plain generics)
+            (expr env (left_hint op hint) left λ env1 a. expr env1 (right_hint op a hint) right λ env2 b.
+              binary_on (c_int u32) op a b (k env2))
+        applied (one op) generics env hint (Ast.cons e Ast.nil) k =
+            provided (is_plain generics) (expr env hint e λ env1 a. unary_on op a (k env1))
+        applied (converting how) generics env hint (Ast.cons e Ast.nil) k =
+            expr env none e λ env1 a. given (cast_types generics hint (type_of a)) λ to.
+              cast_on how to a (k env1)
+        applied _ _ env hint _ k = domain.refuse
+
+        pub otherwise : Env → Option CoreType → Ast (Sort.maybe Sort.expr) → Rest → R
+        otherwise env hint Ast.none k = k env nothing
+        otherwise env hint (Ast.some e) k = expr env hint e k
+        otherwise env hint _ k = domain.refuse
+
+        -- The statements of a block, whose own variables end with it (`leave`).
+        pub statements : Env → Option CoreType → Ast (Sort.many Sort.statement) → Rest → R
+        statements env hint Ast.nil k = k env nothing
+        statements env hint (Ast.cons (Ast.evaluate e true) rest) k = expr env none e λ env1 _. statements env1 hint rest k
+        statements env hint (Ast.cons (Ast.evaluate e false) Ast.nil) k = expr env hint e k
+        statements env hint (Ast.cons (Ast.evaluate e false) rest) k =
+            expr env none e λ env1 value. provided (is_nothing value) (statements env1 hint rest k)
+        statements env hint (Ast.cons (Ast.let_statement pattern Ast.none (Ast.some e) Ast.none) rest) k =
+            given (new_name pattern) λ name.
+              expr env none e λ env1 a. settled none a λ v. statements ((name, v) ∷ env1) hint rest k
+        statements env hint (Ast.cons (Ast.let_statement pattern (Ast.some ty) (Ast.some e) Ast.none) rest) k =
+            given (declared_as pattern ty) λ it.
+              expr env (some it.1) e λ env1 a. settled (some it.1) a λ v. statements ((it.0, v) ∷ env1) hint rest k
+        statements env hint _ k = domain.refuse
+
+    -- What the body of a function, or the value of a constant, comes to.
+    abbrev pub ending : CoreType → SV V → R
+    ending t value = at_type t value domain.give
+
+    abbrev pub of_body : CoreType → Env → Ast (Sort.many Sort.statement) → R
+    of_body t env body = statements t env (some t) body λ _ value. ending t value
+
+    abbrev pub of_value : CoreType → Ast Sort.expr → R
+    of_value t e = expr t [] (some t) e λ _ value. ending t value
