@@ -189,6 +189,20 @@ The core comes first: language, library, compiler and proofs, then the tools. Fr
 <a href="stack/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/card-stack-dark.svg"><img src="docs/images/readme/card-stack-light.svg" width="416" alt="The web stack: interfaces, servers, TLS and a database. Tested; only parts of crypto and the HTTP head reader are proved."></picture></a>
 </p>
 
+## Working with
+
+Projects by other people that we build with, test for, or learn from. Each keeps its own home and its own maintainer.
+
+| Project | What it is | What we do together |
+|---|---|---|
+| [Bob](https://github.com/Bndrwe/bob) | A 3D renderer in 1.16 MB, with every index and cast proved | We build and prove it before each release |
+| [maraca](https://github.com/apenugon/maraca) | A package manager and [registry](https://maraca.dev) with more than 600 packages | One package format, so that `cargo rattle` can use its packages |
+| [ratnes](https://github.com/mikolalysenko/ratnes) | An NES emulator with more than 3,600 functions that are proved to return | It shows where big proofs are slow, and we make them faster |
+| [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | It reads our library's contracts |
+| [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | ARM64 code for the Mac, with a proof | Its hardware tests check our ARM64 model against real processors |
+
+You build something with Rattle, or for it? [Open an issue](https://github.com/rattle-foundation/rattle/issues/new) or say hello on [Discord](https://discord.gg/AAUDYuWYb2).
+
 ## Contributing
 
 People and AI agents are welcome.
