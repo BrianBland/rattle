@@ -14,6 +14,7 @@ afterwards.
 """
 import collections, concurrent.futures, os, re, sys, time
 from crate import *
+from chain import unfolding
 from items import Crate
 
 REPORT = '''from RattleBodies.Program use keep
@@ -90,7 +91,7 @@ REASONS = {'same_so_far': 'another tree, and no difference found', 'not_an_item'
     'types_differ': 'the text and MIR have other types'}
 
 def normal_form(work, module, name):
-    done = antt(work, 'nf', f'src/{module}.antt', name, cache=os.environ.get('BODIES_DEV_CACHE'))
+    done = antt(work, 'nf', f'src/{module}.antt', name, cache=os.environ.get('BODIES_DEV_CACHE') or os.path.join(os.path.abspath(work), 'draft'))
     if done.returncode: sys.exit(f'antt nf {module} {name}:\n{done.stdout[:3000]}')
     return plain(done.stdout)
 
@@ -106,8 +107,107 @@ def judge(work, library, functions, constants):
     both = {}
     for it in elements_of(values):
         number, text, mir = split(it[1:-1])
-        both[name_of[int(number)]] = (text.strip('()'), mir.strip('()'))
+        both[name_of[int(number)]] = (bare(text), bare(mir))
     return outcome, both
+
+TYPES = {'bool': ('Bool', 'bool {}'), 'usize': ('ℤ', 'int u64 {}'), 'isize': ('ℤ', 'int i64 {}'),
+         **{f'{s}{w}': ('ℤ', f'int {s}{w} {{}}') for s in 'ui' for w in (8, 16, 32, 64, 128)}}
+
+PASSES = """from RattleBodies.Program use check_program
+from RattleCrate.Crate use constants, functions, members, mir
+from RattleLanguage.Syntax use FunctionId
+from RattleLanguage.Target use bits64
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+"""
+
+CLAIMS = """from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleBodies.Program use constant_by_mir, constant_by_text, function_agrees, run_mir, run_source
+from RattleCalls.Types use c_bool, c_int, c_isize, c_usize
+from RattleCrate.Crate use constants, functions, members, mir
+from RattleCrate.Passes use checked, passes
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Syntax use i128, i16, i32, i64, i8, u128, u16, u32, u64, u8
+from RattleLanguage.Target use bits64
+from RattleLanguage.Value use bool, int
+from RattleValidate.Check use Agree
+from RattleValidate.Result use ok
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+"""
+SIZE = 60  # claims in a module
+
+def unfolded():
+    return 'mod _ where\n  unfolding\n' + ''.join(f'    {it}\n' for it in unfolding())
+
+def types_of(term):
+    """The names of a function's types in Rust, of the parameters and of the result."""
+    fields = dict((it[0], it[1]) for it in tree(term)[1:])
+    return [conv(it).strip('()').split('Mir.')[-1] for it in elements(fields['parameters']) + [fields['result']]]
+
+def claim(name, number, term, count):
+    """At all arguments of the parameters' types the text and MIR give the same value, or both fault."""
+    *parameters, result = types_of(term)
+    binders = ''.join(f' (x{k} : {TYPES[ty][0]})' for k, ty in enumerate(parameters))
+    values = '[ ' + ', '.join(TYPES[ty][1].format(f'x{k}') for k, ty in enumerate(parameters)) + ' ]' if parameters else '[]'
+    types = '[ ' + ', '.join(CORE_TYPES[ty] for ty in parameters) + ' ]' if parameters else '[]'
+    return f"""
+  pub {name}-agrees : (depth : ℕ) → {count} ≤ depth →{binders + ' →' if binders else ''}
+      Agree (run_source bits64 members constants functions depth {number} {values})
+        (run_mir bits64 members constants functions mir depth {number} {values})
+  {name}-agrees depth deep{''.join(f' x{k}' for k in range(len(parameters)))} =
+      function_agrees bits64 members constants functions mir checked passes {number} ({types}, {CORE_TYPES[result]})
+        refl refl depth deep {values} grind
+"""
+
+def constant_claim(name, number, value):
+    """The constant's text comes to this value, and so does what MIR has for it."""
+    return f"""
+  pub {name}-is : (constant_by_text bits64 members constants {number} ≡ {value}) × (constant_by_mir bits64 members mir {number} ≡ {value})
+  {name}-is = (refl, refl)
+"""
+
+def prove(work, library, functions, constants, values):
+    """Has AnTT admit a theorem for each of these, from an empty cache, and compares the terms with the compiler's."""
+    write(work, 'Passes', PASSES + 'abbrev pub checked : List FunctionId\nchecked = [ '
+          + ', '.join(str(library.number(n)) for n in functions) + ' ]\n\n' + unfolded()
+          + '\n  pub passes : check_program bits64 members constants functions mir checked ≡ true\n  passes = refl\n')
+    claims = [claim(n, library.number(n), library.term(n)[1], len(functions)) for n in functions]
+    claims += [constant_claim(n, library.number(n), values[n][0]) for n in constants]
+    modules = [f'Claims{k}' for k in range(0, len(claims), SIZE)]
+    for k, module in zip(range(0, len(claims), SIZE), modules):
+        write(work, module, CLAIMS + unfolded() + ''.join(claims[k:k + SIZE]))
+    write(work, 'Lib', ''.join(f'pub mod {it}\n' for it in ['Crate', 'Report', 'Passes', *modules]))
+    cache = os.path.join(os.path.abspath(work), 'cache')
+    if os.path.exists(cache): sys.exit(f'{cache} exists, and a verdict of record starts without a cache')
+    done = antt(work, 'check', '--no-cache', '-j', '6', 'src')
+    open(os.path.join(work, 'check.txt'), 'w', encoding='utf-8').write(done.stdout)
+    if done.returncode: sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
+    admitted = sum(int(n) for n in re.findall(r'^src/Claims\d+\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M))
+    if admitted != len(claims): sys.exit(f'{admitted} claims admitted, not {len(claims)}')
+    print(f'{admitted} of {len(claims)} claims admitted by antt, from an empty cache')
+    compare(work, library, functions + constants)
+
+def compare(work, library, names):
+    """Whether the functions of MIR that AnTT holds for the claims are the compiler's, and have its numbers."""
+    antt(work, 'check', 'src/Report.antt')  # `--no-cache` leaves nothing to print; a module is kept once another imports it.
+    shown = antt(work, 'print', os.path.join(os.path.abspath(work), 'cache', 'RattleCrate.Crate.oantt')).stdout
+    mine = dict(re.findall(r'^"RattleCrate\.Crate\.([^"]+)" = (.*)$', shown, re.M))
+    held = {}
+    for number, x in canon_pairs(mine['mir']):
+        if number in held: sys.exit(f'two functions of number {number}')
+        held[number] = x
+    for name in names:
+        number, term = library.term(name)
+        if canon(tree(mine[held[number]])) != canon(tree(term)): sys.exit(f'{name} is not as the compiler has it')
+    print(f'{len(names)} of {len(names)} functions of MIR are the compiler\'s, by name and number')
+
+def bare(text):
+    return text[1:-1] if text.startswith('(') and text.endswith(')') else text
 
 def split(text):
     out, depth, at = [], 0, 0
@@ -155,6 +255,9 @@ def main():
     same = sum(line.endswith('(a constant): validated') for line in lines)
     wrong = sum('(a constant): mismatch' in line for line in lines)
     print(f'{crate}: {same} validated + {wrong} mismatch + {of - same - wrong} unvalidated = {of} constants')
+    if '--claims' in sys.argv:
+        prove(work, library, [n for n in functions if outcome[n] == 'validated'],
+              [line.split(' (a')[0] for line in lines if line.endswith('(a constant): validated')], values)
     print(f'{time.time() - start:.0f} s')
     sys.exit(1 if bad or wrong else 0)
 

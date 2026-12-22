@@ -52,6 +52,23 @@ class Kernel:
             if name not in listed and '(variables ' in term and '(body ' in term: self.constants[name] = (len(self.constants), term)
         if {n for n, _ in self.functions.values()} & {n for n, _ in self.constants.values()}: sys.exit('a number of two items')
 
+def canon(x):
+    """A term with its lists as Python's, its numbers as numbers and its names without their modules. The compiler builds a
+    list with functions of `RattleGenerated`, which are std.List's constructors, and AnTT prints the type for these only."""
+    if isinstance(x, str): return x
+    if x[0] == 'lit': return int(nat(x[2]))
+    if x[0] == 'rec': return {it[0]: canon(it[1]) for it in x[1:]}
+    if x[0] == 'def': return ('def', x[1].strip('"').split('.')[-1])
+    if x[0] == 'con' and x[1] == '"std.List.Defs.List"' or isinstance(x[0], list) and re.search(r'RattleGenerated\.\w+\.(cons|nil)"', str(x)[:400]):
+        return [canon(it) for it in elements(x)]
+    if x[0] != 'con': sys.exit(f'a term of another form: {str(x)[:200]}')
+    parts = [it for it in x[1:] if it != '.']
+    return ('con', parts[0], parts[1], *map(canon, parts[2:]))
+
+def canon_pairs(term):
+    """[(number, name)] of a printed list of functions."""
+    return [(it['0'], it['1'][1]) for it in canon(tree(term))]
+
 COVERED = {
     'Statement': {'assign', 'call', 'cond', 'return', 'block', 'exit'},
     'Rvalue': {'operand', 'binary', 'unary', 'cast', 'truncating_cast', 'saturating_cast'},

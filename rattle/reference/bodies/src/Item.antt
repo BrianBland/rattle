@@ -44,7 +44,8 @@ all_harmless (Ast.cons (Ast.attribute_named is_inner name _ _) rest) =
     not is_inner && is_among name harmless && all_harmless rest
 all_harmless _ = false
 
--- The type of numbers or `bool` that an `impl` is for.
+-- The type of numbers or `bool` that an `impl` is for. For any other type there is none, and then `self` and `Self` in a
+-- member have no meaning here.
 abbrev pub impl_type : Ast Sort.type → Option CoreType
 impl_type (Ast.named_type path) = then_option (single_name path) type_of_name
 impl_type _ = none
@@ -65,8 +66,7 @@ member_shape _ _ = no_shape
 
 abbrev pub shape_of : Ast Sort.item → Shape
 shape_of (Ast.declared Ast.nil _ words (Ast.impl_item Ast.nil none _ self_type none Ast.nil (Ast.cons member Ast.nil))) =
-    cond (is_ordinary words)
-      (elim (impl_type self_type) [ some t ↦ member_shape (some t) member | none ↦ no_shape ]) no_shape
+    cond (is_ordinary words) (member_shape (impl_type self_type) member) no_shape
 shape_of item = member_shape none item
 
 abbrev pub only_shape : Option (Ast (Sort.many Sort.item)) → Shape
