@@ -34,13 +34,13 @@ Talk it through on the issue or pull request. If that does not settle it, the te
 
 ## If nobody answers
 
-If no other member has answered 24 hours after the lead asked for an approval on the pull request, the lead may merge it alone, when
+If no other member has answered three hours after the lead asked for an approval on the pull request, the lead may merge it alone, when
 
 - every check is green, the proofs among them;
 - the pull request says that nobody else has read it, and why it could not wait;
 - the others can still say no: for seven days after the merge, one member's objection is enough to take the change out again until the team has voted.
 
-A fix for a security hole need not wait the 24 hours. The exception never covers this file, `MAINTAINERS` or `CODEOWNERS`, nor a change that another member has objected to.
+A fix for a security hole need not wait the three hours. The exception never covers this file, `MAINTAINERS` or `CODEOWNERS`, nor a change that another member has objected to.
 
 ## If the lead is away
 
