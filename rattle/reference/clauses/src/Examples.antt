@@ -1,0 +1,147 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Values at which two contracts differ. Every type parameter stands for the numbers here, so each clause can be decided,
+-- and a difference that is found is proved: one clause holds at the values, and the other doesn't.
+from Prim.Native.Nat use ℕ
+from RattleClauses.Meaning use Types, Value, Values, meaning, value
+from RattleClauses.Syntax use
+    Binders, Clause, Sort, always, at_least, at_most, bool, both, differ,
+    either, equal, four, greater, implies, less, list, nat, never, parameter, shared, three, unique, unit
+from RattleGenerated.Prelude use Bool, List, ⊤, ◌≡◌, ◌⊎◌
+from native.Decide use dec_le, dec_lt, map_dec, ℕ_discrete
+from std.Bool use false, true
+from std.List use [], flat_map, map, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, transport
+
+abbrev pub Example : Types
+Example _ = ℕ
+
+abbrev pub is_true : Bool → Type 0
+is_true true = ⊤
+is_true false = ⊥
+
+abbrev pub equal_bool : Discrete Bool
+equal_bool true true = yes refl
+equal_bool false false = yes refl
+equal_bool true false = no λ e. transport (λ i. is_true (e i)) tt
+equal_bool false true = no λ e. transport (λ i. is_true (sym e i)) tt
+
+abbrev pub first_of : {A : Type 0} → A → List A → A
+first_of a [] = a
+first_of _ (a ∷ _) = a
+
+abbrev pub others_of : {A : Type 0} → List A → List A
+others_of [] = []
+others_of (_ ∷ xs) = xs
+
+abbrev pub is_cons : {A : Type 0} → List A → Type 0
+is_cons [] = ⊥
+is_cons (_ ∷ _) = ⊤
+
+abbrev pub equal_cons : {A : Type 0} {x y : A} {xs ys : List A} → Dec (x ≡ y) → Dec (xs ≡ ys) → Dec ((x ∷ xs) ≡ (y ∷ ys))
+equal_cons (yes p) (yes q) = yes λ i. p i ∷ q i
+equal_cons {x = x} (no p) _ = no λ e. p (ap (first_of x) e)
+equal_cons _ (no q) = no λ e. q (ap others_of e)
+
+abbrev pub equal_lists : {A : Type 0} → Discrete A → Discrete (List A)
+equal_lists d [] [] = yes refl
+equal_lists d [] (y ∷ ys) = no λ e. transport (λ i. is_cons (sym e i)) tt
+equal_lists d (x ∷ xs) [] = no λ e. transport (λ i. is_cons (e i)) tt
+equal_lists d (x ∷ xs) (y ∷ ys) = equal_cons (d x y) (equal_lists d xs ys)
+
+abbrev pub equal_both : {A B : Type 0} {a c : A} {b d : B} → Dec (a ≡ c) → Dec (b ≡ d) → Dec ((a ≡ c) × (b ≡ d))
+equal_both (yes p) (yes q) = yes (p, q)
+equal_both (no p) _ = no λ e. p e.0
+equal_both _ (no q) = no λ e. q e.1
+
+abbrev pub equal_values : (s : Sort) → Discrete (Value Example s)
+equal_values nat a b = ℕ_discrete a b
+equal_values bool a b = equal_bool a b
+equal_values unit a b = yes refl
+equal_values (parameter _) a b = ℕ_discrete a b
+equal_values (list s) a b = equal_lists (equal_values s) a b
+equal_values (shared s) a b =
+    map_dec (λ e i. record { now = e i }) (λ e i. (e i).now) (equal_values s a.now b.now)
+equal_values (unique s) a b =
+    map_dec (λ e i. record { old = e.0 i; new = e.1 i }) (λ e. ((λ i. (e i).old), λ i. (e i).new))
+      (equal_both (equal_values s a.old b.old) (equal_values s a.new b.new))
+
+abbrev pub decide_both : {A B : Type 0} → Dec A → Dec B → Dec (A × B)
+decide_both (yes a) (yes b) = yes (a, b)
+decide_both (no a) _ = no λ p. a p.0
+decide_both _ (no b) = no λ p. b p.1
+
+abbrev pub decide_either : {A B : Type 0} → Dec A → Dec B → Dec (A ⊎ B)
+decide_either (yes a) _ = yes (inl a)
+decide_either _ (yes b) = yes (inr b)
+decide_either (no a) (no b) = no λ s. elim s [ inl x ↦ a x | inr y ↦ b y ]
+
+abbrev pub decide_implies : {A B : Type 0} → Dec A → Dec B → Dec (A → B)
+decide_implies _ (yes b) = yes λ _. b
+decide_implies (no a) _ = yes λ x. absurd (a x)
+decide_implies (yes a) (no b) = no λ f. b (f a)
+
+abbrev pub decide_not : {A : Type 0} → Dec A → Dec (A → ⊥)
+decide_not (yes a) = no λ f. f a
+decide_not (no a) = yes a
+
+abbrev pub holds : {Γ : Binders} (c : Clause Γ) (v : Values Example Γ) → Dec (meaning c v)
+holds always v = yes tt
+holds never v = no λ x. x
+holds (equal s a b) v = equal_values s (value a v) (value b v)
+holds (differ s a b) v = decide_not (equal_values s (value a v) (value b v))
+holds (less a b) v = dec_lt (value a v) (value b v)
+holds (at_most a b) v = dec_le (value a v) (value b v)
+holds (greater a b) v = dec_lt (value b v) (value a v)
+holds (at_least a b) v = dec_le (value b v) (value a v)
+holds (both a b) v = decide_both (holds a v) (holds b v)
+holds (three a b c) v =
+    map_dec (λ p. (p.0, p.1.0, p.1.1)) (λ p. (p.0, (p.1, p.2)))
+      (decide_both (holds a v) (decide_both (holds b v) (holds c v)))
+holds (four a b c d) v =
+    map_dec (λ p. (p.0, p.1.0, p.1.1.0, p.1.1.1)) (λ p. (p.0, (p.1, (p.2, p.3))))
+      (decide_both (holds a v) (decide_both (holds b v) (decide_both (holds c v) (holds d v))))
+holds (either a b) v = decide_either (holds a v) (holds b v)
+holds (implies a b) v = decide_implies (holds a v) (holds b v)
+
+-- Values where just one of two clauses holds, with the proof.
+pub data Differ_at {Γ : Binders} (c d : Clause Γ) : Values Example Γ → Type 0 where
+  only_first : {v : Values Example Γ} → meaning c v → (meaning d v → ⊥) → Differ_at c d v
+  only_second : {v : Values Example Γ} → (meaning c v → ⊥) → meaning d v → Differ_at c d v
+
+abbrev pub Example_of : {Γ : Binders} (c d : Clause Γ) → Type 0
+Example_of {Γ} c d = (v : Values Example Γ) × Differ_at c d v
+
+abbrev pub try : {Γ : Binders} (c d : Clause Γ) (v : Values Example Γ) → Option (Example_of c d)
+try c d v = go (holds c v) (holds d v)
+  where
+    go : Dec (meaning c v) → Dec (meaning d v) → Option (Example_of c d)
+    go (yes p) (no q) = some (v, only_first p q)
+    go (no p) (yes q) = some (v, only_second p q)
+    go _ _ = none
+
+-- The first example among the values that `numbers` make. What to try is up to who asks: an example is proved.
+abbrev pub find_among : {A B : Type 0} → (A → Option B) → List A → Option B
+find_among f [] = none
+find_among f (a ∷ others) = elim (f a) [ some b ↦ some b | none ↦ find_among f others ]
+
+abbrev pub values_of : (numbers : List ℕ) (s : Sort) → List (Value Example s)
+values_of numbers nat = numbers
+values_of numbers bool = [ false, true ]
+values_of numbers unit = [ tt ]
+values_of numbers (parameter _) = [ 0, 1 ]
+values_of numbers (list s) = [] ∷ map (λ x. [ x ]) (values_of numbers s)
+values_of numbers (shared s) = map (λ x. record { now = x }) (values_of numbers s)
+values_of numbers (unique s) =
+    flat_map (λ a. map (λ b. record { old = a; new = b }) (values_of numbers s)) (values_of numbers s)
+
+-- Each binder is chosen in turn, so no list of all the choices is made.
+abbrev pub search : (numbers : List ℕ) (Γ : Binders) {A : Type 0} → (Values Example Γ → Option A) → Option A
+search numbers [] f = f tt
+search numbers (s ∷ Γ) f = find_among (λ x. search numbers Γ λ v. f (x, v)) (values_of numbers s)
+
+abbrev pub example : {Γ : Binders} (numbers : List ℕ) (c d : Clause Γ) → Option (Example_of c d)
+example {Γ} numbers c d = search numbers Γ (try c d)

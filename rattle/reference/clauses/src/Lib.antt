@@ -13,3 +13,6 @@ pub mod Functions
 pub mod Texts
 pub mod Says
 pub mod Chain
+pub mod Compare
+pub mod Examples
+pub mod Check

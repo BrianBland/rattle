@@ -5,7 +5,8 @@
 
 Plants one mistake at a time in the texts of src/Texts.antt, and claims in controls/src/Chain.antt that each still says
 what the compiler stated. `judge` reads what antt says of that file. A control counts only if the changed text can still
-be read, which another claim says and antt admits, so that it's refused for what it says. The `right-` edits change
+be read, which another claim says and antt admits, so that it's refused for what it says. The `unread-` edits are of forms
+that the reader has to leave out, which is a claim too. The `right-` edits change
 no meaning, and have to be admitted.
 """
 import collections, os, re, sys
@@ -36,7 +37,20 @@ def mistakes(text):
         yield 'swapped parameters', start, signature.end(1), swapped
     if m := re.search(r'^ *#\[total\]\n', text, re.M):
         yield 'a dropped mark', m.start(), m.end(), ''
+    head = re.search(r'^ *(pub )?(const )?(unsafe )?fn ', text, re.M).start()
+    yield 'unread: another mark', head, head, '#[partial]\n'
+    if owner is None and '#[total]' not in text:
+        yield 'an added mark', head, head, '#[total]\n'
+    if '#[total]' not in text:
+        yield 'unread: a mark above a comment', head, head, '#[partial]\n/// Text.\n'
     clauses = list(CLAUSE.finditer(text))
+    for one, two in zip(clauses, clauses[1:]):
+        if one[1] == two[1]:
+            yield 'reordered clauses', one.start(), two.end(), two[0] + one[0]
+            if one[2] or one[1] == 'ensures':
+                yield 'unread: two clauses of one name', *(two.span(2) if two[2] else (two.end(1), two.end(1))), one[2] or ' value'
+    for it in re.finditer(r': (u\d+|usize)\b', signature[0]):
+        yield 'unread: another type', signature.start() + it.start(1), signature.start() + it.end(1), 'i32'
     for m in clauses:
         yield 'a dropped clause', m.start(), m.end(), ''
         if m[1] in ('requires', 'ensures'):
@@ -44,6 +58,13 @@ def mistakes(text):
         if 'result' not in m[3] and m[1] != 'ensures':
             yield 'another keyword', *m.span(1), 'ensures'
         said, start = m[3], m.start(3)
+        if m[1] in ('requires', 'ensures'):
+            yield 'unread: an IO clause', *(m.span(2) if m[2] else (m.end(1), m.end(1))), ' io'
+        yield 'unread: a star', m.end(1), m.end(1), '*'
+        yield 'unread: another operator', start, m.end(3), f'¬ ({said})'
+        for it in re.finditer(r'(?<![\w.)] )\b([\w.]+) ([-<≤/%]) ([\w.]+)\b(?! [-*/%^+(\w])', said):
+            if it[1] != it[3]:
+                yield 'swapped operands', start + it.start(), start + it.end(), f'{it[3]} {it[2]} {it[1]}'
         parts = said.split(' × ') if not re.search(r'[()→⊎]', re.sub(r'\([^()→⊎]*\)', '', said)) else [said]
         at = start
         for k, part in enumerate(parts if len(parts) > 1 else []):
@@ -86,13 +107,16 @@ def controls():
         for verdict, edits in ('right', harmless(text)), ('wrong', mistakes(text)):
             k = 0
             for kind, start, end, new in edits:
+                if verdict == 'wrong' and crate == 'core' and kind == 'an added mark':
+                    continue  # The crate has it.
                 changed = text[:start] + new + text[end:]
                 if changed in seen:
                     continue
                 seen.add(changed)
                 k += 1
-                own = f'{verdict}-{k}-{name}'
-                listing.append((own, verdict, kind, name))
+                own_verdict = 'unread' if kind.startswith('unread: ') else verdict
+                own = f'{own_verdict}-{k}-{name}'
+                listing.append((own, own_verdict, kind, name))
                 size = lambda it: len(it.encode())
                 shown = lambda it: re.sub(r'\s+', ' ', it).strip() or 'nothing'
                 bytes_of = '[ ' + ', '.join(map(str, new.encode())) + ' ]' if new else '[]'
@@ -101,9 +125,9 @@ def controls():
   -- {kind}: {shown(new)} for {shown(text[start:end])}
   abbrev pub {own}-text : Text
   {own}-text = edited {size(text[:start])} {size(text[start:end])} {bytes_of} Texts.{name}
-  pub {own}-reads : was_read (read_item {crate} {own}-text) ≡ true
+  pub {own}-reads : was_read (read_item {crate} {own}-text) ≡ {str(own_verdict != 'unread').lower()}
   {own}-reads = refl
-''' + goal.replace(f'{crate} {own}', f'{crate} {own}-text'))
+''' + ('' if own_verdict == 'unread' else goal.replace(f'{crate} {own}', f'{crate} {own}-text')))
     head = HEAD + '-- Written by tools/text_controls.py: AnTT has to refuse each `wrong-` claim, and to admit the others. Don\'t edit it.\n'
     more = ('from RattleClauses.Words use Text\nfrom native.List use drop, take\n')
     imports = IMPORTS.format(texts='RattleClauses.Texts', more=', was_read', path=', ◌≡◌').replace('use [], ◌∷◌', 'use [], ◌++◌, ◌∷◌')
@@ -123,6 +147,7 @@ def judge(report):
         refused[words[2] if words else ''].add(words[1] if words else m[1])
     counts = re.search(r'^src/Chain\.antt: (\d+) declaration\(s\) admitted, (\d+) rejected, 0 with holes', text, re.M)
     expected = {own for own, verdict, _, _ in listing if verdict == 'wrong'}
+    unread = sum(verdict == 'unread' for _, verdict, _, _ in listing)
     failures, kinds, functions = [], collections.Counter(), collections.Counter()
     for own, verdict, kind, name in listing:
         if verdict == 'wrong':
@@ -132,12 +157,12 @@ def judge(report):
             else:
                 failures.append(f'{own} ({kind}): {refused.get(own) or "ACCEPTED"}')
     failures += [f'{name or "the file"}: {sorted(why)}, which no control expects' for name, why in refused.items() if name not in expected]
-    if not counts or (int(counts[1]), int(counts[2])) != (3 + 3 * len(listing) - len(expected), len(expected)):
+    if not counts or (int(counts[1]), int(counts[2])) != (3 + 3 * len(listing) - unread - len(expected), len(expected)):
         failures.append(f'the counts of antt: {counts and counts[0]}, for {len(listing)} texts and {len(expected)} controls')
     for kind, count in sorted(kinds.items()):
         print(f'{count:5}  {kind}')
     print(f'fewest for one function: {min((functions[name] for name, *_ in claims()), default=0)}, '
-          f'harmless edits admitted: {len(listing) - len(expected)}')
+          f'harmless edits admitted: {len(listing) - len(expected) - unread}, not read, as AnTT shows: {unread}')
     if failures:
         print('\n'.join(failures[:40]))
         sys.exit(f'{sum(kinds.values())} of {len(expected)} wrong texts refused, {len(failures)} failures')

@@ -71,11 +71,15 @@ mean scope text = go (inside text) refl
 abbrev pub Written : Type 0
 Written = Text × (Option Text × Text)
 
--- None may have a star, which is for the resources that a call uses.
+-- None may have a star, which is for the resources that a call uses, or the name `io`, which is for system calls.
+abbrev pub is_io : Option Text → Bool
+is_io none = false
+is_io (some name) = same_text (codes "io") name
+
 abbrev pub written : Ast (ast.Sort.many ast.Sort.clause) → Option (List Written)
 written ast.nil = some []
 written (ast.cons (ast.contract_clause keyword false name text) later) =
-    cond (is_any [ "requires", "ensures", "total_if", "panics_only_if" ] keyword)
+    cond (is_any [ "requires", "ensures", "total_if", "panics_only_if" ] keyword && not (is_io name))
       (elim (written later) [ none ↦ none | some others ↦ some ((keyword, (name, text)) ∷ others) ])
       none
 written _ = none
@@ -100,9 +104,25 @@ name_from is_ensures index (one ∷ others) =
     and_then (own_name is_ensures index one.0) λ name.
     and_then (name_from is_ensures (suc index) others) λ later. some ((name, one.1) ∷ later)
 
+-- The compiler refuses a function with two clauses of one name. The names that it gives itself count as well, except
+-- for the numbered ones.
+abbrev pub given_names : (is_ensures : Bool) → List (Option Text × Text) → List Text
+given_names is_ensures [] = []
+given_names is_ensures ((some name, _) ∷ others) = name ∷ given_names false others
+given_names is_ensures ((none, _) ∷ others) = cond is_ensures [ codes "value" ] [] ++ given_names false others
+
+abbrev pub is_among : Text → List Text → Bool
+is_among w [] = false
+is_among w (one ∷ others) = same_text one w || is_among w others
+
+abbrev pub no_repeats : List Text → Bool
+no_repeats [] = true
+no_repeats (one ∷ others) = not (is_among one others) && no_repeats others
+
 abbrev pub name_all : (is_ensures : Bool) → List (Option Text × Text) → Option (List (String × Text))
 name_all is_ensures ((none, text) ∷ []) = some [ ("", text) ]
-name_all is_ensures clauses = name_from is_ensures 1 clauses
+name_all is_ensures clauses =
+    cond (no_repeats (given_names is_ensures clauses)) (name_from is_ensures 1 clauses) none
 
 -- Types
 
@@ -229,7 +249,7 @@ function_header marks outer self (ast.function_item none name generics parameter
     and_then (result_sort all self result) λ s.
     and_then (written clauses) λ cs.
     let every = outer.1 ++ (own.1 ++ bound) in
-    cond (all_differ (scope_of ((codes "result", s) ∷ every)))
+    cond (all_differ (scope_of ((codes "result", s) ∷ every)) && not (same_text (codes "main") name))
       (some (record { bound = every; result = s; clauses = cs; marks = marks }))
       none
 function_header marks outer self _ = none

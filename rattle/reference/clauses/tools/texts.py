@@ -6,7 +6,7 @@
 Writes the text of each function of src/Readings.antt as its bytes in UTF-8, cut from the library or from crates/shapes.
 Nothing of a text is changed, except that a macro's `$T` becomes the type of the copy that the name says, and that an
 `impl` keeps only the one function. This script is trusted for that. The layout is that of `rustfmt`: a function starts
-at its attributes, and ends at the first `}` of its own indentation.
+at its attributes and comments, and ends at the first `}` of its own indentation.
 """
 import os, re, sys
 
@@ -49,8 +49,10 @@ def cut(name):
         if above.strip() != owner:
             continue
         start = at
-        while re.match(r'\s*#\[', lines[start - 1]):
+        while re.match(r'\s*(#\[|///)', lines[start - 1]):
             start -= 1
+        if owner and re.match(r'\s*(#\[|///)', lines[lines.index(above) - 1]):
+            sys.exit(f'the impl of {name} has an attribute or a comment, which would be lost')
         end = next(k for k in range(at, len(lines)) if lines[k] == ' ' * indent(line) + '}')
         text = '\n'.join(lines[start:end + 1]) + '\n'
         found.append(above + '\n' + text + ' ' * indent(above) + '}\n' if owner else text)

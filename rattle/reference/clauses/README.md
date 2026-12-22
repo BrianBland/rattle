@@ -23,7 +23,7 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 |---|---|
 | `$ANTT check --no-cache src` | Every declaration is admitted |
 | `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
-| `tools/controls.sh` | `429 of 429 planted bugs refused`, and `364 of 364 wrong texts refused`. Each wrong text can still be read, which AnTT checks too, and 67 harmless edits are admitted |
+| `tools/controls.sh` | `429 of 429 planted bugs refused`, and `392 of 392 wrong texts refused`. Each wrong text can still be read, which AnTT checks too. 67 harmless edits are admitted, and 186 texts of forms that are left out are not read |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
 After an edit of `src/Readings.antt`, run `tools/controls.py write`. After one of a covered function's text, run `tools/texts.py src/Texts.antt`, `tools/chain.py src/Chain.antt` and `tools/text_controls.py write`.
@@ -48,7 +48,7 @@ It doesn't say that the reading is right. A person compares it with the text. No
 
 ## What the reader leaves out
 
-It gives nothing for a text with something that it has no rule for: a word that is no binder, number or operator of the table, `¬`, `↔`, `λ`, a type ascription, a signed or a floating type, a bound on a type parameter, a trait's `impl`, a starred clause, a `spec`, a ghost parameter, an attribute that it doesn't know. So a function is left out rather than read wrongly.
+It gives nothing for a text with something that it has no rule for: a word that is no binder, number or operator of the table, `¬`, `↔`, `λ`, a type ascription, a signed or a floating type, a bound on a type parameter, a trait's `impl`, a starred clause, one named `io`, two clauses of one name, a function called `main`, a `spec`, a ghost parameter, an attribute that it doesn't know. So a function is left out rather than read wrongly.
 
 A line break counts as a space. AnTT's layout would end a term at a line that is too far to the left, so the compiler refuses such a text and has no statement for it.
 
