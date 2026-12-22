@@ -1,0 +1,23 @@
+{
+  "name": "RattleCalls",
+  "mounts": {
+    "Rattle.base.specs": "../mounts/base",
+    "Rattle.limits.specs": "../mounts/limits",
+    "Rattle.syntax.specs": "../mounts/syntax",
+    "Rattle.syntax.types": "../mounts/syntax_types",
+    "RattleGenerated": "../mounts/generated",
+    "RattleIeee": "../../logic/semantics/ieee",
+    "RattleIntegers": "../../logic/semantics/integers",
+    "RattleLanguage": "../../logic/semantics/language",
+    "RattleLemmas": "../mounts/lemmas",
+    "RattleValidate": "../validate",
+    "native": "../../../antt/lib/native",
+    "std": "../../../antt/lib",
+    "text": "../../../antt/lib/native-text"
+  },
+  "native-extensions": [
+    "nat",
+    "char",
+    "string"
+  ]
+}

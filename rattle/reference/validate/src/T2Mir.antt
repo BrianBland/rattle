@@ -1,0 +1,46 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Written by tools/kernel_to_antt.py from the compiler's own term. `tools/check_loop.sh` compares it again.
+use RattleLanguage.Syntax as Mir
+from std.List use List, [], ◌∷◌
+
+abbrev pub add2 : Mir.Function
+add2 = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))); body = (Mir.seq (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)) }
+
+abbrev pub sub2 : Mir.Function
+sub2 = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))); body = (Mir.seq (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)) }
+
+abbrev pub mul_add : Mir.Function
+mul_add = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ []))); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ [])))))))))); body = (Mir.seq (Mir.assign 4 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 2))) (Mir.seq (Mir.return (Mir.copy 3)) Mir.skip))) }
+
+abbrev pub lets : Mir.Function
+lets = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))))); body = (Mir.seq (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 4 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 0))) (Mir.seq (Mir.assign 2 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.constant (Mir.int Mir.u32) 2))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)))) }
+
+abbrev pub div_rem : Mir.Function
+div_rem = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))))); body = (Mir.seq (Mir.assign 3 (Mir.binary (Mir.div Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 4 (Mir.binary (Mir.rem Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 4))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)))) }
+
+abbrev pub lt2 : Mir.Function
+lt2 = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = Mir.bool; variables = (Mir.bool ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))); body = (Mir.seq (Mir.assign 2 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)) }
+
+abbrev pub ge2 : Mir.Function
+ge2 = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = Mir.bool; variables = (Mir.bool ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))); body = (Mir.seq (Mir.assign 2 (Mir.binary Mir.ge (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip)) }
+
+abbrev pub eq_sum : Mir.Function
+eq_sum = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ []))); result = Mir.bool; variables = (Mir.bool ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ [])))))))))); body = (Mir.seq (Mir.assign 4 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 3 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 2))) (Mir.seq (Mir.return (Mir.copy 3)) Mir.skip))) }
+
+abbrev pub chain : Mir.Function
+chain = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])))); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))))); body = (Mir.seq (Mir.assign 5 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1))) (Mir.seq (Mir.assign 6 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.copy 3))) (Mir.seq (Mir.assign 4 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 5) (Mir.copy 6))) (Mir.seq (Mir.return (Mir.copy 4)) Mir.skip)))) }
+
+abbrev pub shadow : Mir.Function
+shadow = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ []); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))))); body = (Mir.seq (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 1))) (Mir.seq (Mir.assign 3 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.constant (Mir.int Mir.u32) 3))) (Mir.seq (Mir.assign 1 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.constant (Mir.int Mir.u32) 2))) (Mir.seq (Mir.return (Mir.copy 1)) Mir.skip)))) }
+
+abbrev pub nested : Mir.Function
+nested = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ []); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))))); body = (Mir.seq (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 1))) (Mir.seq (Mir.assign 2 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 3))) (Mir.seq (Mir.assign 1 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.copy 0))) (Mir.seq (Mir.return (Mir.copy 1)) Mir.skip)))) }
+
+abbrev pub ne_lit : Mir.Function
+ne_lit = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ []); result = Mir.bool; variables = (Mir.bool ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ []))))))))); body = (Mir.seq (Mir.assign 1 (Mir.binary Mir.ne (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 7))) (Mir.seq (Mir.return (Mir.copy 1)) Mir.skip)) }
+
+abbrev pub typed : Mir.Function
+typed = record { generics = record { parameter_count = 0; terms = [] }; parameters = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ [])); result = (Mir.int Mir.u32); variables = ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ ((Mir.int Mir.u32) ∷ (Mir.non_null ∷ (Mir.non_null ∷ (Mir.usize ∷ ((Mir.int Mir.u32) ∷ (Mir.unit ∷ (Mir.raw_pointer ∷ (Mir.non_null ∷ (Mir.non_null ∷ [])))))))))))); body = (Mir.seq (Mir.assign 3 (Mir.operand (Mir.constant (Mir.int Mir.u32) 40))) (Mir.seq (Mir.assign 4 (Mir.binary (Mir.rem Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 3))) (Mir.seq (Mir.assign 5 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 1) (Mir.constant (Mir.int Mir.u32) 1))) (Mir.seq (Mir.assign 2 (Mir.binary (Mir.div Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 5))) (Mir.seq (Mir.return (Mir.copy 2)) Mir.skip))))) }
+

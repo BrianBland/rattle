@@ -1,0 +1,172 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Loops over numbers. The library's own loops nearly all read slices, which the checker of bodies doesn't cover.
+
+#![targets("x86_64-linux")]
+
+/// It can't overflow, so that the loops below need no invariants.
+fn add(a: u64, b: u64) -> u64 {
+    a % 0x1_0000_0000 + b % 0x1_0000_0000
+}
+
+fn mul(a: u64, b: u64) -> u64 {
+    (a % 0x1_0000_0000) * (b % 0x1_0000_0000)
+}
+
+fn small_add(a: u32, b: u32) -> u32 {
+    a % 0x1_0000 + b % 0x1_0000
+}
+
+pub fn sum_below(n: u32) -> u64 {
+    let mut i: u32 = 0;
+    let mut total: u64 = 0;
+    while i < n {
+        total = add(total, i as u64);
+        i += 1;
+    }
+    total
+}
+
+/// Its counter goes down, and is a parameter.
+pub fn power(base: u64, mut exponent: u32) -> u64 {
+    let mut result: u64 = 1;
+    while exponent > 0 {
+        result = mul(result, base);
+        exponent -= 1;
+    }
+    result
+}
+
+/// Both parameters change, and a variable of the loop's own keeps one of them.
+pub fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let rest = a % b;
+        a = b;
+        b = rest;
+    }
+    a
+}
+
+pub fn ones(mut n: u64) -> u64 {
+    let mut count: u64 = 0;
+    while n != 0 {
+        n &= n - 1;
+        count = add(count, 1);
+    }
+    count
+}
+
+/// It returns from within the loop.
+pub fn first_above(limit: u32, step: u32) -> u32 {
+    let mut i: u32 = 0;
+    while i < 1000 {
+        if i ^ step > limit {
+            return i;
+        }
+        i += 1;
+    }
+    limit
+}
+
+/// A loop within a loop, whose counter starts again in each round of the outer one.
+pub fn pairs_below(n: u32) -> u64 {
+    let mut i: u32 = 0;
+    let mut found: u64 = 0;
+    while i < n {
+        let mut j: u32 = 0;
+        while j < i {
+            found = add(found, (i ^ j) as u64);
+            j += 1;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// One loop after another. The second starts with what the first left.
+pub fn up_and_down(n: u8) -> u32 {
+    let mut i: u8 = 0;
+    let mut moves: u32 = 0;
+    while i < n {
+        i += 1;
+        moves = small_add(moves, 1);
+    }
+    while i > 0 {
+        i -= 1;
+        moves = small_add(moves, 2);
+    }
+    moves
+}
+
+/// A `loop`, which only a `return` leaves.
+pub fn steps_to_one(mut n: u64) -> u32 {
+    let mut steps: u32 = 0;
+    loop {
+        if n <= 1 {
+            return steps;
+        }
+        n = if n % 2 == 0 { n / 2 } else { add(mul(n, 3), 1) };
+        steps = small_add(steps, 1);
+    }
+}
+
+/// Calls in the condition and in the loop, and a condition of two parts.
+pub fn search(from: u32, bound: u32) -> u32 {
+    let mut at: u32 = from;
+    while at < bound && !is_good(at) {
+        at = next(at);
+    }
+    at
+}
+
+fn is_good(n: u32) -> bool {
+    n % 7 == 3
+}
+
+fn next(n: u32) -> u32 {
+    small_add(n, 5)
+}
+
+/// It calls a function that has a loop.
+pub fn twice_the_sum(n: u32) -> u64 {
+    add(sum_below(n), sum_below(n))
+}
+
+/// The variable of the loop hides the parameter, which stays what it was.
+pub fn hidden(n: u32) -> u32 {
+    let mut i: u32 = 0;
+    while i < 10 {
+        let mut n: u32 = i;
+        n = small_add(n, 1);
+        i = n;
+    }
+    small_add(n, i)
+}
+
+/// The right side of an assignment runs first, and the variable is read afterwards.
+pub fn order(mut n: u32) -> u32 {
+    n ^= {
+        n = small_add(n, 1);
+        4
+    };
+    n
+}
+
+/// It never ends if `n` isn't 0.
+pub fn waits(n: u32) -> u32 {
+    while n != 0 {}
+    n
+}
+
+/// A `break` isn't covered.
+pub fn leaves(n: u32) -> u32 {
+    let mut i: u32 = 0;
+    while i < n {
+        if i == 100 {
+            break;
+        }
+        i += 1;
+    }
+    i
+}

@@ -1,0 +1,109 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a trait's clause says for one `impl`. The clause uses the trait's `ghost` members by name, such as `gives` in
+-- `ensures { gives self other result }`, and an `impl` says what each one is: `ghost gives = { λ a b c. c ≡ a + b };`.
+-- `fill` puts that in the name's place and applies it to its arguments, as AnTT does.
+--
+-- A name is never caught by a binder that it doesn't mean. Where that would happen, there is no result.
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleClauses.Expressions use
+    Expression, Others, abstraction, apply, at_field, binding, final, further, leaf, negation, operation, product
+from RattleClauses.Words use Text, same_text
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub on_one : {A B : Type 0} → (A → B) → Option A → Option B
+on_one f none = none
+on_one f (some a) = some (f a)
+
+abbrev pub on_two : {A B C : Type 0} → (A → B → C) → Option A → Option B → Option C
+on_two f (some a) (some b) = some (f a b)
+on_two f _ _ = none
+
+abbrev mutual
+  -- Whether the expression uses the name, other than below a binder of it.
+  pub uses : Text → Expression → Bool
+  uses w (leaf v) = same_text w v
+  uses w (at_field e _) = uses w e
+  uses w (apply f a) = uses w f || uses w a
+  uses w (operation _ a b) = uses w a || uses w b
+  uses w (product a others) = uses w a || others_use w others
+  uses w (negation a) = uses w a
+  uses w (abstraction x b) = not (same_text x w) && uses w b
+  uses w (binding x a b) = uses w a || (not (same_text x w) && uses w b)
+
+  pub others_use : Text → Others → Bool
+  others_use w (final a) = uses w a
+  others_use w (further a others) = uses w a || others_use w others
+
+-- `e` with `a` for the name `x`, below a binder of the name `y`.
+abbrev pub below_binder : (x y : Text) (a e : Expression) → Option Expression → Option Expression
+below_binder x y a e inner = cond (same_text x y) (some e) (cond (uses y a) none inner)
+
+abbrev mutual
+  -- `put x a e` is `e` with `a` for the name `x`.
+  pub put : Text → Expression → Expression → Option Expression
+  put x a (leaf w) = some (cond (same_text x w) a (leaf w))
+  put x a (at_field e field) = on_one (λ d. at_field d field) (put x a e)
+  put x a (apply f b) = on_two apply (put x a f) (put x a b)
+  put x a (operation op b c) = on_two (operation op) (put x a b) (put x a c)
+  put x a (product b others) = on_two product (put x a b) (put_others x a others)
+  put x a (negation b) = on_one negation (put x a b)
+  put x a (abstraction y b) = on_one (abstraction y) (below_binder x y a b (put x a b))
+  put x a (binding y b c) = on_two (binding y) (put x a b) (below_binder x y a c (put x a c))
+
+  pub put_others : Text → Expression → Others → Option Others
+  put_others x a (final b) = on_one final (put x a b)
+  put_others x a (further b others) = on_two further (put x a b) (put_others x a others)
+
+-- An expression in which each `λ x. b` that has an argument is `b` at it. The fuel bounds how deep it nests, with the
+-- steps on the way.
+abbrev mutual
+  pub settle : ℕ → Expression → Option Expression
+  settle zero _ = none
+  settle (suc n) (leaf w) = some (leaf w)
+  settle (suc n) (at_field e field) = on_one (λ d. at_field d field) (settle n e)
+  settle (suc n) (apply f a) = give n (settle n f) (settle n a)
+  settle (suc n) (operation op a b) = on_two (operation op) (settle n a) (settle n b)
+  settle (suc n) (product a others) = on_two product (settle n a) (settle_others n others)
+  settle (suc n) (negation a) = on_one negation (settle n a)
+  settle (suc n) (abstraction x b) = on_one (abstraction x) (settle n b)
+  settle (suc n) (binding x a b) = on_two (binding x) (settle n a) (settle n b)
+
+  pub settle_others : ℕ → Others → Option Others
+  settle_others zero _ = none
+  settle_others (suc n) (final a) = on_one final (settle n a)
+  settle_others (suc n) (further a others) = on_two further (settle n a) (settle_others n others)
+
+  pub give : ℕ → Option Expression → Option Expression → Option Expression
+  give (suc n) (some (abstraction x b)) (some a) = settle_some n (put x a b)
+  give _ (some f) (some a) = some (apply f a)
+  give _ _ _ = none
+
+  pub settle_some : ℕ → Option Expression → Option Expression
+  settle_some (suc n) (some e) = settle n e
+  settle_some _ _ = none
+
+-- What each ghost is, or none if it can't be read. An expression that uses such a one has no meaning, whatever else its
+-- name means.
+abbrev pub Ghosts : Type 0
+Ghosts = List (Text × Option Expression)
+
+abbrev pub put_ghost : Text → Option Expression → Expression → Option Expression
+put_ghost w (some a) e = put w a e
+put_ghost w none e = elim (uses w e) [ true ↦ none | false ↦ some e ]
+
+abbrev pub put_all : Ghosts → Expression → Option Expression
+put_all [] e = some e
+put_all (one ∷ others) e = elim (put_ghost one.0 one.1 e) [ none ↦ none | some d ↦ put_all others d ]
+
+-- A function of no trait has no ghosts, and its clauses stay as they are.
+abbrev pub fill : Ghosts → Expression → Option Expression
+fill [] e = some e
+fill (one ∷ others) e = elim (put_all (one ∷ others) e) [ none ↦ none | some d ↦ settle 80 d ]
+
+abbrev pub uses_none : List Text → Expression → Bool
+uses_none [] e = true
+uses_none (w ∷ others) e = not (uses w e) && uses_none others e

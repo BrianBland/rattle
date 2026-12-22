@@ -1,0 +1,90 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Why a function isn't validated, for a report. Nothing here is a claim: `Program.function_agrees` is the only one.
+-- Where both sides have a tree and the trees differ, both are run at some arguments. If they end in different ways the
+-- function is a mismatch, and the arguments are shown. If the trees call different functions it is one too.
+from Prim.Native.Nat use ℕ, suc
+from RattleBodies.Program use
+    Entries, Functions, Stage, entry_of, function_of, is_listed, no_mir_tree, no_source_tree, other_types, run_mir,
+    run_source, signature_in, stage_of, trees, unread, untyped
+from RattleBodies.Source use Members, Signature
+from RattleBodies.Steps use Fuel, Tree, again, branch, invoke, leaf, loop, then_do
+use RattleCalls.Report as Calls
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Syntax use FunctionId
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use Value
+from RattleValidate.Result use Result
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+pub data Verdict : Type 0 where
+  validated : Verdict
+  mismatch : (arguments : List Value) (source mir : Result Value) → Verdict
+  calls_differ : Verdict  -- one side calls a function that the other doesn't
+  same_so_far : Verdict  -- other trees, and no difference at the arguments that were tried
+  not_an_item : Verdict
+  types_not_covered : Verdict
+  text_not_covered : Verdict
+  mir_not_covered : Verdict
+  types_differ : Verdict
+
+abbrev pub callees : Tree → List FunctionId
+callees (leaf _) = []
+callees (then_do (invoke f _ _) rest) = f ∷ callees rest
+callees (then_do _ rest) = callees rest
+callees (branch _ a b) = callees a ++ callees b
+callees (loop _ body) = callees body
+callees (again _ _) = []
+
+abbrev pub all_among : (those these : List FunctionId) → Bool
+all_among those [] = true
+all_among those (f ∷ rest) = is_listed those f && all_among those rest
+
+abbrev pub same_callees : Tree → Tree → Bool
+same_callees a b = all_among (callees a) (callees b) && all_among (callees b) (callees a)
+
+mod _ (w : PointerSize) (members : Members) (constants functions : Entries) (mir : Functions) (tried : List ℤ) where
+  -- For a counterexample. The two sides may differ in how many rounds of a loop they take, so one that ran out is none.
+  abbrev pub tried_rounds : Fuel
+  tried_rounds = record { count = 64; faults = false }
+
+  abbrev pub compared : FunctionId → ℕ → Option Signature → Verdict
+  compared id depth none = types_not_covered
+  compared id depth (some its) =
+      found (Calls.search (run_source w members constants functions tried_rounds depth id) (run_mir w members constants functions mir tried_rounds depth id)
+        (Calls.argument_lists w tried its.0)) where
+    found : Calls.Verdict → Verdict
+    found (Calls.mismatch vs a b) = mismatch vs a b
+    found _ = same_so_far
+
+  abbrev pub judged : FunctionId → ℕ → Stage w members → Verdict
+  judged id depth unread = not_an_item
+  judged id depth untyped = types_not_covered
+  judged id depth no_source_tree = text_not_covered
+  judged id depth no_mir_tree = mir_not_covered
+  judged id depth other_types = types_differ
+  judged id depth (trees a b) =
+      told (compared id depth (signature_in w members constants functions id)) where
+    told : Verdict → Verdict
+    told same_so_far = cond (same_callees a b) same_so_far calls_differ
+    told verdict = verdict
+
+  -- The verdict of each function that isn't among those that `keep` left. Such a function may call any that is, or itself
+  -- have been left out only for what it calls: then its own trees are the same, and it is `same_so_far`.
+  abbrev pub refused : (kept all : List FunctionId) → List (FunctionId × Verdict)
+  refused kept [] = []
+  refused kept (id ∷ rest) =
+      cond (is_listed kept id) (refused kept rest)
+        ((id, judged id (suc (length kept))
+          (stage_of w members constants functions true kept (entry_of id functions) (function_of id mir))) ∷ refused kept rest)
+
+  -- Both values of each constant.
+  abbrev pub constant_values : Entries → List (FunctionId × Result Value × Result Value)
+  constant_values [] = []
+  constant_values (e ∷ rest) =
+      (e.number, RattleBodies.Program.constant_by_text w members constants e.number,
+        RattleBodies.Program.constant_by_mir w members mir e.number) ∷ constant_values rest

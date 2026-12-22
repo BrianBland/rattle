@@ -1,0 +1,130 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The types that MIR's operators take and give, for `bool` and the integers. The compiler and `Source` may use an
+-- operator only at such types.
+from RattleCalls.Types use CoreType, c_bool, c_int, c_isize, c_usize, eq_ct, has, has_type, value_type
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Operators use binary_value, cast_value, saturated_value, truncated_value, unary_value
+from RattleLanguage.Syntax use
+    BinaryOp, IntTy, Ty, UnaryOp, abs, add, bit_and, bit_or, bit_xor, count_ones, div, eq, ge, gt, le, leading_zeros, lt,
+    i32, i64, max, min, mul, ne, neg, rem, reverse_bits, rotate_left, rotate_right, shl, shr, sub, swap_bytes,
+    trailing_zeros, u32, u64
+from RattleLanguage.Target use PointerSize, bits32, bits64
+from RattleLanguage.Value use Value, bool, int
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- What an operator asks of its operands: two numbers of a type, two values of a type, two numbers of which the second may
+-- have another type, or two values of a type that it compares.
+pub data Kind : Type 0 where
+  arithmetic bitwise shifting comparing uncovered : Kind
+
+abbrev pub kind_of : BinaryOp → Kind
+kind_of (add _) = arithmetic
+kind_of (sub _) = arithmetic
+kind_of (mul _) = arithmetic
+kind_of (div _) = arithmetic
+kind_of (rem _) = arithmetic
+kind_of (min _) = arithmetic
+kind_of (max _) = arithmetic
+kind_of bit_and = bitwise
+kind_of bit_or = bitwise
+kind_of bit_xor = bitwise
+kind_of (shl _) = shifting
+kind_of (shr _) = shifting
+kind_of rotate_left = shifting
+kind_of rotate_right = shifting
+kind_of eq = comparing
+kind_of ne = comparing
+kind_of lt = comparing
+kind_of le = comparing
+kind_of gt = comparing
+kind_of ge = comparing
+kind_of _ = uncovered
+
+abbrev pub is_number : CoreType → Bool
+is_number c_bool = false
+is_number _ = true
+
+abbrev pub type_if : Bool → CoreType → Option CoreType
+type_if true t = some t
+type_if false t = none
+
+-- The type of what a binary operator gives at operands of these types, if it takes them.
+abbrev pub binary_type : BinaryOp → CoreType → CoreType → Option CoreType
+binary_type op t u = elim (kind_of op) [
+  | arithmetic ↦ type_if (is_number t && eq_ct t u) t
+  | bitwise ↦ type_if (eq_ct t u) t
+  | shifting ↦ type_if (is_number t && is_number u) t
+  | comparing ↦ type_if (eq_ct t u) c_bool
+  | uncovered ↦ none ]
+
+abbrev pub unary_type : UnaryOp → CoreType → Option CoreType
+unary_type UnaryOp.not t = some t
+unary_type neg t = type_if (is_number t) t
+unary_type (abs _) t = type_if (is_number t) t
+unary_type leading_zeros t = type_if (is_number t) t
+unary_type trailing_zeros t = type_if (is_number t) t
+unary_type count_ones t = type_if (is_number t) t
+unary_type swap_bytes t = type_if (is_number t) t
+unary_type reverse_bits t = type_if (is_number t) t
+unary_type _ _ = none
+
+-- The first is `as` in Rattle, which never changes the number: it faults instead.
+pub data Cast : Type 0 where
+  exactly truncating saturating : Cast
+
+abbrev pub convert : Cast → Ty → Value → Option Value
+convert exactly = cast_value
+convert truncating = truncated_value
+convert saturating = saturated_value
+
+pub is_int : (w : PointerSize) (t : CoreType) (x : Value) → is_number t ≡ true → has w t x ≡ true →
+    (a : IntTy) × (n : ℤ) × (value_type w t ≡ Ty.int a) × (x ≡ int a n)
+is_int w t x h hx = at_type (value_type w t) x (numeric w t h) hx where
+  numeric : (w : PointerSize) (t : CoreType) → is_number t ≡ true → (a : IntTy) × (value_type w t ≡ Ty.int a)
+  numeric bits32 c_usize h = (u32, refl)
+  numeric bits64 c_usize h = (u64, refl)
+  numeric bits32 c_isize h = (i32, refl)
+  numeric bits64 c_isize h = (i64, refl)
+  numeric bits32 (c_int a) h = (a, refl)
+  numeric bits64 (c_int a) h = (a, refl)
+  numeric w c_bool h = grind
+  at_type : (ty : Ty) (x : Value) → ((a : IntTy) × (ty ≡ Ty.int a)) → has_type ty x ≡ true →
+      (a : IntTy) × (n : ℤ) × (ty ≡ Ty.int a) × (x ≡ int a n)
+  at_type (Ty.int a) (int b n) q h = (a, n, refl, grind (RattleCalls.Types.eq_int_sound a b))
+  at_type ty x q h = grind
+
+pub type_if_some : (b : Bool) (t r : CoreType) → type_if b t ≡ some r → (b ≡ true) × (t ≡ r)
+type_if_some true t r h = (refl, grind (h))
+type_if_some false t r h = grind
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b h = (refl, h)
+both false b h = grind
+
+-- What an operator gives has the type that `binary_type` says.
+pub binary_typed : (w : PointerSize) (op : BinaryOp) (t u r : CoreType) (x y v : Value) → binary_type op t u ≡ some r →
+    has w t x ≡ true → has w u y ≡ true → binary_value op x y ≡ some v → has w r v ≡ true
+binary_typed w op c_bool c_bool r (bool x) (bool y) v ht hx hy h = booleans (kind_of op) refl ht where
+  booleans : (k : Kind) → kind_of op ≡ k →
+      elim k as (λ _. Option CoreType) [
+        | arithmetic ↦ none
+        | bitwise ↦ some c_bool
+        | shifting ↦ none
+        | comparing ↦ some c_bool
+        | uncovered ↦ none ] ≡ some r → has w r v ≡ true
+  booleans bitwise e q = grind
+  booleans comparing e q = grind
+  booleans k e q = grind
+binary_typed w op t u r x y v ht hx hy h = grind
+
+pub unary_typed : (w : PointerSize) (op : UnaryOp) (t r : CoreType) (x v : Value) → unary_type op t ≡ some r →
+    has w t x ≡ true → unary_value op x ≡ some v → has w r v ≡ true
+unary_typed w op t r x v ht hx h = grind
+
+pub convert_typed : (w : PointerSize) (how : Cast) (t : CoreType) (x v : Value) → is_number t ≡ true →
+    convert how (value_type w t) x ≡ some v → has w t v ≡ true
+convert_typed w how t x v ht h = grind

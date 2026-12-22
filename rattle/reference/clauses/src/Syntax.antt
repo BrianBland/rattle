@@ -1,0 +1,77 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The clause language that this folder covers: what a `requires` or an `ensures` may say to be checked here.
+--
+-- A term has the sort that its type gives it, and a variable is a place in the list of the function's binders. So
+-- each clause has a meaning, and one that mixes sorts can't be written.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RattleClauses.Operations use Kind, Width, clause, of, operation, relation
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+pub from RattleClauses.Sorts use
+    Binders, Sort, bool, integer, list, nat, option, pair, parameter, saturating, shared, unique, unit, wrapping
+
+pub data Variable : Binders → Sort → Type 0 where
+  here : {s : Sort} {Γ : Binders} → Variable (s ∷ Γ) s
+  next : {s t : Sort} {Γ : Binders} → Variable Γ s → Variable (t ∷ Γ) s
+
+mutual
+  pub data Term (Γ : Binders) : Sort → Type 0 where
+    variable : {s : Sort} → Variable Γ s → Term Γ s
+    number : ℕ → Term Γ nat
+    truth : Bool → Term Γ bool
+    plus minus times over rest power least greatest : Term Γ nat → Term Γ nat → Term Γ nat
+    length_of : {s : Sort} → Term Γ (list s) → Term Γ nat
+    now_of : {s : Sort} → Term Γ (shared s) → Term Γ s
+    old_of new_of : {s : Sort} → Term Γ (unique s) → Term Γ s
+    first_of : {s t : Sort} → Term Γ (pair s t) → Term Γ s
+    second_of : {s t : Sort} → Term Γ (pair s t) → Term Γ t
+    in_wrapping : {s : Sort} → Term Γ (wrapping s) → Term Γ s  -- `.field-0`
+    in_saturating : {s : Sort} → Term Γ (saturating s) → Term Γ s
+    none_of : (s : Sort) → Term Γ (option s)
+    word_bits : Term Γ nat  -- the target's `usize_bits`
+    called : (f : ℕ) (s : Sort) → Terms Γ ((operation f).takes s) → Term Γ ((operation f).gives s)
+
+  pub data Terms (Γ : Binders) : Binders → Type 0 where
+    no_terms : Terms Γ []
+    and_term : {s : Sort} {ss : Binders} → Term Γ s → Terms Γ ss → Terms Γ (s ∷ ss)
+
+-- A product is flat, so `A × B × C` and `A × (B × C)` are two clauses, as they are two types.
+mutual
+  pub data Clause : Binders → Type 0 where
+    always never : {Γ : Binders} → Clause Γ
+    equal differ : {Γ : Binders} (s : Sort) → Term Γ s → Term Γ s → Clause Γ
+    less at_most greater at_least : {Γ : Binders} → Term Γ nat → Term Γ nat → Clause Γ
+    both : {Γ : Binders} → Clause Γ → Clause Γ → Clause Γ
+    three : {Γ : Binders} → Clause Γ → Clause Γ → Clause Γ → Clause Γ
+    four : {Γ : Binders} → Clause Γ → Clause Γ → Clause Γ → Clause Γ → Clause Γ
+    either implies : {Γ : Binders} → Clause Γ → Clause Γ → Clause Γ
+    fails : {Γ : Binders} → Clause Γ → Clause Γ  -- `¬`
+    stated : {Γ : Binders} (r : ℕ) (s : Sort) → Arguments Γ ((relation r).takes s) → Clause Γ
+    where_is : {Γ : Binders} (s : Sort) → Term Γ s → Clause (s ∷ Γ) → Clause Γ  -- `let x = a in …`
+    at_bits : {Γ : Binders} → Width → Clause (nat ∷ Γ) → Clause Γ
+
+  pub data Arguments : Binders → List Kind → Type 0 where
+    no_more : {Γ : Binders} → Arguments Γ []
+    and_value : {Γ : Binders} {s : Sort} {ks : List Kind} → Term Γ s → Arguments Γ ks → Arguments Γ (of s ∷ ks)
+    and_clause : {Γ : Binders} {ks : List Kind} → Clause Γ → Arguments Γ ks → Arguments Γ (clause ∷ ks)
+
+-- When a function ends, and when it may panic: as `#[total]` or `#[never_panics]` says, as a `total_if` or a
+-- `panics_only_if` says, or nothing.
+pub data Limit (Γ : Binders) : Type 0 where
+  unsaid by_mark : Limit Γ
+  by_clause : Clause Γ → Limit Γ
+
+-- A clause with the name that its field has. It is empty for a lone clause without one.
+pub record Named (Γ : Binders) : Type 0 where
+  pub name : String
+  pub states : Clause Γ
+
+-- `result` comes before the parameters, and only the `ensures` have it.
+pub record Contract (Γ : Binders) (s : Sort) : Type 0 where
+  pub requires : List (Named Γ)
+  pub ensures : List (Named (s ∷ Γ))
+  pub ends : Limit Γ
+  pub panics : Limit Γ

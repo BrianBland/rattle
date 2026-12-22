@@ -1,0 +1,123 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- MIR with `cond` brought to a tree, and a proof that the tree says what running the MIR does. What follows a
+-- `cond` is copied into both arms (`bapp`), so a body is read once per path. `fuel` bounds the length of a path.
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleLanguage.Syntax use
+    BinaryOp, Body, Local, Operand, Rvalue, Statement, Ty, assign, binary, cond as cond_statement, copy, operand, return,
+    seq, skip
+from RattleLanguage.Operators use binary_value
+from RattleLanguage.Value use Value, bool
+from RattleValidate.Mir use Flow, Locals, crashed, exec_body, exec_statement, outside, proceed, read, returned, update
+from RattleValidate.MirNorm use
+    Agrees, SL, agrees_set, agrees_step, binary_go, fresh_step, outcome, read_sound, read_sym, set
+from RattleValidate.Normal use
+    then_option, then_some, COp, Fresh, Opd, Step, Temps, cop_of, cop_sound, exec, mop, sem_opd, step, tmp
+from RattleValidate.Result use Result, faulted, ok, unsupported
+from RattleValidate.Tree use Tree, after, branch, leaf, pick, prepend, tres, tres_prepend
+use std.Bool as Bool
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub bapp : Body → Body → Body
+bapp skip b = b
+bapp (seq s r) b = seq s (bapp r b)
+
+-- What follows a body that has run to its end.
+abbrev pub cont : Flow → Body → Flow
+cont (proceed l) b = exec_body l b
+cont (returned v) b = returned v
+cont crashed b = crashed
+cont outside b = outside
+
+pub bapp_seq : (s : Statement) (r b : Body) (l : Locals) →
+    ((next : Locals) → exec_body next (bapp r b) ≡ cont (exec_body next r) b) →
+    (x : Flow) → exec_statement l s ≡ x →
+    exec_body l (seq s (bapp r b)) ≡ cont (exec_body l (seq s r)) b
+bapp_seq s r b l ih (proceed next) e = grind (ih next)
+bapp_seq s r b l ih (returned v) e = grind
+bapp_seq s r b l ih crashed e = grind
+bapp_seq s r b l ih outside e = grind
+
+pub exec_bapp : (a b : Body) (l : Locals) → exec_body l (bapp a b) ≡ cont (exec_body l a) b
+exec_bapp skip b l = refl
+exec_bapp (seq s r) b l = bapp_seq s r b l (λ next. exec_bapp r b next) (exec_statement l s) refl
+
+-- The tree of a body, if the body is in the core.
+abbrev pub norm_tree : ℕ → SL → ℕ → Body → Option Tree
+norm_tree zero _ _ _ = none
+norm_tree (suc f) sl n skip = none
+norm_tree (suc f) sl n (seq (assign target (operand o)) rest) =
+    then_option (read_sym sl o) λ p. norm_tree f (set sl target p) n rest
+norm_tree (suc f) sl n (seq (assign target (binary op _ left right)) rest) =
+    then_option (cop_of op) λ c. then_option (read_sym sl left) λ x. then_option (read_sym sl right) λ y.
+      then_option (norm_tree f (set sl target (tmp n)) (suc n) rest) λ r. some (prepend (step c x y ∷ []) r)
+norm_tree (suc f) sl n (seq (return o) _) = then_option (read_sym sl o) λ p. some (leaf [] p)
+norm_tree (suc f) sl n (seq (cond_statement c on_true on_false) rest) =
+    then_option (read_sym sl c) λ p.
+      then_option (norm_tree f sl n (bapp on_true rest)) λ a.
+        then_option (norm_tree f sl n (bapp on_false rest)) λ b. some (branch [] p a b)
+norm_tree _ _ _ _ = none
+
+pub cond_go : (args : List Value) (locals : Locals) (t : Temps) (c : Operand) (on_true on_false rest : Body) (p : Opd)
+    (a b : Tree) (n : ℕ) (v : Value) → read locals c ≡ ok v → sem_opd args t p ≡ some v →
+    exec_body locals (bapp on_true rest) ≡ tres args t n a →
+    exec_body locals (bapp on_false rest) ≡ tres args t n b →
+    exec_body locals (seq (cond_statement c on_true on_false) rest) ≡ tres args t n (branch [] p a b)
+cond_go args locals t c on_true on_false rest p a b n (bool Bool.true) rd sv ia ib =
+    grind (exec_bapp on_true rest locals)
+cond_go args locals t c on_true on_false rest p a b n (bool Bool.false) rd sv ia ib =
+    grind (exec_bapp on_false rest locals)
+cond_go args locals t c on_true on_false rest p a b n v rd sv ia ib = grind
+
+pub binary_go2 : (args : List Value) (t : Temps) (n : ℕ) (c : COp) (x y : Opd) (vl vr : Value) (d : Local)
+    (op : BinaryOp) (ty : Ty) (left right : Operand) (rest : Body) (locals : Locals) (tr : Tree) →
+    read locals left ≡ ok vl → read locals right ≡ ok vr → sem_opd args t x ≡ some vl → sem_opd args t y ≡ some vr →
+    mop c ≡ op →
+    ((v : Value) → binary_value op vl vr ≡ some v →
+      exec_body (update locals d v) rest ≡ tres args (update t n v) (suc n) tr) →
+    (bv : Option Value) → binary_value op vl vr ≡ bv →
+    exec_body locals (seq (assign d (binary op ty left right)) rest) ≡ tres args t n (prepend (step c x y ∷ []) tr)
+binary_go2 args t n c x y vl vr d op ty left right rest locals tr rl rrr sx sy cs ih none e =
+    grind (tres_prepend args (step c x y ∷ []) tr t n)
+binary_go2 args t n c x y vl vr d op ty left right rest locals tr rl rrr sx sy cs ih (some v) e =
+    grind (tres_prepend args (step c x y ∷ []) tr t n, ih v e)
+
+pub mir_tree_sound : (f : ℕ) (args : List Value) (body : Body) (sl : SL) (n : ℕ) (locals : Locals) (t : Temps) →
+    Agrees args sl locals t → Fresh t n → (r : Tree) → norm_tree f sl n body ≡ some r →
+    exec_body locals body ≡ tres args t n r
+mir_tree_sound zero args body sl n locals t ag fresh r h = grind
+mir_tree_sound (suc f) args (seq (assign d (operand o)) rest) sl n locals t ag fresh r h =
+    let s = then_some (read_sym sl o) (λ p. norm_tree f (set sl d p) n rest) r h in
+    let rs = read_sound args sl locals t ag o s.0 s.1 in
+    grind (rs.1, rs.2, mir_tree_sound f args rest (set sl d s.0) n (update locals d rs.0) t
+      (agrees_set args sl locals t ag d s.0 rs.0 rs.2) fresh r s.2)
+mir_tree_sound (suc f) args (seq (return o) rest) sl n locals t ag fresh r h =
+    let s = then_some (read_sym sl o) (λ p. some (leaf [] p)) r h in
+    let rs = read_sound args sl locals t ag o s.0 s.1 in
+    grind (rs.1, rs.2, s.2)
+mir_tree_sound (suc f) args (seq (cond_statement c on_true on_false) rest) sl n locals t ag fresh r h =
+    let s1 = then_some (read_sym sl c)
+      (λ p. then_option (norm_tree f sl n (bapp on_true rest)) λ a.
+        then_option (norm_tree f sl n (bapp on_false rest)) λ b. some (branch [] p a b)) r h in
+    let s2 = then_some (norm_tree f sl n (bapp on_true rest))
+      (λ a. then_option (norm_tree f sl n (bapp on_false rest)) λ b. some (branch [] s1.0 a b)) r s1.2 in
+    let s3 = then_some (norm_tree f sl n (bapp on_false rest)) (λ b. some (branch [] s1.0 s2.0 b)) r s2.2 in
+    let rs = read_sound args sl locals t ag c s1.0 s1.1 in
+    grind (cond_go args locals t c on_true on_false rest s1.0 s2.0 s3.0 n rs.0 rs.1 rs.2
+      (mir_tree_sound f args (bapp on_true rest) sl n locals t ag fresh s2.0 s2.1)
+      (mir_tree_sound f args (bapp on_false rest) sl n locals t ag fresh s3.0 s3.1), s3.2)
+mir_tree_sound (suc f) args (seq (assign d (binary op ty left right)) rest) sl n locals t ag fresh r h =
+    let s1 = then_some _ _ r h in
+    let s2 = then_some _ _ r s1.2 in
+    let s3 = then_some _ _ r s2.2 in
+    let s4 = then_some _ _ r s3.2 in
+    let rl = read_sound args sl locals t ag left s2.0 s2.1 in
+    let rr = read_sound args sl locals t ag right s3.0 s3.1 in
+    let cs = cop_sound op s1.0 s1.1 in
+    grind (binary_go2 args t n s1.0 s2.0 s3.0 rl.0 rr.0 d op ty left right rest locals s4.0 rl.1 rr.1 rl.2 rr.2 cs
+      (λ v e. mir_tree_sound f args rest (set sl d (tmp n)) (suc n) (update locals d v) (update t n v)
+        (agrees_step args sl locals t n ag fresh d v) (fresh_step t n v fresh) s4.0 s4.1) (binary_value op rl.0 rr.0) refl, s4.2)
+mir_tree_sound (suc f) args body sl n locals t ag fresh r h = grind

@@ -728,3 +728,5 @@ files:
   - {"path": "antt/crates/antt-elab/src/scope/layers.rs", "change": "edited", "why": "Check fixity clashes for the same global on operator names that take a fixity, not only across constructors (E172)"}
   - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Propagate unreadable path and unparseable mount-parent errors instead of treating them as absent (E291)"}
   - {"path": "antt/crates/antt-elab/src/session/tree.rs", "change": "edited", "why": "Propagate unreadable path errors and reject vanished outside links in module tree discovery (E291)"}
+  - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "`BeforeBound`, the new constructor of the parser's `Part`, which `reference/mounts/generate.sh --check` found missing; without it the three modules of `RattleSyntaxSpecs` that name it were refused and 17 modules of the reference after them"}
+  - {"path": "rattle/reference/check.sh", "change": "edited", "why": "Runs the controls of `reference/clauses` and `reference/calls`, which compare a function's source with its statement and its MIR"}
