@@ -5,10 +5,10 @@
 //! field among them. Each `Ok(true)` is by a rule of theory.md, J8 and J9 with the β and η of P1 and P3; a no may come too early only at a limit.
 
 use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
-use crate::eval::{Kernel, WORTH, under_dimensions};
+use crate::eval::{Kernel, LOOK, WORTH, under_dimensions};
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{T, Term, app, apply, at, instantiate, node, opened, proj};
+use crate::term::{T, Term, app, apply, at, instantiate, is_same_text, node, opened, proj};
 use crate::universe::{Composite, VType};
 use std::rc::Rc;
 
@@ -51,11 +51,13 @@ enum Left {
 impl Kernel {
     /// Two terms of the type `ty`.
     pub fn equal(&mut self, ty: &T, a: &T, b: &T) -> Result<bool, Fault> {
+        if is_same_text(a, b, &mut LOOK.clone()) {
+            return Ok(true);
+        }
         if let Some(answer) = self.compared(Some(ty), a, b) {
             return Ok(answer);
         }
         let before = self.steps;
-        let is_shared = Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1;
         let mut next = (ty.clone(), a.clone(), b.clone());
         let answer = loop {
             next = match self.equal_step(&next.0, &next.1, &next.2)? {
@@ -63,7 +65,7 @@ impl Kernel {
                 Left::Pair(ty, a, b) => (ty, a, b),
             };
         };
-        if is_shared && before - self.steps >= WORTH {
+        if before - self.steps >= WORTH {
             self.note_comparison(Some(ty), a, b, answer);
         }
         Ok(answer)
@@ -195,19 +197,18 @@ impl Kernel {
 
     /// Two types, of whatever universes: equal ones are in the same.
     pub fn equal_types(&mut self, a: &T, b: &T) -> Result<bool, Fault> {
-        if Rc::ptr_eq(a, b) {
+        if is_same_text(a, b, &mut LOOK.clone()) {
             return Ok(true);
         }
         if let Some(answer) = self.compared(None, a, b) {
             return Ok(answer);
         }
         let before = self.steps;
-        let is_shared = Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1;
         let answer = match self.equal_heads(None, a, b)? {
             Left::Answer(answer) => answer,
             Left::Pair(ty, a, b) => self.equal(&ty, &a, &b)?,
         };
-        if is_shared && before - self.steps >= WORTH {
+        if before - self.steps >= WORTH {
             self.note_comparison(None, a, b, answer);
         }
         Ok(answer)

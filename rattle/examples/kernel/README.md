@@ -28,7 +28,7 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 | `kan` | What `coe`, `hcom` and `tcoe` compute to at each type |
 | `universe` | V types and composites of types: when they are formed, what is in them, and `coe` and `hcom` at them |
 | `boundary` | The faces of a constructor: their equations, the grammar of the terms on them, and the dependent reading that types the eliminator's methods |
-| `eval`, `conv`, `check` | Evaluation by substitution, conversion directed by the type, typing |
+| `eval`, `conv`, `check` | Evaluation by substitution, conversion directed by the type, typing. An answer is kept and found again by a digest of the terms, and it is used only if the terms are the same text under the same context and hypotheses |
 | `signature`, `data` | Data declarations: their shape with strict positivity; their typing, the eliminators and how these compute |
 | `native` | Literals as constructor terms, and the operations of the extensions |
 | `load` | The declarations of a file, one after another, and files that build on each other |
@@ -45,7 +45,8 @@ python3 tools/mutate.py               # the same, about each mutant
 python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
 python3 tools/library.py KERNEL       # antt/lib, against antt-core
-python3 tools/controls.py BUILD       # plants each of 503 faults in a copy of the kernel
+python3 tools/bench.py KERNEL          # time and memory of the three kernels
+python3 tools/controls.py BUILD       # plants each of 522 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -56,18 +57,16 @@ was added), one for each file that is not accepted by all.
 |---|---:|---:|---:|---:|---:|---:|
 | AnTT's fixtures and judge tests | 2,296 | 1,115 | 1,179 | 2 | 0 | 0 |
 | `tests/` | 326 | 70 | 256 | 0 | 0 | 0 |
-| Mutants | 25,247 | 3,512 | 21,713 | 22 | 0 | 0 |
+| Mutants | 25,247 | 3,513 | 21,715 | 19 | 0 | 0 |
 
-What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Nine mutants meet the step limit.
+What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 
-`controls.py` catches 487 of its 503 planted faults. The sixteen survivors change no answer:
+`controls.py` catches 510 of its 522 planted faults. The twelve survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
 - The same holds of four faults in the comparison of two `cap`: their argument is one neutral term, whose type gives the composite.
 - Three wrong parts of a `vin` or a `box` that a Kan rule builds are never read: at the face where such a part counts, the type is another, and `coe` or `hcom` is computed anew there.
-- Four loosen what an answer is found again under. The place of a term in memory is the key, and it already fixes the context and the type: a term with a variable is made
-  anew for each. The hypotheses are not fixed by it, and the two faults that ignore those are caught.
 - An item that `--library` refuses could stay in the tables, since its name is taken back and nothing else leads to it.
 
 `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
@@ -105,10 +104,10 @@ kernel gets them as one more file.
 |---|---:|
 | Modules | 293 |
 | Items that `antt-core --kernel new` accepts | 21,653, all |
-| Items accepted here, with 432 under `Prim` | 22,049 of 22,085 |
+| Items accepted here, with 432 under `Prim` | 22,051 of 22,085 |
 | Items that are ill typed by this kernel and not by `antt-core` | 0 |
 | Modules accepted here whole | 285 |
-| `unsupported wide-numeral`, or resting on such an item | 36 items |
-| Time, one thread | 381 seconds, on a busy machine |
+| `unsupported wide-numeral`, or resting on such an item | 34 items |
+| Time, one thread | 10 seconds, on a busy machine |
 
-The slowest are in `reals/`. `antt-core` takes 3 seconds.
+`antt-core` takes 4 seconds. `antt/port` passes too, item by item: 161 modules of `cubical` (7,971 items), and 218 of `collections` and `seplogic` (13,665 items), with no refusal.

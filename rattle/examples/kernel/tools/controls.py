@@ -332,7 +332,7 @@ CONTROLS = [
     ("attack", "term.rt", "facts.child(&fields[k].1, k as u32);", "facts.child(&fields[k].1, k as u32 + 1);", "a record type's field hides one variable too many"),
     ("attack", "term.rt", "self.levels = self.levels || t.levels;", "self.levels = t.levels;", "a node has level parameters only if its last child has"),
     ("attack", "term.rt", "if t.free > self.free {", "if t.free > self.free && binders == 0 {", "`free` misses what is under a binder"),
-    ("attack", "term.rt", "Term::Type(l) => facts.levels = level::has_params(l),", "Term::Type(_) => {}", "`levels` misses Type ℓ"),
+    ("attack", "term.rt", "Term::Type(l) => facts.levels(&[l.clone()]),", "Term::Type(l) => facts.digest = mixed(facts.digest, level::digest(l)),", "`levels` misses Type ℓ"),
     ("attack", "term.rt", "self.levels = self.levels || level::has_params(l);", "self.levels = level::has_params(l);", "`levels` looks at the last level argument alone"),
     ("attack", "term.rt", "Term::Let(walk(put, a, depth), walk(put, t, depth),", "Term::Let(walk(put, a, depth), t.clone(),", "substitution passes over a let's value"),
     ("attack", "term.rt", "Term::Let(walk(put, a, depth), walk(put, t, depth),", "Term::Let(a.clone(), walk(put, t, depth),", "substitution passes over a let's type"),
@@ -538,21 +538,42 @@ CONTROLS = [
     ("native", "check.rt", "self.check_constructor_term(*suc, &[number(*zero, *suc, 0)], &ty)", "{ let _ = (ty, suc); Ok(()) }", "a number is not checked"),
     ("native", "kan.rt", "if matches!(&cap.term, Term::Number(_, _, _)) && tubes.len() == 0 {", "if matches!(&cap.term, Term::Number(_, _, _)) {", "a composite over a numeral is the numeral whatever its tubes"),
     ("native", "class.rt", "return Err(Fault::No(\"UnknownData\"));\n                }\n                Ok(())", "return Err(Fault::No(\"UnknownData\"));\n                }\n                Err(Fault::No(\"Parse\"))", "a numeral has no class"),
-    ("shared", "eval.rt", "found.stamp == stamp && found.assumed[..] == *assumed", "found.assumed[..] == *assumed", "a head form is found again in another context"),
-    ("shared", "eval.rt", "found.stamp == stamp && found.assumed[..] == *assumed", "found.stamp == stamp", "a head form is found again under another hypothesis"),
-    ("shared", "eval.rt", "Rc::ptr_eq(&found.b, b) && found.stamp == self.stamp_of(ty, a, b)", "Rc::ptr_eq(&found.b, b)", "an answer is found again in another context"),
+    ("shared", "eval.rt", "found.stamp == stamp && found.assumed[..] == *assumed &&", "found.assumed[..] == *assumed &&", "a head form is found again in another context"),
+    ("shared", "eval.rt", "found.stamp == stamp && found.assumed[..] == *assumed &&", "found.stamp == stamp &&", "a head form is found again under another hypothesis"),
+    ("shared", "eval.rt", "let is_same = found.stamp == self.stamp_of(ty, a, b) && ", "let is_same = ", "an answer is found again in another context"),
     ("shared", "eval.rt", "if is_at_type && is_same && found.assumed[..] == self.assumed[..] {", "if is_at_type && is_same {", "an answer is found again under another hypothesis"),
     ("shared", "eval.rt", "if is_at_type && is_same && found.assumed", "if is_same && found.assumed", "an answer is found again at another type"),
     ("shared", "eval.rt", "let known = unfolds as usize;", "let known = 0 * (unfolds as usize);", "the two evaluations share their head forms"),
     ("shared", "eval.rt", "if t.free == 0 { 0 } else { self.context[t.free as usize - 1].stamp }", "if t.free == 0 { 0 } else { self.context[0].stamp }", "a term's stamp is the first variable's"),
     ("shared", "conv.rt", "Some(other) => Ok(self.equal_stuck(t, &other)?.is_some()),", "Some(other) => Ok(self.equal_stuck(t, &other)?.is_some() || true),", "a form that was passed is equal to any other of its definition"),
     ("shared", "eval.rt", "if known.0[..] == *levels {", "if true {", "an item at other levels is found again"),
+    ("text", "term.rt", "(Term::App(f, x), Term::App(g, y)) => is_same_text(f, g, left) && is_same_text(x, y, left),", "(Term::App(f, _), Term::App(g, _)) => is_same_text(f, g, left),", "two terms are one text whatever the arguments are"),
+    ("text", "term.rt", "(Term::App(f, x), Term::App(g, y)) => is_same_text(f, g, left) && is_same_text(x, y, left),", "(Term::App(_, x), Term::App(_, y)) => is_same_text(x, y, left),", "two terms are one text whatever the functions are"),
+    ("text", "term.rt", "is_same_text(x, z, left) && is_same_text(y, w, left),\n        (Term::Lam", "is_same_text(x, z, left),\n        (Term::Lam", "two terms are one text whatever the codomains are"),
+    ("text", "term.rt", "(Term::Lam(x, b), Term::Lam(y, c)) => x == y && is_same_text(b, c, left),", "(Term::Lam(x, _), Term::Lam(y, _)) => x == y,", "two terms are one text whatever the bodies of functions are"),
+    ("text", "term.rt", "(Term::Let(a, t, u), Term::Let(b, v, w)) => is_same_text(a, b, left) && is_same_text(t, v, left) && is_same_text(u, w, left),", "(Term::Let(a, _, u), Term::Let(b, _, w)) => is_same_text(a, b, left) && is_same_text(u, w, left),", "two terms are one text whatever the values of `let` are"),
+    ("text", "term.rt", "k == l && is_same_text(x, y, left),", "is_same_text(x, y, left),", "two terms are one text whatever the labels of projections are"),
+    ("text", "term.rt", "(Term::Free(x), Term::Free(y)) | (Term::Bound(x), Term::Bound(y)) => x == y,\n        (Term::Def(x, k), Term::Def(y, l))\n", "(Term::Free(_), Term::Free(_)) | (Term::Bound(_), Term::Bound(_)) => true,\n        (Term::Def(x, k), Term::Def(y, l))\n", "two terms are one text whatever variables are"),
+    ("text", "term.rt", "(Term::PathCon(x, k), Term::PathCon(y, l)) => x == y && k[..] == l[..],", "(Term::PathCon(x, k), Term::PathCon(y, l)) => x == y && k.len() == l.len(),", "two terms are one text whatever levels are"),
+    ("text", "term.rt", "(Term::PathCon(x, k), Term::PathCon(y, l)) => x == y && k[..] == l[..],", "(Term::PathCon(x, k), Term::PathCon(y, l)) => (x == y || true) && k[..] == l[..],", "two terms are one text whatever the numbers of items are"),
+    ("text", "term.rt", "(Term::Type(k), Term::Type(l)) => k == l,\n        (Term::Zero", "(Term::Type(_), Term::Type(_)) => true,\n        (Term::Zero", "two terms are one text whatever universes are"),
+    ("text", "term.rt", "(Term::Con(c, xs), Term::Con(d, ys)) => c == d && are_same_texts", "(Term::Con(c, xs), Term::Con(d, ys)) => (c == d || true) && are_same_texts", "two terms are one text whatever constructors are"),
+    ("text", "term.rt", "are_same_rows(xs, ys, left),\n        (Term::Ext", "xs.len() == ys.len(),\n        (Term::Ext", "two terms are one text whatever the rows of systems are"),
+    ("text", "term.rt", "n == m && is_same_text(x, y, left) && are_same_rows(xs, ys, left),", "n == m && is_same_text(x, y, left),", "two terms are one text whatever the faces of extension types are"),
+    ("text", "term.rt", "is_same_text(e, f, left) && are_same_texts(rs, ss, left),", "is_same_text(e, f, left),", "two terms are one text whatever the dimensions that a term is applied to are"),
+    ("text", "term.rt", "is_same_text(r, p, left) && is_same_text(s, q, left) && is_same_text(x, y, left) && is_same_text(t, u, left)\n", "is_same_text(r, p, left) && is_same_text(x, y, left) && is_same_text(t, u, left)\n", "two terms are one text whatever the end of `coe` are"),
+    ("text", "term.rt", "is_same_text(r, p, left) && is_same_text(s, q, left) && is_same_text(x, y, left) && are_same_rows(xs, ys, left) && is_same_text(t, u, left)", "is_same_text(r, p, left) && is_same_text(s, q, left) && is_same_text(x, y, left) && is_same_text(t, u, left)", "two terms are one text whatever the tubes of `hcom` are"),
+    ("text", "term.rt", "if xs[i].0 != ys[i].0 || !is_same_text(&xs[i].1, &ys[i].1, left) {", "if !is_same_text(&xs[i].1, &ys[i].1, left) {", "two terms are one text whatever the labels of records are"),
+    ("text", "term.rt", "        if !is_same_text(&xs[i], &ys[i], left) {\n", "        if i == 0 && !is_same_text(&xs[i], &ys[i], left) {\n", "two terms are one text whatever all fields but the first are"),
     ("library", "load.rt", "                    self.kernel.take_back(&next);\n", "", "what a refused item added stays"),
     ("library", "load.rt", "                    self.names.refuse(&names_of(&clauses[i]), &next);\n", "", "a refused item's name stays"),
     ("library", "scope.rt", "if constructor.id < first.constructors {", "if true {", "a refused constructor's name stays"),
     ("library", "scope.rt", "Some(Named::Definition(d)) => *d >= first.definitions,", "Some(Named::Definition(_)) => true,", "a refused repetition takes the name of the first"),
     ("library", "scope.rt", "if self.refused.get(x).is_some() {", "if false {", "what rests on a refused item is refused as if the name were none"),
 ]
+
+
+DIGEST = "a.digest != b.digest || "
 
 
 def planted(number, control, scratch):
@@ -570,6 +591,10 @@ def planted(number, control, scratch):
         old, new = "if let Err((i, why)) = fragment(&clauses, axioms, natives.len() > 0) {", "if let (true, Err((i, why))) = (false, fragment(&clauses, axioms, natives.len() > 0)) {"
     if text.count(old) != 1:
         return None
+    if control[0] == "text":
+        # terms with different digests are not looked at, which would hide the fault
+        assert text.count(DIGEST) == 1
+        text = text.replace(DIGEST, "")
     path.write_text(text.replace(old, new), encoding="utf-8")
     return copy
 

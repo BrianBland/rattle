@@ -16,6 +16,15 @@ pub struct Level {
     offsets: Vec<(u32, u64)>,
 }
 
+/// A number that equal levels share.
+pub fn digest(l: &Level) -> u64 {
+    let mut out = l.constant;
+    for pair in &l.offsets {
+        out = out.wrapping_mul(1099511628211).wrapping_add(pair.0 as u64).wrapping_mul(1099511628211).wrapping_add(pair.1);
+    }
+    out
+}
+
 /// The largest numeral that AnTT writes in a level.
 const LARGEST: u64 = 16777216;
 

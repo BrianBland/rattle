@@ -9,7 +9,7 @@ use crate::level::Level;
 use crate::native::{Numbers, Operation};
 use crate::scope::Fault;
 use crate::signature::Constructor;
-use crate::term::{Label, T, Term, apply, at, at_levels, free, instantiate, instantiate_all, node, proj, unwind};
+use crate::term::{apply, at, at_levels, free, instantiate, instantiate_all, is_same_text, Label, node, proj, T, Term, unwind};
 use crate::universe::{Composite, VType};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -142,7 +142,7 @@ struct HeadForm {
 
 /// Head forms by the place of the term in memory, so that a term which stands in several places is evaluated once.
 pub struct HeadForms {
-    found: HashMap<usize, HeadForm>,
+    found: HashMap<u64, HeadForm>,
 }
 
 /// More are not kept.
@@ -169,8 +169,8 @@ impl HeadForms {
     }
 
     fn get(&self, t: &T, stamp: u64, assumed: &[Atom]) -> Option<T> {
-        match self.found.get(&place(t)) {
-            Some(found) if Rc::ptr_eq(&found.term, t) && found.stamp == stamp && found.assumed[..] == *assumed => Some(found.value.clone()),
+        match self.found.get(&t.digest) {
+            Some(found) if found.stamp == stamp && found.assumed[..] == *assumed && is_same_text(&found.term, t, &mut LOOK.clone()) => Some(found.value.clone()),
             _ => None,
         }
     }
@@ -179,7 +179,7 @@ impl HeadForms {
         if self.found.len() >= MOST {
             self.clear();
         }
-        let _ = self.found.insert(place(t), HeadForm { term: t.clone(), assumed: assumed.to_vec(), stamp, value: value.clone() });
+        let _ = self.found.insert(t.digest, HeadForm { term: t.clone(), assumed: assumed.to_vec(), stamp, value: value.clone() });
     }
 }
 
@@ -195,42 +195,11 @@ struct Comparison {
 
 /// The answers of conversion by the places of the two terms in memory: what is one term in many places is compared once.
 pub struct Comparisons {
-    found: HashMap<(usize, usize), Comparison>,
+    found: HashMap<(u64, u64), Comparison>,
 }
 
 /// How much of two types is looked at to see that they are one text.
-const LOOK: u32 = 64;
-
-/// Whether the two are one text. It says no also where that would take long to see.
-fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
-    if Rc::ptr_eq(a, b) {
-        return true;
-    }
-    if *left == 0 {
-        return false;
-    }
-    *left -= 1;
-    match (&a.term, &b.term) {
-        (Term::App(f, x), Term::App(g, y)) => is_same_text(f, g, left) && is_same_text(x, y, left),
-        (Term::Pi(x, y), Term::Pi(z, w)) => is_same_text(x, z, left) && is_same_text(y, w, left),
-        (Term::Proj(x, k), Term::Proj(y, l)) => k == l && is_same_text(x, y, left),
-        (Term::Free(x), Term::Free(y)) | (Term::Bound(x), Term::Bound(y)) => x == y,
-        (Term::Def(x, k), Term::Def(y, l)) | (Term::Sort(x, k), Term::Sort(y, l)) | (Term::Record(x, k), Term::Record(y, l)) => x == y && k[..] == l[..],
-        (Term::Type(k), Term::Type(l)) => k == l,
-        (Term::Con(c, xs), Term::Con(d, ys)) => {
-            if c != d || xs.len() != ys.len() {
-                return false;
-            }
-            for i in 0..xs.len() {
-                if !is_same_text(&xs[i], &ys[i], left) {
-                    return false;
-                }
-            }
-            true
-        }
-        _ => false,
-    }
-}
+pub const LOOK: u32 = 1000;
 
 impl Comparisons {
     fn new() -> Comparisons {
@@ -495,16 +464,13 @@ impl Kernel {
 
     /// The answer that was found for the two, if they are still what they were.
     pub fn compared(&self, ty: Option<&T>, a: &T, b: &T) -> Option<bool> {
-        if Rc::strong_count(a) < 2 || Rc::strong_count(b) < 2 {
-            return None;
-        }
-        let found = self.compared.found.get(&(place(a), place(b)))?;
+        let found = self.compared.found.get(&(a.digest, b.digest))?;
         let is_at_type = match (&found.ty, ty) {
             (Some(known), Some(ty)) => is_same_text(known, ty, &mut LOOK.clone()),
             (None, None) => true,
             _ => false,
         };
-        let is_same = Rc::ptr_eq(&found.a, a) && Rc::ptr_eq(&found.b, b) && found.stamp == self.stamp_of(ty, a, b);
+        let is_same = found.stamp == self.stamp_of(ty, a, b) && is_same_text(&found.a, a, &mut LOOK.clone()) && is_same_text(&found.b, b, &mut LOOK.clone());
         if is_at_type && is_same && found.assumed[..] == self.assumed[..] { Some(found.answer) } else { None }
     }
 
@@ -514,7 +480,7 @@ impl Kernel {
         }
         let stamp = self.stamp_of(ty, a, b);
         let found = Comparison { ty: ty.cloned(), a: a.clone(), b: b.clone(), assumed: self.assumed.clone(), stamp, answer };
-        let _ = self.compared.found.insert((place(a), place(b)), found);
+        let _ = self.compared.found.insert((a.digest, b.digest), found);
     }
 
     pub fn head_form(&mut self, t: &T, unfolds: bool) -> Result<T, Fault> {
@@ -525,7 +491,7 @@ impl Kernel {
         let before = self.steps;
         // of the terms that all have this one head form, those that something else holds: no other is met again
         let mut met = Vec::new();
-        let mut is_shared = Rc::strong_count(t) > 1;
+        let mut is_shared = true;
         let mut t = t.clone();
         let value = loop {
             if is_shared {
