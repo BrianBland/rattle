@@ -102,6 +102,7 @@ jobs:
         with:
           compiler: artifact
           tools: .
+          root: .
       - id: select
         name: Every test and proof, in shards of about four hours of work
         env:
@@ -140,6 +141,7 @@ jobs:
         with:
           compiler: artifact
           tools: .
+          root: .
       - name: This shard's tests
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
@@ -171,6 +173,7 @@ jobs:
         with:
           compiler: artifact
           tools: .
+          root: .
       - name: This shard's proofs
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
