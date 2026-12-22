@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 351
   rattle_state_counts:
-    "Yes": 259
-    "No": 83
+    "Yes": 260
+    "No": 82
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -234,8 +234,13 @@ rows:
     area: compiler
     feature: "Download a prebuilt compiler and checker"
     rust: "rustup"
-    rattle: "No"
+    rattle: "Yes"
+    origin: fork
+    evidence: [rattle/bootstrap/release.sh, rattle/bootstrap/release]
+    test_file: rattle/bootstrap/release/test_download.py
+    test_name: test_download
     issue: 10
+    achieved_at: 2026-12-22
   - id: compiler-debug-info
     area: compiler
     feature: "Debug information: line tables and unwind tables"
