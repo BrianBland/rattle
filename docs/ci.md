@@ -39,7 +39,7 @@ A pull request that touches AnTT and `stack/` (run 51127236268, standard runners
 | `ci-ok` | under 1 |
 | whole run | 29 |
 
-Stage 1 answers in about 9 minutes with a cold cache (6 to 7 when the quick crates are warm in the cache that `main` writes); the whole run is 29. The planted bugs are cut into parts of about 420 seconds, so a change that reaches more `stack/` crates gets more parts and not a longer run. A crate that is new to `stack/` is picked up from `test.sh`, with its controls counted at the mean time per control (`tools/ci/stack_scope.py`).
+Stage 1 answers in about 9 minutes with a cold cache (a warm one is not measured yet: `main` writes the cache only once this is merged); the whole run is 29. The planted bugs are cut into parts of about 420 seconds, so a change that reaches more `stack/` crates gets more parts and not a longer run. A crate that is new to `stack/` is picked up from `test.sh`, with its controls counted at the mean time per control (`tools/ci/stack_scope.py`).
 
 ## The merge queue
 
