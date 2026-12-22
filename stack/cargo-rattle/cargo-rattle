@@ -5999,7 +5999,7 @@ _MARKS = ("total", "never_panics")
 _LOOKS_TRUSTED = re.compile(r"^(trusted|verified|proved|proven|assume\w*|axiom\w*|external_body|"
                             r"unchecked|skip_proof|verifier\b.*)$")
 _NOT_FOREIGN = ("Rattle",)  # `extern "Rattle"` is defined in Rattle, by another crate
-_TRUSTED_BASE = ("the compiler, the proof checker and the standard library's contracts "
+_RESTS_ON = ("the compiler, the proof checker and the standard library's contracts "
                  "(rattle/docs/THREAT_MODEL.md)")
 _LEXEME = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\S')
 
@@ -6660,7 +6660,7 @@ def status_report(project, target, everything=False, compiler=None):
                               "macros": scan.macros, "problems": scan.problems,
                               "functions": functions})
     return {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
-            "summary": counts, "assumptions": assumptions, "trusted_base": _TRUSTED_BASE,
+            "summary": counts, "assumptions": assumptions, "rests_on": _RESTS_ON,
             "crates": report_crates}
 
 
@@ -6678,7 +6678,7 @@ def status_lines(report):
               % ("%d foreign function%s (%s)" % (len(foreign), "" if len(foreign) == 1 else "s",
                                                  ", ".join(a["name"] for a in foreign[:3])
                                                  + (", ..." if len(foreign) > 3 else ""))
-                 if foreign else "no foreign function", report["trusted_base"]))
+                 if foreign else "no foreign function", report["rests_on"]))
     third = "note: `cargo rattle status` lists every function; `--json` gives the same for tools"
     return [first, second, third]
 
@@ -6720,7 +6720,7 @@ def status_text(report):
         out.append("assumed, not proved:")
         out += ["  %s (%s:%d, extern \"%s\")" % (a["name"], a["file"], a["line"], a["abi"])
                 for a in report["assumptions"]]
-    out.append("every proof rests on " + report["trusted_base"])
+    out.append("every proof rests on " + report["rests_on"])
     return "\n".join(out)
 
 
