@@ -693,6 +693,27 @@ fn a_request_that_is_not_complete_in_time_is_reset() {
 }
 
 #[test]
+fn what_the_client_sends_is_looked_at_while_a_response_waits_for_window() {
+    let (calls, router) = counted();
+    let mut sent = Client::new();
+    // The window stays shut, so the answer on stream 1 never ends.
+    sent.get(1, "/big");
+    // Past what is read before the answer begins.
+    for _ in 0..1000 {
+        sent.frame(Frame::Ping { ack: true, data: [0; 8] });
+    }
+    sent.headers(3, &[(":method", "GET"), (":scheme", "http"), ("te", "gzip"), (":path", "/hi")], true);
+    let mut client = Stalled::new(&sent.sent, Duration::from_secs(3));
+    let _ = serve_stalled(&mut client, &router, SHORT);
+    let out = Out::new(&client.output);
+    assert!(!out.on(1).ended);
+    // Nothing piles up behind the answer: the malformed request is refused at once.
+    assert!(out.has(3), "stream 3 was never looked at");
+    assert_eq!(out.on(3).reset, Some(ErrorCode::PROTOCOL_ERROR));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn a_client_that_leaves_the_window_shut_ends_the_connection() {
     let (_, router) = counted();
     let mut client = Stalled::new(&Client::new().get(1, "/big").sent, Duration::from_secs(3));

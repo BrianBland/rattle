@@ -61,6 +61,9 @@ use std::time::Instant;
 /// server keep.
 pub const MAX_STREAMS: u32 = 16;
 
+/// How many bytes are parsed before what they say is looked at.
+const PIECE: usize = 1024;
+
 /// What the first bytes of a connection say.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Sniff {
@@ -159,8 +162,6 @@ struct Session<'a, S> {
     stream: &'a mut S,
     router: &'a Router<Handler>,
     life: &'a Life<'a>,
-    /// What the client did, not yet looked at.
-    inbox: VecDeque<Event>,
     open: BTreeMap<u32, Open>,
     todo: VecDeque<Task>,
     /// The client sent GOAWAY: no new request will come.
@@ -182,7 +183,6 @@ pub(crate) fn serve(stream: &mut (impl Read + Write), router: &Router<Handler>, 
         stream,
         router,
         life,
-        inbox: VecDeque::new(),
         open: BTreeMap::new(),
         todo: VecDeque::new(),
         peer_gone: false,
@@ -198,12 +198,8 @@ fn broken(e: FrameError) -> io::Error {
 
 impl<S: Read + Write> Session<'_, S> {
     fn run(&mut self, early: Vec<u8>) -> io::Result<()> {
-        let events = self.conn.recv(&early);
-        self.inbox.extend(events);
+        self.receive(&early)?;
         loop {
-            while let Some(event) = self.inbox.pop_front() {
-                self.take(event)?;
-            }
             self.expire();
             self.flush()?;
             if self.conn.is_closed() {
@@ -240,16 +236,25 @@ impl<S: Read + Write> Session<'_, S> {
         self.stream.flush()
     }
 
-    /// One read from the stream, its frames put in the inbox. A wait that
-    /// ran out of time with nothing read is not an error here.
+    /// Takes what the client sent, a piece at a time, and looks at each thing it did at once. Nothing waits in a
+    /// queue, not even while a response waits for window: a request of a few bytes can stand for 64 KB of fields
+    /// (HPACK), and one that is reset gives its place to the next, so a queue would have no bound.
+    fn receive(&mut self, bytes: &[u8]) -> io::Result<()> {
+        for piece in bytes.chunks(PIECE) {
+            for event in self.conn.recv(piece) {
+                self.take(event)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// One read from the stream, its frames looked at. A wait that ran out of
+    /// time with nothing read is not an error here.
     fn read(&mut self) -> io::Result<()> {
         let mut chunk = [0u8; 16 * 1024];
         match self.stream.read(&mut chunk) {
             Ok(0) => self.eof = true,
-            Ok(n) => {
-                let events = self.conn.recv(&chunk[..n]);
-                self.inbox.extend(events);
-            }
+            Ok(n) => self.receive(&chunk[..n])?,
             Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
             Err(e) => return Err(e),
         }
