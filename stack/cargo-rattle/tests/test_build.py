@@ -464,7 +464,11 @@ class Build(Base):
         self.assertRegex(lines[0], r"^   Compiling hello v0\.1\.0 \(.+\)$")
         self.assertRegex(lines[1], r"^    Finished `dev` profile target\(s\) in \d+\.\d\ds$")
         self.assertEqual(lines[2], cargo_rattle.NOT_PROVED)
-        self.assertEqual(len(lines), 3)
+        # then what the functions stand on, in three lines (`status` lists them)
+        self.assertRegex(lines[3], r"^note: of \d+ functions, 0 are proved, ")
+        self.assertRegex(lines[4], r"^note: assumed and not proved: ")
+        self.assertIn("`cargo rattle status`", lines[5])
+        self.assertEqual(len(lines), 6)
         self.assertEqual(out, "")
 
     def test_the_compilers_own_note_is_not_said_twice_and_its_other_lines_stay(self):

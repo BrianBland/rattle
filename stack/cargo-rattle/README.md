@@ -17,6 +17,7 @@ $ cargo rattle add NAME[@VERSION] # write the entry that the index has for a pac
 $ cargo rattle remove NAME...    # take dependencies out of Rattle.json, as cargo remove does
 $ cargo rattle add --path DIR   # use a package's folder, in place of the entry of that name
 $ cargo rattle proof-status     # render the verdict table: what proved what
+$ cargo rattle status           # list each function: proved, unproved, no contract, or foreign and assumed
 $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
@@ -367,6 +368,24 @@ both until step 3 of the RFC for packages, so no one could build the package). W
 can check is left to it, and `publish` says so: the contents of the zip beyond its
 names, a name's likeness to others when the index is an address, and what the URL
 serves for the bot.
+
+## Status
+
+`cargo rattle status` lists each function of the package and says what stands behind it. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also hashes the compiler and the proof kit, which takes a second or two. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
+
+| Word | Meaning |
+|---|---|
+| `proved` | A verdict that still stands (see below) covers the program, and the function states a contract |
+| `proved-up-to` | The same, but a crate of the program declares foreign functions. Their contracts are axioms, and the line names them |
+| `unproved` | It states a contract (a `requires`, `ensures` or other clause, or `#[total]` or `#[never_panics]`, also as a crate's default) that no verdict covers. Every `build` ends here |
+| `no-contract` | It states none. Where a verdict covers it, that means only that it has no undefined behavior |
+| `foreign` | Declared in an `extern` block, so it has no body here and its contract is assumed |
+
+Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `axioms`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call.
+
+What it cannot see, it says: a function that a macro writes is not listed (the crate's line counts the macros), and `#[test]` functions are counted apart. It does not say which functions the tests run, because nothing here runs them to find out.
+
+**When a verdict still stands.** File times lie (`cp -p`, `tar x`, `git stash`, `touch`, a clock that went back, an edit within one tick), so `status` never looks at them. When `prove` has made every verdict, it writes `target/prove/record.json`: the SHA-256 of each verdict, of every file that the proof read (the `.rt`, `.rs` and `.antt` files of `src/`, `specs/`, `lemmas/` and `proofs/` of each crate below the program, as the copies that the steps read held them, and the `Rattle.json` that names the crates, their dependencies and settings), of the compiler, and of the proof kit's `KIT.json`, which lists the sum of each file of the kit. `status` calls a program proved only if the record is whole and every one of those sums is the same now, with no file added or removed, and the compiler and kit found (`--compiler DIR`, as for `prove`) are the ones that made the verdict. Otherwise the program is `unproved` and the line names the first thing that differs. A missing, cut or damaged record means `unproved`. A file edited and changed back to the same bytes still stands, whatever its time. The record guards against a stale answer; it is not a signature, so anyone who can write to `target/` can write a record too.
 
 ## Remove
 

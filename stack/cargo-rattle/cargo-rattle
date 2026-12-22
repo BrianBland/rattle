@@ -26,6 +26,8 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle add --path DIR   use the package in a folder, in place of any other
                                 version of it
   cargo rattle proof-status     render the verdict table: what proved what
+  cargo rattle status           list each function: proved, unproved, without a contract,
+                                or foreign and assumed (--json for tools)
   cargo rattle metadata [FOLDER]
                                 print the package and its dependencies as JSON,
                                 from local files only
@@ -5945,6 +5947,675 @@ class Build:
         say("Finished", "%s target(s) in %.2fs" % (profile, time.monotonic() - self.started),
             self.quiet)
         print(NOT_CHECKED if self.mode == "check" else NOT_PROVED, file=sys.stderr)
+        if not self.quiet:
+            print_status_summary(self.project, self.args)
+
+
+# --- status: what each function of a package stands on -----------------------------------------
+#
+# `cargo rattle status` lists the functions of a package and says, for each, how far the build
+# that was made stands behind it. It reads the source and the files of `cargo rattle prove`; it
+# starts no compiler, so it takes milliseconds. The words (rattle/docs/THREAT_MODEL.md says what
+# a verdict means; `proved` never says "nothing is assumed"):
+#
+#   proved        in a program whose verdict is vouched for by contents, and it states a contract
+#   proved-up-to  the same, but the program's crates declare foreign functions, whose contracts
+#                 are taken as axioms; the list names them
+#   unproved      it states a contract that no verdict covers (every `cargo rattle build`)
+#   no-contract   it states none, so nothing is claimed beyond "no undefined behavior", and that
+#                 only where a verdict covers it
+#   foreign       declared in an `extern` block: no body here, its contract is assumed
+#
+# "Only tested" is not a word here. Nothing runs the tests to see which functions they reach, so
+# a list that said it would be guessing. A function that no verdict covers is `unproved`, tested
+# or not.
+#
+# What the scan cannot see is said, not guessed: a function that a macro writes is not listed
+# (the crate's `macros` count says that macros are there), and a verdict is judged up to date by
+# the times of the files, not by their contents.
+
+STATUS_FORMAT = 1
+# What a clause starts with (rattle/docs/REFERENCE.md, "Each clause"), and the marks that give a
+# function a contract without one.
+_CLAUSES = ("requires", "ensures", "total_if", "panics_only_if", "canceled", "always", "spec")
+_MARKS = ("total", "never_panics")
+# Attributes that look like a way to claim a proof. Rattle has none of them: they prove nothing.
+_LOOKS_TRUSTED = re.compile(r"^(trusted|verified|proved|proven|assume\w*|axiom\w*|external_body|"
+                            r"unchecked|skip_proof|verifier\b.*)$")
+_NOT_FOREIGN = ("Rattle",)  # `extern "Rattle"` is defined in Rattle, by another crate
+_TRUSTED_BASE = ("the compiler, the proof checker and the standard library's contracts "
+                 "(rattle/docs/THREAT_MODEL.md)")
+_TOKEN = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\S')
+
+
+def _blank(text):
+    """TEXT with the insides of comments, strings and character literals replaced by spaces, so
+    that nothing in them is read as code. Newlines stay, so a position keeps its line."""
+    out, i, n = [], 0, len(text)
+
+    def gap(a, b):
+        return "".join(c if c == "\n" else " " for c in text[a:b])
+
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(gap(i, j))
+            i = j
+        elif text.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append(gap(i, j))
+            i = j
+        elif c == "r" and re.match(r'r#*"', text[i:i + 40]) and (i == 0 or not text[i - 1].isalnum() and text[i - 1] != "_"):
+            hashes = len(re.match(r"r(#*)", text[i:]).group(1))
+            end = text.find('"' + "#" * hashes, i + 2 + hashes)
+            j = n if end < 0 else end + 1 + hashes
+            out.append(gap(i, j))
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            if re.search(r"\bextern\s*$", "".join(out[-14:])):
+                out.append(text[i:j])  # the ABI of an extern block or function
+            else:
+                out.append('"' + gap(i + 1, j - 1) + '"' if j - i >= 2 else gap(i, j))
+            i = j
+        elif c == "'":
+            match = re.match(r"'(?:\\[^']*|[^\\'\n])'", text[i:i + 12])
+            if match:  # a character; `'a` with no closing quote is a lifetime and stays
+                out.append(gap(i, i + match.end()))
+                i += match.end()
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+class _Function:
+    """One function that the scan found."""
+
+    def __init__(self, name, path, file, line):
+        self.name, self.path, self.file, self.line = name, path, file, line
+        self.kind = "fn"  # "fn", "foreign" or "test"
+        self.abi = None
+        self.contract = []  # the clauses and marks that state one
+        self.notes = []
+        self.has_body = True
+
+
+class _Scan:
+    """What the scan found in the files of one crate."""
+
+    def __init__(self, crate):
+        self.crate, self.functions, self.macros, self.problems = crate, [], 0, []
+        self.files = 0
+
+
+def _module_file(parent, name, root_like):
+    """The file of `mod NAME;` written in PARENT, or None. A module of lib.rt, main.rt or mod.rt
+    has its children beside it, and one of foo.rt in foo/."""
+    folder = parent.parent if root_like else parent.parent / parent.stem
+    for candidate in (folder / (name + ".rt"), folder / (name + ".rs"),
+                      folder / name / "mod.rt", folder / name / "mod.rs"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _impl_label(head):
+    """The name that a function of this `impl` or `trait` goes under: the type, or the trait."""
+    words = head[1:]
+    if head[0] == "impl":
+        if "for" in words:
+            words = words[words.index("for") + 1:]
+        elif words[:1] == ["<"]:  # `impl<T> Type<T>`: skip the generics
+            depth = 0
+            for k, w in enumerate(words):
+                depth += (w == "<") - (w == ">")
+                if depth == 0:
+                    words = words[k + 1:]
+                    break
+    names = [w for w in words if re.fullmatch(r"[A-Za-z_]\w*", w) and w not in ("dyn", "mut", "where")]
+    return names[0] if names else "?"
+
+
+def _scan_crate(crate, root_folder):
+    scan = _Scan(crate)
+    seen = set()
+
+    def read(file, path, defaults, in_test=False):
+        if file in seen:
+            return
+        seen.add(file)
+        try:
+            text = file.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            scan.problems.append("%s: %s" % (file, e))
+            return
+        scan.files += 1
+        _scan_text(scan, file, text, path, defaults, root_folder, read, in_test)
+
+    read(crate.root, [crate.name], set())
+    return scan
+
+
+def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file):
+    rel = file.relative_to(root_folder).as_posix() if _under(file, root_folder) else file.as_posix()
+    blanked = _blank(text)
+    tokens, line, last = [], 1, 0
+    for match in _TOKEN.finditer(blanked):
+        line += blanked.count("\n", last, match.start())
+        last = match.start()
+        tokens.append((match.group(), line))
+    is_rs = file.suffix == ".rs"
+    root_like = file.stem in ("lib", "main", "mod")
+    n = len(tokens)
+
+    def skip_balanced(i):
+        """Index after the group that opens at tokens[i] ({, ( or [)."""
+        pairs = {"{": "}", "(": ")", "[": "]"}
+        stack = [pairs[tokens[i][0]]]
+        i += 1
+        while i < n and stack:
+            t = tokens[i][0]
+            if t in pairs:
+                stack.append(pairs[t])
+            elif t == stack[-1]:
+                stack.pop()
+            i += 1
+        return i
+
+    def skip_item(i):
+        """Index after an item that this scan does not look into."""
+        while i < n:
+            t = tokens[i][0]
+            if t == ";":
+                return i + 1
+            if t in "([":
+                i = skip_balanced(i)
+            elif t == "{":
+                i = skip_balanced(i)
+                if i < n and tokens[i][0] == ";":
+                    i += 1
+                return i
+            elif t == "}":
+                return i
+            else:
+                i += 1
+        return i
+
+    def header(i, fn):
+        """Read what follows `fn NAME` up to the body or `;`: the clauses go to FN. Returns the
+        index after the item."""
+        j = i
+        while j < n:
+            t = tokens[j][0]
+            if t in ("(", "["):
+                j = skip_balanced(j)
+                continue
+            if t == ";":
+                fn.has_body = False
+                return j + 1
+            if t == "{":
+                near = tokens[max(j - 4, 0):j]
+                words = [x[0] for x in near]
+                kw = None
+                for k in range(len(words) - 1, -1, -1):
+                    if words[k] in _CLAUSES or words[k] == "ghost":
+                        kw = words[k]
+                        break
+                    if not (re.fullmatch(r"[A-Za-z_]\w*|\*|:", words[k])):
+                        break
+                if kw is not None and not is_rs:
+                    fn.contract.append(kw)
+                    j = skip_balanced(j)
+                    continue
+                return skip_balanced(j)
+            if t == "}":
+                return j
+            j += 1
+        return j
+
+    def attributes(i):
+        """The outer attributes at tokens[i]: (names, inner names, index after them)."""
+        outer, inner = [], []
+        while i < n and tokens[i][0] == "#":
+            j = i + 1
+            is_inner = j < n and tokens[j][0] == "!"
+            if is_inner:
+                j += 1
+            if j >= n or tokens[j][0] != "[":
+                break
+            end = skip_balanced(j)
+            body = [x[0] for x in tokens[j + 1:end - 1]]
+            (inner if is_inner else outer).append(body)
+            i = end
+        return outer, inner, i
+
+    def items(i, path, flags, in_test, until_brace):
+        while i < n:
+            if tokens[i][0] == "}":
+                return i + 1 if until_brace else i
+            outer, inner, i = attributes(i)
+            for body in inner:
+                if body and body[0] in _MARKS and body[1:] != ["(", "derives", ")"]:
+                    flags.add(body[0])
+                if body and body[0] == "partial":
+                    flags.discard("total")
+            if i >= n or tokens[i][0] == "}":
+                continue
+            names = [b[0] for b in outer if b]
+            cfg_test = any(b[:2] == ["cfg", "("] and "test" in b and "not" not in b for b in outer)
+            marks = [m for m in _MARKS if m in names]
+            while i < n and tokens[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
+                                             "extern", "("):
+                if tokens[i][0] == "(":  # `pub(crate)`
+                    i = skip_balanced(i)
+                    continue
+                if tokens[i][0] == "extern":
+                    break
+                i += 1
+            word = tokens[i][0] if i < n else ""
+            if word == "extern":
+                j = i + 1
+                abi = "C"
+                if j < n and tokens[j][0].startswith('"'):
+                    abi, j = tokens[j][0].strip('"'), j + 1
+                if j < n and tokens[j][0] == "{":
+                    # An extern block: each `fn` in it is declared here and defined elsewhere.
+                    i = foreign_block(j, path, abi)
+                    continue
+                i = j  # `extern "C" fn name() {..}` is defined here, so it reads as a fn
+                word = tokens[i][0] if i < n else ""
+            if word == "fn" and i + 1 < n:
+                name, line = tokens[i + 1][0], tokens[i + 1][1]
+                fn = _Function(name, path + [name], rel, line)
+                fn.contract += marks
+                fn.contract += [m for m in sorted(flags) if m not in marks
+                                and not (m == "total" and "partial" in names)]
+                if "test" in names or in_test:
+                    fn.kind = "test"
+                if "unconfined" in names:
+                    fn.notes.append("unconfined")
+                for body in outer:
+                    if body and _LOOKS_TRUSTED.match(body[0]):
+                        fn.notes.append("`#[%s]` is not a Rattle attribute and proves nothing"
+                                        % " ".join(body))
+                i = header(i + 2, fn)
+                if fn.has_body:
+                    scan.functions.append(fn)
+                continue
+            if word == "mod" and i + 1 < n:
+                name = tokens[i + 1][0]
+                if i + 2 < n and tokens[i + 2][0] == "{":
+                    i = items(i + 3, path + [name], set(flags), in_test or cfg_test, True)
+                else:
+                    found = _module_file(file, name, root_like)
+                    if found is None:
+                        scan.problems.append("%s:%d: no file for `mod %s;`" % (rel, tokens[i][1], name))
+                    else:
+                        read(found, path + [name], set(flags), in_test or cfg_test)
+                    i = skip_item(i)
+                continue
+            if word in ("impl", "trait"):
+                j = i + 1
+                while j < n and tokens[j][0] not in ("{", ";"):
+                    j += 1
+                label = _impl_label([x[0] for x in tokens[i:j]])
+                if j < n and tokens[j][0] == "{":
+                    i = items(j + 1, path + [label], set(flags), in_test or cfg_test, True)
+                else:
+                    i = j + 1
+                continue
+            if word == "macro_rules":
+                scan.macros += 1
+                i = skip_item(i)
+                continue
+            if i + 1 < n and tokens[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
+                scan.macros += 1  # a call at item level may write functions
+                i = skip_item(i)
+                continue
+            i = skip_item(i)
+        return i
+
+    def foreign_block(i, path, abi):
+        """The `fn`s of the extern block that opens at tokens[i]. Returns the index after it."""
+        end = skip_balanced(i)
+        j = i + 1
+        while j < end - 1:
+            if tokens[j][0] == "fn" and j + 1 < end:
+                name, line = tokens[j + 1][0], tokens[j + 1][1]
+                fn = _Function(name, path + [name], rel, line)
+                fn.kind, fn.abi, fn.has_body = "foreign", abi, False
+                if abi not in _NOT_FOREIGN:  # `extern "Rattle"` is defined in a crate below
+                    scan.functions.append(fn)
+            j += 1
+        return end
+
+    items(0, path, defaults, in_test_file, False)
+
+
+def _shown(path, folder):
+    return path.relative_to(folder).as_posix() if _under(path, folder) else path.as_posix()
+
+
+def _under(file, folder):
+    try:
+        file.relative_to(folder)
+        return True
+    except ValueError:
+        return False
+
+
+RECORD_FORMAT = 1
+RECORD_FILE = "record.json"  # in target/prove
+_SUM = re.compile(r"[0-9a-f]{64}")
+
+
+def _proof_input_files(name, folder):
+    """{"NAME:REL": path}: the files of a crate in FOLDER that a proof reads (what `snapshot` copies):
+    the sources, specs, lemmas and proofs. Links and other files are not read, so they are not here."""
+    found = {}
+    for part in ("src", "specs", "lemmas", "proofs"):
+        base = Path(folder) / part
+        if base.is_symlink() or not base.is_dir():
+            continue
+        for dirpath, _, names in os.walk(base):
+            for file in names:
+                path = Path(dirpath) / file
+                if file.endswith(_PROVE_SOURCES) and not path.is_symlink() and path.is_file():
+                    found["%s:%s" % (name, path.relative_to(folder).as_posix())] = path
+    return found
+
+
+def _manifest_files(project, names):
+    """{key: path}: the manifests that say which crates there are, what they need and how they are set,
+    for the crates NAMES: the manifest of each one's package and of the project."""
+    folders = [project.package.folder] + [project.crates[n].package.folder for n in names]
+    found = {}
+    for folder in folders:
+        path = Path(folder) / MANIFEST
+        if path.is_file() and not path.is_symlink():
+            found["manifest:" + _shown(path, project.folder)] = path
+    return found
+
+
+def _sum_of(path):
+    try:
+        return _hash_file(path)
+    except OSError:
+        return None
+
+
+def _wording(key):
+    """How a key of the record reads in a sentence."""
+    where, _, rel = key.partition(":")
+    return "`%s`" % rel if where == "manifest" else "`%s` of the crate `%s`" % (rel, where)
+
+
+def _load_record(target):
+    """(record, None), or (None, why not): the record that `prove` left, if it is whole."""
+    file = target / "prove" / RECORD_FILE
+    if file.is_symlink() or not file.exists():
+        return None, "no proof has left a record in %s" % _shown(file, target.parent)
+    try:
+        data = json.loads(read_regular(file, _PROVE_KIT_TEXT).decode("utf-8"))
+        ok = (type(data) is dict and data["format"] == RECORD_FORMAT and type(data["programs"]) is dict
+              and all(type(data[k]) is str and _SUM.fullmatch(data[k]) for k in ("compiler_sha256", "kit_sha256")))
+        for entry in (data["programs"].values() if ok else ()):
+            ok = ok and type(entry) is dict and type(entry["verdict"]) is str and _SUM.fullmatch(entry["verdict"]) \
+                and type(entry["crates"]) is list and all(type(c) is str for c in entry["crates"])
+            for part in ("files", "manifests"):
+                ok = ok and type(entry[part]) is dict and all(
+                    type(k) is str and type(v) is str and _SUM.fullmatch(v) for k, v in entry[part].items())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        ok = False
+    if not ok:
+        return None, "the record of the last proof (%s) is damaged or cut short" % _shown(file, target.parent)
+    return data, None
+
+
+def _differs(recorded, now):
+    """The first difference between the sums in RECORDED and the files NOW, as a sentence, or None."""
+    for key in sorted(set(recorded) & set(now)):
+        if _sum_of(now[key]) != recorded[key]:
+            return "%s changed after the proof" % _wording(key)
+    for key in sorted(set(now) - set(recorded)):
+        return "%s was added after the proof" % _wording(key)
+    for key in sorted(set(recorded) - set(now)):
+        return "%s was removed after the proof" % _wording(key)
+    return None
+
+
+def _tools_problem(record, option):
+    """Why the compiler and proof kit at hand are not those that proved, or None."""
+    try:
+        compiler = locate_compiler(option)
+    except SystemExit as e:
+        return "the compiler that proved it cannot be found (%s)" % str(e.code).replace("cargo rattle: ", "", 1)
+    if compiler is None:
+        return "no compiler was found to check the one that proved it (name it with --compiler)"
+    try:
+        kit = Kit.load(compiler)
+    except SystemExit as e:
+        return "the proof kit beside %s cannot be used: %s" % (
+            compiler.exe, str(e.code).replace("cargo rattle: ", "", 1))
+    if kit.data["compiler_sha256"] != record["compiler_sha256"]:
+        return "the compiler %s is not the one that proved it" % compiler.exe
+    if kit.json_sha != record["kit_sha256"]:
+        return "the proof kit beside %s is not the one that proved it" % compiler.exe
+    return None
+
+
+def status_report(project, target, everything=False, compiler=None):
+    """The report of PROJECT as a dictionary (the JSON of `status`). TARGET is the target folder;
+    COMPILER is the --compiler option, to find the compiler that a record names."""
+    crates = project.crates
+    scans = {name: _scan_crate(c, c.folder if _under(c.root, c.folder) else c.root.parent)
+             for name, c in crates.items()}
+    own = project.package
+
+    def closure(name):
+        return crate_order(project, [name])
+
+    def blocked(name):
+        """Why `prove` cannot cover this crate or one below it, or None: it refuses a setting such
+        as `proved: false` or `axioms`, so a verdict cannot have taken it in."""
+        for b in closure(name):
+            odd = sorted(k for k in crates[b].settings if k not in _PROVE_SETTINGS_IGNORED)
+            if odd:
+                return "`%s` sets `%s`, which `cargo rattle prove` does not take, so no verdict covers it" % (
+                    b, "`, `".join(odd))
+        return None
+
+    shared = {}  # the record and the check of the compiler: once for all programs
+
+    def problem_of(name):
+        """Why no verdict of program NAME counts now, or None. By contents, never by file times."""
+        if "record" not in shared:
+            shared["record"] = _load_record(target)
+        record, why = shared["record"]
+        if record is None:
+            return why
+        entry = record["programs"].get(name)
+        if entry is None:
+            return "the last proof made no verdict of this program"
+        below = closure(name)
+        verdict = target / "prove" / "bin" / name
+        if verdict.is_symlink() or not verdict.is_file():
+            return "there is no verdict in %s" % _shown(verdict, project.folder)
+        if _sum_of(verdict) != entry["verdict"]:
+            return "%s is not the verdict that the proof made" % _shown(verdict, project.folder)
+        if sorted(entry["crates"]) != sorted(below):
+            return "the crates below `%s` are not those that were proved" % name
+        files = {}
+        for b in below:
+            files.update(_proof_input_files(b, crates[b].folder))
+        found = _differs(entry["files"], files) or _differs(
+            entry["manifests"], _manifest_files(project, below))
+        if found:
+            return found
+        if "tools" not in shared:
+            shared["tools"] = _tools_problem(record, compiler)
+        return shared["tools"]
+
+    # A program's verdict counts when its record agrees with the files, the compiler and the kit now.
+    covered, why_not = {}, {}
+    for name, c in crates.items():
+        if c.kind != "bin" or blocked(name):
+            continue
+        why_not[name] = problem_of(name)
+        for b in closure(name):
+            if why_not[name] is None:
+                covered.setdefault(b, []).append(name)
+
+    assumptions = []
+    for name in crate_order(project, list(crates)):
+        for fn in sorted(scans[name].functions, key=lambda f: (f.file, f.line)):
+            if fn.kind == "foreign":
+                assumptions.append({"kind": "foreign", "crate": name, "name": "::".join(fn.path),
+                                    "file": fn.file, "line": fn.line, "abi": fn.abi})
+
+    report_crates, counts = [], {k: 0 for k in ("proved", "proved-up-to", "unproved", "no-contract",
+                                                "foreign", "tests")}
+    for name in crate_order(project, list(crates)):
+        c, scan = crates[name], scans[name]
+        is_own = c.package is own
+        if not is_own and not everything:
+            continue
+        below = closure(name)
+        needs = [a for a in assumptions if a["crate"] in below]
+        if blocked(name):
+            state, why = "unproved", blocked(name)
+        elif name in covered:
+            why = "covered by the verdict of %s" % ", ".join("`%s`" % p for p in sorted(covered[name]))
+            state = "proved"
+        elif c.kind == "bin":
+            state, why = "unproved", why_not[name]
+        else:
+            over = ["the program `%s` over it: %s" % (p, why_not[p]) for p in sorted(why_not)
+                    if name in closure(p)]
+            state, why = "unproved", "no verdict covers this library (a library alone is not enough)" + (
+                "; " + "; ".join(over) if over else "")
+        functions = []
+        for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
+            if fn.kind == "test":
+                counts["tests"] += 1
+                continue
+            if fn.kind == "foreign":
+                word = "foreign"
+            elif state == "proved":
+                word = "no-contract" if not fn.contract else ("proved-up-to" if needs else "proved")
+            else:
+                word = "unproved" if fn.contract else "no-contract"
+            counts[word] += 1
+            item = {"name": "::".join(fn.path), "file": fn.file, "line": fn.line, "state": word,
+                    "contract": sorted(set(fn.contract)), "notes": fn.notes}
+            if fn.abi:
+                item["abi"] = fn.abi
+            if word == "proved-up-to":
+                item["up_to"] = sorted({a["name"] for a in needs})
+            functions.append(item)
+        report_crates.append({"name": name, "package": c.package.name, "kind": c.kind,
+                              "state": state, "why": why, "files": scan.files,
+                              "macros": scan.macros, "problems": scan.problems,
+                              "functions": functions})
+    return {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
+            "summary": counts, "assumptions": assumptions, "trusted_base": _TRUSTED_BASE,
+            "crates": report_crates}
+
+
+def status_lines(report):
+    """The three lines at the end of a build."""
+    s = report["summary"]
+    total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign"))
+    proved = s["proved"] + s["proved-up-to"]
+    first = ("note: of %d functions, %d are proved, %d state a contract that nothing checked, "
+             "%d state none, and %d are foreign" % (total, proved, s["unproved"], s["no-contract"],
+                                                     s["foreign"]))
+    foreign = report["assumptions"]
+    second = ("note: assumed and not proved: %s, and %s"
+              % ("%d foreign function%s (%s)" % (len(foreign), "" if len(foreign) == 1 else "s",
+                                                 ", ".join(a["name"] for a in foreign[:3])
+                                                 + (", ..." if len(foreign) > 3 else ""))
+                 if foreign else "no foreign function", report["trusted_base"]))
+    third = "note: `cargo rattle status` lists every function; `--json` gives the same for tools"
+    return [first, second, third]
+
+
+def status_text(report):
+    out = ["%s v%s" % (report["package"]["name"], report["package"]["version"])]
+    for c in report["crates"]:
+        out.append("")
+        out.append("%s (%s, %d file%s): %s" % (c["name"], "program" if c["kind"] == "bin" else
+                                                 "library", c["files"], "" if c["files"] == 1 else "s",
+                                                 c["state"]))
+        out.append("  " + c["why"])
+        if c["macros"]:
+            out.append("  %d macro%s here may write functions that are not listed"
+                       % (c["macros"], "" if c["macros"] == 1 else "s"))
+        for problem in c["problems"]:
+            out.append("  not read: " + problem)
+        width = max([len(f["state"]) for f in c["functions"]] + [0])
+        for f in c["functions"]:
+            extra = []
+            if f["contract"]:
+                extra.append("contract: " + ", ".join(f["contract"]))
+            if f["state"] == "proved-up-to":
+                extra.append("up to " + ", ".join(f["up_to"]))
+            if f["state"] == "foreign":
+                extra.append('extern "%s": its contract is an axiom' % f["abi"])
+            extra += f["notes"]
+            out.append("  %-*s  %s  %s:%d%s" % (width, f["state"], f["name"], f["file"], f["line"],
+                                                ("  (" + "; ".join(extra) + ")") if extra else ""))
+    out.append("")
+    s = report["summary"]
+    out.append("%d proved, %d proved up to assumptions, %d unproved, %d with no contract, %d foreign"
+               % (s["proved"], s["proved-up-to"], s["unproved"], s["no-contract"], s["foreign"]))
+    if s["tests"]:
+        out.append("%d #[test] functions are not counted" % s["tests"])
+    if report["assumptions"]:
+        out.append("assumed, not proved:")
+        out += ["  %s (%s:%d, extern \"%s\")" % (a["name"], a["file"], a["line"], a["abi"])
+                for a in report["assumptions"]]
+    out.append("every proof rests on " + report["trusted_base"])
+    return "\n".join(out)
+
+
+def cmd_status(args):
+    _safe_streams()
+    project = load_project(args)
+    report = status_report(project, target_dir(project, args), getattr(args, "all", False),
+                           getattr(args, "compiler", None))
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        print(status_text(report))
+
+
+def print_status_summary(project, args):
+    """The three lines under a build's note. The build is done by then, so a failure here only
+    shows as a line of its own."""
+    try:
+        report = status_report(project, target_dir(project, args), compiler=getattr(args, "compiler", None))
+        for line in status_lines(report):
+            print(line, file=sys.stderr)
+    except (OSError, ValueError, KeyError, IndexError, SystemExit) as e:
+        print("note: could not list what the functions stand on: %s" % (e or type(e).__name__),
+              file=sys.stderr)
 
 
 def pick_targets(project, args, mode):
@@ -6126,6 +6797,7 @@ class Kit:
             die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
         # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
         kit = Kit(folder, data)
+        kit.json_sha = hashlib.sha256(text).hexdigest()
         kit.verify(say_to)
         kit.read_recipe()
         return kit
@@ -6660,6 +7332,9 @@ class Prove:
         elif self.out.exists():
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         self.out.mkdir(parents=True)
+        # the manifests as the proof reads them, before anything else is done (they are not copied)
+        self.manifest_sums = {k: _hash_file(p) for k, p in
+                              _manifest_files(self.project, list(self.project.crates)).items()}
         if getattr(self.args, "recheck", False):
             self.recheck_library()
         for name in order:
@@ -6677,7 +7352,29 @@ class Prove:
             results.append(self.verdict(self.items[name]))
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
+        self.write_record(programs, results)
         return order, results
+
+    def write_record(self, programs, results):
+        """target/prove/record.json, only now that every verdict exists: the SHA-256 of each verdict and
+        of each file that its proof read, as the copies in target/prove/in held them, and of the compiler
+        and the proof kit. `status` trusts a verdict only while all of them are as they were."""
+        entries = {}
+        for (name, _), verdict in zip(programs, results):
+            closure = [c for c in self.postorder(name) if c in self.items]
+            files = {}
+            for c in closure:
+                for key, path in _proof_input_files(c, self.items[c]["crate"].folder).items():
+                    files[key] = _hash_file(path)
+            manifests = {k: self.manifest_sums[k]
+                         for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
+            entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
+                             "manifests": manifests}
+        record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
+                  "kit_sha256": self.kit.json_sha, "programs": entries}
+        tmp = self.out / (RECORD_FILE + ".tmp")
+        tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, self.out / RECORD_FILE)
 
     def finish(self, order, results):
         what = "rechecked from its texts" if self.recheck_dir else "taken from the proof kit, which was checked when it was made"
@@ -7539,6 +8236,23 @@ def main():
                    "of https:// dependencies, as NAME-VERSION.zip, to read what they "
                    "require; one is used only when its sha256 is the one in the entry")
     p.set_defaults(fn=cmd_remove)
+
+    p = sub.add_parser(
+        "status", help="list what each function of the package stands on",
+        description="List each function of the package and say whether a verdict covers it "
+                    "(proved), covers it up to foreign functions that it assumes "
+                    "(proved-up-to), states a contract that no verdict covers (unproved), "
+                    "states none (no-contract), or is declared in an extern block (foreign). "
+                    "Reads the source and target/prove, and checks by the contents of files "
+                    "(not their times) that a verdict still stands; starts no compiler. It does not say "
+                    "which functions the tests run: nothing here can know that.")
+    p.add_argument("--json", action="store_true", help="the same as JSON, with `format` 1")
+    p.add_argument("--all", action="store_true", help="also list the crates of dependencies")
+    p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
+    p.add_argument("--target-dir", metavar="DIR", help="the folder that `prove` wrote to")
+    p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` that `prove` "
+                   "used: a verdict counts only if this compiler and its proof kit are the ones that made it")
+    p.set_defaults(fn=cmd_status)
 
     p = sub.add_parser("proof-status", help="render the verdict table (what proved what)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
