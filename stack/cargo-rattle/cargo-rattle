@@ -704,8 +704,8 @@ def _archive_manifest(path, sha256):
                      if re.fullmatch(r"[^/]+/" + re.escape(MANIFEST), i.filename)]
             if len(inner) != 1 or inner[0].file_size > MOST_MANIFEST:
                 return None, "unreadable", "no one %s in the top folder" % MANIFEST
-            manifest = json.loads(z.read(inner[0]))
-    except (OSError, ValueError, zipfile.BadZipFile) as e:
+            manifest = json.loads(entry_bytes(z, inner[0]))
+    except (OSError, ValueError, EOFError, RuntimeError, zlib.error, zipfile.BadZipFile) as e:
         return None, "unreadable", "%s: %s" % (path.name, e)
     if type(manifest) is not dict:
         return None, "unreadable", "the %s is not a JSON object" % MANIFEST
@@ -1566,20 +1566,23 @@ def _vendor_unpack(data, name, version, stage):
     names, no link, a manifest that says the same name and version) and write
     the files below that folder into `stage`. None, or why not."""
     try:
-        manifest = read_archive_manifest(data)
+        manifest, files = read_archive(data)
     except Refusal as refusal:
         return "the archive is refused (%s): %s" % (refusal.code, refusal.detail)
     if manifest.get("name") != name or manifest.get("version") != version:
         return ("its manifest says %s %s, but the entry names %s %s"
                 % (q(manifest.get("name")), q(manifest.get("version")), name, version))
-    prefix = "%s-%s/" % (name, version)
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        for info in z.infolist():
-            if info.filename.endswith("/"):
-                continue
-            target = stage / info.filename[len(prefix):]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(z.read(info))
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for rel, info in files:
+                target = stage.joinpath(*rel.split("/"))
+                if ".." in target.parts or stage not in target.parents:  # the names are checked: never so
+                    return "the entry %s leaves the folder of the package" % q(rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with open(target, "xb") as out:
+                    out.write(entry_bytes(z, info))
+    except (zipfile.BadZipFile, zlib.error, EOFError) as e:
+        return "the archive cannot be read: %s" % e
     return None
 
 
@@ -2291,16 +2294,48 @@ def central_names(data):
     return names
 
 
+def _has_unicode_path(extra):
+    """Whether an entry's extra field has a Unicode path (0x7075), a second name that some readers
+    take in place of the first (Python does, from 3.13 on). The index refuses it as well."""
+    at = 0
+    while at + 4 <= len(extra):
+        ident, length = struct.unpack_from("<HH", extra, at)
+        if ident == 0x7075:
+            return True
+        at += 4 + length
+    return False
+
+
+def entry_bytes(z, info):
+    """The bytes of one entry, read up to the size that the directory gives and one more: a deflate
+    stream can hold a thousand times what its entry says, and `ZipFile.read` would make all of it."""
+    with z.open(info) as f:
+        data = f.read(info.file_size + 1)
+    if len(data) != info.file_size:
+        raise zipfile.BadZipFile("the entry %s has another size than the archive says" % q(info.filename))
+    return data
+
+
 def read_archive_manifest(data):
-    """The manifest of an archive's bytes: the file `NAME-VERSION/Rattle.json` of its
-    one top folder. The names in the archive are checked too."""
+    """The manifest of an archive's bytes (see `read_archive`)."""
+    return read_archive(data)[0]
+
+
+def read_archive(data):
+    """(manifest, files) of an archive's bytes: the manifest is `NAME-VERSION/Rattle.json` of its one top
+    folder, and `files` has every file by its path below that folder, as (path, entry). These are the
+    names that were checked. Whoever writes or compares files takes them from here, and never from
+    `infolist()`, which can give an entry another name than the one that was checked."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             infos = z.infolist()
             names = central_names(data)
-            if names is not None and len(names) == len(infos):
-                for info, name in zip(infos, names):
-                    info.filename = name
+            if names is None or len(names) != len(infos):
+                raise Refusal("zip-structure", "the names in the archive's directory cannot be read "
+                              "in one way only")
+            read_as = [info.filename for info in infos]
+            for info, name in zip(infos, names):
+                info.filename = name
             inner = [i for i in infos if i.filename.count("/") == 1
                      and i.filename.endswith("/" + MANIFEST)]
             if len(inner) != 1:
@@ -2311,9 +2346,13 @@ def read_archive_manifest(data):
             if info.file_size > MOST_MANIFEST:
                 raise Refusal("manifest-form", "the manifest has more than %d bytes"
                               % MOST_MANIFEST)
-            raw = z.read(info)
-    except zipfile.BadZipFile:
-        raise Refusal("zip-bad", "the file is not a zip archive") from None
+            for it in infos:
+                if it.flag_bits & 0x41 or it.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise Refusal("zip-feature", "the entry %s is encrypted, or packed in another way than "
+                                  "stored or deflate" % q(it.filename))
+            raw = entry_bytes(z, info)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError):
+        raise Refusal("zip-bad", "the file is not a zip archive that can be read") from None
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -2324,7 +2363,12 @@ def read_archive_manifest(data):
         raise Refusal("manifest-identity", "the folder is %s, and the manifest is for %s "
                       "%s" % (q(top), q(name), q(vers)))
     check_archive_names(infos, name, vers)
-    return manifest
+    for info, other in zip(infos, read_as):
+        if _has_unicode_path(info.extra) or other.replace("\\", "/") != info.filename:
+            raise Refusal("zip-feature", "the entry %s has a second name, %s: readers differ on which "
+                          "one they take" % (q(info.filename), q(other)))
+    return manifest, [(info.filename[len(top) + 1:], info) for info in infos
+                      if not info.filename.endswith("/")]
 
 
 # --- Reading the index, and the network.
@@ -5436,14 +5480,14 @@ def _read_crates(project, package, manifest, manifest_file):
 def _holds_archive(folder, data):
     """Whether `folder` holds the files of the archive `data` and nothing else, none of them by a link."""
     try:
+        files = read_archive(data)[1]
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            want = {i.filename.partition("/")[2]: z.read(i) for i in z.infolist()
-                    if not i.filename.endswith("/")}
+            want = {rel: entry_bytes(z, info) for rel, info in files}
         have = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*")
                 if p.is_symlink() or not p.is_dir()}
         return not folder.is_symlink() and have.keys() == want.keys() \
             and all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())
-    except (OSError, ValueError, zipfile.BadZipFile):
+    except (OSError, ValueError, EOFError, zlib.error, zipfile.BadZipFile, Refusal):
         return False
 
 
