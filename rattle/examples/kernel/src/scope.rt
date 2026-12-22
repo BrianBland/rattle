@@ -5,7 +5,7 @@
 
 use crate::level::{self, Level};
 use crate::native::literal;
-use crate::term::{Label, T, Term, node};
+use crate::term::{Kept, Label, T, Term, node};
 use crate::tree::{Raw, RawLevel, Tube};
 use std::collections::HashMap;
 
@@ -64,6 +64,7 @@ pub struct Names {
     pub natives: Vec<String>,
     /// The names of the items that were refused, where the reading went on past them
     refused: HashMap<String, ()>,
+    kept: Kept,
 }
 
 impl Names {
@@ -71,7 +72,7 @@ impl Names {
         let mut labels = HashMap::new();
         labels.insert("0".to_string(), FIRST);
         labels.insert("1".to_string(), SECOND);
-        Names { items: HashMap::new(), constructors: HashMap::new(), bounds: HashMap::new(), labels, under_prim: false, natives: natives.to_vec(), refused: HashMap::new() }
+        Names { items: HashMap::new(), constructors: HashMap::new(), bounds: HashMap::new(), labels, under_prim: false, natives: natives.to_vec(), refused: HashMap::new(), kept: Kept::new() }
     }
 
     /// Whether an item or a constructor has the name.
@@ -337,19 +338,22 @@ impl<'a> Scope<'a> {
         let mut f = match constructor {
             Some(c) if c.fields.is_none() => Some(node(Term::PathCon(c.id, self.levels(levels)?))),
             Some(_) => None,
-            None => Some(self.form(head)?),
+            None => {
+                let t = self.form(head)?;
+                Some(self.names.kept.one(t))
+            }
         };
         let mut arguments = Vec::new();
         for i in 0..backward.len() {
             let x = self.term(backward[backward.len() - 1 - i])?;
             match &f {
-                Some(g) => f = Some(node(Term::App(g.clone(), x))),
+                Some(g) => f = Some(self.names.kept.one(node(Term::App(g.clone(), x)))),
                 None => arguments.push(x),
             }
         }
         match (f, constructor) {
             (Some(t), _) => Ok(t),
-            (None, Some(c)) if levels.len() == 0 && c.fields == Some(arguments.len()) => Ok(node(Term::Con(c.id, arguments))),
+            (None, Some(c)) if levels.len() == 0 && c.fields == Some(arguments.len()) => Ok(self.names.kept.one(node(Term::Con(c.id, arguments)))),
             _ => Err(Fault::No("Parse")),
         }
     }

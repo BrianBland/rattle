@@ -6,6 +6,7 @@
 
 use crate::level::{self, Level};
 use crate::tree::BinderSort;
+use std::collections::HashMap;
 use std::marker::Model;
 use std::rc::Rc;
 
@@ -315,6 +316,35 @@ pub fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool
             is_same_text(r, p, left) && is_same_text(s, q, left) && is_same_text(x, y, left) && are_same_rows(xs, ys, left) && is_same_text(t, u, left)
         }
         _ => false,
+    }
+}
+
+/// How much `is_same_text` looks at for a term whose parts are kept already: each of these is one place in memory, and what is not kept is one node deep.
+const LOOK: u32 = 64;
+
+/// The terms of the items, so that each stands in memory once.
+pub struct Kept {
+    found: HashMap<u64, T>,
+}
+
+impl Kept {
+    pub fn new() -> Kept {
+        Kept { found: HashMap::new() }
+    }
+
+    /// The term, at the place where an equal one stands already if it is found.
+    pub fn one(&mut self, t: T) -> T
+        ensures { result ≡ t }
+    {
+        if let Some(known) = self.found.get(&t.digest) {
+            let mut left = LOOK;
+            if is_same_text(known, &t, &mut left) {
+                return known.clone();
+            }
+            return t;
+        }
+        let _ = self.found.insert(t.digest, t.clone());
+        t
     }
 }
 
