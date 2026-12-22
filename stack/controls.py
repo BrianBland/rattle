@@ -8091,6 +8091,15 @@ CONTROLS = [
     ("client", "client/src/proxy.rs",
      "Some(item[at + 1..].parse().unwrap_or(0))", "Some(item[at + 1..].parse().unwrap_or(8080))",
      "proxy::a_no_proxy_entry_may_name_a_port"),
+    ("app", "app/src/run.rs",
+     "Ok(None) if Instant::now() < end =>", "Ok(None) if true =>",
+     "a_program_that_does_not_end_is_stopped"),
+    ("app", "app/src/doctor.rs",
+     "Answer::Hung => format!(\"{program} {}\", hung_tail()),", "Answer::Hung => continue,",
+     "doctor_says_which_program_hangs"),
+    ("app", "app/src/doctor.rs",
+     "None if stuck.is_some() =>", "None if false =>",
+     "doctor_says_which_program_hangs"),
 ]
 
 
