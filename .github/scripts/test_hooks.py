@@ -99,6 +99,13 @@ class HookTests(unittest.TestCase):
         self.git(self.clone, "commit", "-q", "-m", "changed", RATTLE_HOOKS_TRUST="1")
         self.assertTrue(self.ran.exists())
 
+    def test_install_refuses_on_a_branch_whose_hooks_differ_from_main(self):
+        self.git(self.clone, "checkout", "-q", "origin/theirs")
+        done = self.install()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("origin/main", done.stderr)
+        self.assertFalse((self.clone / ".git/hooks/pre-commit").exists())
+
     def test_a_hook_that_is_not_ours_stays(self):
         hook = self.clone / ".git/hooks/pre-commit"
         hook.write_text("#!/bin/sh\n")

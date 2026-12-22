@@ -9,6 +9,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 top=$(git -C "$here" rev-parse --show-toplevel)
 cd "$top"
+# What this folder holds has to be what main holds: a branch of somebody else would otherwise get its hooks copied.
+if ! git diff --quiet origin/main -- "$here" 2>/dev/null; then
+  echo "install.sh: tools/hooks differs from origin/main, so nothing was copied; run it on main" >&2; exit 1
+fi
 # Where Git looks now, whatever the setting is called and wherever it is written.
 now=$(git rev-parse --git-path hooks)
 to=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
