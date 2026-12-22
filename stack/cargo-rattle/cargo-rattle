@@ -5877,6 +5877,15 @@ _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.b
 _PROVE_BAZEL_FILES = ("build", "build.bazel", "module.bazel", "repo.bazel", "workspace", "workspace.bazel")
 _PROVE_MOST = 1 << 20  # the largest number that crates.bzl takes for a setting
 _PROVE_BIN = "bazel-out/k8-fastbuild/bin"
+_PROVE_CRATE_BYTES = 256 << 20  # the most that the files of one crate may have in all: they are copied
+_PROVE_CRATE_FILES = 20000
+_PROVE_KIT_TEXT = 64 << 20  # the most that KIT.json or recipe.json may be: a kit is a few hundred KB of text
+
+
+def _kit_path_ok(rel):
+    """Whether `rel`, a path that a kit names, stays inside the folder that it is read from."""
+    return (type(rel) is str and rel != "" and "\\" not in rel and "\0" not in rel
+            and not rel.startswith("/") and ".." not in rel.split("/"))
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
 
@@ -5914,46 +5923,85 @@ class Kit:
     def __init__(self, folder, data):
         self.folder, self.data = Path(folder), data
         self.library = list(data["library"])
-        self.recipe = json.loads((self.folder / "recipe.json").read_text(encoding="utf-8"))
-        self.library_deps = self._library_deps()
+        self.recipe = self.library_deps = None
+
+    def read_recipe(self):
+        text = read_regular(self.folder / "recipe.json", _PROVE_KIT_TEXT)
+        if text is None:
+            die("the proof kit has no recipe.json that can be read")
+        try:
+            self.recipe = json.loads(text.decode("utf-8"))
+            self.library_deps = self._library_deps()
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
+            die("the recipe of the proof kit is not one that this cargo-rattle reads (%s)" % e)
+        try:
+            self.check_recipe()
+        except (KeyError, TypeError, IndexError, AttributeError) as e:
+            die("the recipe of the proof kit is not one that this cargo-rattle reads (%s)" % e)
+
+    def check_recipe(self):
+        """The places that a recipe names are inside the folder that it is replayed in."""
+        for step in self.recipe:
+            names = list(step["writes"]) + ([step["copy_from"]] if step["copy_from"] else [])
+            args = step["args"]
+            names += [a[1].partition("=")[2] for a in zip(args, args[1:]) if a[0] == "--logic"]
+            for rel in names:
+                if not _kit_path_ok(rel):
+                    die("the recipe of the proof kit names %r, which is a place outside the folder that "
+                        "it is run in" % rel)
 
     @staticmethod
     def load(compiler, say_to=None):
         folder = compiler.exe.parent / KIT_FOLDER
         file = folder / "KIT.json"
-        if not file.is_file():
+        if folder.is_symlink() or not file.is_file():
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
                 "Download `rattle-prove-x86_64-linux.tar.gz` from the same release as the compiler and unpack it "
                 "in the folder that holds `rattle`, so that it adds a `%s/` folder there" % (file, KIT_FOLDER))
         try:
-            data = json.loads(file.read_text(encoding="utf-8"))
+            text = read_regular(file, _PROVE_KIT_TEXT)
+            data = json.loads(text.decode("utf-8"))
             ok = data["format"] == KIT_FORMAT and type(data["files"]) is dict
-        except (OSError, ValueError, KeyError, TypeError):
+        except (AttributeError, OSError, ValueError, KeyError, TypeError):
             ok = False
         if not ok:
             die("%s is not a proof kit of this version of cargo-rattle" % file)
         if data.get("compiler_sha256") != _hash_file(compiler.exe):
             die("the proof kit in %s is for another compiler than %s (its hash differs)"
                 % (folder, compiler.exe))
+        outside = [rel for rel in data["files"] if not _kit_path_ok(rel)]
+        if outside:
+            die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
+        # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
         kit = Kit(folder, data)
         kit.verify(say_to)
+        kit.read_recipe()
         return kit
 
     def verify(self, say_to=None):
         """Every file that KIT.json lists is there with its size and hash, and no other file is."""
-        files = self.data["files"]
+        folder, files = self.folder, self.data["files"]
         found = set()
-        for base, _, names in os.walk(self.folder):
+        for base, dirs, names in os.walk(folder):
+            for name in dirs:
+                # os.walk does not go into a link to a folder: what is behind it would be read, and not checked
+                if os.path.islink(os.path.join(base, name)):
+                    die("the proof kit has a link where a folder should be: %s" % os.path.relpath(
+                        os.path.join(base, name), folder).replace(os.sep, "/"))
             for name in names:
-                found.add(os.path.relpath(os.path.join(base, name), self.folder).replace(os.sep, "/"))
+                found.add(os.path.relpath(os.path.join(base, name), folder).replace(os.sep, "/"))
         found.discard("KIT.json")
         extra = sorted(found - set(files))
         if extra:
             die("the proof kit has a file that its KIT.json does not list: %s" % extra[0])
 
         def check(item):
-            rel, (size, digest) = item
-            path = self.folder / rel
+            rel, entry = item
+            path = folder / rel
+            try:
+                size, digest = entry
+            except (TypeError, ValueError):
+                return "%s has no size and hash in KIT.json" % rel
             if path.is_symlink() or not path.is_file():
                 return "%s is missing from the proof kit" % rel
             if path.stat().st_size != size:
@@ -6145,6 +6193,7 @@ class Prove:
             if walk.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % walk)
         target = self.out / "in" / crate.name
+        files = total = 0
         for folder in ("specs", "lemmas", "proofs", "src"):
             base = crate.folder / folder
             if base.is_symlink():
@@ -6169,6 +6218,11 @@ class Prove:
                             if folder in ("proofs", "lemmas") else "%s is not an .antt file" % path)
                     if not name.endswith(_PROVE_SOURCES):
                         continue  # crates.bzl takes no other file of a package, so a step has none of them
+                    files += 1
+                    total += path.lstat().st_size
+                    if files > _PROVE_CRATE_FILES or total > _PROVE_CRATE_BYTES:
+                        die("the crate `%s` has more than %d files or %d bytes of source and proofs: "
+                            "it is not copied to be proved" % (crate.name, _PROVE_CRATE_FILES, _PROVE_CRATE_BYTES))
                     copy = target / path.relative_to(crate.folder)
                     copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, copy)
@@ -6403,7 +6457,15 @@ class Prove:
         except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
             return
         self.target.mkdir(parents=True, exist_ok=True)
-        self.lock = open(self.target / "prove.lock", "w")
+        # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
+        try:
+            handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+        except OSError as e:
+            die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            die("%s is not a plain file" % (self.target / "prove.lock"))
+        self.lock = os.fdopen(handle, "w")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -6415,7 +6477,9 @@ class Prove:
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
         self.take_lock()
-        if self.out.exists():
+        if self.out.is_symlink():
+            self.out.unlink()  # the link, never what it leads to
+        elif self.out.exists():
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         self.out.mkdir(parents=True)
         if getattr(self.args, "recheck", False):
