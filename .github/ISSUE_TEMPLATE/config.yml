@@ -6,9 +6,6 @@ contact_links:
   - name: Questions and plans
     url: https://discord.gg/AAUDYuWYb2
     about: Quick questions, ideas and what you plan to work on.
-  - name: Open Rattle
-    url: https://github.com/openrattleorg/rattle
-    about: The project this one is based on, with its own issues and chat.
   - name: Upstream Rattle (Anthropic)
     url: https://github.com/anthropics/rattle
     about: The original project. It does not accept contributions.
