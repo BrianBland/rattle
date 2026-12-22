@@ -4,7 +4,8 @@
 //! A derived `clone` copies, and a derived `partial_cmp` calls `cmp`, only if the type has no type
 //! parameter and derives `Copy` or `Ord` in the same attribute or an earlier one.
 
-use std::cmp::Ordering;
+use std::cmp::{Ord as Total, Ordering};
+use std::marker::Copy as Plain;
 
 /// Its `clone` isn't a copy.
 struct Odd(u8);
@@ -57,6 +58,17 @@ enum Choice {
     One(Odd),
 }
 
+#[derive(Clone, std::marker::Copy)]
+struct CopyByPath(Odd);
+
+#[derive(Plain)]
+#[derive(std::clone::Clone)]
+struct CopyRenamed(Odd);
+
+#[derive(Clone)]
+#[derive(Plain)]
+struct CopyRenamedLater(Odd);
+
 /// Its two orders differ.
 #[derive(PartialEq, Eq)]
 struct Reversed(u8);
@@ -81,6 +93,9 @@ struct PartialThenTotal(Reversed);
 #[derive(PartialOrd)]
 struct TotalInEarlier(Reversed);
 
+#[derive(PartialEq, Eq, std::cmp::PartialOrd, Total)]
+struct TotalRenamed(Reversed);
+
 #[derive(PartialEq, Eq)]
 #[derive(PartialOrd)]
 #[derive(Ord)]
@@ -103,6 +118,8 @@ fn main() {
     println!("with one between: {:?}", Between(1).clone());
     println!("const parameter: {} {}", SizedLater::<3>(Odd(1)).clone().0.0, SizedTogether::<3>(Odd(1)).clone().0.0);
     println!("type parameter: {}", Generic(Odd(1), 2).clone().0.0);
+    println!("by path: {}", CopyByPath(Odd(1)).clone().0.0);
+    println!("renamed: {} {}", CopyRenamed(Odd(1)).clone().0.0, CopyRenamedLater(Odd(1)).clone().0.0);
     let Choice::One(odd) = Choice::One(Odd(1)).clone();
     println!("enum: {}", odd.0);
     let many = [CopyInLater(Odd(1)), CopyInLater(Odd(2))].to_vec();
@@ -112,6 +129,7 @@ fn main() {
 
     println!("same attribute: {}", PartialThenTotal(Reversed(1)) < PartialThenTotal(Reversed(2)));
     println!("earlier attribute: {}", TotalInEarlier(Reversed(1)) < TotalInEarlier(Reversed(2)));
+    println!("renamed: {}", TotalRenamed(Reversed(1)) < TotalRenamed(Reversed(2)));
     println!("type parameter: {}", GenericLater(Reversed(1), 0) < GenericLater(Reversed(2), 0));
     println!("by hand: {}", TotalByHand(Reversed(1)) < TotalByHand(Reversed(2)));
 }

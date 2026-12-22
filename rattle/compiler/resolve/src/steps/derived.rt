@@ -158,6 +158,36 @@ fn built_in_trait<'a>(
     None
 }
 
+/// The trait that a derive names, also by a path or after a `use .. as ..`.
+fn derived_trait<'a>(
+    definitions: &'a Definitions,
+    module: ItemId,
+    path: syntax::Path<'a>,
+) -> Outcome<&'a Item>
+    requires { HasTraits definitions.now.items }
+{
+    match built_in_trait(definitions, module, path) {
+        Some(found) => Ok(found),
+        None => Scope::new(definitions, module).trait_named(path),
+    }
+}
+
+/// Whether it derives this trait itself, and no macro does. An unknown name is reported later.
+fn derives_itself<'s>(
+    definitions: &'s Definitions,
+    entry: &Declared<'_>,
+    path: syntax::Path<'s>,
+    lang: LangItem,
+) -> bool
+    requires { HasTraits definitions.now.items }
+{
+    if is_macro_derive(definitions, entry, path) {
+        return false;
+    }
+    let derived = derived_trait(definitions, entry.home.module, path);
+    matches!(derived, Ok(found) if found.lang() == Some(lang))
+}
+
 /// Derives come before fields, but have to see the type's bounds.
 fn with_early_bounds<'s>(
     definitions: &Definitions,
@@ -269,12 +299,11 @@ fn has_copy<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
     derived: &[syntax::Path<'s>],
-) -> bool {
+) -> bool
+    requires { HasTraits definitions.now.items }
+{
     for &path in derived {
-        if let Some(found) = built_in_trait(definitions, entry.home.module, path)
-            && found.lang() == Some(LangItem::Copy)
-            && !is_macro_derive(definitions, entry, path)
-        {
+        if derives_itself(definitions, entry, path, LangItem::Copy) {
             return true;
         }
     }
@@ -282,7 +311,9 @@ fn has_copy<'s>(
 }
 
 /// Counts the paths of all `derive`s. This gives the first path of the first one that has this trait.
-fn first_with(definitions: &Definitions, entry: &Declared<'_>, lang: LangItem) -> Option<usize> {
+fn first_with(definitions: &Definitions, entry: &Declared<'_>, lang: LangItem) -> Option<usize>
+    requires { HasTraits definitions.now.items }
+{
     let (attributes, mut first) = (entry.item.attributes(), 0usize);
     for index in 0..attributes.len() {
         let attribute = attributes.element(index);
@@ -292,9 +323,7 @@ fn first_with(definitions: &Definitions, entry: &Declared<'_>, lang: LangItem) -
         let arguments = attribute.arguments();
         for position in 0..arguments.len() {
             if let ExprKind::Path(path) = arguments.element(position).kind()
-                && let Some(found) = built_in_trait(definitions, entry.home.module, path)
-                && found.lang() == Some(lang)
-                && !is_macro_derive(definitions, entry, path)
+                && derives_itself(definitions, entry, path, lang)
             {
                 return Some(first);
             }
@@ -330,10 +359,7 @@ fn push_written<'s>(
             continue;
         }
 
-        let derived = match built_in_trait(definitions, entry.home.module, path) {
-            Some(found) => found,
-            None => Scope::new(definitions, entry.home.module).trait_named(path)?,
-        };
+        let derived = derived_trait(definitions, entry.home.module, path)?;
         if !is_derivable(derived.lang()) {
             return Err((path.span(), Error::NotDerivable));
         }
