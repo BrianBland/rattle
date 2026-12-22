@@ -6,6 +6,10 @@
     python3 tools/sync/sync.py REV             # REV is their main, for example FETCH_HEAD
     python3 tools/sync/sync.py REV --dry       # say what would happen, make nothing
     python3 tools/sync/sync.py REV --ours=BRANCH   # merge into BRANCH instead of HEAD
+    python3 tools/sync/sync.py REV --branch=NAME   # name the new branch (default sync-<commit>)
+
+Any other option is refused. The new branch must not exist yet: a branch that does is never moved,
+because someone may have resolved its conflicts by hand.
 
 Their tree keeps the notes at its root and has parts that this repository dropped (the web
 page, the merge bot, the slot budget). A plain `git merge` of their main would meet every
@@ -15,9 +19,11 @@ trees: ours, the shared one and theirs, all in our layout. What it makes is a me
 with your HEAD and REV as parents, on a new branch; nothing in your checkout changes.
 
 It reports, before anything else: the files they changed that we dropped or replaced (their
-change is not taken; read it), and the workflows and scripts that are new on their side.
-Exit status: 0 merged cleanly, 1 conflicts (the conflicted paths are printed; the branch is
-made with the conflict markers in it, so that you can finish by hand), 2 could not start.
+change is not taken; read it), and every change of theirs under .github/ and tools/, new, changed
+or deleted, because those files run on our machines and in our CI.
+Exit status: 0 merged cleanly, 1 conflicts (every conflicted path is printed; the branch is
+made with the conflict markers in it, so that you can finish by hand), 2 could not start (a
+revision that does not exist, an unknown option, a branch that already exists, a git failure).
 
 Standard library only; Python 3.9 or newer; git 2.38 or newer (merge-tree --write-tree).
 """
@@ -36,7 +42,8 @@ def git(*args, cwd=ROOT, env=None, data=None, check=True):
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, input=data,
                           env=dict(os.environ, **(env or {})))
     if check and done.returncode:
-        raise SystemExit(f"sync: git {' '.join(args[:2])} failed: {done.stderr.decode('utf8', 'replace').strip()}")
+        print(f"sync: git {' '.join(args[:2])} failed: {done.stderr.decode('utf8', 'replace').strip()}", file=sys.stderr)
+        raise SystemExit(2)
     return done
 
 
@@ -87,8 +94,12 @@ def moved_tree(rev, where, cwd):
 def sync(rev, cwd=ROOT, table=None, branch=None, dry=False, out=print, ours="HEAD"):
     table = table or json.loads(MOVES.read_text(encoding="utf8"))
     where = mover(table)
-    head = git("rev-parse", ours, cwd=cwd).stdout.decode().strip()
-    theirs = git("rev-parse", "--verify", rev + "^{commit}", cwd=cwd).stdout.decode().strip()
+    head = git("rev-parse", "--verify", "-q", ours + "^{commit}", cwd=cwd, check=False).stdout.decode().strip()
+    theirs = git("rev-parse", "--verify", "-q", rev + "^{commit}", cwd=cwd, check=False).stdout.decode().strip()
+    for given, found in ((ours, head), (rev, theirs)):
+        if not found:
+            out(f"sync: no such revision: {given}")
+            return 2
     base = git("merge-base", head, theirs, cwd=cwd, check=False).stdout.decode().strip()
     if not base:
         out("sync: this history and theirs share no commit")
@@ -104,17 +115,19 @@ def sync(rev, cwd=ROOT, table=None, branch=None, dry=False, out=print, ours="HEA
                      if old.get(p) != new.get(p) and where(p) in ("drop", "ours"))
     for p in skipped:
         out(f"not taken (we {'dropped' if where(p) == 'drop' else 'rewrote'} it): {p}")
-    fresh = sorted(p for p in new if p not in old and p.startswith((".github/workflows/", ".github/scripts/"))
-                   and where(p) == p)
-    for p in fresh:
-        out(f"new on their side, taken: {p}  (read it before you push: it may need a budget or a bot we do not have)")
+    watched = sorted(p for p in set(old) | set(new) if old.get(p) != new.get(p)
+                     and p.startswith((".github/", "tools/")) and where(p) == p)
+    for p in watched:
+        what = "new" if p not in old else "deleted" if p not in new else "changed"
+        out(f"{what} on their side, taken: {p}  (read it before you push: it may need a budget or a bot we do not have)")
     merged = git("merge-tree", "--write-tree", "--no-messages", f"--merge-base={base_tree}", head + "^{tree}", their_tree,
                  cwd=cwd, check=False)
     lines = merged.stdout.decode("utf8", "surrogateescape").split("\n")
     if merged.returncode not in (0, 1) or not lines[0]:
         out("sync: git merge-tree failed: " + merged.stderr.decode("utf8", "replace").strip())
         return 2
-    tree, conflicts = lines[0], sorted({l.split("\t", 1)[1] for l in lines[2:] if "\t" in l})
+    # Line 0 is the tree, then one line "MODE SHA STAGE<TAB>PATH" for each stage of each conflicted file.
+    tree, conflicts = lines[0], sorted({l.split("\t", 1)[1] for l in lines[1:] if "\t" in l})
     if dry:
         out(f"dry run: {'clean' if merged.returncode == 0 else str(len(conflicts)) + ' conflicting paths'}")
         for p in conflicts:
@@ -122,25 +135,34 @@ def sync(rev, cwd=ROOT, table=None, branch=None, dry=False, out=print, ours="HEA
         return merged.returncode
     name = branch or "sync-" + theirs[:9]
     ref = name if name.startswith("refs/") else f"refs/heads/{name}"
+    if git("rev-parse", "--verify", "-q", ref, cwd=cwd, check=False).returncode == 0:
+        out(f"sync: branch {name} exists; it is never moved. Delete it or pass --branch=OTHER")
+        return 2
     env = {"GIT_AUTHOR_NAME": os.environ.get("GIT_AUTHOR_NAME", "sync"), "GIT_AUTHOR_EMAIL": os.environ.get("GIT_AUTHOR_EMAIL", "sync@localhost"),
            "GIT_COMMITTER_NAME": os.environ.get("GIT_COMMITTER_NAME", "sync"), "GIT_COMMITTER_EMAIL": os.environ.get("GIT_COMMITTER_EMAIL", "sync@localhost")}
     msg = f"Merge Open Rattle {theirs[:9]} in our layout\n\nTheir files moved to where ours live by tools/sync (docs/project/SYNC.md).\n"
     commit = git("commit-tree", tree, "-p", head, "-p", theirs, cwd=cwd, env=env, data=msg.encode()).stdout.decode().strip()
-    git("update-ref", ref, commit, cwd=cwd)
+    git("update-ref", ref, commit, "0" * len(commit), cwd=cwd)  # the zero id: only if the branch is still absent
     for p in conflicts:
         out(f"conflict: {p}")
     out(f"branch {name}: {commit[:9]} ({'merged cleanly' if merged.returncode == 0 else 'with conflict markers in ' + str(len(conflicts)) + ' paths'})")
     return merged.returncode
 
 
-def main(argv):
+def main(argv, cwd=ROOT):
+    known = ("--dry", "--ours=", "--branch=")
+    unknown = [a for a in argv if a.startswith("-") and not (a == "--dry" or a.startswith(known[1:]))]
+    if unknown:
+        print(f"sync: unknown option: {unknown[0]}\n", file=sys.stderr)
+        print(__doc__)
+        return 2
     args = [a for a in argv if not a.startswith("--")]
     ours = next((a.split("=", 1)[1] for a in argv if a.startswith("--ours=")), "HEAD")
     branch = next((a.split("=", 1)[1] for a in argv if a.startswith("--branch=")), None)
     if len(args) != 1:
         print(__doc__)
         return 2
-    return sync(args[0], dry="--dry" in argv, ours=ours, branch=branch)
+    return sync(args[0], cwd=cwd, dry="--dry" in argv, ours=ours, branch=branch)
 
 
 if __name__ == "__main__":

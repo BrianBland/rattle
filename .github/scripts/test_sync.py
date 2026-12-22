@@ -1,6 +1,8 @@
 # Copyright 2026 The Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """tools/sync/sync.py: their tree is moved into our layout, then merged."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -110,6 +112,95 @@ class Sync(unittest.TestCase):
         code, lines = self.run_sync(r)
         self.assertEqual(code, 0)
         self.assertIn("nothing to take", lines[0])
+
+
+class Reviewed(unittest.TestCase):
+    """The points a reviewer found on pull request 57, each reproduced first."""
+
+    def test_a_second_run_does_not_move_an_existing_branch(self):
+        r = build("X\nb\nc\n")
+        self.addCleanup(r.tmp.cleanup)
+        code, _ = TestHelper.run(r)
+        self.assertEqual(code, 1)
+        r.git("checkout", "-q", "merged")
+        r.write({"docs/project/MISTAKES.yaml": "A\nb\nX\n"})
+        r.commit("resolved by hand")
+        resolved = r.git("rev-parse", "merged")
+        r.git("checkout", "-q", "main")
+        code, lines = TestHelper.run(r)
+        self.assertEqual(code, 2, lines)
+        self.assertTrue(any("exists" in l for l in lines), lines)
+        self.assertEqual(r.git("rev-parse", "merged"), resolved)
+
+    def test_every_conflicted_path_is_reported(self):
+        r = Repo()
+        r.git("checkout", "-q", "-b", "theirs")
+        r.git("mv", "README.md", "c.md")
+        r.commit("they rename it to c")
+        r.git("checkout", "-q", "main")
+        r.git("mv", "README.md", "b.md")
+        r.commit("we rename it to b")
+        code, lines = TestHelper.run(r)
+        self.assertEqual(code, 1, lines)
+        reported = {l[len("conflict: "):] for l in lines if l.startswith("conflict: ")}
+        self.assertEqual(reported, {"README.md", "b.md", "c.md"}, lines)
+        r.tmp.cleanup()
+
+    def test_a_changed_workflow_or_script_of_ours_is_listed_too(self):
+        r = Repo()
+        r.write({".github/workflows/ci.yml": "a: 1\n", "tools/x.py": "x = 1\n", "tools/gone.py": "g\n"})
+        r.commit("ci")
+        r.git("checkout", "-q", "-b", "theirs")
+        r.write({".github/workflows/ci.yml": "a: 1\nb: 2\n", "tools/x.py": "x = 2\n", ".github/workflows/new.yml": "n: 1\n"})
+        r.git("rm", "-q", "tools/gone.py")
+        r.commit("their ci")
+        r.git("checkout", "-q", "main")
+        r.write({"unrelated.txt": "u\n"})
+        r.commit("ours moves on")
+        code, lines = TestHelper.run(r)
+        text = "\n".join(lines)
+        self.assertEqual(code, 0, lines)
+        for path, word in ((".github/workflows/ci.yml", "changed"), ("tools/x.py", "changed"),
+                           ("tools/gone.py", "deleted"), (".github/workflows/new.yml", "new")):
+            self.assertTrue(any(word in l and path in l for l in lines), (path, text))
+        r.tmp.cleanup()
+
+    def test_an_unknown_option_is_refused_and_makes_nothing(self):
+        r = build("a\nb\nC\n")
+        self.addCleanup(r.tmp.cleanup)
+        before = r.git("branch", "--list")
+        code, text = TestHelper.main(r, ["theirs", "--dry-run", "--branch=merged"])
+        self.assertEqual(code, 2, text)
+        self.assertIn("--dry-run", text)
+        self.assertEqual(r.git("branch", "--list"), before)
+
+    def test_a_revision_that_does_not_exist_exits_2(self):
+        r = build("a\nb\nC\n")
+        self.addCleanup(r.tmp.cleanup)
+        code, text = TestHelper.main(r, ["no-such-revision"])
+        self.assertEqual(code, 2, text)
+        self.assertIn("no-such-revision", text)
+        lines = []
+        self.assertEqual(S.sync("no-such-revision", cwd=r.dir, table=TABLE, out=lines.append), 2)
+
+
+class TestHelper:
+    @staticmethod
+    def main(r, argv):
+        """Run the command line the way a shell would; the status is what sys.exit would get."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = S.main(argv, cwd=r.dir)
+            except SystemExit as stop:
+                code = stop.code if isinstance(stop.code, int) else (print(stop.code) or 1)
+        return code, out.getvalue()
+
+    @staticmethod
+    def run(r, **kw):
+        lines = []
+        code = S.sync("theirs", cwd=r.dir, table=TABLE, branch="refs/heads/merged", out=lines.append, **kw)
+        return code, lines
 
 
 class Table(unittest.TestCase):

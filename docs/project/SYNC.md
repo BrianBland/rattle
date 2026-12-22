@@ -19,9 +19,9 @@ python3 tools/sync/sync.py FETCH_HEAD           # make the branch sync-<their co
 Before it merges, it lists:
 
 - **Not taken:** files they changed that we dropped or rewrote (`CONTRIBUTING.yaml` and `GOVERNANCE.yaml` became `CONTRIBUTING.md` and `GOVERNANCE.md`). Read their change and carry over by hand what we want.
-- **New on their side, taken:** workflows and scripts that are new there. Read them before you push: they may need a bot or a budget that we do not have.
+- **Their change, taken:** every file under `.github/` and `tools/` that they added, changed or deleted, and that we keep in the same place. These run on our machines and in our CI, so read each one before you push: it may need a bot or a budget that we do not have.
 
-Exit status is 0 when it merged cleanly and 1 on conflicts. In that case the branch holds the conflict markers, and you finish by hand: `git switch sync-<commit>`, fix, commit. Then run `python3 tools/check.py` and open a pull request as for any change.
+Exit status is 0 when it merged cleanly, 1 on conflicts and 2 when it could not start: a revision that does not exist, an unknown option, or a branch of that name that already exists (the tool never moves an existing branch, so a conflict you resolved by hand stays; pass `--branch=OTHER`). On conflicts it prints every conflicted path and the branch holds the conflict markers, and you finish by hand: `git switch sync-<commit>`, fix, commit. Then run `python3 tools/check.py` and open a pull request as for any change.
 
 ## When we move something else
 
