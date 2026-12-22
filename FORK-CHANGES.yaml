@@ -127,6 +127,11 @@ files:
   - {"path": "x86-model/x86-run/timers.h", "change": "edited", "why": "Declare `forget_timers` (#136)"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt interface` replaces nothing at FILE or FILE.record but its own interface and record, or a link (#103)"}
   - {"path": "antt/crates/antt/tests/cli_interface.rs", "change": "edited", "why": "A test for the change to `antt interface` (#103); Windows: leave out what needs links (#289)"}
+  - {"path": "antt/crates/antt-elab/src/session/below.rs", "change": "edited", "why": "Say whether an earlier check's parts still lie in the folder (row C125)"}
+  - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Refuse a check whose old parts can't be moved away (row C125)"}
+  - {"path": "antt/crates/antt-elab/src/tests/carried.rs", "change": "edited", "why": "A test of that refusal (row C125)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row C125 is closed"}
+  - {"path": "antt/docs/overview.md", "change": "edited", "why": "One open false statement fewer (row C125)"}
   - {"path": "antt/docs/tooling.md", "change": "edited", "why": "Say which files `antt interface` will not write over (#103)"}
   - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "The proved kernel runs on Windows too"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt help NAME` for no command is a usage error, as `antt NAME --help` is (#130)"}
