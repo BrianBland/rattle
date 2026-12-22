@@ -979,3 +979,4 @@ files:
   - {"path": "rattle/compiler/elaborate/src/walk/matches.rt", "change": "edited", "why": "A match whose pattern hides a test behind `_ |` is tested in turn, so that a closure captures it"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
+  - {"path": "antt/crates/antt-elab/src/session/checks.rs", "change": "edited", "why": "Name the folder if a failed check's own parts can't be moved away (row C125)"}
