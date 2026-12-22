@@ -1117,6 +1117,8 @@ def read_graph(folder, archives=None):
 
 def cmd_metadata(args):
     archives = Path(args.archives) if args.archives else None
+    if getattr(args, "locked", False):
+        check_locked(args.folder or ".", archives)
     graph = read_graph(args.folder, archives)
     if args.pretty:
         print(json.dumps(graph, indent=2))
@@ -1196,10 +1198,14 @@ def cmd_tree(args):
     found = locate(args.folder or ".")
     if found is None:
         check_standalone_selection(args.folder or ".", args)
+        if getattr(args, "locked", False):
+            check_locked(args.folder or ".", archives)
         graph = read_graph(args.folder, archives)
         print("\n".join(tree_lines(graph, charset)))
         return
     chosen = {m.path for m in select_members(found[0], found[1], args)}
+    if getattr(args, "locked", False):
+        check_locked(args.folder or ".", archives)
     graph = read_graph(args.folder, archives)
     blocks = []
     for member in graph["workspace"]["members"]:
@@ -2240,10 +2246,15 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+_offline = False
+
+
 def fetch(url, most, missing_ok=False):
     """The bytes of an https:// URL, at most `most` of them, or None for a 404 when
     `missing_ok`. At most three redirects, all https. Nothing is sent but a fixed
     User-Agent."""
+    if _offline:
+        raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     if not url.startswith("https://"):
         raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url))
     request = urllib.request.Request(url, headers={
@@ -2887,6 +2898,9 @@ def _read_flags(p):
     p.add_argument("--archives", metavar="DIR", help="a folder that may hold the archives "
                    "of https:// dependencies, as NAME-VERSION.zip; one is used only when "
                    "its sha256 is the one in the entry")
+    p.add_argument("--locked", action="store_true", help="fail unless Rattle.lock.json "
+                   "agrees with Rattle.json (see `lock --locked`)")
+    p.add_argument("--offline", action="store_true", help="never open a network connection")
 
 
 def _select_flags(p):
@@ -2937,11 +2951,12 @@ def bazel_module_root(start):
     return None
 
 
-def find_test_targets(root):
+def find_test_targets(root, offline=False):
     """The labels of the `rattle_test` targets of a module, as `bazel test //...` would pick
     them: those tagged `manual` are left out."""
     query = 'kind("%s", //...) except attr(tags, "manual", //...)' % _RATTLE_TEST_KIND
-    status, out = run_bazel(["query", "--output=label", query], root, capture=True)
+    cmd = ["query", "--output=label"] + (["--nofetch"] if offline else []) + [query]
+    status, out = run_bazel(cmd, root, capture=True)
     if status != 0:
         die("`bazel query` failed (status %d), so the tests could not be listed" % status)
     return sorted(line.strip() for line in out.splitlines() if line.strip())
@@ -2997,6 +3012,17 @@ def _test_scope(args, root):
     return tuple(scope)
 
 
+def _test_lock_folder(root):
+    """The folder whose lock file `cargo rattle test --locked` checks: the workspace root,
+    the nearest package folder, or the Bazel module root."""
+    here = Path.cwd().resolve()
+    found = locate(here)
+    if found is not None:
+        return found[0].root
+    pkg = package_root(here)
+    return pkg if pkg is not None else root
+
+
 def cmd_test(args):
     """`cargo rattle test [FILTER] [--target LABEL] [--no-run] [--doc] [-- BAZEL-ARGS]`."""
     if args.doc:
@@ -3005,16 +3031,19 @@ def cmd_test(args):
     if root is None:
         die("no MODULE.bazel in %s or above it: run this inside a Bazel module with Rattle "
             "crates (the stack/ crates run with stack/rattle.sh instead)" % Path.cwd())
+    if getattr(args, "locked", False):
+        check_locked(_test_lock_folder(root), None)
+    offline = getattr(args, "offline", False)
     scope = _test_scope(args, root)
     targets = list(args.target) or [
-        label for label in find_test_targets(root)
+        label for label in find_test_targets(root, offline=offline)
         if scope is None or label.startswith(scope)]
     if args.filter:
         targets = [label for label in targets if args.filter in label]
     if not targets:
         die("no test target%s in %s; a crate has one when its BUILD.bazel calls `rattle_test`"
             % (" matches %r" % args.filter if args.filter else "", root))
-    extra = list(args.rest)
+    extra = (["--nofetch"] if offline else []) + list(args.rest)
     if args.no_run:
         print("cargo rattle: building %d test target%s, not running them"
               % (len(targets), "" if len(targets) == 1 else "s"))
@@ -3465,6 +3494,8 @@ def run_doc_command(args, only_if_package=False):
         if only_if_package:
             return
         die("no %s in %s or above it: doc tests belong to a package" % (MANIFEST, Path.cwd()))
+    if getattr(args, "locked", False) and not only_if_package:
+        check_locked(package, None)
     passed, failed, ignored = run_doc_tests(package, args)
     if not (passed or failed or ignored) and not only_if_package:
         print("cargo rattle: no doc tests in %s" % package)
@@ -3784,6 +3815,8 @@ def cmd_bench(args):
     package = package_root(Path.cwd().resolve())
     if package is None:
         die("no %s in %s or above it: benchmarks belong to a package" % (MANIFEST, Path.cwd()))
+    if getattr(args, "locked", False):
+        check_locked(package, None)
     if args.sample_size < _BENCH_LEAST_SAMPLES:
         die("--sample-size has to be at least %d (criterion's rule)" % _BENCH_LEAST_SAMPLES)
     if args.warm_up_time < 0:
@@ -4826,11 +4859,12 @@ def install_root(flag, environ=None):
     return (Path.home() / ".cargo").resolve()
 
 
-def find_binary_targets(root):
+def find_binary_targets(root, offline=False):
     """The labels of the `rattle_binary` targets of a module that `install` may pick: not
     tagged `manual`, and not the harness of a `rattle_test`."""
     query = 'kind("%s", //...) except attr(tags, "manual", //...)' % _BINARY_KIND
-    status, out = run_bazel(["query", "--output=label", query], root, capture=True)
+    cmd = ["query", "--output=label"] + (["--nofetch"] if offline else []) + [query]
+    status, out = run_bazel(cmd, root, capture=True)
     if status != 0:
         die("`bazel query` failed (status %d), so the programs could not be listed" % status)
     labels = sorted({line.strip() for line in out.splitlines() if line.strip()})
@@ -4933,12 +4967,16 @@ def cmd_install(args):
     folder = Path(args.path).resolve()
     if not (folder / "MODULE.bazel").is_file():
         die("%s has no MODULE.bazel: --path takes the folder of a Bazel module" % folder)
+    if getattr(args, "locked", False):
+        check_locked(folder, None)
 
+    offline = getattr(args, "offline", False)
     extra = list(args.rest)
+    build_extra = (["--nofetch"] if offline else []) + extra
     if args.bin and _BIN_LABEL.fullmatch(args.bin):
         label = args.bin  # taken as it is, so a target tagged `manual` can be named
     else:
-        label = pick_binary(find_binary_targets(folder), args.bin, folder)
+        label = pick_binary(find_binary_targets(folder, offline=offline), args.bin, folder)
     package, name = _label_parts(label)
     if not _BIN_NAME.fullmatch(name):
         die("the program %s has a name that cannot be a file of bin/ (letters, digits, `_`, "
@@ -4957,7 +4995,7 @@ def cmd_install(args):
         die("%s is a folder" % dest)
 
     print("cargo rattle: building %s in %s" % (label, folder))
-    status, _ = run_bazel(["build"] + extra + ["--", label], folder)
+    status, _ = run_bazel(["build"] + build_extra + ["--", label], folder)
     if status != 0:
         die("bazel build %s failed (status %d); nothing was installed" % (label, status))
     status, out = run_bazel(["info"] + extra + ["bazel-bin"], folder, capture=True)
@@ -5387,6 +5425,8 @@ def load_project(args):
         die("%s is not a JSON object" % file)
     if "workspace" in manifest:
         die("%s is a workspace root: go into a member, or name one with --manifest-path" % file)
+    if getattr(args, "locked", False):
+        check_locked(file.parent, None)
     name, version = manifest.get("name"), manifest.get("version")
     if "crates" not in manifest:
         die("%s has no `crates`: it is a program's list of packages, which Bazel builds, and "
@@ -6899,6 +6939,8 @@ def active_toolchain(start):
 
 def _toolchain_download(url, file):
     """Write what an https:// URL serves to `file`, by the rules of `fetch`."""
+    if _offline:
+        raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     request = urllib.request.Request(url, headers={
         "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     size = 0
@@ -7272,6 +7314,10 @@ def main():
                         "(default: the active toolchain)")
     p.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1), metavar="N",
                    help="build this many doc tests at once (default: %(default)s)")
+    p.add_argument("--locked", action="store_true",
+                   help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
+    p.add_argument("--offline", action="store_true",
+                   help="never open a network connection (passes --nofetch to Bazel)")
     p.set_defaults(fn=cmd_test)
 
     p = sub.add_parser(
@@ -7294,6 +7340,9 @@ def main():
     p.add_argument("--compiler", metavar="DIR",
                    help="the folder with `rattle` and `std/` that builds the benchmarks "
                         "(default: the active toolchain)")
+    p.add_argument("--locked", action="store_true",
+                   help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
+    p.add_argument("--offline", action="store_true", help="never open a network connection")
     p.set_defaults(fn=cmd_bench)
 
     p = sub.add_parser(
@@ -7387,6 +7436,10 @@ def main():
                    "installed already")
     p.add_argument("--list", action="store_true", help="list what `install` put in ROOT/bin, "
                    "and build nothing")
+    p.add_argument("--locked", action="store_true",
+                   help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
+    p.add_argument("--offline", action="store_true",
+                   help="never open a network connection (passes --nofetch to Bazel)")
     p.set_defaults(fn=cmd_install)
 
     p = sub.add_parser(
@@ -7435,6 +7488,8 @@ def main():
                        "(`rattle` and `std/`), or its `rattle` (default: $RATTLE_COMPILER, the "
                        "`rattle` on PATH, then a package in ~/Downloads, ~/.rattle or beside "
                        "this script)")
+        p.add_argument("--locked", action="store_true",
+                       help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
         p.add_argument("--offline", action="store_true", help="download no package")
         p.add_argument("-q", "--quiet", action="store_true", help="print only errors and the "
                        "note that nothing was proved")
@@ -7547,7 +7602,12 @@ def main():
         choose_index(args, read_config(Path.cwd(), _home()) if args.index is None else None)
     if _plus_toolchain is not None and getattr(args, "compiler", None):
         die("+%s and --compiler both name a compiler; give one" % _plus_toolchain)
-    args.fn(args)
+    global _offline
+    _offline = bool(getattr(args, "offline", False) or getattr(args, "frozen", False))
+    try:
+        args.fn(args)
+    finally:
+        _offline = False
 
 
 if __name__ == "__main__":
