@@ -90,10 +90,12 @@ note: nothing was proved, so the program comes with no guarantee.
 Hello, Rattle! Twice 21 is 42.
 ```
 
-`new` writes three files and nothing else: `Rattle.json`, `src/main.rt` (a function `double` with a
-contract, and a `main` that calls it) and `.gitignore` (`/target`). `new PATH --lib` writes
+`new` writes four files and nothing else: `Rattle.json`, `src/main.rt` (a function `double` with a
+contract, and a `main` that calls it and is marked `#[unconfined]`, because it prints), `proofs/Lib.antt`
+(the line that turns on the default tactic) and `.gitignore` (`/target`). With those, `cargo rattle prove`
+ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib` writes
 `src/lib.rt` instead, and `init [PATH]` does the same in a folder that exists, keeping the files that
-are there: without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
+are there (it writes `proofs/Lib.antt` only where it also writes the source, and never over a `proofs/` that exists): without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
 library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters and digits, starting with a letter (`--name` gives one
 when the folder's name is not).
 
@@ -217,6 +219,11 @@ $ cargo rattle prove
 note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard
 library's proofs, which are taken from the proof kit, which was checked when it was made.
 ```
+
+A package that `cargo rattle new` made proves as it is. If a proof stops because the package has no default
+tactic (a `proofs/Lib.antt` with `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`), or because
+a function that prints is not marked `#[unconfined]` (as a package from an older `new` has it), `prove` adds one
+`help:` line that says what to add.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
 `lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
