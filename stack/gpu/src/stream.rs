@@ -6,8 +6,8 @@ use gpu_core::{Arg, Launch};
 use std::marker::PhantomData;
 
 pub struct Stream<'g> {
-    gpu: &'g Gpu,
-    handle: Handle,
+    pub(crate) gpu: &'g Gpu,
+    pub(crate) handle: Handle,
 }
 
 /// What may be put on a stream inside `Stream::scope`. All that it borrows stays borrowed until the stream is done, as

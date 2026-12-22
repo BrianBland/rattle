@@ -139,3 +139,154 @@ fn what_cannot_be_right_is_refused_before_the_driver_runs_it() {
     assert!(gpu.buffer::<f32>(0).unwrap().is_empty());
     assert!(gpu.pinned::<f32>(0).unwrap().is_empty());
 }
+
+#[test]
+fn f32_to_f16_bits_handles_special_values() {
+    assert_eq!(f32_to_f16_bits(0.0), 0x0000);
+    assert_eq!(f32_to_f16_bits(-0.0), 0x8000);
+    assert_eq!(f32_to_f16_bits(1.0), 0x3C00);
+    assert_eq!(f32_to_f16_bits(-2.0), 0xC000);
+    assert_eq!(f32_to_f16_bits(0.5), 0x3800);
+    assert_eq!(f32_to_f16_bits(f32::INFINITY), 0x7C00);
+    assert_eq!(f32_to_f16_bits(f32::NEG_INFINITY), 0xFC00);
+    assert_eq!(f32_to_f16_bits(f32::NAN) & 0x7C00, 0x7C00);
+    assert_ne!(f32_to_f16_bits(f32::NAN) & 0x03FF, 0);
+}
+
+fn cpu_gemm(m: usize, n: usize, k: usize, alpha: f32, a: &[f32], b: &[f32], beta: f32, c: &[f32]) -> Vec<f32> {
+    let mut out = vec![0.0_f32; m * n];
+    for i in 0..m {
+        for j in 0..n {
+            let mut acc = 0.0_f32;
+            for p in 0..k {
+                acc += a[i * k + p] * b[p * n + j];
+            }
+            out[i * n + j] = alpha * acc + beta * c[i * n + j];
+        }
+    }
+    out
+}
+
+#[test]
+fn cublas_gemm_dot_axpy_and_stream() {
+    let Some(gpu) = first() else { return };
+    let mut blas = match gpu.blas() {
+        Ok(b) => b,
+        Err(Error::NoCublas) => {
+            eprintln!("no cuBLAS library here: skipping cuBLAS GPU test");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+
+    // Rectangular sgemm 17x23 * 23x19 with alpha and beta.
+    let (m, n, k) = (17, 19, 23);
+    let a_h: Vec<f32> = (0..m * k).map(|i| ((i % 11) as f32 - 5.0) * 0.25).collect();
+    let b_h: Vec<f32> = (0..k * n).map(|i| ((i % 7) as f32 - 3.0) * 0.5).collect();
+    let c_h: Vec<f32> = (0..m * n).map(|i| ((i % 5) as f32) * 0.1).collect();
+    let a_d = gpu.buffer_from(&a_h).unwrap();
+    let b_d = gpu.buffer_from(&b_h).unwrap();
+    let mut c_d = gpu.buffer_from(&c_h).unwrap();
+    blas.sgemm(m, n, k, 1.5, &a_d, &b_d, -0.5, &mut c_d).unwrap();
+    gpu.synchronize().unwrap();
+    let mut got = vec![0.0_f32; m * n];
+    c_d.read(&mut got).unwrap();
+    let exp = cpu_gemm(m, n, k, 1.5, &a_h, &b_h, -0.5, &c_h);
+    for (i, (&g, &e)) in got.iter().zip(exp.iter()).enumerate() {
+        assert!((g - e).abs() < 1e-4, "sgemm rect mismatch at {i}: {g} vs {e}");
+    }
+
+    // 256x256x256 sgemm.
+    let s = 256;
+    let a2: Vec<f32> = (0..s * s).map(|i| ((i * 7) % 13) as f32 * 0.0625 - 0.3).collect();
+    let b2: Vec<f32> = (0..s * s).map(|i| ((i * 5) % 11) as f32 * 0.0625 - 0.2).collect();
+    let c2 = vec![0.0_f32; s * s];
+    let a2_d = gpu.buffer_from(&a2).unwrap();
+    let b2_d = gpu.buffer_from(&b2).unwrap();
+    let mut c2_d = gpu.buffer_from(&c2).unwrap();
+    blas.sgemm(s, s, s, 1.0, &a2_d, &b2_d, 0.0, &mut c2_d).unwrap();
+    gpu.synchronize().unwrap();
+    let mut got2 = vec![0.0_f32; s * s];
+    c2_d.read(&mut got2).unwrap();
+    let exp2 = cpu_gemm(s, s, s, 1.0, &a2, &b2, 0.0, &c2);
+    for (i, (&g, &e)) in got2.iter().zip(exp2.iter()).enumerate() {
+        assert!((g - e).abs() < 1e-3, "sgemm 256 mismatch at {i}: {g} vs {e}");
+    }
+
+    // 64x64x64 TF32 GEMM.
+    let t = 64;
+    let at: Vec<f32> = (0..t * t).map(|i| ((i % 9) as f32 - 4.0) * 0.125).collect();
+    let bt: Vec<f32> = (0..t * t).map(|i| ((i % 7) as f32 - 3.0) * 0.125).collect();
+    let ct = vec![0.0_f32; t * t];
+    let at_d = gpu.buffer_from(&at).unwrap();
+    let bt_d = gpu.buffer_from(&bt).unwrap();
+    let mut ct_d = gpu.buffer_from(&ct).unwrap();
+    blas.gemm_tf32(t, t, t, 1.0, &at_d, &bt_d, 0.0, &mut ct_d).unwrap();
+    gpu.synchronize().unwrap();
+    let mut gott = vec![0.0_f32; t * t];
+    ct_d.read(&mut gott).unwrap();
+    let expt = cpu_gemm(t, t, t, 1.0, &at, &bt, 0.0, &ct);
+    for (i, (&g, &e)) in gott.iter().zip(expt.iter()).enumerate() {
+        assert!((g - e).abs() < 1e-1, "tf32 mismatch at {i}: {g} vs {e}");
+    }
+
+    // 32x32x32 FP16->FP32 GEMM.
+    let h = 32;
+    let ah_f: Vec<f32> = (0..h * h).map(|i| ((i % 5) as f32 - 2.0) * 0.5).collect();
+    let bh_f: Vec<f32> = (0..h * h).map(|i| ((i % 7) as f32 - 3.0) * 0.25).collect();
+    let ah_u16: Vec<u16> = ah_f.iter().copied().map(f32_to_f16_bits).collect();
+    let bh_u16: Vec<u16> = bh_f.iter().copied().map(f32_to_f16_bits).collect();
+    let ch = vec![0.0_f32; h * h];
+    let ah_d = gpu.buffer_from(&ah_u16).unwrap();
+    let bh_d = gpu.buffer_from(&bh_u16).unwrap();
+    let mut ch_d = gpu.buffer_from(&ch).unwrap();
+    blas.gemm_f16_f32(h, h, h, 1.0, &ah_d, &bh_d, 0.0, &mut ch_d).unwrap();
+    gpu.synchronize().unwrap();
+    let mut goth = vec![0.0_f32; h * h];
+    ch_d.read(&mut goth).unwrap();
+    let exph = cpu_gemm(h, h, h, 1.0, &ah_f, &bh_f, 0.0, &ch);
+    for (i, (&g, &e)) in goth.iter().zip(exph.iter()).enumerate() {
+        assert!((g - e).abs() < 1e-2, "f16->f32 mismatch at {i}: {g} vs {e}");
+    }
+
+    // sdot and saxpy on 1000 elements.
+    let len = 1000;
+    let x: Vec<f32> = (0..len).map(|i| (i % 13) as f32 * 0.25 - 1.5).collect();
+    let y: Vec<f32> = (0..len).map(|i| (i % 7) as f32 * 0.5 - 1.0).collect();
+    let x_d = gpu.buffer_from(&x).unwrap();
+    let mut y_d = gpu.buffer_from(&y).unwrap();
+    let dot_gpu = blas.sdot(&x_d, &y_d).unwrap();
+    let dot_cpu: f32 = x.iter().zip(y.iter()).map(|(&a, &b)| a * b).sum();
+    assert!((dot_gpu - dot_cpu).abs() < 1e-3, "sdot mismatch: {dot_gpu} vs {dot_cpu}");
+
+    blas.saxpy(2.25, &x_d, &mut y_d).unwrap();
+    gpu.synchronize().unwrap();
+    let mut y_out = vec![0.0_f32; len];
+    y_d.read(&mut y_out).unwrap();
+    for i in 0..len {
+        let e = y[i] + 2.25 * x[i];
+        assert!((y_out[i] - e).abs() < 1e-4, "saxpy mismatch at {i}: {} vs {e}", y_out[i]);
+    }
+
+    // Stream binding.
+    let stream = gpu.stream().unwrap();
+    blas.set_stream(Some(&stream)).unwrap();
+    let mut c_s = gpu.buffer_from(&c_h).unwrap();
+    blas.sgemm(m, n, k, 1.5, &a_d, &b_d, -0.5, &mut c_s).unwrap();
+    stream.synchronize().unwrap();
+    let mut got_s = vec![0.0_f32; m * n];
+    c_s.read(&mut got_s).unwrap();
+    assert_eq!(got_s, got);
+    blas.set_stream(None).unwrap();
+
+    // Empty and mismatch paths.
+    let e0 = gpu.buffer::<f32>(0).unwrap();
+    let mut e1 = gpu.buffer::<f32>(0).unwrap();
+    assert_eq!(blas.sdot(&e0, &e0).unwrap(), 0.0);
+    blas.saxpy(1.0, &e0, &mut e1).unwrap();
+    let b_12 = gpu.buffer::<f32>(12).unwrap();
+    blas.sgemm(0, 4, 3, 1.0, &e0, &b_12, 0.0, &mut e1).unwrap();
+    assert!(matches!(blas.sdot(&e0, &x_d), Err(Error::Lengths { buffer: 0, slice: 1000 })));
+    assert!(matches!(blas.saxpy(1.0, &e0, &mut y_d), Err(Error::Lengths { buffer: 0, slice: 1000 })));
+    assert!(matches!(blas.sgemm(2, 2, 2, 1.0, &a_d, &b_d, 0.0, &mut c_d), Err(Error::Lengths { .. })));
+}
