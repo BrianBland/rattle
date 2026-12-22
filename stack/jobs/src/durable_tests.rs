@@ -514,3 +514,65 @@ fn a_long_tail_of_zeros_is_cut_off() {
     std::fs::write(&path, [record, zeros, vec![1]].concat()).unwrap();
     assert!(matches!(open(&path), Err(Error::Corrupt)));
 }
+
+/// Adds jobs with the ids 1, 2, 3 and so on, and says so after each. Every
+/// third time it also compacts the file. It ends when it is killed.
+fn enqueue_until_killed(path: &std::path::Path) {
+    let mut q = open(path).unwrap();
+    for n in 1..=MAX_PENDING as u64 {
+        assert_eq!(q.enqueue("kind", &n.to_le_bytes(), 1).unwrap(), n);
+        println!("done {n}");
+        std::io::Write::flush(&mut std::io::stdout()).unwrap();
+        if n % 3 == 0 {
+            q.compact().unwrap();
+        }
+    }
+}
+
+/// The number in a line `done 7`. The harness may have put its own words
+/// before it.
+fn reported(line: &str) -> Option<u64> {
+    line.rsplit_once("done ")?.1.parse().ok()
+}
+
+#[test]
+fn a_kill_loses_no_job_that_was_added() {
+    // The child is this same test, run again with the path set. The system
+    // goes on after a kill, so this tests what each call leaves for the next,
+    // and not what a power cut leaves of the disk: see `docs/CRASH.md`.
+    if let Some(path) = std::env::var_os("JOBS_KILLED_CHILD") {
+        return enqueue_until_killed(std::path::Path::new(&path));
+    }
+    let dir = tempdir("kill");
+    for round in 0..24u64 {
+        let path = dir.join(format!("{round}.log"));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "durable_tests::a_kill_loses_no_job_that_was_added"])
+            .env("JOBS_KILLED_CHILD", &path)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        let mut done = 0u64;
+        // The kill comes after some jobs and then a little later each time,
+        // so it lands in different calls of the next one.
+        while done < 1 + round % 8 {
+            done = reported(&lines.next().unwrap().unwrap()).unwrap_or(done);
+        }
+        let wait = std::time::Instant::now();
+        while wait.elapsed() < std::time::Duration::from_micros(round * 31 % 400) {}
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // What it said before it died counts too; a last line may be cut.
+        for line in lines.map_while(Result::ok) {
+            done = reported(&line).unwrap_or(done);
+        }
+        let mut q = open(&path).unwrap();
+        let count = q.pending() as u64;
+        assert!(count == done || count == done + 1, "round {round}: {done} were added, {count} are there");
+        for n in 1..=count {
+            let job = q.take().unwrap();
+            assert_eq!((job.id, job.payload), (n, n.to_le_bytes().to_vec()), "round {round}");
+        }
+    }
+}
