@@ -1,4 +1,4 @@
-<h1 align="center">Rattle</h1>
+<h1 align="center"><img src="docs/images/mark.svg" height="36" align="absmiddle" alt="">&nbsp;&nbsp;Rattle</h1>
 
 <p align="center">Write it like Rust. Prove that it works.</p>
 
