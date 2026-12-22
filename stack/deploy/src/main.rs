@@ -3,18 +3,79 @@
 //! `deploy HOST NAME IMAGE`: writes the deploy file for HOST (`fly`,
 //! `cloud-run`, `container-apps`, `kubernetes`, `ecs`, `oci-container`,
 //! `iac-gcp`, `iac-aws`, `iac-azure` or `iac-oci`) to standard output.
+//! `deploy cloud-scheduler NAME PROJECT CRON URL`: writes a Google Cloud
+//! Scheduler v1 Job JSON to standard output.
+//! `deploy eventbridge NAME CRON TARGET_ARN ROLE_ARN` and `deploy cloudfront
+//! NAME`: the input of EventBridge Scheduler and the CloudFormation template of
+//! a static site.
+//! `ecs`, `iac-aws` and `kubernetes` take a fourth argument, a directory that
+//! the app writes to: an empty volume is mounted there.
 
-use deploy::{cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, App};
+use deploy::{cloud_run, container_apps, ecs, eventbridge, fly, iac, kubernetes, oci_container, schedule, static_site};
+use deploy::{App, EventBridgeSchedule, Schedule};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [host, name, image] = args.as_slice() else {
-        eprintln!("usage: deploy fly|cloud-run|container-apps|kubernetes|ecs|oci-container|iac-gcp|iac-aws|iac-azure|iac-oci NAME IMAGE");
-        std::process::exit(2);
+    if let [host, name, project, cron, url] = args.as_slice()
+        && host == "cloud-scheduler"
+    {
+        let job = match Schedule::new(name, project, cron, url) {
+            Ok(job) => job,
+            Err(e) => {
+                eprintln!("deploy: {e:?}");
+                std::process::exit(2);
+            }
+        };
+        print!("{}", schedule::cloud_scheduler_json(&job));
+        return;
+    }
+    if let [host, name, cron, target, role] = args.as_slice()
+        && host == "eventbridge"
+    {
+        match EventBridgeSchedule::new(name, cron, target, role) {
+            Ok(s) => print!("{}", eventbridge::schedule_json(&s)),
+            Err(e) => {
+                eprintln!("deploy: {e:?}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+    if let [host, name] = args.as_slice()
+        && host == "cloudfront"
+    {
+        let Some(template) = static_site::cloudfront_template(name) else {
+            eprintln!("deploy: the name of a site is 1 to 60 of a-z, 0-9 and -");
+            std::process::exit(2);
+        };
+        print!("{template}");
+        return;
+    }
+    let (host, name, image, data) = match args.as_slice() {
+        [host, name, image] => (host, name, image, None),
+        [host, name, image, data] if matches!(host.as_str(), "ecs" | "iac-aws" | "kubernetes") => {
+            (host, name, image, Some(data))
+        }
+        _ => {
+            eprintln!("usage: deploy fly|cloud-run|container-apps|kubernetes|ecs|oci-container|iac-gcp|iac-aws|iac-azure|iac-oci NAME IMAGE");
+            eprintln!("       deploy cloud-scheduler NAME PROJECT CRON URL");
+            eprintln!("       deploy eventbridge NAME CRON TARGET_ARN ROLE_ARN");
+            eprintln!("       deploy cloudfront NAME");
+            eprintln!("       deploy ecs|iac-aws|kubernetes NAME IMAGE DATA_DIR");
+            std::process::exit(2);
+        }
     };
     let app = match App::new(name, image) {
         Ok(app) => app,
         Err(e) => {
+            eprintln!("deploy: {e:?}");
+            std::process::exit(2);
+        }
+    };
+    let app = match data.map(|dir| app.clone().data(dir)) {
+        None => app,
+        Some(Ok(app)) => app,
+        Some(Err(e)) => {
             eprintln!("deploy: {e:?}");
             std::process::exit(2);
         }

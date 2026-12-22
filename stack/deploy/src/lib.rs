@@ -18,18 +18,25 @@
 //! string, so YAML never reads `true`, `null` or `12345` as anything else;
 //! the same app always gives the same bytes.
 
+pub mod actions;
 mod app;
 pub mod cloud_run;
 pub mod container_apps;
 pub mod ecs;
+pub mod eventbridge;
 pub mod fly;
 pub mod iac;
 pub mod kubernetes;
 pub mod oci_container;
 pub mod registry;
+pub mod schedule;
+pub mod static_site;
 
+pub use actions::CiDeploy;
 pub use app::{App, DeployError};
 pub use registry::{Registry, RegistryError};
+pub use eventbridge::EventBridgeSchedule;
+pub use schedule::{Schedule, ScheduleError};
 
 #[cfg(test)]
 mod tests;
