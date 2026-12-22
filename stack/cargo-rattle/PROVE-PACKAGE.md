@@ -14,7 +14,8 @@ A crate is a folder with `src/lib.rt` (or `src/main.rt` for a program), `specs/`
 
     {"name": "sift", "version": "0.1.0", "crates": {"sift": {"path": ".", "deps": ["std"]}}}
 
-`prove` says `Proved` only after every step has run and passed. A wrong body, a loop invariant that is too weak
+`prove` copies your crate's files before the first step and reads only the copies, so saving a file while it runs changes
+nothing. It says `Proved` only after every step has run and passed. A wrong body, a loop invariant that is too weak
 and a hole each give the compiler's message, no `Proved`, and exit status 101.
 
 ## What a yes rests on
@@ -25,6 +26,7 @@ and a hole each give the compiler's message, no `Proved`, and exit status 101.
   `prove/KIT.json` lists each file of `prove/` with its size and sha256. `prove` checks them all before it starts. A
   missing, changed or extra file is an error. That shows the files are whole, and not who made them: the archive's
   `SHA256SUMS` is only as good as where you got it.
+- A yes says that the contracts hold for the code; it does not say that the contracts are the ones you want. Read `specs/`.
 - To trust none of the prebuilt results: `cargo-rattle prove --recheck` checks the logic and the standard library
   again from the texts in `prove/source` (the same steps, from `prove/recipe.json`) and then your crate. It takes
   minutes and about 10 GB of disk in `target/`.

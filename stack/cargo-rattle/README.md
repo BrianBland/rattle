@@ -217,7 +217,14 @@ error: the theorem of `sift` failed, so nothing is proved
 What `prove` does, in order, for each crate (the crates it needs come first): the interface, the theorem of the
 crate's tests, its contracts, its theorem and its typing. A program (`src/main.rt`) gets its theorem and then a
 verdict over the whole program, and `target/prove/bin/NAME` is the proved executable. These are the steps and
-the arguments of `rattle/bazel/proofs.bzl`, so the answer is the one that `bazel build` of the same crates gives.
+the arguments of `rattle/bazel/proofs.bzl` for the proofs, and the same crates give the same yes or no under `bazel build`.
+It is the proofs only: `prove` makes no object code for a library, so a crate can still fail to build after a yes.
+Before the first step, the files that `rattle_library` names (`src/`, and the `.antt` files of `specs/`, `lemmas/` and
+`proofs/`) are copied into `target/prove/in/`, and the steps read the copies: a file that you save while it runs, a file
+outside those folders and a link in them change nothing, as in Bazel's sandbox, and a link or a folder that is a link is
+refused. A step runs with the environment that Bazel gives it (nothing of yours), and one command at a time in a target folder.
+A crate named like one of the standard library, with a `src/lib.rt` and a `src/lib.rs`, with a dependency named twice or with
+a setting of the wrong type is refused, as Bazel refuses it.
 
 **What a "yes" rests on.** The compiler's own checker, which is not itself verified; the logic and the standard
 library's proofs; and the files of the kit. The kit's results were made by Bazel's steps when the package was made,
@@ -228,6 +235,11 @@ compare the archive's own `SHA256SUMS` with the release page. To trust nothing o
 holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
 A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
 `--check-kit` only checks the kit's files.
+
+**What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
+undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
+so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
+contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
 
 **What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `const_eval`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.

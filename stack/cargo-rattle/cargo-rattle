@@ -59,6 +59,7 @@ does every `cargo-NAME` program, and passes `rattle` as the first argument.
 
 import argparse
 import base64
+import copy as copy_module
 import fnmatch
 import hashlib
 import io
@@ -70,6 +71,7 @@ import posixpath
 import random
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -5237,7 +5239,7 @@ def _read_crates(project, package, manifest, manifest_file):
     for name in sorted(crates):
         where = "the crate `%s` of %s" % (name, manifest_file)
         entry = crates[name]
-        if type(entry) is not dict or not _CRATE_NAME.match(name):
+        if type(entry) is not dict or not _CRATE_NAME.fullmatch(name):
             die("%s has to be an object, named with lowercase letters, digits and `_`" % where)
         folder = _crate_path(package.folder, entry.get("path", "."), where)
         deps = entry.get("deps", [])
@@ -5795,6 +5797,7 @@ def cmd_check(args):
 KIT_FOLDER = "prove"
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
+_PROVE_MOST = 1 << 20  # the largest number that crates.bzl takes for a setting
 _PROVE_BIN = "bazel-out/k8-fastbuild/bin"
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
@@ -5950,15 +5953,17 @@ class Prove:
                         True: self.kit.p("prebuilt", "checked_linux_logic")}
         self.recheck_dir = None
         self.items = {}
+        self.unsnapped = []
+        self.lock = None
 
     # --- running the compiler
     def say(self, verb, text):
         say(verb, text, self.quiet)
 
     def env(self):
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL")}
-        env["GLIBC_TUNABLES"] = _PROVE_TUNING
-        return env
+        """The environment of a step: the one that Bazel gives it (`env -` and the allocator's tuning).
+        Nothing of the caller's is passed on, so no variable of theirs can change what is checked."""
+        return {"GLIBC_TUNABLES": _PROVE_TUNING}
 
     def run_step(self, argv, cwd, what, outputs):
         """Run one step. It has to end with status 0 and leave each of `outputs`, or this stops."""
@@ -5971,12 +5976,13 @@ class Prove:
         if status != 0:
             for t, stream in zip(text, (sys.stdout, sys.stderr)):
                 if t.strip():
-                    print(t.rstrip("\n"), file=stream)
+                    print(self.shown(t).rstrip("\n"), file=stream)
             raise Refused("the %s failed" % what)
+        if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
+            raise Refused("the %s said that it checks no proof" % what)
         for t, stream in zip(text, (sys.stdout, sys.stderr)):
-            kept = [ln for ln in t.splitlines() if not _COMPILER_NOTE.match(ln)]
-            if kept:
-                print("\n".join(kept), file=stream)
+            if t.strip():
+                print(self.shown(t).rstrip("\n"), file=stream)
         for path in outputs:
             if not Path(path).exists():
                 raise Refused("the %s ended with status 0 and made no %s" % (what, Path(path).name))
@@ -6022,9 +6028,82 @@ class Prove:
     def settings_ok(self, crate):
         for key in sorted(crate.settings):
             if key in _PROVE_SETTINGS_IGNORED:
+                value = crate.settings[key]
+                # as crates.bzl: `large` is a boolean, the others whole numbers from 1 to 2^20
+                good = type(value) is bool if key == "large" else (
+                    type(value) is int and 1 <= value <= _PROVE_MOST)
+                if not good:
+                    die("`%s` of the crate `%s` has to be a %s, not %s"
+                        % (key, crate.name, "boolean" if key == "large" else "whole number from 1 to %d"
+                           % _PROVE_MOST, json.dumps(value)))
                 continue
             die("the crate `%s` sets `%s`, which `cargo rattle prove` does not support yet, and so "
                 "cannot say that it is proved" % (crate.name, key))
+        # what the Bazel rules refuse and `build` does not
+        if crate.name in self.kit.library:
+            die("the crate `%s` has the name of a crate of the standard library, so a crate that needs "
+                "`%s` could not tell which one it means" % (crate.name, crate.name))
+        if len(set(crate.deps)) != len(crate.deps):
+            die("`deps` of the crate `%s` names a crate twice" % crate.name)
+        src = crate.folder / "src"
+        for kind in ("lib", "main"):
+            if (src / (kind + ".rt")).exists() and (src / (kind + ".rs")).exists():
+                die("the crate `%s` has both src/%s.rt and src/%s.rs: remove one" % (crate.name, kind, kind))
+
+    def snapshot(self, crate):
+        """The crate as the steps see it: a copy of what rattle_library names (src/, and the .antt files of
+        specs/, lemmas/ and proofs/) in target/prove/in/NAME, which the steps read, and which nothing
+        changes until the command ends. So a file saved while the command runs, a file outside the crate
+        that a `mod` names, or a link cannot change what is proved, as in Bazel's sandbox."""
+        here = crate.package.folder
+        try:
+            parts = crate.folder.relative_to(here).parts
+        except ValueError:
+            parts = ()
+        walk = Path(here)
+        for part in parts:
+            walk = walk / part
+            if walk.is_symlink():
+                die("%s is a symbolic link, which a crate cannot have" % walk)
+        target = self.out / "in" / crate.name
+        for folder in ("specs", "lemmas", "proofs", "src"):
+            base = crate.folder / folder
+            if base.is_symlink():
+                die("%s is a symbolic link, which a crate cannot have" % base)
+            if not base.exists():
+                continue
+            if not base.is_dir():
+                die("%s is not a folder" % base)
+            for dirpath, dirnames, names in os.walk(base):
+                for name in dirnames + names:
+                    path = Path(dirpath) / name
+                    if path.is_symlink():
+                        die("%s is a symbolic link, which a crate cannot have" % path)
+                    if name in dirnames:
+                        continue
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        die("%s is not a plain file, which a crate cannot have" % path)
+                    if folder != "src" and not name.endswith(".antt"):
+                        die("%s: proofs/ and lemmas/ may have only .antt files" % path
+                            if folder in ("proofs", "lemmas") else "%s is not an .antt file" % path)
+                    copy = target / path.relative_to(crate.folder)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, copy)
+        view = copy_module.copy(crate)
+        view.folder = target
+        view.root = target / crate.root.relative_to(crate.folder)
+        if not view.root.is_file():
+            die("%s is not a plain file" % crate.root)
+        mine = self.path(target)
+        self.unsnapped.append((mine + "/", ("%s/" % self.path(crate.folder)) if self.path(crate.folder)
+                               not in ("", ".") else ""))
+        return view
+
+    def shown(self, text):
+        """What a step printed, with the paths of the copies as the crate's own."""
+        for copy, own in self.unsnapped:
+            text = text.replace(copy, own)
+        return text
 
     def antt_files(self, crate):
         """(specs, lemmas, proofs): each file of the crate's folders, as in rattle_library."""
@@ -6124,9 +6203,11 @@ class Prove:
 
     def prepare(self, crate):
         self.settings_ok(crate)
+        own = crate
+        crate = self.snapshot(own)
         pc = ProveCrate(crate, self.out / "crates" / crate.name)
         deps = self.direct(crate)
-        item = {"crate": crate, "pc": pc, "deps": deps}
+        item = {"crate": crate, "own": own, "pc": pc, "deps": deps}
         library = []
         for d in deps:
             for c in self.below_library(d):
@@ -6152,7 +6233,7 @@ class Prove:
         compile_ifaces = self.interface_words(item, codegen=True)
         proof_words = self.antt_words(crate, "--antt", "proofs", proofs)
         spec_option = specs + impls
-        self.say("Proving", "%s v%s (%s)" % (name, crate.package.version, self.path(crate.folder) or "."))
+        self.say("Proving", "%s v%s (%s)" % (name, crate.package.version, self.path(item["own"].folder) or "."))
         # the interfaces that the crates above read
         self.run_step(["interface", "--crate-name", name, "--threads", 1, "--output", pc.rti]
                       + compile_ifaces + ["--codegen-output", pc.rtc, root],
@@ -6231,9 +6312,25 @@ class Prove:
                                                                         self.path(crate.root)],
                           self.project.folder, "bodies of `%s`" % c, [pc.rtb, pc.rtg])
 
+    def take_lock(self):
+        """Two commands in one target folder would delete each other's steps and read each other's files."""
+        try:
+            import fcntl
+        except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
+            return
+        self.target.mkdir(parents=True, exist_ok=True)
+        self.lock = open(self.target / "prove.lock", "w")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.lock.close()
+            die("another `cargo rattle prove` is running with %s as its target folder: wait for it, or "
+                "name another folder with --target-dir" % self.target)
+
     def run(self):
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
+        self.take_lock()
         if self.out.exists():
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         self.out.mkdir(parents=True)
@@ -6263,7 +6360,12 @@ class Prove:
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
         print("note: this rests on this compiler's own checker, which is not itself verified, and on the "
-              "logic and the standard library's proofs, which are %s." % what, file=sys.stderr)
+              "logic and the standard library's proofs, which are %s. It says that the code meets its "
+              "contracts (specs/), and nothing about whether they say enough: read them." % what,
+              file=sys.stderr)
+        if not results:
+            print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
+                  "library's contracts through a program that is proved.", file=sys.stderr)
 
 
 class Refused(Exception):
@@ -6277,6 +6379,7 @@ def cmd_prove(args):
         kit = Kit.load(compiler)
         say("Checked", "the proof kit in %s (%d files)" % (kit.folder, len(kit.data["files"])), False)
         return
+    job = None
     try:
         job = Prove(args)
         order, results = job.run()
@@ -6286,6 +6389,9 @@ def cmd_prove(args):
     except Refused as why:
         print("error: %s, so nothing is proved" % why, file=sys.stderr)
         sys.exit(FAILED)
+    finally:
+        if job is not None and job.lock is not None:
+            job.lock.close()  # the lock is only for the steps
     job.finish(order, results)
 
 

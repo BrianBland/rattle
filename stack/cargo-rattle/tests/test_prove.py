@@ -87,10 +87,18 @@ class Exec:
         self.fail_on = None  # a step name, like `theorem`
         self.fail_at = None  # the number of the call that fails
         self.silent_on = None  # a step that ends with status 0 and writes nothing
+        self.say_on = None  # (step, text): a step that says this on stderr and succeeds
+        self.envs = []  # the environment of each step
+        self.after = None  # called with the number of the call, once the call has been recorded
 
     def __call__(self, command, cwd, env, what):
         self.calls.append((list(command), Path(cwd)))
+        self.envs.append(dict(env))
+        if self.after:
+            self.after(len(self.calls))
         step = command[1]
+        if self.say_on and step == self.say_on[0]:
+            return 0, "", self.say_on[1]
         if step == self.fail_on or self.fail_at == len(self.calls):
             return 1, "", "error: `small` has goals that its tactic doesn't prove\n"
         if step == self.silent_on:
@@ -300,6 +308,156 @@ class Refusals(ProveBase):
         self.assertNotIn("Proved", err)
 
 
+class Hardening(ProveBase):
+    """What the Bazel rules refuse or isolate, and `prove` has to as well (found by an attack on it)."""
+
+    prove_refused = Refusals.prove_refused
+    lib = Refusals.lib
+
+    def two_files(self):
+        return self.package(self.work / "p", {"sift": ("lib", ["std"], {
+            "specs/Lib.antt": "-- the spec\n", "proofs/Lib.antt": "-- the proof\n"})})
+
+    def read_by_steps(self):
+        """The text of every file that a step names, by its path, when that step runs."""
+        seen = []
+
+        def look(number):
+            command = self.exec.calls[-1][0]
+            names = [w.partition("=")[2] for w in command if w.partition("=")[2] and w[:1] != "-"
+                     and w.partition("=")[0].endswith(".antt")]
+            if command[1] in ("interface", "bodies") or command[-1].endswith(".rt"):
+                names.append(command[-1])
+            cwd = self.exec.calls[-1][1]
+            seen.append([(n, (cwd / n).read_text() if (cwd / n).is_file() else None) for n in names])
+        return seen, look
+
+    def test_a_file_that_changes_while_the_steps_run_is_not_what_they_read(self):
+        pkg = self.two_files()
+        crate = pkg / "crates" / "sift"
+        seen, look = self.read_by_steps()
+
+        def after(number):
+            if number == 1:  # the interface has been made: now someone saves the files
+                (crate / "src" / "lib.rt").write_text("fn f() { changed }\n")
+                (crate / "proofs" / "Lib.antt").write_text("-- changed\n")
+                (crate / "specs" / "Lib.antt").write_text("-- changed\n")
+            look(number)
+        self.exec.after = after
+        self.assertEqual(self.prove(pkg)[0], 0)
+        texts = {text for step in seen for _, text in step}
+        self.assertNotIn("-- changed\n", texts)
+        self.assertNotIn("fn f() { changed }\n", texts)
+        self.assertIn("-- the proof\n", texts)
+        # and the steps read copies, not the crate's own files
+        for step in seen:
+            for name, _ in step:
+                self.assertIn("target/prove/in/sift/", name.replace(os.sep, "/"))
+
+    def test_only_what_rattle_library_names_is_copied(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/extra.rt", "fn g() {}\n")
+        write(pkg / "crates/sift/notes.antt", "-- x\n")
+        self.assertEqual(self.prove(pkg)[0], 0)
+        copied = {p.relative_to(pkg / "target/prove/in/sift").as_posix()
+                  for p in (pkg / "target/prove/in/sift").rglob("*") if p.is_file()}
+        self.assertEqual(copied, {"src/lib.rt", "specs/Lib.antt", "proofs/Lib.antt"})
+
+    def test_a_folder_that_is_a_link_is_refused(self):
+        pkg = self.two_files()
+        real = pkg / "crates" / "sift" / "specs_real"
+        (pkg / "crates/sift/specs").rename(real)
+        try:
+            os.symlink(real, pkg / "crates/sift/specs", target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("no symbolic links here")
+        self.prove_refused(pkg, "symbolic link")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_folder_that_is_a_link_is_refused(self):
+        pkg = self.two_files()
+        (pkg / "crates/sift").rename(pkg / "real_sift")
+        try:
+            os.symlink(pkg / "real_sift", pkg / "crates/sift", target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("no symbolic links here")
+        self.prove_refused(pkg, "symbolic link")
+
+    def test_a_crate_with_the_name_of_a_library_crate_is_refused(self):
+        for name in LIBRARY:
+            with self.subTest(name):
+                self.exec.calls.clear()
+                pkg = self.package(self.work / ("p_" + name), {name: ("lib", [], {})})
+                self.prove_refused(pkg, "name of a crate of the standard library")
+                self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_with_a_root_in_both_languages_is_refused(self):
+        pkg = self.two_files()
+        write(pkg / "crates/sift/src/lib.rs", "fn other() {}\n")
+        self.prove_refused(pkg, "both src/lib.rt and src/lib.rs")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_dependency_named_twice_is_refused(self):
+        pkg = self.package(self.work / "p", {"a": ("lib", ["std"], {}), "b": ("lib", ["std", "a", "a"], {})})
+        self.prove_refused(pkg, "names a crate twice")
+
+    def test_a_setting_of_the_wrong_type_is_refused(self):
+        for key, value in (("large", "yes"), ("large", 1), ("threads", "4"), ("threads", 0),
+                           ("threads", True), ("proof_megabytes", 1 << 21), ("proof_megabytes", -1)):
+            with self.subTest("%s %r" % (key, value)):
+                self.exec.calls.clear()
+                pkg = self.lib(**{key: value})
+                self.prove_refused(pkg, "has to be a")
+                self.assertEqual(self.exec.calls, [])
+
+    def test_a_crate_name_with_a_newline_at_its_end_is_refused(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        data = json.loads((pkg / "Rattle.json").read_text())
+        data["crates"]["sift\n"] = data["crates"].pop("sift")
+        (pkg / "Rattle.json").write_text(json.dumps(data))
+        self.prove_refused(pkg, "named with lowercase letters")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_a_step_gets_the_environment_of_bazel_and_nothing_of_the_callers(self):
+        pkg = self.two_files()
+        with mock.patch.dict(os.environ, {"ANTT_CACHE_DIR": "/poisoned", "HOME": "/home/x", "PATH": "/x",
+                                          "TMPDIR": "/t", "XDG_CACHE_HOME": "/c", "LANG": "C",
+                                          "RATTLE_COMPILER": "/other", "PYTHONPATH": "/p"}):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertTrue(self.exec.envs)
+        for env in self.exec.envs:
+            self.assertEqual(env, {"GLIBC_TUNABLES": cargo_rattle._PROVE_TUNING})
+
+    def test_a_step_that_says_that_it_checks_no_proof_is_no_yes(self):
+        pkg = self.two_files()
+        self.exec.say_on = ("theorem", "note: this build checks no proof, so nothing in it is proved.\n")
+        self.prove_refused(pkg, "said that it checks no proof", status=101)
+
+    def test_a_second_command_in_the_same_target_folder_is_refused(self):
+        pkg = self.two_files()
+        fake = mock.Mock()
+        fake.LOCK_EX, fake.LOCK_NB = 2, 4
+        fake.flock.side_effect = BlockingIOError("held")
+        with mock.patch.dict("sys.modules", {"fcntl": fake}):
+            self.prove_refused(pkg, "another `cargo rattle prove` is running")
+        self.assertEqual(self.exec.calls, [])
+
+    def test_the_yes_says_what_it_does_not_say(self):
+        pkg = self.two_files()
+        status, out, err = self.prove(pkg, "-q")
+        self.assertEqual(status, 0, err)
+        self.assertIn("Proved", err)  # -q hides the steps, never the yes or its note
+        self.assertIn("not itself verified", err)
+        self.assertIn("nothing about whether they say enough", err)
+        self.assertIn("proved a library alone", err)
+
+    def test_a_program_has_no_note_about_a_library_alone(self):
+        pkg = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("library alone", err)
+
+
 class Controls(ProveBase):
     """Each plants a fault in `prove` itself, and shows that the test above it would then fail."""
 
@@ -327,6 +485,34 @@ class Controls(ProveBase):
             got, out, err = self.prove(pkg)
         self.assertEqual(got, 0)
         self.assertIn("Proved", err)
+
+
+class HardeningControls(ProveBase):
+    """Each plants the fault that a `Hardening` test is about, and shows that the test would then fail."""
+
+    def test_without_the_copy_a_changed_file_is_what_the_steps_read(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {"proofs/Lib.antt": "-- the proof\n"})})
+        crate = pkg / "crates" / "sift"
+        read = []
+
+        def after(number):
+            if number == 1:
+                (crate / "proofs" / "Lib.antt").write_text("-- changed\n")
+            command, cwd = self.exec.calls[-1]
+            for word in command:
+                if word.startswith("Lib.antt="):
+                    read.append((cwd / word.partition("=")[2]).read_text())
+        self.exec.after = after
+        with mock.patch.object(cargo_rattle.Prove, "snapshot", lambda self, crate: crate):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertIn("-- changed\n", read)  # the planted fault: the test above would have caught this
+
+    def test_with_the_callers_environment_a_variable_would_reach_the_step(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        with mock.patch.dict(os.environ, {"ANTT_CACHE_DIR": "/poisoned"}), \
+                mock.patch.object(cargo_rattle.Prove, "env", lambda self: dict(os.environ)):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertEqual(self.exec.envs[0].get("ANTT_CACHE_DIR"), "/poisoned")
 
 
 @unittest.skipUnless(os.environ.get("RATTLE_COMPILER") and
