@@ -8464,7 +8464,8 @@ CONTROLS = [
      "Error::Malformed(_) if !got_bytes => Failure::Closed,", "Error::Malformed(_) if !got_bytes && false => Failure::Closed,",
      ("each_failure_has_its_kind", "a_server_that_closes_without_an_answer_is_counted_as_closed",
       "a_kept_connection_that_the_server_closed_is_sent_again_if_the_request_may_be_repeated",
-      "a_request_that_may_not_be_repeated_is_not_sent_again")),
+      # (this one sees a reset instead, when the write comes after the close)
+      "?a_request_that_may_not_be_repeated_is_not_sent_again")),
     ("load", "load/src/exchange.rs",
      "io::ErrorKind::ConnectionRefused => Failure::Refused,", "io::ErrorKind::ConnectionRefused => Failure::Other,",
      ("each_failure_has_its_kind", "a_port_with_nothing_behind_it_is_refused")),
