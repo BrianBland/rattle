@@ -1075,6 +1075,19 @@ class WindowsStarters(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                          done.stderr)
 
+    def test_the_cmd_takes_a_python_from_a_folder_of_path_in_quotes_or_with_slashes(self):
+        python = Path(sys.executable).parent
+        for entry in ('"%s"' % python, str(python).replace("\\", "/"), '"%s/"' % str(python).replace("\\", "/")):
+            for path in (self.path + ";" + entry, self.path + ';"C:\\No Such Folder";' + entry):
+                done = self.start(self.tool / "cargo-rattle.cmd", path, cwd=self.tool)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                                 entry + ": " + done.stderr)
+
+    def test_the_cmd_does_not_take_the_store_stand_in_through_slashes(self):
+        stub, real = self.store_folders()
+        self.refused(self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub).replace("\\", "/"),
+                                cwd=self.tool))
+
     def test_the_cmd_takes_the_python_beside_it_first(self):
         shutil.copytree(Path(sys.executable).parent, self.tool / "python",
                         ignore=shutil.ignore_patterns("Lib", "Scripts", "Doc", "include", "libs", "tcl", "Tools"))
@@ -1163,6 +1176,12 @@ class WindowsStarters(unittest.TestCase):
         self.plant_scripts()
         self.start(exe, self.path + ";" + str(stub) + ";" + str(real))
         self.assertEqual(self.planted(), [])
+        # a folder with slashes, or in quotes, is taken as well
+        python = Path(sys.executable).parent
+        for entry in (str(python).replace("\\", "/"), '"%s"' % python):
+            done = self.start(exe, self.path + ";" + entry, cwd=self.tool)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                             entry + ": " + done.stderr)
 
 
 class StartingTheCompiler(unittest.TestCase):

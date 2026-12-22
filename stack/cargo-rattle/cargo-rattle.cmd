@@ -19,7 +19,8 @@ set "WANT=py.exe"
 set "ARG=-3"
 :search
 set "PY="
-for %%D in ("%PATH:;=" "%") do if not defined PY set "E=%%~D" & call :entry
+set "DIRS=%PATH:"=%"
+for %%D in ("%DIRS:;=" "%") do if not defined PY set "E=%%~D" & call :entry
 if defined PY goto run
 if "%WANT%"=="py.exe" goto trypython
 echo cargo-rattle: this needs Python 3.11 or later: install it from https://www.python.org/downloads/ 1>&2
@@ -36,8 +37,10 @@ if "%WANT%"=="py.exe" "%PY%" -3 "%HERE%cargo-rattle" %*
 if not "%WANT%"=="py.exe" "%PY%" "%HERE%cargo-rattle" %*
 exit /b %ERRORLEVEL%
 :entry
-rem E is one entry of PATH. Only an absolute one counts: a drive and a backslash, or two backslashes.
+rem E is one entry of PATH (the quotes that some installers write are taken out before, and a slash is a backslash).
+rem Only an absolute one counts: a drive and a backslash, or two backslashes.
 if "%E%"=="" exit /b 0
+set "E=%E:/=\%"
 if "%E:~1,2%"==":\" goto absolute
 if "%E:~0,2%"=="\\" goto absolute
 exit /b 0
