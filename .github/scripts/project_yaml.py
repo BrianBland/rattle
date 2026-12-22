@@ -7,7 +7,7 @@
    docs/templates/project-yaml/*.yaml (with --check, fail if it differs).
 2. Check that docs/templates/project-yaml/samples follows every template, with
    the same check_project_yaml.py a project runs on its own root.
-3. Read every *.yaml under docs/project and docs/templates with a real YAML parser (PyYAML,
+3. Read every *.yaml of the project notes (project_dir.PROJECT) and docs/templates with a real YAML parser (PyYAML,
    where it is installed), so that a file that the project's own reader takes but that is not
    YAML is found. Without PyYAML, a strict check of the commonest fault: a value that is not
    in quotes and has `: ` in it.
@@ -17,6 +17,8 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+
+import project_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = ROOT / "docs/templates/project-yaml"
@@ -71,13 +73,13 @@ def plain_value_problems(text, name):
 
 
 def yaml_problems(root=ROOT, use_pyyaml=True):
-    """What a YAML parser says about each *.yaml file under docs/project and docs/templates."""
+    """What a YAML parser says about each *.yaml file of the project notes and docs/templates."""
     try:
         import yaml
     except ImportError:
         yaml = None
     problems = []
-    for folder in ("docs/project", "docs/templates"):
+    for folder in (project_dir.PROJECT, "docs/templates"):
         for path in sorted((root / folder).rglob("*.yaml")):
             text = path.read_text(encoding="utf-8")
             name = path.relative_to(root).as_posix()
