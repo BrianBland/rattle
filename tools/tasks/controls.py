@@ -90,6 +90,16 @@ CONTROLS = [
      "test_bot", "test_somebody_taken_off_by_hand_frees_the_task"),
     (T + "bot.py", '            if self.is_bot(pr["user"]):\n                continue', "            if False:\n                continue",
      "test_bot", "test_a_bot_pull_request_is_ignored"),
+    # --- what a stranger could do
+    (T + "bot.py", '        if origin is c and not (member or self.merged(who) >= ', '        if origin is c and not (member or holder == who or self.merged(who) >= ',
+     "test_bot", "test_a_holder_without_a_merged_pull_request_cannot_make_issues_in_bulk"),
+    (T + "bot.py", '            if self.over_limit(author, n, pr.get("author_association") in MEMBERS):', "            if False:",
+     "test_bot", "test_pull_requests_do_not_go_round_the_limit_of_claims"),
+    (T + "bot.py", "            if e.status in (404, 410):\n                raise Refusal(f\"@{who} `after:", "            if False:\n                raise Refusal(f\"@{who} `after:",
+     "test_bot", "test_a_split_that_waits_for_an_issue_that_does_not_exist_gets_an_answer_and_makes_nothing"),
+    (T + "rules.py", "`after: {defang(tok, 40)}`", "`after: {tok}`", "test_bot", "test_the_answer_to_a_bad_list_mentions_nobody"),
+    (T + "rules.py", "#(\\d{1,9})(?!\\d)", "#(\\d+)", "test_bot", "test_a_number_that_is_no_number_does_not_stop_the_run"),
+    (T + "rules.py", '        line = " ".join(line.split())        #', "        pass        #", "test_rules", "test_no_text_of_a_stranger_takes_long_to_read"),
     # --- board.py: the page that shows who is working on what
     (T + "board.py", '.replace("|", "\\\\|")', "", "test_board", "test_a_strangers_title_can_do_nothing_on_the_page"),
     (T + "board.py", '            and r["user"]["login"] == cfg["bot_login"]]', "            ]",
