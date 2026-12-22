@@ -968,3 +968,5 @@ files:
   - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
   - {"path": "rattle/compiler/traits/proofs/Invariants/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
   - {"path": "rattle/compiler/traits/proofs/Answers/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/typeck/src/checker/calls/function_names.rt", "change": "edited", "why": "A function's name takes no space in a constant either"}
+  - {"path": "rattle/compiler/typeck/src/checker/operators.rt", "change": "edited", "why": "In a constant, the name in `&f as &dyn Fn()` stays a pointer"}
