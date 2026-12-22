@@ -39,39 +39,74 @@ Rattle is a language that looks like Rust and lets you prove what a function pro
 
 ## Get started
 
-Download the preview, `0.1.0-preview.1`, from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1). It holds four archives and a file `SHA256SUMS`: `rattle-x86_64-linux.tar.gz`, `rattle-x86_64-windows.zip`, `antt-x86_64-linux.tar.gz` and `antt-x86_64-windows.zip`. Put the archive you want and `SHA256SUMS` in one folder.
-
-On Linux, check the archive, unpack it, and run a first program. You need an x86-64 processor with AVX2 and Python 3.11 or newer; nothing else.
+On Linux with an x86-64 processor (AVX2) and Python 3.11 or newer:
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS
-tar xzf rattle-x86_64-linux.tar.gz && cd rattle-x86_64-linux
-export PATH="$PWD:$PATH"
-cargo-rattle new hello && cd hello
-cargo-rattle run
+curl -LO https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/rattle-x86_64-linux.tar.gz
+tar xzf rattle-x86_64-linux.tar.gz && export PATH="$PWD/rattle-x86_64-linux:$PATH"
+cargo-rattle new hello && cd hello && cargo-rattle run
 ```
 
-It prints `Hello, Rattle! Twice 21 is 42.` The next step is [Your first proof in Rattle](rattle/docs/FIRST-PROOF.md).
+Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and has known security bugs, so use it only on code that you trust.
 
-On Windows, in PowerShell, you build and run a program. Nothing is proved.
+<details>
+<summary><b>Windows</b></summary>
+
+<br>
+
+In PowerShell. Programs build and run on Windows, but nothing is proved there yet.
 
 ```powershell
-(Get-FileHash rattle-x86_64-windows.zip -Algorithm SHA256).Hash; Select-String rattle-x86_64-windows.zip SHA256SUMS
+curl.exe -LO https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/rattle-x86_64-windows.zip
 Expand-Archive rattle-x86_64-windows.zip -DestinationPath .
 cd rattle-x86_64-windows
 .\build.cmd hello.rt hello.exe
 .\hello.exe
 ```
 
-The two hashes must be the same, apart from capital letters. Windows may warn that the programs are not signed: choose "More info", then "Run anyway".
+Windows may warn that the programs are not signed. Choose "More info", then "Run anyway".
 
-There is no download for the Mac yet. It is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) looks for maintainers. Until then, the compiler runs on a Mac in [a Linux VM](antt/docs/building-on-macos.md).
+</details>
 
-To try AnTT alone, unpack `antt-x86_64-linux.tar.gz` and run `./antt check lib` in it, or unpack `antt-x86_64-windows.zip` and run `.\antt.exe check lib`. Then write [your first proof in AnTT](antt/docs/first-proof.md).
+<details>
+<summary><b>Mac</b></summary>
 
-**The preview is early.** Security bugs in it are known and will be fixed in the next one: do not use it on code you do not trust, or for anything that matters. On Windows nothing is proved. Nothing is signed, so the checksums show that a file is the one published, not who made it. It is not affiliated with or endorsed by Anthropic PBC. The README inside each archive says more.
+<br>
 
-To build AnTT yourself, on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
+There is no download for the Mac yet. It is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) looks for maintainers. Until then, the compiler runs in [a Linux VM](antt/docs/building-on-macos.md).
+
+</details>
+
+<details>
+<summary><b>Check the download</b></summary>
+
+<br>
+
+Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/SHA256SUMS). Put it beside the archive.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+In PowerShell, these two lines must show the same hash, apart from capital letters:
+
+```powershell
+(Get-FileHash rattle-x86_64-windows.zip -Algorithm SHA256).Hash
+Select-String rattle-x86_64-windows.zip SHA256SUMS
+```
+
+Nothing is signed, so the checksums show that a file is the one published, not who made it.
+
+</details>
+
+<details>
+<summary><b>AnTT, the proof checker, on its own</b></summary>
+
+<br>
+
+Download `antt-x86_64-linux.tar.gz` or `antt-x86_64-windows.zip` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
+
+To build it yourself on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 git clone https://github.com/rattle-foundation/rattle
@@ -81,6 +116,8 @@ target/release/antt check lib
 ```
 
 The Rattle compiler [builds from source](rattle/README.md#building-from-source) on Linux too, which takes hours.
+
+</details>
 
 ## Platform support
 
