@@ -444,7 +444,8 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **Block counter 0 is the key's.** `seal` starts the data at block 1, as 2.8 says, and the limit of 2^38 − 64
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
-- **AES-GCM, TLS and the rest** of `crypto` are not proved.
+- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). No code is proved against it yet, and nothing here is proved about constant time.
+- **TLS and the rest** of `crypto` are not proved.
 
 ## The TLS 1.3 key schedule is proved
 

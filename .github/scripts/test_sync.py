@@ -114,6 +114,29 @@ class Sync(unittest.TestCase):
         self.assertIn("nothing to take", lines[0])
 
 
+class OldGit(unittest.TestCase):
+    def test_a_git_without_merge_base_is_told_to_upgrade(self):
+        """git 2.39 has merge-tree --write-tree but not --merge-base: the message names the version that works."""
+        r = build("a\nb\nC\n")
+        self.addCleanup(r.tmp.cleanup)
+        real = S.git
+
+        def old_git(*args, **kw):
+            if args[:1] == ("merge-tree",):
+                done = subprocess.CompletedProcess(args, 129, b"", b"error: unknown option `merge-base=abc'\nusage: git merge-tree")
+                return done
+            return real(*args, **kw)
+
+        lines = []
+        S.git = old_git
+        try:
+            code = S.sync("theirs", cwd=r.dir, table=TABLE, branch="refs/heads/merged", out=lines.append)
+        finally:
+            S.git = real
+        self.assertEqual(code, 2)
+        self.assertIn("sync: this needs git 2.40 or newer (git --version)", lines)
+
+
 class Reviewed(unittest.TestCase):
     """The points a reviewer found on pull request 57, each reproduced first."""
 

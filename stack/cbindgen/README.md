@@ -1,7 +1,7 @@
 # cbindgen
 
 The `cbindgen` command writes a C header for the functions that a crate
-exports (issue #1157), as cbindgen does for Rust.
+exports, as cbindgen does for Rust.
 
 ```
 cbindgen path/to/crate -o include/crate.h

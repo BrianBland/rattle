@@ -1,10 +1,10 @@
 # AnTT
 
-Research preview from Anthropic. Upstream does not accept contributions; this copy, in the [Open Rattle](../README.md) fork, does: see [CONTRIBUTING.md](../CONTRIBUTING.md).
+AnTT is a proof assistant: a program that checks mathematical proofs, and the one that checks the proofs of [Rattle](../README.md). It began as a research preview at Anthropic. Upstream does not accept contributions; this copy, in this project, does: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Copyright 2026 Anthropic PBC
 
-*The rest of this README is from upstream. "We" in it means the AnTT authors at Anthropic, not Open Rattle.*
+*The rest of this README is from upstream. "We" in it means the AnTT authors at Anthropic, not the maintainers of this project.*
 
 AnTT[^1] is a proof assistant implementing predicative [Cartesian cubical type theory](https://www.cambridge.org/core/journals/mathematical-structures-in-computer-science/article/syntax-and-models-of-cartesian-cubical-type-theory/01B9E98DF997F0861E4BA13A34B72A7D). It is most directly inspired by (Cubical) [Agda](https://agda.readthedocs.io/en/latest/getting-started/what-is-agda.html) and [cooltt](https://github.com/RedPRL/cooltt). We use AnTT for the contract and proof layers of [Rattle](../rattle/README.md), our verified Rust-like systems programming language.
 
@@ -58,7 +58,7 @@ total = refl
 
 ## Getting started
 
-You will need [rustup](https://rustup.rs/), which fetches the Rust 1.99 nightly[^4] pinned in `rust-toolchain.toml`, and a C compiler, which is used to build `mimalloc`. We have only extensively tested AnTT on x86-64 Linux and can't vouch for compilation on other targets. In this fork, CI also builds it on macOS arm64 ([building on macOS](docs/building-on-macos.md)) and on Linux arm64 when a pull request changes `antt/`, and tries Windows in experimental lanes. The build takes about 15 minutes and 9 GiB of memory.
+You will need [rustup](https://rustup.rs/), which fetches the Rust 1.99 nightly[^4] pinned in `rust-toolchain.toml`, and a C compiler, which is used to build `mimalloc`. We have only extensively tested AnTT on x86-64 Linux and can't vouch for compilation on other targets. In this project, CI also builds it on macOS arm64 ([building on macOS](docs/building-on-macos.md)) and on Linux arm64 when a pull request changes `antt/`, and tries Windows in experimental lanes. The build takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 cargo build --release -p antt -p antt-core

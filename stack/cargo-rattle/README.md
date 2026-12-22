@@ -150,7 +150,18 @@ that ends has no use for it. A library is built by the compiler's steps (`interf
 `object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface` and `bodies` only,
 into `target/check`: it reads the code and checks its types, which is what a type error needs, and
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
-`target` that is a link is unlinked and what it points to is left alone.
+`target` that is a link is unlinked and what it points to is left alone. `clean --release` with a link
+for `target` or anything above `release` stops and names it. A link inside what `clean` removes is removed
+itself, never followed.
+
+A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
+refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
+`build`, `check` and `run` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
+and its `recheck`), the `packages` folder of a download, `bench` (`target/rattle-bench`) and `fuzz`
+(`target/rattle-fuzz`). A link is also looked for inside the profile folder: there it is removed
+itself, and what it leads to is left alone. These are the person's own choice and are not checked: a
+folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
+named it. `test` and `install` have no target folder.
 
 **A program that calls the C library** (an `unsafe extern "C"` block, as `getpid` or `__errno_location`)
 cannot be linked by the compiler alone: it needs an image, a program with the C library in it, which the

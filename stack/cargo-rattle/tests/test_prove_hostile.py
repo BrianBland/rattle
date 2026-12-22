@@ -55,7 +55,7 @@ class Target(ProveBase):
         self.assertEqual(victim.read_text(), "mine", err)
         self.assertNotIn("Traceback", err)
 
-    def test_a_link_in_the_place_of_the_proof_folder_is_replaced_and_not_followed(self):
+    def test_a_link_in_the_place_of_the_proof_folder_is_refused_and_not_followed(self):
         pkg = self.pkg()
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
@@ -66,7 +66,8 @@ class Target(ProveBase):
         self.assertNotIn("Traceback", err)
         self.assertEqual((elsewhere / "keep").read_text(), "mine")
         self.assertEqual(sorted(os.listdir(elsewhere)), ["keep"], "something was written through the link")
-        self.assertEqual(status, 0, err)
+        self.assertEqual(status, 1, err)
+        self.assertIn("is a link", err)
 
 
 class Crate(ProveBase):

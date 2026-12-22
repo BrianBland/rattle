@@ -81,6 +81,8 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`monitoring`](monitoring/README.md) | Cloud logs and metrics ingestion for Google Cloud Monitoring, AWS CloudWatch and Azure Monitor | `crypto`, `datetime`, `json`, `client`, `object-store` |
 | [`aws`](aws/README.md) | SQS, DynamoDB, the Redshift Data API and Bedrock: signed calls to the host of the region, one JSON request each | `crypto`, `json`, `client`, `object-store` |
 | [`aws-live`](aws-live/README.md) | One check of each AWS client against a real account | the clients it checks |
+| [`google`](google/README.md) | Cloud Firestore and BigQuery: documents, and statements with named parameters, with a token that the caller gives | `json`, `client` |
+| [`google-live`](google-live/README.md) | One check of each Google Cloud client against a real project | the clients it checks |
 
 `cloud` is build files, not a Rust crate, so `test.sh` doesn't list it.
 
@@ -135,6 +137,8 @@ python3 -B stack/app/test.py  # a browser test; stack/chrome.py drives headless 
 python3 -B stack/image/test.py  # random PNG and JPEG files read here and by Pillow and ImageMagick
 python3 -B stack/guide/test.py  # GUIDE.md against the real program (PostgreSQL too when PGHOST is set)
 ```
+
+You need a stable `rustc` (1.100 worked) and Node.js on your `PATH`: the tests of `ui` and `rpc` run it, and `stack/test.sh` stops at the first crate that fails, so a machine without Node.js stops at `ui`. A test of one crate, such as `stack/test.sh json`, needs only `rustc`.
 
 Pass crate folder names to select which test suites run. The script then
 builds only those crates and the ones they use.

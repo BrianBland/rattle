@@ -2,6 +2,8 @@
 
 This page takes you from the download to a function that the compiler has proved, in about fifteen minutes. You need to know a little Rust. You do not need to have seen a proof.
 
+This page is for Rattle: you prove a Rust-like function with the compiler. To learn AnTT, the proof language, with no compiler, see [Your first proof in AnTT](../../antt/docs/first-proof.md).
+
 A normal compiler checks that your code is well formed. Rattle can also check that your code does what you say it does, for every input and not only the ones you tried. You say it in a contract, a promise written above the function. Rattle's checker reads the code and the contract, and answers yes or no.
 
 Each command and each output below was run on a clean Ubuntu 24.04 with no network. Your paths and times will differ. A line that is only `...` means that lines were left out here. Links lead to files of the repository on GitHub, and not into the download.

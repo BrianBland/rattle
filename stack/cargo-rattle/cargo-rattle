@@ -3874,6 +3874,7 @@ def cmd_bench(args):
         die("the package depends on %s, which is not a crate of this package or of the compiler's "
             "std, so its benchmarks cannot be built here" % ", ".join(unknown))
     folder = package.joinpath(*_BENCH_FOLDER)
+    refuse_links(package, folder)
     folder.mkdir(parents=True, exist_ok=True)
     encoding = getattr(sys.stdout, "encoding", None)
     micro = "\u00b5" if _printable("\u00b5", encoding) == "\u00b5" else "u"
@@ -4178,6 +4179,7 @@ def _fuzz_build(package, name, file, args):
         die("the package depends on %s, which is not a crate of this package or of the compiler's "
             "std, so its fuzz targets cannot be built here" % ", ".join(unknown))
     work = package.joinpath(*_FUZZ_WORK, name)
+    refuse_links(package, work)
     work.mkdir(parents=True, exist_ok=True)
     program = work / "target.bin"
     command = app_command(compiler, crates, sorted(crates), file, program)
@@ -5414,6 +5416,7 @@ def _package_entry(project, name, entry, args):
             die("the entry for %r in `packages`: a name has only lowercase letters and digits, and a "
                 "version three numbers, as in 1.2.3, not %r" % (name, entry["version"]))
         folder = target_dir(project, args) / "packages" / ("%s-%s" % (name, entry["version"]))
+        guard(project, folder.parent)  # the folder itself, if a link, is put away by _unpacked_package
         source = entry["url"]
         _unpacked_package(name, entry, folder, args)
     else:
@@ -5445,9 +5448,73 @@ def find_manifest(manifest_path):
     return folder / MANIFEST
 
 
-def target_dir(project, args):
-    return Path(args.target_dir).resolve() if getattr(args, "target_dir", None) \
-        else project.folder / "target"
+def is_link(path):
+    """Whether `path` is a link: a symbolic link, or on Windows a junction or any other reparse point."""
+    path = Path(path)
+    if path.is_symlink():
+        return True
+    if os.name == "nt":
+        try:
+            return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except OSError:
+            return False
+    return False
+
+
+def refuse_links(base, path):
+    """Stops when a link is anywhere on `path` below the folder `base`: a command that writes or
+    deletes there would do it where the link leads, and a project that is cloned can bring a
+    `target` that leads to a folder of yours. The links of `base` and above are the user's own."""
+    here = Path(base)
+    for part in Path(path).relative_to(base).parts:
+        here = here / part
+        if is_link(here):
+            die("%s is a link, and this command writes and deletes below it, so it would do that "
+                "where the link leads. Remove the link, or name another folder with --target-dir" % here)
+
+
+def guard(project, path):
+    """The one place that a folder below `target` is checked before a command creates, writes or
+    deletes in it: no part of `path` below the project's folder is a link. A folder outside the
+    project is the person's own choice (`--target-dir`), and is not checked."""
+    try:
+        Path(path).relative_to(project.folder)
+    except ValueError:
+        return Path(path)
+    refuse_links(project.folder, path)
+    return Path(path)
+
+
+def remove_link(path):
+    """Remove the link at `path` itself, never what it leads to (a junction is a folder to the system)."""
+    if os.name == "nt" and is_link(path) and not Path(path).is_symlink():
+        os.rmdir(path)
+    else:
+        os.unlink(path)
+
+
+def drop_links_below(root):
+    """Remove every link below the folder `root` (itself not followed), so that a delete or a count of
+    what is there cannot reach a file that is not in it. `root` must not be a link."""
+    stack = [root]
+    while stack:
+        with os.scandir(stack.pop()) as entries:
+            for entry in list(entries):
+                if is_link(entry.path):
+                    remove_link(entry.path)
+                elif entry.is_dir(follow_symlinks=False):
+                    stack.append(entry.path)
+
+
+def target_dir(project, args, check=True):
+    """The target folder: --target-dir (taken as the person's own choice), else `target` of the
+    project, which must have no link on its path unless `check` is off (`clean` only unlinks)."""
+    if getattr(args, "target_dir", None):
+        return Path(args.target_dir).resolve()
+    target = project.folder / "target"
+    if check:
+        refuse_links(project.folder, target)
+    return target
 
 
 def load_project(args):
@@ -5586,6 +5653,7 @@ class Build:
         self.profile = "release" if self.release else "debug"
         self.target = target_dir(self.project, args)
         self.out = self.target / ("check" if mode == "check" else self.profile)
+        guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
         self.started = time.monotonic()
         self.announced = []
         self.drop_links()
@@ -5597,13 +5665,13 @@ class Build:
         what is not a plain file or folder in the folders that a build uses is removed (the link itself,
         and never what it leads to)."""
         for folder in (self.out, self.out / ".fingerprint"):
-            if folder.is_symlink():
-                folder.unlink()
             if not folder.is_dir():
                 continue
             for path in folder.iterdir():
                 mode = os.lstat(path).st_mode
-                if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                if is_link(path):
+                    remove_link(path)
+                elif not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                     path.unlink()
 
     # the options that every step of one build shares
@@ -5806,6 +5874,14 @@ class Build:
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
+        if upto == "object" and self.release and self.compiler.windows:
+            # `object -O3 --target x86_64-windows` is taken by the compiler, and reads the exports of every
+            # library crate below it, as for Linux: the baseline generator, which a dev build uses, does not.
+            lacking = [lib + ".rtg" for lib in libs if not (std / (lib + ".rtg")).is_file()]
+            if lacking:
+                die("--release of a library for Windows is built at -O3, which reads the exports of the "
+                    "standard library, and this package's std folder has no %s: build without --release, "
+                    "or use a package that has them" % ", ".join(lacking))
         for name in order:
             crate = self.project.crates[name]
             below = [n for n in crate_order(self.project, [name]) if n != name]
@@ -5832,8 +5908,8 @@ class Build:
                 [exe, "bodies"] + common + ["--output", self.path(outs[".rtb"]),
                                             "--export-output", self.path(outs[".rtg"])]
                 + interfaces + [root]]
-            if upto == "object" and self.compiler.windows:
-                # the baseline generator, the only one for Windows, takes the crate's source
+            if upto == "object" and self.compiler.windows and not self.release:
+                # the baseline generator, which a dev build uses for Windows, takes the crate's source
                 commands.append([exe, "object", "--baseline"] + common
                                 + ["--output", self.path(outs[".rto"])] + interfaces + [root])
             elif upto == "object":
@@ -6148,6 +6224,7 @@ class Prove:
         self.kit = Kit.load(self.compiler)
         self.target = target_dir(self.project, args)
         self.out = self.target / "prove"
+        guard(self.project, self.out)
         self.threads = getattr(args, "jobs", None) or os.cpu_count() or 1
         self.started = time.monotonic()
         self.planned = self.ran = 0
@@ -6194,7 +6271,7 @@ class Prove:
     # --- the standard library, from the kit or checked again
     def recheck_library(self):
         """Replay the kit's recipe from its texts: the logic, then each library crate."""
-        work = self.out / "recheck"
+        work = guard(self.project, self.out / "recheck")
         if work.exists():
             shutil.rmtree(work)
         bin_dir = work / _PROVE_BIN
@@ -6659,24 +6736,30 @@ def _same_drive(path):
 
 def cmd_clean(args):
     project = load_project_for_clean(args)
-    target = target_dir(project, args)
-    if args.release:
-        target = target / "release"
-    if not target.exists() and not target.is_symlink():
+    target = target_dir(project, args, check=False)
+    doomed = target / "release" if args.release else target
+    # What is above the folder to remove must not be a link: the delete would go where it leads. The
+    # folder itself may be one, and then only the link is removed.
+    guard(project, doomed.parent)
+    if not os.path.lexists(doomed):
         say("Removed", "0 files", False)
         return
     files, size = 0, 0
-    if target.is_symlink() or not target.is_dir():
-        target.unlink()
+    if is_link(doomed) or not doomed.is_dir():
+        if is_link(doomed):
+            remove_link(doomed)
+        else:
+            doomed.unlink()
     else:
-        for path in target.rglob("*"):
-            if path.is_file() and not path.is_symlink():
+        drop_links_below(doomed)  # a link inside is removed itself, and nothing is read or deleted through it
+        for path in doomed.rglob("*"):
+            if path.is_file():
                 files += 1
                 size += path.stat().st_size
         if sys.version_info >= (3, 12):
-            shutil.rmtree(target, onexc=_make_writable)
+            shutil.rmtree(doomed, onexc=_make_writable)
         else:
-            shutil.rmtree(target, onerror=_make_writable)
+            shutil.rmtree(doomed, onerror=_make_writable)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
 
 

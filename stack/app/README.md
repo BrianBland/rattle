@@ -1,7 +1,7 @@
 # app
 
-The `app` command creates, serves and bundles a web app (issue #264), and
-packages a desktop program as a macOS app or a Linux `.deb` (issue #355). It
+The `app` command creates, serves and bundles a web app, and
+packages a desktop program as a macOS app or a Linux `.deb`. It
 uses `files` to serve, `server` for the socket and `assets` for the hashed
 names, and `compress` for a `.deb`. Standard library only.
 
@@ -25,7 +25,7 @@ An app's folder has its pages at the top (`index.html` and any other
 - `serve` listens on 127.0.0.1 only. A path that ends in `/` gets that
   folder's `index.html`; everything else is `files`, which never leaves the
   folder and hides dot files.
-- `serve` reloads hot (issue #263). Each page gets a small script that
+- `serve` reloads hot. Each page gets a small script that
   listens on `/__app/changes`; the server looks at the folder four times a
   second. A changed style sheet is swapped in place, a changed page patches
   only the text and attributes that changed (so what your scripts did stays),
@@ -38,7 +38,7 @@ An app's folder has its pages at the top (`index.html` and any other
   page that names a missing asset stops the bundle before any page is
   written. The bundle expects the site at the root of its host, as the
   import map names `/assets/`.
-- `completions bash|zsh|fish` prints a script (issue #1161) that completes the
+- `completions bash|zsh|fish` prints a script that completes the
   commands, their options, folders and the shells' names. For bash, add
   `eval "$(app completions bash)"` to `~/.bashrc`. For zsh, add
   `eval "$(app completions zsh)"` to `~/.zshrc` after `compinit`. For fish,

@@ -1,7 +1,6 @@
 # docs
 
-The `docs` command writes API pages from a crate's doc comments (issue
-#246), as rustdoc does for Rust. It reads the text only, so it works on a
+The `docs` command writes API pages from a crate's doc comments, as rustdoc does for Rust. It reads the text only, so it works on a
 crate that does not compile yet.
 
 ```
