@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_apps, ecs, fly, kubernetes, oci_container, registry, App, DeployError, Registry, RegistryError};
+use crate::{cloud_run, container_apps, ecs, fly, kubernetes, oci_container, registry, schedule, App, DeployError, Registry, RegistryError, Schedule, ScheduleError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -363,4 +363,34 @@ fn registry_refuses_invalid_inputs_and_is_deterministic() {
     assert_eq!(registry::ecr_lifecycle_json(&reg), registry::ecr_lifecycle_json(&reg));
     assert_eq!(registry::acr_json(&reg), registry::acr_json(&reg));
     assert_eq!(registry::ocir_json(&reg, compartment), registry::ocir_json(&reg, compartment));
+}
+
+
+#[test]
+fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
+    let job = Schedule::new("nightly", "my-gcp-project", "0 2 * * *", "https://example.com/run")
+        .unwrap()
+        .method("GET")
+        .unwrap()
+        .region("europe-west1")
+        .unwrap()
+        .timezone("Europe/Paris")
+        .unwrap()
+        .retries(5)
+        .unwrap();
+    let json = schedule::cloud_scheduler_json(&job);
+    assert_eq!(
+        json,
+        "{\n  \"name\": \"projects/my-gcp-project/locations/europe-west1/jobs/nightly\",\n  \"schedule\": \"0 2 * * *\",\n  \"timeZone\": \"Europe/Paris\",\n  \"httpTarget\": {\n    \"uri\": \"https://example.com/run\",\n    \"httpMethod\": \"GET\"\n  },\n  \"retryConfig\": {\n    \"retryCount\": 5\n  }\n}\n"
+    );
+    assert!(json.contains("\n  \"retryConfig\": {\n"));
+    assert!(!json.contains("    \"retryConfig\""));
+    assert_eq!(job.clone().retries(6), Err(ScheduleError::BadRetries(6)));
+    assert!(matches!(Schedule::new("Bad", "my-gcp-project", "0 2 * * *", "https://a.test"), Err(ScheduleError::BadName(_))));
+    assert!(matches!(Schedule::new("ok", "short", "0 2 * * *", "https://a.test"), Err(ScheduleError::BadProject(_))));
+    assert!(matches!(Schedule::new("ok", "my-gcp-project", "0 2 * *", "https://a.test"), Err(ScheduleError::BadCron(_))));
+    assert!(matches!(Schedule::new("ok", "my-gcp-project", "0 2 * * *", "http://a.test"), Err(ScheduleError::BadUrl(_))));
+    assert!(matches!(job.clone().method("DELETE"), Err(ScheduleError::BadMethod(_))));
+    assert!(matches!(job.clone().region("bad region"), Err(ScheduleError::BadRegion(_))));
+    assert!(matches!(job.timezone("UTC\"\n"), Err(ScheduleError::BadTimeZone(_))));
 }
