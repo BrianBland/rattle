@@ -104,7 +104,7 @@ Proofs are checked by AnTT, so a generated proof that passes is fine. A generate
 
 ## Checks to run before a PR
 
-A pull request has three checks. `ci` runs the repository's scripts, their tests, links, names, Windows paths, formatting and the notes; `python3 tools/check.py` runs most of it on your machine. One builds AnTT and checks its standard library, and one runs `stack/test.sh`. AnTT's own tests, the Rattle compiler, its library and their proofs do not run there yet: what you changed there you run yourself, as in the table, and you say in the PR what you ran and what you did not.
+A pull request has one required check, `ci-ok`, and the description check. `ci-ok` is green only when every job that had to run did run and passed. First comes a stage of about six minutes: the repository's scripts and their tests, links, names, Windows paths, formatting, workflow lint, and the tests of the crates your change can reach. `python3 tools/check.py` runs that stage on your machine. Only then do the heavy jobs start, and only for the paths you touched: AnTT's release build and the proofs of its standard library, AnTT's test shards, `stack/` and its planted bugs. The longest AnTT tests and the landing gate run in the merge queue. The Rattle compiler, its library and their proofs do not run in CI yet: what you changed there you run yourself, as in the table, and you say in the PR what you ran and what you did not.
 
 | Change | Run |
 |---|---|

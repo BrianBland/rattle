@@ -35,7 +35,6 @@
   ".github/workflows/ci-report.yml",
   ".github/workflows/ci-sweep.yml",
   ".github/workflows/claim.yml",
-  ".github/workflows/codeql.yml",
   ".github/workflows/landing.yml",
   ".github/workflows/pages.yml",
   ".github/workflows/pr-closed.yml",

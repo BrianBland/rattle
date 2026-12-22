@@ -57,6 +57,17 @@ def run(step):
     return code, out, time.time() - start
 
 
+def tail(out, lines=60, width=400):
+    """The last lines of a step's output, each cut to a width, with a note when anything was left out.
+    GitHub takes 1,024 KB of summary and drops all of it past that, so a step that prints one huge line must not."""
+    rows = out.rstrip().splitlines()
+    kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]
+    cut = len(rows) - len(kept)
+    if cut > 0:
+        kept.insert(0, f"... ({cut} earlier lines left out)")
+    return kept or [""]
+
+
 def report(steps, runner=None, say=None, strict=False):
     """Run each step. Returns (failed, not_run, results); a missing tool is a failure when strict (CI)."""
     runner, say = runner or run, say or print
@@ -72,7 +83,7 @@ def report(steps, runner=None, say=None, strict=False):
         results.append((step, "ok" if code == 0 else "failed", out, took))
         if code:
             failed.append(step)
-            say("    " + "\n    ".join(out.rstrip().splitlines()[-40:]))
+            say("    " + "\n    ".join(tail(out)))
             say(f"    run it alone: python3 tools/check.py --only {step.id}")
     return failed, skipped, results
 
@@ -87,7 +98,7 @@ def summary(results, head, group=None):
         lines += ["", "### What to run on your machine", ""]
         for s, out in bad:
             lines += [f"**{s.name}**: `python3 tools/check.py --only {s.id}`", "",
-                      "```", *(out.rstrip().splitlines()[-25:] or [""]), "```", ""]
+                      "```", *tail(out), "```", ""]
         lines.append(f"The whole first stage: `python3 tools/check.py` (commit {head}).")
     return "\n".join(lines) + "\n"
 

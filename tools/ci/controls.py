@@ -28,6 +28,11 @@ CI = "tools/ci/"
 WF = ".github/workflows/ci.yml"
 
 CONTROLS = [
+    # --- check.py: a failing step must not fill the summary past what GitHub takes
+    ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
+     "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
+    ("tools/check.py", "rows[-lines:]]\n    cut =", "rows]\n    cut =",
+     "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
     # --- gate.py: the one required check
     # A required job that was skipped passes.
     (CI + "gate.py", "        elif job in required and result != PASSED:", "        elif job in required and result == \"failure\":",

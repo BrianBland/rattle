@@ -348,6 +348,17 @@ jobs:
           m = re.search(r"library `std`: (\d+) module\(s\) \((\d+) unchanged, loaded from the cache", open(sys.argv[1]).read())
           sys.exit(0 if m and m[1] == m[2] else "the second check did not load every module of std from the cache")
           PY
+      - name: A false proof is refused
+        # Without this, a checker that accepts everything would pass the step above.
+        run: |
+          mkdir -p "$RUNNER_TEMP/false/src"
+          printf '{"name": "refused", "mounts": {"std": "%s/lib", "native": "%s/lib/native"}, "native-extensions": ["nat"]}\n' "$PWD" "$PWD" > "$RUNNER_TEMP/false/antt-project.json"
+          printf 'from Prim.Native.Nat use ◌+◌\nfrom std.Path use refl, ◌≡◌\n\nsum : 2 + 2 ≡ %s\nsum = refl\n' 4 > "$RUNNER_TEMP/false/src/Lib.antt"
+          ./target/release/antt check "$RUNNER_TEMP/false/src"
+          sed -i 's/≡ 4/≡ 5/' "$RUNNER_TEMP/false/src/Lib.antt"
+          status=0
+          ./target/release/antt check "$RUNNER_TEMP/false/src" || status=$?
+          if [ "$status" != 1 ]; then echo "2 + 2 = 5 was not refused (exit status $status, expected 1)"; exit 1; fi
       - name: The first-proof tutorial shows what antt really prints
         run: python3 ../.github/scripts/first_proof.py target/release/antt
 

@@ -51,6 +51,8 @@ The one exception is the pull request that brings `tools/ci/` itself: its base h
 
 The plan names the Bazel packages and the Lean models a change reaches, and the summary says "not run in CI yet" next to them: no job builds or checks either, so a broken proof in `rattle/` or in a model is not caught by `ci-ok`. The tool that runs the proofs a change reaches is issue 23.
 
+The `stack/` jobs build with the `rustc` that the runner image carries, not with a pinned release: `stack/` has no toolchain file, and the version that builds it cleanly is not recorded anywhere yet. A new Rust release can therefore turn a `stack/` job red without a change here. Each job prints `rustc --version` first, so the log says which one it was. Pinning it is one `rustup toolchain install` line and an environment variable once a version is chosen on purpose.
+
 ## Who approves
 
 The ruleset asks for a pull request, the required checks (`ci-ok`, `description`), no deletion, no force push and the merge queue. It does not say who approves: that is in GOVERNANCE.md, and the approval settings of the ruleset are off. Enforcing it for the trusted paths is the open step: a small change of its own after the governance change, because `CODEOWNERS` has to lose its `*` line first; then `require_code_owner_review` can be turned on in `rulesets/main.json`.

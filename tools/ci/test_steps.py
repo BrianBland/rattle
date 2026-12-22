@@ -57,6 +57,17 @@ class Steps(unittest.TestCase):
         self.assertIn("python3 tools/check.py --only naming", md)
         self.assertIn("boom", md)
 
+    def test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes(self):
+        step = S.Step("naming", "repo", "names", ["x"])
+        out = "".join(f"line {i}\n" for i in range(500)) + "p" * 4_000_000 + "\n" + "last\n"
+        _, _, results = C.report([step], runner=lambda s: (1, out, 0.1), say=lambda *_: None)
+        md = C.summary(results, "abc", "repo")
+        self.assertLess(len(md.encode()), 64 * 1024)
+        self.assertIn("last", md)
+        self.assertIn("more characters", md)
+        self.assertIn("earlier lines left out", md)
+        self.assertNotIn("line 0\n", md)
+
     def test_a_green_run_has_no_failure_section(self):
         _, _, results = C.report([S.Step("a", "repo", "a", ["x"])], runner=lambda s: (0, "", 0.1), say=lambda *_: None)
         self.assertNotIn("What to run", C.summary(results, "abc", "repo"))

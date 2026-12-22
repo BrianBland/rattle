@@ -212,9 +212,9 @@ class Table(unittest.TestCase):
         tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n"))
         for prefix in table["drop_prefixes"]:
             self.assertTrue(prefix.endswith("/"), prefix)
-            self.assertFalse([p for p in tracked if p.startswith(prefix)], prefix)
+            self.assertFalse(any(p.startswith(prefix) for p in tracked), prefix)
         for path in table["drop_files"] + table["ours"]:
-            self.assertNotIn(path, tracked)
+            self.assertFalse(path in tracked, path)
 
 
 if __name__ == "__main__":
