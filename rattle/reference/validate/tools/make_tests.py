@@ -19,7 +19,11 @@ def definition(name):
 
 def balanced(s, i):
     """index just after the parenthesized group that starts at s[i]"""
-    assert s[i] == '('
+    if s[i] != '(':
+        j = i
+        while j < len(s) and s[j] not in ' )':
+            j += 1
+        return j
     d = 0
     for j in range(i, len(s)):
         if s[j] == '(':

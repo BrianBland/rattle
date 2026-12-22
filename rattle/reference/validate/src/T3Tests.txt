@@ -20,3 +20,10 @@ looped	ok_looped_m7	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.gt 
 looped	ok_looped_m8	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.constant (Mir.int Mir.u32) 1)))
 looped	ok_looped_m9	mutant	assignment dropped: (Mir.assign 1 (Mir.operand (Mir.copy 2)))
 looped	ok_looped_m10	mutant	branches swapped
+early	ok_early	function	
+early	ok_early_m0	mutant	operator lt -> le
+early	ok_early_m1	mutant	operands of lt swapped
+early	ok_early_m2	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+early	ok_early_m3	mutant	assignment dropped: (Mir.assign 4 (Mir.operand (Mir.copy 1)))
+early	ok_early_m4	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 0)))
+early	ok_early_m5	mutant	branches swapped
