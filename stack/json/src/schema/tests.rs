@@ -307,7 +307,6 @@ fn malformed_schemas_are_refused() {
     assert_eq!(refused(r##"{"enum":"x"}"##).why, "enum must be a non-empty array");
     assert_eq!(refused(r##"{"required":"a"}"##).why, "required must be an array of strings");
     assert_eq!(refused(r##"{"required":[1]}"##).why, "required must be an array of strings");
-    assert_eq!(refused(r##"{"required":[]}"##).why, "required must not be an empty array");
     assert_eq!(refused(r##"{"required":["a","a"]}"##).why, "required lists a property twice");
     assert_eq!(refused(r##"{"properties":5}"##).why, "properties must be an object of schemas");
     assert_eq!(refused(r##"{"properties":{"a":5}}"##).why, "not a schema: expected an object or a boolean");
@@ -535,4 +534,13 @@ fn deep_values_are_refused_when_the_schema_is_read() {
     }
     let doc = Value::Object(vec![("const".to_string(), deep)]);
     assert_eq!(Schema::read(&doc).unwrap_err().why, "value nested too deep");
+}
+
+#[test]
+fn an_empty_required_is_read_and_requires_nothing() {
+    // Draft 2019-09 and 2020-12 allow `required: []`; generators write it for an object with nothing required.
+    let schema = Schema::read(&decode(r##"{"type":"object","required":[]}"##).unwrap()).unwrap();
+    assert!(schema.validate(&decode("{}").unwrap()).is_empty());
+    assert!(schema.validate(&decode(r#"{"a":1}"#).unwrap()).is_empty());
+    assert!(!schema.validate(&decode("[]").unwrap()).is_empty());
 }
