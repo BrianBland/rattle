@@ -1,6 +1,6 @@
 # stack
 
-Open Rattle's own libraries for building whole apps in Rattle: the front end, the back end and the cloud side. Each one is its own crate in its own folder, so a change to one never touches another, and the repository root stays tidy.
+Open Rattle's libraries for building apps in Rattle: front end, back end and cloud side. Each is a separate crate in its own folder.
 
 **Almost nothing in `stack/` is proved yet.** Only the parts of `crypto` that its [README](crypto/README.md#read-this-first) names as proved have a theorem behind them; everything else is plain Rust held to its tests. `crypto` is also checked against RFC test vectors and part of Wycheproof, and `tls` against RFC 8448 and recorded OpenSSL sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. Apart from its head reader, which is proved (below), the request parser of `http` is compared with the proved grammar of [`rattle/examples/http`](../rattle/examples/http/README.md) case by case, which is a test, not a proof. The rest of what Open Rattle proves is under `rattle/`: the compiler, the standard library and its example programs, whose documents say where the proofs stop, as on the Windows target. Proving the rest of the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
 
@@ -41,7 +41,7 @@ Open Rattle's own libraries for building whole apps in Rattle: the front end, th
 | [`middleware`](middleware/README.md) | Layers around handlers (a function from handler to handler), CORS, gzip and a rate limit with `429` and `Retry-After` | `http`, `server`, `compress` | [#276](https://github.com/openrattleorg/rattle/issues/276) |
 | [`no-panic`](no-panic/README.md) | A scan of a source file for what can panic (`unwrap`, `expect`, panicking macros, indexing), to keep request handlers free of it: a panic aborts a program built with Rattle | | |
 | [`notes`](notes/README.md) | Example app with accounts: sign up, sign in and out, notes of each account in a database file, a page and a JSON API, a binary | `ui`, `http`, `json`, `server`, `crypto`, `session`, `db`, `auth`, `middleware` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
-| [`cloud`](cloud/README.md) | A 300 KB container of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` | [#70](https://github.com/openrattleorg/rattle/issues/70) |
+| [`cloud`](cloud/README.md) | A container image of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` | [#70](https://github.com/openrattleorg/rattle/issues/70) |
 | [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run and Kubernetes from one app description, non-root and read-only | | [#286](https://github.com/openrattleorg/rattle/issues/286) |
 | [`cbindgen`](cbindgen/README.md) | The `cbindgen` command: a C header for the functions that a crate exports, which compiles alone as C and as C++ | | [#1157](https://github.com/openrattleorg/rattle/issues/1157) |
 | [`serverless`](serverless/README.md) | Runs the same router as an AWS Lambda function behind a function URL or API Gateway | `http`, `json`, `server`, `client` | [#287](https://github.com/openrattleorg/rattle/issues/287) |
@@ -69,7 +69,7 @@ Open Rattle's own libraries for building whole apps in Rattle: the front end, th
 
 | Rule | Why |
 |---|---|
-| Rattle's Rust dialect (`.rs`), standard library only | rustc builds it today; renamed to `.rt`, Rattle proves it |
+| Rattle's Rust dialect (`.rs`), standard library only | rustc and the Rattle compiler (`stack/rattle.sh`) build it today, unproved; with contracts added, Rattle can prove it later |
 | A crate uses only the crates listed before it in `test.sh` | Dependencies go one way, with no cycles |
 | Pure code apart from I/O, and I/O kept in its own crate | Pure code can be proved; I/O is stated as trusted |
 | Each claim in a module's doc has a test in `tests.rs` | Tests now, contracts later |
