@@ -7,6 +7,7 @@ load("//tests:defs.bzl", "PANICKED", "program_test")
 program_test(
     name = "exit",
     srcs = ["exit.rt"],
+    const_eval = True,
     interpret = False,
     output = "exit.stdout",
     root = "exit.rt",
@@ -26,6 +27,7 @@ program_test(
 program_test(
     name = "variables",
     srcs = ["variables.rs"],
+    const_eval = True,
     output = "variables.stdout",
     root = "variables.rs",
     deps = ["//library/std"],

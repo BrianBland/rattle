@@ -119,6 +119,7 @@ program_test(
 program_test(
     name = "wrapper_methods",
     srcs = ["wrapper_methods.rt"],
+    const_eval = True,
     output = "wrapper_methods.stdout",
     root = "wrapper_methods.rt",
     deps = ["//library/std"],

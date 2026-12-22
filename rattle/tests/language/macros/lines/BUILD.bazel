@@ -7,6 +7,7 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "lines",
     srcs = ["main.rs"],
+    const_eval = True,
     output = "main.stdout",
     root = "main.rs",
     deps = ["//library/std"],
