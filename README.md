@@ -8,11 +8,12 @@
   <a href="antt/docs/first-proof.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-proof-dark.svg"><img src="docs/images/readme/button-proof-light.svg" height="36" alt="First proof"></picture></a>
   <a href="#platform-support"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-platforms-dark.svg"><img src="docs/images/readme/button-platforms-light.svg" height="36" alt="Platforms"></picture></a>
   <a href="#roadmap"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-roadmap-dark.svg"><img src="docs/images/readme/button-roadmap-light.svg" height="36" alt="Roadmap"></picture></a>
+  <a href="https://discord.gg/AAUDYuWYb2"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-discord-dark.svg"><img src="docs/images/readme/button-discord-light.svg" height="36" alt="Discord"></picture></a>
 </p>
 
 Rattle is a language that looks like Rust and lets you prove what a function promises, for every input. This project is a group of volunteers, not a registered foundation, and everyone can contribute.
 
-> **Where this comes from.** Anthropic created [Rattle](https://github.com/anthropics/rattle) and released it under Apache 2.0. This project continues it with a direction of its own: the core first. It carries on work from [Open Rattle](https://github.com/openrattleorg/rattle), a community fork where [@AlxcBTW](https://github.com/AlxcBTW), who leads this project, was the second most active contributor, with 233 merged pull requests. Thank you to everyone whose work is in this history. Neither Anthropic nor Open Rattle is affiliated with this project or endorses it. Issue numbers like #16 below still lead to Open Rattle's tracker; ours replace them soon.
+> **Where this comes from.** Anthropic created [Rattle](https://github.com/anthropics/rattle) and released it under Apache 2.0. This project continues it with a direction of its own: the core first. It carries on work from [Open Rattle](https://github.com/openrattleorg/rattle), a community fork where [@AlxcBTW](https://github.com/AlxcBTW), who leads this project, was the second most active contributor, with 233 merged pull requests. Thank you to everyone whose work is in this history. Neither Anthropic nor Open Rattle is affiliated with this project or endorses it.
 
 <p>
 <picture>
@@ -115,16 +116,18 @@ Numbers count finished features. Click a symbol to follow the work or join it. O
 
 | Part | Works today | Being built |
 |:--|:--|:--|
-| **Language**<br>67&nbsp;of&nbsp;78 | Generics, traits, closures, async, threads, macros, C calls | [11 open features](FUNCTIONALITY-CHECKLIST.yaml) |
+| **Language**<br>67&nbsp;of&nbsp;78 | Generics, traits, closures, async, threads, macros, C calls | [11 open features](docs/project/FUNCTIONALITY-CHECKLIST.yaml) |
 | **Standard&nbsp;library**<br>40&nbsp;of&nbsp;45 | Collections, files, network, time, locks, SIMD | [every&nbsp;method](https://github.com/openrattleorg/rattle/issues/881), [contracts](https://github.com/openrattleorg/rattle/issues/235), [allocators](https://github.com/openrattleorg/rattle/issues/238) |
-| **Compiler**<br>6&nbsp;of&nbsp;15 | Optimized builds, clear errors, an interpreter that finds undefined behavior | [downloads](https://github.com/openrattleorg/rattle/pull/1052), [LLVM&nbsp;backend](https://github.com/openrattleorg/rattle/issues/779) |
+| **Compiler**<br>6&nbsp;of&nbsp;15 | Optimized builds, clear errors, an interpreter that finds undefined behavior | [LLVM&nbsp;backend](https://github.com/openrattleorg/rattle/issues/779) |
 | **Proofs**<br>4&nbsp;of&nbsp;8 | Contracts, no undefined behavior, down to the machine code | [ARM64&nbsp;model](https://github.com/openrattleorg/rattle/issues/7) |
 | **Tools**<br>10&nbsp;of&nbsp;27 | Formatter, AnTT in your editor, docs, stack depth | [packages](https://github.com/openrattleorg/rattle/issues/405) |
 | **Front&nbsp;end**<br>86&nbsp;of&nbsp;107 | Components, signals, routing, server rendering, hot reload, accessible widgets | [desktop&nbsp;windows](https://github.com/openrattleorg/rattle/issues/261), [terminal](https://github.com/openrattleorg/rattle/issues/885), [developer&nbsp;tools](https://github.com/openrattleorg/rattle/issues/359), [browser&nbsp;tests](https://github.com/openrattleorg/rattle/issues/360), [assets](https://github.com/openrattleorg/rattle/issues/323), [translations](https://github.com/openrattleorg/rattle/issues/882), [timers](https://github.com/openrattleorg/rattle/issues/893), [async&nbsp;handlers](https://github.com/openrattleorg/rattle/issues/887), [touch](https://github.com/openrattleorg/rattle/issues/56), [safe&nbsp;markup](https://github.com/openrattleorg/rattle/issues/361) |
 | **Backend**<br>23&nbsp;of&nbsp;29 | HTTP, WebSockets, JSON, logins, SQL, a Postgres client, jobs | [HTTPS](https://github.com/openrattleorg/rattle/issues/271), [HTTP/2](https://github.com/openrattleorg/rattle/issues/272), [HTTP/3](https://github.com/openrattleorg/rattle/issues/273), [proved&nbsp;parser](https://github.com/openrattleorg/rattle/issues/151), [clean&nbsp;shutdown](https://github.com/openrattleorg/rattle/issues/279) |
 | **Cloud**<br>5&nbsp;of&nbsp;11 | Small images, deploy files, functions, health checks | [storage&nbsp;and&nbsp;databases](https://github.com/openrattleorg/rattle/issues/70) |
 
-[Every feature](FUNCTIONALITY-CHECKLIST.yaml) is listed with its status, and [this page](docs/platforms.md) says what a proof means on each system.
+The core comes first: language, library, compiler and proofs, then the tools. Front end, backend and cloud work today and stay in the tree, and they come after the core.
+
+[Every feature](docs/project/FUNCTIONALITY-CHECKLIST.yaml) is listed with its status, and [this page](docs/platforms.md) says what a proof means on each system.
 
 ## Roadmap
 
@@ -133,7 +136,7 @@ Numbers count finished features. Click a symbol to follow the work or join it. O
   <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/road-phone-dark.svg">
   <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="docs/images/readme/road-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/road-dark.svg">
-  <img src="docs/images/readme/road-light.svg" width="100%" alt="The roadmap as one road. Done: Linux x86-64, AnTT on a Mac. Now: Downloads, cargo rattle new, Known compiler bugs, Proofs on every change, Prove at home. Next: Proofs from the source, Packages, Editor support, Debugger, Readable errors. Later: A stable 1.0, Windows and ARM64, Reports for audits. The last stop is your idea.">
+  <img src="docs/images/readme/road-light.svg" width="100%" alt="The roadmap as one road. Done: Linux x86-64, AnTT on a Mac. Now: Known compiler bugs, Proofs on every change, Prove without Bazel, Optimized Windows code, Proofs from the source, A second proof checker. Next: Editor support, Debugger, Packages, Readable errors. Later: More platforms, Web, UI, cloud, GPU, A stable 1.0. The last stop is your idea.">
 </picture>
 </p>
 
@@ -162,6 +165,8 @@ People and AI agents are welcome.
 
 1. Open an [issue](https://github.com/rattle-foundation/rattle/issues) and say what you plan, or start with a small fix.
 2. Change one thing, run its tests, and send a pull request.
+
+Questions and plans: [Discord](https://discord.gg/AAUDYuWYb2).
 
 Found a security hole? Please [report it privately](https://github.com/rattle-foundation/rattle/security/advisories/new). Agents start with [AGENTS.md](AGENTS.md).
 
@@ -222,4 +227,4 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 
 ## License
 
-[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of Open Rattle and of this project, except where a folder's `NOTICE` or license file says otherwise. See [NOTICE](NOTICE). This project is not affiliated with or endorsed by Anthropic or Open Rattle.
+[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of this project and of its predecessors; [NOTICE](NOTICE) says more, except where a folder's `NOTICE` or license file says otherwise. See [NOTICE](NOTICE).
