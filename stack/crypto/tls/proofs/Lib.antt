@@ -1,0 +1,28 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The answers to the goals of src/schedule.rt and src/record.rt that the default tactic leaves. HKDF and the AEAD are
+-- not proved here: their contracts, which //hkdf and //aead prove, are what `known` holds about each call.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tls.crate.needs use schedule-impl-EarlySecret-without_psk-returns-goal, schedule-impl-HandshakeSecret-into_main-returns-goal
+from Rattle.tls.specs use early_secret, main_secret
+from native.List use replicate
+from std.Path use refl
+
+pub ruleset default_tactic = (auto)
+
+-- The early secret: HKDF-Extract of 32 zero bytes with 32 zero bytes, the arrays of the code being `replicate 32 0`.
+pub schedule-impl-EarlySecret-without_psk-returns {𝓁} : schedule-impl-EarlySecret-without_psk-returns-goal {𝓁}
+unfolding early_secret replicate
+schedule-impl-EarlySecret-without_psk-returns known = known.extract.ensures.value
+
+pub schedule-impl-HandshakeSecret-into_main-returns {𝓁} : schedule-impl-HandshakeSecret-into_main-returns-goal {𝓁}
+unfolding main_secret replicate
+schedule-impl-HandshakeSecret-into_main-returns known =
+    rw ( known.extract.ensures.value,
+         known.derive_secret-salt.ensures.value omega omega,
+         known.empty_hash.ensures.value ) refl

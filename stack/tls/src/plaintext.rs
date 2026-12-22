@@ -30,6 +30,7 @@
 
 use crate::error::{Error, Result};
 
+// BEGIN tls/src/plaintext.rt, without its clauses. The test `proved::text_is_that_of_plaintext_rt` checks it.
 /// The length of a record header.
 pub const HEADER_LEN: usize = 5;
 /// The longest fragment of an unprotected record: 2^14 (section 5.1).
@@ -70,6 +71,7 @@ impl ContentType {
         }
     }
 }
+// END tls/src/plaintext.rt
 
 /// Whether the record layer has keys yet. It decides the length limit and
 /// which unprotected records are acceptable.
@@ -346,5 +348,19 @@ mod tests {
             }
             assert!(overflow);
         }
+    }
+}
+
+/// The test that ties the rustc text above to the proved one. It is not in `mod tests`, which
+/// `stack/controls.py` reads for the failures that a planted bug causes.
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_plaintext_rt() {
+        crate::proved::same_text(
+            include_str!("plaintext.rs"),
+            include_str!("../../crypto/tls/src/plaintext.rt"),
+            "tls/src/plaintext.rt",
+        );
     }
 }

@@ -445,6 +445,55 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
 - **AES-GCM, TLS and the rest** of `crypto` are not proved.
 
+## The TLS 1.3 key schedule is proved
+
+Rattle proves that the key schedule of `stack/tls` (`stack/tls/src/schedule.rs`) computes the formulas of RFC 9846
+section 7 (which replaces RFC 8446), for every input, on top of the proved HKDF-SHA-256 above. The crate is `tls/` of
+this folder, since a package's `specs/` and `proofs/` belong to its one crate and `stack/tls` has no Bazel module:
+
+- `tls/specs/Lib.antt`: the schedule in AnTT, written from the RFC. `derive_secret` is `HKDF-Expand-Label(Secret,
+  Label, Hash, 32)` (7.1); `early_secret`, `handshake_secret`, `main_secret` and the four traffic secrets follow
+  figure 1 of 7.1; `write_key` and `write_iv` are 7.3, `finished_key` is 4.4.4 and `next_traffic_secret` is 7.2.
+  The labels are written out as bytes. The values of RFC 8448, section 3 (the early secret, both `derived`
+  secrets, the handshake and main secrets, the four traffic secrets, three write keys and IVs, both finished keys)
+  are computed from it and must give the published bytes, or the specification does not check. RFC 8448 has no
+  key update, so the one value of `traffic upd` is from an HKDF written apart in Python.
+- `tls/src/schedule.rt`: the text of `stack/tls/src/schedule.rs` between its marks `BEGIN tls/src/schedule.rt` and
+  `END tls/src/schedule.rt`, with contracts. `schedule.rs`'s test `proved::text_is_that_of_schedule_rt` fails if
+  the two differ by anything but the contracts. Change both together. (To make one block of text, the transcript
+  moved below the END mark; nothing else of the shipped code changed.)
+- `tls/proofs/`: the proofs of the contracts.
+
+| Function | What Rattle proves |
+|---|---|
+| `expand`, `derive_secret` (private) | With a label of 1 to 249 bytes: `specs.expand_label`, and `specs.derive_secret` for a 32-byte hash |
+| `extract`, `empty_hash` (private) | `specs.extract salt ikm`, and `specs.sha256 []` |
+| `EarlySecret::without_psk()` | `specs.early_secret` |
+| `EarlySecret::into_handshake(shared)` | `specs.handshake_secret early shared` |
+| `HandshakeSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_handshake_traffic_secret`, `specs.server_handshake_traffic_secret` |
+| `HandshakeSecret::into_main()` | `specs.main_secret handshake` |
+| `MainSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_application_traffic_secret_0`, `specs.server_application_traffic_secret_0` |
+| `TrafficSecret::keys()` | key `specs.write_key 32 secret`, IV `specs.write_iv secret` |
+| `TrafficSecret::finished_key()` | `specs.finished_key secret` |
+| `TrafficSecret::next()` | `specs.next_traffic_secret secret` |
+
+Check the proof with:
+
+    cd stack/crypto && bazel build //:tls
+
+What the proof does not say, beyond what the HKDF proof leaves out:
+
+- **The order of the handshake.** That the secrets are made in the order of the figure, from the right transcript
+  hashes, is the state machine's (`connection.rs`, `client.rs`); the proof says what each step computes, given its
+  inputs. The types make a wrong order of calls hard to write; no theorem says it.
+- **The transcript hash** (`Transcript`), **X25519 and P-256**, **certificates**, **`FinishedKey::verify_data` and
+  `verify`**, and the rest of the handshake are not proved.
+- **Only `TLS_CHACHA20_POLY1305_SHA256`**: the key is 32 bytes. `specs.write_key` takes the key length, so the
+  other SHA-256 suite (AES-128-GCM, 16 bytes) is the same formula, but the code does not have it.
+- **No panic is excluded.** `expand` calls `expect` on a result that the HKDF contract shows is `Ok` for these
+  lengths, but the contract holds if the function returns; it does not say it returns.
+- **Constant time, and wiping** of the secrets from memory.
+
 ## What is here
 
 | Module | Function | Notes |
