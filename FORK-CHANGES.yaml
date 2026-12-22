@@ -1066,3 +1066,13 @@ files:
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The messages of those three refusals say what to write (#6)"}
   - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Test the message for a letter that is not ASCII in a name (#6)"}
   - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "Test the messages for an attribute with a path and for `extern` without an ABI (#6)"}
+  - {"path": "rattle/compiler/driver/src/outputs.rt", "change": "edited", "why": "A crate's `#![targets]` is checked against the session's target, not always Linux (#294); the bodies of a crate with a failed constant are checked and its errors put in source order (#11)"}
+  - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "Run the tests of the twin rule (#294), of a source's byte order mark (#291), of the Windows spelling of source roots (#291) and of `build` refusing the Windows target and of `link` taking it (#294); the tests of a failed constant that hides no body error (#11)"}
+  - {"path": "rattle/compiler/driver/src/constants.rt", "change": "edited", "why": "A failed constant no longer ends the resolution: the crate's bodies are checked too, and a constant or body that only fails because of another failed constant is not told again (#11)"}
+  - {"path": "rattle/compiler/driver/src/scope.rt", "change": "edited", "why": "When constants failed, the errors of the bodies are added in source order, and the crate stays unresolved so that nothing is made from it (#11)"}
+  - {"path": "rattle/compiler/driver/src/error.rt", "change": "edited", "why": "An error can say that it only follows from a failed constant (#11)"}
+  - {"path": "rattle/compiler/driver/specs/Allows.antt", "change": "edited", "why": "Allow the new function outputs::bodies_after_constants as its neighbours are"}
+  - {"path": "rattle/tests/errors/dialect/addresses.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/dialect/constants.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/operations/constant_reads_cell.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/traits/from_sized.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
