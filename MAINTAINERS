@@ -40,14 +40,14 @@ F:	*
 PROJECT PROCESS, RFCS AND DOCS
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-docs
+L:	area: docs
 F:	rfcs/
 F:	docs/
 
 GOVERNANCE, AGENT RULES AND LICENSE
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-docs
+L:	area: docs
 F:	/MAINTAINERS
 F:	/GOVERNANCE.md
 F:	/AGENTS.md
@@ -60,20 +60,20 @@ F:	/skills/
 CI AND GITHUB ACTIONS
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-ci
+L:	area: ci
 F:	/.github/
 F:	/tools/
 
 STACK: UI, SERVER AND CLOUD LIBRARIES
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-ui
+L:	area: ui
 F:	stack/
 
 CRYPTOGRAPHY
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-ui
+L:	area: ui
 F:	/stack/crypto/
 F:	/stack/tls/
 F:	/stack/controls.py
@@ -81,7 +81,7 @@ F:	/stack/controls.py
 ANTT KERNELS AND CORE
 M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-antt
+L:	area: proofs
 F:	/antt/kernels/
 F:	/antt/crates/antt-core/
 F:	/antt/crates/antt-terms/
@@ -95,13 +95,13 @@ F:	/antt/rust-toolchain.toml
 ANTT ELABORATOR AND NATIVE EXTENSIONS
 M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-antt
+L:	area: proofs
 F:	/antt/crates/antt-elab/
 F:	/antt/crates/antt-native/
 
 ANTT TOOLS, LIBRARY AND DOCS
 S:	Orphan
-L:	A-antt
+L:	area: proofs
 F:	antt/crates/
 F:	antt/mathlib/
 F:	antt/docs/
@@ -110,14 +110,14 @@ F:	antt/editors/
 RATTLE PROGRAM LOGIC AND LIBRARY CONTRACTS
 M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-rattle
+L:	area: compiler
 F:	/rattle/logic/
 F:	/rattle/library/
 
 RATTLE COMPILER, BOOTSTRAP AND BUILD
 M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-rattle
+L:	area: compiler
 F:	/rattle/compiler/
 F:	/rattle/bootstrap/
 F:	/rattle/bazel/
@@ -125,7 +125,7 @@ F:	/rattle/reference/
 
 RATTLE EXAMPLES, TESTS AND DOCS
 S:	Orphan
-L:	A-rattle
+L:	area: compiler
 F:	rattle/examples/
 F:	rattle/tests/
 F:	rattle/docs/
@@ -133,7 +133,7 @@ F:	rattle/docs/
 X86 AND LINUX MODELS
 M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-x86
+L:	area: proofs
 F:	/x86-model/x86/
 F:	/x86-model/x86-user/
 F:	/x86-model/lakefile.lean
@@ -143,7 +143,7 @@ F:	**/third_party/
 PROSE (FOLDER READMES, CONTRIBUTING, ROADMAP, CODE OF CONDUCT, TEMPLATES)
 M:	@rattle-foundation/core
 S:	Maintained
-L:	A-docs
+L:	area: docs
 F:	/README.md
 F:	/CONTRIBUTING.md
 F:	/ROADMAP.md
@@ -156,40 +156,40 @@ F:	/.github/pull_request_template.md
 
 ARM64 (AARCH64) TARGET
 S:	Planned
-L:	O-arm64
+L:	area: platforms
 
 RISC-V TARGET
 S:	Planned
-L:	O-riscv
+L:	area: platforms
 
 MACOS (APPLE SILICON)
 S:	Planned
-L:	O-macos
+L:	area: platforms
 
 WINDOWS (X86-64 AND ARM64)
 S:	Planned
-L:	O-windows
+L:	area: windows
 
 IOS AND IPADOS
 S:	Planned
-L:	O-ios
+L:	area: platforms
 
 ANDROID
 S:	Planned
-L:	O-android
+L:	area: platforms
 
 WEBASSEMBLY
 S:	Planned
-L:	O-wasm
+L:	area: platforms
 
 GPU COMPUTE (CUDA-COMPATIBLE, ROCM, VULKAN, OPENCL/SYCL, METAL)
 S:	Planned
-L:	A-gpu
+L:	area: gpu
 
 ML ACCELERATORS (TPU, TRAINIUM)
 S:	Planned
-L:	A-accelerator
+L:	area: gpu
 
 PYTHON AND PYTORCH INTEROP
 S:	Planned
-L:	A-python
+L:	area: language

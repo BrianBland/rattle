@@ -10,7 +10,7 @@ No path in the repository can be changed by one person alone. Every owned path i
 
 | Question | Who decides | How |
 |---|---|---|
-| Does a pull request merge? | A member of the core team, never its author alone | Review on the pull request, checks green |
+| Does a pull request merge? | A member of the core team who did not write it; while the team has one member, the lead merges their own once every check is green | Review on the pull request, checks green |
 | Does a change to the trusted base merge? | The core team | A `## Soundness` section that holds up ([CONTRIBUTING.md](CONTRIBUTING.md#the-trusted-base)) |
 | Does an RFC get accepted? | The core team, after comments on the pull request | [rfcs/README.md](rfcs/README.md) |
 | Project direction and the roadmap | The core team, in the open | [ROADMAP.md](ROADMAP.md) and its issues |
@@ -38,6 +38,6 @@ If the lead is silent for 30 days, the other members decide by majority. If ther
 
 ## Open Rattle and Anthropic's Rattle
 
-This project is based on Anthropic's [Rattle](https://github.com/anthropics/rattle) and on [Open Rattle](https://github.com/openrattleorg/rattle). It is not affiliated with or endorsed by either. Changes from Open Rattle come in by a merge ([docs/project/SYNC.md](docs/project/SYNC.md)); we send back what is good for both. We keep `LICENSE`, `NOTICE` and every notice of others whole, and `FORK-CHANGES.yaml` lists every upstream file we changed.
+This project is based on Anthropic's [Rattle](https://github.com/anthropics/rattle) and on [Open Rattle](https://github.com/openrattleorg/rattle). It is not affiliated with or endorsed by either. Changes from Open Rattle come in by a merge ([docs/project/SYNC.md](docs/project/SYNC.md)). We keep `LICENSE`, `NOTICE` and every notice of others whole, and `FORK-CHANGES.yaml` lists every upstream file we changed.
 
-Contributions stay Apache 2.0, inbound = outbound, with no CLA. If either project asks us to change the name or the wording that says where this comes from, we do.
+Contributions stay Apache 2.0, inbound = outbound, with no CLA.

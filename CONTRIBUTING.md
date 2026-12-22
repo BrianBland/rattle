@@ -7,7 +7,7 @@ This project is based on Anthropic's Rattle and on Open Rattle (see the [README]
 | You want to | Go to |
 |---|---|
 | Something small | Issues labeled [good first issue](https://github.com/rattle-foundation/rattle/labels/good%20first%20issue) |
-| A big goal: new platforms, GPUs, research | [ROADMAP.md](ROADMAP.md) and the [tracking issues](https://github.com/rattle-foundation/rattle/labels/C-tracking-issue) |
+| A big goal: new platforms, GPUs, research | [ROADMAP.md](ROADMAP.md) and the [tracking issues](https://github.com/rattle-foundation/rattle/labels/tracking) |
 | To propose a big design | [An RFC](rfcs/README.md), as in Rust |
 | To ask a question or say what you're working on | [Discord](https://discord.gg/AAUDYuWYb2), or comment on the issue |
 | To learn AnTT first | [Your first proof](antt/docs/first-proof.md), then [the primer](antt/docs/primer.md) |
@@ -24,15 +24,15 @@ Nobody pushes to `main` directly, maintainers included.
 
 ## Finding and taking work
 
-Labels follow Rust's scheme, so you can filter for what suits you:
+Labels let you filter for what suits you:
 
-| Prefix | Means | Examples |
-|---|---|---|
-| `A-` | Area of the tree | `A-antt`, `A-rattle`, `A-ci`, `A-docs`, `A-gpu`, `A-python` |
-| `O-` | Platform | `O-linux`, `O-arm64`, `O-riscv`, `O-macos`, `O-windows`, `O-ios`, `O-android`, `O-wasm` |
-| `E-` | Experience needed | `E-easy`, `E-medium`, `E-hard`, and `E-mentor` when a maintainer will guide you |
-| `S-` | Status | `S-needs-rfc`, `S-blocked`, `S-waiting-on-review`, `S-waiting-on-author` |
-| `C-` | Category | `C-tracking-issue`: a roadmap goal; the work happens in linked issues |
+| Label | Means |
+|---|---|
+| `area: ...` | The part of the tree: `area: compiler`, `area: proofs`, `area: library`, `area: tools`, `area: docs`, `area: windows` and so on |
+| `size: small`, `medium`, `large` | How much work it is |
+| `good first issue` | You can finish it in a day without knowing the compiler |
+| `tracking` | A goal with several parts; the work happens in issues of their own |
+| `after the core` | Welcome, and it comes after the compiler, the language, the proofs and the library |
 
 To take an issue, comment on it and say so. Tracking issues can't be taken: take one of their sub-issues. A maintainer may free an issue that has had no activity for 30 days.
 
