@@ -4,7 +4,7 @@
 
 use crate::encoding::{base64, base64_wrapped, encoded_word, quoted_printable};
 use crate::message::{Attachment, Error as MessageError, Message};
-use crate::smtp::{Client, Options};
+use crate::smtp::{Client, Error as SmtpError, Options};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::Duration;
@@ -660,4 +660,57 @@ fn multiline_replies_are_read_correctly() {
     let port = addr.port();
     let client = Client::connect("127.0.0.1", port, Options::default());
     assert!(client.is_ok(), "multiline replies should work: {:?}", client.err());
+}
+
+#[test]
+fn a_reply_to_auth_other_than_235_is_not_a_sign_in() {
+    // 334 asks for more, 250 is not an answer to AUTH: neither is "authenticated".
+    for reply in ["334 send more", "250 fine"] {
+        let (addr, _handle) = fake_server("220 ready", vec!["250 hello", reply]);
+        let mut options = Options::default();
+        options.auth = Some(("user".to_string(), "pass".to_string()));
+        let client = Client::connect("127.0.0.1", addr.port(), options);
+        assert!(matches!(client, Err(SmtpError::Protocol(_))), "{reply} was taken for a sign-in");
+    }
+}
+
+#[test]
+fn a_connection_whose_reply_was_not_understood_is_not_used_again() {
+    // The reply to MAIL FROM is a line over 512 bytes: the client stops reading in the middle of it. What is
+    // left of the line would be read as the answer to the next command, so the next send must not go out.
+    let long: &'static str = Box::leak(format!("250 {}", "x".repeat(600)).into_boxed_str());
+    let (addr, handle) = fake_server("220 ready", vec!["250 hello", long]);
+    let mut client = Client::connect("127.0.0.1", addr.port(), Options::default()).unwrap();
+    let to = ["bob@example.com".to_string()];
+    assert!(matches!(client.send("alice@example.com", &to, b"one"), Err(SmtpError::Protocol(_))));
+    assert!(matches!(client.send("alice@example.com", &to, b"two"), Err(SmtpError::Protocol(_))));
+    drop(client);
+    let received = String::from_utf8_lossy(&handle.join().unwrap()).to_string();
+    assert_eq!(received.matches("MAIL FROM").count(), 1, "{received}");
+}
+
+#[test]
+fn a_header_over_the_line_limit_is_folded_not_refused() {
+    // 120 recipients are about 3,000 bytes of To, and a subject of 2,000 non-ASCII characters is as long as
+    // that in encoded words: both are legal when folded, and unfold to the same value.
+    let to: Vec<String> = (0..120).map(|i| format!("user{i:04}@example.com")).collect();
+    let message = Message {
+        from: "a@example.com".into(),
+        to: to.clone(),
+        subject: "é".repeat(2000),
+        date: "Mon, 01 Jan 2024 12:00:00 +0000".into(),
+        text: Some("hi".into()),
+        ..Default::default()
+    };
+    let bytes = message.build().unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.split("\r\n").all(|line| line.len() <= 998), "a line over 998 bytes");
+    let head = text.split("\r\n\r\n").next().unwrap().replace("\r\n ", " ");
+    let line = head.split("\r\n").find(|l| l.starts_with("To: ")).unwrap();
+    assert_eq!(line, format!("To: {}", to.join(", ")));
+    // Folded lines never start a line with anything but a space.
+    assert!(text.contains("\r\n user0"));
+    // A stretch with no space in it cannot be folded and stays refused.
+    let unfoldable = Message { subject: "s".repeat(2000), ..message };
+    assert_eq!(unfoldable.build(), Err(MessageError::LineTooLong));
 }

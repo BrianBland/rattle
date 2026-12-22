@@ -119,6 +119,9 @@ pub struct Client {
     peer: SocketAddr,
     options: Options,
     deadline: Instant,
+    /// A reply was cut off, too long or not a reply: what the server still has to say would be read as the
+    /// answer to the next command, so nothing more is sent on this connection.
+    broken: bool,
 }
 
 impl Client {
@@ -136,7 +139,7 @@ impl Client {
             }
             match TcpStream::connect_timeout(&addr, left) {
                 Ok(stream) => {
-                    let mut client = Client { stream, peer: addr, options, deadline };
+                    let mut client = Client { stream, peer: addr, options, deadline, broken: false };
                     client.read_reply()?; // the 220 greeting
                     client.ehlo()?;
                     let auth = client.options.auth.clone();
@@ -156,6 +159,9 @@ impl Client {
     /// `message` must be part of a CRLF. After a refusal of the server
     /// the transaction is reset, so the connection can send again.
     pub fn send(&mut self, from: &str, to: &[String], message: &[u8]) -> Result<(), Error> {
+        if self.broken {
+            return Err(Error::Protocol("an earlier reply was not understood, so the answers are out of step; connect again"));
+        }
         check_address("MAIL FROM", from)?;
         for recipient in to {
             check_address("RCPT TO", recipient)?;
@@ -167,9 +173,15 @@ impl Client {
             return Err(Error::BadRequest("the message has a CR or LF that is not part of a CRLF"));
         }
         let result = self.transaction(from, to, message);
-        if matches!(result, Err(Error::Server(..))) {
-            // The refusal is what the caller needs to see, not how this goes.
-            let _ = self.command("RSET");
+        match &result {
+            Err(Error::Server(..)) => {
+                // The refusal is what the caller needs to see, not how this goes.
+                if matches!(self.command("RSET"), Err(e) if e.code().is_none()) {
+                    self.broken = true;
+                }
+            }
+            Err(_) => self.broken = true,
+            Ok(()) => {}
         }
         result
     }
@@ -221,7 +233,11 @@ impl Client {
         }
         // AUTH PLAIN: base64 of \0username\0password.
         let token = base64(format!("\0{username}\0{password}").as_bytes());
-        self.command(&format!("AUTH PLAIN {token}")).map(drop)
+        // 235 is success (RFC 4954 section 4); a 334 asks for more, and any other code below 400 is not an answer to this.
+        match self.command(&format!("AUTH PLAIN {token}"))? {
+            235 => Ok(()),
+            _ => Err(Error::Protocol("a reply to AUTH other than 235")),
+        }
     }
 
     /// Sends one command line and reads its reply. A reply with a code
