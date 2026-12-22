@@ -312,6 +312,9 @@ mod tests {
             let (client_hs, server_hs) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
             self.layer.write_handshake(&server_hello).unwrap();
             self.layer.write_compatibility_ccs().unwrap();
+            if let Some(suite) = crate::schedule::Suite::from_code(self.o.suite) {
+                self.layer.set_suite(suite);
+            }
             self.layer.set_write_keys(&server_hs);
             self.layer.set_read_keys(&client_hs).unwrap();
             let mut finished_hash = None;
@@ -464,7 +467,7 @@ mod tests {
         let out = c.output();
         let hello = ClientHello::parse_message(&out[5..]).expect("the strict reader takes it");
         assert_eq!((out[0], out[1..3].to_vec()), (22, vec![3, 3]));
-        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [CIPHER_SUITE]);
+        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [0x1303, 0x1301]);
         assert_eq!(hello.supported_versions.unwrap().iter().collect::<Vec<_>>(), [0x0304]);
         assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
         assert_eq!(hello.signature_algorithms.unwrap().iter().collect::<Vec<_>>(), [ECDSA_SECP256R1_SHA256]);
@@ -774,7 +777,7 @@ mod tests {
     #[test]
     fn a_server_hello_with_a_bad_field_is_refused_with_the_alert_of_that_field() {
         let cases: [(&str, Box<dyn Fn(&mut Opts)>, A); 9] = [
-            ("a suite that was not offered", Box::new(|o| o.suite = 0x1301), A::IllegalParameter),
+            ("a suite that was not offered", Box::new(|o| o.suite = 0x1302), A::IllegalParameter),
             ("a group that was not sent", Box::new(|o| o.group = 0x0018), A::IllegalParameter),
             ("a short share", Box::new(|o| o.share = Some(vec![5; 31])), A::IllegalParameter),
             ("an all-zero share", Box::new(|o| o.share = Some(vec![0; 32])), A::IllegalParameter),
@@ -789,6 +792,12 @@ mod tests {
             change(&mut o);
             assert_eq!(alert_of(o), alert, "{what}");
         }
+        // A retry request with such a suite is refused by itself: no second hello answers it.
+        let mut o = Opts::honest();
+        (o.suite, o.retries, o.retry_group, o.retry_cookie) = (0x1302, 1, None, Some(vec![7]));
+        let (mut c, mut f) = (client(), Fake::new(o));
+        let request = f.on_bytes(&c.output());
+        assert!(feed(&mut c, &request, 1 << 20).is_err(), "the retry request was taken");
     }
 
     #[test]
@@ -918,6 +927,36 @@ mod tests {
             // (a request that asks for nothing would otherwise fail later, at the ServerHello, with the same alert)
             assert!(failed.reason.contains(reason), "{failed:?}");
         }
+    }
+
+    #[test]
+    fn a_server_that_picks_aes_128_gcm_is_talked_to_in_it() {
+        let mut o = Opts::honest();
+        o.suite = 0x1301;
+        let mut c = client();
+        let mut f = Fake::new(o);
+        handshake_with(&mut c, &mut f, 7).unwrap();
+        assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+        assert_eq!(f.client_finished, Some(true));
+        assert_eq!(c.write(b"ping"), Ok(4));
+        f.on_bytes(&c.output());
+        assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+    }
+
+    #[test]
+    fn the_suite_of_the_server_hello_must_be_that_of_the_retry_request() {
+        let mut o = Opts::honest();
+        o.retries = 1;
+        o.retry_group = None;
+        o.retry_cookie = Some(vec![7, 7]);
+        let mut c = client();
+        let mut f = Fake::new(o);
+        let request = f.on_bytes(&c.output());
+        feed(&mut c, &request, 1 << 20).unwrap();
+        f.o.suite = 0x1301;
+        let answer = f.on_bytes(&c.output());
+        let failed = feed(&mut c, &answer, 1 << 20).expect_err("the client must refuse");
+        assert_eq!(failed.alert.description, A::IllegalParameter);
     }
 
     #[test]
@@ -1524,7 +1563,9 @@ mod tests {
         // Our Finished, opened with the client handshake traffic secret of the RFC, is the Finished of the trace.
         let secret = TrafficSecret::from_bytes(unhex(trace.client_handshake_traffic).try_into().unwrap());
         let out = c.output();
-        let mut opener = crate::record::Opener::new(&secret);
+        let mut opener = crate::record::Opener::with_suite(crate::schedule::Suite::Aes128Gcm, &secret);
+        // The trace is one of TLS_AES_128_GCM_SHA256, so the record is that of the RFC to the byte.
+        assert_eq!(out, unhex(items(3, "client")[1].record));
         let opened = opener.open(&out).unwrap();
         assert_eq!(opened.content_type, crate::plaintext::ContentType::Handshake);
         assert_eq!(opened.content, finished);
