@@ -12,7 +12,7 @@ The page has no dates, because we promise none. What works today, feature by fea
 - A first program, built, run and timed against Rust ([the note](rattle/docs/hello-world-timing.md)).
 - A first preview, `0.1.0-preview.1`, as a download for Linux and Windows: the compiler and AnTT, with a checksum for each archive ([the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1)). It is early, and its security bugs are known. Windows programs run, and nothing about them is proved ([Rattle on Windows](rattle/docs/windows.md)).
 - `cargo rattle`, the command half of a package manager ([stack/cargo-rattle](stack/cargo-rattle/README.md)).
-- A web stack in [`stack/`](stack/README.md). It is tested, and proofs cover only nine parts of `crypto` and the request-head reader of `http`.
+- A web stack in [`stack/`](stack/README.md). It is tested, and proofs cover nine parts of `crypto` and the request-head reader and the chunked decoder of `http`.
 
 ## Now: the core
 
@@ -59,7 +59,7 @@ These parts are in the tree and work today. They get new work once the core allo
 
 | Status | Goal | Done when | Issue |
 |:-:|:--|:--|:--|
-| <img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress" title="In progress"> | **Proofs for the web stack.** TLS, HTTP and `db` are tested; some parts are proved. | More of `crypto`, `tls` and `http` have theorems. Today nine parts of `crypto` and the request-head reader of `http` do. | [#36](https://github.com/rattle-foundation/rattle/issues/36) |
+| <img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress" title="In progress"> | **Proofs for the web stack.** TLS, HTTP and `db` are tested; some parts are proved. | More of `crypto`, `tls` and `http` have theorems. Today nine parts of `crypto`, and the request-head reader and the chunked decoder of `http` do. | [#36](https://github.com/rattle-foundation/rattle/issues/36) |
 | <img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress" title="In progress"> | **Front end, backend and cloud.** The libraries in [`stack/`](stack/README.md). | The parts that the [README](README.md#language-libraries-and-tools) lists as being built are finished and tested. | [#35](https://github.com/rattle-foundation/rattle/issues/35), [#37](https://github.com/rattle-foundation/rattle/issues/37), [#38](https://github.com/rattle-foundation/rattle/issues/38), [#39](https://github.com/rattle-foundation/rattle/issues/39), [#40](https://github.com/rattle-foundation/rattle/issues/40) |
 
 ## Later: a language others can depend on
