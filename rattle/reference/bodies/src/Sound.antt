@@ -832,3 +832,11 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
         expr_good e t n fresh env env' h (some it.1) _ _
           (declare_rest it.0 (some it.1) rest (statements_good rest) t hint k k' g)
     statements_good b t n fresh env env' h hint k k' g = λ tree e'. grind
+
+  -- The body of a function ends with a value of the function's type.
+  pub body_good : (b : Ast (Sort.many Sort.statement)) (t : Temps) (n : ℕ) → Fresh t n → (env : VEnv) (env' : OEnv) →
+      SameEnv t env env' →
+      Good t n (S.of_body s from-values result env b) (S.of_body s to-trees result env' b)
+  body_good b t n fresh env env' h =
+      statements_good b t n fresh env env' h (some result) _ _ λ t1 n1 e1 f1 env1 env1' h1 a a' ha.
+        at_type_good t1 n1 f1 result a a' ha _ _ λ t2 n2 e2 f2 v o hv. give_good t2 n2 v o hv
