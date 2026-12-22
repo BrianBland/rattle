@@ -17,7 +17,7 @@ const SUFFIXES: [&str; 14] = [
 ];
 
 impl<'t> Replay<'_, '_, '_, 't> {
-    /// `texts` is where the authors' text with cases or a `let` lies. antt gives no warning, since it doesn't know the code's
+    /// `texts` is where the authors' text with a pattern lies. antt gives no warning, since it doesn't know the code's
     /// constants and literals.
     pub(super) fn check_matches(&self, built: &Built<'t>, texts: &[Span]) -> Result<(), Refusal> {
         if texts.is_empty() {
@@ -28,7 +28,7 @@ impl<'t> Replay<'_, '_, '_, 't> {
         let is_written = |at: Span| texts.iter().any(|it| it.covers(at));
         let mut variables = built.pattern_variables(&self.names).into_iter();
         let value = variables.find(|it| {
-            matches!(it.by, BoundBy::Match | BoundBy::Let) && reads_as_a_value(&it.name) && is_written(it.at)
+            may_seem_a_value(it.by) && reads_as_a_value(&it.name) && is_written(it.at)
         });
         value.map_or(Ok(()), |PatternVariable { at, name, .. }| {
             let message = format!(
@@ -40,7 +40,12 @@ impl<'t> Replay<'_, '_, '_, 't> {
     }
 }
 
-/// Like `LIMIT`, `-1`, `1u8`, `'a'`, `u8::MAX`, `x∷[]` and `n+1`. antt takes each for one name.
+/// An induction hypothesis, or a `{x}` that names an implicit argument, only looks like a name.
+fn may_seem_a_value(by: BoundBy) -> bool {
+    !matches!(by, BoundBy::Pun | BoundBy::Hypothesis)
+}
+
+/// Like `LIMIT`, `-1`, `1u8`, `'a'`, `u8::MAX`, `x∷[]`, `n+1` and a macro's `$name`. antt takes each for one name.
 fn reads_as_a_value(name: &str) -> bool {
     let positive = name.strip_prefix('-').unwrap_or(name);
     let is_quoted = name.len() > 2 && name.starts_with('\'') && name.ends_with('\'');
@@ -49,18 +54,22 @@ fn reads_as_a_value(name: &str) -> bool {
         || is_quoted
         || name.contains("::")
         || joins_two(name)
+        || name.len() > 1 && name.starts_with('$')
 }
 
-/// A single capital is as likely a variable.
+/// A single capital is as likely a variable, also with a prime or an index. `MAX-1` is one name.
 fn is_in_capitals(name: &str) -> bool {
-    let is_in_one = |it: char| it.is_ascii_uppercase() || it.is_ascii_digit() || it == '_';
-    let begins_one = name.starts_with(|it: char| it.is_ascii_uppercase());
-    name.len() > 1 && begins_one && name.chars().all(is_in_one)
+    let is_index = |it: char| matches!(it, '\'' | '′' | '₀'..='₉');
+    let name = name.trim_end_matches(is_index);
+    let is_in_one = |it: char| it.is_uppercase() || it.is_ascii_digit() || it == '_' || it == '-';
+    let begins_one = name.starts_with(char::is_uppercase);
+    name.chars().nth(1).is_some() && begins_one && name.chars().all(is_in_one)
 }
 
-/// An operator without spaces around it is a part of the name.
+/// An operator without spaces around it is a part of the name. A `-` joins words too, unless a number follows.
 fn joins_two(name: &str) -> bool {
-    name.contains(['∷', '+']) && name.chars().count() > 1
+    let subtracts = matches!(name.rsplit_once('-'), Some((first, last)) if !first.is_empty() && is_a_number(last));
+    subtracts || name.contains(['∷', '+', '*']) && name.chars().count() > 1
 }
 
 /// `0<n` and `2n` are good names for variables.

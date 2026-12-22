@@ -290,14 +290,20 @@ pub few : Few\nfew = both none (some 7)";
         check_beside(specs, &text)
     };
 
-    let names = ["n", "_", "N", "Limit", "limit_2", "n1", "_LIMIT", "0<n", "1≤n", "2n", "3rd", "n'"];
+    let names = [
+        "n", "_", "N", "Limit", "limit_2", "n1", "_LIMIT", "0<n", "1≤n", "2n", "3rd", "n'", "N'", "N₂", "is-even",
+        "n-is-2nd",
+    ];
     for name in names {
         matching(&format!("specs.some {name}")).unwrap();
         matching(&format!("specs.both _ (specs.some {name})")).unwrap();
     }
-    let constants = ["LIMIT", "«LIMIT»", "MAX_2", "-LIMIT", "u8::MAX", "types::LIMIT", "Color::Red"];
+    let constants = [
+        "LIMIT", "«LIMIT»", "MAX_2", "-LIMIT", "LIMIT'", "LIMIT₂", "ÉTAT", "MAX-LEN", "u8::MAX", "types::LIMIT",
+        "Color::Red",
+    ];
     let literals = ["1u8", "-1", "-1i8", "2f64", "1e5", "'a'"];
-    let operations = ["n+1", "x∷rest"];
+    let operations = ["n+1", "n-1", "n*2", "x∷rest"];
     for name in constants.into_iter().chain(literals).chain(operations) {
         for pattern in [
             format!("specs.some {name}"),
@@ -307,6 +313,15 @@ pub few : Few\nfew = both none (some 7)";
             assert!(error.message().contains("match anything"), "{error:?}");
         }
     }
+
+    // A constructor's own field can be named beside its induction hypothesis.
+    let counting = |field: &str, hypothesis: &str| {
+        let text = format!("elim specs.LIMIT [ specs.ℕ.zero ↦ 0 | specs.ℕ.suc ({field} → {hypothesis}) ↦ 1 ]");
+        check_beside(specs, &text)
+    };
+    counting("n", "IH").unwrap();
+    let error = counting("LIMIT", "h").unwrap_err();
+    assert!(error.message().contains("match anything"), "{error:?}");
 
     // Outside a pattern they are what they seem, or antt refuses them.
     check_beside(specs, "elim specs.few [ specs.some n ↦ specs.LIMIT | _ ↦ 1 ]").unwrap();
@@ -331,6 +346,27 @@ pub pair : Pair\npair = record { first = 1 ; second = 2 }";
         let error = taking(name).unwrap_err();
         assert!(error.message().contains("match anything"), "{error:?}");
     }
+
+    // The same patterns after a `λ` and before a `←`, and a macro's `$name`.
+    let specs = &format!("{specs}\n
+pub on : (Pair → ℕ) → ℕ\non f = f pair\n
+pub bind : Pair → (Pair → ℕ) → ℕ\nbind p f = f p");
+    for (name, is_good) in [("m", true), ("LIMIT", false), ("n+1", false), ("1u8", false)] {
+        let pattern = format!("record {{ first = {name} ; second = n }}");
+        for text in [
+            format!("specs.on (λ {pattern}. 1)"),
+            format!("specs.on (λ ({pattern} : specs.Pair). 1)"),
+            format!("let ◌>>=◌ : specs.Pair → (specs.Pair → specs.ℕ) → specs.ℕ = specs.bind in do {pattern} ← specs.pair ; 1"),
+        ] {
+            match check_beside(specs, &text) {
+                Ok(_) => assert!(is_good, "{text}"),
+                Err(error) => assert!(!is_good && error.message().contains("match anything"), "{text}: {error:?}"),
+            }
+        }
+    }
+    let error = taking("$it").unwrap_err();
+    assert!(error.message().contains("match anything"), "{error:?}");
+    check_beside(specs, "let $it : specs.ℕ = 1 in $it").unwrap();
 
     // A name after `let` is no pattern, even in capitals, and nor is a field's.
     check_beside(specs, "let LIMIT = specs.LIMIT in LIMIT").unwrap();

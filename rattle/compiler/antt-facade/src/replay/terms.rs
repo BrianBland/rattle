@@ -443,7 +443,7 @@ impl<'t> Replay<'_, '_, '_, 't> {
         let text = self
             .filling
             .stretch(self.snippets.partition_point(|other| *other < snippet));
-        if snippet.text.contains('↦') || snippet.text.contains("let") {
+        if snippet.text.contains(['↦', 'λ', '←']) || snippet.text.contains("let") {
             self.texts_with_patterns.push(text);
         }
         let node = self.filling.term(&mut self.names, group, text, &self.scope);

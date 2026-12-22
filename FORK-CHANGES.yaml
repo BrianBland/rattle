@@ -962,3 +962,5 @@ files:
   - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
   - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
   - {"path": "rattle/compiler/antt-facade/tests/check.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let` and an operator without spaces"}
+  - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
+  - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
