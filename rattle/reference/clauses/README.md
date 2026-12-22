@@ -8,7 +8,7 @@ This checks that the contract which AnTT is given for a function is the one that
 | `src/Meaning.antt` | `statement`: what a `Contract` says of a call, with the operators that a clause's text gets from `RattleGenerated.Prelude` |
 | `src/Statements.antt` | The compiler's statements for 25 functions, moved by a script |
 | `src/Readings.antt` | The same contracts, read by hand from the source, and `NAME-same`: both are equal for all arguments |
-| `controls/` | Wrong readings, one mistake in each, which AnTT has to refuse |
+| `controls/` | Readings with one mistake in each, which AnTT has to refuse. A few still mean the same as the text, such as `other + self` for `self + other`. They are refused because AnTT doesn't compute one to the other |
 | `crates/shapes` | Functions with shapes that are rare in the library |
 | `data/` | The compiler's kernel terms, as `antt print` shows them, and the census of the library's clauses |
 
@@ -19,7 +19,7 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 | Command | What has to come out |
 |---|---|
 | `$ANTT check --no-cache src` | Every declaration is admitted |
-| `tools/check_statements.sh` | `25 of 25 statements are the compiler's` |
+| `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
 | `tools/controls.sh` | `429 of 429 planted bugs refused` |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
@@ -38,7 +38,9 @@ For one of the 25 functions, the statement that callers and the proof of its bod
 It doesn't say that the reading is right. A person compares it with the text. Nor does it say anything of:
 
 - a function with a starred or an IO clause, a `spec`, a ghost parameter or a bound whose methods the contract names, since a `Statement` has no place for them. `RefSlice::len` is left out for its `spec rows`.
+- a function that never returns. `-> !` is read as the unit type, as the compiler's term has it.
 - the integer type of a value. `u8` and `usize` are both `ℕ` in a contract, here as in the compiler's term.
+- the effects a function is allowed, which are in the compiler's `NAME-allows`. The terms in `data/` leave it out.
 - the function's body.
 
 ## What is trusted

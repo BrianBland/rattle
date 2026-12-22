@@ -9,11 +9,14 @@ places. It shares only the reading of parentheses with the script that wrote the
 the compiler's side, and no others:
 
 1. The binders `this_target`, `these-ghosts` and `this-call`, and a method's `let Self`, go away. Each has to be unused.
-2. A level variable is 0. A definition's `.@abbrev` stands for it.
+2. A level variable is 0. A definition's `.@abbrev` stands for it, and the definition has to be just that one under
+   `this_target`.
 3. `NAME-ensures` has to lift `NAME-ensures-as-written` at its own binders. Each labeled field of that has to cite
    `NAME-ensures-LABEL` at the same binders, and becomes the pair of the label and that definition's body.
 4. The empty list of a mark (`AllOf []`, `AnyOf []`) is the logic's in one and the library's in the other.
 5. The names that the compiler has for a list, a slice and a string's reference are written out.
+
+A line of the compiler's terms that no statement uses is a difference too.
 
 Exit status 0 if all are the same, and otherwise 1.
 """
@@ -31,6 +34,7 @@ def need(it, why):
         raise Different(why)
 
 UNUSED = ('this_target', 'these-ghosts', 'this-call')
+THIS_TARGET = '(record "RattleSpecs.ThisTarget.ThisTarget")'
 NAT = ['data', '"Prim.Native.Nat.ℕ"']
 LIST = lambda ty: [['data', '"std.List.Defs.List"', '0'], ty]
 REF = lambda kind, ty: [['record', f'"RattleOwnership.References.{kind}Value"'], ty]
@@ -43,11 +47,11 @@ def plain(x):
     if len(x) == 2 and isinstance(x[0], list) and x[0][0] == 'def':
         if x[0][1] == '"RattleGenerated.Logic.Types.Values.ListOf"':
             return LIST(x[1])
-        if x[0][1].endswith('-crate-declarations.slice-RefSlice-Value"'):
+        if x[0][1] == '"Rattle-core-crate-declarations.slice-RefSlice-Value"':
             return REF('Ref', LIST(x[1]))
-        if x[0][1].endswith('-crate-declarations.slice-MutSlice-Value"'):
+        if x[0][1] == '"Rattle-core-crate-declarations.slice-MutSlice-Value"':
             return REF('Mut', LIST(x[1]))
-    if x[0] == 'def' and x[1].endswith('-crate-declarations.str-RefStr-Value"'):
+    if x[0] == 'def' and x[1] == '"Rattle-core-crate-declarations.str-RefStr-Value"':
         return REF('Ref', LIST(NAT))
     if x == ['def', '"RattleGenerated.Logic.nil"', '𝓁', '+', '1']:
         return x
@@ -61,22 +65,27 @@ def uses(x, name):
 
 class Theirs:
     def __init__(self, paths):
-        self.lines = {}
+        self.lines, self.full, self.used = {}, {}, set()
         for path in paths:
             for line in open(path, encoding='utf-8'):
-                m = re.match(r'"(Rattle-\w+-contracts)(-\'\.piece\'[\d_]+)?\.([^"]*)"(?: \{[^}]*\})? ([:=]) (.*)$', line)
+                m = re.match(r'"(Rattle-\w+-contracts(?:-\'\.piece\'[\d_]+)?)\.([^"]*)"(?: \{[^}]*\})? ([:=]) (.*)$', line)
                 need(m, f'a line of {path} that is no definition')
-                key = (m[3], m[4])
-                need(self.lines.setdefault(key, m[5]) == m[5], f'two of {key}')
+                key = (m[2], m[3])
+                need(self.lines.setdefault(key, m[4]) == m[4], f'two of {key}')
+                need(self.full.setdefault(m[2], m[1]) == m[1], f'two modules with {m[2]}')
 
     def body(self, name):
         """[(binder, type)] and the body, with rewrites 1, 2 and 5."""
-        for suffix in ('.@abbrev', ''):
-            if (name + suffix, '=') in self.lines:
-                body, ty = (plain(tree(self.lines[name + suffix, sign])) for sign in '=:')
-                break
-        else:
-            raise Different(f'the compiler has no {name}')
+        need((name, '=') in self.lines and (name, ':') in self.lines, f'the compiler has no {name}')
+        self.used.add(name)
+        short = name + '.@abbrev'
+        if (short, '=') in self.lines:
+            self.used.add(short)
+            need(self.lines[name, '='] == f'(lam this_target (def "{self.full[short]}.{short}" 𝓁))'
+                 and self.lines[name, ':'] == f'(Pi this_target {THIS_TARGET} {self.lines[short, ":"]})',
+                 f'{name} is not its .@abbrev under this_target')
+            name = short
+        body, ty = (plain(tree(self.lines[name, sign])) for sign in '=:')
         binders = []
         while body[0] == 'lam':
             need(ty[0] == 'Pi', f'the type of {name}')
@@ -100,7 +109,7 @@ class Theirs:
         while isinstance(x[0], list):
             arguments.insert(0, x[1])
             x = x[0]
-        need(re.fullmatch(r'"Rattle-\w+-contracts(-\'\.piece\'[\d_]+)?\.' + re.escape(name) + r'(\.@abbrev)?"', x[1]),
+        need(x[1] in [f'"{self.full.get(it)}.{it}"' for it in (name, name + '.@abbrev')],
              f'{x[1]} instead of {name}')
         need(arguments == [it for it, _ in binders], f'the arguments of {name}')
 
@@ -131,6 +140,7 @@ class Theirs:
             self.cite(body[1], f'{function}-{keyword}-as-written', binders)
             return binders, self.written(function, f'{keyword}-as-written', binders)
         if isinstance(body[1], list) and body[1][0] == ['def', '"RattleGenerated.Logic.nil"', '𝓁', '+', '1']:
+            need(body[1][1] in (['Type', '𝓁'], ['Type', '0']), f'the type of the empty list of {function}-{keyword}')
             body = [body[0], 'nil']
         return binders, body
 
@@ -179,8 +189,9 @@ def main():
     seen = set()
     for path in kernels:
         theirs = Theirs([path])
-        for function in sorted(name[:-len('-total_if')] for name in {n.removesuffix('.@abbrev') for n, _ in theirs.lines}
-                               if name.endswith('-total_if')):
+        functions = sorted(name[:-len('-total_if')] for name in {n.removesuffix('.@abbrev') for n, _ in theirs.lines}
+                           if name.endswith('-total_if'))
+        for function in functions:
             count += 1
             seen.add(function)
             try:
@@ -192,6 +203,9 @@ def main():
             except Different as difference:
                 failed += 1
                 print(f'DIFFERENT {function}: {difference}')
+        for unused in sorted({name for name, _ in theirs.lines} - theirs.used):
+            failed += 1
+            print(f'DIFFERENT {unused}: no statement uses it')
     for extra in sorted({name for name, _ in lines} - seen):
         failed += 1
         print(f'DIFFERENT {extra}: the compiler has no such contract')

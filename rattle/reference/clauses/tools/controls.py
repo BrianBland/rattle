@@ -89,7 +89,7 @@ def kinds(sorts):
         if x[0] == 'three':
             yield ['both', x[1], ['both', x[2], x[3]]]
     return {'a dropped conjunct': dropped, 'swapped operands': swapped, 'a comparison off by one': compared,
-            'a changed literal': literal, 'a wrong name': renamed, 'a sum for a product': joined,
+            'a changed literal': literal, 'a wrong name': renamed, 'a sum and a product exchanged': joined,
             'old for new': moment, 'a regrouped product': nested}
 
 NAMED = re.compile(r'record \{ name = "([^"]*)"; states = (.*?) \}')
@@ -124,9 +124,9 @@ def controls():
     blocks = BLOCK.findall(text)
     if len(blocks) != len(re.findall(r'^\S+ = record \{$', text, re.M)):
         sys.exit('controls.py cannot read all of src/Readings.antt')
-    imports = text[text.index('\nuse '):text.index('\n-- One type parameter')]
+    imports = text[re.search(r'\n(?:from|use) ', text).start():text.index('\n-- One type parameter')]
     head = '-- Copyright 2026 Open Rattle contributors\n-- SPDX-License-Identifier: Apache-2.0\n\n' \
-        '-- Written by tools/controls.py: each `wrong-` claim here is false, and AnTT has to refuse it. Don\'t edit it.'
+        '-- Written by tools/controls.py: each `wrong-` claim here is of a reading that differs from the text, and AnTT has to refuse it. Don\'t edit it.'
     imports = imports.replace('use Bool, List, refl,', 'use Bool, List, false, refl,')
     out, listing = [head + imports + 'from RattleClauses.Readings use only\n'], []
     for name, sorts, result, *fields, binders, meaning, arguments in blocks:

@@ -1,7 +1,8 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- Written by tools/controls.py: each `wrong-` claim here is false, and AnTT has to refuse it. Don't edit it.
+-- Written by tools/controls.py: each `wrong-` claim here is of a reading that differs from the text, and AnTT has to refuse it. Don't edit it.
+from Prim.Native.Nat use zero
 use RattleClauses.Statements as Compiler
 from RattleClauses.Meaning use Types, statement
 from RattleClauses.Syntax use
@@ -174,7 +175,7 @@ pub wrong-14-char-impl-char-from_u32_unchecked-same : (code : ℕ) (result : ℕ
     statement {T = only ⊤} wrong-14-char-impl-char-from_u32_unchecked result (code, tt) ≡ Compiler.char-impl-char-from_u32_unchecked code result
 wrong-14-char-impl-char-from_u32_unchecked-same code result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-15-char-impl-char-from_u32_unchecked : Contract [ nat ] nat
 wrong-15-char-impl-char-from_u32_unchecked = record { requires = [ record { name = ""; states = either (less (variable here) (number 1114112)) (implies (at_most (number 55296) (variable here)) (at_most (number 57344) (variable here))) } ]; ensures = [ record { name = ""; states = equal nat (variable here) (variable (next here)) } ]; ends = by_mark; panics = by_mark }
 pub wrong-15-char-impl-char-from_u32_unchecked-same : (code : ℕ) (result : ℕ) →
@@ -1007,7 +1008,7 @@ pub wrong-10-num-unsigned-arithmetic-impl-u16-strict_neg-same : (self : ℕ) (re
     statement {T = only ⊤} wrong-10-num-unsigned-arithmetic-impl-u16-strict_neg result (self, tt) ≡ Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result
 wrong-10-num-unsigned-arithmetic-impl-u16-strict_neg-same self result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-11-num-unsigned-arithmetic-impl-u16-strict_neg : Contract [ nat ] nat
 wrong-11-num-unsigned-arithmetic-impl-u16-strict_neg = record { requires = []; ensures = [ record { name = ""; states = either (equal nat (variable here) (number 0)) (equal nat (variable (next here)) (number 0)) } ]; ends = by_mark; panics = by_clause (less (number 0) (variable here)) }
 pub wrong-11-num-unsigned-arithmetic-impl-u16-strict_neg-same : (self : ℕ) (result : ℕ) →
@@ -1637,7 +1638,7 @@ pub wrong-18-num-unsigned-powers-impl-u32-isqrt-same : (self : ℕ) (result : �
     statement {T = only ⊤} wrong-18-num-unsigned-powers-impl-u32-isqrt result (self, tt) ≡ Compiler.num-unsigned-powers-impl-u32-isqrt self result
 wrong-18-num-unsigned-powers-impl-u32-isqrt-same self result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-19-num-unsigned-powers-impl-u32-isqrt : Contract [ nat ] nat
 wrong-19-num-unsigned-powers-impl-u32-isqrt = record { requires = []; ensures = [ record { name = ""; states = either (at_most (times (variable here) (variable here)) (variable (next here))) (less (variable (next here)) (times (plus (variable here) (number 1)) (plus (variable here) (number 1)))) } ]; ends = by_mark; panics = by_mark }
 pub wrong-19-num-unsigned-powers-impl-u32-isqrt-same : (self : ℕ) (result : ℕ) →
@@ -2099,7 +2100,7 @@ pub wrong-28-ops-shl-shift_amount-same : (amount : ℕ) (result : ℕ) →
     statement {T = only ⊤} wrong-28-ops-shl-shift_amount result (amount, tt) ≡ Compiler.ops-shl-shift_amount amount result
 wrong-28-ops-shl-shift_amount-same amount result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-29-ops-shl-shift_amount : Contract [ nat ] nat
 wrong-29-ops-shl-shift_amount = record { requires = []; ensures = [ record { name = ""; states = either (implies (less (variable (next here)) (power (number 2) (number 64))) (equal nat (variable here) (variable (next here)))) (implies (at_most (power (number 2) (number 64)) (variable (next here))) (equal nat (variable here) (minus (power (number 2) (number 64)) (number 1)))) } ]; ends = by_mark; panics = by_mark }
 pub wrong-29-ops-shl-shift_amount-same : (amount : ℕ) (result : ℕ) →
@@ -2365,7 +2366,7 @@ pub wrong-16-max2-same : (a : ℕ) (b : ℕ) (result : ℕ) →
     statement {T = only ⊤} wrong-16-max2 result (a, (b, tt)) ≡ Compiler.max2 a b result
 wrong-16-max2-same a b result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-17-max2 : Contract [ nat, nat ] nat
 wrong-17-max2 = record { requires = []; ensures = [ record { name = ""; states = either (at_least (variable here) (variable (next here))) (at_least (variable here) (variable (next (next here)))) } ]; ends = by_mark; panics = by_mark }
 pub wrong-17-max2-same : (a : ℕ) (b : ℕ) (result : ℕ) →
@@ -2477,7 +2478,7 @@ pub wrong-12-pick-same : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
     statement {T = only ⊤} wrong-12-pick result (a, (b, (first, tt))) ≡ Compiler.pick a b first result
 wrong-12-pick-same a b first result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-13-pick : Contract [ nat, nat, bool ] nat
 wrong-13-pick = record { requires = []; ensures = [ record { name = "value"; states = both (equal nat (variable here) (variable (next here))) (equal nat (variable here) (variable (next (next here)))) }, record { name = "chosen"; states = implies (equal bool (variable (next (next (next here)))) (truth true)) (equal nat (variable here) (variable (next here))) } ]; ends = by_mark; panics = by_mark }
 pub wrong-13-pick-same : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
@@ -2792,7 +2793,7 @@ pub wrong-30-half_open-same : (low : ℕ) (high : ℕ) (result : ℕ) →
     statement {T = only ⊤} wrong-30-half_open result (low, (high, tt)) ≡ Compiler.half_open low high result
 wrong-30-half_open-same low high result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-31-half_open : Contract [ nat, nat ] nat
 wrong-31-half_open = record { requires = [ record { name = "unnamed-1"; states = less (variable here) (variable (next here)) }, record { name = "small"; states = at_most (variable (next here)) (number 1000) } ]; ensures = [ record { name = ""; states = either (greater (variable here) (number 0)) (equal nat (plus (variable here) (variable (next here))) (variable (next (next here)))) } ]; ends = unsaid; panics = unsaid }
 pub wrong-31-half_open-same : (low : ℕ) (high : ℕ) (result : ℕ) →
@@ -2953,7 +2954,7 @@ pub wrong-19-within-same : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool
     statement {T = only ⊤} wrong-19-within result (value, (low, (high, tt))) ≡ Compiler.within value low high result
 wrong-19-within-same value low high result = refl
 
--- a sum for a product
+-- a sum and a product exchanged
 abbrev pub wrong-20-within : Contract [ nat, nat, nat ] bool
 wrong-20-within = record { requires = []; ensures = [ record { name = ""; states = implies (equal bool (variable here) (truth true)) (either (at_most (variable (next (next here))) (variable (next here))) (at_most (variable (next here)) (variable (next (next (next here)))))) } ]; ends = by_mark; panics = by_mark }
 pub wrong-20-within-same : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →

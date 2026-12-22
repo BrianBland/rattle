@@ -6,6 +6,7 @@
 -- Each `Contract` is written by hand from the source text that stands above it. Then `NAME-same` says, for all
 -- arguments, that its meaning is the `Statement` that the compiler gave AnTT. It is by `refl`: AnTT computes both.
 -- In an `ensures`, `here` is the result and the parameters follow it. In the others, they start at `here`.
+from Prim.Native.Nat use zero
 use RattleClauses.Statements as Compiler
 from RattleClauses.Meaning use Types, statement
 from RattleClauses.Syntax use
@@ -16,9 +17,10 @@ from RattleGenerated.Prelude use Bool, List, refl, true, ℕ, ⊤, ◌≡◌
 from RattleOwnership.References use MutValue, RefValue
 from std.List use [], ◌∷◌
 
--- One type parameter.
+-- One type parameter. No reading may name another one, and the unit type in its place makes a wrong number show.
 abbrev pub only : Type 0 → Types
-only T _ = T
+only T zero = T
+only T _ = ⊤
 
 -- library/core/src/array.rt: `ensures { result.now ≡ self.now }`
 abbrev pub array-impl-T-N-as_slice : Contract [ nat, shared (list (parameter 0)) ] (shared (list (parameter 0)))

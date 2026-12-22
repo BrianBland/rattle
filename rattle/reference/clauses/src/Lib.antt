@@ -6,3 +6,5 @@ pub mod Syntax
 pub mod Meaning
 pub mod Statements
 pub mod Readings
+pub mod Words
+pub mod Expressions

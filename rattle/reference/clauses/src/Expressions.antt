@@ -1,0 +1,235 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How the words of a clause group. `Reads k ts e later` says that the tokens `ts` start with the expression `e` at the
+-- level `k`, and that `later` is left. The levels are those of AnTT's operators, from the loosest:
+--
+-- | Level | Operators | Declared in | Groups |
+-- |---|---|---|---|
+-- | 0 | `→` | built in, looser than every operator | to the right |
+-- | 1 | `⊎` | `std.Logic`: infixr 1 | to the right |
+-- | 2 | `×` | built in: infixr 2, flat | all parts of one product |
+-- | 3 | `≡`, `≢` | `std.Path`, `std.Logic`: infix 4 | not at all |
+-- | 4 | `<`, `≤`, `>`, `≥` | native, `RattleGenerated.Prelude`: infix 50 | not at all |
+-- | 5 | `+`, `-` | native: infixl 65 | to the left |
+-- | 6 | `*`, `/`, `%` | native: infixl 70 | to the left |
+-- | 7 | `^` | native: infixr 75 | to the right |
+-- | 8 | application, then `.field` | built in | to the left |
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleClauses.Words use
+    Operator, Text, Token, above, add, arrow, at_or_above, below, cross, decide, differs, divide, equals, field,
+    infix_word, left_paren, multiply, raise, remainder, right_paren, subtract, sum, up_to, word
+from native.Bool use eqb
+from native.List use length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+mutual
+  pub data Expression : Type 0 where
+    leaf : Text → Expression
+    at_field : Expression → Text → Expression
+    apply : Expression → Expression → Expression
+    operation : Operator → Expression → Expression → Expression
+    product : Expression → Others → Expression
+
+  -- The parts of a product after its first one.
+  pub data Others : Type 0 where
+    final : Expression → Others
+    further : Expression → Others → Others
+
+abbrev pub level : Operator → ℕ
+level arrow = 0
+level sum = 1
+level equals = 3
+level differs = 3
+level below = 4
+level up_to = 4
+level above = 4
+level at_or_above = 4
+level add = 5
+level subtract = 5
+level multiply = 6
+level divide = 6
+level remainder = 6
+level raise = 7
+
+pub data Side : Type 0 where
+  to_left to_right neither : Side
+
+abbrev pub side : Operator → Side
+side arrow = to_right
+side sum = to_right
+side raise = to_right
+side add = to_left
+side subtract = to_left
+side multiply = to_left
+side divide = to_left
+side remainder = to_left
+side _ = neither
+
+mutual
+  pub data Reads : ℕ → List Token → Expression → List Token → Type 0 where
+    applied : {ts later : List Token} {e : Expression} → Applies ts e later → Reads 8 ts e later
+    tighter : {k : ℕ} {ts later : List Token} {e : Expression} → Reads (suc k) ts e later → Reads k ts e later
+    right : {k : ℕ} {op : Operator} {ts middle later : List Token} {a b : Expression} →
+        eqb (level op) k ≡ true → side op ≡ to_right →
+        Reads (suc k) ts a (infix_word op ∷ middle) → Reads k middle b later →
+        Reads k ts (operation op a b) later
+    left : {k : ℕ} {op : Operator} {ts middle later : List Token} {a b : Expression} →
+        eqb (level op) k ≡ true → side op ≡ to_left →
+        Reads k ts a (infix_word op ∷ middle) → Reads (suc k) middle b later →
+        Reads k ts (operation op a b) later
+    alone : {k : ℕ} {op : Operator} {ts middle later : List Token} {a b : Expression} →
+        eqb (level op) k ≡ true → side op ≡ neither →
+        Reads (suc k) ts a (infix_word op ∷ middle) → Reads (suc k) middle b later →
+        Reads k ts (operation op a b) later
+    times : {ts middle later : List Token} {a : Expression} {others : Others} →
+        Reads 3 ts a (cross ∷ middle) → Parts middle others later → Reads 2 ts (product a others) later
+
+  -- What follows the first `×` of a product.
+  pub data Parts : List Token → Others → List Token → Type 0 where
+    last : {ts later : List Token} {a : Expression} → Reads 3 ts a later → Parts ts (final a) later
+    another : {ts middle later : List Token} {a : Expression} {others : Others} →
+        Reads 3 ts a (cross ∷ middle) → Parts middle others later → Parts ts (further a others) later
+
+  pub data Applies : List Token → Expression → List Token → Type 0 where
+    one : {ts later : List Token} {e : Expression} → Atom ts e later → Applies ts e later
+    to : {ts middle later : List Token} {f a : Expression} →
+        Applies ts f middle → Atom middle a later → Applies ts (apply f a) later
+
+  pub data Atom : List Token → Expression → List Token → Type 0 where
+    name : {w : Text} {later : List Token} → Atom (word w ∷ later) (leaf w) later
+    group : {ts later : List Token} {e : Expression} →
+        Reads 0 ts e (right_paren ∷ later) → Atom (left_paren ∷ ts) e later
+    part : {ts later : List Token} {e : Expression} {w : Text} →
+        Atom ts e (field w ∷ later) → Atom ts (at_field e w) later
+
+-- What a try at some rule gives: an expression, the tokens that are left, and why.
+abbrev pub Found : (Expression → List Token → Type 0) → Type 0
+Found P = Option ((e : Expression) × (later : List Token) × P e later)
+
+abbrev pub Reader : ℕ → Type 0
+Reader k = (ts : List Token) → Found (Reads k ts)
+
+abbrev pub read_fields : (ts later : List Token) (e : Expression) → Atom ts e later → Found (Atom ts)
+read_fields ts (field w ∷ later) e found = read_fields ts later (at_field e w) (part found)
+read_fields ts later e found = some (e, later, found)
+
+abbrev pub read_group : (ts : List Token) → Found (Reads 0 ts) → Found (Atom (left_paren ∷ ts))
+read_group ts (some (e, right_paren ∷ later, found)) = read_fields (left_paren ∷ ts) later e (group found)
+read_group ts _ = none
+
+abbrev pub read_atom : Reader 0 → (ts : List Token) → Found (Atom ts)
+read_atom inner (word w ∷ later) = read_fields (word w ∷ later) later (leaf w) name
+read_atom inner (left_paren ∷ ts) = read_group ts (inner ts)
+read_atom inner _ = none
+
+-- The fuel bounds the number of arguments.
+abbrev pub read_arguments : ℕ → Reader 0 → (ts later : List Token) (f : Expression) → Applies ts f later → Found (Applies ts)
+read_arguments zero inner ts later f found = some (f, later, found)
+read_arguments (suc n) inner ts later f found =
+    elim (read_atom inner later) [
+      | none ↦ some (f, later, found)
+      | some a ↦ read_arguments n inner ts a.1 (apply f a.0) (to found a.2) ]
+
+abbrev pub read_application : ℕ → Reader 0 → Reader 8
+read_application n inner ts =
+    elim (read_atom inner ts) [
+      | none ↦ none
+      | some a ↦ elim (read_arguments n inner ts a.1 a.0 (one a.2)) [
+        | none ↦ none
+        | some r ↦ some (r.0, r.1, applied r.2) ] ]
+
+-- After the first operand `a` of a level: what follows its operator, if that is of the level. `next` reads the level
+-- above, and `again` this one.
+abbrev pub read_second :
+    {k : ℕ} {ts : List Token} (next : Reader (suc k)) (again : Reader k)
+    (go_on : (later : List Token) (e : Expression) → Reads k ts e later → Found (Reads k ts))
+    (op : Operator) (middle : List Token) (a : Expression) (it : Side) →
+    side op ≡ it → eqb (level op) k ≡ true → Reads (suc k) ts a (infix_word op ∷ middle) → Found (Reads k ts)
+read_second next again go_on op middle a to_right is_side same first =
+    elim (again middle) [ none ↦ none | some b ↦ some (operation op a b.0, b.1, right same is_side first b.2) ]
+read_second next again go_on op middle a neither is_side same first =
+    elim (next middle) [ none ↦ none | some b ↦ some (operation op a b.0, b.1, alone same is_side first b.2) ]
+read_second next again go_on op middle a to_left is_side same first =
+    elim (next middle) [
+      none ↦ none
+      | some b ↦ go_on b.1 (operation op a b.0) (left same is_side (tighter first) b.2) ]
+
+abbrev pub read_left :
+    {k : ℕ} {ts : List Token} (next : Reader (suc k))
+    (go_on : (later : List Token) (e : Expression) → Reads k ts e later → Found (Reads k ts))
+    (op : Operator) (middle : List Token) (a : Expression) (it : Side) →
+    side op ≡ it → eqb (level op) k ≡ true → Reads k ts a (infix_word op ∷ middle) → Found (Reads k ts)
+read_left next go_on op middle a to_left is_side same first =
+    elim (next middle) [
+      none ↦ none
+      | some b ↦ go_on b.1 (operation op a b.0) (left same is_side first b.2) ]
+read_left next go_on op middle a _ is_side same first = none
+
+-- The further operators of a level that groups to the left. The fuel bounds their number.
+abbrev pub read_chain :
+    ℕ → {k : ℕ} → Reader (suc k) → (ts later : List Token) (e : Expression) → Reads k ts e later → Found (Reads k ts)
+read_chain zero next ts later e found = none
+read_chain (suc n) {k} next ts (infix_word op ∷ middle) e found =
+    elim (decide (eqb (level op) k)) [
+      | none ↦ some (e, infix_word op ∷ middle, found)
+      | some same ↦ read_left next (read_chain n next ts) op middle e (side op) refl same found ]
+read_chain (suc n) next ts later e found = some (e, later, found)
+
+abbrev pub read_operator :
+    ℕ → {k : ℕ} (next : Reader (suc k)) (again : Reader k) (ts later : List Token) (a : Expression) →
+    Reads (suc k) ts a later → Found (Reads k ts)
+read_operator n {k} next again ts (infix_word op ∷ middle) a first =
+    elim (decide (eqb (level op) k)) [
+      | none ↦ some (a, infix_word op ∷ middle, tighter first)
+      | some same ↦ read_second next again (read_chain n next ts) op middle a (side op) refl same first ]
+read_operator n next again ts later a first = some (a, later, tighter first)
+
+abbrev pub read_level : ℕ → {k : ℕ} → Reader (suc k) → Reader k
+read_level zero next ts = none
+read_level (suc n) next ts =
+    elim (next ts) [ none ↦ none | some a ↦ read_operator n next (read_level n next) ts a.1 a.0 a.2 ]
+
+abbrev pub Several : List Token → Type 0
+Several ts = Option ((others : Others) × (later : List Token) × Parts ts others later)
+
+abbrev pub read_next_part :
+    (ts : List Token) (others : (middle : List Token) → Several middle) (a : Expression) (later : List Token) →
+    Reads 3 ts a later → Several ts
+read_next_part ts others a (cross ∷ middle) first =
+    elim (others middle) [ none ↦ none | some r ↦ some (further a r.0, r.1, another first r.2) ]
+read_next_part ts others a later first = some (final a, later, last first)
+
+abbrev pub read_parts : ℕ → Reader 3 → (ts : List Token) → Several ts
+read_parts zero next ts = none
+read_parts (suc n) next ts =
+    elim (next ts) [ none ↦ none | some a ↦ read_next_part ts (read_parts n next) a.0 a.1 a.2 ]
+
+abbrev pub read_product_from :
+    (others : (middle : List Token) → Several middle) (ts : List Token) (a : Expression) (later : List Token) →
+    Reads 3 ts a later → Found (Reads 2 ts)
+read_product_from others ts a (cross ∷ middle) first =
+    elim (others middle) [ none ↦ none | some r ↦ some (product a r.0, r.1, times first r.2) ]
+read_product_from others ts a later first = some (a, later, tighter first)
+
+abbrev pub read_product : ℕ → Reader 3 → Reader 2
+read_product n next ts =
+    elim (next ts) [ none ↦ none | some a ↦ read_product_from (read_parts n next) ts a.0 a.1 a.2 ]
+
+-- An expression whose parentheses nest at most `n` deep. The tokens' number is enough fuel for all.
+abbrev pub read_within : ℕ → Reader 0
+read_within zero ts = none
+read_within (suc n) ts =
+    read_level n (read_level n (read_product n (read_level n (read_level n (read_level n (read_level n (read_level n
+      (read_application n (read_within n))))))))) ts
+
+abbrev pub finished : (ts : List Token) → Found (Reads 0 ts) → Option ((e : Expression) × Reads 0 ts e [])
+finished ts (some (e, [], found)) = some (e, found)
+finished ts _ = none
+
+-- The one expression that all the tokens are.
+abbrev pub read : (ts : List Token) → Option ((e : Expression) × Reads 0 ts e [])
+read ts = finished ts (read_within (suc (suc (length ts))) ts)
