@@ -9,7 +9,7 @@ ghost { from RattleLemmas.Options use IfSome };
 ghost { from RattleLemmas.Quantifiers use All };
 
 use std::marker::Model;
-use typeck::{ClosedTree, Expr, Pattern, PatternKind, Run};
+use typeck::{ARRAY_REST, ClosedTree, Expr, Pattern, PatternKind, Run};
 use walk::Preorder;
 
 #[derive(Drop)]
@@ -88,6 +88,26 @@ impl<'a> Patterns<'a> {
     {
         for &(_, part) in self.tree.subpatterns(parts).iter().rev() {
             self.push(part);
+        }
+    }
+
+    /// An array's elements come next, in the order that Rust declares their variables: those before its
+    /// `..`, then what that names, and then those after it from last to first.
+    pub fn enter_elements(&mut self, elements: Run)
+        requires { HasRun self.old Column.subpatterns elements }
+        ensures { self.new ≡ self.old }
+    {
+        let all = self.tree.subpatterns(elements);
+        let gap = first_gap(all);
+        for &(index, part) in all {
+            if index >= gap && index != ARRAY_REST {
+                self.push(part);
+            }
+        }
+        for &(index, part) in all.iter().rev() {
+            if index < gap || index == ARRAY_REST {
+                self.push(part);
+            }
         }
     }
 
@@ -173,4 +193,18 @@ impl<'a> Exprs<'a> {
             self.push(arm.body());
         }
     }
+}
+
+/// An array's `..` is where it is named, or else at the first index that has no pattern.
+pub(crate) fn first_gap(elements: &[(u32, Pattern)]) -> u32 {
+    let mut gap: u32 = 0;
+    for &(index, _) in elements {
+        if index == ARRAY_REST {
+            break;
+        }
+        if index == gap {
+            gap = gap.saturating_add(1);
+        }
+    }
+    gap
 }

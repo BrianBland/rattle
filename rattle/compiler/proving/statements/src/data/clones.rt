@@ -28,18 +28,11 @@ pub(crate) fn clone_word(of: TraitRef<'_>, name: &str) -> Term {
     Term::global(&deriving_module(of).child("Clones"), name)
 }
 
-/// Whether a type's derived `clone` just copies it.
+/// Whether a type's derived `clone` just copies it. `resolve` gives only such an impl a `clone_in_bulk`.
 pub fn clones_by_copy(ty: DataRef<'_>) -> bool {
-    for parameter in ty.item().generics().parameters() {
-        if matches!(parameter, Parameter::Type(_)) {
-            return false;
-        }
-    }
-    ty.item()
-        .items()
-        .get()
-        .find_child(ty.id(), "impl-Copy")
-        .is_some()
+    let items = ty.item().items().get();
+    matches!(items.find_child(ty.id(), "impl-Clone"), Some(it)
+        if items.find_child(it.id(), "clone_in_bulk").is_some())
 }
 
 /// A model may hide its fields, and a recursive type's `is_clone` can't cite itself.

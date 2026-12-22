@@ -157,7 +157,8 @@ impl<'src> Checker<'src> {
         self.infer_length(ty, written);
         match self.matched_array(ty, written) {
             Ok((element, length))
-                if names_rest(written) && written.len() <= length.saturating_add(1) =>
+                if (names_rest(written) || has_hidden_rest(written, length))
+                    && written.len() <= length.saturating_add(1) =>
                 self.next_element_pattern(Elements {
                     slice: test,
                     element,
@@ -290,7 +291,13 @@ impl<'src> Checker<'src> {
     {
         let span = self.at(source.span());
         let binding = match source.kind() {
-            Kind::Rest => return self.cx.add_pattern(PatternKind::Wild, slice.ty, span),
+            Kind::Rest => {
+                let ty = match length {
+                    Some(count) => self.array_of(element, count),
+                    None => slice.ty,
+                };
+                return self.cx.add_pattern(PatternKind::Wild, ty, span);
+            }
             Kind::At { binding, .. } => binding,
             _ => source,
         };
@@ -329,6 +336,20 @@ fn first_rest<'src>(written: List<'src, Source<'src>>) -> Option<Source<'src>> {
 
 fn names_rest<'src>(written: List<'src, Source<'src>>) -> bool {
     matches!(first_rest(written), Some(rest) if !matches!(rest.kind(), Kind::Rest))
+}
+
+/// Whether a `..` that stands for no element is followed by several. Their variables are dropped in
+/// another order than with no `..`, and the elements' numbers alone don't show it.
+fn has_hidden_rest<'src>(written: List<'src, Source<'src>>, length: usize) -> bool {
+    if written.len() <= length {
+        return false;
+    }
+    for index in 0..written.len() {
+        if is_rest(written.element(index)) {
+            return written.len().saturating_sub(index) > 2;
+        }
+    }
+    false
 }
 
 fn is_rest(source: Source<'_>) -> bool {

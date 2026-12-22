@@ -4,7 +4,7 @@ TLS 1.3 ([RFC 9846](https://www.rfc-editor.org/rfc/rfc9846), which obsoletes RFC
 
 ## Read this first
 
-This is plain Rust, **tested and not proved**. No grammar and no theorem cover it yet (see "Shaped for a grammar" below), and it has had **no outside review**. The formats handle no secret, so nothing in them depends on timing. `schedule` and `record` do handle keys: **nothing checks by machine that their running time is independent of secrets**, and they do not wipe keys from memory (the module docs go through every branch and index). The job of the formats is to read what strangers send before anything has been checked, and the rules for that are the ones the tests hold it to:
+This is plain Rust, **tested and mostly not proved**: the key schedule (`schedule.rs`) and the nonce, header and counter of the records (`record.rs`) are proved against RFC 9846, 7.1, 5.2 and 5.3 (see the README of `stack/crypto`), the rest is not. No grammar and no theorem cover it yet (see "Shaped for a grammar" below), and it has had **no outside review**. The formats handle no secret, so nothing in them depends on timing. `schedule` and `record` do handle keys: **nothing checks by machine that their running time is independent of secrets**, and they do not wipe keys from memory (the module docs go through every branch and index). The job of the formats is to read what strangers send before anything has been checked, and the rules for that are the ones the tests hold it to:
 
 - No panic and no read past the end for any input.
 - No allocation that grows with a length field. Reading allocates nothing but the one message that is being joined from records, and that is bounded by a limit that the caller sets (see `handshake`).

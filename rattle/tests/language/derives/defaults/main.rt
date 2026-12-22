@@ -1,0 +1,164 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `#[derive(Debug)]` drops a parameter's default, whatever the default holds: commas inside brackets, and `<`, `>`, `<<`
+//! and `>>` that are operators or are in a block. Rust accepts each of these types. This is issue 113, which `main`
+//! has mended already: the derive reads the parameters as tokens, in which `( )`, `[ ]` and `{ }` are one tree.
+
+#![dialect(Rust)]
+
+use std::fmt::Debug;
+
+trait Kind {
+    type Out;
+}
+
+impl Kind for u8 {
+    type Out = u16;
+}
+
+trait Wider {
+    type Out;
+}
+
+impl Wider for u16 {
+    type Out = u64;
+}
+
+// A comma inside a tuple, an array, a function pointer and a path's arguments.
+#[derive(Debug)]
+struct Tuple<T = (u8, u8)> {
+    x: T,
+}
+
+#[derive(Debug)]
+struct Pointer<T = fn(u8, u8) -> u8, U = [u8; 2]> {
+    x: T,
+    y: U,
+}
+
+// A `<` in a block makes a default that is not a pair of angle brackets.
+#[derive(Debug)]
+struct Less<const N: usize = { (1 < 2) as usize }> {
+    x: u8,
+}
+
+// A `>` ends no list, and the parameters after the default stay.
+#[derive(Debug)]
+struct Greater<const B: bool = { 1 > 0 }, T = u8> {
+    x: T,
+}
+
+#[derive(Debug)]
+struct Shift<const N: usize = { (1 << 2) >> 1 }, const M: usize = { 1 >> 1 }> {
+    x: u8,
+}
+
+// A default that uses the angle brackets of a type, one that ends them with `>>`, and one that opens them with `<<`.
+#[derive(Debug)]
+struct Nested<U = <<u8 as Kind>::Out as Wider>::Out, T = Vec<Option<u8>>> {
+    x: U,
+    y: T,
+}
+
+// A bound that ends in `>>` or `>`, and then the `=` of a default with no space: the lexer reads `>>=` and `>=`.
+// Also a default that follows a default.
+#[derive(Debug)]
+struct Bounded<'a, T: Into<Vec<u8>>= Vec<u8>, U: Debug = (T, T), const N: usize = 3> {
+    x: &'a T,
+    y: Option<U>,
+}
+
+#[derive(Debug)]
+struct Joined<T: Into<u8>= u8, U: Into<Vec<u8>>= Vec<u8>> {
+    x: T,
+    y: U,
+}
+
+// A comma inside angle brackets, in a default and in a bound.
+#[derive(Debug)]
+struct Pair<T = Result<u8, u8>, U: Into<Result<u8, u8>> = Result<u8, u8>> {
+    x: T,
+    y: U,
+}
+
+#[derive(Debug)]
+enum Choice<T = (u8, u8), const N: usize = { (1 < 2) as usize }> {
+    First(T),
+    Second { y: u8 },
+}
+
+// A binder's lifetimes are separated by a comma between angle brackets.
+#[derive(Debug)]
+struct Binder<T = for<'a, 'b> fn(&'a u8, &'b u8) -> u8> {
+    x: T,
+}
+
+// A bound on an associated type with a tuple, and a default that names that associated type of an earlier parameter.
+#[derive(Debug)]
+struct Pairs;
+
+impl Iterator for Pairs {
+    type Item = (u8, u8);
+
+    fn next(&mut self) -> Option<(u8, u8)> {
+        None
+    }
+}
+
+#[derive(Debug)]
+struct Projected<T: Iterator<Item = (u8, u8)> = Pairs, U = <T as Iterator>::Item, const N: usize = 2> {
+    x: T,
+    y: U,
+}
+
+// A `where` clause after the parameters, with commas in its brackets and angle brackets of its own.
+#[derive(Debug)]
+struct Where<T = (u8, u8), U = Vec<(u8, u8)>>
+where
+    T: Into<(u8, u8)> + Copy,
+    U: Into<Vec<(u8, u8)>>,
+{
+    x: T,
+    y: U,
+}
+
+// A constant function with two type parameters called in a block, and `>` and `,` as characters.
+const fn pair<A, B>(first: usize, second: usize) -> usize {
+    first + second
+}
+
+#[derive(Debug)]
+struct Call<const N: usize = { (1usize, 2usize).0 + (3 < 4) as usize }, T = u8> {
+    x: T,
+}
+
+#[derive(Debug)]
+struct Quoted<const A: char = '>', const B: char = ',', const C: char = '<', T = u8> {
+    x: T,
+}
+
+// A tuple struct whose field is a projection of a parameter that has a default.
+#[derive(Debug)]
+struct Tuple2<T: Iterator = Pairs, U = Option<(u8, u8)>>(Option<T::Item>, U);
+
+fn main() {
+    println!("{:?}", Tuple { x: (1, 2) });
+    println!("{:?}", Tuple::<u8> { x: 3 });
+    println!("{:?}", Pointer::<u8> { x: 4, y: [5, 6] });
+    println!("{:?}", Less::<7> { x: 8 });
+    println!("{:?}", Greater::<true, u16> { x: 9 });
+    println!("{:?}", Shift::<1, 0> { x: 10 });
+    println!("{:?}", Nested { x: 12u64, y: vec![Some(11)] });
+    println!("{:?}", Bounded::<Vec<u8>, u8, 4> { x: &vec![13], y: Some(14) });
+    println!("{:?}", Joined { x: 19u8, y: vec![20u8] });
+    println!("{:?}", Pair { x: Ok::<u8, u8>(17), y: Err::<u8, u8>(18) });
+    println!("{:?}", Choice::First::<u8, 5>(15));
+    println!("{:?}", Choice::<u8, 6>::Second { y: 16 });
+    println!("{:?}", Binder::<u8> { x: 21 });
+    println!("{:?}", Projected::<Pairs, u8, 3> { x: Pairs, y: 22 });
+    println!("{:?}", Where::<(u8, u8), Vec<(u8, u8)>> { x: (23, 24), y: vec![(25, 26)] });
+    println!("{:?}", Call::<5, u16> { x: 27 });
+    println!("{:?}", Quoted::<'a', 'b', 'c', u16> { x: 28 });
+    println!("{:?}", Tuple2::<Pairs, u8>(Some((29, 30)), 31));
+}

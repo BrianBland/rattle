@@ -62,57 +62,26 @@
 //!
 //! Status: plain Rust, tested on the key schedule of RFC 8448 (sections 3, 5, 6 and 7: the simple handshake, the
 //! HelloRetryRequest, client authentication and compatibility mode; all that has no PSK), on two sessions of
-//! OpenSSL and on an independent HKDF in Python (see the README). Not proved.
+//! OpenSSL and on an independent HKDF in Python (see the README). **The text between the marks `BEGIN
+//! tls/src/schedule.rt` and `END tls/src/schedule.rt` is proved**: each function computes the formula of RFC 9846
+//! section 7 (and 4.4.4, 7.2, 7.3) over the proved HKDF, for every input (`stack/crypto/tls/specs/Lib.antt`; see
+//! `stack/crypto/README.md`). The test `proved::text_is_that_of_schedule_rt` ties that text to the proved file; the
+//! transcript, the `Debug` impls and `FinishedKey`'s methods are outside the marks and not proved.
 
 use crypto::hkdf;
 use crypto::hmac::HmacSha256;
 use crypto::sha2::{sha256, Sha256};
 use std::fmt;
-
+// BEGIN tls/src/schedule.rt, without its clauses. The test `proved::text_is_that_of_schedule_rt` checks it.
 /// The length of the hash, of every secret and of a finished key.
 pub const HASH_LEN: usize = 32;
 /// The length of a write key of ChaCha20-Poly1305.
 pub const KEY_LEN: usize = 32;
-/// The length of a write key of AES-128-GCM. Its IV is as long as ChaCha20-Poly1305's.
-pub const AES_128_KEY_LEN: usize = 16;
-
-/// A cipher suite. Both hash with SHA-256, so there is one key schedule; the records differ.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Suite {
-    /// `TLS_CHACHA20_POLY1305_SHA256`.
-    ChaCha20Poly1305,
-    /// `TLS_AES_128_GCM_SHA256`.
-    Aes128Gcm,
-}
-
-impl Suite {
-    /// The number of the suite on the wire (RFC 9846 appendix B.4).
-    pub const fn code(self) -> u16 {
-        match self {
-            Suite::ChaCha20Poly1305 => 0x1303,
-            Suite::Aes128Gcm => 0x1301,
-        }
-    }
-
-    /// The suite of a number on the wire, if it is one of these.
-    pub const fn from_code(code: u16) -> Option<Suite> {
-        match code {
-            0x1303 => Some(Suite::ChaCha20Poly1305),
-            0x1301 => Some(Suite::Aes128Gcm),
-            _ => None,
-        }
-    }
-}
 /// The length of a write IV of ChaCha20-Poly1305 (the size of its nonce).
 pub const IV_LEN: usize = 12;
 
 /// A SHA-256 hash: of a transcript, or of the empty string.
 pub type Hash = [u8; HASH_LEN];
-
-/// The `HandshakeType` of the synthetic message that stands for ClientHello1 after a HelloRetryRequest.
-const MESSAGE_HASH: u8 = 254;
-/// The length of the header of a handshake message: type and a 24 bit length.
-const MESSAGE_HEADER: usize = 4;
 
 const DERIVED: &[u8] = b"derived";
 const CLIENT_HANDSHAKE_TRAFFIC: &[u8] = b"c hs traffic";
@@ -149,6 +118,155 @@ fn extract(salt: &[u8; HASH_LEN], ikm: &[u8; HASH_LEN]) -> [u8; HASH_LEN] {
 fn empty_hash() -> Hash {
     sha256(&[])
 }
+
+/// The secret that starts the schedule: `HKDF-Extract(0, 0)`, since there is no PSK.
+pub struct EarlySecret([u8; HASH_LEN]);
+
+impl EarlySecret {
+    /// The early secret of a handshake without a PSK.
+    pub fn without_psk() -> EarlySecret {
+        EarlySecret(extract(&[0u8; HASH_LEN], &[0u8; HASH_LEN]))
+    }
+
+    /// Mixes in the shared secret of the key exchange (32 bytes for X25519 and for P-256) and gives the handshake
+    /// secret. The early secret is used up.
+    ///
+    /// The caller must have refused an all-zero X25519 result before: RFC 9846 section 7.4.2 says an
+    /// implementation "MUST check whether the computed Diffie-Hellman shared secret is the all-zero value and
+    /// abort if so" (RFC 7748 section 6.1). `crypto::x25519::shared_secret` does that and returns
+    /// `Error::LowOrderPoint`, and a secret that comes from anywhere else has to pass the same check. This
+    /// function does not look at the value.
+    pub fn into_handshake(self, shared_secret: &[u8; HASH_LEN]) -> HandshakeSecret {
+        let salt = derive_secret(&self.0, DERIVED, &empty_hash());
+        HandshakeSecret(extract(&salt, shared_secret))
+    }
+}
+
+/// The secret of the handshake, which the handshake traffic secrets come from.
+pub struct HandshakeSecret([u8; HASH_LEN]);
+
+impl HandshakeSecret {
+    /// `client_handshake_traffic_secret`: `hash` is the transcript hash from ClientHello to ServerHello.
+    pub fn client_traffic(&self, hash: &Hash) -> TrafficSecret {
+        TrafficSecret(derive_secret(&self.0, CLIENT_HANDSHAKE_TRAFFIC, hash))
+    }
+
+    /// `server_handshake_traffic_secret`: `hash` is the transcript hash from ClientHello to ServerHello.
+    pub fn server_traffic(&self, hash: &Hash) -> TrafficSecret {
+        TrafficSecret(derive_secret(&self.0, SERVER_HANDSHAKE_TRAFFIC, hash))
+    }
+
+    /// The main secret. The handshake secret is used up.
+    pub fn into_main(self) -> MainSecret {
+        let salt = derive_secret(&self.0, DERIVED, &empty_hash());
+        MainSecret(extract(&salt, &[0u8; HASH_LEN]))
+    }
+}
+
+/// The main secret ("master" in the labels), which the application traffic secrets come from.
+pub struct MainSecret([u8; HASH_LEN]);
+
+impl MainSecret {
+    /// `client_application_traffic_secret_0`: `hash` is the transcript hash from ClientHello to the server's
+    /// Finished.
+    pub fn client_traffic(&self, hash: &Hash) -> TrafficSecret {
+        TrafficSecret(derive_secret(&self.0, CLIENT_APPLICATION_TRAFFIC, hash))
+    }
+
+    /// `server_application_traffic_secret_0`: `hash` is the transcript hash from ClientHello to the server's
+    /// Finished.
+    pub fn server_traffic(&self, hash: &Hash) -> TrafficSecret {
+        TrafficSecret(derive_secret(&self.0, SERVER_APPLICATION_TRAFFIC, hash))
+    }
+}
+
+/// A traffic secret of one side and one phase (handshake, or application data of one generation).
+pub struct TrafficSecret([u8; HASH_LEN]);
+
+impl TrafficSecret {
+    /// The key and IV of the records of this secret (section 7.3). Sequence numbers start at 0 with them.
+    pub fn keys(&self) -> Keys {
+        let mut key = [0u8; KEY_LEN];
+        let mut iv = [0u8; IV_LEN];
+        expand(&self.0, KEY, &[], &mut key);
+        expand(&self.0, IV, &[], &mut iv);
+        Keys { key, iv }
+    }
+
+    /// The key that signs this side's Finished (section 4.5.3): from the handshake traffic secret.
+    pub fn finished_key(&self) -> FinishedKey {
+        let mut key = [0u8; HASH_LEN];
+        expand(&self.0, FINISHED, &[], &mut key);
+        FinishedKey(key)
+    }
+
+    /// The traffic secret after a key update (section 7.2). This one is not used up: the caller decides when to
+    /// stop using it, and the sequence number of the new keys starts at 0.
+    pub fn next(&self) -> TrafficSecret {
+        let mut next = [0u8; HASH_LEN];
+        expand(&self.0, TRAFFIC_UPDATE, &[], &mut next);
+        TrafficSecret(next)
+    }
+}
+
+/// The write key and write IV of one direction and one phase.
+pub struct Keys {
+    pub(crate) key: [u8; KEY_LEN],
+    pub(crate) iv: [u8; IV_LEN],
+}
+
+/// The key of a side's Finished message.
+pub struct FinishedKey([u8; HASH_LEN]);
+// END tls/src/schedule.rt
+
+// Below this mark nothing is proved: the second suite, whose keys differ from the first only in length.
+/// The length of a write key of AES-128-GCM. Its IV is as long as ChaCha20-Poly1305's.
+pub const AES_128_KEY_LEN: usize = 16;
+
+/// A cipher suite. Both hash with SHA-256, so there is one key schedule; the records differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suite {
+    /// `TLS_CHACHA20_POLY1305_SHA256`.
+    ChaCha20Poly1305,
+    /// `TLS_AES_128_GCM_SHA256`.
+    Aes128Gcm,
+}
+
+impl Suite {
+    /// The number of the suite on the wire (RFC 9846 appendix B.4).
+    pub const fn code(self) -> u16 {
+        match self {
+            Suite::ChaCha20Poly1305 => 0x1303,
+            Suite::Aes128Gcm => 0x1301,
+        }
+    }
+
+    /// The suite of a number on the wire, if it is one of these.
+    pub const fn from_code(code: u16) -> Option<Suite> {
+        match code {
+            0x1303 => Some(Suite::ChaCha20Poly1305),
+            0x1301 => Some(Suite::Aes128Gcm),
+            _ => None,
+        }
+    }
+}
+
+impl TrafficSecret {
+    /// The same for AES-128-GCM. The length of the key goes into its derivation, so it is not the
+    /// start of the key above.
+    pub(crate) fn aes_128_keys(&self) -> ([u8; AES_128_KEY_LEN], [u8; IV_LEN]) {
+        let mut short = [0u8; AES_128_KEY_LEN];
+        let mut base = [0u8; IV_LEN];
+        expand(&self.0, KEY, &[], &mut short);
+        expand(&self.0, IV, &[], &mut base);
+        (short, base)
+    }
+}
+
+/// The `HandshakeType` of the synthetic message that stands for ClientHello1 after a HelloRetryRequest.
+const MESSAGE_HASH: u8 = 254;
+/// The length of the header of a handshake message: type and a 24 bit length.
+const MESSAGE_HEADER: usize = 4;
 
 /// Why a message was not added to a transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,127 +351,6 @@ fn check_message(message: &[u8]) -> Result<(), TranscriptError> {
     Ok(())
 }
 
-/// The secret that starts the schedule: `HKDF-Extract(0, 0)`, since there is no PSK.
-pub struct EarlySecret([u8; HASH_LEN]);
-
-impl EarlySecret {
-    /// The early secret of a handshake without a PSK.
-    pub fn without_psk() -> EarlySecret {
-        EarlySecret(extract(&[0u8; HASH_LEN], &[0u8; HASH_LEN]))
-    }
-
-    /// Mixes in the shared secret of the key exchange (32 bytes for X25519 and for P-256) and gives the handshake
-    /// secret. The early secret is used up.
-    ///
-    /// The caller must have refused an all-zero X25519 result before: RFC 9846 section 7.4.2 says an
-    /// implementation "MUST check whether the computed Diffie-Hellman shared secret is the all-zero value and
-    /// abort if so" (RFC 7748 section 6.1). `crypto::x25519::shared_secret` does that and returns
-    /// `Error::LowOrderPoint`, and a secret that comes from anywhere else has to pass the same check. This
-    /// function does not look at the value.
-    pub fn into_handshake(self, shared_secret: &[u8; HASH_LEN]) -> HandshakeSecret {
-        let salt = derive_secret(&self.0, DERIVED, &empty_hash());
-        HandshakeSecret(extract(&salt, shared_secret))
-    }
-}
-
-/// The secret of the handshake, which the handshake traffic secrets come from.
-pub struct HandshakeSecret([u8; HASH_LEN]);
-
-impl HandshakeSecret {
-    /// `client_handshake_traffic_secret`: `hash` is the transcript hash from ClientHello to ServerHello.
-    pub fn client_traffic(&self, hash: &Hash) -> TrafficSecret {
-        TrafficSecret(derive_secret(&self.0, CLIENT_HANDSHAKE_TRAFFIC, hash))
-    }
-
-    /// `server_handshake_traffic_secret`: `hash` is the transcript hash from ClientHello to ServerHello.
-    pub fn server_traffic(&self, hash: &Hash) -> TrafficSecret {
-        TrafficSecret(derive_secret(&self.0, SERVER_HANDSHAKE_TRAFFIC, hash))
-    }
-
-    /// The main secret. The handshake secret is used up.
-    pub fn into_main(self) -> MainSecret {
-        let salt = derive_secret(&self.0, DERIVED, &empty_hash());
-        MainSecret(extract(&salt, &[0u8; HASH_LEN]))
-    }
-}
-
-/// The main secret ("master" in the labels), which the application traffic secrets come from.
-pub struct MainSecret([u8; HASH_LEN]);
-
-impl MainSecret {
-    /// `client_application_traffic_secret_0`: `hash` is the transcript hash from ClientHello to the server's
-    /// Finished.
-    pub fn client_traffic(&self, hash: &Hash) -> TrafficSecret {
-        TrafficSecret(derive_secret(&self.0, CLIENT_APPLICATION_TRAFFIC, hash))
-    }
-
-    /// `server_application_traffic_secret_0`: `hash` is the transcript hash from ClientHello to the server's
-    /// Finished.
-    pub fn server_traffic(&self, hash: &Hash) -> TrafficSecret {
-        TrafficSecret(derive_secret(&self.0, SERVER_APPLICATION_TRAFFIC, hash))
-    }
-}
-
-/// A traffic secret of one side and one phase (handshake, or application data of one generation).
-pub struct TrafficSecret([u8; HASH_LEN]);
-
-impl TrafficSecret {
-    /// The key and IV of the records of this secret (section 7.3). Sequence numbers start at 0 with them.
-    pub fn keys(&self) -> Keys {
-        let mut key = [0u8; KEY_LEN];
-        let mut iv = [0u8; IV_LEN];
-        expand(&self.0, KEY, &[], &mut key);
-        expand(&self.0, IV, &[], &mut iv);
-        Keys { key, iv }
-    }
-
-    /// The same for AES-128-GCM. The length of the key goes into its derivation, so it is not the
-    /// start of the key above.
-    pub(crate) fn aes_128_keys(&self) -> ([u8; AES_128_KEY_LEN], [u8; IV_LEN]) {
-        let mut short = [0u8; AES_128_KEY_LEN];
-        let mut base = [0u8; IV_LEN];
-        expand(&self.0, KEY, &[], &mut short);
-        expand(&self.0, IV, &[], &mut base);
-        (short, base)
-    }
-
-    /// The key that signs this side's Finished (section 4.5.3): from the handshake traffic secret.
-    pub fn finished_key(&self) -> FinishedKey {
-        let mut key = [0u8; HASH_LEN];
-        expand(&self.0, FINISHED, &[], &mut key);
-        FinishedKey(key)
-    }
-
-    /// The traffic secret after a key update (section 7.2). This one is not used up: the caller decides when to
-    /// stop using it, and the sequence number of the new keys starts at 0.
-    pub fn next(&self) -> TrafficSecret {
-        let mut next = [0u8; HASH_LEN];
-        expand(&self.0, TRAFFIC_UPDATE, &[], &mut next);
-        TrafficSecret(next)
-    }
-
-    /// A secret from 32 bytes, for the tests.
-    #[cfg(test)]
-    pub(crate) fn from_bytes(bytes: [u8; HASH_LEN]) -> TrafficSecret {
-        TrafficSecret(bytes)
-    }
-
-    /// The 32 bytes, for the tests.
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> [u8; HASH_LEN] {
-        self.0
-    }
-}
-
-/// The write key and write IV of one direction and one phase.
-pub struct Keys {
-    pub(crate) key: [u8; KEY_LEN],
-    pub(crate) iv: [u8; IV_LEN],
-}
-
-/// The key of a side's Finished message.
-pub struct FinishedKey([u8; HASH_LEN]);
-
 impl FinishedKey {
     /// `verify_data = HMAC(finished_key, transcript_hash)`, where `hash` is the transcript hash up to but not
     /// including the Finished message itself (section 4.5.3).
@@ -369,6 +366,19 @@ impl FinishedKey {
         let mut mac = HmacSha256::new(&self.0);
         mac.update(hash);
         mac.verify(given)
+    }
+}
+
+#[cfg(test)]
+impl TrafficSecret {
+    /// A secret from 32 bytes, for the tests.
+    pub(crate) fn from_bytes(bytes: [u8; HASH_LEN]) -> TrafficSecret {
+        TrafficSecret(bytes)
+    }
+
+    /// The 32 bytes, for the tests.
+    pub(crate) fn bytes(&self) -> [u8; HASH_LEN] {
+        self.0
     }
 }
 
@@ -708,5 +718,19 @@ mod tests {
             assert!(label.len() <= 12, "{}", String::from_utf8_lossy(label));
         }
         assert_eq!((HASH_LEN, KEY_LEN, IV_LEN), (hkdf::HASH_LEN, 32, 12));
+    }
+}
+
+/// The test that ties the rustc text above to the proved one. It is not in `mod tests`, which
+/// `stack/controls.py` reads for the failures that a planted bug causes.
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_schedule_rt() {
+        crate::proved::same_text(
+            include_str!("schedule.rs"),
+            include_str!("../../crypto/tls/src/schedule.rt"),
+            "tls/src/schedule.rt",
+        );
     }
 }

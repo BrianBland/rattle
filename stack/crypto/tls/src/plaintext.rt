@@ -1,0 +1,56 @@
+// The constants and the content types of plaintext.rs, which the proved record protection of record.rt uses. The two
+// conversions of `ContentType` have contracts, the rest only constants: `bazel build //:tls` in stack/crypto reads it. Below this header, the file is the text
+// that plaintext.rs has between its marks `BEGIN tls/src/plaintext.rt` and `END tls/src/plaintext.rt`;
+// plaintext.rs's test `proved::text_is_that_of_plaintext_rt` checks that. Change both together.
+
+/// The length of a record header.
+pub const HEADER_LEN: usize = 5;
+/// The longest fragment of an unprotected record: 2^14 (section 5.1).
+pub const MAX_PLAINTEXT_LEN: usize = 1 << 14;
+/// The longest fragment of a protected record: 2^14 + 256 (section 5.2).
+pub const MAX_PROTECTED_LEN: usize = (1 << 14) + 256;
+/// `legacy_record_version` of every record but a first ClientHello (section 5.1).
+pub const LEGACY_VERSION: u16 = 0x0303;
+/// `legacy_record_version` that a first ClientHello may carry (section 5.1).
+pub const INITIAL_VERSION: u16 = 0x0301;
+
+/// The content types of section 5.1. `invalid(0)` is not one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentType {
+    ChangeCipherSpec,
+    Alert,
+    Handshake,
+    ApplicationData,
+}
+
+impl ContentType {
+    pub fn from_u8(value: u8) -> Option<ContentType>
+        ensures {
+            (value ≡ 20 → result ≡ Some types.ChangeCipherSpec) × (value ≡ 21 → result ≡ Some types.Alert)
+            × (value ≡ 22 → result ≡ Some types.Handshake) × (value ≡ 23 → result ≡ Some types.ApplicationData)
+            × (20 ≢ value → 21 ≢ value → 22 ≢ value → 23 ≢ value → result ≡ None)
+        }
+    {
+        match value {
+            20 => Some(ContentType::ChangeCipherSpec),
+            21 => Some(ContentType::Alert),
+            22 => Some(ContentType::Handshake),
+            23 => Some(ContentType::ApplicationData),
+            _ => None,
+        }
+    }
+
+    pub const fn to_u8(self) -> u8
+        ensures {
+            (self ≡ types.ChangeCipherSpec → result ≡ 20) × (self ≡ types.Alert → result ≡ 21)
+            × (self ≡ types.Handshake → result ≡ 22) × (self ≡ types.ApplicationData → result ≡ 23)
+        }
+    {
+        match self {
+            ContentType::ChangeCipherSpec => 20,
+            ContentType::Alert => 21,
+            ContentType::Handshake => 22,
+            ContentType::ApplicationData => 23,
+        }
+    }
+}

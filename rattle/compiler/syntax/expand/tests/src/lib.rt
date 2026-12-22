@@ -18,4 +18,6 @@ mod nesting;
 #[cfg(test)]
 mod saved;
 #[cfg(test)]
+mod settings;
+#[cfg(test)]
 mod table_rows;

@@ -94,12 +94,14 @@ pub(crate) fn finish_method(cx: &mut Context<'_>, span: Span, ty: Ty) -> Draft
     method.finish()
 }
 
-/// Whether a type's derived `clone` just copies it, as it does if that derives `Copy` and has no type parameter.
+/// Whether a type's derived `clone` just copies it. `resolve` gives only such an impl a `clone_in_bulk`.
 pub(crate) fn clones_by_copy(cx: &Context<'_>, head: Head) -> bool {
     let Head::Named(id) = head else {
         return false;
     };
-    matches!(cx.types.items().find_child(id, "impl-Copy"), Some(it) if !has_type_parameter(it))
+    let items = cx.types.items();
+    matches!(items.find_child(id, "impl-Clone"), Some(it)
+        if items.find_child(it.id(), "clone_in_bulk").is_some())
 }
 
 /// Clones each field in turn, unless it just copies.

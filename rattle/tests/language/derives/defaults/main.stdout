@@ -1,0 +1,18 @@
+Tuple { x: (1, 2) }
+Tuple { x: 3 }
+Pointer { x: 4, y: [5, 6] }
+Less { x: 8 }
+Greater { x: 9 }
+Shift { x: 10 }
+Nested { x: 12, y: [Some(11)] }
+Bounded { x: [13], y: Some(14) }
+Joined { x: 19, y: [20] }
+Pair { x: Ok(17), y: Err(18) }
+First(15)
+Second { y: 16 }
+Binder { x: 21 }
+Projected { x: Pairs, y: 22 }
+Where { x: (23, 24), y: [(25, 26)] }
+Call { x: 27 }
+Quoted { x: 28 }
+Tuple2(Some((29, 30)), 31)

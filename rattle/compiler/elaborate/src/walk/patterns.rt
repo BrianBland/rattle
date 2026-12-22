@@ -442,6 +442,9 @@ impl<'a> Walk<'a> {
                 PatternKind::Binding(variable, mode, None) => found.push((variable, mode)),
                 PatternKind::Binding(_, _, Some(inner)) => walk.enter_binding(part, inner),
                 PatternKind::Deref(inner) => walk.push(inner),
+                PatternKind::Construct(_, elements) if self.is_array_pattern(part) => {
+                    walk.enter_elements(elements)
+                }
                 PatternKind::Construct(_, fields) | PatternKind::Slice(fields, ..) => {
                     walk.enter(fields)
                 }

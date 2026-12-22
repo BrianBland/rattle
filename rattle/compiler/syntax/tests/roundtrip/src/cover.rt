@@ -1,0 +1,241 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The two checks of a text: that the tree keeps what the text says, and that printing it gives the same tree.
+
+use crate::known;
+use crate::names;
+use crate::tree::{Shape, Walked, tokens, walk};
+use syntax::TokenKind;
+
+pub enum Problem {
+    /// The text has an error, or a body or an item in it does.
+    Unparsed(String),
+    /// A node's children are out of order, or a name, number or text is in no leaf.
+    Cover(String),
+    /// The text with a space between every two tokens, and where the parser split a token, there too.
+    Spaced(String),
+    /// The text with its space and comments cut down.
+    Normalized(String),
+}
+
+impl Problem {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Problem::Unparsed(_) => "unparsed",
+            Problem::Cover(_) => "cover",
+            Problem::Spaced(_) => "spaced",
+            Problem::Normalized(_) => "normalized",
+        }
+    }
+
+    pub fn show(&self) -> String {
+        match self {
+            Problem::Unparsed(why) | Problem::Cover(why) | Problem::Spaced(why) | Problem::Normalized(why) => {
+                format!("{}: {why}", self.name())
+            }
+        }
+    }
+}
+
+/// The nodes of a text, if it parses without an error.
+fn read(text: &str) -> Result<Walked, String> {
+    if text.len() > 1 << 24 {
+        return Err("too long".to_string());
+    }
+    let file = syntax::parse_file(text);
+    if let Some((span, error)) = file.errors().first() {
+        return Err(format!("{error:?} at byte {}", span.start()));
+    }
+    let mut walked = Walked::new();
+    walk(file.root(), 0, text, &mut walked, 0);
+    match walked.failure.take() {
+        Some(why) => Err(why),
+        None => Ok(walked),
+    }
+}
+
+pub fn check_text(_path: &str, text: &str) -> Result<(), Problem> {
+    let mut walked = read(text).map_err(Problem::Unparsed)?;
+    let found = tokens(text);
+    let end = found.last().map_or(0, |it| it.1);
+    let rest = &text.as_bytes()[end..];
+    if syntax::trivia_len(rest) != rest.len() {
+        return Err(Problem::Unparsed(format!("the lexer stops at byte {}", end)));
+    }
+    cover(text, &walked).map_err(Problem::Cover)?;
+    walked.edges.sort();
+    walked.edges.dedup();
+    let spaced = print(text, &found, Some(&walked.edges));
+    again(&walked, &spaced).map_err(Problem::Spaced)?;
+    let normalized = print(text, &found, None);
+    again(&walked, &normalized).map_err(Problem::Normalized)?;
+    Ok(())
+}
+
+fn around(text: &str, at: usize) -> String {
+    let at = at.min(text.len());
+    let mut start = at.saturating_sub(40);
+    while start > 0 && !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = (at + 40).min(text.len());
+    while end < text.len() && !text.is_char_boundary(end) {
+        end += 1;
+    }
+    format!("{:?} <here> {:?}", &text[start..at], &text[at..end])
+}
+
+/// A node's children are in order inside it, and a name, a number, a text or a lifetime is in a leaf unless
+/// the form says it is no leaf.
+fn cover(text: &str, walked: &Walked) -> Result<(), String> {
+    if let Some(first) = walked.disorder.first() {
+        return Err(first.clone());
+    }
+    for (form, kind, word, at, before_colon) in &walked.implied {
+        if !known::is_implied(names::form(*form), names::token(*kind), word, *before_colon) {
+            return Err(format!(
+                "a {} node has the {} `{word}` outside its children, so no leaf has it: {}",
+                names::form(*form),
+                names::token(*kind),
+                around(text, *at)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The tokens of the text, with a space between every two. Where the parser split a token, there too if
+/// `splits` has the edges of the nodes, and with the space cut down to what it was otherwise.
+fn print(text: &str, found: &[(usize, usize, TokenKind)], splits: Option<&[usize]>) -> String {
+    let mut out = String::with_capacity(text.len() + found.len());
+    let mut at = 0;
+    for (index, &(start, end, _)) in found.iter().enumerate() {
+        if index > 0 {
+            // The parser reads `...` and `<-` as two tokens that touch.
+            let touches = start == at && is_joint(found[index - 1].2, found[index].2);
+            match splits {
+                Some(_) if touches => {}
+                Some(_) => out.push(' '),
+                None => {
+                    let gap = &text[at..start];
+                    if gap.is_empty() {
+                    } else if gap.contains('\n') || gap.contains("//") {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                }
+            }
+        }
+        let mut from = start;
+        if let Some(edges) = splits {
+            for &edge in edges.iter().filter(|it| **it > start && **it < end) {
+                if text.is_char_boundary(edge) {
+                    out.push_str(&text[from..edge]);
+                    out.push(' ');
+                    from = edge;
+                }
+            }
+        }
+        out.push_str(&text[from..end]);
+        at = end;
+    }
+    out.push('\n');
+    out
+}
+
+fn is_joint(first: TokenKind, second: TokenKind) -> bool {
+    matches!((first, second), (TokenKind::DotDot, TokenKind::Dot) | (TokenKind::Lt, TokenKind::Minus))
+}
+
+/// Whether the printed text parses to the same tree.
+fn again(first: &Walked, printed: &str) -> Result<(), String> {
+    let second = match read(printed) {
+        Ok(second) => second,
+        Err(why) => return Err(format!("the printed text does not parse ({why}):\n{printed}")),
+    };
+    let (left, right) = (&first.shapes, &second.shapes);
+    for index in 0..left.len().max(right.len()) {
+        match (left.get(index), right.get(index)) {
+            (Some(a), Some(b)) if a.is_same(b) => {}
+            (a, b) => {
+                let shown = |it: Option<&Shape>| it.map_or("nothing".to_string(), |it| it.show());
+                return Err(format!(
+                    "the printed text has another tree from node {index} on (of {} and {}): was {}, is {}; near {}\n{printed}",
+                    left.len(),
+                    right.len(),
+                    shown(a),
+                    shown(b),
+                    around(printed, b.map_or(0, |it| it.at)).replace('\n', " ")
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Shows the shape of a text, for finding out what the parser holds.
+pub fn dump(text: &str) {
+    match read(text) {
+        Err(why) => println!("does not parse: {why}"),
+        Ok(walked) => {
+            for shape in &walked.shapes {
+                println!("at {} {}", shape.at, shape.show());
+            }
+            for (form, kind, word, at, _) in &walked.implied {
+                println!("implied at {at}: {} {} `{word}`", names::form(*form), names::token(*kind));
+            }
+        }
+    }
+}
+
+/// The names, numbers and texts that nodes have outside their children, for the table in `known`.
+pub fn implied(text: &str, counts: &mut Vec<(String, usize)>) {
+    let Ok(walked) = read(text) else {
+        return;
+    };
+    for (form, kind, word, _, before_colon) in &walked.implied {
+        let key = format!("{} {} {word}{}", names::form(*form), names::token(*kind), if *before_colon { " (before a colon)" } else { "" });
+        match counts.iter_mut().find(|it| it.0 == key) {
+            Some(entry) => entry.1 += 1,
+            None => counts.push((key, 1)),
+        }
+    }
+}
+
+/// What check_text says of a text, with its numbers taken out, so that two texts can be said to fail alike.
+pub fn verdict(text: &str) -> String {
+    match check_text("reduce", text) {
+        Ok(()) => "ok".to_string(),
+        Err(problem) => problem.show().lines().next().unwrap_or("").chars().filter(|it| !it.is_ascii_digit()).collect(),
+    }
+}
+
+/// Cuts tokens out of a text for as long as it fails the same way. It is what a bug report is made of.
+pub fn reduce(text: &str) -> String {
+    let wanted = verdict(text);
+    let mut current = text.to_string();
+    let mut size = tokens(&current).len() / 2 + 1;
+    while size > 0 {
+        let mut index = 0;
+        loop {
+            let found = tokens(&current);
+            if index >= found.len() {
+                break;
+            }
+            let last = (index + size).min(found.len()) - 1;
+            let mut candidate = String::new();
+            candidate.push_str(&current[..found[index].0]);
+            candidate.push(' ');
+            candidate.push_str(&current[found[last].1..]);
+            if verdict(&candidate) == wanted {
+                current = candidate;
+            } else {
+                index += 1;
+            }
+        }
+        size /= 2;
+    }
+    current
+}

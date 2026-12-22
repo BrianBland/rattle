@@ -16,6 +16,8 @@ The libraries for building apps in Rattle: front end, back end and cloud side. E
 
 Every crate below has a README. The table lists each one with the crates it uses.
 
+**New here? Start with [`GUIDE.md`](GUIDE.md):** it builds a small app with a page, a JSON API, a form, a login and PostgreSQL, and runs it with `rustc` and with Rattle in under an hour.
+
 | Crate | What it is | Uses |
 |---|---|---|
 | [`ui`](ui/README.md) | Element tree, HTML rendering, diff and patch, SVG, the document head set from components, class lists, inline styles and scoped style sheets, CSS modules with per-module class names, fonts and favicon in the head, utility classes with no Node (the core of a UI library) | |
@@ -37,6 +39,7 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`metrics`](metrics/README.md) | Counters, gauges and histograms in the Prometheus text format, alive and ready checks, and a wrapper that counts requests by route | `http`, `server` |
 | [`client`](client/README.md) | HTTP/1.1 client: `http://`, and `https://` over TLS 1.3 with the roots the caller names (the certificate is checked: chain, name, time); one request per connection, with limits and a deadline; WebSockets over `ws://` and `wss://` | `http`, `ws`, `server` (tests only), `tls`, `x509` |
 | [`object-store`](object-store/README.md) | S3-compatible object storage: AWS Signature Version 4 (header signing and presigned URLs) on `crypto`, GET/PUT/HEAD/DELETE over `client`, path-style addressing, percent-encoded keys, errors from the status and the XML `Code` | `crypto`, `client` |
+| [`load`](load/README.md) | The `load` command: sends many HTTP/1.1 requests over kept or new connections, closed loop or at a fixed rate (latency counted from when each was due, so a slow answer is not hidden), and reports requests a second, percentiles from a histogram, status codes and failures by kind; `load soak` runs long and fails if the server's memory or open files grow past a bound or requests fail | `http`, `server`, `client` |
 | [`secrets`](secrets/README.md) | Cloud secret managers: GCP Secret Manager, AWS Secrets Manager (SigV4 with STS session tokens) and Azure Key Vault over `https://` (loopback-only `http://`), with redacted `Debug` output and strict input validation | `crypto`, `datetime`, `json`, `client`, `object_store` |
 | [`rpc`](rpc/README.md) | Server functions called like local ones over HTTP, in JSON, CBOR or MessagePack; client builds leave the server bodies out; streams of server-sent events that resume after a drop; forms with files, with or without a script; typed WebSockets; shared server state beside your own routes; uploads and downloads of any size, read as they arrive, with progress | `http`, `json`, `ws`, `server`, `client`, `session` |
 | [`ui-server`](ui-server/README.md) | Serves the pages of a `ui-state` app from the server: each page's own head entries, 404 with the not-found page for an unknown path, a route's own error page with its status; static site generation with incremental regeneration | `ui`, `ui-state`, `http`, `server`, `client` (tests only) |
@@ -53,7 +56,8 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`no-panic`](no-panic/README.md) | A scan of a source file for what can panic (`unwrap`, `expect`, panicking macros, indexing), to keep request handlers free of it: a panic aborts a program built with Rattle | |
 | [`notes`](notes/README.md) | Example app with accounts: sign up, sign in and out, notes of each account in a database file, a page and a JSON API, a binary | `ui`, `http`, `json`, `server`, `crypto`, `session`, `db`, `auth`, `middleware` |
 | [`cloud`](cloud/README.md) | A container image of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` |
-| [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run, Azure Container Apps and Kubernetes from one app description, non-root and read-only |
+| [`guide`](guide/README.md) | The app that [`GUIDE.md`](GUIDE.md) builds, step by step: a page, a JSON API, a form, a login with a session and data in PostgreSQL. `notes` grown up | `ui`, `http`, `json`, `server`, `crypto`, `session`, `auth`, `postgres` |
+| [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run, Azure Container Apps and Kubernetes from one app description, non-root and read-only | |
 | [`cbindgen`](cbindgen/README.md) | The `cbindgen` command: a C header for the functions that a crate exports, which compiles alone as C and as C++ | |
 | [`serverless`](serverless/README.md) | Runs the same router as an AWS Lambda function behind a function URL or API Gateway | `http`, `json`, `server`, `client` |
 | [`azure-blob`](azure-blob/README.md) | Azure Blob Storage: get, put, head and delete of a blob signed with the account's Shared Key, and links that read one blob for a while; plain HTTP until `client` has TLS | `crypto`, `datetime`, `client` |
@@ -129,6 +133,7 @@ stack/rattle.sh /absolute/path/to/package  # build and test with the Rattle comp
 stack\test.ps1 [CRATE...]  # test.sh on Windows, in PowerShell (see below)
 python3 -B stack/app/test.py  # a browser test; stack/chrome.py drives headless Chrome for each
 python3 -B stack/image/test.py  # random PNG and JPEG files read here and by Pillow and ImageMagick
+python3 -B stack/guide/test.py  # GUIDE.md against the real program (PostgreSQL too when PGHOST is set)
 ```
 
 Pass crate folder names to select which test suites run. The script then

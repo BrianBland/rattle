@@ -76,3 +76,9 @@ exit=0
 == socket_clone
 ab
 exit=0
+== main_name
+None
+Some("main")
+Some("worker")
+Some("main")
+exit=0

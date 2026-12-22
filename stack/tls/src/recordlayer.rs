@@ -77,7 +77,7 @@ use crate::handshake::{Message, MessageReader};
 use crate::plaintext::{
     self, ContentType, Protection, RecordHeader, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN,
 };
-use crate::record::{OpenError, Opener, SealError, Sealer};
+use crate::record::{OpenError, SealError, SuiteOpener, SuiteSealer};
 use crate::schedule::{Suite, TrafficSecret};
 
 /// What the read side found.
@@ -103,10 +103,10 @@ pub struct RecordLayer {
     judged: bool,
     messages: MessageReader,
     /// `None` until the peer's handshake keys are set.
-    read: Option<Opener>,
+    read: Option<SuiteOpener>,
     /// True once a record has opened under the current keys of `read`.
     confirmed: bool,
-    write: Option<Sealer>,
+    write: Option<SuiteSealer>,
     /// The cipher of the keys that are set from now on.
     suite: Suite,
     /// Whether a plain `change_cipher_spec` may be dropped now.
@@ -359,7 +359,7 @@ impl RecordLayer {
         // From plain to the first keys: nothing has opened yet. A later change (keys of the application
         // data, a KeyUpdate) follows a record that opened, so the connection stays confirmed.
         self.confirmed = self.read.is_some();
-        self.read = Some(Opener::with_suite(self.suite, secret));
+        self.read = Some(SuiteOpener::new(self.suite, secret));
         if self.input.len() >= HEADER_LEN {
             self.judged = false;
             self.judge()?;
@@ -371,12 +371,12 @@ impl RecordLayer {
 
     /// Sets the keys of the write side: every record after this call is protected.
     pub fn set_write_keys(&mut self, secret: &TrafficSecret) {
-        self.write = Some(Sealer::with_suite(self.suite, secret));
+        self.write = Some(SuiteSealer::new(self.suite, secret));
     }
 
     /// How many more records the write key seals (`u64::MAX` before there is one).
     pub(crate) fn records_left(&self) -> u64 {
-        self.write.as_ref().map_or(u64::MAX, Sealer::records_left)
+        self.write.as_ref().map_or(u64::MAX, SuiteSealer::records_left)
     }
 
     /// Jumps both directions to a sequence number, for the tests of the limit.
@@ -465,7 +465,7 @@ mod tests {
     use super::*;
     use crate::openssl_sessions::records;
     use crate::plaintext::MAX_PROTECTED_LEN;
-    use crate::record::Sealer;
+    use crate::record::{Opener, Sealer};
     use crate::AlertDescription as A;
 
     fn secret(n: u8) -> TrafficSecret {
@@ -799,7 +799,7 @@ mod tests {
         // A key change after a record has opened (the keys of the application data, a KeyUpdate) does not make
         // a plain alert the peer's again: the connection stays `confirmed`.
         let mut layer = RecordLayer::new(1 << 16);
-        layer.read = Some(Opener::new(&secret(7)));
+        layer.read = Some(SuiteOpener::ChaCha(Opener::new(&secret(7))));
         layer.confirmed = true;
         layer.set_read_keys(&secret(8)).unwrap();
         assert!(layer.confirmed);
@@ -890,11 +890,11 @@ mod tests {
         layer.set_write_keys(&secret(3));
         assert_eq!(layer.write_compatibility_ccs().unwrap_err().alert(), A::InternalError);
         // A sequence number that runs out in the middle of a write leaves no part of it in the output.
-        layer.write = Some(Sealer::starting_at(&secret(3), u64::MAX));
+        layer.write = Some(SuiteSealer::ChaCha(Sealer::starting_at(&secret(3), u64::MAX)));
         let before = layer.output_len();
         assert_eq!(layer.write_data(&vec![0; MAX_PLAINTEXT_LEN + 1]).unwrap_err().alert(), A::InternalError);
         assert_eq!(layer.output_len(), before);
-        layer.write = Some(Sealer::starting_at(&secret(3), u64::MAX));
+        layer.write = Some(SuiteSealer::ChaCha(Sealer::starting_at(&secret(3), u64::MAX)));
         assert_eq!(layer.write_handshake(&vec![0; MAX_PLAINTEXT_LEN + 1]).unwrap_err().alert(), A::InternalError);
         assert_eq!(layer.output_len(), before);
         // After a failure of the read side, the alert can still be written.
