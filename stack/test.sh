@@ -85,6 +85,7 @@ CRATES=(
   "deploy:deploy:"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"
+  "azure-blob:azure_blob:crypto,datetime,client"
   "gpu-core:gpu_core:"
   "gpu:gpu:gpu_core"
 )
