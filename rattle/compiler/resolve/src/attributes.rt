@@ -25,6 +25,7 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
         | "keyed_by"
         | "inline"
         | "intrinsic"
+        | "kernel"
         | "lang"
         | "linear"
         | "link_name"
@@ -149,7 +150,7 @@ pub(crate) fn check_on_item(attribute: Attribute<'_>, kind: Kind, derives: bool)
         "default_in_dyn" => kind == Kind::Trait,
         "derived" | "long_tuples" => return check_mark(attribute, kind == Kind::Impl),
         "default" | "link_name" | "rust_name" | "rust_path" => false,
-        "track_caller" => return check_mark(attribute, kind == Kind::Function),
+        "kernel" | "track_caller" => return check_mark(attribute, kind == Kind::Function),
         "never_panics" | "partial" | "total" | "unconfined" => {
             return check_mark(attribute, kind == Kind::Function || derives);
         }
@@ -400,22 +401,41 @@ pub(crate) fn lang(item: syntax::Item<'_>) -> Outcome<Option<LangItem>> {
     }
 }
 
-/// One `#[inline]` at most, with one lone word at most: `always` or `never` (#121).
+/// Each `#[inline]` is read in full. A repeat that says the same as the first is allowed, as in rustc; one that
+/// says something else is refused (#121).
 pub(crate) fn inline(attributes: Attributes<'_>) -> Outcome<Inline> {
-    if find_only(attributes, "inline")?.is_none() {
-        return Ok(Inline::Unmarked);
+    let (mut found, mut seen) = (Inline::Unmarked, false);
+    for index in 0..attributes.len() {
+        let attribute = attributes.element(index);
+        if attribute.name().as_str() != "inline" {
+            continue;
+        }
+        let said = inline_word(attribute)?;
+        if seen && said != found {
+            return Err((attribute.name().span(), Error::RepeatedAttribute));
+        }
+        found = said;
+        seen = true;
     }
-    let mut paths = paths(attributes, "inline")?;
-    let Some(path) = paths.pop() else {
+    Ok(found)
+}
+
+/// What one `#[inline]` says: nothing, or one lone word, `always` or `never`.
+fn inline_word(attribute: Attribute<'_>) -> Outcome<Inline> {
+    check_has_no_value(attribute)?;
+    let arguments = attribute.arguments();
+    if arguments.len() == 0 {
         return Ok(Inline::Hint);
-    };
-    if !paths.is_empty() {
-        return Err((path.span(), Error::MalformedAttribute));
     }
+    if arguments.len() > 1 {
+        return Err((attribute.name().span(), Error::MalformedAttribute));
+    }
+    let ExprKind::Path(path) = arguments.element(0).kind() else {
+        return Err((attribute.name().span(), Error::MalformedAttribute));
+    };
     let Some(name) = path.as_ident() else {
         return Err((path.span(), Error::MalformedAttribute));
     };
-
     match name.as_str() {
         "always" => Ok(Inline::Always),
         "never" => Ok(Inline::Never),
