@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_apps, ecs, fly, kubernetes, oci_container, registry, schedule, App, DeployError, Registry, RegistryError, Schedule, ScheduleError};
+use crate::{cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, registry, schedule, App, DeployError, Registry, RegistryError, Schedule, ScheduleError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -393,4 +393,41 @@ fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
     assert!(matches!(job.clone().method("DELETE"), Err(ScheduleError::BadMethod(_))));
     assert!(matches!(job.clone().region("bad region"), Err(ScheduleError::BadRegion(_))));
     assert!(matches!(job.timezone("UTC\"\n"), Err(ScheduleError::BadTimeZone(_))));
+}
+
+#[test]
+fn iac_templates_use_region_variable_and_valid_sizes_across_all_four_clouds() {
+    let gcp = iac::gcp_hcl(&notes().port(9000).unwrap().health("/ready").unwrap());
+    assert!(gcp.contains("variable \"region\""));
+    assert!(gcp.contains("region  = var.region"));
+    assert!(gcp.contains("location = var.region"));
+    assert!(!gcp.contains("\"iad\""));
+
+    let aws_app = notes().port(9000).unwrap().memory_mb(3000).unwrap();
+    let aws = iac::aws_hcl(&aws_app).unwrap();
+    assert!(aws.contains("variable \"region\""));
+    assert!(aws.contains("region = var.region"));
+    assert!(!aws.contains("\"iad\""));
+    assert!(aws.contains("execution_role_arn       = var.execution_role_arn"));
+    assert!(aws.contains("cpu                      = \"512\""));
+    assert!(aws.contains("memory                   = \"3072\""));
+    assert!(aws.contains("resource \"aws_ecs_service\" \"notes\""));
+    assert_eq!(iac::aws_hcl(&notes().memory_mb(30721).unwrap()), Err(DeployError::BadNumber("memory")));
+
+    let azure_app = notes().port(9000).unwrap().memory_mb(2048).unwrap();
+    let azure = iac::azure_hcl(&azure_app).unwrap();
+    assert!(azure.contains("variable \"region\""));
+    assert!(azure.contains("location = var.region"));
+    assert!(!azure.contains("\"iad\""));
+    assert!(azure.contains("cpu    = 1.00"));
+    assert!(azure.contains("memory = \"2.0Gi\""));
+    assert_eq!(iac::azure_hcl(&notes().memory_mb(8193).unwrap()), Err(DeployError::BadNumber("memory")));
+    assert_eq!(iac::azure_hcl(&notes().instances(1, 1001).unwrap()), Err(DeployError::BadNumber("instances")));
+
+    let oci = iac::oci_hcl(&notes().port(9000).unwrap().health("/ready").unwrap());
+    assert!(oci.contains("variable \"region\""));
+    assert!(oci.contains("region = var.region"));
+    assert!(!oci.contains("\"iad\""));
+    assert!(oci.contains("variable \"subnet_id\""));
+    assert!(oci.contains("vnics {\n    subnet_id = var.subnet_id\n  }"));
 }

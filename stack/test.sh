@@ -87,6 +87,7 @@ CRATES=(
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"
   "azure-blob:azure_blob:crypto,datetime,client"
+  "monitoring:monitoring:crypto,datetime,json,client,object_store"
 )
 
 # A typo must not report success without running any tests. Check the

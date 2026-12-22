@@ -10,6 +10,7 @@ $STACK_OUT/deploy kubernetes notes ghcr.io/you/notes:1.0 | kubectl apply -f -
 $STACK_OUT/deploy container-apps notes ghcr.io/you/notes:1.0 > app.yaml && az containerapp create --name notes --resource-group GROUP --environment ENVIRONMENT --yaml app.yaml
 $STACK_OUT/deploy ecs notes ghcr.io/you/notes:1.0 > task.json && aws ecs register-task-definition --cli-input-json file://task.json
 $STACK_OUT/deploy oci-container notes ghcr.io/you/notes:1.0 > instance.json && oci container-instances container-instance create --compartment-id COMPARTMENT_OCID --availability-domain AD --vnics '[{"subnetId":"SUBNET_OCID"}]' --from-json file://instance.json
+$STACK_OUT/deploy iac-gcp notes ghcr.io/you/notes:1.0 > main.tf   # also iac-aws, iac-azure, iac-oci (pass -var region=... for the target cloud)
 $STACK_OUT/deploy cloud-scheduler nightly my-gcp-project "0 2 * * *" https://example.com/run > job.json && curl -fsS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" -d @job.json "https://cloudscheduler.googleapis.com/v1/projects/my-gcp-project/locations/us-central1/jobs"
 ```
 
