@@ -735,3 +735,6 @@ files:
   - {"path": "rattle/tests/language/long_tuples/stdout", "change": "edited", "why": "The line of that `Default`"}
   - {"path": "rattle/tests/language/mutable_statics/BUILD.bazel", "change": "edited", "why": "const_eval = True for the programs that borrow a constant of a type that the codegen interface has to describe, since 0d50f5507"}
   - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` compiles the crates of a `build -O3` for Windows to objects (#294)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The message for a crate that does not list the target says what to write in its `#![targets]` line (#294)"}
+  - {"path": "rattle/tests/language/errors/target.stderr", "change": "edited", "why": "The new wording of that message (#294)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the message for an unlisted target says (#294)"}
