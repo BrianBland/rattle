@@ -8,6 +8,7 @@ controls: python3 -B .github/scripts/ci_controls.py plants a bug per rule and ne
 scripts:
   ci_controls.py: Negative controls for the CI scripts.
   codeowners.py: Checks CODEOWNERS owners against MAINTAINERS.
+  contracts.py: Shows what a change took from our own proofs (a clause, a spec, an axiom, a proof switch) and fails when the pull request does not name it in `## Contracts`.
   crate_index.py: The package index record format and validator.
   first_proof.py: Keeps antt/docs/first-proof.md true.
   floor_docs.py: Fails a floor document that is missing or a rule with no check.
