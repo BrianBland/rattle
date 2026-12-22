@@ -306,7 +306,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 Such a program can get a verdict, which is about the code that runs.
 
 - In either dialect, a call can pick another method, mostly since our library has other methods and impls than the usual one, and no type is unsized. The dialect's README lists [those gotchas](../tests/dialect/README.md#gotchas-in-lookup).
-- A derive doesn't ask its trait of a `T::Of<X>` whose `X` needs a derived impl, as `<K as ToOwned>::Owned` can. So its impl applies more widely, and `(&s).clone()` can clone `s` in place of the reference.
+- A derive doesn't ask its trait of a `T::Of<X>` whose `X` needs a derived impl, as `<K as ToOwned>::Owned` can, or of one that a bound fixes, as in `T: Iterator<Item = U>`. So its impl applies more widely, and `(&s).clone()` can clone `s` in place of the reference.
 - A function's name takes a pointer's space behind a `dyn`, and if the function is `async` or `unsafe`. So do two mentions of one constructor, or of one generic function, that share an array or a branch's type, as in `[Some, Some]`. A `#[track_caller]` function that is called through a variable, a field or a macro's argument can be given the line that named it.
 - Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. A constant that holds one under a derived `PartialEq` is accepted as a pattern, and so may not match.
 - A `repr(transparent)` struct, or an `Option` of a reference, isn't passed as its field or a pointer is, so a call through a function pointer that was transmuted between such types passes garbage.

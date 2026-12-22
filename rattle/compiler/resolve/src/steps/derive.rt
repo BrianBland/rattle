@@ -162,24 +162,12 @@ fn push_open_parts(items: &Items, types: &Inference, ty: Ty, found: &mut Vec<Ty>
     ensures { HasAll types.now.table found.new }
 {
     let mut walk = Preorder::new(ty);
-    let mut is_closed = true;
     while let Some(part) = walk.next() {
-        if matches!(types.head(part), Head::Parameter(_)) {
-            is_closed = false;
-        }
         if !matches!(types.head(part), Head::Part(_)) {
             walk.enter(without_witnesses(items, types, part));
-        } else {
-            is_closed = false;
-            if !has_same(types, found, part) {
-                found.push(part);
-            }
+        } else if !has_same(types, found, part) {
+            found.push(part);
         }
-    }
-    // A projection that a bound fixes to a type with nothing open in it is asked for its trait too, as
-    // rustc's derive does. If the type lacks it, the impl doesn't apply.
-    if is_closed && !has_same(types, found, ty) {
-        found.push(ty);
     }
 }
 
