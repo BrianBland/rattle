@@ -8,7 +8,8 @@ contracts, SOURCE_ROOT is the folder of its `lib.rt`, and WORK a new folder for 
 
 A function counts as validated only if antt admits the claim about it in WORK/src/Claims.antt: that its text says the
 compiler's statement, for all types, results and arguments. The statement is compared with the compiler's terms by
-tools/compare_statements.py. Each other function with a clause is listed with a reason or with a counterexample.
+tools/compare_statements.py. Each other function is listed in WORK/outcomes.txt with a reason, or with how the two
+differ. The last sum is over all functions of the crate, so that a clause that the compiler lost can't go unseen.
 Exit status 0 if every function has an outcome and none is a mismatch, and otherwise 1.
 """
 import collections, json, os, re, subprocess, sys
@@ -18,7 +19,7 @@ sys.setrecursionlimit(100000)
 from chain import marks, unfolding
 from statements import Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
 from statements_to_antt import HEAD as STATEMENTS_HEAD, source
-from texts import HERE, Crate, as_antt
+from texts import HERE, Crate, as_antt, indent
 
 KEYWORDS = ('requires', 'ensures', 'total_if', 'panics_only_if')
 SYNTAX = ('Contract, always, at_least, at_most, bool, both, by_clause, by_mark, differ, either, equal, four, greater, '
@@ -76,6 +77,26 @@ def numbers(contract, text):
 
 def has_clause(contracts, name):
     return any(f'{name}-{it}-as-written' in contracts.bodies for it in KEYWORDS)
+
+def clauses_in(text):
+    """The keywords of the clauses that a function's text has in its header, with the star of a starred one."""
+    lines = text.split('\n')
+    at = next(k for k, line in enumerate(lines) if re.match(r'\s*(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn ', line))
+    end = next((k for k in range(at, len(lines)) if lines[k] == ' ' * indent(lines[at]) + '{'), at)
+    header = '\n'.join(re.sub(r'//.*', '', line) for line in lines[at:end + 1])
+    return re.findall(r'(?<![\w-])(requires\*?|ensures\*?|total_if|panics_only_if|spec)(?=[^\w-][^{};]*\{)', header)
+
+def without_clause(contracts, texts, name):
+    """The outcome of a function for which the compiler shows no clause as it was written."""
+    if (head(spine(definition(contracts, f'{name}-requires')[1])[0]) or '').endswith(('-requires', '-requires.@abbrev')):
+        return "unvalidated: a trait's method, which has the trait's clauses"
+    text, why = texts.text(name)
+    if text is None:
+        return f'unvalidated: {why}, and the compiler has no clause'
+    found = clauses_in(text)
+    if any(it.endswith('*') or it == 'spec' for it in found):
+        return 'unvalidated: a starred clause or a `spec`'
+    return f'mismatch: the compiler has no clause, and the text has: {", ".join(found)}' if found else 'without a clause'
 
 def why_not(contracts, name, unknown):
     """A few words for what the statement has that isn't covered."""
@@ -148,7 +169,7 @@ def main():
     project(work, 'RattleReport')
     contracts, texts = Contracts(kernels), Crate(root)
     names = [it for it in contracts.functions() if has_clause(contracts, it)]
-    outcome, chosen = {}, []
+    outcome, chosen = {it: without_clause(contracts, texts, it) for it in contracts.functions() if it not in set(names)}, []
     for name in names:
         try:
             it = statement(contracts, name)
@@ -210,10 +231,12 @@ def main():
         else:
             outcome[name] = 'mismatch: ' + shown(text)
     with open(os.path.join(work, 'outcomes.txt'), 'w', encoding='utf-8') as f:
-        f.writelines(f'{name}: {outcome[name]}\n' for name in names)
-    count = collections.Counter(outcome[name] for name in names)
-    mismatches = [name for name in names if outcome[name].startswith('mismatch')]
-    print(f'{crate}: {len(contracts.functions())} functions, {len(names)} with a clause')
+        f.writelines(f'{name}: {it}\n' for name, it in outcome.items())
+    if set(outcome) != set(contracts.functions()):
+        sys.exit('not every function has an outcome')
+    count = collections.Counter(outcome.values())
+    mismatches = [name for name, it in outcome.items() if it.startswith('mismatch')]
+    print(f'{crate}: {len(outcome)} functions, {len(names)} for which the compiler shows a clause')
     print(f'{count["validated"]:6}  validated')
     print(f'{len(mismatches):6}  mismatch')
     print(f'{sum(n for it, n in count.items() if it.startswith("unvalidated")):6}  unvalidated')
@@ -222,7 +245,11 @@ def main():
             print(f'{n:12}  {it.split(": ", 1)[1]}')
     for name in mismatches:
         print(f'MISMATCH {name}: {outcome[name]}')
-    print(f'{count["validated"]} + {len(mismatches)} + {len(names) - count["validated"] - len(mismatches)} = {len(names)}')
+    unvalidated = sum(n for it, n in count.items() if it.startswith('unvalidated'))
+    print(f'{count["without a clause"]:6}  without a clause, in the text and for the compiler')
+    if count['validated'] + len(mismatches) + unvalidated + count['without a clause'] != len(outcome):
+        sys.exit('the outcomes do not add up')
+    print(f'{count["validated"]} + {len(mismatches)} + {unvalidated} + {count["without a clause"]} = {len(outcome)}')
     print(compared.stdout.strip())
     sys.exit(1 if mismatches else 0)
 

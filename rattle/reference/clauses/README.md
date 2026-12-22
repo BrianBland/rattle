@@ -25,8 +25,8 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 | `$ANTT check --no-cache src` | Every declaration is admitted |
 | `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
 | `tools/controls.sh` | `429 of 429 planted bugs refused`, and `392 of 392 wrong texts refused`. Each wrong text can still be read, which AnTT checks too. 67 harmless edits are admitted, and 186 texts of forms that are left out are not read |
-| `tools/mutate.sh core TERMS` | The counts for core below, and `2054 of 2054 mutants of 127 functions refused` |
-| `tools/report_test.sh` | `2 of 2 edited statements found` |
+| `tools/mutate.sh core TERMS` | The counts for core below, and `2386 of 2386 mutants of 127 functions refused` |
+| `tools/report_test.sh` | `3 of 3 edited statements found`, and `18 of 18 misleading sources read rightly` |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
 After an edit of `src/Readings.antt`, run `tools/controls.py write`. After one of a covered function's text, run `tools/texts.py src/Texts.antt`, `tools/chain.py src/Chain.antt` and `tools/text_controls.py write`.
@@ -39,17 +39,22 @@ Then give what `antt print` shows of each `Rattle-core-contracts*.oantt` in `cor
 
 ## The library's core
 
-`tools/report.sh core` finds one of three outcomes for each of the 7,984 functions with a clause, where each copy that a macro makes of a function counts:
+`tools/report.sh core` gives each of the crate's 9,137 functions an outcome, where each copy that a macro makes of a function counts. With `OUTCOMES=FILE` it writes them there, one line for each function.
 
 | Outcome | Functions |
 |---|---|
 | validated: AnTT admits that its text says the compiler's statement | 127 |
 | mismatch | 0 |
-| unvalidated | 7,857 |
+| unvalidated | 8,777 |
+| without a clause, in the text and for the compiler | 233 |
 
-So 1.6% are covered. The first thing that stands in the way is mostly a method of a trait's `impl`, which has the trait's clauses (3,685), a bound's methods (1,746), a type of the crate (903) or a signed integer (733).
+The compiler shows 7,984 functions with a clause of the usual form, so 1.6% of these are covered. The first thing that stands in the way is mostly a method of a trait's `impl`, which has the trait's clauses (4,229), a bound's methods (1,746), a type of the crate (903) or a signed integer (733).
 
-The mutants change the compiler's term in one place each. For 1,821 of them the checker gives values where the clauses differ, or another form. It leaves 233 undecided, most of which mean the same, such as `b ≡ a` for `a ≡ b`. None is validated.
+Only `validated` is AnTT's verdict. That a function is in the last row, or that it is a mismatch because the compiler lost all of its clauses, is what `tools/report.py` finds in the text. For 315 functions the compiler has no clause and the script finds no text, so a lost clause of theirs would not be seen as one. They count as unvalidated.
+
+A mismatch comes with values for which the clauses differ, or with how their form does, such as another name or a clause too few.
+
+The mutants change the compiler's term in one place each, in the seven ways that `tools/mutate.py` lists. For 2,153 of them the checker gives values or another form. It leaves 233 undecided, many of which only swap the sides of an `≡`. None is validated. They are no proof that every other change would be refused: `validated-says` is.
 
 ## Using the checker
 

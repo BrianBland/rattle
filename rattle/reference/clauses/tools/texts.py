@@ -38,9 +38,29 @@ def place(name):
 def indent(line):
     return len(line) - len(line.lstrip(' '))
 
+def without_comments(text):
+    """The text with each `/* … */`, which may be nested, blanked out, and its lines kept. Strings aren't told apart: a
+    `/*` in one blanks more than it should, which can only lose a function, so that it isn't validated."""
+    out, depth, at = [], 0, 0
+    while at < len(text):
+        two = text[at:at + 2]
+        if two == '//' and not depth:
+            end = text.find('\n', at)
+            end = len(text) if end < 0 else end
+            out.append(text[at:end])
+            at = end
+        elif two == '/*' or two == '*/' and depth:
+            depth += 1 if two == '/*' else -1
+            out.append('  ')
+            at += 2
+        else:
+            out.append(text[at] if not depth or text[at] == '\n' else ' ')
+            at += 1
+    return ''.join(out)
+
 def cut(name):
     path, owner, function, ty = place(name)
-    lines = open(os.path.join(ROOT, path), encoding='utf-8').read().split('\n')
+    lines = without_comments(open(os.path.join(ROOT, path), encoding='utf-8').read()).split('\n')
     found = []
     for at, line in enumerate(lines):
         if not re.match(rf'\s*(pub )?(const )?(unsafe )?fn {re.escape(function)}\b', line):
@@ -87,7 +107,7 @@ class Crate:
                     self.read(os.path.join(folder, file), re.sub(r'(^|/)(lib|mod)$', '', path[:-3]).replace(os.sep, '-'))
 
     def read(self, path, module):
-        lines = open(path, encoding='utf-8').read().split('\n')
+        lines = without_comments(open(path, encoding='utf-8').read()).split('\n')
         for at, line in enumerate(lines):
             m = re.match(r'( *)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)', line)
             if not m:
@@ -102,7 +122,11 @@ class Crate:
             start = at
             while start and re.match(r'\s*(#\[|///)', lines[start - 1]):
                 start -= 1
-            end = next((k for k in range(at, len(lines)) if lines[k] == m[1] + '}'), None)
+            # A comment or the end of a longer attribute may stand between the function and more of its attributes.
+            if start and lines[start - 1].strip() and not re.search(r'[{};]$', lines[start - 1]):
+                continue
+            end = at if re.search(r'\{.*\}$', line) else \
+                next((k for k in range(at, len(lines)) if lines[k] == m[1] + '}'), None)
             if end is None or owner and re.match(r'\s*(#\[|///)', lines[above - 1]):
                 continue
             text = '\n'.join(lines[start:end + 1]) + '\n'

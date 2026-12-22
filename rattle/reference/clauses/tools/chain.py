@@ -9,7 +9,7 @@ those of the hand reading's own claim. A generated claim needs no trust, since A
 import os, re, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from texts import HERE, ROOT, place
+from texts import without_comments, HERE, ROOT, place
 
 SAME = re.compile(r'^pub (\S+)-same : (.*) →\n    statement \{T = (.*?)\} \S+ result (.*) ≡ (Compiler\.\S+(?: .*)?)\n'
                   r'\S+-same(.*) = refl$', re.M)
@@ -29,7 +29,7 @@ def unfolding():
     return sorted(found)
 
 def marks(root):
-    text = open(os.path.join(ROOT, root), encoding='utf-8').read()
+    text = without_comments(open(os.path.join(ROOT, root), encoding='utf-8').read())
     total = bool(re.search(r'^#!\[total\]$', text, re.M))
     never = total or bool(re.search(r'^#!\[never_panics\]$', text, re.M))
     return f'record {{ is_total = {str(total).lower()}; never_panics = {str(never).lower()} }}'

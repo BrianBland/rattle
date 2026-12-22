@@ -4,12 +4,13 @@
 """usage: mutate.py SOURCE_ROOT WORK OUTCOMES.txt KERNEL.txt...
 
 Changes the statement that the compiler gave for each function that OUTCOMES.txt calls validated, one place at a time,
-and has the checker judge the function's unchanged text against it. The five ways: a dropped conjunct or clause,
-swapped operands, another comparison or connective, another number, and another variable of the same type. The
+and has the checker judge the function's unchanged text against it. The seven ways: a dropped conjunct,
+swapped operands, another comparison or connective, another number, another variable of the same type, a clause that is
+lost whole, and a lost mark. A label's name isn't changed, since no statement has it, and `×` isn't turned into `⊎`. The
 change is made in the kernel's term, before anything of this folder reads it. A mutant that is still validated is a
 survivor: it is listed, and the exit status is 1.
 """
-import collections, copy, os, re, sys
+import collections, copy, itertools, os, re, sys
 from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -120,19 +121,44 @@ def of_function(contracts, name):
             changes += list(mutants(body, types))
         for kind, new in changes:
             own = copy.copy(contracts)
-            own.bodies = dict(contracts.bodies) if len(contracts.bodies) < 500 else collections.ChainMap({}, contracts.bodies)
+            own.bodies = collections.ChainMap({}, contracts.bodies)
             own.bodies[part] = text_of(back(new))
             yield kind, f'{part}: {text_of(new)[:200]}', own
+
+def without(contracts, name):
+    """(kind, contracts in which the compiler lost a mark or a whole `requires` or `ensures` of the function)"""
+    for keyword, kind in (('requires', 'a lost clause'), ('ensures', 'a lost clause'), ('total_if', 'a lost mark'),
+                          ('panics_only_if', 'a lost mark')):
+        part = f'{name}-{keyword}'
+        part = f'{part}.@abbrev' if f'{part}.@abbrev' in contracts.bodies else part
+        # A clause's body names `NAME-KEYWORD-as-written`, and a mark's is an empty list.
+        body = contracts.bodies[part]
+        written = f'{name}-{keyword}-as-written' in body
+        empty = {'total_if': '"RattleGenerated.Logic.Claims.AllOf"', 'panics_only_if': '"RattleGenerated.Logic.Claims.AnyOf"'}
+        if not (written if keyword in ('requires', 'ensures') else empty.get(keyword, '-') in body and not written):
+            continue
+        x = tree(body)
+        outer = []
+        while x[0] == 'lam':
+            outer.append(x[:-1])
+            x = x[-1]
+        x = ['def', '"RattleOwnership.Formula.Forms.Never"' if keyword == 'total_if' else '"RattleOwnership.Formula.Forms.Trivial"', '𝓁']
+        for it in reversed(outer):
+            x = it + [x]
+        own = copy.copy(contracts)
+        own.bodies = collections.ChainMap({}, contracts.bodies)
+        own.bodies[part] = text_of(x)
+        yield kind, part, own
 
 def main():
     root, work, outcomes, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     wanted = [line.split(':')[0] for line in open(outcomes, encoding='utf-8') if line.rstrip().endswith(': validated')]
     contracts, texts = Contracts(kernels), Crate(root)
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
-    made, unread, seen = [], [], set()
+    made, unread, seen, same = [], [], set(), 0
     for name in wanted:
         right = deep_contract(contracts, statement(contracts, name))
-        for kind, place, own in of_function(contracts, name):
+        for kind, place, own in itertools.chain(of_function(contracts, name), without(contracts, name)):
             try:
                 deep = deep_contract(own, statement(own, name))
             except Unknown as unknown:
@@ -143,6 +169,8 @@ def main():
             if (name, deep) not in seen:
                 seen.add((name, deep))
                 made.append((f'm{len(made)}', kind, place, name, deep))
+            else:
+                same += 1
 
     parts = [made[k::4] for k in range(4)]
     def judge(k):
@@ -179,6 +207,7 @@ def main():
         f.writelines(f'{kind}: {place}: {shown(found[own])}\n' for own, kind, place, *_ in made)
     for kind, count in sorted(kinds.items()):
         print(f'{sum(count.values()):6}  {kind}: {count["mismatch"]} with a counterexample or another form, {count["undecided"]} undecided')
+    print(f'{same} more that are the same as another one of the list')
     print(f'{len(unread)} more that tools/statements.py refuses to read')
     print(f'{len(made) - len(survivors)} of {len(made)} mutants of {len(wanted)} functions refused')
     if survivors or not made:
