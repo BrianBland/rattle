@@ -19,6 +19,7 @@ When a run fails, its summary page lists each failed step with the one command t
 | plan | which crates, packages and models the change can affect (`tools/ci/plan.py`), from the dependency graph; anything it cannot place selects everything | seconds |
 | 1 | formatting, clippy for the affected crates, repository checks (names, links, Windows paths, secrets, project documents), workflow lint (actionlint, zizmor, `tools/ci/workflow_rules.py`), unit tests of the scripts, the tests of the affected stack crates and of the quick antt crates | about 5 minutes |
 | 2 | only after stage 1 passed, only for the paths concerned: the remaining antt tests in shards of equal measured time, the release build and `antt check lib`, the planted bugs (`stack/controls.py`) of the stack crates the change reaches, the x86 runner tests | 5 to 15 minutes |
+| 2, Rattle | only once a compiler is pinned (below), only for the Bazel packages and Lean models the change reaches: `rattle-select` asks Bazel which tests and proofs the change reaches, `rattle-tests` runs the tests in shards of even time, `rattle-proofs` the compiler's own proofs after them, `rattle-compiler` builds the compiler from the change when the change is to the compiler, `lean` builds each model whose folder changed | 5 to 120 minutes (estimates) |
 | `ci-ok` | the one required check. Green only if every job the plan required succeeded. A required job that was skipped or cancelled fails it | seconds |
 | `description` | the pull request text: `## Soundness` for the trusted base, the model declaration, no key or token in a commit | seconds |
 
@@ -70,11 +71,96 @@ The plan and the gate always come from the base of a pull request, so a change t
 
 The one exception is the pull request that brings `tools/ci/` itself: its base has no such folder, so `plan` and `ci-ok` take the change's own copy and say so in their summary. That can happen once.
 
-## What does not run yet
+## The compiler
 
-The plan names the Bazel packages and the Lean models a change reaches, and the summary says "not run in CI yet" next to them: no job builds or checks either, so a broken proof in `rattle/` or in a model is not caught by `ci-ok`. The tool that runs the proofs a change reaches is issue 23.
+Rattle's tests and proofs need a Rattle compiler, and building one from nothing takes about 2.5 hours on 16 cores
+(`rattle/docs/bootstrap-linux.md`): too long for a runner that has 4 CPUs and 16 GB. CI therefore starts from a compiler
+that somebody built before. There are three sources, and each trusts something different:
 
-The `stack/` jobs build with the `rustc` that the runner image carries, not with a pinned release: `stack/` has no toolchain file, and the version that builds it cleanly is not recorded anywhere yet. A new Rust release can therefore turn a `stack/` job red without a change here. Each job prints `rustc --version` first, so the log says which one it was. Pinning it is one `rustup toolchain install` line and an environment variable once a version is chosen on purpose.
+| Source | Trusts | Used for |
+|---|---|---|
+| the seed: one release asset, named with its sha256 in `tools/ci/compiler.json` | whoever can publish a release of this repository and whoever reviewed the pull request that wrote the sum | the first build, and the fallback |
+| the cache that only `main` writes: the newest compiler that the nightly run built (`actions/cache`, key `rattle-compiler-SEED-COMMIT`) | the nightly workflow on `main`, which only a merged change can alter. A pull request run can read this cache and cannot write it: GitHub scopes what a pull request stores to its own merge ref | tests of a change that does not touch the compiler |
+| built in the run: `bootstrap.sh` given the cache's compiler (or the seed), stages 4 and 5 compared byte for byte | the given compiler, and the tree under test | a change to `rattle/compiler`, `rattle/bootstrap` or `rattle/reference` (job `rattle-compiler`) |
+
+No source is a proof: the compiler is not verified, like every build of it. The pin is read from the base of a change, so a
+pull request cannot name a compiler of its own for its own run. A download whose sha256 differs from the pin is refused.
+
+**The pin.** `tools/ci/compiler.json` names release `v0.1.0-preview.1`: the archive `rattle-x86_64-linux.tar.gz` (643 MB, `sha256`)
+and the compiler inside it (`binary_sha256`), built from the sources of `main` at 57318d650 in `rattle/compiler`, `rattle/library`
+and `rattle/bootstrap`. A run needs only the one file of 112 MB, so a run on `main` keeps it under the key `rattle-seed-BINARY_SHA256`
+(the nightly `compiler` job saves it, a pull request only restores it); a file taken from that cache is used only if its own
+sha256 is the pinned one, and a download is checked twice, the archive and the compiler in it. With the pin empty, the plan does
+not require the Rattle jobs, says `NOT RUN` in its summary and in `ci-ok`'s, and the nightly run says so on its first line;
+`python3 tools/ci/compiler.py status` says which state a checkout is in.
+
+A compiler can build only a tree whose language it knows. A change that adds a language feature the cached compiler does not have
+cannot be built by it: `rattle-compiler` then tries the seed, and if that fails too, the change needs a newer seed first.
+
+## What a hosted runner has, and what that decides
+
+For a public repository a standard Linux runner has 4 CPUs, 16 GB of memory and 14 GB of SSD, a job may run 6 hours, 20 jobs run at
+once on the free plan, a matrix has at most 256 entries, and the cache holds 10 GB (entries unused for 7 days are dropped)
+(GitHub's runner and limits pages, 22 December 2026). The full Bazel run needs 12 CPUs, 100 GB of disk and about 135 minutes on
+12 CPUs (`rattle/README.md`). So: the targets a pull request reaches are cut into at most six shards of about half an hour of
+work for the tests and six for the proofs; what does not fit is listed in the summary as `NOT RUN here` and left to the nightly
+run (`tools/ci/bazel_select.py`, timings in `tools/ci/bazel_timings.json`). Nothing is dropped without being named.
+
+### Proofs within the disk of a runner
+
+One full Bazel proof run writes about 81 GB (the build machine's number). A runner has 14 GB, and about 30 GB more once
+`.github/actions/bazel` has removed what is preinstalled (.NET, Android, GHC, CodeQL; it prints `df` before and after). So a
+shard with less than 30 GB free does not run its targets in one call: `bazel_select.py run` takes one package after the other,
+prints how much each wrote and how much is free, and runs `bazel clean` when less than 6 GB are free (with more room one call is
+faster, since each call costs seconds to start). The next package then builds what it needs again, which
+costs time and not correctness. What is known and what is not:
+
+| Measured, 4 CPUs and 16 GB in a container, tree of `57318d650`, the pinned seed | Time | On disk |
+|---|---|---|
+| the compiler built with `bootstrap.sh` (older tree, matching seed) | 40 min | 2.9 GB |
+| `bazel build //library/core` | 6 min | 8.1 GB with Bazel's state |
+| tests, shard 1 of 6 (80 targets, all passed) | 31 min | 11.6 GB (tree, build folder, Bazel's state) |
+| proofs, shard 1 of 6 (20 targets, all passed) | 45 min | 11.1 GB more |
+| `select --all` (Bazel queries over the whole workspace) | 97 s | |
+| the pinned seed: first download, and from the kept file | 34 s, 1 s | 112 MB kept |
+
+The container shared its disk with other work, so the sizes are what `du` says about the tree and Bazel's state, not what the free-space
+counter did. A shard of either kind therefore fits the disk of a runner once the preinstalled toolchains are removed, and both
+kinds in one runner (23 GB) would not fit 14 GB: that is why tests and proofs are separate jobs.
+
+The other shards are not measured: the first runs print `wrote N GB` for every package, and that is the table to put here and in
+`tools/ci/bazel_timings.json`. A package that alone needs more than the runner has fails with Bazel's out-of-disk message,
+and the summary then names it; it is not counted as passed. On a pull request, a package that does not fit is listed in the
+summary as `NOT RUN here`. The ways not taken: `--remote_download_minimal` (there is no remote), a capped `--disk_cache` (it holds
+the same outputs once more), and `cargo rattle prove` without Bazel (not a path the repository has yet).
+
+## Renewing the seed
+
+The seed in `tools/ci/compiler.json` is one release asset of this repository. It is renewed by a pull request that a code owner
+reviews, when a change to the language (a new lang item, a new attribute) needs a compiler that knows it, and at the latest
+when the pinned release is older than the language of `main` (`rattle-compiler` then fails with `unknown lang item` and says so).
+Before the sum is written, whoever renews it runs `./bootstrap.sh NEWSEED` and `./bootstrap.sh OLDSEED` on the same commit and
+compares the two compilers byte for byte; if they differ, the pull request says why and the owner decides. The pull request
+changes only `compiler.json`, so that the diff is the address and the sum. A seed is never taken from a cache or from a pull
+request run.
+
+## The nightly run, and the lanes that run by themselves
+
+`nightly.yml` runs on `main` once a night, only if `main` changed since its last green run: the compiler built from the tree
+(and stored in the cache), every test of Rattle in shards of about four hours, and every Lean model. The proofs run too, a
+package at a time (below). `platforms.yml`
+(AnTT on Linux arm64, macOS and Windows) and `stack-cloud.yml` (the notes container on x86-64 and arm64) run nightly in the same way, and on
+a pull request only if it changes their own files. A red lane that counts opens or updates one issue, titled `CI lane red: NAME`,
+with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The Windows lanes of `platforms.yml` are
+experimental and open no issue. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
+
+What the nightly run does not check (and where it is checked) is in the summary of each run, never silently left out.
+
+## Shared steps
+
+The steps that every job repeated are composite actions in `.github/actions/`: `setup` (Python, the pinned Rust toolchain,
+the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
+release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
 
 ## Who approves
 
@@ -92,3 +178,11 @@ administrator runs once (replace OWNER/REPO):
     gh api -X PUT repos/OWNER/REPO/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
     gh api -X POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.json
     gh api -X POST repos/OWNER/REPO/rulesets --input .github/rulesets/tags.json
+
+### What the ruleset has to require
+
+Two checks, by name: `ci-ok` and `description` (`.github/rulesets/main.json` says so), and the merge queue, because `landing`
+(`devloop.sh --landing`) is a job of the merge queue only and `ci-ok` is red for a merge group in which `landing` did not
+succeed (`tools/ci/plan.py` lists it as required for `merge_group`). The compiler's proofs (`rattle-compiler`, `rattle-tests`,
+`rattle-proofs`) and the Lean models are required by `ci-ok` as well, once a compiler is pinned: no further name has to be
+listed. Without the merge queue, `ci-ok` on a pull request is all that stands between a change and `main`.

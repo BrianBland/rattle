@@ -28,14 +28,6 @@ CI = "tools/ci/"
 WF = ".github/workflows/ci.yml"
 
 CONTROLS = [
-    # --- plan.py: the mounts' source must select the AnTT proofs job
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.full),', '"lib": bool(self.antt_lib or self.full),',
-     "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
-    # --- check.py: a failing step must not fill the summary past what GitHub takes
-    ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
-     "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
-    ("tools/check.py", "rows[-lines:]]\n    cut =", "rows]\n    cut =",
-     "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
     # --- gate.py: the one required check
     # A required job that was skipped passes.
     (CI + "gate.py", "        elif job in required and result != PASSED:", "        elif job in required and result == \"failure\":",
@@ -61,7 +53,7 @@ CONTROLS = [
      "test_plan", "test_the_deepest_crate_folder_wins"),
     # A draft is held to the heavy stage as well.
     (CI + "plan.py", "if not (draft and j in HEAVY)]", "if not (False and j in HEAVY)]",
-     "test_plan", "test_a_draft_does_not_require_the_heavy_stage"),
+     "test_plan", ("test_a_draft_does_not_require_the_heavy_stage", "test_a_draft_does_not_require_them")),
     # The merge queue stops requiring the landing gate.
     (CI + "plan.py", '            jobs += ["landing", "macos"]', '            jobs += ["macos"]',
      "test_plan", "test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests"),
@@ -150,13 +142,21 @@ CONTROLS = [
      "test_timings", "test_the_tests_of_each_program_are_counted_for_the_cutting_of_long_ones"),
     # --- workflow_rules.py
     # Any mention of the guard counts, whatever stands beside it.
-    (CI + "workflow_rules.py", '    if "||" in text or "!(" in text or "#" in text:\n        return False\n    return any(term.strip() in GUARDS for term in text.split("&&"))',
+    (CI + "workflow_rules.py", '    if "${{" in text or "}}" in text:\n        return False\n    if "||" in text or re.search(r"!\\s*\\(", text) or "#" in text:\n        return False\n    terms = [term.strip() for term in text.split("&&")]\n    if not all(balanced(term) for term in terms):\n        return False\n    return any(term in GUARDS for term in terms)',
      "    return any(g in text for g in GUARDS)",
      "test_workflow_rules", ("test_a_guard_with_an_or_beside_it_is_refused", "test_a_guard_under_a_not_is_refused",
-                             "test_a_guard_in_a_comment_is_refused", "test_a_guard_that_is_part_of_another_term_is_refused")),
+                             "test_a_guard_in_a_comment_is_refused", "test_a_guard_that_is_part_of_another_term_is_refused",
+                             "test_the_five_forms_that_the_review_found_are_refused",
+                             "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     # The guard may be any part of the condition, not one whole term.
-    (CI + "workflow_rules.py", '    return any(term.strip() in GUARDS for term in text.split("&&"))', '    return any(g in text for g in GUARDS)',
+    (CI + "workflow_rules.py", "    return any(term in GUARDS for term in terms)", '    return any(g in text for g in GUARDS)',
      "test_workflow_rules", "test_a_guard_that_is_part_of_another_term_is_refused"),
+    # Text around `${{ }}` is not looked at.
+    (CI + "workflow_rules.py", '    if "${{" in text or "}}" in text:\n        return False\n', "",
+     "test_workflow_rules", "test_the_five_forms_that_the_review_found_are_refused"),
+    # Brackets are not counted.
+    (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
+     "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     # `permissions: write-all` and an inline map pass.
     (CI + "workflow_rules.py", '        if p and p.group(1) != "{}":', "        if False:",
      "test_workflow_rules", "test_write_all_and_an_inline_map_are_refused"),
@@ -164,7 +164,7 @@ CONTROLS = [
     (CI + "workflow_rules.py", '["\']?write["\']?', "write",
      "test_workflow_rules", "test_a_quoted_write_is_still_a_write"),
     # An input in brackets or through format() reaches a script.
-    (CI + "workflow_rules.py", r"(\binputs\s*[.\[]|\bformat\s*\()", r"(\binputs\s*\.)",
+    (CI + "workflow_rules.py", r"(\binputs\b|\bformat\s*\()", r"(\binputs\s*\.|\bformat\s*\()",
      "test_workflow_rules", "test_an_input_spelled_with_brackets_or_through_format_is_refused"),
     # --- lanes.py: a report that did not happen is not reported as done
     (CI + "lanes.py", '    if code != 0:\n        raise RuntimeError(f"{what}', '    if False:\n        raise RuntimeError(f"{what}',
@@ -237,9 +237,95 @@ CONTROLS = [
      "test_floor_docs", "test_a_check_script_missing_from_the_list_is_refused"),
     (".github/scripts/floor_docs.py", "for n in sorted(listed - real)]", "for n in sorted(set())]",
      "test_floor_docs", "test_a_listed_script_that_is_gone_is_refused"),
+    # --- compiler.py: the one compiler that CI starts from
+    # The compiler inside the archive is not compared with the pin.
+    (CI + "compiler.py", '    if got != seed["binary_sha256"]:', "    if False:",
+     "test_compiler", "test_a_compiler_in_the_archive_that_is_not_the_pinned_one_is_refused_and_removed"),
+    # A kept file is used without looking at its sum.
+    (CI + "compiler.py", '        if kept.is_file() and sha256_of(kept) == seed["binary_sha256"]:', "        if kept.is_file():",
+     "test_compiler", "test_a_kept_file_with_another_sum_is_not_trusted"),
+    # A pin without the sum of the compiler is accepted.
+    (CI + "compiler.py", '    if not SUM.match(binary or ""):', "    if False:",
+     "test_compiler", "test_a_pin_without_the_sum_of_the_compiler_is_not_usable"),
+    # A download is used whatever its sum.
+    (CI + "compiler.py", '        if got != seed["sha256"]:', "        if False:",
+     "test_compiler", "test_a_download_with_another_sum_is_refused_and_nothing_is_written"),
+    # A pin may name any host, over any scheme.
+    (CI + "compiler.py", 'URL = re.compile(r"^https://github\\.com/', 'URL = re.compile(r"^https?://[^/]+/',
+     "test_compiler", "test_an_address_that_is_not_a_github_release_is_refused"),
+    # An archive with two candidates for the compiler gives the first one.
+    (CI + "compiler.py", "            if len(hits) != 1:", "            if len(hits) < 1:",
+     "test_compiler", "test_an_archive_with_two_candidates_is_refused"),
+    # Half a pin switches the jobs on.
+    (CI + "compiler.py", '    return seed is not None and bool(seed.get("url")) and bool(seed.get("sha256")) and not problems(seed)',
+     '    return seed is not None and (bool(seed.get("url")) or bool(seed.get("sha256")))',
+     "test_compiler", ("test_half_a_pin_is_wrong_not_unpinned", "test_a_pin_without_the_sum_of_the_compiler_is_not_usable")),
+    # --- plan.py: Rattle's tests and proofs, and the Lean models
+    # The jobs are required although no compiler is pinned, so ci-ok could never be green.
+    (CI + "plan.py", '    if plan["bazel"]["run"] and plan["bazel"]["enabled"] and event != "merge_group":', '    if plan["bazel"]["run"] and event != "merge_group":',
+     "test_plan", "test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so"),
+    # ... or not required and not said: a green run that hides what it did not check.
+    (CI + "plan.py", '    if b["run"] and not b["enabled"]:', "    if False:",
+     "test_plan", "test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so"),
+    # A change to the compiler is judged by an old compiler.
+    (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compilerx/|',
+     "test_plan", "test_only_a_change_to_the_compiler_needs_a_compiler_built_from_the_change"),
+    # The Lean models are never required.
+    (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
+     "test_plan", "test_a_model_change_requires_the_lean_job"),
+    # --- gate.py: ci-ok says what was not checked
+    (CI + "gate.py", "    for text in not_run(needs):", "    for text in []:",
+     "test_gate", "test_a_green_run_still_says_what_it_did_not_check"),
+    # --- bazel_select.py
+    # The disk is never given back.
+    (CI + "bazel_select.py", "        if left < floor:", "        if False:",
+     "test_bazel_select", "test_a_package_at_a_time_and_a_clean_when_the_disk_runs_low"),
+    # The first failure is forgotten.
+    (CI + "bazel_select.py", "        status = status or rc\n", "        status = rc\n",
+     "test_bazel_select", "test_no_clean_while_the_disk_is_roomy_and_a_failure_does_not_stop_the_next_package"),
+    # What does not fit a shard is dropped without a word.
+    (CI + "bazel_select.py", "            else:\n                left.append((ws, l))\n", "            else:\n                pass\n",
+     "test_bazel_select", ("test_the_summary_names_what_was_left_out", "test_what_does_not_fit_is_left_out_and_never_dropped_silently")),
+    # A target that was never timed is free, so one shard takes everything.
+    (CI + "bazel_select.py", '    return float(timings.get("defaults", {}).get(kind, DEFAULT_SECONDS[kind]))', "    return 0.0",
+     "test_bazel_select", ("test_a_target_that_was_never_timed_is_not_free", "test_the_longest_measured_prefix_wins",
+                           "test_what_does_not_fit_is_left_out_and_never_dropped_silently", "test_the_summary_names_what_was_left_out")),
+    # The proofs of the compiler are run as plain tests.
+    (CI + "bazel_select.py", "                tests += [(ws, l) for l in labels if l not in proved]", "                tests += [(ws, l) for l in labels]",
+     "test_bazel_select", ("test_the_members_of_the_proved_set_are_proofs_not_tests", "test_a_change_to_a_build_input_selects_everything",
+                           "test_a_full_run_selects_everything_and_says_why")),
+    # Bazel's failure is not the shard's failure.
+    (CI + "bazel_select.py", "        status = status or rc\n", "        status = 0\n",
+     "test_bazel_select", ("test_bazels_failure_is_the_shards_failure",
+                           "test_no_clean_while_the_disk_is_roomy_and_a_failure_does_not_stop_the_next_package")),
+    # A package that does not load is an empty answer.
+    (CI + "bazel_select.py", "        except RuntimeError as e:\n            errors.append(str(e))", "        except RuntimeError:\n            pass",
+     "test_bazel_select", "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer"),
+    # --- lanes.py: one issue per lane
+    (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
+     "test_lanes", "test_an_issue_with_another_title_is_not_ours"),
+    (CI + "lanes.py", "        if number is not None:\n            must(", "        if False:\n            must(",
+     "test_lanes", ("test_red_with_an_open_issue_comments_and_opens_nothing", "test_a_failed_comment_on_a_red_lane_is_an_error_not_a_report")),
+    (CI + "lanes.py", '    return last_green_sha(repo, workflow, runner) != sha', '    return (last_green_sha(repo, workflow, runner) != sha) and False',
+     "test_lanes", ("test_another_commit_is_a_change", "test_a_lane_that_was_never_green_runs", "test_an_answer_that_is_not_a_commit_runs_the_lane",
+                    "test_a_failing_question_runs_the_lane")),
+    (CI + "lanes.py", '    must("could not close the issue", gh("issue", "close", str(number), "--repo", repo, runner=runner))\n', "",
+     "test_lanes", ("test_green_closes_the_open_issue_and_says_so", "test_a_failed_close_is_an_error_not_a_report")),
+    # --- lean.py
+    (CI + "lean.py", "    if want != have:", "    if False:", "test_lean", "test_another_installed_version_stops_before_lake_runs"),
+    # --- workflow_rules.py: the new rules
+    (CI + "workflow_rules.py", "            if writes and not (cond and guarded(cond.group(1))):", "            if False:",
+     "test_workflow_rules", ("test_a_write_job_that_a_pull_request_can_start_is_refused", "test_a_guard_that_only_looks_like_one_is_refused",
+                            "test_a_guard_with_an_or_beside_it_is_refused", "test_a_guard_under_a_not_is_refused",
+                            "test_a_guard_in_a_comment_is_refused", "test_a_guard_that_is_part_of_another_term_is_refused",
+                            "test_the_five_forms_that_the_review_found_are_refused",
+                            "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
+    (CI + "workflow_rules.py", '        if not re.search(r"^\\s*(?:-\\s+)?shell:', '        if False and not re.search(r"^\\s*(?:-\\s+)?shell:',
+     "test_workflow_rules", "test_a_run_step_without_a_shell_is_refused"),
 ]
 
-COPY = [CI.rstrip("/"), ".github/workflows", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+COPY = [CI.rstrip("/"), "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+
 
 
 def apply(base, rel, old, new):

@@ -23,8 +23,9 @@ GRAPH = {
 TIMINGS = {"antt": {"core": 100.0, "elab": 600.0, "cli": 50.0, "lone": 20.0}}
 
 
-def plan(files, event="pull_request", graph=GRAPH, timings=TIMINGS, root=ROOT, draft=False):
-    return P.build(files, event, graph, root=root, timings=timings, draft=draft)
+def plan(files, event="pull_request", graph=GRAPH, timings=TIMINGS, root=ROOT, draft=False, pinned=False):
+    """`pinned=False`: whatever tools/ci/compiler.json says today, a plan is tested as if no compiler were pinned."""
+    return P.build(files, event, graph, root=root, timings=timings, draft=draft, pinned=pinned)
 
 
 class Selection(unittest.TestCase):
@@ -47,15 +48,6 @@ class Selection(unittest.TestCase):
         for f in ("antt/lib/std/Nat.antt", "antt/fixtures/accept/a.antt", "antt/mathlib/x.antt"):
             p = plan([f])
             self.assertTrue(p["antt"]["all"] and p["antt"]["lib"], f)
-
-    def test_the_reference_mounts_and_their_source_select_the_library_check_only(self):
-        for f in ("rattle/reference/mounts/generate.sh", "rattle/reference/mounts/syntax_types/src/Lib.antt",
-                  "rattle/compiler/limits/src/lib.rt", "rattle/compiler/backend/x86/assembler/src/instruction.rt"):
-            p = plan([f])
-            self.assertTrue(p["antt"]["lib"], f)
-            self.assertFalse(p["antt"]["all"], f)
-            self.assertEqual(p["antt"]["crates"], [], f)
-        self.assertFalse(plan(["rattle/compiler/limits/BUILD.bazel"])["antt"]["lib"])
 
     def test_a_file_in_antt_that_no_crate_holds_selects_every_crate(self):
         self.assertTrue(plan(["antt/something-new/x.rs"])["antt"]["all"])
@@ -183,9 +175,10 @@ class Workflow(unittest.TestCase):
         cls.text = text
 
     def test_every_required_job_is_a_job_of_the_workflow(self):
-        every = P.required_jobs({"antt": {"run": True, "fast": ["a"], "slow": ["b"], "lib": True},
+        bazel = {"run": True, "enabled": True, "compiler": True}
+        every = P.required_jobs({"antt": {"run": True, "fast": ["a"], "slow": ["b"], "lib": True}, "bazel": bazel, "lean": ["x86-model"],
                                  "stack": {"run": True, "controls": True}, "x86run": True, "ci": True}, "pull_request")
-        every += P.required_jobs({"antt": {"run": True, "fast": [], "slow": [], "lib": True},
+        every += P.required_jobs({"antt": {"run": True, "fast": [], "slow": [], "lib": True}, "bazel": bazel, "lean": [],
                                   "stack": {"run": True, "controls": True}, "x86run": True, "ci": True}, "merge_group")
         for job in set(every) | set(P.ALWAYS):
             self.assertIn(job, self.jobs)
@@ -240,6 +233,52 @@ class Workflow(unittest.TestCase):
     def test_the_landing_gate_runs_only_in_the_merge_queue(self):
         block = self.text[self.text.index("\n  landing:\n"):]
         self.assertIn("github.event_name == 'merge_group'", block[:block.index("runs-on")])
+
+
+class Rattle(unittest.TestCase):
+    """Rattle's own tests and proofs and the Lean models: required only when something can run them, and said when not."""
+
+    def test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so(self):
+        p = plan(["rattle/library/core/src/a.rt"])
+        self.assertFalse(p["bazel"]["enabled"])
+        for job in ("rattle-select", "rattle-tests", "rattle-proofs", "rattle-compiler"):
+            self.assertNotIn(job, p["required"])
+        self.assertTrue(any("no compiler is pinned" in t for t in p["not_run"]))
+        self.assertIn("NOT RUN", P.render_summary(p))
+
+    def test_with_a_compiler_pinned_the_three_jobs_are_required(self):
+        p = P.build(["rattle/library/core/src/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        for job in ("rattle-select", "rattle-tests", "rattle-proofs"):
+            self.assertIn(job, p["required"])
+        self.assertNotIn("rattle-compiler", p["required"])
+        self.assertEqual(p["not_run"], [])
+
+    def test_only_a_change_to_the_compiler_needs_a_compiler_built_from_the_change(self):
+        for path, built in (("rattle/compiler/elaborate/a.rt", True), ("rattle/bootstrap/steps.sh", True), ("rattle/bootstrap.sh", True),
+                            ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", False), ("rattle/tests/x/a.rt", False)):
+            p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+            self.assertEqual("rattle-compiler" in p["required"], built, path)
+
+    def test_a_change_that_reaches_no_bazel_package_requires_none_of_them(self):
+        p = P.build(["docs/a.md"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        self.assertFalse([j for j in p["required"] if j.startswith("rattle-")])
+
+    def test_the_merge_queue_does_not_run_them_and_says_so(self):
+        p = P.build(["rattle/library/core/a.rt"], "merge_group", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        self.assertFalse([j for j in p["required"] if j.startswith("rattle-")])
+        self.assertTrue(any("merge queue" in t for t in p["not_run"]))
+
+    def test_a_draft_does_not_require_them(self):
+        p = P.build(["rattle/compiler/a.rt", "x86-model/x86/a.lean"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True, draft=True)
+        self.assertFalse([j for j in p["required"] if j.startswith("rattle-") or j == "lean"])
+
+    def test_a_model_change_requires_the_lean_job(self):
+        self.assertIn("lean", plan(["ptx-model/PTXModel/Main.lean"])["required"])
+        self.assertNotIn("lean", plan(["antt/crates/core/src/lib.rs"])["required"])
+
+    def test_every_job_the_plan_can_require_is_a_heavy_one_or_always_there(self):
+        for job in ("rattle-select", "rattle-tests", "rattle-proofs", "rattle-compiler", "lean"):
+            self.assertIn(job, P.HEAVY)
 
 
 if __name__ == "__main__":

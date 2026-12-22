@@ -153,7 +153,7 @@ class Actions(unittest.TestCase):
         self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo ${{ inputs.a }}"))))
 
     def test_an_input_spelled_with_brackets_or_through_format_is_refused(self):
-        for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}"):
+        for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}", "${{ toJSON(inputs) }}", "${{ fromJSON('{}').a || inputs.a }}"):
             self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo " + text))), text)
 
     def test_a_checkout_that_keeps_the_token_is_refused(self):
@@ -206,10 +206,21 @@ class WritePermission(unittest.TestCase):
         self.assertTrue(self.refused("${{ true # github.event_name != 'pull_request' }}"))
 
     def test_a_guard_that_is_part_of_another_term_is_refused(self):
-        self.assertTrue(self.refused("${{ (github.event_name != 'pull_request') == false }}"))
+        self.assertTrue(self.refused("${{ github.event_name != 'pull_request' == false }}"))
 
     def test_a_guard_beside_other_terms_with_and_is_fine(self):
         self.assertFalse(self.refused("${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}"))
+
+    def test_the_five_forms_that_the_review_found_are_refused(self):
+        guard = "github.event_name != 'pull_request'"
+        for condition in (f"${{{{ (always() && {guard} && always()) == false }}}}", f"${{{{ ! (always() && {guard} && always()) }}}}",
+                          f"${{{{ always() }}}} && {guard}", f"x ${{{{ always() && {guard} && always() }}}}",
+                          f"|\n      ${{{{ always() && {guard} && always() }}}}"):
+            self.assertTrue(self.refused(condition), condition)
+
+    def test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine(self):
+        self.assertTrue(self.refused("${{ (always() && github.event_name != 'pull_request' }}"))
+        self.assertFalse(self.refused("${{ always() && github.event_name != 'pull_request' && contains(fromJSON('[\"a\", \"b\"]'), needs.x.result) }}"))
 
     def test_write_all_and_an_inline_map_are_refused(self):
         for value in ("write-all", "{ issues: write }", "'write-all'"):
