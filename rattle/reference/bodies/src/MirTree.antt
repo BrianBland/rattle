@@ -1,0 +1,474 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The tree of a body of MIR, and a proof that it says what running the body does.
+--
+-- The tree is made with continuations: what follows a statement is a function that gives the rest of the tree, and there is
+-- one for each block that an `exit` may leave.
+from Prim.Native.Nat use ℕ, suc, zero, ◌^◌
+from RattleBodies.Mir use
+    Flow, after_block, and_then, continue, crashed, declared, evaluate, leaving, outside, proceed, read, read_all, read_as,
+    result_of, returned, run_body, run_statement, write
+from RattleBodies.Operators use Cast, binary_type, binary_typed, convert, convert_typed, exactly, is_number, saturating, truncating, unary_type,
+    unary_typed
+from RattleBodies.Steps use
+    Machine, Operand, Step, Tree, branch, extends_step, flag, fresh_step, invoke, leaf, need, num, or_faulted, run_tree,
+    sem, sem_extends, sems, step_value, then_do, tmp
+use RattleBodies.Steps as Steps
+from RattleCalls.MirTree use core_of
+from RattleCalls.Types use CoreType, c_bool, eq_ct, eq_ct_sound, has, has_type, mir_type, on_target, value_type
+from RattleLanguage.Operators use binary_value, constant_value, unary_value
+from RattleLanguage.Syntax use
+    Body, FunctionId, Local, Rvalue, Statement, Ty, assign, binary, block, call, cond as cond_statement, constant, copy,
+    exit, function, operand, return, seq, skip, unary
+use RattleLanguage.Syntax as Mir
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use Value, bool, from_bits, int, width
+from RattleValidate.Mir use Locals, update
+from RattleValidate.Normal use Fresh, Temps, then_option, then_some
+from RattleValidate.Result use Result, bind, faulted, ok, unsupported
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- What each local holds, and at which type, as far as the run has gone.
+abbrev pub Known : Type 0
+Known = Local → Option (CoreType × Operand)
+
+abbrev pub set : Known → Local → CoreType × Operand → Known
+set known target it local = cond (eqb local target) (some it) (known local)
+
+abbrev pub Next : Type 0
+Next = Known → ℕ → Option Tree
+
+-- A constant, if its bits are bits of its type.
+abbrev pub constant_of : Ty → CoreType → ℕ → Option Operand
+constant_of (Ty.int a) t bits = cond (ltb bits (2 ^ width a)) (some (num t (from_bits a bits))) none
+constant_of Ty.bool t bits = cond (ltb bits 2) (some (flag (eqb bits 1))) none
+constant_of _ t bits = none
+
+-- An operand of this type.
+abbrev pub at_type : CoreType → CoreType × Operand → Option Operand
+at_type t (u, o) = cond (eq_ct u t) (some o) none
+
+-- A branch on a constant isn't one.
+abbrev pub branch_on : Operand → Option Tree → Option Tree → Option Tree
+branch_on (flag true) a b = a
+branch_on (flag false) a b = b
+branch_on o a b = then_option a λ x. then_option b λ y. some (branch o x y)
+
+mod _ (w : PointerSize) (types : List Ty) (result : CoreType) where
+  abbrev pub look : Known → Mir.Operand → Option (CoreType × Operand)
+  look known (copy local) = known local
+  look known (constant ty bits) =
+      then_option (core_of ty) λ t. then_option (constant_of (value_type w t) t bits) λ o. some (t, o)
+
+  abbrev pub look_as : Known → Ty → Mir.Operand → Option (CoreType × Operand)
+  look_as known ty o = then_option (core_of ty) λ t. then_option (look known o) λ it.
+      then_option (at_type t it) λ p. some (t, p)
+
+  abbrev pub look_all : Known → List Mir.Operand → Option (List Operand)
+  look_all known [] = some []
+  look_all known (o ∷ os) = then_option (look known o) λ it. then_option (look_all known os) λ ps. some (it.1 ∷ ps)
+
+  -- What an expression is: an operand, or one more step, with its type.
+  pub data Found : Type 0 where
+    is_known : CoreType × Operand → Found
+    is_step : CoreType → Step → Found
+
+  abbrev pub casts : Cast → Known → Ty → Ty → Mir.Operand → Option Found
+  casts how known from to o = then_option (look_as known from o) λ a. then_option (core_of to) λ t.
+      cond (is_number t) (some (is_step t (Steps.casting how a.0 t a.1))) none
+
+  abbrev pub find : Known → Rvalue → Option Found
+  find known (operand o) = then_option (look known o) λ it. some (is_known it)
+  find known (unary op ty o) = then_option (look_as known ty o) λ a. then_option (unary_type op a.0) λ t.
+      some (is_step t (Steps.unary op a.0 a.1))
+  find known (binary op ty left right) = then_option (look_as known ty left) λ a. then_option (look known right) λ b.
+      then_option (binary_type op a.0 b.0) λ t. some (is_step t (Steps.binary op a.0 a.1 b.1))
+  find known (Rvalue.cast from to o) = casts exactly known from to o
+  find known (Rvalue.truncating_cast from to o) = casts truncating known from to o
+  find known (Rvalue.saturating_cast from to o) = casts saturating known from to o
+  find _ _ = none
+
+  -- Whether the local is declared with this type.
+  abbrev pub is_declared : Local → CoreType → Bool
+  is_declared local t = elim (then_option (get_elem? types local) core_of) [ some u ↦ eq_ct u t | none ↦ false ]
+
+  abbrev pub store : Known → ℕ → Local → Next → Found → Option Tree
+  store known n target next (is_known it) = cond (is_declared target it.0) (next (set known target it) n) none
+  store known n target next (is_step t s) = cond (is_declared target t)
+      (then_option (next (set known target (t, tmp n)) (suc n)) λ tree. some (then_do s tree)) none
+
+  -- The type of what a call gives is that of the local that takes it, which the machine checks.
+  abbrev pub store_call : Known → ℕ → Local → Next → (CoreType → Step) → Option Tree
+  store_call known n target next s = then_option (then_option (get_elem? types target) core_of) λ t.
+      then_option (next (set known target (t, tmp n)) (suc n)) λ tree. some (then_do (s t) tree)
+
+  abbrev mutual
+    pub tree_of_body : Body → Known → ℕ → Next → List Next → Option Tree
+    tree_of_body skip known n next exits = next known n
+    tree_of_body (seq statement rest) known n next exits =
+        tree_of_statement statement known n (λ known' n'. tree_of_body rest known' n' next exits) exits
+
+    pub tree_of_statement : Statement → Known → ℕ → Next → List Next → Option Tree
+    tree_of_statement (assign target rvalue) known n next exits =
+        then_option (find known rvalue) (store known n target next)
+    tree_of_statement (call target (function id []) operands) known n next exits =
+        then_option (look_all known operands) λ os. store_call known n target next (invoke id os)
+    tree_of_statement (cond_statement test on_true on_false) known n next exits =
+        then_option (look known test) λ it. then_option (at_type c_bool it) λ o.
+          branch_on o (tree_of_body on_true known n next exits) (tree_of_body on_false known n next exits)
+    tree_of_statement (block body) known n next exits = tree_of_body body known n next (next ∷ exits)
+    tree_of_statement (exit depth) known n next exits = then_option (get_elem? exits depth) λ target. target known n
+    tree_of_statement (return o) known n next exits =
+        then_option (look known o) λ it. then_option (at_type result it) λ p. some (leaf p)
+    tree_of_statement _ _ _ _ _ = none
+
+-- Soundness
+
+pub cond_some : {A : Type 0} (b : Bool) (x : Option A) (y : A) → cond b x none ≡ some y → (b ≡ true) × (x ≡ some y)
+cond_some true x y h = (refl, h)
+cond_some false x y h = grind
+
+pub at_type_some : (t : CoreType) (it : CoreType × Operand) (o : Operand) → at_type t it ≡ some o → (it.0 ≡ t) × (it.1 ≡ o)
+at_type_some t (u, o) p h = let q = cond_some (eq_ct u t) (some o) p h in (eq_ct_sound u t q.0, grind (q.1))
+
+pub core_of_sound : (ty : Ty) (t : CoreType) → core_of ty ≡ some t → mir_type t ≡ ty
+core_of_sound ty t h = grind
+
+mod _ (m : Machine) (args : List Value) (types : List Ty) (result : CoreType) where
+  -- Each local that the tree's maker knows has the value of the operand, and the type.
+  abbrev pub Agrees : Known → Locals → Temps → Type 0
+  Agrees known l t = (local : ℕ) (it : CoreType × Operand) → known local ≡ some it →
+      (v : Value) × (l local ≡ some v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
+
+  pub constant_sound : (t : Temps) (ty : Ty) (c : CoreType) (bits : ℕ) (o : Operand) → value_type m.word c ≡ ty →
+      constant_of ty c bits ≡ some o →
+      (v : Value) × (constant_value ty bits ≡ some v) × (sem m args t o ≡ some v) × (has_type ty v ≡ true)
+  constant_sound t (Ty.int a) c bits o e h =
+      let q = cond_some (ltb bits (2 ^ width a)) (some (num c (from_bits a bits))) o h in
+      (int a (from_bits a bits), grind, grind (e), grind)
+  constant_sound t Ty.bool c bits o e h =
+      let q = cond_some (ltb bits 2) (some (flag (eqb bits 1))) o h in (bool (eqb bits 1), grind, grind, refl)
+  constant_sound t ty c bits o e h = grind
+
+  pub look_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (o : Mir.Operand) (it : CoreType × Operand) →
+      look m.word types result known o ≡ some it →
+      (v : Value) × (read m types l o ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
+  look_sound known l t ag (copy local) it h =
+      let q = ag local it h in (q.0, grind (q.1), q.2, q.3)
+  look_sound known l t ag (constant ty bits) it h =
+      let s1 = then_some (core_of ty)
+        (λ c. then_option (constant_of (value_type m.word c) c bits) λ o. some (c, o)) it h in
+      let s2 = then_some (constant_of (value_type m.word s1.0) s1.0 bits) (λ o. some (s1.0, o)) it s1.2 in
+      let q = constant_sound t (value_type m.word s1.0) s1.0 bits s2.0 refl s2.1 in
+      (q.0, grind (q.1, core_of_sound ty s1.0 s1.1), grind (q.2, s2.2), grind (q.3, s2.2))
+
+  pub look_as_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (ty : Ty) (o : Mir.Operand)
+      (it : CoreType × Operand) → look_as m.word types result known ty o ≡ some it →
+      (v : Value) × (read_as m types l ty o ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
+        × (core_of ty ≡ some it.0)
+  look_as_sound known l t ag ty o it h =
+      let s1 = then_some (core_of ty) (λ c. then_option (look m.word types result known o) λ a.
+        then_option (at_type c a) λ p. some (c, p)) it h in
+      let s2 = then_some (look m.word types result known o) (λ a. then_option (at_type s1.0 a) λ p. some (s1.0, p)) it s1.2 in
+      let s3 = then_some (at_type s1.0 s2.0) (λ p. some (s1.0, p)) it s2.2 in
+      let a = at_type_some s1.0 s2.0 s3.0 s3.1 in
+      let q = look_sound known l t ag o s2.0 s2.1 in
+      (q.0, grind (q.1, q.3, a.0, core_of_sound ty s1.0 s1.1), grind (q.2, a.1, s3.2), grind (q.3, a.0, s3.2),
+        grind (s1.1, s3.2))
+
+  pub look_all_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (os : List Mir.Operand)
+      (ps : List Operand) → look_all m.word types result known os ≡ some ps →
+      (vs : List Value) × (read_all m types l os ≡ ok vs) × (sems m args t ps ≡ some vs)
+  look_all_sound known l t ag [] ps h = ([], refl, grind (h))
+  look_all_sound known l t ag (o ∷ os) ps h =
+      let s1 = then_some (look m.word types result known o)
+        (λ it. then_option (look_all m.word types result known os) λ qs. some (it.1 ∷ qs)) ps h in
+      let s2 = then_some (look_all m.word types result known os) (λ qs. some (s1.0.1 ∷ qs)) ps s1.2 in
+      let r1 = look_sound known l t ag o s1.0 s1.1 in
+      let r2 = look_all_sound known l t ag os s2.0 s2.1 in
+      (r1.0 ∷ r2.0, grind (r1.1, r2.1), grind (s2.2, r1.2, r2.2))
+
+  -- What `find` says of an expression is what evaluating it does.
+  abbrev pub Finds : Temps → Found m.word types result → Result Value → Type 0
+  Finds t (is_known it) r = (v : Value) × (r ≡ ok v) × (sem m args t it.1 ≡ some v) × (has m.word it.0 v ≡ true)
+  Finds t (is_step ty s) r =
+      (r ≡ step_value m args t s) × ((v : Value) → step_value m args t s ≡ ok v → has m.word ty v ≡ true)
+
+  pub finds_cast : (f : Found m.word types result) {g : Found m.word types result} (t : Temps) (r : Result Value) → f ≡ g → Finds t f r → Finds t g r
+  finds_cast f t r p h = rw⁻¹ p h
+
+  pub ok_of : (o : Option Value) (v : Value) → or_faulted o ≡ ok v → o ≡ some v
+  ok_of o v h = grind
+
+  casts_sound : (how : Cast) (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (from to : Ty) (o : Mir.Operand)
+      (f : Found m.word types result) → casts m.word types result how known from to o ≡ some f →
+      Finds t f (bind (read_as m types l from o) λ a. or_faulted (convert how (on_target m.word to) a))
+  casts_sound how known l t ag from to o f h =
+      let s1 = then_some (look_as m.word types result known from o) (λ a. then_option (core_of to) λ c.
+        cond (is_number c) (some (is_step c (Steps.casting how a.0 c a.1))) none) f h in
+      let s2 = then_some (core_of to)
+        (λ c. cond (is_number c) (some (is_step c (Steps.casting how s1.0.0 c s1.0.1))) none) f s1.2 in
+      let s3 = cond_some (is_number s2.0) (some (is_step s2.0 (Steps.casting how s1.0.0 s2.0 s1.0.1))) f s2.2 in
+      let a = look_as_sound known l t ag from o s1.0 s1.1 in
+      let same : step_value m args t (Steps.casting how s1.0.0 s2.0 s1.0.1)
+          ≡ or_faulted (convert how (value_type m.word s2.0) a.0) = grind (a.2, a.3) in
+      finds_cast (is_step s2.0 (Steps.casting how s1.0.0 s2.0 s1.0.1)) t _ (grind (s3.1)) (grind (a.1, same, core_of_sound to s2.0 s2.1),
+        λ v e. convert_typed m.word how s2.0 a.0 v s3.0 (ok_of _ v (grind (same, e))))
+
+  pub find_sound : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (rvalue : Rvalue)
+      (f : Found m.word types result) → find m.word types result known rvalue ≡ some f → Finds t f (evaluate m types l rvalue)
+  find_sound known l t ag (operand o) f h =
+      let s1 = then_some (look m.word types result known o) (λ it. some (is_known it)) f h in
+      finds_cast (is_known s1.0) t _ (grind (s1.2)) (look_sound known l t ag o s1.0 s1.1)
+  find_sound known l t ag (unary op ty o) f h =
+      let s1 = then_some (look_as m.word types result known ty o) (λ a. then_option (unary_type op a.0) λ c.
+        some (is_step c (Steps.unary op a.0 a.1))) f h in
+      let s2 = then_some (unary_type op s1.0.0) (λ c. some (is_step c (Steps.unary op s1.0.0 s1.0.1))) f s1.2 in
+      let a = look_as_sound known l t ag ty o s1.0 s1.1 in
+      let same : step_value m args t (Steps.unary op s1.0.0 s1.0.1) ≡ or_faulted (unary_value op a.0) = grind (a.2, a.3) in
+      finds_cast (is_step s2.0 (Steps.unary op s1.0.0 s1.0.1)) t _ (grind (s2.2)) (grind (a.1, same),
+        λ v e. unary_typed m.word op s1.0.0 s2.0 a.0 v s2.1 a.3 (ok_of _ v (grind (same, e))))
+  find_sound known l t ag (binary op ty left right) f h =
+      let s1 = then_some (look_as m.word types result known ty left)
+        (λ a. then_option (look m.word types result known right) λ b. then_option (binary_type op a.0 b.0) λ c.
+          some (is_step c (Steps.binary op a.0 a.1 b.1))) f h in
+      let s2 = then_some (look m.word types result known right) (λ b. then_option (binary_type op s1.0.0 b.0) λ c.
+        some (is_step c (Steps.binary op s1.0.0 s1.0.1 b.1))) f s1.2 in
+      let s3 = then_some (binary_type op s1.0.0 s2.0.0)
+        (λ c. some (is_step c (Steps.binary op s1.0.0 s1.0.1 s2.0.1))) f s2.2 in
+      let a = look_as_sound known l t ag ty left s1.0 s1.1 in
+      let b = look_sound known l t ag right s2.0 s2.1 in
+      let same : step_value m args t (Steps.binary op s1.0.0 s1.0.1 s2.0.1) ≡ or_faulted (binary_value op a.0 b.0) =
+        grind (a.2, a.3, b.2) in
+      finds_cast (is_step s3.0 (Steps.binary op s1.0.0 s1.0.1 s2.0.1)) t _ (grind (s3.2)) (grind (a.1, b.1, same),
+        λ v e. binary_typed m.word op s1.0.0 s2.0.0 s3.0 a.0 b.0 v s3.1 a.3 b.3 (ok_of _ v (grind (same, e))))
+  find_sound known l t ag (Rvalue.cast from to o) f h = casts_sound exactly known l t ag from to o f h
+  find_sound known l t ag (Rvalue.truncating_cast from to o) f h = casts_sound truncating known l t ag from to o f h
+  find_sound known l t ag (Rvalue.saturating_cast from to o) f h = casts_sound saturating known l t ag from to o f h
+  find_sound known l t ag rvalue f h = grind
+
+  -- How a run goes on: after the statement, and after each block around it.
+  abbrev pub Then : Type 0
+  Then = Locals → Result Value
+
+  abbrev pub finish : Then → List Then → Flow → Result Value
+  finish c cs (proceed l) = c l
+  finish c cs (leaving depth l) = elim (get_elem? cs depth) [ some c' ↦ c' l | none ↦ faulted ]
+  finish c cs (returned v) = cond (has m.word result v) (ok v) faulted
+  finish c cs crashed = faulted
+  finish c cs outside = unsupported
+
+  -- What the tree's maker goes on with says what the run goes on with, wherever it may be asked.
+  abbrev pub Follows : Next → Then → Type 0
+  Follows next c = (known : Known) (l : Locals) (t : Temps) (n : ℕ) (tree : Tree) → Agrees known l t → Fresh t n →
+      next known n ≡ some tree → c l ≡ run_tree m args t n tree
+
+  abbrev pub Follow : List Next → List Then → Type 0
+  Follow nexts cs = (depth : ℕ) (next : Next) → get_elem? nexts depth ≡ some next →
+      (c : Then) × (get_elem? cs depth ≡ some c) × Follows next c
+
+  pub follow_cons : (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs →
+      Follow (next ∷ nexts) (c ∷ cs)
+  follow_cons next c nexts cs f fs zero it h = (c, refl, (let p : next ≡ it = grind (h) in rw⁻¹ p f))
+  follow_cons next c nexts cs f fs (suc depth) it h = fs depth it h
+
+  pub finish_block : (c : Then) (cs : List Then) (flow : Flow) → finish c cs (after_block flow) ≡ finish c (c ∷ cs) flow
+  finish_block c cs (proceed l) = refl
+  finish_block c cs (leaving zero l) = refl
+  finish_block c cs (leaving (suc depth) l) = refl
+  finish_block c cs (returned v) = refl
+  finish_block c cs crashed = refl
+  finish_block c cs outside = refl
+
+  pub finish_then : (c : Then) (cs : List Then) (flow : Flow) (rest : Locals → Flow) →
+      finish c cs (and_then flow rest) ≡ finish (λ l. finish c cs (rest l)) cs flow
+  finish_then c cs (proceed l) rest = refl
+  finish_then c cs (leaving depth l) rest = refl
+  finish_then c cs (returned v) rest = refl
+  finish_then c cs crashed rest = refl
+  finish_then c cs outside rest = refl
+
+  pub agrees_set : (known : Known) (l : Locals) (t : Temps) → Agrees known l t → (target : Local)
+      (it : CoreType × Operand) (v : Value) → sem m args t it.1 ≡ some v → has m.word it.0 v ≡ true →
+      Agrees (set known target it) (update l target v) t
+  agrees_set known l t ag target it v h hv local = at (eqb local target) refl where
+    at : (b : Bool) → eqb local target ≡ b → (a : CoreType × Operand) → set known target it local ≡ some a →
+        (u : Value) × (update l target v local ≡ some u) × (sem m args t a.1 ≡ some u) × (has m.word a.0 u ≡ true)
+    at true e a q = let p : it ≡ a = grind (q, e) in rw⁻¹ p (v, grind, h, hv)
+    at false e a q = let r = ag local a (grind (q, e)) in (r.0, grind (r.1), r.2, r.3)
+
+  pub agrees_step : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+      (ty : CoreType) (v : Value) → has m.word ty v ≡ true →
+      Agrees (set known target (ty, tmp n)) (update l target v) (update t n v)
+  agrees_step known l t n ag fresh target ty v hv =
+      agrees_set known l (update t n v)
+        (λ local it h. let q = ag local it h in
+          (q.0, q.1, sem_extends m args t (update t n v) (extends_step m args t n v fresh) it.1 q.0 q.2, q.3))
+        target (ty, tmp n) v grind hv
+
+  -- The variable takes a value of the type that the tree's maker found.
+  pub writes : (l : Locals) (target : Local) (ty : CoreType) (v : Value) →
+      is_declared m.word types result target ty ≡ true → has m.word ty v ≡ true →
+      write m types l target v ≡ proceed (update l target v)
+  writes l target ty v h hv = at (get_elem? types target) refl where
+    at : (o : Option Ty) → get_elem? types target ≡ o → write m types l target v ≡ proceed (update l target v)
+    at (some u) e = at_core (core_of u) refl where
+      at_core : (c : Option CoreType) → core_of u ≡ c → write m types l target v ≡ proceed (update l target v)
+      at_core (some c) f = grind (eq_ct_sound c ty, core_of_sound u c, hv, h, e, f)
+      at_core none f = grind (h, e, f)
+    at none e = grind (h, e)
+
+  -- The value of a step goes into a variable of the step's type.
+  pub stepped : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+      (next : Next) (c : Then) (cs : List Then) → Follows next c → (ty : CoreType) (s : Step) (tree : Tree) →
+      is_declared m.word types result target ty ≡ true →
+      (then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do s rest)) ≡ some tree →
+      (r : Result Value) → step_value m args t s ≡ r → ((v : Value) → r ≡ ok v → has m.word ty v ≡ true) →
+      finish c cs (continue r (write m types l target)) ≡ run_tree m args t n tree
+  stepped known l t n ag fresh target next c cs follows ty s tree hd h (ok v) e hv =
+      let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
+      let w = writes l target ty v hd (hv v refl) in
+      let k = follows (set known target (ty, tmp n)) (update l target v) (update t n v) (suc n) q.0
+        (agrees_step known l t n ag fresh target ty v (hv v refl)) (fresh_step m args t n v fresh) q.1 in
+      grind (q.2, w, k, e)
+  stepped known l t n ag fresh target next c cs follows ty s tree hd h faulted e hv =
+      let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
+      grind (q.2, e)
+  stepped known l t n ag fresh target next c cs follows ty s tree hd h unsupported e hv =
+      let q = then_some (next (set known target (ty, tmp n)) (suc n)) (λ rest. some (then_do s rest)) tree h in
+      grind (q.2, e)
+
+  pub stored : (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n → (target : Local)
+      (next : Next) (c : Then) (cs : List Then) → Follows next c → (f : Found m.word types result) (r : Result Value) →
+      Finds t f r → (tree : Tree) → store m.word types result known n target next f ≡ some tree →
+      finish c cs (continue r (write m types l target)) ≡ run_tree m args t n tree
+  stored known l t n ag fresh target next c cs follows (is_known it) r (v, e, se, hv) tree h =
+      let q = cond_some (is_declared m.word types result target it.0) (next (set known target it) n) tree h in
+      let w = writes l target it.0 v q.0 hv in
+      let k = follows (set known target it) (update l target v) t n tree (agrees_set known l t ag target it v se hv)
+        fresh q.1 in
+      grind (e, w, k)
+  stored known l t n ag fresh target next c cs follows (is_step ty s) r (e, hv) tree h =
+      let q = cond_some (is_declared m.word types result target ty)
+        (then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do s rest)) tree h in
+      let k = stepped known l t n ag fresh target next c cs follows ty s tree q.0 q.1 (step_value m args t s) refl hv in
+      grind (e, k)
+
+  -- What a call gives is checked against its variable in the machine, and in the tree against the step's type.
+  pub called : (l : Locals) (target : Local) (ty : CoreType) → is_declared m.word types result target ty ≡ true →
+      (c : Then) (cs : List Then) (r : Result Value) →
+      finish c cs (continue r (write m types l target))
+        ≡ finish c cs (continue (bind r λ v. cond (has m.word ty v) (ok v) faulted) (write m types l target))
+  called l target ty hd c cs (ok v) = at (has m.word ty v) refl where
+    at : (b : Bool) → has m.word ty v ≡ b →
+        finish c cs (write m types l target v) ≡ finish c cs (continue (cond b (ok v) faulted) (write m types l target))
+    at true e = refl
+    at false e = at_type (get_elem? types target) refl where
+      at_type : (o : Option Ty) → get_elem? types target ≡ o → finish c cs (write m types l target v) ≡ faulted
+      at_type (some u) f = at_core (core_of u) refl where
+        at_core : (k : Option CoreType) → core_of u ≡ k → finish c cs (write m types l target v) ≡ faulted
+        at_core (some k) g = grind (eq_ct_sound k ty, core_of_sound u k, hd, e, f, g)
+        at_core none g = grind (hd, f, g)
+      at_type none f = grind (hd, f)
+  called l target ty hd c cs faulted = refl
+  called l target ty hd c cs unsupported = refl
+
+  pub checked_has : (ty : CoreType) (r : Result Value) (v : Value) →
+      (bind r λ u. cond (has m.word ty u) (ok u) faulted) ≡ ok v → has m.word ty v ≡ true
+  checked_has ty (ok u) v h = grind
+  checked_has ty faulted v h = grind
+  checked_has ty unsupported v h = grind
+
+  pub branch_goes : (t : Temps) (n : ℕ) (o : Operand) (a b : Option Tree) (tree : Tree) (v : Value) (x y : Result Value) →
+      branch_on o a b ≡ some tree → sem m args t o ≡ some v → has_type Ty.bool v ≡ true →
+      ((s : Tree) → a ≡ some s → x ≡ run_tree m args t n s) → ((s : Tree) → b ≡ some s → y ≡ run_tree m args t n s) →
+      elim v as (λ _. Result Value) [ | bool true ↦ x | bool false ↦ y | _ ↦ faulted ] ≡ run_tree m args t n tree
+  branch_goes t n (flag true) a b tree v x y h sv hv ha hb = grind (ha tree h)
+  branch_goes t n (flag false) a b tree v x y h sv hv ha hb = grind (hb tree h)
+  branch_goes t n o a b tree (bool true) x y h sv hv ha hb =
+      let s1 = then_some a (λ p. then_option b λ q. some (branch o p q)) tree (grind (h)) in
+      let s2 = then_some b (λ q. some (branch o s1.0 q)) tree s1.2 in grind (ha s1.0 s1.1, s2.2)
+  branch_goes t n o a b tree (bool false) x y h sv hv ha hb =
+      let s1 = then_some a (λ p. then_option b λ q. some (branch o p q)) tree (grind (h)) in
+      let s2 = then_some b (λ q. some (branch o s1.0 q)) tree s1.2 in grind (hb s2.0 s2.1, s2.2)
+  branch_goes t n o a b tree v x y h sv hv ha hb = grind
+
+  tests : (v : Value) (c : Then) (cs : List Then) (a b : Flow) →
+      finish c cs (elim v as (λ _. Flow) [ | bool true ↦ a | bool false ↦ b | _ ↦ crashed ])
+        ≡ elim v as (λ _. Result Value) [ | bool true ↦ finish c cs a | bool false ↦ finish c cs b | _ ↦ faulted ]
+  tests (bool true) c cs a b = refl
+  tests (bool false) c cs a b = refl
+  tests v c cs a b = grind
+
+  mutual
+    -- What a body's tree gives is what running the body gives.
+    pub body_sound : (body : Body) (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t → Fresh t n →
+        (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs → (tree : Tree) →
+        tree_of_body m.word types result body known n next nexts ≡ some tree →
+        finish c cs (run_body m types l body) ≡ run_tree m args t n tree
+    body_sound skip known l t n ag fresh next c nexts cs f fs tree h = f known l t n tree ag fresh h
+    body_sound (seq statement rest) known l t n ag fresh next c nexts cs f fs tree h =
+        let later : Next = λ known' n'. tree_of_body m.word types result rest known' n' next nexts in
+        let goes : Then = λ l'. finish c cs (run_body m types l' rest) in
+        let follows : Follows later goes = λ known' l' t' n' tree' ag' fresh' h'.
+          body_sound rest known' l' t' n' ag' fresh' next c nexts cs f fs tree' h' in
+        let k = statement_sound statement known l t n ag fresh later goes nexts cs follows fs tree h in
+        grind (k, finish_then c cs (run_statement m types l statement) (λ l'. run_body m types l' rest))
+
+    pub statement_sound : (statement : Statement) (known : Known) (l : Locals) (t : Temps) (n : ℕ) → Agrees known l t →
+        Fresh t n → (next : Next) (c : Then) (nexts : List Next) (cs : List Then) → Follows next c → Follow nexts cs →
+        (tree : Tree) → tree_of_statement m.word types result statement known n next nexts ≡ some tree →
+        finish c cs (run_statement m types l statement) ≡ run_tree m args t n tree
+    statement_sound (assign target rvalue) known l t n ag fresh next c nexts cs f fs tree h =
+        let s = then_some (find m.word types result known rvalue) (store m.word types result known n target next) tree h in
+        stored known l t n ag fresh target next c cs f s.0 (evaluate m types l rvalue)
+          (find_sound known l t ag rvalue s.0 s.1) tree s.2
+    statement_sound (call target (function id []) operands) known l t n ag fresh next c nexts cs f fs tree h =
+        let s1 = then_some (look_all m.word types result known operands)
+          (λ os. store_call m.word types result known n target next (invoke id os)) tree h in
+        let s2 = then_some (then_option (get_elem? types target) core_of)
+          (λ ty. then_option (next (set known target (ty, tmp n)) (suc n)) λ rest. some (then_do (invoke id s1.0 ty) rest))
+          tree s1.2 in
+        let vs = look_all_sound known l t ag operands s1.0 s1.1 in
+        let d : is_declared m.word types result target s2.0 ≡ true = grind (s2.1) in
+        let r = bind (read_all m types l operands) (m.run id) in
+        let e : (step_value m args t (invoke id s1.0 s2.0))
+            ≡ bind r (λ v. cond (has m.word s2.0 v) (ok v) faulted) = grind (vs.1, vs.2) in
+        let k = stepped known l t n ag fresh target next c cs f s2.0 (invoke id s1.0 s2.0) tree d s2.2
+          (bind r λ v. cond (has m.word s2.0 v) (ok v) faulted) e (checked_has s2.0 r) in
+        called l target s2.0 d c cs r ∙ k
+    statement_sound (cond_statement test on_true on_false) known l t n ag fresh next c nexts cs f fs tree h =
+        let a = tree_of_body m.word types result on_true known n next nexts in
+        let b = tree_of_body m.word types result on_false known n next nexts in
+        let s1 = then_some (look m.word types result known test)
+          (λ it. then_option (at_type c_bool it) λ o. branch_on o a b) tree h in
+        let s2 = then_some (at_type c_bool s1.0) (λ o. branch_on o a b) tree s1.2 in
+        let q = look_sound known l t ag test s1.0 s1.1 in
+        let p = at_type_some c_bool s1.0 s2.0 s2.1 in
+        let x = run_body m types l on_true in
+        let y = run_body m types l on_false in
+        let k = branch_goes t n s2.0 a b tree q.0 (finish c cs x) (finish c cs y) s2.2 (grind (q.2, p.1)) (grind (q.3, p.0))
+          (λ s e. body_sound on_true known l t n ag fresh next c nexts cs f fs s e)
+          (λ s e. body_sound on_false known l t n ag fresh next c nexts cs f fs s e) in
+        grind (q.1, k, tests q.0 c cs x y)
+    statement_sound (block body) known l t n ag fresh next c nexts cs f fs tree h =
+        finish_block c cs (run_body m types l body)
+          ∙ body_sound body known l t n ag fresh next c (next ∷ nexts) (c ∷ cs) f (follow_cons next c nexts cs f fs) tree h
+    statement_sound (exit depth) known l t n ag fresh next c nexts cs f fs tree h =
+        let s = then_some (get_elem? nexts depth) (λ target. target known n) tree h in
+        let q = fs depth s.0 s.1 in
+        grind (q.1, q.2 known l t n tree ag fresh s.2)
+    statement_sound (return o) known l t n ag fresh next c nexts cs f fs tree h =
+        let s1 = then_some (look m.word types result known o)
+          (λ it. then_option (at_type result it) λ p. some (leaf p)) tree h in
+        let s2 = then_some (at_type result s1.0) (λ p. some (leaf p)) tree s1.2 in
+        let q = look_sound known l t ag o s1.0 s1.1 in
+        let p = at_type_some result s1.0 s2.0 s2.1 in
+        grind (q.1, q.2, q.3, p.0, p.1, s2.2)
+    statement_sound statement known l t n ag fresh next c nexts cs f fs tree h = grind

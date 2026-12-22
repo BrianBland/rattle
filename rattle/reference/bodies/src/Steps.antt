@@ -1,0 +1,217 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The normal form of a function's body: a tree of steps, at whose leaves the function returns. Both the source and MIR are
+-- brought to it. Names and local variables are gone, and what follows a branch is copied into both arms. Every operation
+-- that can fault stays, in its order, with the types that it is done at.
+from Prim.Native.Nat use ℕ, suc
+from RattleBodies.Operators use Cast, convert, exactly, saturating, truncating
+from RattleCalls.Types use CoreType, eq_ct, eq_ct_sound, has, value_type
+from RattleIntegers.Integer use eqb_ℤ, ℤ
+from RattleLanguage.Operators use binary_value, unary_value
+from RattleLanguage.Syntax use BinaryOp, FunctionId, Mode, Ty, UnaryOp
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use Value, bool, int
+from RattleValidate.Mir use update
+from RattleValidate.Normal use Fresh, Temps, then_option
+from RattleValidate.Result use Result, bind, faulted, ok
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, beq, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- An argument, the result of an earlier step, or a constant.
+pub data Operand : Type 0 where
+  arg tmp : ℕ → Operand
+  num : CoreType → ℤ → Operand
+  flag : Bool → Operand
+
+pub data Step : Type 0 where
+  binary : BinaryOp → CoreType → Operand → Operand → Step
+  unary : UnaryOp → CoreType → Operand → Step
+  casting : Cast → (from to : CoreType) → Operand → Step
+  invoke : FunctionId → List Operand → (result : CoreType) → Step
+
+pub data Tree : Type 0 where
+  leaf : Operand → Tree
+  then_do : Step → Tree → Tree
+  branch : Operand → Tree → Tree → Tree
+
+-- What a run of MIR needs from its surroundings: how wide a word is, and what a call of each function gives.
+pub record Machine : Type 0 where
+  pub word : PointerSize
+  pub run : FunctionId → List Value → Result Value
+
+abbrev pub number_of_type : Ty → ℤ → Option Value
+number_of_type (Ty.int a) n = some (int a n)
+number_of_type _ _ = none
+
+abbrev pub or_faulted : Option Value → Result Value
+or_faulted (some v) = ok v
+or_faulted none = faulted
+
+-- A missing value is a fault.
+abbrev pub need : {A B : Type 0} → Option A → (A → Result B) → Result B
+need (some a) f = f a
+need none _ = faulted
+
+mod _ (m : Machine) (args : List Value) where
+  abbrev pub sem : Temps → Operand → Option Value
+  sem t (arg i) = get_elem? args i
+  sem t (tmp k) = t k
+  sem t (num ty n) = number_of_type (value_type m.word ty) n
+  sem t (flag b) = some (bool b)
+
+  abbrev pub sems : Temps → List Operand → Option (List Value)
+  sems t [] = some []
+  sems t (o ∷ os) = then_option (sem t o) λ v. then_option (sems t os) λ vs. some (v ∷ vs)
+
+  -- An operand that hasn't the type that the step names is a fault, as in the machine, and so is such a result of a call.
+  abbrev pub step_value : Temps → Step → Result Value
+  step_value t (binary op ty a b) =
+      need (sem t a) λ x. need (sem t b) λ y. or_faulted (cond (has m.word ty x) (binary_value op x y) none)
+  step_value t (unary op ty a) = need (sem t a) λ x. or_faulted (cond (has m.word ty x) (unary_value op x) none)
+  step_value t (casting how from to a) =
+      need (sem t a) λ x. or_faulted (cond (has m.word from x) (convert how (value_type m.word to) x) none)
+  step_value t (invoke f os ty) =
+      bind (need (sems t os) (m.run f)) λ v. cond (has m.word ty v) (ok v) faulted
+
+  abbrev pub branch_at : Option Value → Result Value → Result Value → Result Value
+  branch_at (some (bool true)) a b = a
+  branch_at (some (bool false)) a b = b
+  branch_at _ a b = faulted
+
+  -- What running a tree gives, from step number n on.
+  abbrev pub run_tree : Temps → ℕ → Tree → Result Value
+  run_tree t n (leaf o) = or_faulted (sem t o)
+  run_tree t n (then_do s rest) = bind (step_value t s) λ v. run_tree (update t n v) (suc n) rest
+  run_tree t n (branch c a b) = branch_at (sem t c) (run_tree t n a) (run_tree t n b)
+
+  pub fresh_step : (t : Temps) (n : ℕ) (v : Value) → Fresh t n → Fresh (update t n v) (suc n)
+  fresh_step t n v fresh = grind
+
+  -- Later values leave the earlier ones as they are.
+  abbrev pub Extends : Temps → Temps → Type 0
+  Extends t t' = (k : ℕ) (v : Value) → t k ≡ some v → t' k ≡ some v
+
+  pub extends_step : (t : Temps) (n : ℕ) (v : Value) → Fresh t n → Extends t (update t n v)
+  extends_step t n v fresh k x h = grind (fresh n)
+
+  pub sem_extends : (t t' : Temps) → Extends t t' → (o : Operand) (v : Value) → sem t o ≡ some v → sem t' o ≡ some v
+  sem_extends t t' e (tmp k) v h = e k v h
+  sem_extends t t' e (arg i) v h = h
+  sem_extends t t' e (num ty n) v h = h
+  sem_extends t t' e (flag b) v h = h
+
+-- Equality
+
+abbrev pub eq_operand : Operand → Operand → Bool
+eq_operand (arg i) (arg j) = eqb i j
+eq_operand (tmp i) (tmp j) = eqb i j
+eq_operand (num t i) (num u j) = eq_ct t u && eqb_ℤ i j
+eq_operand (flag a) (flag b) = beq a b
+eq_operand _ _ = false
+
+abbrev pub eq_operands : List Operand → List Operand → Bool
+eq_operands [] [] = true
+eq_operands (a ∷ xs) (b ∷ ys) = eq_operand a b && eq_operands xs ys
+eq_operands _ _ = false
+
+abbrev pub eq_mode : Mode → Mode → Bool
+eq_mode Mode.strict Mode.strict = true
+eq_mode Mode.wrapping Mode.wrapping = true
+eq_mode Mode.saturating Mode.saturating = true
+eq_mode _ _ = false
+
+abbrev pub eq_binary : BinaryOp → BinaryOp → Bool
+eq_binary (BinaryOp.add m) (BinaryOp.add n) = eq_mode m n
+eq_binary (BinaryOp.sub m) (BinaryOp.sub n) = eq_mode m n
+eq_binary (BinaryOp.mul m) (BinaryOp.mul n) = eq_mode m n
+eq_binary (BinaryOp.div m) (BinaryOp.div n) = eq_mode m n
+eq_binary (BinaryOp.rem m) (BinaryOp.rem n) = eq_mode m n
+eq_binary (BinaryOp.min m) (BinaryOp.min n) = eq_mode m n
+eq_binary (BinaryOp.max m) (BinaryOp.max n) = eq_mode m n
+eq_binary (BinaryOp.shl m) (BinaryOp.shl n) = eq_mode m n
+eq_binary (BinaryOp.shr m) (BinaryOp.shr n) = eq_mode m n
+eq_binary BinaryOp.bit_and BinaryOp.bit_and = true
+eq_binary BinaryOp.bit_or BinaryOp.bit_or = true
+eq_binary BinaryOp.bit_xor BinaryOp.bit_xor = true
+eq_binary BinaryOp.rotate_left BinaryOp.rotate_left = true
+eq_binary BinaryOp.rotate_right BinaryOp.rotate_right = true
+eq_binary BinaryOp.eq BinaryOp.eq = true
+eq_binary BinaryOp.ne BinaryOp.ne = true
+eq_binary BinaryOp.lt BinaryOp.lt = true
+eq_binary BinaryOp.le BinaryOp.le = true
+eq_binary BinaryOp.gt BinaryOp.gt = true
+eq_binary BinaryOp.ge BinaryOp.ge = true
+eq_binary _ _ = false
+
+abbrev pub eq_unary : UnaryOp → UnaryOp → Bool
+eq_unary UnaryOp.neg UnaryOp.neg = true
+eq_unary UnaryOp.not UnaryOp.not = true
+eq_unary (UnaryOp.abs m) (UnaryOp.abs n) = eq_mode m n
+eq_unary UnaryOp.leading_zeros UnaryOp.leading_zeros = true
+eq_unary UnaryOp.trailing_zeros UnaryOp.trailing_zeros = true
+eq_unary UnaryOp.count_ones UnaryOp.count_ones = true
+eq_unary UnaryOp.swap_bytes UnaryOp.swap_bytes = true
+eq_unary UnaryOp.reverse_bits UnaryOp.reverse_bits = true
+eq_unary _ _ = false
+
+abbrev pub eq_cast : Cast → Cast → Bool
+eq_cast exactly exactly = true
+eq_cast truncating truncating = true
+eq_cast saturating saturating = true
+eq_cast _ _ = false
+
+abbrev pub eq_step : Step → Step → Bool
+eq_step (binary op t a b) (binary op' t' a' b') = eq_binary op op' && eq_ct t t' && eq_operand a a' && eq_operand b b'
+eq_step (unary op t a) (unary op' t' a') = eq_unary op op' && eq_ct t t' && eq_operand a a'
+eq_step (casting how t u a) (casting how' t' u' a') = eq_cast how how' && eq_ct t t' && eq_ct u u' && eq_operand a a'
+eq_step (invoke f xs t) (invoke g ys u) = eqb f g && eq_operands xs ys && eq_ct t u
+eq_step _ _ = false
+
+abbrev pub eq_tree : Tree → Tree → Bool
+eq_tree (leaf o) (leaf o') = eq_operand o o'
+eq_tree (then_do s a) (then_do s' a') = eq_step s s' && eq_tree a a'
+eq_tree (branch c a b) (branch c' a' b') = eq_operand c c' && eq_tree a a' && eq_tree b b'
+eq_tree _ _ = false
+
+pub eq_operand_sound : (a b : Operand) → eq_operand a b ≡ true → a ≡ b
+eq_operand_sound (num t i) (num u j) h = grind (eq_ct_sound t u)
+eq_operand_sound a b h = grind
+
+pub eq_operands_sound : (a b : List Operand) → eq_operands a b ≡ true → a ≡ b
+eq_operands_sound [] [] h = refl
+eq_operands_sound (a ∷ xs) (b ∷ ys) h = grind (eq_operand_sound a b, eq_operands_sound xs ys)
+eq_operands_sound _ _ h = grind
+
+eq_mode_sound : (a b : Mode) → eq_mode a b ≡ true → a ≡ b
+eq_mode_sound a b h = grind
+
+eq_binary_sound : (a b : BinaryOp) → eq_binary a b ≡ true → a ≡ b
+eq_binary_sound a b h = grind (eq_mode_sound)
+
+eq_unary_sound : (a b : UnaryOp) → eq_unary a b ≡ true → a ≡ b
+eq_unary_sound a b h = grind (eq_mode_sound)
+
+eq_cast_sound : (a b : Cast) → eq_cast a b ≡ true → a ≡ b
+eq_cast_sound a b h = grind
+
+pub eq_step_sound : (a b : Step) → eq_step a b ≡ true → a ≡ b
+eq_step_sound (binary op t a b) (binary op' t' a' b') h =
+    grind (eq_binary_sound op op', eq_ct_sound t t', eq_operand_sound a a', eq_operand_sound b b')
+eq_step_sound (unary op t a) (unary op' t' a') h =
+    grind (eq_unary_sound op op', eq_ct_sound t t', eq_operand_sound a a')
+eq_step_sound (casting how t u a) (casting how' t' u' a') h =
+    grind (eq_cast_sound how how', eq_ct_sound t t', eq_ct_sound u u', eq_operand_sound a a')
+eq_step_sound (invoke f xs t) (invoke g ys u) h = grind (eq_operands_sound xs ys, eq_ct_sound t u)
+eq_step_sound a b h = grind
+
+pub eq_tree_sound : (a b : Tree) → eq_tree a b ≡ true → a ≡ b
+eq_tree_sound (leaf o) (leaf o') h = grind (eq_operand_sound o o')
+eq_tree_sound (then_do s a) (then_do s' a') h = grind (eq_step_sound s s', eq_tree_sound a a')
+eq_tree_sound (branch c a b) (branch c' a' b') h =
+    grind (eq_operand_sound c c', eq_tree_sound a a', eq_tree_sound b b')
+eq_tree_sound a b h = grind
