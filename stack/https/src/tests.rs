@@ -513,6 +513,9 @@ fn a_body_that_ends_with_the_connection_is_ended_by_a_close_notify_so_that_it_is
     let want: Vec<u8> = (0..3u8).flat_map(|i| vec![b'a' + i; 5000]).collect();
     assert!(ok, "curl: {}", String::from_utf8_lossy(&body));
     assert!(body == want, "{} bytes", body.len());
+    // (the curl of macOS does not say that the `close_notify` is missing; `s_client` does, by its exit status)
+    let (ok, out) = s_client(&pki, port, &[], b"GET /stream HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    assert!(ok && out.contains(std::str::from_utf8(&want).unwrap()), "{out}");
     running.stop();
 }
 
