@@ -46,10 +46,76 @@ macOS and Linux only.
 
 ## Use it in an editor
 
-Build it with `stack/test.sh lsp`; with `STACK_OUT=DIR` the program is
-`DIR/lsp`. Give an editor's generic language client that path, `--` and the
-command as arguments, for files that end in `.rt`, and the folder that the
-command's paths start from as the workspace.
+Build it: `STACK_OUT=DIR stack/test.sh lsp` leaves the program at `DIR/lsp`. Open
+the folder that the check command's paths start from. The settings below run a
+program, so they belong in your own settings and not in a project's.
+
+### VS Code
+
+[editor/](editor) is an extension without dependencies. It gives `.rt` files
+highlighting, and starts the program for errors, hover, go to definition and
+completion. It is not published anywhere; start the editor with it:
+
+```
+code --extensionDevelopmentPath=/path/to/rattle/stack/lsp/editor /path/to/project
+```
+
+In your user settings:
+
+```json
+"rattle-lsp.path": "/path/to/DIR/lsp",
+"rattle-lsp.check": ["rattle", "mir", "src/lib.rt", "--crate-name", "hello", "--output", "{out}", "--interface", "/path/to/core.interface"]
+```
+
+A workspace's settings can't change these two, and the program doesn't start in
+a workspace that you have not trusted. Without a path there is only
+highlighting. The command **Rattle language server: Restart** starts the program
+again after you have built it, and its messages are in the output **Rattle
+language server**. With more than one folder in a window, the first is the
+workspace. A contract's AnTT gets a few colors only.
+
+### Editors that take a command
+
+To see errors, add `--` and the check command to the program's arguments.
+
+Neovim 0.11, in `init.lua`:
+
+```lua
+vim.filetype.add({ extension = { rt = "rattle" } })
+vim.lsp.config("rattle", { cmd = { "/path/to/DIR/lsp" }, filetypes = { "rattle" }, root_markers = { ".git" } })
+vim.lsp.enable("rattle")
+```
+
+Helix, in `languages.toml`:
+
+```toml
+[language-server.rattle]
+command = "/path/to/DIR/lsp"
+
+[[language]]
+name = "rattle"
+scope = "source.rattle"
+file-types = ["rt"]
+roots = [".git"]
+comment-token = "//"
+language-servers = ["rattle"]
+```
+
+Emacs, with Eglot:
+
+```elisp
+(define-derived-mode rattle-mode prog-mode "Rattle")
+(add-to-list 'auto-mode-alist '("\\.rt\\'" . rattle-mode))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(rattle-mode "/path/to/DIR/lsp")))
+```
+
+Any other editor needs the same three things: the path, the ending `.rt` and the
+folder.
+
+A file is read with a budget of looking ahead (100 steps for each token, and 100,000 more), so that text
+that is nothing but `let let let ...` costs a pass and not a minute; past the budget, the rest of the file has
+no variables.
 
 Nothing here is proved. Tests: `stack/test.sh lsp`. Negative controls:
 `stack/controls.py lsp`.

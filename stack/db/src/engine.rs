@@ -139,18 +139,29 @@ fn eval(expr: &Expr, table: &Table, scope: Scope, params: &[Value]) -> Result<Va
             Value::Text(_) => return Err("can't negate text".into()),
         },
         Expr::IsNull(inner, negated) => Value::of_truth(Some((eval(inner, table, scope, params)? == Value::Null) != *negated)),
+        // The right side is read only when the left one has not decided the
+        // answer, so `x <> 0 AND 10 / x > 1` does not divide by zero on the
+        // row where `x` is 0.
         Expr::Binary(Op::And, a, b) => {
-            let (a, b) = (eval(a, table, scope, params)?.truth()?, eval(b, table, scope, params)?.truth()?);
+            let a = eval(a, table, scope, params)?.truth()?;
+            if a == Some(false) {
+                return Ok(Value::of_truth(Some(false)));
+            }
+            let b = eval(b, table, scope, params)?.truth()?;
             Value::of_truth(match (a, b) {
-                (Some(false), _) | (_, Some(false)) => Some(false),
+                (_, Some(false)) => Some(false),
                 (Some(true), Some(true)) => Some(true),
                 _ => None,
             })
         }
         Expr::Binary(Op::Or, a, b) => {
-            let (a, b) = (eval(a, table, scope, params)?.truth()?, eval(b, table, scope, params)?.truth()?);
+            let a = eval(a, table, scope, params)?.truth()?;
+            if a == Some(true) {
+                return Ok(Value::of_truth(Some(true)));
+            }
+            let b = eval(b, table, scope, params)?.truth()?;
             Value::of_truth(match (a, b) {
-                (Some(true), _) | (_, Some(true)) => Some(true),
+                (_, Some(true)) => Some(true),
                 (Some(false), Some(false)) => Some(false),
                 _ => None,
             })
@@ -389,8 +400,12 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                 }
                 let (skip, take) = window(offset, limit, table, params)?;
                 if counting {
-                    let n = rows.len().saturating_sub(skip).min(take);
-                    return Ok(Output { columns: vec!["count".into(); picks.len()], rows: vec![vec![Value::Int(n as i64); picks.len()]], changed: 0 });
+                    // The count is one row, and OFFSET and LIMIT cut rows of
+                    // the answer, not the rows that are counted: `LIMIT 1`
+                    // keeps the count, `LIMIT 0` and `OFFSET 1` drop it.
+                    let answer = vec![vec![Value::Int(rows.len() as i64); picks.len()]];
+                    let rows = answer.into_iter().skip(skip).take(take).collect();
+                    return Ok(Output { columns: vec!["count".into(); picks.len()], rows, changed: 0 });
                 }
                 let columns = column_names(table, picks);
                 let mut out = Vec::new();

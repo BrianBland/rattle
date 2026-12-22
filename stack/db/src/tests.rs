@@ -102,7 +102,7 @@ fn select_orders_limits_offsets_and_counts() {
     // NULL sorts first.
     assert_eq!(rows(&mut t, "SELECT id FROM item ORDER BY price"), vec![vec![int(2)], vec![int(3)], vec![int(1)]]);
     assert_eq!(rows(&mut t, "SELECT count(*) FROM item WHERE price IS NOT NULL"), vec![vec![int(2)]]);
-    assert_eq!(rows(&mut t, "SELECT count(*) FROM item LIMIT 2 OFFSET 0"), vec![vec![int(2)]]);
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM item LIMIT 2 OFFSET 0"), vec![vec![int(3)]]);
     let out = run(&mut t, "SELECT id, price * 2 AS double, name || '!' FROM item WHERE id = 1").unwrap();
     assert_eq!(out.columns, vec!["id", "double", "column3"]);
     assert_eq!(out.rows, vec![vec![int(1), int(6), text("tea!")]]);

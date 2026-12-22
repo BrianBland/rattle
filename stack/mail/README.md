@@ -57,6 +57,8 @@ client.send("alice@example.com", &["bob@example.com".to_string()], &bytes)?;
 client.quit()?;
 ```
 
+A reply that is cut off, longer than 512 bytes or not a reply makes the `Client` refuse every later `send` (the answers would be out of step), and `AUTH PLAIN` counts as done only on a `235`.
+
 ## What it does not do
 
 - **TLS / STARTTLS**: there is none. See the security note above.

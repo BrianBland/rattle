@@ -43,6 +43,9 @@ pub struct Login {
     state: State,
     pub params: Vec<(String, String)>,
     pub key: Option<(i32, Vec<u8>)>,
+    /// Whether the server proved that it knows the password (SCRAM, its signature checked). A server that
+    /// says `AuthenticationOk` at once has proved nothing.
+    pub proved: bool,
 }
 
 /// What the caller does next.
@@ -58,7 +61,7 @@ pub enum Step {
 
 impl Login {
     pub fn new(password: Option<String>, nonce: NonceSource, max_iterations: u32) -> Login {
-        Login { password, nonce, max_iterations, state: State::Start, params: Vec::new(), key: None }
+        Login { password, nonce, max_iterations, state: State::Start, params: Vec::new(), key: None, proved: false }
     }
 
     pub fn on_message(&mut self, message: Backend) -> Result<Step, Error> {
@@ -113,6 +116,7 @@ impl Login {
             (State::ProofSent(awaiting), Backend::AuthSaslFinal(data)) => {
                 let text = std::str::from_utf8(&data).map_err(|_| Error::Auth("the server's last message is not text"))?;
                 awaiting.verify(text)?;
+                self.proved = true;
                 self.state = State::Verified;
                 Ok(Step::Continue)
             }

@@ -66,7 +66,7 @@ class Checklist(unittest.TestCase):
         self.assertEqual(run(GOOD_YES + GOOD_NO), [])
 
     def test_the_real_file_passes(self):
-        meta, rows = fc.parse((fc.ROOT / fc.NAME).read_text())
+        meta, rows = fc.parse((fc.ROOT / fc.PATH).read_text())
         self.assertEqual(fc.problems(meta, rows, fc.tracked()), [])
 
     def test_no_without_issue(self):

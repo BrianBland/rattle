@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from test_cargo_rattle import _cwd, run_cargo_rattle
+from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
 from test_metadata import no_network, write_program
 from test_vendor import make_archive
 
@@ -144,12 +144,11 @@ class LockTests(unittest.TestCase):
         write_program(self.prog, {"http": http, "core": core})
         asked = []
 
-        def serve(url, filename):
+        def serve(url, most, missing_ok=False):
             asked.append(url)
-            name = url.rsplit("/", 1)[1]
-            shutil.copyfile(self.cache / name, filename)
+            return (self.cache / url.rsplit("/", 1)[1]).read_bytes()
 
-        with mock.patch.object(urllib.request, "urlretrieve", serve), _cwd(self.prog):
+        with mock.patch.object(cargo_rattle, "fetch", serve), _cwd(self.prog):
             code, _, err = run_cargo_rattle("lock")
         self.assertEqual(code, 0, err)
         self.assertEqual(sorted(asked), [core["url"], http["url"]])
@@ -158,10 +157,10 @@ class LockTests(unittest.TestCase):
     def test_a_failed_download_is_named_and_writes_nothing(self):
         write_program(self.prog, {"http": self.https_entry("http")})
 
-        def fail(url, filename):
-            raise urllib.error.URLError("no route")
+        def fail(url, most, missing_ok=False):
+            raise cargo_rattle.Refusal("dl-unreachable", "%s could not be read: no route" % url)
 
-        with mock.patch.object(urllib.request, "urlretrieve", fail), _cwd(self.prog):
+        with mock.patch.object(cargo_rattle, "fetch", fail), _cwd(self.prog):
             code, _, err = run_cargo_rattle("lock")
         self.assertEqual(code, 1)
         self.assertIn("http: could not download https://example.org/http-0.1.0.zip", err)

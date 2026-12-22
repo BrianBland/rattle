@@ -1,0 +1,24 @@
+schema: ownership
+document: OWNERSHIP
+# Who may merge what. MAINTAINERS is the human map; .github/CODEOWNERS is what GitHub enforces.
+enforcement:
+  codeowners-come-from-maintainers:
+  - gate:.github/scripts/codeowners.py
+  - test:.github/scripts/test_codeowners.py::test_real_tree_is_in_sync
+  - test:.github/scripts/test_codeowners.py::test_wrong_owned_inventory_fails_closed
+  trusted-base-needs-a-team-review-and-a-soundness-section:
+  - gate:.github/scripts/trusted_base.py
+  - test:.github/scripts/test_trusted_base.py::test_every_owner_in_the_real_file_is_the_one_team
+  - test:.github/scripts/test_trusted_base.py::test_missing_empty_or_comment_only_does_not
+  no-path-belongs-to-one-person:
+  - test:.github/scripts/test_trusted_base.py::test_every_owner_in_the_real_file_is_the_one_team
+  - test:.github/scripts/test_trusted_base.py::test_the_governance_paths_are_the_trusted_base
+body:
+  codeowners-come-from-maintainers: The owned lines of .github/CODEOWNERS match MAINTAINERS; drift fails CI.
+  trusted-base-needs-a-team-review-and-a-soundness-section: A pull request touching the trusted base needs the core team's review and a "## Soundness" section saying why the change is sound.
+  no-path-belongs-to-one-person: Every owned path in CODEOWNERS names the core team and never a single person, so that no path can only be changed by one person (GOVERNANCE.md).
+roles:
+  lead: Leads the core team and calls its votes (GOVERNANCE.md); has no path of their own.
+  core-team: The GitHub team @rattle-foundation/core; decides by simple majority.
+  maintainers: Named per area in MAINTAINERS (M:), reviewers under R:.
+  contributors: Anyone; a pull request merges once its checks pass and a core team member has reviewed it.

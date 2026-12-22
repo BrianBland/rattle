@@ -1,217 +1,153 @@
-Open Rattle maintainers
-========================
+Maintainers of this project
+===========================
 
 This file works like the Linux kernel's MAINTAINERS file: it says who looks
-after each part of the tree, and how well it is looked after. To find who
-reviews a change, match its paths against the F: lines below.
-.github/CODEOWNERS is what GitHub enforces; this file is the human map.
+after each part of the tree. To find who reviews a change, match its paths
+against the F: lines below. .github/CODEOWNERS is what GitHub enforces; this
+file is the human map, and `python3 .github/scripts/codeowners.py --check`
+fails when the two drift apart.
 
-Want to maintain an area? Contribute to it for a while, then open a PR that
-adds yourself under M:. Areas marked "Orphan" have nobody and are the best
-place to start. Rust's teams and Linux's subsystems both grew this way.
+Who decides: the core team, @rattle-foundation/core, by simple majority, with
+@AlxcBTW as its lead (GOVERNANCE.md). Every area below is looked after by the
+team and not by one person, so nobody has a path of their own. Nobody else is
+named here: a person is added by the process in GOVERNANCE.md, with their
+agreement.
+
+Want to help look after an area? Contribute to it for a while, then ask the
+team to add you. Areas marked "Orphan" have nobody working on them: the best
+place to start.
 
 Fields:
-  M: Maintainer (GitHub handle). Reviews and merges changes to the area.
-  R: Designated reviewer. Asked to review, does not merge.
+  M: Maintainer: a person or a team (GitHub handle). Reviews and merges.
   S: Status, one of:
        Maintained   Someone looks after it.
        Odd fixes    Someone will merge fixes, but nobody is working on it.
-       Orphan       No maintainer. Volunteers welcome.
-       Planned      Doesn't exist yet: see ROADMAP.yaml and the issue.
+       Orphan       Nobody works on it. Volunteers welcome.
+       Planned      Doesn't exist yet: see ROADMAP.md and the issue.
   L: Where to discuss (issue label or tracking issue).
   F: Files and folders (a trailing / means everything below). A leading /
      or **/ marks an exact owned CODEOWNERS rule for the drift check. Plain
      paths are the human map, not new review rules. The * entry is the fallback.
 
-Lines in .github/CODEOWNERS with no owner are the open paths: a PR touching
-only those merges through the merge bot (.github/workflows/automerge.yml)
-once CI is green and the static gate finds nothing. For example, stack/ is
-maintained by @noler-projects but stays open except for its explicit owned subpaths.
-
-Which paths are trusted base is in .github/CODEOWNERS alone, not here:
-the trusted-base check reads that list (CONTRIBUTING.yaml, "The trusted base").
-The drift check reads its ownerless exceptions and existing rule order as-is;
-rooted F: entries mirror the owned selectors so missing rules are detectable.
-
-Core maintainers are the GitHub team @openrattleorg/core-maintainers, which
-only the owner changes. A core maintainer may merge any PR once CI is green,
-their own or another person's, with no second review: everything outside the
-owner's paths, vendored code and new top-level folders included. The owner's
-paths are what could take the repo or the org over: .github/ (bar the
-templates), where workflows hold the secrets and CODEOWNERS sets these
-rules; tools/, which runs on the owner's machine with the owner's login; and
-MAINTAINERS. The project's two front pages, README.md and site/, are the
-owner's too: only the owner changes how Open Rattle presents itself. The trusted-base check fails every PR that touches them,
-whoever wrote it, and the owner lands it. Everything else, AGENTS.md,
-CLAUDE.md, skills, SECURITY.yaml, LICENSE, NOTICE, build files and
-toolchain pins included, is the core team's; outside the prose lines at the
-end of CODEOWNERS a change there still needs a Soundness section.
-Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion @liamlharris @KunjMaheshwari
+Which paths are the trusted base is in .github/CODEOWNERS alone, not here:
+the trusted-base check reads that list (CONTRIBUTING.md, "The trusted base").
 
 THE WHOLE TREE (fallback)
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Maintained
 F:	*
 
-PROJECT PROCESS AND DOCS
-M:	@noler-projects
+PROJECT PROCESS, RFCS AND DOCS
+M:	@rattle-foundation/core
 S:	Maintained
-L:	A-docs
+L:	area: docs
 F:	rfcs/
+F:	docs/
 
-GOVERNANCE (owner only)
-M:	@noler-projects
+GOVERNANCE, AGENT RULES AND LICENSE
+M:	@rattle-foundation/core
 S:	Maintained
-L:	A-docs
+L:	area: docs
 F:	/MAINTAINERS
-F:	/README.md
-F:	/site/
-F:	/site/index.html
-F:	/site/llms.txt
-
-AGENT RULES, SITE AND LICENSE
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Maintained
-L:	A-docs
+F:	/GOVERNANCE.md
 F:	/AGENTS.md
 F:	/CLAUDE.md
-F:	/SECURITY.yaml
+F:	/SECURITY.md
 F:	/LICENSE
 F:	/NOTICE
+F:	/skills/
+
+CI AND GITHUB ACTIONS
+M:	@rattle-foundation/core
+S:	Maintained
+L:	area: ci
+F:	/.github/
+F:	/tools/
 
 STACK: UI, SERVER AND CLOUD LIBRARIES
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Maintained
-L:	A-ui
+L:	area: ui
 F:	stack/
+
+CRYPTOGRAPHY
+M:	@rattle-foundation/core
+S:	Maintained
+L:	area: ui
 F:	/stack/crypto/
 F:	/stack/tls/
 F:	/stack/controls.py
 
-CI AND GITHUB ACTIONS
-M:	@noler-projects
-S:	Maintained
-L:	A-ci
-F:	/.github/
-
 ANTT KERNELS AND CORE
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-antt
+L:	area: proofs
 F:	/antt/kernels/
 F:	/antt/crates/antt-core/
 F:	/antt/crates/antt-terms/
 F:	/antt/crates/antt-formats/
 F:	/antt/lib/
 F:	/antt/tools/
+F:	/antt/devloop.sh
+F:	/antt/Cargo.lock
+F:	/antt/rust-toolchain.toml
 
 ANTT ELABORATOR AND NATIVE EXTENSIONS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-antt
+L:	area: proofs
 F:	/antt/crates/antt-elab/
 F:	/antt/crates/antt-native/
 
 ANTT TOOLS, LIBRARY AND DOCS
 S:	Orphan
-L:	A-antt
+L:	area: proofs
 F:	antt/crates/
 F:	antt/mathlib/
 F:	antt/docs/
 F:	antt/editors/
 
 RATTLE PROGRAM LOGIC AND LIBRARY CONTRACTS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-rattle
+L:	area: compiler
 F:	/rattle/logic/
 F:	/rattle/library/
 
 RATTLE COMPILER, BOOTSTRAP AND BUILD
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+M:	@rattle-foundation/core
 S:	Odd fixes
-L:	A-rattle
+L:	area: compiler
 F:	/rattle/compiler/
 F:	/rattle/bootstrap/
+F:	/rattle/bazel/
 F:	/rattle/reference/
 
 RATTLE EXAMPLES, TESTS AND DOCS
 S:	Orphan
-L:	A-rattle
+L:	area: compiler
 F:	rattle/examples/
 F:	rattle/tests/
 F:	rattle/docs/
 
-X86-64 PROCESSOR AND LINUX MODELS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+X86 AND LINUX MODELS
+M:	@rattle-foundation/core
 S:	Odd fixes
-L:	O-linux
+L:	area: proofs
 F:	/x86-model/x86/
 F:	/x86-model/x86-user/
-F:	x86-model/x86-run/
-
-X86 DEMOS AND EXAMPLES
-S:	Orphan
-F:	x86-model/x86-demo/
-F:	x86-model/x86-examples/
-
-ARM64 PROCESSOR MODEL
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Odd fixes
-L:	O-arm64
-F:	arm64-model/
-
-CORE BUILD FILES AND PINS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Maintained
-F:	/antt/devloop.sh
-F:	/antt/Cargo.lock
-F:	/antt/rust-toolchain.toml
-F:	/rattle/bazel/
 F:	/x86-model/lakefile.lean
-
-REPOSITORY TOOLS (owner only)
-M:	@noler-projects
-S:	Maintained
-L:	A-ci
-F:	/tools/
-
-SKILLS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Maintained
-L:	A-docs
-F:	/skills/
-
-CROSS-TREE TOOLCHAINS
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Maintained
-L:	A-ci
 F:	**/lean-toolchain
-
-VENDORED SOURCES
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
-S:	Maintained
 F:	**/third_party/
 
-PROSE (OTHER READMES, CONTRIBUTING, ROADMAP, TEMPLATES)
-M:	@noler-projects
-M:	@openrattleorg/core-maintainers
+PROSE (FOLDER READMES, CONTRIBUTING, ROADMAP, CODE OF CONDUCT, TEMPLATES)
+M:	@rattle-foundation/core
 S:	Maintained
-F:	/CONTRIBUTING.yaml
-F:	/ROADMAP.yaml
+L:	area: docs
+F:	/README.md
+F:	/CONTRIBUTING.md
+F:	/ROADMAP.md
+F:	/CODE_OF_CONDUCT.md
 F:	/antt/README.md
 F:	/rattle/README.md
 F:	/arm64-model/README.md
@@ -220,40 +156,40 @@ F:	/.github/pull_request_template.md
 
 ARM64 (AARCH64) TARGET
 S:	Planned
-L:	O-arm64, #1, #7, #21
+L:	area: platforms
 
 RISC-V TARGET
 S:	Planned
-L:	O-riscv, #14
+L:	area: platforms
 
 MACOS (APPLE SILICON)
 S:	Planned
-L:	O-macos, #15
+L:	area: platforms
 
 WINDOWS (X86-64 AND ARM64)
 S:	Planned
-L:	O-windows, #16, #17
+L:	area: windows
 
 IOS AND IPADOS
 S:	Planned
-L:	O-ios, #18
+L:	area: platforms
 
 ANDROID
 S:	Planned
-L:	O-android, #19
+L:	area: platforms
 
 WEBASSEMBLY
 S:	Planned
-L:	O-wasm, #20
+L:	area: platforms
 
 GPU COMPUTE (CUDA-COMPATIBLE, ROCM, VULKAN, OPENCL/SYCL, METAL)
 S:	Planned
-L:	A-gpu, #22
+L:	area: gpu
 
 ML ACCELERATORS (TPU, TRAINIUM)
 S:	Planned
-L:	A-accelerator, #24
+L:	area: gpu
 
 PYTHON AND PYTORCH INTEROP
 S:	Planned
-L:	A-python, #26
+L:	area: language

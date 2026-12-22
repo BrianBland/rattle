@@ -94,7 +94,7 @@ Compression and pre-compressed files, `Cache-Control` for an ordinary folder (se
 
 ## Checklist row
 
-`server-static-files` in `FUNCTIONALITY-CHECKLIST.yaml` is done by this crate. The tests that prove it:
+`server-static-files` in `docs/project/FUNCTIONALITY-CHECKLIST.yaml` is done by this crate. The tests that prove it:
 
 | Claim | Test |
 |---|---|

@@ -1,88 +1,58 @@
-# The trusted base. These paths need a maintainer's review, and a PR that
-# touches one must carry a `## Soundness` section saying why the change is
-# sound (.github/scripts/trusted_base.py, run by the trusted-base workflow).
-# This file is the one list: CONTRIBUTING.yaml describes it, the check reads it.
-* @noler-projects @openrattleorg/core-maintainers
-
-# May merge with no maintainer: these lines have no owner, so they clear the
-# `*` owner above, and the auto-merge bot (.github/workflows/automerge.yml)
-# merges a PR whose every path is here once its checks pass. They must come
-# before the trusted base below: GitHub takes the last matching line, so a
-# trusted path inside one of them (antt/crates/antt-core/) stays owned.
-# trusted_base.py refuses an ownerless line after an owned one.
-# rfcs/ is not here: a design note asks for a decision, so a person merges it.
-/docs/
-/antt/docs/
-/antt/crates/
-/antt/mathlib/
-/antt/editors/
-/antt/fixtures/
-/antt/bench/
-/rattle/docs/
-/rattle/examples/
-/rattle/tests/
-/x86-model/x86-demo/
-/x86-model/x86-examples/
-/stack/
-/FORK-CHANGES.yaml
-/FUNCTIONALITY-CHECKLIST.yaml
-/REDTEST-CHECKLIST.yaml
-
-# The trusted base. The core-maintainers team, which only the owner can
-# change, is a second code owner on the core and on everything `*` covers:
-# either approval lets another person's PR merge. What could take the repo
-# over stays the owner's alone: CI, tools, this file, MAINTAINERS, the agent
-# rules, the site, the license, build files and toolchain pins. trusted_base.py
-# fails any PR touching those, whoever wrote it (MAINTAINERS, "Core maintainers").
-/antt/kernels/                 @noler-projects @openrattleorg/core-maintainers
-/antt/crates/antt-core/        @noler-projects @openrattleorg/core-maintainers
-/antt/crates/antt-elab/        @noler-projects @openrattleorg/core-maintainers
-/antt/crates/antt-terms/       @noler-projects @openrattleorg/core-maintainers
-/antt/crates/antt-formats/     @noler-projects @openrattleorg/core-maintainers
-/antt/crates/antt-native/      @noler-projects @openrattleorg/core-maintainers
-/antt/lib/                     @noler-projects @openrattleorg/core-maintainers
-/antt/tools/                   @noler-projects @openrattleorg/core-maintainers
-/antt/devloop.sh               @noler-projects @openrattleorg/core-maintainers
-/antt/Cargo.lock               @noler-projects @openrattleorg/core-maintainers
-/antt/rust-toolchain.toml      @noler-projects @openrattleorg/core-maintainers
-/rattle/logic/                 @noler-projects @openrattleorg/core-maintainers
-/rattle/library/               @noler-projects @openrattleorg/core-maintainers
-/rattle/compiler/              @noler-projects @openrattleorg/core-maintainers
-/rattle/bootstrap/             @noler-projects @openrattleorg/core-maintainers
-/rattle/bazel/                 @noler-projects @openrattleorg/core-maintainers
-/rattle/reference/             @noler-projects @openrattleorg/core-maintainers
-/x86-model/x86/                @noler-projects @openrattleorg/core-maintainers
-/x86-model/x86-user/           @noler-projects @openrattleorg/core-maintainers
-/x86-model/lakefile.lean       @noler-projects @openrattleorg/core-maintainers
-**/lean-toolchain              @noler-projects @openrattleorg/core-maintainers
-**/third_party/                @noler-projects @openrattleorg/core-maintainers
+# Who reviews what, and which paths are the trusted base.
+#
+# Every owned line names one team, @rattle-foundation/core: a group of people, never a
+# single person, so that no path can only be changed by one person (GOVERNANCE.md).
+# A PR that touches a path with an owner other than `*` must carry a `## Soundness`
+# section saying why the change is sound (.github/scripts/trusted_base.py, run by the
+# trusted-base workflow). This file is the one list: CONTRIBUTING.md describes it and
+# the check reads it. A line marked `# prose` is reviewed by the team but needs no
+# Soundness section. GitHub takes the last matching line, so prose lines come last.
+* @rattle-foundation/core
+# The trusted base: what the proofs rest on.
+/antt/kernels/                   @rattle-foundation/core
+/antt/crates/antt-core/          @rattle-foundation/core
+/antt/crates/antt-elab/          @rattle-foundation/core
+/antt/crates/antt-terms/         @rattle-foundation/core
+/antt/crates/antt-formats/       @rattle-foundation/core
+/antt/crates/antt-native/        @rattle-foundation/core
+/antt/lib/                       @rattle-foundation/core
+/antt/tools/                     @rattle-foundation/core
+/antt/devloop.sh                 @rattle-foundation/core
+/antt/Cargo.lock                 @rattle-foundation/core
+/antt/rust-toolchain.toml        @rattle-foundation/core
+/rattle/logic/                   @rattle-foundation/core
+/rattle/library/                 @rattle-foundation/core
+/rattle/compiler/                @rattle-foundation/core
+/rattle/bootstrap/               @rattle-foundation/core
+/rattle/bazel/                   @rattle-foundation/core
+/rattle/reference/               @rattle-foundation/core
+/x86-model/x86/                  @rattle-foundation/core
+/x86-model/x86-user/             @rattle-foundation/core
+/x86-model/lakefile.lean         @rattle-foundation/core
+**/lean-toolchain                @rattle-foundation/core
+**/third_party/                  @rattle-foundation/core
 # Cryptography: a wrong cipher can pass its tests (rfcs/0000-https.md, step 0).
-/stack/crypto/                 @noler-projects @openrattleorg/core-maintainers
-/stack/tls/                    @noler-projects @openrattleorg/core-maintainers
-/stack/controls.py             @noler-projects @openrattleorg/core-maintainers
-/.github/                      @noler-projects
-/tools/                        @noler-projects
-/skills/                       @noler-projects @openrattleorg/core-maintainers
-/site/                         @noler-projects
-/MAINTAINERS                   @noler-projects
-/AGENTS.md                     @noler-projects @openrattleorg/core-maintainers
-/CLAUDE.md                     @noler-projects @openrattleorg/core-maintainers
-/SECURITY.yaml                 @noler-projects @openrattleorg/core-maintainers
-/LICENSE                       @noler-projects @openrattleorg/core-maintainers
-/NOTICE                        @noler-projects @openrattleorg/core-maintainers
-
-# Prose: plain-wording docs, issue and PR templates and the site's text.
-# Being owned, these come last so they override `*` and /.github/ above.
-# `# prose` keeps them out of the trusted base (no `## Soundness` needed).
-# The core team may merge them, except the project's two front pages, README.md
-# and the site: only the owner changes how Open Rattle presents itself.
-/README.md                     @noler-projects # prose
-/CONTRIBUTING.yaml             @noler-projects @openrattleorg/core-maintainers # prose
-/ROADMAP.yaml                  @noler-projects @openrattleorg/core-maintainers # prose
-/antt/README.md                @noler-projects @openrattleorg/core-maintainers # prose
-/rattle/README.md              @noler-projects @openrattleorg/core-maintainers # prose
-/arm64-model/README.md         @noler-projects @openrattleorg/core-maintainers # prose
-/.github/ISSUE_TEMPLATE/       @noler-projects @openrattleorg/core-maintainers # prose
-/.github/pull_request_template.md @noler-projects @openrattleorg/core-maintainers # prose
-/site/index.html               @noler-projects # prose
-/site/llms.txt                 @noler-projects # prose
+/stack/crypto/                   @rattle-foundation/core
+/stack/tls/                      @rattle-foundation/core
+/stack/controls.py               @rattle-foundation/core
+# What could change how the project is built, run or governed.
+/.github/                        @rattle-foundation/core
+/tools/                          @rattle-foundation/core
+/skills/                         @rattle-foundation/core
+/MAINTAINERS                     @rattle-foundation/core
+/GOVERNANCE.md                   @rattle-foundation/core
+/AGENTS.md                       @rattle-foundation/core
+/CLAUDE.md                       @rattle-foundation/core
+/SECURITY.md                     @rattle-foundation/core
+/LICENSE                         @rattle-foundation/core
+/NOTICE                          @rattle-foundation/core
+# Prose: plain-wording documents and the issue and pull request templates.
+/README.md                       @rattle-foundation/core # prose
+/CONTRIBUTING.md                 @rattle-foundation/core # prose
+/ROADMAP.md                      @rattle-foundation/core # prose
+/CODE_OF_CONDUCT.md              @rattle-foundation/core # prose
+/antt/README.md                  @rattle-foundation/core # prose
+/rattle/README.md                @rattle-foundation/core # prose
+/arm64-model/README.md           @rattle-foundation/core # prose
+/.github/ISSUE_TEMPLATE/         @rattle-foundation/core # prose
+/.github/pull_request_template.md @rattle-foundation/core # prose

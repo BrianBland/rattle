@@ -1,0 +1,31 @@
+schema: development-checks
+document: DEVELOPMENT-CHECKS
+# Every check script in .github/scripts and what it does. floor_docs.py fails when a
+# script there is missing from this list, or this list names one that is gone.
+run_all: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+stack: stack/test.sh (crates), python3 stack/controls.py (negative controls)
+controls: python3 -B .github/scripts/ci_controls.py plants a bug per rule and needs its one test to fail.
+scripts:
+  ci_controls.py: Negative controls for the CI scripts.
+  codeowners.py: Checks CODEOWNERS owners against MAINTAINERS.
+  crate_index.py: The package index record format and validator.
+  first_proof.py: Keeps antt/docs/first-proof.md true.
+  floor_docs.py: Fails a floor document that is missing or a rule with no check.
+  fork_changes.py: Checks FORK-CHANGES.yaml against the real diff from upstream.
+  free_ports.py: Refuses a test port taken from a dropped listener.
+  functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
+  md_links.py: Fails a Markdown link to a repo file that is not there.
+  mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
+  model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
+  naming.py: Enforces NAMING.yaml (Rust or plain names only).
+  no_secrets.py: Refuses a change that adds a key, token or key file.
+  platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
+  project_dir.py: The one place that names docs/project, where the checks find the project notes; test_project_dir.py fails a check script that spells it out.
+  project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
+  redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
+  skill_models.py: Checks that the shipped skills keep their specialist step.
+  stack_scope.py: Picks the stack crates whose negative controls a pull request runs, and on how many parts (main runs all).
+  tracked_binaries.py: Refuses an executable build output or a file over 8 MB in the index.
+  trusted_base.py: Fails a trusted-base change with no soundness section.
+  windows_paths.py: Refuses paths Git for Windows cannot check out.
+  workflow_limits.py: Fails a workflow job with no time limit, a workflow with no concurrency group, and a missing codeql.yml or one that runs on pull requests.

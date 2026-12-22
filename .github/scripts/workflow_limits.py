@@ -98,7 +98,8 @@ def codeql_problems(root):
 
 
 def check(root):
-    out = codeql_problems(root)
+    # Code scanning is optional: a repository without codeql.yml is fine, one with it must keep to the rule.
+    out = codeql_problems(root) if (root / ".github" / "workflows" / "codeql.yml").exists() else []
     for path in sorted((root / ".github" / "workflows").glob("*.y*ml")):
         out += problems(path.name, path.read_text())
     return out

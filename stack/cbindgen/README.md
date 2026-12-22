@@ -35,6 +35,9 @@ work out, such as `!0` or a string, is left out without a word.
 
 A name that C or C++ keeps, such as `new`, gets a `_`.
 
+A `#[path]` that leads back to a file that it is inside of is an error, and a crate has at most 2,000 modules and
+64 MiB of source (a file counts each time a module reads it).
+
 It reads the source and runs no compiler, so there are things that it can't see:
 
 - Code that a macro writes, and items inside a function's body.

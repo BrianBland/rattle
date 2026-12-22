@@ -54,13 +54,14 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "package",
-        about: "make a built program into a macOS app",
+        about: "make a built program into a macOS app or a Linux package",
         takes: Value::File,
         options: &[
             ("--config", Value::File, "the settings file"),
             ("--out", Value::Folder, "the folder to write"),
             ("--sign", Value::Free("identity"), "the identity to sign with"),
             ("--dmg", Value::Nothing, "also write a disk image"),
+            ("--deb", Value::Nothing, "make a .deb for Debian and Ubuntu instead"),
         ],
     },
     Command {
@@ -69,6 +70,7 @@ pub const COMMANDS: &[Command] = &[
         takes: Value::Shell,
         options: &[],
     },
+    Command { name: "doctor", about: "look for the tools a build needs", takes: Value::Nothing, options: &[] },
     Command { name: "help", about: "say how to call this", takes: Value::Nothing, options: &[] },
 ];
 

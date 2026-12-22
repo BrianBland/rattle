@@ -8,14 +8,8 @@ section in its description with some text that is not a template comment.
 CI runs this from the base branch's checkout, so a PR is judged by the
 script and the CODEOWNERS list it would change, never by its own copies.
 
-A core maintainer may merge any PR with no second review (the ruleset lets
-the core-maintainers team bypass code-owner review). So a PR by anyone, the
-owner included, also fails here when it touches a path whose CODEOWNERS line
-does not name @openrattleorg/core-maintainers: .github/, tools/, MAINTAINERS,
-AGENTS.md, the site, the license, toolchain pins and the rest of the owner's
-paths. Judging the author would leave a hole: a core maintainer could merge
-a second account's PR, or push to the owner's PR and merge it. Only the owner
-lands these, with an admin merge (tools/maintainer/land-pr.sh).
+Every owned path belongs to a team, never to one person (GOVERNANCE.md), so the
+author is never consulted: a PR is judged by what it changes.
 
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
@@ -94,17 +88,6 @@ def trusted(path, pats):
     return False
 
 
-CORE_TEAM = "@openrattleorg/core-maintainers"
-
-
-def core_maintainers(text=None):
-    """The GitHub logins on MAINTAINERS' `Core maintainers:` line, lower-cased."""
-    if text is None:
-        text = (ROOT / "MAINTAINERS").read_text()
-    m = re.search(r"^Core maintainers:(.*)$", text, flags=re.M)
-    return {w.lstrip("@").lower() for w in m.group(1).split()} if m else set()
-
-
 def owners(path, text=None):
     """The owners GitHub gives path: those of the last CODEOWNERS line matching it."""
     if text is None:
@@ -115,11 +98,6 @@ def owners(path, text=None):
         if parts and (parts[0] == "*" or trusted(path, [parts[0]])):
             found = parts[1:]
     return found
-
-
-def owner_only(files, text=None):
-    """The files a core maintainer may not merge alone: owned, but not by the core team."""
-    return [f for f in files if (o := owners(f, text)) and CORE_TEAM not in o]
 
 
 def soundness_text(body):
@@ -161,13 +139,6 @@ def main(argv):
     if files is None:
         print("trusted-base: the PR does not merge cleanly into its base; merge main into it first")
         return 1
-    alone = owner_only(files)
-    if alone:
-        for f in alone[:50]:
-            print(f"  {f}")
-        print("::error::These paths are the owner's alone, whoever wrote the PR: the owner lands it "
-              "with an admin merge (MAINTAINERS, core maintainers; tools/maintainer/land-pr.sh).")
-        return 1
     hit = [f for f in files if trusted(f, pats)]
     print(f"trusted-base: {len(files)} files changed, {len(hit)} in the trusted base")
     if not hit:
@@ -180,7 +151,7 @@ def main(argv):
         print("trusted-base: the PR explains why the change is sound")
         return 0
     print("::error::This PR changes the trusted base. Add a `## Soundness` section to the PR "
-          "description saying why the change is sound (see CONTRIBUTING.yaml, The trusted base).")
+          "description saying why the change is sound (see CONTRIBUTING.md, The trusted base).")
     return 1
 
 

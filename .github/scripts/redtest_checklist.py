@@ -20,8 +20,10 @@ import re
 import subprocess
 import sys
 
+from project_dir import PROJECT
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / "REDTEST-CHECKLIST.yaml"
+OUT = ROOT / PROJECT / "REDTEST-CHECKLIST.yaml"
 COMMAND = "python3 -B .github/scripts/redtest_checklist.py"
 
 # Production modules, by path prefix; the longest prefix wins.
@@ -47,13 +49,8 @@ MODULES = {
 # product behavior, not tooling: a bug in it stalls every contributor's pull
 # request (#793). Its files form the ci-automation module.
 CI_AUTOMATION = {
-    ".github/scripts/ci_queue.py",
-    ".github/scripts/automerge_gate.py",
-    ".github/scripts/automerge_bot.py",
-    ".github/workflows/antt.yml",
-    ".github/workflows/pr-closed.yml",
-    ".github/workflows/ci-sweep.yml",
-    ".github/workflows/automerge.yml",
+    ".github/scripts/ci_controls.py",
+    ".github/workflows/ci.yml",
 }
 
 # The checks that run today, one per CI job or step that asserts behavior.
@@ -97,14 +94,6 @@ CHECKS = [
         "entry": "stack/cloud/smoke.sh (CI workflow: stack cloud, Linux x86-64 and arm64)",
         "environment": "linux_host",
         "control": "by hand: an image built without its USER line fails with 'the image does not run as nobody'",
-    },
-    {
-        "id": "ci-queue",
-        "label": "the CI queue: closed pull requests' runs are stopped, main's runs are never cut short, the merge bot reads main's colour from runs that tested something",
-        "owners": ["ci-automation"],
-        "entry": "python3 -B -m unittest test_ci_queue test_pr_closed test_automerge_gate (CI job: repo checks)",
-        "environment": "host",
-        "control": "automatic: .github/scripts/ci_controls.py plants each bug in a copy of .github/ and requires exactly its named tests to fail (CI job: repo checks)",
     },
     {
         "id": "repo-checks",
@@ -153,7 +142,7 @@ def classify(path):
         return "vendored"
     if TEST_PART.search(path) or TEST_NAME.search(path):
         return "test"
-    if path == OUT.name:
+    if path == f"{PROJECT}/{OUT.name}":
         return "tooling"
     if path in CI_AUTOMATION:
         return "production"
@@ -241,7 +230,7 @@ def render():
         "# Regenerate after adding, moving or deleting files, or after changing CHECKS in the generator.",
         "schema: redtest-checklist-v1",
         "project:",
-        "  name: openrattleorg/rattle",
+        "  name: rattle-foundation/rattle",
         "  scope: AnTT (proof checker), Rattle (compiler, logic, standard library), x86-model, ui",
         "generator:",
         "  path: .github/scripts/redtest_checklist.py",
@@ -313,7 +302,7 @@ def main(argv):
     if argv[1:] == ["--check"]:
         if not OUT.exists() or OUT.read_text() != text:
             print(
-                "::warning file=REDTEST-CHECKLIST.yaml::out of date; run " + COMMAND,
+                f"::warning file={PROJECT}/{OUT.name}::out of date; run " + COMMAND,
                 file=sys.stderr,
             )
             return 1

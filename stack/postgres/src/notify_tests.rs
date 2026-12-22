@@ -160,6 +160,8 @@ impl Fake {
                 } else {
                     assert_eq!(peer.query(), "SELECT 1");
                     peer.answer("SELECT 1", &[]);
+                    assert_eq!(peer.query(), "DISCARD ALL");
+                    peer.answer("DISCARD", &[]);
                     peer.expect_terminate();
                 }
             }
@@ -531,8 +533,13 @@ fn a_raw_listen_in_query_is_refused_and_sends_nothing() {
 fn a_refused_raw_listen_leaves_the_connection_reusable_by_the_pool() {
     let fake = Fake::start(|peer| {
         peer.trust_login();
+        // The first guard is returned without a statement and is reset; the second one runs `SELECT 1`.
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
         assert_eq!(peer.query(), "SELECT 1");
         peer.answer("SELECT 1", &[]);
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
         peer.expect_terminate();
     });
     let pool = Pool::new(
@@ -552,6 +559,76 @@ fn a_refused_raw_listen_leaves_the_connection_reusable_by_the_pool() {
         let mut db = pool.get().unwrap();
         assert_eq!(db.query("SELECT 1", &[]).unwrap().len(), 0);
     }
+    pool.close();
+    fake.finish();
+}
+
+#[test]
+fn a_session_is_reset_when_its_connection_goes_back_to_the_pool() {
+    // What one caller set in the session (a tenant in `set_config`, a role, a temporary table, an advisory
+    // lock) must not be there for the next one: the pool sends `DISCARD ALL` before it keeps a connection.
+    let fake = Fake::start(|peer| {
+        peer.trust_login();
+        assert_eq!(peer.query(), "SELECT set_config('app.tenant', 'a', false)");
+        peer.answer("SELECT", &[]);
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
+        peer.expect_terminate();
+    });
+    let pool = Pool::new(
+        &fake.config(),
+        &options(),
+        &PoolOptions { max_size: 1, checkout_timeout: Duration::from_secs(2), ..PoolOptions::default() },
+    )
+    .unwrap();
+    {
+        let mut db = pool.get().unwrap();
+        db.query("SELECT set_config('app.tenant', 'a', false)", &[]).unwrap();
+    }
+    assert_eq!(pool.stats().idle, 1);
+    pool.close();
+    fake.finish();
+}
+
+#[test]
+fn a_connection_that_cannot_be_reset_is_closed_not_kept() {
+    let fake = Fake::start(|peer| {
+        peer.trust_login();
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.fail("57P01", "terminating connection", b'I');
+    });
+    let pool = Pool::new(
+        &fake.config(),
+        &options(),
+        &PoolOptions { max_size: 1, checkout_timeout: Duration::from_secs(2), ..PoolOptions::default() },
+    )
+    .unwrap();
+    drop(pool.get().unwrap());
+    assert_eq!((pool.stats().idle, pool.stats().open), (0, 0));
+    pool.close();
+    fake.finish();
+}
+
+#[test]
+fn a_server_that_stopped_answering_does_not_hold_the_dropper_for_the_statement_time() {
+    // Dropping a guard resets the session in the caller's thread. The statement time is 30 seconds here; the
+    // reset has two, and then the connection is closed and its place given back.
+    let fake = Fake::start(|peer| {
+        peer.trust_login();
+        assert_eq!(peer.query(), "DISCARD ALL");
+        std::thread::sleep(Duration::from_secs(6));
+    });
+    let pool = Pool::new(
+        &fake.config(),
+        &Options { timeout: Duration::from_secs(30), ..options() },
+        &PoolOptions { max_size: 1, checkout_timeout: Duration::from_secs(2), ..PoolOptions::default() },
+    )
+    .unwrap();
+    let guard = pool.get().unwrap();
+    let start = std::time::Instant::now();
+    drop(guard);
+    assert!(start.elapsed() < Duration::from_secs(5), "the drop waited {:?}", start.elapsed());
+    assert_eq!((pool.stats().idle, pool.stats().open), (0, 0));
     pool.close();
     fake.finish();
 }
@@ -614,9 +691,15 @@ fn a_pooled_connection_does_not_hand_on_notifications() {
         peer.answer("SELECT 1", &notification(7, "pq", "secret of the first caller"));
         assert_eq!(peer.query(), "UNLISTEN \"pq\"");
         peer.answer("UNLISTEN", &[]);
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
         // A notification nobody listened for, on the next caller's query.
         assert_eq!(peer.query(), "SELECT 2");
         peer.answer("SELECT 1", &notification(7, "pq", "late"));
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
+        assert_eq!(peer.query(), "DISCARD ALL");
+        peer.answer("DISCARD", &[]);
         peer.expect_terminate();
     });
     let pool = Pool::new(

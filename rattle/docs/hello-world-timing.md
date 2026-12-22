@@ -145,5 +145,5 @@ The run is a process start and one `write`. Almost all of the 1 to 2 ms is `exec
 - **The comparison is not like for like.** Rattle's standard library is built (and, in the proved rows, proved) each time; Rust's is shipped prebuilt. Rattle has no `cargo`-style single command here, so the direct compile is compared with `rustc`, and the Bazel run with `cargo`.
 - **Memory has two meanings** (largest process, all processes together), and for Bazel rows both include the Bazel JVM and 6 parallel jobs. They are not the compiler's own footprint except in the rows that run only `rattle build`.
 - **Only Linux x86-64.** Not run on a Mac, in a VM or on any other machine.
-- **No test.** This is a measurement and a script, not a test that fails when a number changes. The checklist row therefore stays open (see [the checklist](../../FUNCTIONALITY-CHECKLIST.yaml)).
+- **No test.** This is a measurement and a script, not a test that fails when a number changes. The checklist row therefore stays open (see [the checklist](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml)).
 - **Not done:** the issue's tutorial pull request, a comment on issue #10, `rattle build --incremental` and `--watch`, `tests/programs/hello` and `tests/programs/cat` through Bazel, and a second machine.
