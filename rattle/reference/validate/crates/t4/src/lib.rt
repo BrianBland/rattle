@@ -67,3 +67,30 @@ pub fn branch_let(a: u32, b: u32) -> u32
 {
     if a < b { let d = b - a; d * 2 } else { a - b }
 }
+
+pub fn let_if(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (b < 1000) }
+{
+    let m = if a < b { b } else { a };
+    m + 1
+}
+
+pub fn let_if_typed(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (b < 1000) }
+{
+    let m: u32 = if a < b { b } else { a };
+    m * 2
+}
+
+pub fn let_if_arms(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (b < 1000) }
+{
+    let m = if a < b { let d = b - a; d + 1 } else { 0 };
+    m + a
+}
+
+pub fn let_if_then_if(a: u32, b: u32) -> u32
+{
+    let m = if a < b { b } else { a };
+    if m > 10 { m - 10 } else { m }
+}

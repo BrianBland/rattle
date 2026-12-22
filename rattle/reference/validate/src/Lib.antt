@@ -16,6 +16,7 @@ pub mod SrcSound
 pub mod ExprSound
 pub mod Params
 pub mod Check
+pub mod Unfold
 pub mod Max2Mir
 pub mod Max2Text
 
