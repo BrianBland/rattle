@@ -7,7 +7,8 @@
    words from NAMING.yaml's `words` list (split on - and _, trailing digits
    ignored, so http2 is http).
 2. A name from the `retired` list appears in no tracked file but
-   NAMING.yaml and the files its entry lists.
+   NAMING.yaml and the files its entry lists. A copyright line and a
+   "Modified by" line, which the Apache License asks us to keep, do not count.
 """
 import argparse
 import json
@@ -19,6 +20,10 @@ from pathlib import Path
 from project_dir import PROJECT
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# What the license asks us to keep: the copyright line and the "Modified by" line.
+LICENSE_LINE = re.compile(r"Copyright \d{4}(?:-\d{4})? Open Rattle contributors|Modified by the Open Rattle contributors",
+                          re.IGNORECASE)
 
 
 def entries(text, key):
@@ -74,6 +79,7 @@ def check(root, files):
             body = (root / path).read_text(encoding="utf-8")
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
             body = ""
+        body = LICENSE_LINE.sub("", body)
         for (pattern, kept), found in zip(rules, matches):
             if path not in kept and (pattern.search(path) or pattern.search(body)):
                 found.append(path)
