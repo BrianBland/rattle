@@ -602,3 +602,5 @@ files:
   - {"path": "rattle/compiler/types/src/items.rt", "change": "edited", "why": "A type with const parameters can have a `clone` that copies"}
   - {"path": "rattle/compiler/elaborate/src/derived.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
   - {"path": "rattle/compiler/proving/statements/src/data/clones.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
+  - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!`'s own variable can't be read as the caller's item of that name"}
+  - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "A silent format borrows the names that its string captures"}

@@ -113,9 +113,10 @@ macro_rules! dbg {
     () => { $crate::eprintln!() };
     ($value:expr $(,)?) => {
         match $value {
-            value => {
-                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &value);
-                value
+            // With `@`, a constant or a unit struct of the caller's that has this name is no pattern here.
+            __value @ _ => {
+                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &__value);
+                __value
             }
         }
     };
