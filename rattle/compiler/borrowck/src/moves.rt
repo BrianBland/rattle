@@ -524,15 +524,8 @@ impl Moves {
         ensures { Keeps self.old self.new }
     {
         let (function, slots) = (context.function, self.slots_of(place));
-        if let Some((parent, step)) = function.places().split(place) {
-            // Unsafe code may count on a pinned value's parts. A new whole value is another matter, since
-            // the old one is dropped first.
-            let forbidden = if is_indirect(context, parent, step) {
-                UNASSIGNED | MOVED
-            } else {
-                UNASSIGNED | MOVED | PINNED
-            };
-            self.check_path_to(context, parent, forbidden);
+        if let Some((parent, _)) = function.places().split(place) {
+            self.check_path_to(context, parent, UNASSIGNED | MOVED);
         } else if slots.start < slots.end && self.get(slots.start) != UNASSIGNED {
             let declaration = function.declaration(function.places().root(place));
             if !declaration.is_mutable {

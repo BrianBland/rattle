@@ -93,7 +93,7 @@ impl Error {
             Error::AssignedTwice { .. } => "a variable that isn't `mut` is assigned twice",
             Error::NotConsumed { .. } =>
                 "a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound",
-            Error::MovesPinned { .. } => "a pinned value can't be moved, changed in part or borrowed as `&mut`",
+            Error::MovesPinned { .. } => "a pinned value can't be moved or borrowed as `&mut`",
             Error::WritesImmutable { .. } => "this place isn't mutable",
             Error::BorrowsImmutable { .. } => "this place can't be borrowed as mutable",
             Error::Conflict { attempt, kind, .. } => conflict_message(attempt, kind),

@@ -1,4 +1,4 @@
-error: a pinned value can't be moved, changed in part or borrowed as `&mut`
+error: a pinned value can't be moved or borrowed as `&mut`
   --> inferred_unpin.rt:24:19
    |
 24 |     let _second = first;
