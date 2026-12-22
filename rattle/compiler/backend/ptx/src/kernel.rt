@@ -13,10 +13,26 @@ use mir::{
     AbortKind, Arm, Body, Entry, Function, FunctionRef, IntTy, List, Local, Operand, Place, Projection, Statement,
     Term, Ty,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// How much memory a kernel or a function may have for its variables. Every thread gets as much.
 pub const MOST_STORAGE: u64 = 1 << 16;
+
+/// The most bytes of an array or a struct that is held in registers. A larger one would only be spilled again.
+pub const MOST_IN_REGISTERS: u64 = 256;
+
+/// A read or a write of `values`, which is written out when all of them are known.
+#[derive(Drop)]
+struct Access {
+    /// Where in the text it goes.
+    at: usize,
+    offset: u64,
+    size: u64,
+    ty: &'static str,
+    /// The register that is read into, or what is written.
+    value: String,
+    is_read: bool,
+}
 
 /// An operand as PTX writes it: a register or a number.
 #[derive(Clone, Drop)]
@@ -86,6 +102,9 @@ pub struct Writer<'a, 'm, 'c> {
     pub slots: HashMap<Local, u64>,
     pub slots_size: u64,
     pub slots_align: u64,
+    accesses: Vec<Access>,
+    /// The parts of `values` that stay memory, as their starts and ends.
+    pub large: Vec<(u64, u64)>,
     text: String,
 }
 
@@ -116,21 +135,92 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
             slots: HashMap::new(),
             slots_size: 0,
             slots_align: 1,
+            accesses: Vec::new(),
+            large: Vec::new(),
             text: String::new(),
         })
     }
 
-    fn finish(self, head: &str) -> String {
+    /// Reads `values` into a register, or writes it from one.
+    pub fn access(&mut self, is_read: bool, ty: &'static str, offset: u64, size: u64, value: String) {
+        if !self.is_dead {
+            self.accesses.push(Access { at: self.text.len(), offset, size, ty, value, is_read });
+        }
+    }
+
+    /// The text with its accesses to `values` in place, and whether any of them is to memory.
+    ///
+    /// Only this thread sees `values`, and each access is at a place known here. So 4 or 8 bytes that are only ever
+    /// read and written as a whole are a register, which `ptxas` doesn't make of them itself.
+    fn accessed_text(&mut self) -> (String, bool) {
+        let mut extents = HashSet::new();
+        for access in &self.accesses {
+            extents.insert((access.offset, access.size));
+        }
+        let whole = |offset: u64, size: u64| {
+            let is_large = self.large.iter().any(|(start, end)| offset >= *start && offset < *end);
+            if is_large || !(size == 4 || size == 8) {
+                return false;
+            }
+            for start in offset.saturating_sub(7)..offset + size {
+                for width in [1u64, 2, 4, 8] {
+                    if start + width > offset && (start, width) != (offset, size) && extents.contains(&(start, width)) {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let mut cells: HashMap<u64, Register> = HashMap::new();
+        let mut text = String::new();
+        let mut written = 0;
+        let mut in_memory = false;
+        for access in &self.accesses {
+            text.push_str(&self.text[written..access.at]);
+            written = access.at;
+            let (offset, size, ty, value) = (access.offset, access.size, access.ty, &access.value);
+            let line = if whole(offset, size) {
+                let cell = match cells.get(&offset) {
+                    Some(cell) => *cell,
+                    None => {
+                        let ty = if size == 8 { IntTy::U64 } else { IntTy::U32 };
+                        let cell = self.registers.fresh(Class::Int(ty));
+                        cells.insert(offset, cell);
+                        cell
+                    }
+                };
+                let bits = size * 8;
+                if access.is_read {
+                    format!("    mov.b{bits} {value}, {cell};\n")
+                } else {
+                    format!("    mov.b{bits} {cell}, {value};\n")
+                }
+            } else {
+                in_memory = true;
+                if access.is_read {
+                    format!("    ld.local.{ty} {value}, [values+{offset}];\n")
+                } else {
+                    format!("    st.local.{ty} [values+{offset}], {value};\n")
+                }
+            };
+            text.push_str(&line);
+        }
+        text.push_str(&self.text[written..]);
+        (text, in_memory)
+    }
+
+    fn finish(mut self, head: &str) -> String {
+        let (text, in_memory) = self.accessed_text();
         let mut declarations = self.registers.declarations();
         if self.storage_most > 0 {
             let (align, size) = (self.storage_align, self.storage_most);
             declarations = format!("    .local .align {align} .b8 storage[{size}];\n{declarations}");
         }
-        if self.slots_size > 0 {
+        if in_memory {
             let (align, size) = (self.slots_align, self.slots_size);
             declarations = format!("    .local .align {align} .b8 values[{size}];\n{declarations}");
         }
-        format!("{head}\n{{\n{declarations}\n{}}}\n", self.text)
+        format!("{head}\n{{\n{declarations}\n{text}}}\n")
     }
 
     pub fn instruction(&mut self, text: &str) {
