@@ -10,10 +10,15 @@ enforcement:
   code-scanning-is-a-repo-workflow:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  weakened-contracts-are-named:
+  - lint:.github/scripts/contracts.py
+  - test:.github/scripts/test_contracts.py::test_a_weakening_fails_until_it_is_named
+  - test:.github/scripts/test_contracts.py::test_each_weakening_is_a_risky_row
   repo-check-scripts-are-tested:
   - gate:.github/scripts/ci_controls.py
 body:
   every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
   every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
   code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, on main and weekly, never GitHub's default setup and never on a pull request.
+  weakened-contracts-are-named: A pull request that removes or shortens an ensures, adds a requires, changes a spec a contract cites, adds an axiom or turns a proof switch off names it in a `## Contracts` section, and the run shows the table (.github/workflows/contracts.yml).
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.

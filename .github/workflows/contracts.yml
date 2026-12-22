@@ -1,0 +1,54 @@
+# Shows what a pull request took away from our own proofs: a contract clause that was removed or
+# shortened, a `requires` added, a spec that a contract cites, an axiom, `proved = False`,
+# `unproved`, `#[unconfined]`, a test target. The table is the run's summary. The run fails only
+# when something of those kinds changed and the pull request's text has no `## Contracts`
+# section that names it. A change that touches no contract prints nothing.
+#
+# The script comes from the BASE of the change, never from the change; the change's files are
+# only read as data by git, never checked out and never run. It has no secrets and no write
+# permission, so it is safe for forks. It does not run the compiler.
+name: contracts
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: contracts-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Fetch the change's commits as data
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --quiet --filter=blob:none origin "+refs/pull/$PR/head:refs/pr/head"
+      - name: Fetch the files that the change touches, in one go
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: git diff --numstat --no-renames "$(git merge-base "$BASE" refs/pr/head)" refs/pr/head > /dev/null
+      - name: Compare the contracts with the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ ! -f .github/scripts/contracts.py ]; then
+            echo "The base has no contracts.py yet, so this change brings it; nothing to compare."
+            exit 0
+          fi
+          python3 -B -I .github/scripts/contracts.py --merge-base --base "$BASE" --head refs/pr/head \
+            --cite-rev "$BASE" --body-env PR_BODY --summary "$GITHUB_STEP_SUMMARY"
