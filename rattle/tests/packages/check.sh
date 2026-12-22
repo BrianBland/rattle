@@ -220,20 +220,20 @@ refuses 'a version of three numbers' 'program version 1'
 again
 rename larger-one
 package name '"larger-one"'
-package crates '{"larger_one": {"path": ".", "deps": ["std"]}, "larger_one_again": {"path": "again", "deps": ["core", "std", "larger_one"]}}'
+package crates '{"larger_one": {"path": ".", "deps": ["std"]}, "larger_one_again": {"path": "again", "deps": ["std", "larger_one"]}}'
 takes '@larger-one//larger_one:larger_one' bazel query @larger-one//...
 takes '@larger-one//larger_one_again:larger_one_again' bazel query @larger-one//...
 
 again
 rename larger_one
 package name '"larger_one"'
-package crates '{"larger_one": {"path": ".", "deps": ["std"]}, "larger_one_again": {"path": "again", "deps": ["core", "std", "larger_one"]}}'
+package crates '{"larger_one": {"path": ".", "deps": ["std"]}, "larger_one_again": {"path": "again", "deps": ["std", "larger_one"]}}'
 takes '@larger_one//larger_one:larger_one' bazel query @larger_one//...
 takes '@larger_one//larger_one_again:larger_one_again' bazel query @larger_one//...
 
 refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename larger.one'
-refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename _larger'
-refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename -larger'
+refuses 'invalid user-provided repo name' 'rename _larger'
+refuses 'invalid user-provided repo name' 'rename -larger'
 refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename Larger'
 refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename 2larger'
 refuses 'both normalize to the crate name `a_b`' 'set_key Rattle.json "packages" "a-b" '\''{"version": "0.1.0", "path": "larger"}'\''; set_key Rattle.json "packages" "a_b" '\''{"version": "0.1.0", "path": "larger"}'\'''
