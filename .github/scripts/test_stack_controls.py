@@ -4,7 +4,9 @@ A control plants one bug, and the test run that must catch it rebuilds only the
 crates the bug can reach. These tests pin that choice down with a stand-in for
 rustc that only writes down what it was asked to build.
 """
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import stat
@@ -119,11 +121,49 @@ class WhatTestShBuilds(unittest.TestCase):
         self.clean_build()
         # session uses crypto and server, and server uses http: a change in http
         # reaches session through server, and crypto is taken from the clean build.
+        # (session's own library is not built: no crate that this run builds uses it, and nothing reads it.)
         result, built = self.run_test_sh("session", STACK_REUSE=str(self.root / "clean"), STACK_DIRTY="http")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(built, [("rlib", "http"), ("rlib", "server"), ("rlib", "session"), ("test", "session")])
+        self.assertEqual(built, [("rlib", "http"), ("rlib", "server"), ("test", "session")])
         self.assertTrue((self.root / "out" / "libcrypto.rlib").is_symlink())
         self.assertFalse((self.root / "out" / "libhttp.rlib").is_symlink())
+
+    def folder(self, name, files):
+        """A crate folder with the given files, as {'src/main.rs': text}."""
+        for path, text in files.items():
+            target = self.root / "stack" / name / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+
+    def test_the_library_of_the_crate_under_test_is_built_only_for_what_reads_it(self):
+        self.clean_build()
+        reuse = {"STACK_REUSE": str(self.root / "clean"), "STACK_DIRTY": "http"}
+        # Nothing reads it: a control builds the tests and not the library.
+        result, built = self.run_test_sh("http", **reuse)
+        self.assertEqual((result.returncode, built), (0, [("test", "http")]), result.stderr)
+        # A test that opens the .rlib (ui and rpc do) needs it.
+        self.folder("http", {"src/tests.rs": 'let lib = out.join("libhttp.rlib");'})
+        result, built = self.run_test_sh("http", **reuse)
+        self.assertEqual((result.returncode, built), (0, [("rlib", "http"), ("test", "http")]), result.stderr)
+        (self.root / "stack" / "http" / "src" / "tests.rs").unlink()
+        # A crate that is also a program builds it against its library.
+        self.folder("http", {"src/main.rs": "fn main() {}"})
+        result, built = self.run_test_sh("http", **reuse)
+        self.assertEqual((result.returncode, built), (0, [("rlib", "http"), ("test", "http"), ("bin", "http")]), result.stderr)
+
+    def test_the_library_of_a_crate_that_another_crate_builds_on_is_always_built(self):
+        self.clean_build()
+        # server is a dependency of session, so session's run builds server's library whatever reads it.
+        result, built = self.run_test_sh("session", STACK_REUSE=str(self.root / "clean"), STACK_DIRTY="server")
+        self.assertIn(("rlib", "server"), built)
+        self.assertIn(("test", "session"), built)
+        # two named crates: the first one's library is built, the second may use it
+        result, built = self.run_test_sh("server", "session", STACK_REUSE=str(self.root / "clean"), STACK_DIRTY="server")
+        self.assertEqual(built.count(("rlib", "server")), 1, built)
+
+    def test_a_full_run_builds_every_library_of_the_crates_it_tests(self):
+        result, built = self.run_test_sh("http")
+        self.assertEqual(built, [("rlib", "http"), ("test", "http")])
 
     def test_a_named_crate_that_the_change_cannot_reach_is_an_error_not_a_pass(self):
         self.clean_build()
@@ -180,6 +220,44 @@ class Parts(unittest.TestCase):
             self.assertGreaterEqual(len(stack_scope.parts(n, per_part)), -(-n // per_part), n)
         # a part of controls must fit the job's time limit with room to spare
         self.assertLessEqual(per_part * stack_scope.SECONDS_PER_CONTROL, 25 * 60 * 0.6)
+
+
+@unittest.skipIf(sys.platform == "win32", "controls.py copies the stack with symbolic links")
+class TheCleanBuildOfARun(unittest.TestCase):
+    def test_builds_the_crates_of_the_controls_it_runs_and_not_the_whole_stack(self):
+        module = load_controls()
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs.get("env", {})))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        real, argv = module.subprocess.run, sys.argv
+        module.subprocess.run = fake_run
+        sys.argv = ["controls.py", "http", "json"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                module.main()
+        finally:
+            module.subprocess.run, sys.argv = real, argv
+        clean = [command for command, env in calls if env.get("STACK_BUILD_ONLY")]
+        self.assertEqual(len(clean), 1)
+        self.assertEqual(clean[0][1:], ["http", "json"])
+        # with no names, every crate that has a control
+        calls.clear()
+        sys.argv = ["controls.py", "--shard", "1/40"]
+        module.subprocess.run = fake_run
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                module.main()
+        finally:
+            module.subprocess.run, sys.argv = real, argv
+        clean = [command for command, env in calls if env.get("STACK_BUILD_ONLY")]
+        ignored = module.IGNORED.get(sys.platform, set())
+        mine = module.shard([c for c in module.CONTROLS if not ignored.intersection(module.tests_of(c))], 1, 40)
+        self.assertEqual(clean[0][1:], sorted({c[0] for c in mine}))
+        self.assertLess(len(clean[0][1:]), len({c[0] for c in module.CONTROLS}))
+
 
 
 class RunPassesTheChangedFolder(unittest.TestCase):

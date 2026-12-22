@@ -8695,10 +8695,11 @@ def main():
             work = os.path.join(tmp, str(job), "stack")
             shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
             copies.put(work)
-        # The clean libraries, built once from the first copy.
+        # The clean libraries, built once from the first copy: those that the controls of this run can reach (the crates
+        # they test and what these use), and not the whole stack.
         clean = os.path.join(tmp, "clean")
         build = subprocess.run(
-            [os.path.join(work, "test.sh")], capture_output=True, text=True,
+            [os.path.join(work, "test.sh"), *sorted({control[0] for control in controls})], capture_output=True, text=True,
             env=dict(os.environ, STACK_OUT=clean, STACK_BUILD_ONLY="1"))
         if build.returncode:
             print("controls.py: the clean code does not build\n" + (build.stdout + build.stderr)[-2000:], file=sys.stderr)

@@ -51,6 +51,27 @@ class Timings(unittest.TestCase):
             units = json.loads(out.read_text())["units"]
             self.assertEqual((units["x::lib"], units["antt::test/a_test"]), (9.0, 12.25))
 
+    def test_the_tests_of_each_program_are_counted_for_the_cutting_of_long_ones(self):
+        counted = LOG.replace("test result: ok. 3 passed", "running 3 tests\ntest result: ok. 3 passed")
+        tests = {}
+        T.parse(counted, tests)
+        self.assertEqual(tests, {"antt-core::lib": 2, "agda2antt::bin/agda2antt": 3})
+        with tempfile.TemporaryDirectory() as tmp:
+            log, out = Path(tmp) / "log", Path(tmp) / "t.json"
+            log.write_text(counted, encoding="utf-8")
+            T.main([str(log), "--out", str(out)])
+            self.assertEqual(json.loads(out.read_text())["tests"]["antt-core::lib"], 2)
+
+    def test_the_slow_tests_of_a_program_are_kept_by_name_and_the_quick_ones_are_not(self):
+        log = LOG.replace("test result: ok. 2 passed", "test m::quick ... ok <0.020s>\ntest m::slow_one ... ok <12.500s>\ntest m::edge ... ok <2.000s>\ntest m::nearly ... ok <1.990s>\n"
+                          "test result: ok. 2 passed")
+        slow = {}
+        T.parse(log, None, slow)
+        self.assertEqual(slow, {"antt-core::lib": {"m::slow_one": 12.5, "m::edge": 2.0}})
+        # a test line before any program, and one after its result, belong to no program
+        T.parse("test x ... ok <5.000s>\n" + log, None, slow)
+        self.assertEqual(list(slow), ["antt-core::lib"])
+
 
 if __name__ == "__main__":
     unittest.main()
