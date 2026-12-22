@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+use std::fs;
+
+fn main() {
+    let path = "rattle-preview-test.txt";
+    fs::write(path, "first line\nsecond line\n").expect("write");
+    let text = fs::read_to_string(path).expect("read");
+    println!("read {} bytes, {} lines", text.len(), text.lines().count());
+    println!("second: {}", text.lines().nth(1).unwrap_or(""));
+    fs::remove_file(path).expect("remove");
+    println!("exists after remove: {}", fs::metadata(path).is_ok());
+}
