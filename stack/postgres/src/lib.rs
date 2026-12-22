@@ -517,6 +517,12 @@ impl Connection {
                 Step::Ready(status) => break status,
             }
         };
+        // A password was given and nothing secures the connection: only SCRAM proves who the server is. A server
+        // (or whoever sits on the path) that says `AuthenticationOk` at once gets every statement and every row
+        // after it, and the password is never asked for. With TLS the certificate has proved the server.
+        if config.password.is_some() && config.tls.is_none() && !login.proved {
+            return Err(Error::Auth("a password was given, but the server did not ask for it and so did not prove that it knows it; without TLS this may not be the server you meant"));
+        }
         Ok(Connection { wire, options: *options, tx, unusable: false, ended: false, params: login.params, key: login.key, notifications, channels: Vec::new() })
     }
 
@@ -616,6 +622,13 @@ impl Connection {
     /// notification of the one before.
     pub(crate) fn drop_notifications(&mut self) {
         self.notifications.clear();
+    }
+
+    /// For the pool: ends everything that the last caller set up in the session (`SET` and `set_config`, a role,
+    /// temporary tables, advisory locks, prepared statements) so that the next caller starts from a clean one.
+    /// Only on a connection that is idle: `DISCARD ALL` cannot run inside a transaction.
+    pub(crate) fn reset(&mut self) -> Result<(), Error> {
+        self.statement("DISCARD ALL", &[]).map(|_| ())
     }
 
     /// Records that the session listens on `channel`, once.
