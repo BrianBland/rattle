@@ -16,7 +16,7 @@ from Rattle.head.crate.needs use find_end-returns-then-blank_first-5-clause-foun
 from Rattle.head.crate.needs use find_end-loop-rest-preserved-goal
 from Rattle.head.crate.needs use find_end-loop-rest-2-preserved-goal
 from Rattle.head.specs.Boundary use EndsAt, FirstEnd, FirstFrom, Long, NoEnd, NoneFrom, Searched, Waits
-from native.List use drop, get_elem?, length, length-append, length-drop, drop-drop
+from native.List use drop, get_elem?, length, length-append, length-drop, length-take_of_le, take, take-append-drop, drop-drop
 from Prim use no, yes
 from native.Decide use ℕ_discrete
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -69,6 +69,15 @@ later_ends text tail quiet j end =
     | inl inside ↦ absurd (quiet j (ends_back text tail j end inside))
     | inr past ↦ past
     ]
+
+-- `parse` gives `head::read` the first `k` bytes, and `read` says that the head it takes ends at its `used`: it takes
+-- all of them.
+pub used_is_end : (text : List ℕ) (k used : ℕ) → FirstEnd text k → EndsAt (take k text) used → used ≡ k
+used_is_end text k used first end =
+    let split = take-append-drop k text in
+    let here : EndsAt text used = subst (λ t. EndsAt t used) split (ends_front (take k text) (drop k text) used end) in
+    let size = length-take_of_le k text first.0.1 in
+    omega only (first.1 used here, end.1, size)
 
 -- ---- whether a text has an end
 

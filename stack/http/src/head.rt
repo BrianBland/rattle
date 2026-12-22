@@ -3,7 +3,7 @@
 //! The reader of a request head: where its parts are, or `None`. It keeps to the grammar of
 //! `rattle/examples/http` and refuses more than the grammar does, and `proofs/` shows it.
 
-ghost { from native.List use drop, take };
+ghost { from native.List use drop, get_elem?, take };
 ghost { from std.List use reverse };
 ghost { from Rattle.head.specs.Scan use count };
 ghost { from Rattle.head.specs.Boundary use EndsAt, FirstEnd, FirstFrom, Long, NoEnd, NoneFrom, Waits };
@@ -215,6 +215,7 @@ fn digits_end(text: &[u8], start: usize) -> usize
 fn byte_at(text: &[u8], at: usize, want: u8) -> bool
     ensures { after [ want ] (drop at text.now) ≡ cond result (some (drop (at + 1) text.now)) none }
     ensures { result ≡ true → at < length text.now }
+    ensures { result ≡ true → get_elem? text.now at ≡ Some want }
 {
     at < text.len() && text[at] == want
 }
@@ -224,6 +225,7 @@ fn byte_at(text: &[u8], at: usize, want: u8) -> bool
 fn crlf_at(text: &[u8], at: usize) -> bool
     ensures { after crlf (drop at text.now) ≡ cond result (some (drop (at + 2) text.now)) none }
     ensures { result ≡ true → at + 2 ≤ length text.now }
+    ensures { result ≡ true → get_elem? text.now at ≡ Some 13 × get_elem? text.now (at + 1) ≡ Some 10 }
 {
     byte_at(text, at, CR) && byte_at(text, at + 1, LF)
 }
@@ -306,6 +308,7 @@ fn field_line(text: &[u8], at: usize) -> Option<(Line, usize)>
     ensures { (p : _) → result ≡ Some p → p.0.start ≡ at }
     ensures { (p : _) → result ≡ Some p → p.1 ≤ length text.now }
     ensures { (p : _) → result ≡ Some p → line_ok text.now p.0.start p.0.name_end p.0.value_start p.0.value_end ≡ true }
+    ensures { (p : _) → result ≡ Some p → 2 ≤ p.1 × get_elem? text.now (p.1 - 2) ≡ Some 13 × get_elem? text.now (p.1 - 1) ≡ Some 10 }
 {
     let name_end = tchar_end(text, at);
     if name_end == at || !byte_at(text, name_end, COLON) {
@@ -325,8 +328,10 @@ fn field_line(text: &[u8], at: usize) -> Option<(Line, usize)>
 #[never_panics]
 fn field_lines(text: &[u8], at: usize, most: usize, limit: usize, fields: &mut Vec<Line>) -> Option<usize>
     requires { at ≤ length text.now }
+    requires { 2 ≤ at × get_elem? text.now (at - 2) ≡ Some 13 × get_elem? text.now (at - 1) ≡ Some 10 }
     ensures { (used : _) → result ≡ Some used → and_then (read_field_lines most (drop at text.now)) (prepend (fields_of fields.old (λ l. field_of text.now l.start l.name_end l.value_start l.value_end))) ≡ some (fields_of fields.new (λ l. field_of text.now l.start l.name_end l.value_start l.value_end), drop used text.now) }
     ensures { (used : _) → result ≡ Some used → all_ok fields.old (λ l. line_ok text.now l.start l.name_end l.value_start l.value_end) ≡ true → all_ok fields.new (λ l. line_ok text.now l.start l.name_end l.value_start l.value_end) ≡ true }
+    ensures { (used : _) → result ≡ Some used → EndsAt text.now used }
 {
     if crlf_at(text, at) {
         return Some(at + 2);
@@ -656,6 +661,7 @@ pub fn blank_line_from(text: &[u8], from: usize) -> bool
 pub fn read(text: &[u8], limit: usize) -> Option<Read>
     ensures { (r : _) → result ≡ Some r → request text.now ≡ some (head_of text.now r.method_end r.target_start r.target_end r.major r.minor (fields_of r.fields (λ l. field_of text.now l.start l.name_end l.value_start l.value_end)), drop r.used text.now) }
     ensures { (r : _) → result ≡ Some r → Framed r.major r.minor (fields_of r.fields (λ l. field_of text.now l.start l.name_end l.value_start l.value_end)) r.chunked r.length }
+    ensures { (r : _) → result ≡ Some r → EndsAt text.now r.used }
 {
     let method_end = tchar_end(text, 0);
     if method_end == 0 || !byte_at(text, method_end, SPACE) {
