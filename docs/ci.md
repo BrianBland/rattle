@@ -56,7 +56,9 @@ a time limit on every job; a concurrency group on every workflow; `persist-crede
 no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
 a change cannot loosen the rule that judges it.
 
-A test program that takes more than 400 seconds on the build machine (today `antt-elab`'s unit tests, and the programs that `devloop.sh` already leaves out of its landing gate) is not in a pull request's shards: the first run showed that one program can outlast the job's limit on a 4-CPU runner. The merge queue runs it, in the landing gate. `tools/ci/timings.json` holds the times; `python3 tools/ci/timings.py LOG` rebuilds it.
+A test program that takes more than 400 seconds on the build machine and cannot be cut (the programs that `devloop.sh` already leaves out of its landing gate, for example) is not in a pull request's shards: one program can outlast the job's limit on a 4-CPU runner. The merge queue runs it, in the landing gate.
+
+A long program with many tests is cut instead. `antt-elab`'s unit tests are one program of 6,388 tests that takes 28 minutes on 4 CPUs. `tools/ci/timings.json` counts the tests of each program and names the slow ones; `tools/ci/shards.py` cuts a program above 400 seconds into pieces of about 300 seconds, by test name. A piece lists the tests of the program, sorts the names, gives the slow ones to the emptiest piece first and every other test to the n-th place, and runs its share with `--exact`. Every test runs in exactly one piece, with the same assertions. The pieces are placed on the shards like any other program. `tools/ci/timings.json` holds the times and counts; `python3 tools/ci/timings.py LOG` rebuilds it (run the log with `-- -Zunstable-options --report-time` to keep the slow tests by name).
 
 ## Testing a change to the CI itself
 

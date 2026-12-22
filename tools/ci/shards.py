@@ -10,13 +10,21 @@ emptiest so far (longest-processing-time-first, at most 4/3 of the best split).
 
     shards.py args --crates antt,antt-elab --shard 2/3     # cargo commands for shard 2
     shards.py units --crates antt                          # every unit, with its seconds
+    shards.py piece --unit antt-elab::lib --shard 2/5      # one cut of one test program, by test name
 
 Every test program of a crate lands in exactly one shard: a program missing
 from timings.json gets the median weight, never zero, and is still run.
+
+A program with thousands of tests (antt-elab's unit tests take 40 minutes on a
+runner) is cut into pieces by test name: timings.json says how many tests it has,
+and the pieces are placed on the shards like any other unit. A piece lists the
+tests of the program, sorts the names and runs every n-th one with --exact, so
+the pieces together run each test once, with the same assertions.
 """
 import argparse
 import json
 import math
+import os
 import re
 import shlex
 import statistics
@@ -26,12 +34,20 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SHARD_SECONDS = 420   # one shard should take about this long
-MAX_SHARDS = 8
+SHARD_SECONDS = 300   # one shard should take about this long
+MAX_SHARDS = 10
 DEFAULT_SECONDS = 5.0
 # A test program that takes longer than this (measured on the build machine, 12 CPUs) is left to the merge
 # queue: on a 4-CPU runner it took over 40 minutes, longer than a pull request should wait for one program.
 HEAVY_SECONDS = 400
+# A program above this many seconds is cut into pieces of about PIECE_SECONDS each, when it has the tests for it.
+SPLIT_SECONDS = 400
+PIECE_SECONDS = 300
+MAX_PIECES = 8
+MIN_TESTS_PER_PIECE = 20
+# One cargo call takes at most this many characters of test names: Windows allows 32,000 for a whole command line,
+# Linux about 2 million. Fewer calls waste less at the end of each, where the last long test runs alone.
+NAMES_CHARS = 24000 if os.name == "nt" else 200000
 
 
 def load_timings(path):
@@ -47,9 +63,36 @@ def load_timings(path):
     return data
 
 
+def pieces_of(unit, timings):
+    """Into how many pieces a test program is cut: 1 unless it is long and timings.json counts enough tests in it.
+    Only a program of the test harness can be cut (a lib, a bin, or a tests/ file), and never the doc tests."""
+    sec = timings.get("units", {}).get(unit)
+    if sec is None or sec <= SPLIT_SECONDS or unit.endswith("::doc"):
+        return 1
+    n = min(MAX_PIECES, math.ceil(sec / PIECE_SECONDS))
+    return n if timings.get("tests", {}).get(unit, 0) >= n * MIN_TESTS_PER_PIECE else 1
+
+
 def queue_only(timings):
-    """The test programs too long for a pull request's shards; the landing gate in the merge queue runs them."""
-    return {u for u, sec in timings.get("units", {}).items() if sec > HEAVY_SECONDS}
+    """The test programs too long for a pull request's shards; the landing gate in the merge queue runs them.
+    A program that can be cut into pieces is not among them: each piece is short."""
+    return {u for u, sec in timings.get("units", {}).items() if sec > HEAVY_SECONDS and pieces_of(u, timings) == 1}
+
+
+def with_pieces(units, timings):
+    """The units, each program that is cut replaced by its pieces, named 'crate::lib@2/5'."""
+    out = []
+    for u in units:
+        n = pieces_of(u, timings)
+        out += [f"{u}@{k}/{n}" for k in range(1, n + 1)] if n > 1 else [u]
+    return out
+
+
+def whole(piece):
+    """('crate::lib', 2, 5) for 'crate::lib@2/5'; (name, 1, 1) for a unit that is not cut."""
+    name, _, rest = piece.partition("@")
+    k, _, n = rest.partition("/")
+    return name, int(k or 1), int(n or 1)
 
 
 def lpt(weights, n):
@@ -100,9 +143,9 @@ def landing_skip(antt_dir):
 
 def weights_for(units, timings):
     known = timings.get("units", {})
-    seen = [known[u] for u in units if u in known]
+    seen = [known[whole(u)[0]] for u in units if whole(u)[0] in known]
     default = statistics.median(seen) if seen else DEFAULT_SECONDS
-    return {u: max(known.get(u, default), 0.1) for u in units}
+    return {u: max(known.get(whole(u)[0], default) / whole(u)[2], 0.1) for u in units}
 
 
 def shard_matrix(slow_crates, timings, meta=None):
@@ -117,8 +160,14 @@ def shard_matrix(slow_crates, timings, meta=None):
 
 def commands(meta, crates, timings, i, n, skip=frozenset()):
     """Shell lines for shard i of n (1-based), one cargo call per crate. `skip` names programs to leave out."""
-    units = [u for u in unit_names(meta, set(crates)) if u not in skip]
+    units = with_pieces([u for u in unit_names(meta, set(crates)) if u not in skip], timings)
     mine = lpt(weights_for(units, timings), n)[i - 1]
+    # a program whose pieces all landed on this shard is run whole, in one cargo call
+    count = {}
+    for u in mine:
+        count[whole(u)[0]] = count.get(whole(u)[0], 0) + 1
+    cut = sorted(u for u in mine if whole(u)[2] > 1 and count[whole(u)[0]] < whole(u)[2])
+    mine = {whole(u)[0] for u in mine if u not in cut}
     by_crate = {}
     for u in sorted(mine):
         crate, what = u.split("::", 1)
@@ -143,7 +192,67 @@ def commands(meta, crates, timings, i, n, skip=frozenset()):
             lines.append(cargo + " " + " ".join(args))
         if "doc" in whats:
             lines.append(cargo + " --doc")
+    for u in cut:
+        name, k, of = whole(u)
+        # run from antt/, so the script is named by its whole path
+        me = shlex.quote(Path(__file__).resolve().as_posix())
+        lines.append(f"{shlex.quote(Path(sys.executable).as_posix())} -B {me} piece --unit {name} --shard {k}/{of}")
     return lines
+
+
+def test_names(antt_dir, crate, target):
+    """Every test of one test program, sorted: the harness's own list. [] when it could not be listed."""
+    listed = subprocess.run(["cargo", "test", "--locked", "-p", crate, *target, "--", "--list", "--format", "terse"],
+                            cwd=antt_dir, capture_output=True, text=True)
+    if listed.returncode:
+        print(listed.stdout + listed.stderr, file=sys.stderr)
+        return []
+    return sorted(m.group(1) for m in re.finditer(r"^(.+): test$", listed.stdout, re.M))
+
+
+def cut_of(names, k, n, slow=None):
+    """Piece k of n (1-based) of the sorted test names. Together the pieces are every name, once.
+    The tests that timings.json knows to be slow ({name: seconds}) go first, each on the emptiest piece, as the
+    programs go on the shards; every other test goes to every n-th place of the sorted names."""
+    present = set(names)
+    heavy = {name: sec for name, sec in (slow or {}).items() if name in present}
+    load, mine = [0.0] * n, []
+    for name in sorted(heavy, key=lambda x: (-heavy[x], x)):
+        j = min(range(n), key=lambda p: (load[p], p))
+        load[j] += heavy[name]
+        if j == k - 1:
+            mine.append(name)
+    return sorted(mine + [name for name in names if name not in heavy][k - 1::n])
+
+
+def name_batches(names, most=NAMES_CHARS):
+    """The names in groups that fit one command line."""
+    batch, size = [], 0
+    for name in names:
+        if batch and size + len(name) + 1 > most:
+            yield batch
+            batch, size = [], 0
+        batch.append(name)
+        size += len(name) + 1
+    if batch:
+        yield batch
+
+
+def run_piece(antt_dir, unit, k, n, slow=None):
+    """Run piece k of n of one test program, with --exact on its tests. Fails when the list is empty or a test fails."""
+    crate, what = unit.split("::", 1)
+    target = ["--lib"] if what == "lib" else ["--bin", what[4:]] if what.startswith("bin/") else ["--test", what[5:]]
+    names = test_names(antt_dir, crate, target)
+    if not names:
+        print(f"shards.py: no test of {unit} could be listed, so no piece of it can run", file=sys.stderr)
+        return 1
+    mine = cut_of(names, k, n, slow)
+    print(f"piece {k}/{n} of {unit}: {len(mine)} of its {len(names)} tests", flush=True)
+    bad = 0
+    for batch in name_batches(mine):
+        line = ["cargo", "test", "--locked", "--no-fail-fast", "-p", crate, *target, "--", "--exact", *batch]
+        bad += bool(subprocess.run(line, cwd=antt_dir).returncode)
+    return 1 if bad else 0
 
 
 def metadata(antt_dir):
@@ -154,17 +263,23 @@ def metadata(antt_dir):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["args", "units", "run"])
-    ap.add_argument("--crates", required=True, help="comma separated")
+    ap.add_argument("what", choices=["args", "units", "run", "piece"])
+    ap.add_argument("--crates", default="", help="comma separated")
+    ap.add_argument("--unit", default="", help="piece: the program to cut, as 'crate::lib' or 'crate::test/name'")
     ap.add_argument("--shard", default="1/1")
     ap.add_argument("--timings", default=str(HERE / "timings.json"))
     ap.add_argument("--antt", default=str(ROOT / "antt"))
     a = ap.parse_args(argv)
     crates = [c for c in a.crates.split(",") if c]
+    if a.what == "piece":
+        i, n = (int(x) for x in a.shard.split("/"))
+        return run_piece(a.antt, a.unit, i, n, load_timings(a.timings).get("slow_tests", {}).get(a.unit))
+    if not crates:
+        ap.error("--crates is needed")
     meta = metadata(a.antt)
     timings = load_timings(a.timings)
     if a.what == "units":
-        units = [u for u in unit_names(meta, set(crates)) if u not in landing_skip(a.antt) | queue_only(timings)]
+        units = with_pieces([u for u in unit_names(meta, set(crates)) if u not in landing_skip(a.antt) | queue_only(timings)], timings)
         for u, s in sorted(weights_for(units, timings).items()):
             print(f"{s:8.1f}  {u}")
         return 0

@@ -92,12 +92,13 @@ CONTROLS = [
     (CI + "shards.py", "        i = min(range(n), key=lambda j: (load[j], j))", "        i = max(range(n), key=lambda j: (load[j], j))",
      "test_shards", ("test_the_split_is_even_by_time", "test_the_commands_of_all_shards_together_run_every_program")),
     # A program that has no time is weighed as nothing.
-    (CI + "shards.py", "return {u: max(known.get(u, default), 0.1) for u in units}", "return {u: known.get(u, 0.0) for u in units}",
+    (CI + "shards.py", "return {u: max(known.get(whole(u)[0], default) / whole(u)[2], 0.1) for u in units}", "return {u: known.get(whole(u)[0], 0.0) / whole(u)[2] for u in units}",
      "test_shards", "test_a_unit_without_a_time_gets_the_median_never_zero"),
     # The doc tests are never run.
     # A program of any length stays in a pull request's shards.
-    (CI + "shards.py", "if sec > HEAVY_SECONDS}", "if sec > 10 ** 9}",
-     "test_shards", "test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue"),
+    (CI + "shards.py", "if sec > HEAVY_SECONDS and pieces_of(u, timings) == 1}", "if sec > 10 ** 9}",
+     "test_shards", ("test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue",
+                     "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue")),
     # The doc tests go on the same cargo call as the other targets, which cargo refuses.
     (CI + "shards.py", '            lines.append(cargo + " --doc")', '            lines.append(cargo + " " + " ".join(args) + " --doc")',
      "test_shards", ("test_the_doc_tests_never_share_a_cargo_call_with_other_targets",
@@ -105,6 +106,48 @@ CONTROLS = [
     (CI + "shards.py", 'if t.get("doctest", True) and "lib" in kind:', "if False:",
      "test_shards", ("test_the_units_of_a_crate_are_its_programs", "test_the_commands_of_all_shards_together_run_every_program",
                      "test_a_skipped_program_is_left_out_and_the_crate_is_then_named_by_its_programs")),
+    # A cut of a program: the first test of every piece is skipped, so the last piece runs one too few and the first is run twice.
+    (CI + "shards.py", "    return sorted(mine + [name for name in names if name not in heavy][k - 1::n])",
+     "    return sorted(mine + [name for name in names if name not in heavy][k::n])",
+     "test_shards", ("test_the_pieces_cover_every_test_name_once", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once",
+                     "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails")),
+    # The slow tests are not spread: every piece takes the ones that its names happen to give it.
+    (CI + "shards.py", "    heavy = {name: sec for name, sec in (slow or {}).items() if name in present}", "    heavy = {}",
+     "test_shards", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once"),
+    # A test that was slow is put on every piece (a name that is in the list is taken by each).
+    (CI + "shards.py", "        if j == k - 1:\n            mine.append(name)", "        if True:\n            mine.append(name)",
+     "test_shards", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once"),
+    # A program with three tests is cut into five pieces, which are then empty.
+    (CI + "shards.py", "    return n if timings.get(\"tests\", {}).get(unit, 0) >= n * MIN_TESTS_PER_PIECE else 1",
+     "    return n",
+     "test_shards", ("test_a_long_program_with_many_tests_is_cut_and_nothing_else_is",
+                     "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue",
+                     "test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue")),
+    # A program that cannot be listed passes without running a test.
+    (CI + "shards.py", "    if not names:\n        print(f\"shards.py: no test of", "    if False:\n        print(f\"shards.py: no test of",
+     "test_shards", "test_a_piece_of_a_program_that_cannot_be_listed_fails_and_never_passes_empty"),
+    # A piece runs a name as a filter, so one test also runs every test whose name contains it.
+    (CI + "shards.py", '"--", "--exact", *batch]', '"--", *batch]',
+     "test_shards", "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails"),
+    # The names that do not fill a last batch are dropped.
+    (CI + "shards.py", "    if batch:\n        yield batch", "    if False:\n        yield batch",
+     "test_shards", ("test_names_are_batched_to_fit_a_command_line_and_none_is_lost",
+                     "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails")),
+    # A failing batch of a piece is forgotten, so the piece passes.
+    (CI + "shards.py", "        bad += bool(subprocess.run(line, cwd=antt_dir).returncode)", "        subprocess.run(line, cwd=antt_dir)",
+     "test_shards", "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails"),
+    # A program that can be cut stays out of the pull request's shards, as before.
+    (CI + "shards.py", "if sec > HEAVY_SECONDS and pieces_of(u, timings) == 1}", "if sec > HEAVY_SECONDS}",
+     "test_shards", "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue"),
+    # The pieces are weighed as the whole program, so they all land on one shard.
+    (CI + "shards.py", "known.get(whole(u)[0], default) / whole(u)[2]", "known.get(whole(u)[0], default)",
+     "test_shards", "test_the_pieces_weigh_what_the_program_weighs"),
+    # No test is ever kept as slow.
+    (CI + "timings.py", "float(m.group(2)) >= SLOW_TEST:", "float(m.group(2)) >= 10 ** 9:",
+     "test_timings", "test_the_slow_tests_of_a_program_are_kept_by_name_and_the_quick_ones_are_not"),
+    # The counts of tests are not written.
+    (CI + "timings.py", "            tests[current] = tests.get(current, 0) + int(m.group(1))", "            pass",
+     "test_timings", "test_the_tests_of_each_program_are_counted_for_the_cutting_of_long_ones"),
     # --- workflow_rules.py
     (CI + "workflow_rules.py", r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$"', r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{7,40}$"',
      "test_workflow_rules", "test_an_action_pinned_to_a_short_commit_is_refused"),
