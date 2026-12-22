@@ -32,6 +32,18 @@ STACK = os.path.dirname(os.path.abspath(__file__))
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ("vulkan", "vulkan/src/spirv.rs",
+     "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 188;", "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 186;",
+     "spirv_instructions_and_decorations_are_valid"),
+    ("vulkan", "vulkan/src/spirv.rs",
+     "const OP_U_LESS_THAN: u16 = 176;", "const OP_U_LESS_THAN: u16 = 177;",
+     "spirv_instructions_and_decorations_are_valid"),
+    ("vulkan", "vulkan/src/spirv.rs",
+     "&[pc_struct_ty, 1, DEC_OFFSET, 4],", "&[pc_struct_ty, 1, DEC_OFFSET, 0],",
+     "spirv_instructions_and_decorations_are_valid"),
+    ("vulkan", "vulkan/src/runtime.rs",
+     "if groups > max_work_groups_x {", "if groups > max_work_groups_x.saturating_add(1) {",
+     "dispatch_limits_reject_oversized_inputs"),
     ("gpu-core", "gpu-core/src/launch.rs",
      "|| threads > MAX_BLOCK_THREADS {", "{",
      "a_launch_over_items_rounds_up_to_whole_blocks"),
