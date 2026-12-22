@@ -949,3 +949,4 @@ files:
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test drive-letter URIs (#289), semantic tokens for unopened documents and hover format negotiation"}
   - {"path": "rattle/reference/mounts/generate.sh", "change": "edited", "why": "Keep license headers when regenerating and use portable awk and sed syntax"}
   - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "Copy the parser's BeforeBound constructor into the reference mount"}
+  - {"path": "antt/crates/antt/tests/small_texts/found.txt", "change": "edited", "why": "Two texts that import one operator with two fixities leave the pack: antt-elab now refuses them (E172) and a pack cannot mark a refused file"}

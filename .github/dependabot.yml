@@ -1,10 +1,22 @@
-# Keeps the SHA-pinned Actions current: a weekly PR bumps the pin and its version comment.
+# A weekly pull request bumps the pinned actions (the pin and its version comment) and the Rust
+# dependencies; nothing merges by itself. A new release waits a week before it is proposed.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /antt
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
         patterns: ["*"]

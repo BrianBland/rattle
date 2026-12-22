@@ -1,0 +1,64 @@
+# What the pull request says about itself: a change to the trusted base explains why it is sound
+# (`## Soundness`), an AI disclosure names the harness and the exact model, and no commit adds a
+# key or token. It runs again when the description is edited, so adding a section is enough.
+#
+# The scripts come from the BASE of the change, never from the change; its commits are only read
+# as data by git. It has no secrets and no write permission, so it is safe for forks.
+#
+# In the merge queue there is no description: the job passes at once and says so, so that the
+# required check always reports.
+name: description
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+concurrency:
+  group: description-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  description:
+    name: description
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Nothing to read in the merge queue
+        if: ${{ github.event_name == 'merge_group' }}
+        run: echo "A merge group has no description; the pull requests in it were judged when they were queued."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Fetch the change's commits as data
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --quiet --filter=blob:none origin "+refs/pull/$PR/head:refs/pr/head"
+      - name: A change to the trusted base says why it is sound
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 -B .github/scripts/trusted_base.py "$BASE" refs/pr/head
+      - name: An AI disclosure names the harness and the exact model
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 -B .github/scripts/model_declaration.py "$BASE" refs/pr/head
+      - name: No key, token or key file in any commit of the change
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 -B .github/scripts/no_secrets.py "$BASE" refs/pr/head

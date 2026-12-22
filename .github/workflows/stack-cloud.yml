@@ -6,8 +6,7 @@ name: stack cloud
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: stack-cloud-${{ github.ref }}
@@ -15,6 +14,8 @@ concurrency:
 
 jobs:
   container:
+    permissions:
+      contents: read
     name: container (${{ matrix.name }})
     strategy:
       fail-fast: false

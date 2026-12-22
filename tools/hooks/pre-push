@@ -19,3 +19,7 @@ changed=$(git -C "$top" diff --name-only ${base:-HEAD~1} HEAD)
 if grep -q '^antt/.*\.rs$' <<< "$changed"; then
   (cd "$top/antt" && cargo fmt --all --check > /dev/null) || { echo "pre-push: run (cd antt && cargo fmt --all)" >&2; exit 1; }
 fi
+# A planted bug in the CI tools must still fail its named tests, or those tests stopped guarding it.
+if grep -qE '^(\.github/workflows/|tools/ci/)' <<< "$changed"; then
+  python3 -B "$top/tools/ci/controls.py" > /dev/null 2>&1 || { echo "pre-push: a planted bug in the CI tools was not caught; run python3 -B tools/ci/controls.py" >&2; exit 1; }
+fi
