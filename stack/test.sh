@@ -62,6 +62,7 @@ CRATES=(
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
   "deploy:deploy:"
   "serverless:serverless:http,json,server,client"
+  "azure-blob:azure_blob:crypto,datetime,client"
 )
 
 # A typo must not report success without running any tests. Check the

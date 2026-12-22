@@ -22,6 +22,8 @@ words:
   - {"word": "app", "meaning": "An application"}
   - {"word": "assets", "meaning": "Static files an app serves"}
   - {"word": "auth", "meaning": "Authentication"}
+  - {"word": "azure", "meaning": "Microsoft Azure, a cloud"}
+  - {"word": "blob", "meaning": "A blob in Azure Blob Storage, a named piece of data"}
   - {"word": "cargo", "meaning": "Rust's package tool; ours is run through it"}
   - {"word": "checked", "meaning": "Checked by a proof or test"}
   - {"word": "choice", "meaning": "A choice between rules"}
