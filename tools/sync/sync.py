@@ -25,7 +25,7 @@ Exit status: 0 merged cleanly, 1 conflicts (every conflicted path is printed; th
 made with the conflict markers in it, so that you can finish by hand), 2 could not start (a
 revision that does not exist, an unknown option, a branch that already exists, a git failure).
 
-Standard library only; Python 3.9 or newer; git 2.38 or newer (merge-tree --write-tree).
+Standard library only; Python 3.9 or newer; git 2.40 or newer (merge-tree --write-tree --merge-base).
 """
 import json
 import os
@@ -120,11 +120,20 @@ def sync(rev, cwd=ROOT, table=None, branch=None, dry=False, out=print, ours="HEA
     for p in watched:
         what = "new" if p not in old else "deleted" if p not in new else "changed"
         out(f"{what} on their side, taken: {p}  (read it before you push: it may need a budget or a bot we do not have)")
-    merged = git("merge-tree", "--write-tree", "--no-messages", f"--merge-base={base_tree}", head + "^{tree}", their_tree,
+    # merge-tree takes commits, not trees: give each tree a commit of its own, with no parent. They are
+    # loose objects that nothing refers to; `git gc` removes them.
+    env = {"GIT_AUTHOR_NAME": os.environ.get("GIT_AUTHOR_NAME", "sync"), "GIT_AUTHOR_EMAIL": os.environ.get("GIT_AUTHOR_EMAIL", "sync@localhost"),
+           "GIT_COMMITTER_NAME": os.environ.get("GIT_COMMITTER_NAME", "sync"), "GIT_COMMITTER_EMAIL": os.environ.get("GIT_COMMITTER_EMAIL", "sync@localhost")}
+    tree_of_head = git("rev-parse", head + "^{tree}", cwd=cwd).stdout.decode().strip()
+    base_c, ours_c, theirs_c = (git("commit-tree", t, cwd=cwd, env=env, data=b"tree for merge-tree\n").stdout.decode().strip()
+                                for t in (base_tree, tree_of_head, their_tree))
+    merged = git("merge-tree", "--write-tree", "--no-messages", f"--merge-base={base_c}", ours_c, theirs_c,
                  cwd=cwd, check=False)
     lines = merged.stdout.decode("utf8", "surrogateescape").split("\n")
     if merged.returncode not in (0, 1) or not lines[0]:
         out("sync: git merge-tree failed: " + merged.stderr.decode("utf8", "replace").strip())
+        if b"merge-base" in merged.stderr:
+            out("sync: this needs git 2.40 or newer (git --version)")
         return 2
     # Line 0 is the tree, then one line "MODE SHA STAGE<TAB>PATH" for each stage of each conflicted file.
     tree, conflicts = lines[0], sorted({l.split("\t", 1)[1] for l in lines[1:] if "\t" in l})
@@ -138,8 +147,6 @@ def sync(rev, cwd=ROOT, table=None, branch=None, dry=False, out=print, ours="HEA
     if git("rev-parse", "--verify", "-q", ref, cwd=cwd, check=False).returncode == 0:
         out(f"sync: branch {name} exists; it is never moved. Delete it or pass --branch=OTHER")
         return 2
-    env = {"GIT_AUTHOR_NAME": os.environ.get("GIT_AUTHOR_NAME", "sync"), "GIT_AUTHOR_EMAIL": os.environ.get("GIT_AUTHOR_EMAIL", "sync@localhost"),
-           "GIT_COMMITTER_NAME": os.environ.get("GIT_COMMITTER_NAME", "sync"), "GIT_COMMITTER_EMAIL": os.environ.get("GIT_COMMITTER_EMAIL", "sync@localhost")}
     msg = f"Merge Open Rattle {theirs[:9]} in our layout\n\nTheir files moved to where ours live by tools/sync (docs/project/SYNC.md).\n"
     commit = git("commit-tree", tree, "-p", head, "-p", theirs, cwd=cwd, env=env, data=msg.encode()).stdout.decode().strip()
     git("update-ref", ref, commit, "0" * len(commit), cwd=cwd)  # the zero id: only if the branch is still absent
