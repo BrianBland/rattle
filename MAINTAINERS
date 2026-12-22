@@ -7,11 +7,12 @@ against the F: lines below. .github/CODEOWNERS is what GitHub enforces; this
 file is the human map, and `python3 .github/scripts/codeowners.py --check`
 fails when the two drift apart.
 
-Who decides: the core team, @rattle-foundation/core, by simple majority, with
-@AlxcBTW as its lead (GOVERNANCE.md). Every area below is looked after by the
-team and not by one person, so nobody has a path of their own. Nobody else is
-named here: a person is added by the process in GOVERNANCE.md, with their
-agreement.
+Who decides: the core team, @rattle-foundation/core, by simple majority
+(GOVERNANCE.md). Every area below is looked after by the team and not by one
+person, so nobody has a path of their own.
+Core team: @AlxcBTW (lead) @DavidNiessen @PrivacyOnion
+
+A person is added by the process in GOVERNANCE.md, with their agreement.
 
 Want to help look after an area? Contribute to it for a while, then ask the
 team to add you. Areas marked "Orphan" have nobody working on them: the best
