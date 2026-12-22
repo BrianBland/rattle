@@ -1,0 +1,209 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// One function for each integer type, for the checker of calls in `reference/calls`.
+#![targets("x86_64-linux")]
+
+pub fn sum_u8(a: u8, b: u8) -> u8
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_u8(a: u8) -> u8
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_u8(a: u8) -> u8
+    requires { (a < 50) }
+{
+    sum_u8(a, a)
+}
+
+pub fn sum_u16(a: u16, b: u16) -> u16
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_u16(a: u16) -> u16
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_u16(a: u16) -> u16
+    requires { (a < 50) }
+{
+    sum_u16(a, a)
+}
+
+pub fn sum_u32(a: u32, b: u32) -> u32
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_u32(a: u32) -> u32
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_u32(a: u32) -> u32
+    requires { (a < 50) }
+{
+    sum_u32(a, a)
+}
+
+pub fn sum_u64(a: u64, b: u64) -> u64
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_u64(a: u64) -> u64
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_u64(a: u64) -> u64
+    requires { (a < 50) }
+{
+    sum_u64(a, a)
+}
+
+pub fn sum_u128(a: u128, b: u128) -> u128
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_u128(a: u128) -> u128
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_u128(a: u128) -> u128
+    requires { (a < 50) }
+{
+    sum_u128(a, a)
+}
+
+pub fn sum_i8(a: i8, b: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_i8(a: i8) -> i8
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_i8(a: i8) -> i8
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_i8(a, a)
+}
+
+pub fn sum_i16(a: i16, b: i16) -> i16
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_i16(a: i16) -> i16
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_i16(a: i16) -> i16
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_i16(a, a)
+}
+
+pub fn sum_i32(a: i32, b: i32) -> i32
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_i32(a: i32) -> i32
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_i32(a: i32) -> i32
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_i32(a, a)
+}
+
+pub fn sum_i64(a: i64, b: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_i64(a: i64) -> i64
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_i64(a: i64) -> i64
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_i64(a, a)
+}
+
+pub fn sum_i128(a: i128, b: i128) -> i128
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_i128(a: i128) -> i128
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_i128(a: i128) -> i128
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_i128(a, a)
+}
+
+pub fn sum_usize(a: usize, b: usize) -> usize
+    requires { (a < 50) × (b < 50) }
+{
+    a + b
+}
+
+pub fn clamp_usize(a: usize) -> usize
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_usize(a: usize) -> usize
+    requires { (a < 50) }
+{
+    sum_usize(a, a)
+}
+
+pub fn sum_isize(a: isize, b: isize) -> isize
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) × (pos 0 ≤ℤ b) × (b <ℤ pos 50) }
+{
+    a + b
+}
+
+pub fn clamp_isize(a: isize) -> isize
+{
+    if a < 100 { a } else { 100 }
+}
+
+pub fn twice_isize(a: isize) -> isize
+    requires { (pos 0 ≤ℤ a) × (a <ℤ pos 50) }
+{
+    sum_isize(a, a)
+}

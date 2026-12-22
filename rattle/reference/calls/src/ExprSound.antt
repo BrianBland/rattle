@@ -1,0 +1,209 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The normal form of an expression or block says what evaluating it does, as in `RattleValidate.ExprSound`.
+from Prim.Native.Nat use ℕ
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.types use AndAnd, OrOr
+from RattleCalls.Relation use
+    Goes, Linked, Outcome, Rel, RelAll, RelSV, apply_sound, arrive, call_sound, cast_res, goes_seq, lit_sound, rel_cons,
+    rel_stable, relsv_stable, settle_sound
+from RattleCalls.Source use Calls, annotated, call_named, core_type, eval_all, eval_block, eval_expr, literal_value
+from RattleCalls.SourceNormal use
+    NEnv, NSV, Normed, Table, nlookup, norm_all, norm_annotated, norm_apply, norm_block, norm_call, norm_expr, norm_lit,
+    norm_settle, ntyped
+from RattleCalls.Steps use Machine, Step, exec
+from RattleLanguage.Value use Value
+from RattleValidate.Normal use Fresh, Temps, then_option, then_some
+from RattleValidate.Result use Result, bind, ok
+from RattleValidate.Source use Env, SV, bound_name, is_end, lookup, single_name, typed
+from RattleValidate.SrcNorm use cop_of_token
+from RattleValidate.SrcSound use cop_token
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+mod _ (m : Machine) (calls : Calls) (table : Table) (linked : Linked m calls table) where
+  abbrev pub BlockIH : Ast (Sort.many Sort.statement) → List Value → Type 0
+  BlockIH rest args =
+      (nenv : NEnv) (env : Env) (t : Temps) (n : ℕ) → Rel m args t nenv env → Fresh t n → (y : Normed) →
+      norm_block m.word table nenv n rest ≡ some y → Outcome m args t n y.0 y.2 y.1 (eval_block m.word calls env rest)
+
+  pub out_ok : (args : List Value) (t : Temps) (n : ℕ) (steps : List Step) (k : ℕ) (v : NSV) (res : Result SV) →
+      Outcome m args t n steps k v res → Outcome m args t n steps k v (bind res (λ s. ok s))
+  out_ok args t n steps k v res (inl f) = inl (f.0, grind (f.1))
+  out_ok args t n steps k v res (inr q) = inr (q.0, q.1, q.2, q.3, q.4, grind (q.5))
+
+  pub out_seq : {res : Result SV} {f : SV → Result SV} (args : List Value) (t : Temps) (n : ℕ) (xs : List Step) (k1 : ℕ)
+      (v1 : NSV) (ys : List Step) (k2 : ℕ) (v2 : NSV) → Outcome m args t n xs k1 v1 res →
+      ((t1 : Temps) → exec m args t n xs ≡ ok (t1, k1) → Fresh t1 k1 → (s1 : SV) → RelSV m args t1 v1 s1 →
+        res ≡ ok s1 → Outcome m args t1 k1 ys k2 v2 (f s1)) →
+      Outcome m args t n (xs ++ ys) k2 v2 (bind res f)
+  out_seq {res} {f} args t n xs k1 v1 ys k2 v2 o next =
+      goes_seq m {A = SV} {B = SV} {R = λ t' s. RelSV m args t' v1 s} {Q = λ t' s. RelSV m args t' v2 s} {res = res} {f = f}
+        args t n xs k1 ys k2 o next
+
+  pub eval_case2 : (e : Ast Sort.expr) (semi : Bool) (rest : Ast (Sort.many Sort.statement)) (nenv : NEnv) (env : Env)
+      (args : List Value) (t : Temps) (n : ℕ) → Rel m args t nenv env → Fresh t n → (r x : Normed) →
+      norm_expr m.word table nenv n e ≡ some x →
+      (cond (is_end rest) (cond semi none (some x))
+        (cond semi (then_option (norm_block m.word table nenv x.2 rest) λ y. some (x.0 ++ y.0, y.1, y.2)) none) ≡ some r) →
+      Outcome m args t n x.0 x.2 x.1 (eval_expr m.word calls env e) → BlockIH rest args →
+      Outcome m args t n r.0 r.2 r.1 (eval_block m.word calls env (Ast.cons (Ast.evaluate e semi) rest))
+  eval_case2 e semi Ast.malformed nenv env args t n rel fresh r x hx h2 oe ih = grind
+  eval_case2 e false Ast.nil nenv env args t n rel fresh r x hx h2 oe ih =
+      arrive m x r (grind (h2)) args t n (out_ok args t n x.0 x.2 x.1 _ oe)
+  eval_case2 e true Ast.nil nenv env args t n rel fresh r x hx h2 oe ih = grind
+  eval_case2 e false (Ast.cons st rest') nenv env args t n rel fresh r x hx h2 oe ih = grind
+  eval_case2 e true (Ast.cons st rest') nenv env args t n rel fresh r x hx h2 oe ih =
+      let s = then_some (norm_block m.word table nenv x.2 (Ast.cons st rest')) (λ y. some (x.0 ++ y.0, y.1, y.2)) r h2 in
+      arrive m (x.0 ++ s.0.0, s.0.1, s.0.2) r (grind (s.2)) args t n
+        (out_seq args t n x.0 x.2 x.1 s.0.0 s.0.2 s.0.1 oe
+          (λ t1 hx1 fr1 sv1 rs1 e1.
+            ih nenv env t1 x.2 (rel_stable m args x.0 t n t1 x.2 fresh hx1 nenv env rel) fr1 s.0 s.1))
+
+  pub annot_sound : (args : List Value) (t : Temps) (ty : Ast (Sort.maybe Sort.type)) (w v : NSV) (sv : SV) →
+      norm_annotated m.word ty w ≡ some v → RelSV m args t w sv →
+      (sv2 : SV) × (annotated m.word ty sv ≡ ok sv2) × RelSV m args t v sv2
+  annot_sound args t Ast.none w v sv h rs = let p : w ≡ v = grind (h) in rw⁻¹ p (sv, refl, rs)
+  annot_sound args t (Ast.some ty') w v sv h rs =
+      let s1 = then_some (core_type ty') (λ c. then_option (norm_settle m.word c w) λ o. some (ntyped c o)) v h in
+      let s2 = then_some (norm_settle m.word s1.0 w) (λ o. some (ntyped s1.0 o)) v s1.2 in
+      let st = settle_sound m args t s1.0 w sv s2.0 s2.1 rs in
+      let p : ntyped s1.0 s2.0 ≡ v = grind (s2.2) in
+      rw⁻¹ p (typed st.0, grind (s1.1, st.2), (st.0, st.1, refl, st.3))
+  annot_sound args t ty w v sv h rs = grind
+
+  pub eval_let : (pattern : Ast Sort.pat) (ty : Ast (Sort.maybe Sort.type)) (e : Ast Sort.expr)
+      (rest : Ast (Sort.many Sort.statement)) (nenv : NEnv) (env : Env)
+      (args : List Value) (t : Temps) (n : ℕ) → Rel m args t nenv env → Fresh t n → (r : Normed) →
+      norm_block m.word table nenv n (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest) ≡ some r →
+      ((x : Normed) → norm_expr m.word table nenv n e ≡ some x → Outcome m args t n x.0 x.2 x.1 (eval_expr m.word calls env e)) →
+      BlockIH rest args →
+      Outcome m args t n r.0 r.2 r.1 (eval_block m.word calls env (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest))
+  eval_let pattern ty e rest nenv env args t n rel fresh r h oe ih =
+      let s1 = then_some (bound_name pattern)
+        (λ name. then_option (norm_expr m.word table nenv n e) λ x. then_option (norm_annotated m.word ty x.1) λ v.
+          then_option (norm_block m.word table ((name, v) ∷ nenv) x.2 rest) λ y. some (x.0 ++ y.0, y.1, y.2)) r h in
+      let s2 = then_some (norm_expr m.word table nenv n e)
+        (λ x. then_option (norm_annotated m.word ty x.1) λ v.
+          then_option (norm_block m.word table ((s1.0, v) ∷ nenv) x.2 rest) λ y. some (x.0 ++ y.0, y.1, y.2)) r s1.2 in
+      let s3 = then_some (norm_annotated m.word ty s2.0.1)
+        (λ v. then_option (norm_block m.word table ((s1.0, v) ∷ nenv) s2.0.2 rest) λ y. some (s2.0.0 ++ y.0, y.1, y.2)) r s2.2 in
+      let s4 = then_some (norm_block m.word table ((s1.0, s3.0) ∷ nenv) s2.0.2 rest)
+        (λ y. some (s2.0.0 ++ y.0, y.1, y.2)) r s3.2 in
+      arrive m (s2.0.0 ++ s4.0.0, s4.0.1, s4.0.2) r (grind (s4.2)) args t n
+        (cast_res m args t n (s2.0.0 ++ s4.0.0) s4.0.2 s4.0.1 (grind (s1.1))
+          (out_seq {f = λ value. bind (annotated m.word ty value) (λ settled. eval_block m.word calls ((s1.0, settled) ∷ env) rest)}
+            args t n s2.0.0 s2.0.2 s2.0.1 s4.0.0 s4.0.2 s4.0.1 (oe s2.0 s2.1)
+            (λ t1 hx1 fr1 sv1 rs1 e1.
+              let an = annot_sound args t1 ty s2.0.1 s3.0 sv1 s3.1 rs1 in
+              cast_res m args t1 s2.0.2 s4.0.0 s4.0.2 s4.0.1 (grind (an.1))
+                (ih ((s1.0, s3.0) ∷ nenv) ((s1.0, an.0) ∷ env) t1 s2.0.2
+                  (rel_cons m args t1 nenv env s1.0 s3.0 an.0 (rel_stable m args s2.0.0 t n t1 s2.0.2 fresh hx1 nenv env rel) an.2)
+                  fr1 s4.0 s4.1))))
+
+  pub all_cons : (args : List Value) (t : Temps) (n : ℕ) (steps : List Step) (k : ℕ) (v : NSV) (vs : List NSV) (s : SV)
+      (res : Result (List SV)) → Fresh t n → RelSV m args t v s →
+      Goes m args t n steps k (λ t' ss. RelAll m args t' vs ss) res →
+      Goes m args t n steps k (λ t' ss. RelAll m args t' (v ∷ vs) ss) (bind res λ ss. ok (s ∷ ss))
+  all_cons args t n steps k v vs s res fresh rs (inl g) = inl (g.0, grind (g.1))
+  all_cons args t n steps k v vs s res fresh rs (inr q) =
+      inr (q.0, q.1, q.2, s ∷ q.3, (relsv_stable m args steps t n q.0 k fresh q.1 v s rs, q.4), grind (q.5))
+
+  abbrev mutual
+    pub expr_sound : (e : Ast Sort.expr) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) →
+        Rel m args t nenv env → Fresh t n → (r : Normed) → norm_expr m.word table nenv n e ≡ some r →
+        Outcome m args t n r.0 r.2 r.1 (eval_expr m.word calls env e)
+    expr_sound (Ast.literal token) nenv env args t n rel fresh r h =
+      let s1 = then_some (literal_value token) (λ l. then_option (norm_lit m.word l) λ v. some ([], v, n)) r h in
+      let s2 = then_some (norm_lit m.word s1.0) (λ v. some ([], v, n)) r s1.2 in
+      let ls = lit_sound m args t s1.0 s2.0 s2.1 in
+      arrive m ([], s2.0, n) r (grind (s2.2)) args t n (inr (t, refl, fresh, ls.0, ls.2, grind (s1.1, ls.1)))
+    expr_sound (Ast.named path) nenv env args t n rel fresh r h =
+      let s1 = then_some (single_name path) (λ name. then_option (nlookup name nenv) λ v. some ([], v, n)) r h in
+      let s2 = then_some (nlookup s1.0 nenv) (λ v. some ([], v, n)) r s1.2 in
+      let lk = (rel s1.0).0 s2.0 s2.1 in
+      arrive m ([], s2.0, n) r (grind (s2.2)) args t n (inr (t, refl, fresh, lk.0, lk.2, grind (s1.1, lk.1)))
+    expr_sound (Ast.block statements) nenv env args t n rel fresh r h = block_sound statements nenv env args t n rel fresh r h
+    expr_sound (Ast.call (Ast.named path) arguments) nenv env args t n rel fresh r h =
+      let s1 = then_some (single_name path)
+        (λ name. then_option (norm_all m.word table nenv n arguments) λ q.
+          then_option (norm_call m.word table (nlookup name nenv) name q.1 q.2) λ a. some (q.0 ++ a.0, a.1, a.2)) r h in
+      let s2 = then_some (norm_all m.word table nenv n arguments)
+        (λ q. then_option (norm_call m.word table (nlookup s1.0 nenv) s1.0 q.1 q.2) λ a. some (q.0 ++ a.0, a.1, a.2)) r s1.2 in
+      let s3 = then_some (norm_call m.word table (nlookup s1.0 nenv) s1.0 s2.0.1 s2.0.2)
+        (λ a. some (s2.0.0 ++ a.0, a.1, a.2)) r s2.2 in
+      arrive m (s2.0.0 ++ s3.0.0, s3.0.1, s3.0.2) r (grind (s3.2)) args t n
+        (cast_res m args t n (s2.0.0 ++ s3.0.0) s3.0.2 s3.0.1 (grind (s1.1))
+          (goes_seq m {A = List SV} {B = SV} {R = λ t' ss. RelAll m args t' s2.0.1 ss} {Q = λ t' s. RelSV m args t' s3.0.1 s}
+            {res = eval_all m.word calls env arguments} {f = λ found. call_named m.word calls (lookup s1.0 env) s1.0 found}
+            args t n s2.0.0 s2.0.2 s3.0.0 s3.0.2
+            (all_sound arguments nenv env args t n rel fresh s2.0 s2.1)
+            (λ t1 hx1 fr1 ss rs e1.
+              call_sound m calls table linked args t1 s2.0.2 (nlookup s1.0 nenv) (lookup s1.0 env) s1.0 s2.0.1 ss s3.0 fr1 rs
+                (rel s1.0).1 s3.1)))
+    expr_sound (Ast.binary left AndAnd right) nenv env args t n rel fresh r h = grind
+    expr_sound (Ast.binary left OrOr right) nenv env args t n rel fresh r h = grind
+    expr_sound (Ast.binary left op right) nenv env args t n rel fresh r h =
+      let s1 = then_some (norm_expr m.word table nenv n left)
+        (λ l. then_option (norm_expr m.word table nenv l.2 right) λ q. then_option (cop_of_token op) λ c.
+          then_option (norm_apply m.word c l.1 q.1 q.2) λ a. some (l.0 ++ (q.0 ++ a.0), a.1, a.2)) r h in
+      let s2 = then_some (norm_expr m.word table nenv s1.0.2 right)
+        (λ q. then_option (cop_of_token op) λ c.
+          then_option (norm_apply m.word c s1.0.1 q.1 q.2) λ a. some (s1.0.0 ++ (q.0 ++ a.0), a.1, a.2)) r s1.2 in
+      let s3 = then_some (cop_of_token op)
+        (λ c. then_option (norm_apply m.word c s1.0.1 s2.0.1 s2.0.2) λ a. some (s1.0.0 ++ (s2.0.0 ++ a.0), a.1, a.2)) r s2.2 in
+      let s4 = then_some (norm_apply m.word s3.0 s1.0.1 s2.0.1 s2.0.2)
+        (λ a. some (s1.0.0 ++ (s2.0.0 ++ a.0), a.1, a.2)) r s3.2 in
+      arrive m (s1.0.0 ++ (s2.0.0 ++ s4.0.0), s4.0.1, s4.0.2) r (grind (s4.2)) args t n
+        (out_seq args t n s1.0.0 s1.0.2 s1.0.1 (s2.0.0 ++ s4.0.0) s4.0.2 s4.0.1
+          (expr_sound left nenv env args t n rel fresh s1.0 s1.1)
+          (λ t1 hx1 fr1 sv1 rs1 e1.
+            out_seq args t1 s1.0.2 s2.0.0 s2.0.2 s2.0.1 s4.0.0 s4.0.2 s4.0.1
+              (expr_sound right nenv env args t1 s1.0.2 (rel_stable m args s1.0.0 t n t1 s1.0.2 fresh hx1 nenv env rel) fr1 s2.0 s2.1)
+              (λ t2 hx2 fr2 sv2 rs2 e2.
+                cast_res m args t2 s2.0.2 s4.0.0 s4.0.2 s4.0.1 (grind (cop_token op s3.0 s3.1))
+                  (apply_sound m args t2 s2.0.2 s3.0 s1.0.1 s2.0.1 sv1 sv2 s4.0 fr2
+                    (relsv_stable m args s2.0.0 t1 s1.0.2 t2 s2.0.2 fr1 hx2 s1.0.1 sv1 rs1) rs2 s4.1))))
+    expr_sound e nenv env args t n rel fresh r h = grind
+
+    pub all_sound : (es : Ast (Sort.many Sort.expr)) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) →
+        Rel m args t nenv env → Fresh t n → (r : List Step × List NSV × ℕ) → norm_all m.word table nenv n es ≡ some r →
+        Goes m args t n r.0 r.2 (λ t' ss. RelAll m args t' r.1 ss) (eval_all m.word calls env es)
+    all_sound Ast.nil nenv env args t n rel fresh r h =
+        let p : ([], [], n) ≡ r = grind (h) in rw⁻¹ p (inr (t, refl, fresh, [], tt, refl))
+    all_sound (Ast.cons e rest) nenv env args t n rel fresh r h =
+        let s1 = then_some (norm_expr m.word table nenv n e)
+          (λ x. then_option (norm_all m.word table nenv x.2 rest) λ y. some (x.0 ++ y.0, x.1 ∷ y.1, y.2)) r h in
+        let s2 = then_some (norm_all m.word table nenv s1.0.2 rest) (λ y. some (s1.0.0 ++ y.0, s1.0.1 ∷ y.1, y.2)) r s1.2 in
+        let p : (s1.0.0 ++ s2.0.0, s1.0.1 ∷ s2.0.1, s2.0.2) ≡ r = grind (s2.2) in
+        rw⁻¹ p (goes_seq m {A = SV} {B = List SV} {R = λ t' s. RelSV m args t' s1.0.1 s}
+          {Q = λ t' ss. RelAll m args t' (s1.0.1 ∷ s2.0.1) ss} {res = eval_expr m.word calls env e}
+          {f = λ v. bind (eval_all m.word calls env rest) λ vs. ok (v ∷ vs)}
+          args t n s1.0.0 s1.0.2 s2.0.0 s2.0.2
+          (expr_sound e nenv env args t n rel fresh s1.0 s1.1)
+          (λ t1 hx1 fr1 sv rs e1.
+            all_cons args t1 s1.0.2 s2.0.0 s2.0.2 s1.0.1 s2.0.1 sv (eval_all m.word calls env rest) fr1 rs
+              (all_sound rest nenv env args t1 s1.0.2 (rel_stable m args s1.0.0 t n t1 s1.0.2 fresh hx1 nenv env rel) fr1
+                s2.0 s2.1)))
+    all_sound es nenv env args t n rel fresh r h = grind
+
+    pub block_sound : (stmts : Ast (Sort.many Sort.statement)) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps)
+        (n : ℕ) → Rel m args t nenv env → Fresh t n → (r : Normed) → norm_block m.word table nenv n stmts ≡ some r →
+        Outcome m args t n r.0 r.2 r.1 (eval_block m.word calls env stmts)
+    block_sound Ast.nil nenv env args t n rel fresh r h = grind
+    block_sound (Ast.cons (Ast.evaluate e semi) rest) nenv env args t n rel fresh r h =
+        let s1 = then_some (norm_expr m.word table nenv n e)
+          (λ x. cond (is_end rest) (cond semi none (some x))
+            (cond semi (then_option (norm_block m.word table nenv x.2 rest) λ y. some (x.0 ++ y.0, y.1, y.2)) none)) r h in
+        eval_case2 e semi rest nenv env args t n rel fresh r s1.0 s1.1 s1.2
+          (expr_sound e nenv env args t n rel fresh s1.0 s1.1)
+          (λ nenv' env' t1 n1 rel1 fr1 y hy. block_sound rest nenv' env' args t1 n1 rel1 fr1 y hy)
+    block_sound (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest) nenv env args t n rel fresh r h =
+        eval_let pattern ty e rest nenv env args t n rel fresh r h
+          (λ x hx. expr_sound e nenv env args t n rel fresh x hx)
+          (λ nenv' env' t1 n1 rel1 fr1 y hy. block_sound rest nenv' env' args t1 n1 rel1 fr1 y hy)
+    block_sound stmts nenv env args t n rel fresh r h = grind
