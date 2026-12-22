@@ -35,6 +35,9 @@ _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 _DIGITS = "0123456789"
 _HEX = "0123456789abcdef"
 
+# Windows opens these as devices, not files, in any folder.
+_DEVICES = ["con", "prn", "aux", "nul"] + ["com%d" % n for n in range(10)] + ["lpt%d" % n for n in range(10)]
+
 # What a crate may set, with the type of each. `rattle_library` describes them.
 _SETTINGS = {
     "axioms": "list",
@@ -260,6 +263,8 @@ def _crates_impl(mctx):
             what = "the package `%s` of %s" % (name, file)
             if name[:1] not in _LETTERS.elems() or not _consists_of(name, _LETTERS + _DIGITS + "_-"):
                 fail("%s needs a name of lowercase letters, digits, underscores and dashes that starts with a letter" % what)
+            if name in _DEVICES:
+                fail("%s has the name of a device of Windows" % what)
             crate_name = name.replace("-", "_")
             if crate_name in library:
                 fail("%s has the name of a crate in Rattle's library" % what)

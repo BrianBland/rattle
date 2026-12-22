@@ -238,6 +238,7 @@ refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename La
 refuses 'a name of lowercase letters, digits, underscores and dashes' 'rename 2larger'
 refuses 'both normalize to the crate name `a_b`' 'set_key Rattle.json "packages" "a-b" '\''{"version": "0.1.0", "path": "larger"}'\''; set_key Rattle.json "packages" "a_b" '\''{"version": "0.1.0", "path": "larger"}'\'''
 refuses "has the name of a crate in Rattle's library" 'rename core'
+refuses 'has the name of a device of Windows' 'rename con'
 refuses 'so use `crates.from_file` once' 'echo '\''crates.from_file(file = "//:Rattle.json")'\'' >> MODULE.bazel'
 refuses 'the module `other` uses cargo rattle' 'mkdir other
   sed "s/^\"\"\".*/module(name = \"other\")/; /^use_repo/d" MODULE.bazel > other/MODULE.bazel

@@ -170,6 +170,43 @@ class Apart(Base):
         code, _, err = self.run_in(folder, "build", "--compiler", str(self.compiler))
         self.refused(code, err, "my-app", "my_app")
 
+    def test_vendor_compares_the_program_itself_with_its_packages(self):
+        folder = self.program(["my-app"], name="my_app")
+        code, _, err = self.run_in(folder, "vendor")
+        self.refused(code, err, "my-app", "my_app")
+        self.assertFalse((folder / "vendor").exists())
+
+    def test_vendor_compares_each_member_of_a_workspace_with_its_packages(self):
+        package_folder(self.work, "my-app")
+        root = self.work / "ws"
+        write(root / "Rattle.json", json.dumps({"workspace": {"members": ["m"]}}))
+        write(root / "m" / "src" / "lib.rt", "pub fn f() {}\n")
+        write(root / "m" / "Rattle.json", json.dumps({
+            "name": "my_app", "version": "0.1.0", "crates": {"my_app": {"path": ".", "deps": ["std"]}},
+            "packages": {"my-app": {"version": "0.1.0", "path": "../../my-app"}}}))
+        code, _, err = self.run_in(root, "vendor")
+        self.refused(code, err, "my-app", "my_app")
+        self.assertFalse((root / "vendor").exists())
+
+    def requiring(self, *names):
+        """A program with the package `a-b` and a package `needs`, which requires NAMES."""
+        folder = self.program(["a-b", "needs"])
+        file = self.work / "needs" / "Rattle.json"
+        manifest = json.loads(file.read_text(encoding="utf-8"))
+        write(file, json.dumps(dict(manifest, requires={name: "0.1.0" for name in names})))
+        return folder
+
+    def test_a_lock_names_the_other_spelling_of_what_is_missing(self):
+        code, _, err = self.run_in(self.requiring("a_b"), "lock")
+        self.assertEqual(code, 1, err)
+        self.assertIn("`packages` has no a_b (did you mean `a-b`?)", err)
+
+    def test_a_build_refuses_a_package_that_requires_both_spellings(self):
+        folder = self.requiring("a-b", "a_b")
+        code, _, err = self.run_in(folder, "build", "--compiler", str(self.compiler))
+        self.refused(code, err)
+        self.assertEqual(self.fake.calls, [])
+
     def test_metadata_tree_and_lock_refuse_both_spellings_too(self):
         folder = self.program(["a-b", "a_b"])
         for command in ("metadata", "tree", "lock"):

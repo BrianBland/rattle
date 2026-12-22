@@ -96,8 +96,8 @@ contract, and a `main` that calls it and is marked `#[unconfined]`, because it p
 ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib` writes
 `src/lib.rt` instead, and `init [PATH]` does the same in a folder that exists, keeping the files that
 are there (it writes `proofs/Lib.antt` only where it also writes the source, and never over a `proofs/` that exists): without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
-library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters and digits, starting with a letter (`--name` gives one
-when the folder's name is not).
+library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters, digits, `-` and `_`, starting with a letter (`--name` gives one
+when the folder's name is not). The crate of `my-app` is `my_app`, as in Cargo.
 
 **Which compiler.** In this order: `--compiler PATH` (the folder, or its `rattle`), `$RATTLE_COMPILER`
 (the same variable that `test --doc` and `bench` read), the `rattle` on `PATH` (with `std/` beside it,
@@ -819,17 +819,19 @@ Where it differs from Cargo, and why:
 
 ## Design notes
 
-- **Package names are crate names.** `crates.bzl` accepts lowercase letters
-  and digits starting with a letter; dashes (the `rattle-*` repo convention)
-  are refused, so a package is named by its crate, not by its repo. `pack`
-  says so when it refuses.
+- **A crate is named by its package.** A package name is lowercase letters, digits, `-` and `_`,
+  starting with a letter, and the names of Windows' devices (`con`, `nul`) are refused. In a crate's
+  name each `-` is a `_`, as in Cargo, so `a-b` and `a_b` are one name: a program, a lock file, a
+  workspace and `requires` hold only one of them, and it is not the program's own. There is no
+  `package = "..."` to rename a dependency.
 - **`pack` checks the name and the version before it writes.** Both become the archive's file
-  name, so a name that is not lowercase letters and digits, or a version with a slash, a space
+  name, so a name that breaks the rule above, or a version with a slash, a space
   or a control character, is refused with a message. Whether the version is three numbers is
   the index's rule, and `publish` says so (`vers-form`).
 - **`pack` synthesises a manifest** from `rattle.toml` + `BUILD.bazel` when no
   `Rattle.json` is present, so an existing repo can be packed today without
-  first adopting the new format.
+  first adopting the new format. If no crate there fits the repo's name (a repo `rattle-json` with
+  the crate `json`), the package is named by its crate.
 - **Build wiring is excluded from packages.** `crates.bzl` regenerates the
   build file from the manifest, so a package carries none: `pack` skips
   `BUILD.bazel`, `.bzl` files, and workspace metadata (plus `.git`).

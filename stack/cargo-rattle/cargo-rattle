@@ -995,6 +995,8 @@ def workspace_packages(ws):
         listed = member.data.get("packages", {})
         if type(listed) is not dict:
             die("`packages` of %s has to be an object" % member.manifest_path)
+        own = member.data.get("name")
+        _refuse_one_crate_twice(listed, member.manifest_path, own if type(own) is str else None)
         for name in sorted(listed):
             entry = listed[name]
             if type(entry) is not dict or type(entry.get("version")) is not str:
@@ -1312,8 +1314,10 @@ def _lock_problems(lock):
     for holder, requires in holders:
         for dep, want in sorted(requires.items()):
             if dep not in versions:
-                problems.append("%s requires %s %s, and `packages` has no %s"
-                                % (holder, dep, want, dep))
+                other = by_crate.get(crate_name_for(dep))
+                problems.append("%s requires %s %s, and `packages` has no %s%s"
+                                % (holder, dep, want, dep,
+                                   " (did you mean `%s`?)" % other if other else ""))
             elif version_satisfies(versions[dep], want) is not True:
                 problems.append("%s requires %s %s, and `packages` lists %s"
                                 % (holder, dep, want, versions[dep]))
@@ -1621,6 +1625,8 @@ def cmd_vendor(args):
         members = None
         if type(packages) is not dict:
             die("`packages` of %s has to be an object" % manifest_file)
+        own = data.get("name")
+        _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
     out = Path(args.path or VENDOR_FOLDER).resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
@@ -1628,24 +1634,17 @@ def cmd_vendor(args):
         check_locked(base, archives)
 
     problems, kept, todo = [], [], []
-    seen_crates = {}
     for name in sorted(packages):
         entry = packages[name]
-        cname = crate_name_for(name)
         if not _NAME_OK.match(name):
             problems.append((name, "that is not a package name (lowercase letters, digits, "
                              "underscores and dashes, starting with a letter)"))
-        elif cname in seen_crates:
-            problems.append((name, "it and `%s` both normalize to the crate name `%s`"
-                             % (seen_crates[cname], cname)))
         elif type(entry) is not dict or type(entry.get("version")) is not str:
             problems.append((name, "the entry needs a `version` text"))
         elif "path" in entry:
-            seen_crates[cname] = name
             folder = (root / str(entry["path"])).resolve()
             kept.append((name, entry, folder))
         elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
-            seen_crates[cname] = name
             todo.append((name, entry))
         else:
             problems.append((name, "the entry has neither `path` nor `url` with a `sha256`"))
@@ -5401,6 +5400,8 @@ def _crate_path(folder, text, where):
 
 
 def _read_crates(project, package, manifest, manifest_file):
+    if type(manifest.get("requires")) is dict:
+        _refuse_one_crate_twice(manifest["requires"], manifest_file, package.name)
     crates = manifest.get("crates")
     if type(crates) is not dict or not crates:
         die("`crates` of %s has to be an object with at least one crate" % manifest_file)

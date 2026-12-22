@@ -2429,6 +2429,12 @@ class PackageNames(unittest.TestCase):
         self.assertIn('crate_prefix = manifest["name"].replace("-", "_")', bzl)
         self.assertIn('crate_name = name.replace("-", "_")', bzl)
 
+    def test_crates_bzl_refuses_the_devices_that_crate_index_refuses(self):
+        bzl = (HERE.parents[1] / "rattle" / "bazel" / "crates.bzl").read_text(encoding="utf-8")
+        devices = re.search(r"^_DEVICES = (.+)$", bzl, re.M).group(1)
+        self.assertEqual(sorted(eval(devices)), sorted(B._WINDOWS_DEVICES))  # Starlark that is Python too
+        self.assertIn("if name in _DEVICES:", bzl)
+
 
 if __name__ == "__main__":
     unittest.main()
