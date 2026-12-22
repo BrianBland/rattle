@@ -325,7 +325,7 @@ Such a program can get a verdict, which is about the code that runs.
 - Any crate's macro may write `builtin # NAME`. With `option_env` or `with_tests`, the tokens after it count as the caller's own, so the macro can read or change the caller's variables.
 - A dependency can forge a test's entry, by exporting the name `__test_ID`.
 - If an argument changes a `&mut` through a raw pointer, a method that is called on it can get the new target. So can `+=` of a reference.
-- A derived `==` compares fields in their written order.
+- What is left of an array after a pattern is dropped in an order that goes by the elements which that pattern moved. In rustc, those count too that another pattern of the function moves, even one that never runs. A derived `==` compares fields in their written order.
 - A cast between raw pointers doesn't give `_` the other side's target, so later code can decide it, and a copy, a read or a write can have another size.
 - A `move` closure can reborrow captured `&mut`s in place of moving them, if the first arm of a `match` or element of an array is coerced to a later one's type. It then isn't `FnOnce`, so its captures drop at its scope's end, and not in its call.
 - A `move` closure doesn't capture a value that it only matches by an arm like `_ | None`, where `_` comes first, or by a range that takes every value, such as `0..=255`, so that value drops later, with its first owner.

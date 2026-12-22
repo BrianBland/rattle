@@ -74,6 +74,16 @@ fn main() {
         print!("body ");
     }
     end("around a named rest");
+    {
+        let [_, _, _none @ .., _, _, _, _] = six();
+        print!("body ");
+    }
+    end("around a named rest of nothing");
+    {
+        let [_, _b, _none @ .., _, _, _, _] = six();
+        print!("body ");
+    }
+    end("a named rest of nothing after one moved");
     parameter(six());
     end("parameter");
     match six() {

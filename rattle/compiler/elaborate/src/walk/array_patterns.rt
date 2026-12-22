@@ -291,7 +291,9 @@ impl<'a> Walk<'a> {
             let end = element_index(number, it.length);
             (self.skip_to(it, end, parts, kept), None)
         };
-        kept.push(self.need_of(part) != Need::Move);
+        // A variable for no elements doesn't come between those around it.
+        let is_moved = self.need_of(part) == Need::Move;
+        kept.push(!is_moved || count == Some(0));
         let (taken, after) = self.take_from(before, count);
         self.open.draft.set_slice_part(part, taken);
         parts.push(taken);
