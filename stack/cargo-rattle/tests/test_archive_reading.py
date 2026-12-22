@@ -83,6 +83,33 @@ class ArchiveReadingTests(unittest.TestCase):
             self.assertEqual(list(self.away.iterdir()), [])
             self.refused(data, "zip-feature")
 
+    def test_a_git_folder_in_an_archive_is_refused(self):
+        for name in (".git/config", ".GIT/config", "src/.git/config", ".gitmodules", "GIT~1/config"):
+            self.refused(archive([(TOP + "/" + name, b"", "[core]\n")]), "zip-name-git")
+        cargo_rattle.read_archive(archive([(TOP + "/.gitignore", b"", "target\n")]))
+
+    def test_a_bare_repository_in_an_archive_is_refused(self):
+        bare = [(TOP + "/vendor/x/" + n, b"", "x") for n in ("HEAD", "objects/k", "refs/k", "config")]
+        self.refused(archive(bare), "zip-name-git")
+        for name in ("HEAD", "objects/k"):  # a file called HEAD, or a folder called objects, is no repository
+            cargo_rattle.read_archive(archive([(TOP + "/docs/" + name, b"", "x")]))
+
+    def test_a_local_archive_is_read_by_the_names_that_every_reader_takes(self):
+        raw = TOP + "/Rattle.json"
+        data = archive(manifest_extra=unicode_path(raw, TOP + "/other.json"))
+        file = self.dir / "b.zip"
+        file.write_bytes(data)
+        self.assertEqual(cargo_rattle._archive_manifest(file, hashlib.sha256(data).hexdigest())[1], "unreadable")
+        good = archive()
+        file.write_bytes(good)
+        self.assertEqual(cargo_rattle._archive_manifest(file, hashlib.sha256(good).hexdigest())[1], "archive")
+
+    def test_every_entry_has_the_name_of_the_directory_in_its_own_header(self):
+        data = archive([(TOP + "/src/more.rt", b"", "pub fn g() {}\n")])
+        local = data.replace(TOP.encode() + b"/src/more.rt", TOP.encode() + b"/src/more.rx", 1)
+        self.assertNotEqual(local, data)
+        self.refused(local, "zip-feature")
+
     def test_the_manifest_has_no_second_name_either(self):
         raw = TOP + "/Rattle.json"
         self.refused(archive(manifest_extra=unicode_path(raw, TOP + "/other.json")), "zip-feature")

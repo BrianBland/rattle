@@ -150,7 +150,40 @@ class ProjectLinkTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.away.iterdir()], ["victim"])
         self.assertFalse((new / "Rattle.json").exists())
 
+    def test_a_link_to_the_package_root_does_not_walk_into_git(self):
+        (self.prog / ".git").mkdir()
+        (self.prog / ".git/config").write_text("[remote]\n")
+        (self.prog / "src/up").symlink_to("..", target_is_directory=True)
+        with self.assertRaises(SystemExit) as caught:
+            cargo_rattle.plain_sources(self.prog, self.prog / "src")
+        self.assertIn(".git", str(caught.exception))
+
+    def test_links_that_lead_to_each_other_are_refused_in_words(self):
+        (self.prog / "src/a").symlink_to("b")
+        (self.prog / "src/b").symlink_to("a")
+        # Python 3.11 and 3.12 raise for the loop and the command says so; later ones see a link to nothing.
+        try:
+            cargo_rattle.plain_sources(self.prog, self.prog / "src")
+        except SystemExit as stop:
+            self.assertIn("cannot be followed", str(stop))
+
+    def test_a_path_on_another_computer_is_refused(self):
+        for text in ("file:////host/share/a.zip", "file://///host/share/a.zip"):
+            with self.assertRaises(SystemExit):
+                cargo_rattle.file_url_path(text)
+        for text in ("//host/share", "\\\\host\\share"):
+            with self.assertRaises(SystemExit):
+                cargo_rattle.refuse_network_path(text)
+        self.assertEqual(cargo_rattle.file_url_path("file:///tmp/a.zip"), "/tmp/a.zip" if os.name != "nt" else "\\tmp\\a.zip")
+
     def test_pack_does_not_wait_for_a_pipe_in_place_of_a_manifest(self):
+        import signal
+
+        def give_up(*_):
+            raise AssertionError("pack waits for a pipe")
+        signal.signal(signal.SIGALRM, give_up)
+        signal.alarm(30)
+        self.addCleanup(signal.alarm, 0)
         (self.prog / "Rattle.json").unlink()
         for name in ("Rattle.json", "rattle.toml"):
             os.mkfifo(self.prog / name)

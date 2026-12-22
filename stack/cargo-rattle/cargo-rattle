@@ -147,7 +147,47 @@ def _skip(path, folder):
 def file_url_path(url):
     """The local path of a file:/// URL. Percent escapes are decoded, and on
     Windows `file:///C:/x` becomes `C:\\x`, not `/C:/x` (RFC 8089, appendix E.2)."""
-    return urllib.request.url2pathname(urlsplit(url).path)
+    raw = urlsplit(url).path
+    refuse_network_path(raw)  # Python on some systems turns `//host/x` into `/host/x`: look before it does
+    path = urllib.request.url2pathname(raw)
+    refuse_network_path(path)
+    return path
+
+
+def is_other_computer(text):
+    """Whether `text`, a path or the path of a `file:` address, names a share on another computer on Windows.
+    Both kinds of slash count there, so they are made one before the look, and the long form with a question
+    mark and UNC starts with two as well."""
+    return str(text).replace("\\", "/").startswith("//")
+
+
+def refuse_network_path(text):
+    """Ends the command if `text` is a path on another computer: opening it sends the user's credentials
+    there, and a manifest from a cloned project must not lead to one."""
+    if is_other_computer(text):
+        die("%s is a path on another computer, and a package is read from this one only" % text)
+
+
+def refuse_network_paths(data):
+    """The same for every place of a manifest or a lock that holds a path: a `path` anywhere in it, and the
+    `members` and `exclude` lists of a workspace."""
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key in ("path", "members", "exclude"):
+                for text in value if isinstance(value, list) else [value]:
+                    if isinstance(text, str):
+                        refuse_network_path(text)
+            refuse_network_paths(value)
+    elif isinstance(data, list):
+        for item in data:
+            refuse_network_paths(item)
+
+
+def _manifest_json(text):
+    """The JSON of a manifest or a lock, with no path in it that leads to another computer."""
+    data = json.loads(text)
+    refuse_network_paths(data)
+    return data
 
 
 def die(msg):
@@ -192,7 +232,9 @@ def write_plain(path, data):
 
 def read_json(path):
     with open(path, "rb") as f:
-        return json.load(f)
+        data = json.load(f)
+    refuse_network_paths(data)
+    return data
 
 
 def crate_names_from_build(root):
@@ -285,10 +327,11 @@ def pack_folder(folder):
         if _skip(path, folder):
             continue
         # Checked before anything is read: what a link leads to would be published with the package.
-        if is_link(path) and whole not in path.resolve().parents:
+        real = _resolved(path) if is_link(path) else path
+        if is_link(path) and whole not in real.parents:
             die("%s is a link that leads out of the package, to %s, and what is there would go into the "
-                "archive. Put the file itself there, or remove the link" % (path, path.resolve()))
-        if is_link(path) and holds_git(path.resolve().relative_to(whole)):
+                "archive. Put the file itself there, or remove the link" % (path, real))
+        if is_link(path) and holds_git(real.relative_to(whole)):
             die("%s leads into .git, which can hold a password for the remote, and what is there would go "
                 "into the archive. Remove the link" % path)
         if path.is_dir() or path == folder / MANIFEST:
@@ -697,7 +740,7 @@ def _read_root_manifest(folder):
     path = folder / MANIFEST
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = _manifest_json(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             die("%s is not valid JSON: %s" % (path, e))
         if type(data) is not dict:
@@ -725,18 +768,19 @@ def _package_info(manifest, where):
 
 
 def _archive_manifest(path, sha256):
-    """(manifest, status, note) of a local archive whose hash has to be SHA256."""
+    """(manifest, status, note) of a local archive whose hash has to be SHA256. The names are read as
+    `read_archive` reads them, so that the manifest here is the one that every other reader sees."""
     try:
         if path.stat().st_size > MOST_BYTES:
             return None, "unreadable", "the archive is over %d bytes" % MOST_BYTES
-        if sha256_file(path) != sha256:
+        data = read_regular(path, MOST_BYTES, follow=True)
+        if data is None:
+            return None, "unreadable", "%s is not a plain file that can be read" % path.name
+        if hashlib.sha256(data).hexdigest() != sha256:
             return None, "sha256-mismatch", "%s has another sha256" % path.name
-        with zipfile.ZipFile(path) as z:
-            inner = [i for i in z.infolist()
-                     if re.fullmatch(r"[^/]+/" + re.escape(MANIFEST), i.filename)]
-            if len(inner) != 1 or inner[0].file_size > MOST_MANIFEST:
-                return None, "unreadable", "no one %s in the top folder" % MANIFEST
-            manifest = json.loads(entry_bytes(z, inner[0]))
+        manifest = read_archive_manifest(data)
+    except Refusal as e:
+        return None, "unreadable", "%s: %s" % (path.name, e.detail)
     except (OSError, ValueError, EOFError, RuntimeError, zlib.error, zipfile.BadZipFile) as e:
         return None, "unreadable", "%s: %s" % (path.name, e)
     if type(manifest) is not dict:
@@ -751,10 +795,11 @@ def _load_dependency(name, entry, base, archives, problems):
     info = {"name": name, "version": entry["version"], "source": None,
             "status": "not-fetched", "local_path": None, "manifest": None}
     if "path" in entry:
+        refuse_network_path(entry["path"])
         folder = (base / str(entry["path"])).resolve()
         info["source"] = {"kind": "path", "path": entry["path"]}
         try:
-            manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+            manifest = _manifest_json((folder / MANIFEST).read_text(encoding="utf-8"))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
             info.update(status="path", local_path=folder.as_posix(), manifest=manifest)
@@ -766,7 +811,7 @@ def _load_dependency(name, entry, base, archives, problems):
         url = entry["url"]
         info["source"] = {"kind": "url", "url": url, "sha256": entry["sha256"]}
         if url.startswith("file:///"):
-            candidate = Path(urllib.request.url2pathname(urllib.parse.urlparse(url).path))
+            candidate = Path(file_url_path(url))
         elif archives is not None:
             spelled = archive_name(name, entry["version"])
             candidate = archives / spelled if spelled is not None else None
@@ -844,7 +889,7 @@ class Workspace:
 
 def _json_object(path):
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _manifest_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s" % (path, e))
     if type(data) is not dict:
@@ -978,7 +1023,7 @@ def find_workspace_root(folder):
         if not path.is_file():
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = _manifest_json(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if type(data) is dict and "workspace" in data:
@@ -1400,7 +1445,7 @@ def _read_lock(path):
     if not path.is_file():
         return None
     try:
-        lock = json.loads(path.read_text(encoding="utf-8"))
+        lock = _manifest_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s; run `cargo rattle lock` to write it again"
             % (path, e))
@@ -1580,7 +1625,7 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
         return None, ("a package name has only lowercase letters and digits, and a version three "
                       "numbers, like 0.1.0, not %s and %s" % (q(name), q(entry["version"])))
     if url.startswith("file:///"):
-        source = Path(urllib.request.url2pathname(urllib.parse.urlparse(url).path))
+        source = Path(file_url_path(url))
     elif archives is not None and (archives / spelled).is_file():
         source = archives / spelled
     elif offline:
@@ -1695,6 +1740,7 @@ def cmd_vendor(args):
         elif type(entry) is not dict or type(entry.get("version")) is not str:
             problems.append((name, "the entry needs a `version` text"))
         elif "path" in entry:
+            refuse_network_path(entry["path"])
             folder = (root / str(entry["path"])).resolve()
             kept.append((name, entry, folder))
         elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
@@ -2153,6 +2199,10 @@ def read_manifest(text):
         raise Refusal(refusal.code, "the manifest: " + refusal.detail) from None
     if type(value) is not dict:
         raise Refusal("manifest-form", "the manifest is not a JSON object")
+    try:
+        refuse_network_paths(value)
+    except SystemExit as stop:
+        raise Refusal("manifest-form", str(stop)) from None
     return value
 
 
@@ -2304,6 +2354,10 @@ def check_archive_names(infos, name, vers):
                     or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
                 raise Refusal("zip-name-windows", "the entry %s has the part %s, which "
                               "Windows cannot have in a name" % (q(text), q(part)))
+            if part.lower() in (".git", ".gitmodules") or part.lower().startswith("git~"):
+                raise Refusal("zip-name-git", "the entry %s has the part %s: a folder `.git` makes Git run "
+                              "a program of the archive when it is looked at, and no package has one"
+                              % (q(text), q(part)))
             if part.lower() in _BAZEL_FILES or part.lower().endswith(".bzl"):
                 raise Refusal("zip-name-bazel", "the entry %s has the part %s, a name that "
                               "Bazel reads as a build file" % (q(text), q(part)))
@@ -2317,6 +2371,15 @@ def check_archive_names(infos, name, vers):
             raise Refusal("zip-name-duplicate", "the entries %s and %s have one name if "
                           "case is ignored" % (q(text), q(seen[key])))
         seen[key] = text
+    # A folder that is a bare repository without being called `.git`: Git run inside it takes it as one, and
+    # runs what its configuration names (a pager, a hook) unless `safe.bareRepository` is `explicit`.
+    for key, text in seen.items():
+        if key.endswith("/head") and not text.endswith("/"):
+            home = key[:-len("head")]
+            if (any(other.startswith(home + "objects/") for other in seen)
+                    and any(other.startswith(home + "refs/") for other in seen)):
+                raise Refusal("zip-name-git", "the entry %s is the HEAD of a bare Git repository, and Git "
+                              "run in its folder would take it as one and run what its configuration names" % q(text))
     for key, text in seen.items():
         if not text.endswith("/") and any(other.startswith(key + "/") for other in seen):
             raise Refusal("zip-name-conflict", "the entry %s is a file, and also the folder "
@@ -2352,6 +2415,20 @@ def _has_unicode_path(extra):
             return True
         at += 4 + length
     return False
+
+
+def _check_local_header(data, info):
+    """The local header of an entry has the name that the directory gives, and no second name. A reader that
+    takes the name from the local header would otherwise write an entry that was not checked."""
+    at = info.header_offset
+    if data[at:at + 4] != b"PK\x03\x04" or len(data) < at + 30:
+        raise Refusal("zip-structure", "the entry %s has no local header where the directory says"
+                      % q(info.filename))
+    size, extra = struct.unpack("<HH", data[at + 26:at + 30])
+    name = data[at + 30:at + 30 + size].decode("latin-1")
+    if name != info.filename or _has_unicode_path(data[at + 30 + size:at + 30 + size + extra]):
+        raise Refusal("zip-feature", "the entry %s has another name in its own header, %s: readers differ on "
+                      "which one they take" % (q(info.filename), q(name)))
 
 
 def entry_bytes(z, info):
@@ -2411,6 +2488,8 @@ def read_archive(data):
         raise Refusal("manifest-identity", "the folder is %s, and the manifest is for %s "
                       "%s" % (q(top), q(name), q(vers)))
     check_archive_names(infos, name, vers)
+    for info in infos:
+        _check_local_header(data, info)
     for info, other in zip(infos, read_as):
         if _has_unicode_path(info.extra) or other.replace("\\", "/") != info.filename:
             raise Refusal("zip-feature", "the entry %s has a second name, %s: readers differ on which "
@@ -5636,7 +5715,7 @@ def _package_entry(project, name, entry, args):
         die("the entry for `%s` in `packages` needs a `path`, or a `url` with its `sha256`" % name)
     file = folder / MANIFEST
     try:
-        manifest = json.loads(file.read_text(encoding="utf-8"))
+        manifest = _manifest_json(file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         die("the package `%s`: %s is not readable: %s" % (name, file, e))
     if type(manifest) is not dict or manifest.get("name") != name \
@@ -5745,7 +5824,7 @@ def target_dir(project, args, check=True):
 def load_project(args):
     file = find_manifest(getattr(args, "manifest_path", None))
     try:
-        manifest = json.loads(file.read_text(encoding="utf-8"))
+        manifest = _manifest_json(file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         die("%s is not readable: %s" % (file, e))
     if type(manifest) is not dict:
@@ -5803,6 +5882,15 @@ def crate_order(project, wanted):
     return order
 
 
+def _resolved(path):
+    """`path` with its links followed, or an end of the command that says so: a pair of links that lead to
+    each other is a loop, and Python 3.11 and 3.12 raise an error for it instead of a word."""
+    try:
+        return Path(path).resolve()
+    except (RuntimeError, OSError) as e:
+        die("%s cannot be followed to a file (%s). Remove the link" % (path, e))
+
+
 def plain_sources(package, folder):
     """What a compiler can read below `folder`, a folder of the package `package`, as sorted pairs of the
     path below `folder` and the file. Links inside the package are followed, as the compiler does. One
@@ -5811,17 +5899,17 @@ def plain_sources(package, folder):
     remote, and a pipe or a device, which has no end.
     A folder is entered once. At every other path that leads to it the pair has the folder itself: a few
     folders that link to each other have more paths than anybody can walk."""
-    whole = Path(package).resolve()
+    whole = _resolved(Path(package))
     entered = {}
     found = []
     waiting = [(Path(folder), "")]
     while waiting:
         at, rel = waiting.pop(0)
-        real = at.resolve()
+        real = _resolved(at)
         if real != whole and whole not in real.parents:
             die("%s leads out of the package, to %s, and a build reads only the package's own files. "
                 "Put the file itself there, or remove the link" % (at, real))
-        if holds_git(real.relative_to(whole)) and not holds_git(Path(rel)):
+        if holds_git(real.relative_to(whole)):
             die("%s leads into .git, which holds no source. Remove the link" % at)
         try:
             mode = os.stat(at).st_mode
@@ -7117,7 +7205,9 @@ def _kit_path_ok(rel):
     """Whether `rel`, a path that a kit names, stays inside the folder that it is read from."""
     return (type(rel) is str and rel != "" and "\\" not in rel and "\0" not in rel
             and not rel.startswith("/") and ".." not in rel.split("/")
-            and not _WINDOWS_CHARACTERS.search(rel) and not os.path.splitdrive(rel)[0])
+            and not _WINDOWS_CHARACTERS.search(rel) and not os.path.splitdrive(rel)[0]
+            and all(part != "" and part[-1] not in ". " and part[0] != " " and not _windows_device(part)
+                    for part in rel.split("/")))
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
 
@@ -8457,15 +8547,22 @@ def _toolchain_path_ok(name):
 
 def _toolchain_part_ok(part):
     """A part of an entry's path that every system writes as one plain entry: not empty, `.` or
-    `..`; no drive, stream, backslash or character that Windows refuses; and on Windows no dot or
-    space at its end and no device name, which that system would write as another entry or not at
-    all. A toolchain has Unicode names, so the zip's rule of ASCII does not apply."""
+    `..`; no drive, stream, backslash or character that Windows refuses; no dot or space at its end and
+    no device name, which Windows would write as another entry or not at all. The rules hold on every
+    system, so that a toolchain that is taken here can be taken anywhere. A toolchain has Unicode names, so
+    the zip's rule of ASCII does not apply."""
     if part in ("", ".", "..") or "\\" in part or _WINDOWS_CHARACTERS.search(part):
         return False
-    if os.name == "nt" and (part[-1] in ". " or part[0] == " "
-                            or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
+    if part[-1] in ". " or part[0] == " " or _windows_device(part):
         return False
     return True
+
+
+def _windows_device(part):
+    """Whether Windows reads `part` as a device (`nul`, `con.txt`, `COM1`, and `COM` with a superscript
+    digit too)."""
+    return part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES or bool(
+        re.match(r"(com|lpt)[\u00b9\u00b2\u00b3]", part.split(".")[0].rstrip(" ").lower()))
 
 
 def unpack_toolchain(archive, stage):

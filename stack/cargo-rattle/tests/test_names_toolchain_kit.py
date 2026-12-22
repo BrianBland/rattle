@@ -23,6 +23,17 @@ class Toolchain(unittest.TestCase):
         self.stage = self.dir / "stage"
         self.stage.mkdir()
 
+    def test_the_rules_of_windows_hold_on_every_system(self):
+        ok = cargo_rattle._toolchain_part_ok
+        for bad in ("nul", "con.txt", "COM1", "COM\u00b9", "lpt\u00b2.x", "a.", "a ", " a"):
+            self.assertFalse(ok(bad), bad)
+        for good in ("com", "comet", "COM10x", "a.b"):
+            self.assertTrue(ok(good), good)
+        kit = cargo_rattle._kit_path_ok
+        for bad in ("a/nul", "a/con.txt", "a/foo.", "a/ b", "a//b"):
+            self.assertFalse(kit(bad), bad)
+        self.assertTrue(kit("a/b.txt"))
+
     def test_the_names_of_a_tar_are_held_to_the_rules_of_every_system(self):
         ok = cargo_rattle._toolchain_path_ok
         for good in ("bin/rattle", "std/std.rti", "a-b/c_d.e"):
