@@ -38,6 +38,7 @@ CRATES=(
   "ui:ui:"
   "ui-state:ui_state:ui"
   "ui-primitives:ui_primitives:ui"
+  "ui-terminal:ui_terminal:ui,ui_state"
   "http:http:"
   "http2:http2:"
   "compress:compress:"

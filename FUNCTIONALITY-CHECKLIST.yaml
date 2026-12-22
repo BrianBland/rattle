@@ -2828,7 +2828,7 @@ rows:
     rust: "Rust UI libraries: terminal renderers"
     openrattle: "No"
     issue: 885
-    reason: "A minimal text terminal renderer exists; layout and interactive drawing remain absent."
+    reason: "stack/ui-terminal draws and drives ui-state apps in a terminal, with tests. Open: turning this row to Yes, which also redraws the support grids in README.md and site/."
   - id: ui-async-handlers
     area: frontend
     feature: "Async closures as event handlers"

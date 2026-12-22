@@ -78,6 +78,7 @@ words:
   - {"word": "session", "meaning": "User sessions and cookies"}
   - {"word": "src", "meaning": "Source"}
   - {"word": "state", "meaning": "App state"}
+  - {"word": "terminal", "meaning": "A text terminal"}
   - {"word": "tls", "meaning": "TLS"}
   - {"word": "toml", "meaning": "TOML, a configuration file format"}
   - {"word": "trusted", "meaning": "Trusted code"}
