@@ -118,8 +118,9 @@ never_again iv n k m l a le hm =
 -- ---- Opening gives back only what was sealed.
 
 -- The assumption on the AEAD (RFC 8439, 2.4: "decrypting is the same function"): ChaCha20 with the same key and nonce
--- twice gives the message back. It is a statement about `crypt`, proved by nobody here; the theorems below say
--- "if it holds". It is not an axiom of the proof system: it is a premise of each theorem that uses it.
+-- twice gives the message back. For this `crypt` (that of `stack/crypto/aead`) it is proved: `crypt_involutive`, from
+-- ChaCha20's `encrypt_twice`. The theorems below still take it as a premise, so they hold for any `crypt` that has it. It
+-- is not an axiom of the proof system.
 abbrev pub CryptInvolutive : Type 0
 CryptInvolutive = (key nonce plain : List ℕ) → crypt key nonce (crypt key nonce plain) ≡ plain
 
