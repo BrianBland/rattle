@@ -129,7 +129,10 @@ have `packages` (see `add`), each with a `path`, or a `url` and `sha256`: the cr
 are crates of the project, by their names. An archive is checked as `vendor` checks it, unpacked into
 `target/packages/NAME-VERSION`, and kept beside that folder. Nothing there is trusted: each build
 checks the archive's `sha256` against the entry and the folder against the archive, and fetches or
-unpacks again what differs (`--offline` forbids to fetch). Bazel
+unpacks again what differs (`--offline` forbids to fetch). The same goes for `target/debug`, `target/release`
+and their `.fingerprint` folders: a link or a pipe in them, which a cloned project can ship, is removed before the
+build (the link, never what it leads to), so no output of the compiler is written through it and no read of it
+never ends. A download is made as `add` makes one: at most 32 MiB, one minute, https all the way. Bazel
 refuses a manifest that has both `crates` and `packages`, so a package that uses `packages` this way is
 built here and not by `rattle_binary`; Bazel and these commands do not read each other's files.
 

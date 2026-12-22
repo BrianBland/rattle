@@ -101,6 +101,11 @@ pub fn config(text: &str) -> Result<Config, String> {
             return Err(format!("{key}: {:?} is not one to three numbers with dots between", version.map_or("", |v| v)));
         }
     }
+    for (key, path) in [("icon", &config.icon), ("resources", &config.resources)] {
+        if path.as_ref().is_some_and(|path| !beside_config(path)) {
+            return Err(format!("{key}: {:?} is not a place inside the folder of this file: no \"..\", no start with a slash or a drive", path.as_deref().unwrap_or_default()));
+        }
+    }
     if config.copyright.as_ref().is_some_and(|text| text.chars().any(char::is_control)) {
         return Err("copyright: a control character".into());
     }
@@ -129,6 +134,13 @@ pub fn valid_app_name(name: &str) -> bool {
         && !edge(name.chars().next_back())
         && name.chars().count() <= MAX_NAME
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | ':'))
+}
+
+/// Whether `path` names a place inside the folder that it is given from: not empty, not absolute (on
+/// either system), and without `..`. A project that is cloned brings its own `app.json`, and a
+/// `"resources": "/home/me/.ssh"` would otherwise put those files into the app that is then handed out.
+pub fn beside_config(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with(['/', '\\']) && !path.contains(':') && path.split(['/', '\\']).all(|part| part != "..")
 }
 
 /// `com.example.shop`: what macOS allows in a bundle identifier.
