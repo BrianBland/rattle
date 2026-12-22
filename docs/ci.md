@@ -31,7 +31,7 @@ A pull request that touches AnTT and `stack/` (run 51127236268, standard runners
 | Part | Minutes |
 |---|---|
 | plan | under 1 |
-| stage 1, the longest job (the quick AnTT crates, 130 s of it building) | 9 |
+| stage 1, the longest job (the quick AnTT crates) | 9 |
 | stage 1, everything else | 1 to 3 |
 | release build and `antt check lib` | 13 |
 | AnTT test shards, 4 of them | 14 to 19 |
