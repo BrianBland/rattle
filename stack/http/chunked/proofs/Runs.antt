@@ -1,0 +1,163 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Facts on `run`, the reading of a byte at a time in specs/, that cite no goal: a step keeps the limits, a copy of `n`
+-- bytes of data is `n` steps, and a run over two pieces is a run over the first and then one over the second.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.chunked.types use Data, DataCr, Decoder, Error
+from Rattle.chunked.specs use
+    Fed, WithinLimits, and_then, byte, data_byte, fed_then, is_done, more, run, run_pieces, Step
+from RattleGenerated.Prelude use Err, Ok
+from native.Bool use eqb
+from native.List use
+    drop, drop-drop, get_elem?, length, length-append, length-drop, length-take_of_le, take, take-append-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, flatten, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Counting
+
+pub more-zero : (r : Fed) → more 0 r ≡ r
+more-zero (Ok (d, n)) = ap (λ k. Ok (d, k)) omega
+more-zero (Err e) = refl
+
+pub more-more : (m n : ℕ) (r : Fed) → more m (more n r) ≡ more (m + n) r
+more-more m n (Ok (d, k)) = ap (λ k. Ok (d, k)) omega
+more-more m n (Err e) = refl
+
+-- ---- One step
+
+-- A step that is taken stays within the limits, and keeps them.
+pub byte-within : (d new : Decoder) (b : ℕ) → WithinLimits d → byte d b ≡ Ok new → WithinLimits new × (new.limits ≡ d.limits)
+byte-within d new b within stepped = grind (length-append)
+
+-- ---- Runs
+
+pub run-done : (d : Decoder) (bs : List ℕ) → is_done d.state ≡ true → run d bs ≡ Ok (d, 0)
+unfolding run
+run-done d [] _ = refl
+run-done d (b ∷ bs) done = rw done refl
+
+pub run-none : (d : Decoder) → run d [] ≡ Ok (d, 0)
+unfolding run
+run-none d = refl
+
+pub run-byte : (d : Decoder) (b : ℕ) (bs : List ℕ)
+    → is_done d.state ≡ false → run d (b ∷ bs) ≡ and_then (byte d b) λ d. more 1 (run d bs)
+unfolding run
+run-byte d b bs going = rw going refl
+
+-- The decoder after a copy of the bytes `ys`, of `left` that were to come.
+abbrev pub copied : Decoder → ℕ → List ℕ → Decoder
+copied d left ys =
+    record d { state = cond (eqb left (length ys)) DataCr (Data (left - length ys)); body = d.body ++ ys }
+
+-- Copying some bytes at once is one step for each.
+pub run-copy : (d : Decoder) (left : ℕ) (y : ℕ) (ys rest : List ℕ)
+    → d.state ≡ Data left
+    → length (y ∷ ys) ≤ left
+    → run d ((y ∷ ys) ++ rest) ≡ more (length (y ∷ ys)) (run (copied d left (y ∷ ys)) rest)
+run-copy d left y [] rest reading fits =
+    run-byte d y rest (rw reading refl) ∙ rw reading refl
+run-copy d left y (z ∷ ys) rest reading fits =
+    let next = data_byte d left y in
+    let still : next.state ≡ Data (left - 1) = grind_qf in
+    let same : copied next (left - 1) (z ∷ ys) ≡ copied d left (y ∷ z ∷ ys) = grind (append_assoc) in
+    run-byte d y ((z ∷ ys) ++ rest) (rw reading refl)
+    ∙ rw reading refl
+    ∙ ap (more 1) (run-copy next (left - 1) z ys rest still omega)
+    ∙ more-more 1 (length (z ∷ ys)) (run (copied next (left - 1) (z ∷ ys)) rest)
+    ∙ ap (λ d. more (1 + length (z ∷ ys)) (run d rest)) same
+    ∙ ap (λ n. more n (run (copied d left (y ∷ z ∷ ys)) rest)) omega
+
+-- The same for a copy that isn't empty.
+pub run-copies : (d : Decoder) (left : ℕ) (ys rest : List ℕ)
+    → d.state ≡ Data left
+    → 0 < length ys
+    → length ys ≤ left
+    → run d (ys ++ rest) ≡ more (length ys) (run (copied d left ys) rest)
+run-copies d left [] rest _ nonzero _ = absurd omega
+run-copies d left (y ∷ ys) rest reading _ fits = run-copy d left y ys rest reading fits
+
+more-then : (n : ℕ) (r : Fed) (then : Decoder → Fed) → more n (fed_then r then) ≡ fed_then (more n r) then
+more-then n (Ok (d, used)) then = more-more n used (then d)
+more-then n (Err e) then = refl
+
+run-append-byte : (done : Bool) (d : Decoder) (s : Step) (xs ys : List ℕ)
+    → is_done d.state ≡ done
+    → ((new : Decoder) → run new (xs ++ ys) ≡ fed_then (run new xs) λ d. run d ys)
+    → cond done (Ok (d, 0)) (and_then s λ d. more 1 (run d (xs ++ ys)))
+      ≡ fed_then (cond done (Ok (d, 0)) (and_then s λ d. more 1 (run d xs))) λ d. run d ys
+run-append-byte true d s xs ys done _ = sym (ap (more 0) (run-done d ys done))
+run-append-byte false d (Ok new) xs ys _ rest = ap (more 1) (rest new) ∙ more-then 1 (run new xs) λ d. run d ys
+run-append-byte false d (Err e) xs ys _ _ = refl
+
+-- A run over two pieces: the second piece starts where the first one left the decoder.
+pub run-append : (d : Decoder) (xs ys : List ℕ) → run d (xs ++ ys) ≡ fed_then (run d xs) λ d. run d ys
+unfolding run
+run-append d [] ys = sym (more-zero (run d ys))
+run-append d (b ∷ xs) ys =
+    run-append-byte (is_done d.state) d (byte d b) xs ys refl λ new. run-append new xs ys
+
+-- Any division of the bytes into pieces, some of them perhaps empty, does what the bytes do at once: the same decoder
+-- after the same number of bytes, or the same first error.
+pub run-split : (d : Decoder) (pieces : List (List ℕ)) → run_pieces d pieces ≡ run d (flatten pieces)
+unfolding run run_pieces flatten
+run-split d [] = refl
+run-split d (piece ∷ pieces) =
+    ap (fed_then (run d piece)) (fun_ext λ d. run-split d pieces) ∙ sym (run-append d piece (flatten pieces))
+
+-- ---- One turn of the loop in `feed`, which has taken `i` bytes of `input` and has `d`
+
+-- It takes a byte of framing.
+pub turn-byte : (from d new : Decoder) (input : List ℕ) (i b : ℕ)
+    → run from input ≡ more i (run d (drop i input))
+    → get_elem? input i ≡ some b
+    → is_done d.state ≡ false
+    → byte d b ≡ Ok new
+    → run from input ≡ more (i + 1) (run new (drop (i + 1) input))
+turn-byte from d new input i b so_far found going stepped =
+    so_far
+    ∙ ap (λ bs. more i (run d bs)) (drop_next input i found)
+    ∙ ap (more i) (run-byte d b (drop (i + 1) input) going)
+    ∙ ap (λ s. more i (and_then s λ d. more 1 (run d (drop (i + 1) input)))) stepped
+    ∙ more-more i 1 (run new (drop (i + 1) input))
+
+-- It refuses one.
+pub turn-refused : (from d : Decoder) (input : List ℕ) (i b : ℕ) (e : Error)
+    → run from input ≡ more i (run d (drop i input))
+    → get_elem? input i ≡ some b
+    → is_done d.state ≡ false
+    → byte d b ≡ Err e
+    → run from input ≡ Err e
+turn-refused from d input i b e so_far found going stepped =
+    so_far
+    ∙ ap (λ bs. more i (run d bs)) (drop_next input i found)
+    ∙ ap (more i) (run-byte d b (drop (i + 1) input) going)
+    ∙ ap (λ s. more i (and_then s λ d. more 1 (run d (drop (i + 1) input)))) stepped
+
+-- It copies `n` bytes of data.
+pub turn-copy : (from d : Decoder) (input : List ℕ) (i left n : ℕ)
+    → run from input ≡ more i (run d (drop i input))
+    → d.state ≡ Data left
+    → 0 < n
+    → n ≤ left
+    → i + n ≤ length input
+    → run from input ≡ more (i + n) (run (copied d left (take n (drop i input))) (drop (i + n) input))
+turn-copy from d input i left n so_far reading nonzero fits inside =
+    let rest = drop i input in
+    let size : length (take n rest) ≡ n = length-take_of_le n rest (omega (length-drop i input, inside)) in
+    let copy = run-copies d left (take n rest) (drop n rest) reading (omega (size, nonzero)) (omega (size, fits)) in
+    so_far
+    ∙ ap (λ bs. more i (run d bs)) (sym (take-append-drop n rest))
+    ∙ ap (more i) copy
+    ∙ more-more i (length (take n rest)) (run (copied d left (take n rest)) (drop n rest))
+    ∙ ap (λ k. more (i + k) (run (copied d left (take n rest)) (drop n rest))) size
+    ∙ ap (λ bs. more (i + n) (run (copied d left (take n rest)) bs)) (drop-drop n i input)
+
+-- The copy stays within the limits.
+pub copied-within : (d : Decoder) (left : ℕ) (ys : List ℕ)
+    → WithinLimits d → d.state ≡ Data left → length ys ≤ left → WithinLimits (copied d left ys)
+copied-within d left ys within reading fits = grind (length-append)

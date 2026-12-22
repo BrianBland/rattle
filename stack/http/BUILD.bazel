@@ -8,3 +8,9 @@ rattle_library(
     root = "src/head.rt",
     deps = ["@rattle//library/std"],
 )
+
+# The decoder of a chunked body. Its crate is in chunked/, since a package's proofs/ belong to one crate.
+alias(
+    name = "chunked",
+    actual = "//chunked",
+)
