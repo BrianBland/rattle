@@ -1,0 +1,2 @@
+# What a test program prints, byte for byte.
+*.stdout -whitespace

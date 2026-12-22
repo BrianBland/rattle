@@ -31,4 +31,3 @@ item_eq_get_or l j h = rw (get_elem?-eq-get_or l 0 h) refl
 pub ext_item : (a b : List ℕ) → length a ≡ length b → ((j : ℕ) → j < length a → item a j ≡ item b j) → a ≡ b
 ext_item a b hl h =
     ext_get_or 0 a b hl (λ j hj. sym (item_eq_get_or a j hj) ∙ h j hj ∙ item_eq_get_or b j (omega only (hl, hj)))
-
