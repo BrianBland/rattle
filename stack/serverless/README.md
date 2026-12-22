@@ -1,6 +1,6 @@
 # serverless
 
-Runs a stack app as an AWS Lambda function, behind a Lambda function URL or an API Gateway HTTP API. You keep the `Router<Handler>` you pass to `server::serve` and hand it to `serverless::run`, which serves it at the runtime API that Lambda names in `AWS_LAMBDA_RUNTIME_API`. Tracking: [#287](https://github.com/openrattleorg/rattle/issues/287).
+Runs a stack app as an AWS Lambda function, behind a Lambda function URL or an API Gateway HTTP API. You keep the `Router<Handler>` you pass to `server::serve` and hand it to `serverless::run`, which serves it at the runtime API that Lambda names in `AWS_LAMBDA_RUNTIME_API`. Tracking: [#37](https://github.com/rattle-foundation/rattle/issues/37).
 
 ```rust
 fn main() {

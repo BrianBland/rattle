@@ -1,6 +1,6 @@
 # http3
 
-HTTP/3 for the Rattle back end. So far its two ends and one part between them: the packets of QUIC version 1 ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001)), what HTTP/3 puts on QUIC's streams ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114), [RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)), and the recovery of lost packets ([RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)). The connection that joins them is missing, so it serves nothing yet. Tracking: [#273](https://github.com/openrattleorg/rattle/issues/273).
+HTTP/3 for the Rattle back end. So far its two ends and one part between them: the packets of QUIC version 1 ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001)), what HTTP/3 puts on QUIC's streams ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114), [RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)), and the recovery of lost packets ([RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)). The connection that joins them is missing, so it serves nothing yet. Tracking: [#69](https://github.com/rattle-foundation/rattle/issues/69).
 
 All code here is pure (no sockets, no clocks, no threads, no `unsafe`, only the standard library, [`crypto`](../crypto/README.md) and the Huffman code of [`http2`](../http2/README.md)) so it can be verified in AnTT when moved from `.rs` to `.rt`. Today it is tested, not proved.
 

@@ -1,5 +1,5 @@
 name: Question
-description: Ask how to use or contribute to Open Rattle.
+description: Ask how to use or contribute to Rattle.
 labels: [question]
 body:
   - type: textarea

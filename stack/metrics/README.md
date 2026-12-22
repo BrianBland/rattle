@@ -1,6 +1,6 @@
 # metrics
 
-Metrics and health checks for the Rattle back end: counters, gauges and histograms that many threads update without a lock, the text that Prometheus reads, two health questions (alive, ready), and a wrapper that counts and times requests by route. Tracking: [#288](https://github.com/openrattleorg/rattle/issues/288). Logs and traces are [#283](https://github.com/openrattleorg/rattle/issues/283) and not here.
+Metrics and health checks for the Rattle back end: counters, gauges and histograms that many threads update without a lock, the text that Prometheus reads, two health questions (alive, ready), and a wrapper that counts and times requests by route. Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35). Logs belong to [`log`](../log/README.md), and traces are not here.
 
 ```rust
 use http::router::Router;
@@ -67,7 +67,7 @@ let text = registry.render();          // the current Prometheus text as a Strin
 
 `health.routes(router)` adds `GET /livez` and `GET /readyz`. They are two questions: **alive**, is the process working so that a restart would not help; **ready**, should it get traffic now. Each is 200 when all its checks pass and 503 otherwise, with `ok` or `failing` and a line per check (`fail db: connection refused`), and `Cache-Control: no-store`. With no checks both are 200.
 
-A check is your function, `Fn() -> Result<(), String>`. Each runs on its own thread, all at once, and an answer waits at most `timeout` (2 s). A check that fails, panics or is too slow fails alone: its line says why, the others and the endpoint answer as usual. Rust cannot stop a thread, so a check that never returns keeps its thread, but it is started only once: later requests wait for that same run and fail with it. A hung check costs one thread, not one per probe. Keep checks short and give them their own timeouts (a database call with a deadline). Return `Err`, do not panic: in a program built with Rattle [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts), and the whole program ends ([#1162](https://github.com/openrattleorg/rattle/issues/1162)).
+A check is your function, `Fn() -> Result<(), String>`. Each runs on its own thread, all at once, and an answer waits at most `timeout` (2 s). A check that fails, panics or is too slow fails alone: its line says why, the others and the endpoint answer as usual. Rust cannot stop a thread, so a check that never returns keeps its thread, but it is started only once: later requests wait for that same run and fail with it. A hung check costs one thread, not one per probe. Keep checks short and give them their own timeouts (a database call with a deadline). Return `Err`, do not panic: in a program built with Rattle [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts), and the whole program ends.
 
 **Shutdown.** `health.shutdown()` gives a `Shutdown` you keep. Call `begin()` first when the program is told to stop: ready turns 503 at once, without running its checks, so the load balancer stops sending traffic, and alive stays 200 so nothing restarts the program while it finishes. Wait a little, then stop the listener.
 

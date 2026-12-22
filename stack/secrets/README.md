@@ -6,7 +6,7 @@ Cloud secret manager clients for Google Cloud Secret Manager, AWS Secrets Manage
 
 This is plain Rust, **tested and not proved**, and it has had **no outside review**.
 
-**What is tested and how:** every property below is tested in `src/tests.rs` against loopback fake servers (`http://127.0.0.1:...` and a loopback TLS ClientHello check with `client::Options.tls`), plus the official AWS SigV4 documentation test vector and independent wire-level SigV4 verification. **None of the three clients has been tested against a live cloud account yet.**
+**What is tested and how:** every property below is tested in `src/tests.rs` against loopback fake servers (`http://127.0.0.1:...` and a loopback TLS ClientHello check with `client::Options.tls`), plus the official AWS SigV4 documentation test vector and independent wire-level SigV4 verification. Against a live account: the AWS client read a secret from Secrets Manager in `eu-north-1` with `aws-live secrets` on 2026-12-22. **The GCP and Azure clients have not been tried against one.**
 
 **Transport security:** endpoints must include an explicit scheme (`https://host` or `http://host`). Production endpoints use `https://` over TLS 1.3 via `client::Options.tls` (`client::Roots`); plain `http://` is accepted **only** for loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) and refused before connecting for every other host.
 

@@ -1,6 +1,6 @@
 # compress
 
-DEFLATE (RFC 1951), gzip (RFC 1952) and zlib (RFC 1950) in plain Rust, for the gzip layer of [`middleware`](../middleware/README.md) and the PNG files of [`image`](../image/README.md). Tracking: [#276](https://github.com/openrattleorg/rattle/issues/276).
+DEFLATE (RFC 1951), gzip (RFC 1952) and zlib (RFC 1950) in plain Rust, for the gzip layer of [`middleware`](../middleware/README.md) and the PNG files of [`image`](../image/README.md). Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 | Module | Function | Notes |
 |---|---|---|

@@ -1,7 +1,6 @@
 # lsp
 
-A language server for Rattle source files, `.rt` and `.rs` (issue
-[#1163](https://github.com/openrattleorg/rattle/issues/1163)). An editor starts
+A language server for Rattle source files, `.rt` and `.rs`. An editor starts
 the `lsp` program and speaks the
 [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
 with it over standard input and output. AnTT files have

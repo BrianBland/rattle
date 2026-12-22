@@ -743,3 +743,52 @@ fn session_token_is_redacted_and_signed() {
         signed_temp.authorization
     );
 }
+
+#[test]
+fn an_https_endpoint_stays_https_and_a_bare_host_is_http() {
+    for (endpoint, start) in [
+        ("https://s3.eu-north-1.amazonaws.com", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("https://s3.eu-north-1.amazonaws.com/", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("localhost:9000", "http://localhost:9000/my-bucket/a?"),
+        ("http://localhost:9000", "http://localhost:9000/my-bucket/a?"),
+    ] {
+        let store = Store::new(test_config(endpoint.to_string()));
+        let url = store.presign_get("a", &example_date(), 60).unwrap();
+        assert!(url.starts_with(start), "{endpoint}: {url}");
+    }
+}
+
+#[test]
+fn an_https_endpoint_without_roots_sends_nothing() {
+    let (listener, address) = bind();
+    listener.set_nonblocking(true).unwrap();
+    let store = Store::new(test_config(format!("https://{address}")));
+    assert!(store.put("a", b"secret", &example_date()).is_err());
+    assert!(listener.accept().is_err(), "a connection was made");
+}
+
+#[test]
+fn a_session_token_is_not_put_on_a_plain_http_request_to_another_machine() {
+    let date = Date { year: 2026, month: 12, day: 22, hour: 10, minute: 0, second: 0 };
+    let presigned = |endpoint: &str, token: bool| {
+        let credentials = Credentials::new("id", "secret");
+        let credentials = if token { credentials.with_session_token("token".to_string()) } else { credentials };
+        let store = Store::new(Config {
+            endpoint: endpoint.to_string(),
+            region: "us-east-1".to_string(),
+            bucket: "bucket".to_string(),
+            credentials,
+            service: "s3".to_string(),
+        });
+        store.presign_get("key", &date, 60)
+    };
+    for endpoint in ["192.0.2.1:9000", "http://192.0.2.1", "http://store.example", "http://localhost.example"] {
+        assert!(matches!(presigned(endpoint, true), Err(Error::Client(_))), "{endpoint}");
+        assert!(presigned(endpoint, false).is_ok(), "{endpoint}");
+    }
+    // A user part is refused before that, by the URL parser.
+    assert!(presigned("http://user@localhost", true).is_err());
+    for endpoint in ["localhost:9000", "LOCALHOST:9000", "http://127.0.0.1:9000", "http://[::1]:9000", "https://store.example"] {
+        assert!(presigned(endpoint, true).is_ok(), "{endpoint}");
+    }
+}

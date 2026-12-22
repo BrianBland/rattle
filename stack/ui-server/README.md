@@ -1,6 +1,6 @@
 # ui-server
 
-Serves the pages of a [`ui-state`](../ui-state/README.md) app from the server, each with its own status ([#332](https://github.com/openrattleorg/rattle/issues/332)).
+Serves the pages of a [`ui-state`](../ui-state/README.md) app from the server, each with its own status.
 
 ```rust
 let router = Router::new()
@@ -20,7 +20,7 @@ Each page is a whole document, as `text/html; charset=utf-8`, made by [`ui::head
 
 ## A static site
 
-`ui_server::site` writes the same pages to files for any static host ([#333](https://github.com/openrattleorg/rattle/issues/333)):
+`ui_server::site` writes the same pages to files for any static host:
 
 ```rust
 let mut site = Site::new("public");

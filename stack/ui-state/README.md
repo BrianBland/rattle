@@ -1,6 +1,6 @@
 # ui-state
 
-Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#56](https://github.com/openrattleorg/rattle/issues/56). It builds on [`ui`](../ui/README.md).
+Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [RFC 0058](../../rfcs/0058-front-end.md), tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38). It builds on [`ui`](../ui/README.md).
 
 | File | Owns |
 |---|---|
@@ -190,8 +190,7 @@ assert_eq!(result.patches.unwrap().len(), 1);
 ```
 
 An element listens with `data-on-<name>`, using the standard event name.
-Every standard event has a variant with typed data
-([#316](https://github.com/openrattleorg/rattle/issues/316)):
+Every standard event has a variant with typed data:
 
 | Variant | Names | Data |
 |---|---|---|
@@ -543,9 +542,7 @@ gives that list.
 
 ## Props, callbacks and pure children
 
-What a parent hands a child, from one render to the next
-([#310](https://github.com/openrattleorg/rattle/issues/310),
-[#311](https://github.com/openrattleorg/rattle/issues/311)):
+What a parent hands a child, from one render to the next:
 
 ```rust
 use ui_state::props::{Callback, Prop, Pure};
@@ -578,8 +575,7 @@ child reruns each time.
 ## Resize and visibility observers
 
 An element reports when its size changes and when it enters or leaves the
-viewport, for lazy loading and responsive layouts without polling
-([#318](https://github.com/openrattleorg/rattle/issues/318)):
+viewport, for lazy loading and responsive layouts without polling:
 
 ```rust
 use ui_state::observe::Observers;
@@ -604,8 +600,7 @@ showing; an edge that only touches the viewport shows nothing. After
 ## Mounted elements
 
 A component reads an element's size and position, scrolls it and focuses
-it through a handle
-([#317](https://github.com/openrattleorg/rattle/issues/317)):
+it through a handle:
 
 ```rust
 use ui_state::mounted::{Align, ElementRef, Scroll};
@@ -632,8 +627,7 @@ renderer can answer `Unsupported` (focus on a label) or `Host(reason)`.
 ## Coroutines
 
 A long-running task that belongs to one component: a timer, a socket
-listener, a sync loop
-([#308](https://github.com/openrattleorg/rattle/issues/308)):
+listener, a sync loop:
 
 ```rust
 use ui_state::coroutine::Coroutine;
@@ -671,7 +665,7 @@ are thrown away. A handle does not keep the task alive.
 ## Global signals
 
 A global is declared once, as a `static`, and used from any component with
-no context or props ([#307](https://github.com/openrattleorg/rattle/issues/307)):
+no context or props:
 
 ```rust
 use ui_state::globals::{Global, Globals};
