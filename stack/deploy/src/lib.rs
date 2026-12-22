@@ -27,9 +27,11 @@ pub mod iac;
 pub mod kubernetes;
 pub mod oci_container;
 pub mod registry;
+pub mod schedule;
 
 pub use app::{App, DeployError};
 pub use registry::{Registry, RegistryError};
+pub use schedule::{Schedule, ScheduleError};
 
 #[cfg(test)]
 mod tests;
