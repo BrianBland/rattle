@@ -1,0 +1,138 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The normal form that the source and MIR of a function are both brought to.
+--
+-- A function of the core is a list of steps, each applying one operator to two operands, then a result. An
+-- operand is an argument, the result of an earlier step (by its place in the list), or a constant. Names, local
+-- variables and the order in which a compiler allocates temporaries are gone; every operation that can fault stays,
+-- in its order, so that a fault on one side and a value on the other cannot hide.
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from RattleLanguage.Operators use binary_value, constant_value
+from RattleLanguage.Syntax use
+    BinaryOp, Ty, add, div, eq, ge, gt, le, lt, mul, ne, rem, strict, sub, u32
+from RattleLanguage.Value use Value
+from RattleValidate.Mir use Locals, update
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The operators of the core, in the mode that a debug build gives.
+pub data COp : Type 0 where
+  c_add c_sub c_mul c_div c_rem c_lt c_le c_gt c_ge c_eq c_ne : COp
+
+abbrev pub mop : COp → BinaryOp
+mop c_add = add strict
+mop c_sub = sub strict
+mop c_mul = mul strict
+mop c_div = div strict
+mop c_rem = rem strict
+mop c_lt = lt
+mop c_le = le
+mop c_gt = gt
+mop c_ge = ge
+mop c_eq = eq
+mop c_ne = ne
+
+abbrev pub cop_of : BinaryOp → Option COp
+cop_of (add strict) = some c_add
+cop_of (sub strict) = some c_sub
+cop_of (mul strict) = some c_mul
+cop_of (div strict) = some c_div
+cop_of (rem strict) = some c_rem
+cop_of lt = some c_lt
+cop_of le = some c_le
+cop_of gt = some c_gt
+cop_of ge = some c_ge
+cop_of eq = some c_eq
+cop_of ne = some c_ne
+cop_of _ = none
+
+pub cop_sound : (b : BinaryOp) → (c : COp) → cop_of b ≡ some c → mop c ≡ b
+cop_sound b c h = grind
+
+abbrev pub eq_cop : COp → COp → Bool
+eq_cop c_add c_add = true
+eq_cop c_sub c_sub = true
+eq_cop c_mul c_mul = true
+eq_cop c_div c_div = true
+eq_cop c_rem c_rem = true
+eq_cop c_lt c_lt = true
+eq_cop c_le c_le = true
+eq_cop c_gt c_gt = true
+eq_cop c_ge c_ge = true
+eq_cop c_eq c_eq = true
+eq_cop c_ne c_ne = true
+eq_cop _ _ = false
+
+pub eq_cop_sound : (a b : COp) → eq_cop a b ≡ true → a ≡ b
+eq_cop_sound a b h = grind
+
+pub data Opd : Type 0 where
+  arg : ℕ → Opd
+  tmp : ℕ → Opd
+  num : ℕ → Opd
+  flag : Bool → Opd
+
+abbrev pub eq_opd : Opd → Opd → Bool
+eq_opd (arg i) (arg j) = eqb i j
+eq_opd (tmp i) (tmp j) = eqb i j
+eq_opd (num i) (num j) = eqb i j
+eq_opd (flag true) (flag true) = true
+eq_opd (flag false) (flag false) = true
+eq_opd _ _ = false
+
+pub eq_opd_sound : (a b : Opd) → eq_opd a b ≡ true → a ≡ b
+eq_opd_sound a b h = grind
+
+pub data Step : Type 0 where
+  step : COp → Opd → Opd → Step
+
+abbrev pub eq_step : Step → Step → Bool
+eq_step (step c a b) (step c' a' b') = eq_cop c c' && eq_opd a a' && eq_opd b b'
+
+abbrev pub eq_steps : List Step → List Step → Bool
+eq_steps [] [] = true
+eq_steps (s ∷ xs) (t ∷ ys) = eq_step s t && eq_steps xs ys
+eq_steps _ _ = false
+
+abbrev pub Temps : Type 0
+Temps = ℕ → Option Value
+
+-- The value of an operand, if it has one.
+abbrev pub sem_opd : List Value → Temps → Opd → Option Value
+sem_opd args _ (arg i) = get_elem? args i
+sem_opd _ t (tmp k) = t k
+sem_opd _ _ (num n) = constant_value (Ty.int u32) n
+sem_opd _ _ (flag b) = constant_value Ty.bool (cond b 1 0)
+
+abbrev pub then_option : {A B : Type 0} → Option A → (A → Option B) → Option B
+then_option (some a) f = f a
+then_option none _ = none
+
+pub then_some : {A B : Type 0} (x : Option A) (f : A → Option B) (r : B) → then_option x f ≡ some r →
+    (a : A) × (x ≡ some a) × (f a ≡ some r)
+then_some (some a) f r h = (a, refl, h)
+then_some none f r h = grind
+
+-- The steps, from step number n on, with the values they leave and the number of the next step. A fault is `none`.
+abbrev pub exec : List Value → Temps → ℕ → List Step → Option (Temps × ℕ)
+exec args t n [] = some (t, n)
+exec args t n (step c a b ∷ rest) =
+    then_option (sem_opd args t a) λ x. then_option (sem_opd args t b) λ y.
+      then_option (binary_value (mop c) x y) λ v. exec args (update t n v) (suc n) rest
+
+pub eq_step_sound : (a b : Step) → eq_step a b ≡ true → a ≡ b
+eq_step_sound a b h = grind
+
+pub eq_steps_sound : (a b : List Step) → eq_steps a b ≡ true → a ≡ b
+eq_steps_sound [] [] h = refl
+eq_steps_sound (s ∷ xs) (t ∷ ys) h = grind (eq_steps_sound xs ys, eq_step_sound s t)
+eq_steps_sound _ _ h = grind
+
+-- No step number from n on has a value yet: a step can be added at n without changing what is there.
+abbrev pub Fresh : Temps → ℕ → Type 0
+Fresh t n = (k : ℕ) → n ≤ k → t k ≡ none

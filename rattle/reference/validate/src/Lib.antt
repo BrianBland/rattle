@@ -4,6 +4,14 @@
 pub mod Result
 pub mod Source
 pub mod Mir
+pub mod Normal
+pub mod MirNorm
+pub mod ExecLemmas
+pub mod SrcNorm
+pub mod SrcSound
+pub mod ExprSound
+pub mod Params
+pub mod Check
 pub mod Max2Mir
 pub mod Max2Text
 

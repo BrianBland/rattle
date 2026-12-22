@@ -15,9 +15,10 @@ from Rattle.syntax.types use
     token-TokenKind as TokenKind, Ge, Gt, Le, Lt, Minus, Percent, Plus, Slash, Star, AndAnd, OrOr,
     EqEq, Ne
 from RattleIntegers.Integer use pos, ℤ
-from RattleLanguage.Operators use binary_value
-from RattleLanguage.Syntax use BinaryOp, IntTy, add, div, eq, ge, gt, le, lt, mul, ne, rem, strict, sub, u32
+from RattleLanguage.Operators use binary_value, constant_value
+from RattleLanguage.Syntax use Ty, BinaryOp, IntTy, add, div, eq, ge, gt, le, lt, mul, ne, rem, strict, sub, u32
 from RattleLanguage.Value use Value, bool, int, unit
+from RattleValidate.Normal use then_option
 from RattleValidate.Result use Result, bind, faulted, from_option, ok, unsupported
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -55,20 +56,15 @@ abbrev pub single_name : Ast Sort.path → Option Text
 single_name (Ast.plain_path (Ast.cons (Ast.plain_segment name Ast.nil) Ast.nil)) = some name
 single_name _ = none
 
-abbrev pub then_option : {A B : Type 0} → Option A → (A → Option B) → Option B
-then_option (some a) f = f a
-then_option none _ = none
-
 abbrev pub core_type : Ast Sort.type → Option CoreType
 core_type (Ast.named_type path) = then_option (single_name path) type_of_name
 core_type _ = none
 
 -- The value of an integer literal or of a typed value, at a type, if it fits.
 abbrev pub settle : CoreType → SV → Result Value
-settle core_u32 (typed (int u32 n)) = ok (int u32 n)
-settle core_u32 (untyped n) = cond (ltb n (2 ^ 32)) (ok (int u32 (pos n))) unsupported
-settle core_bool (typed (bool b)) = ok (bool b)
-settle _ _ = unsupported
+settle _ (typed v) = ok v
+settle core_u32 (untyped n) = from_option (constant_value (Ty.int u32) n)
+settle core_bool (untyped _) = unsupported
 
 -- A number's digits, then the text that follows them.
 abbrev pub digits : (value : ℕ) → Text → ℕ × Text
@@ -79,22 +75,32 @@ digits value (c ∷ rest) =
 abbrev pub is_digit : ℕ → Bool
 is_digit c = leb 48 c && leb c 57
 
-abbrev pub suffix : ℕ × Text → Option SV
-suffix (value, []) = some (untyped value)
-suffix (value, rest) =
-    cond (eq_text rest (117 ∷ 51 ∷ 50 ∷ []))
-      (cond (ltb value (2 ^ 32)) (some (typed (int u32 (pos value)))) none) none
+-- What a literal says, before it meets a type.
+pub data Lit : Type 0 where
+  lit_bool : Bool → Lit
+  lit_u32 : ℕ → Lit
+  lit_bare : ℕ → Lit
 
-abbrev pub number : Text → Option SV
+abbrev pub suffix : ℕ × Text → Option Lit
+suffix (value, []) = some (lit_bare value)
+suffix (value, rest) = cond (eq_text rest (117 ∷ 51 ∷ 50 ∷ [])) (some (lit_u32 value)) none
+
+abbrev pub number : Text → Option Lit
 number [] = none
 number (c ∷ rest) = cond (is_digit c) (suffix (digits (c - 48) rest)) none
 
 -- `true`, `false`, a number, or a number with the suffix `u32`.
-abbrev pub literal_value : Text → Option SV
+abbrev pub literal_value : Text → Option Lit
 literal_value text =
-    cond (eq_text text (116 ∷ 114 ∷ 117 ∷ 101 ∷ [])) (some (typed (bool true)))
-      (cond (eq_text text (102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ [])) (some (typed (bool false)))
+    cond (eq_text text (116 ∷ 114 ∷ 117 ∷ 101 ∷ [])) (some (lit_bool true))
+      (cond (eq_text text (102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ [])) (some (lit_bool false))
         (number text))
+
+-- A `u32` literal is the constant that MIR has for it, and has to fit.
+abbrev pub lit_sv : Lit → Option SV
+lit_sv (lit_bool b) = some (typed (bool b))
+lit_sv (lit_u32 n) = elim (constant_value (Ty.int u32) n) [ some v ↦ some (typed v) | none ↦ none ]
+lit_sv (lit_bare n) = some (untyped n)
 
 -- The operators of the core, as MIR's, in the mode that Rust gives an overflow in a debug build.
 abbrev pub mir_operator : TokenKind → Option BinaryOp
@@ -121,9 +127,7 @@ is_u32 _ = false
 
 -- Both sides are `u32`.
 abbrev pub apply_typed : BinaryOp → Value → Value → Result SV
-apply_typed op a b =
-    cond (is_u32 a && is_u32 b)
-      (elim (binary_value op a b) [ some v ↦ ok (typed v) | none ↦ faulted ]) unsupported
+apply_typed op a b = elim (binary_value op a b) [ some v ↦ ok (typed v) | none ↦ faulted ]
 
 -- A literal that has met a `u32` is one.
 abbrev pub apply : BinaryOp → SV → SV → Result SV
@@ -147,7 +151,7 @@ annotated _ _ = unsupported
 
 abbrev mutual
   pub eval_expr : Env → Ast Sort.expr → Result SV
-  eval_expr env (Ast.literal token) = from_option (literal_value token)
+  eval_expr env (Ast.literal token) = from_option (then_option (literal_value token) lit_sv)
   eval_expr env (Ast.named path) = elim (then_option (single_name path) (λ name. lookup name env)) [
     | some value ↦ ok value
     | none ↦ unsupported ]
