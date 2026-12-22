@@ -948,3 +948,4 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the message for an unlisted target says (#294)"}
   - {"path": "rattle/reference/check.sh", "change": "edited", "why": "Runs the controls of `reference/clauses` and `reference/calls`, which compare a function's source with its statement and its MIR"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Bring the `cargo rattle` sentence in \"What is missing\" up to date with its real commands and remaining gaps (#20)"}
+  - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What `bodies::optimized` and `build::link_optimized` may do (#1296): what `compile` and `link` may do"}
