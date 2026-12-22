@@ -62,6 +62,8 @@ CRATES=(
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
   "deploy:deploy:"
   "serverless:serverless:http,json,server,client"
+  "gpu-core:gpu_core:"
+  "gpu:gpu:gpu_core"
 )
 
 # A typo must not report success without running any tests. Check the
