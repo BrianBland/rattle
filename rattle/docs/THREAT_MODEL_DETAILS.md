@@ -276,7 +276,7 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 - **A named impl can reach the dialect's maps and sets,** and leave their keys out of order or repeated. Such a program stays memory safe, and can get a verdict.
 - **A named impl can give one type two impls of an `unsafe trait`,** so unproved unsafe code can't count on there being only one.
 - **A contract can say something other than it appears to.** The known cases are [listed above](#contracts-that-mislead).
-- **Outside Bazel, a copied tree can have stale proofs.** A proof is refused if a file that it was made from has changed, going by its path, so a copy with absolute paths is checked against the original. With `--untracked`, a proof's own sources and options aren't checked, nor are the interfaces that it read or that its crate gives.
+- **Outside Bazel, `--untracked` can leave stale proofs.** With it, a proof's own sources and options aren't checked, nor are the interfaces that it read or that its crate gives. Without it, a proof is refused if a file that it was made from has changed, or if it was copied along with its sources and the copy's have. One that was copied without its sources is still checked against the original's. So is one whose copy has another layout, such as a renamed output folder, or that was made with a path that has a `..` or goes through a symbolic link where the other paths don't.
 - **Outside Bazel, nothing makes you run a library's `typing` step.** Until then its theorem may rest on a false description of a static. A verdict makes that check of all that it links.
 - **A stale `.axioms` file can be left if another tool writes over a verdict's executable.** Go by the axioms that the verdict prints.
 - **An optimized build's bytes can vary between runs,** if two types have one hash.
@@ -289,13 +289,11 @@ Descriptors 0, 1 and 2 are open when the process starts. Nothing checks that. If
 Such a program can get a verdict, which is about the code that runs.
 
 - In either dialect, a call can pick another method, mostly since our library has other methods and impls than the usual one, and no type is unsized. The dialect's README lists [those gotchas](../tests/dialect/README.md#gotchas-in-lookup).
-- A derived `partial_cmp` calls `cmp`, and a derived `clone` copies, even where `Ord` or `Copy` is derived in another attribute.
 - A derive doesn't ask its trait of a `T::Of<X>` whose `X` needs a derived impl, as `<K as ToOwned>::Owned` can, or of one that a bound fixes, as in `T: Iterator<Item = U>`. So its impl applies more widely, and `(&s).clone()` can clone `s` in place of the reference.
 - A function's name takes a pointer's space in a constant, behind a `dyn`, and if the function is `async` or `unsafe`. A `#[track_caller]` function that is called through a variable, a field or a macro's argument can be given the line that named it.
 - Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. A constant that holds one under a derived `PartialEq` is accepted as a pattern, and so may not match.
 - A `repr(transparent)` struct, or an `Option` of a reference, isn't passed as its field or a pointer is, so a call through a function pointer that was transmuted between such types passes garbage.
 - If nothing decides the type of `f()?`, it is `()` and not `!`.
-- A built-in derive that is imported under a derive macro's name, as by `use std::clone::Clone as Debug`, runs that macro.
 - A path such as `<&str>::name` or `<&Path>::name` runs the target's method in place of a trait's for the reference.
 - If a dependency implements another crate's trait for another crate's type, as in `impl From<Marker> for i32`, you get that impl only if you can reach one of the dependency's own types in it. So inference can settle on another impl.
 - A name that is ambiguous among a dependency's globs isn't exported, so a glob of that module doesn't hide an outer item with that name.
@@ -314,7 +312,6 @@ Such a program can get a verdict, which is about the code that runs.
 - If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.
 - Comparing two lists can give a literal in one the other's type, and not its default, as when both are `Cow`s or the right one's element type isn't known yet.
 - A `Copy` closure that is `FnOnce` only by the supertrait of a `for<'a>` bound is taken for `FnMut`, so it keeps its state between calls.
-- An array pattern's variables are dropped from last to first, even after a `..`.
 - A `Display` impl's `fmt` is gathered whole before a writer sees it. So a writer that caps its output can't stop that impl from filling memory, and one that acts on each write, as an indenter does, gives other output.
 - If only later code shows an operand's type, as in `|x, y| x < y`, it gets the other's. So a later `Deref` coercion can pass over your impl for the two types. That goes for a value whose type comes from a cast to `*const _` too, in safe code as well.
 - If `w` has two impls of `AsRef`, `s.cmp(w.as_ref())` on a `&[u8]` can pick the other one.
@@ -324,18 +321,16 @@ Such a program can get a verdict, which is about the code that runs.
 - A macro's fragment goes by Rattle's grammar, so `pin x` matches a `$p:pat`. `local_inner_macros` doesn't reach a macro that another crate's macro writes. `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.
 - A dependency can forge a test's entry, by exporting the name `__test_ID`.
 - If an argument changes a `&mut` through a raw pointer, a method that is called on it can get the new target. So can `+=` of a reference.
-- What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
+- A variable that one of the library's macros binds can be read as the caller's item of that name, such as a constant named `left` with `assert_eq!`, or `new` with `thread_local!`. In rustc the names are others. The cases that we tried are refused.
+- What is left of an array after a pattern is dropped in an order that goes by the elements which that pattern moved. In rustc, those count too that another pattern of the function moves, even one that never runs. A derived `==` compares fields in their written order.
 - A cast between raw pointers doesn't give `_` the other side's target, so later code can decide it, and a copy, a read or a write can have another size.
 - A `move` closure can reborrow captured `&mut`s in place of moving them, if the first arm of a `match` or element of an array is coerced to a later one's type. It then isn't `FnOnce`, so its captures drop at its scope's end, and not in its call.
 - A `move` closure doesn't capture a value that it only matches by an arm like `_ | None`, where `_` comes first, or by a range that takes every value, such as `0..=255`, so that value drops later, with its first owner.
-- A variable that one of the library's macros binds can be read as the caller's item of that name, so a unit struct named `value` makes `dbg!` build a second value.
-- `core`'s silent `panic!`, `todo!` and assertions don't use a variable that only their format string names, so a closure around one doesn't capture it, and it is dropped later.
 - In a closure, `let _ = *a.0` through a reference or a raw pointer counts as a use of `a`, so its captures can drop in another order.
 - A `dyn` hides the impls that its trait's arguments were given. A method's own bound on such an argument, or generic code that is given the `dyn`, gets the caller's impl, which may be another, so that both run.
 - An imported named impl can be passed over for the default one: inside a default impl, even a derived one, for a type with the same outermost constructor, as `W<u8>` has with `W<u16>`; for `as_ref` from a `String` to `&str`; and for `==` between two different types of text or of sequences, as in `String == &str`. Call it by its name. Conversely, an imported impl that compares a `&str`, a `&[T]` or a `&Path` with its own type also runs for their other forms, as in `string == "a"`.
 - A `.rs` file that was written for an older edition gets [most of the newest one's rules](../tests/dialect/README.md#older-editions), such as what a closure captures, what an array's `into_iter()` gives and what an `$e:expr` matches, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
 - A closure that is passed inside `Some(..)`, `Box::new(..)`, an array or a struct is only `FnOnce` if the callee's bound, or a supertrait of it, says so. If the callee gives it back, calling it drops its captures early.
-- A borrowed `const` block may compute the size of an `async` block without the function's type parameters, if only a variable that is never assigned names them.
 - A derive macro can miss its type's own doc, so another of its rules can match.
 - An ambiguous call of a macro, after a `#[macro_use] mod` that redefines it in one expansion, can run the older macro.
 - In a `.rs` file, `r#gen` matches a macro rule's `gen`, and a `$t:ty` takes `gen`, so another rule can run.
@@ -353,9 +348,7 @@ No case that we tried gets a verdict, but some stop only because proofs don't su
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.
 - A lifetime that is only in a named impl, as in `S<N<'a>>`, can decide an impl's associated type or a function's result, though nothing checks it. That can make any borrow `'static`.
-- A borrowed constant whose type names an `async` block is laid out without the function's type parameters, if only a variable that is never assigned names them. Safe code can then read past it.
-- A `const` block whose type names a closure is checked as if its function's type parameters had no size. So repeating a crafted one can give two `Vec`s one buffer.
-- The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.
+- The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable for a method that takes `Pin<&mut Self>`, which rustc refuses unless the type is `Unpin`. No part of the variable can be changed after that, but all of it can be replaced.
 
 We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.
 
@@ -364,7 +357,7 @@ We know no way to misuse the other programs that it wrongly accepts. Those have 
 No case that we tried gets a generated proof.
 
 - Moving a field out of a `Box` frees the box, so a raw pointer to another field dangles. So does one into an array, once a pattern moves an element.
-- A raw pointer to a constant can dangle, unless it is made in [one of the ways that keep the constant](../tests/language/README.md#constants).
+- A raw pointer to a constant can dangle, unless it is made in [one of the ways that keep the constant](../tests/language/README.md#constants). In the dialect most plain borrows do. These don't: one through a `Deref` or a `ref` binding, a range of an element or a field, as in `&ROWS[1][..]`, and a borrow of a value that applies an operator or has a struct update, of one whose type has a private field of another crate, such as a `RangeInclusive`, or of a named constant whose type can hold a cell or needs a drop, even if it is `None`.
 - After `let x = &mut boxed.x;`, a use of the box's fields can go to the old box if a raw pointer has replaced it. Likewise, a call or a `+=` can get the wrong `&mut`, or load it from freed memory, if a later operand redirects it through a raw pointer. The compiler catches only some plain forms. Even in the function itself, it misses a write to a `Box` or a `Vec` that holds the `&mut`, and a reborrow of a slice of them, as in `s[0].push({ (*p).swap(0, 1); 5 })`. It can miss a write in a safe function, a closure, a drop or a future that was made earlier, and one through a pointer that is cast to another type or passed inside another value. It also misses one through a `&mut` that was made from the pointer beforehand, or through a `transmute_copy` of that, one through an earlier copy of a box that holds the `&mut`, one through a copy that another function makes from a `&`, or that `transmute_copy` makes when it is called as a value, and one through a reference that is transmuted, or copied inside an array or a struct.
 - An index that replaces a `Box` through a raw pointer can use the old box, for instance if the way to that box has a call, a cast or an earlier index, or after a mutable borrow of one of its fields. Likewise, if `grow` pushes to a `Vec` behind a raw pointer, `v[grow()]` uses its old length and buffer.
 

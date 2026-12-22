@@ -1,0 +1,7 @@
+error: not supported yet: a `PartialOrd` that is derived before `Ord`, in another attribute, which compares field by field (derive both in one attribute, and it calls `cmp`)
+ --> later_ord_renamed.rs:8:25
+  |
+8 | #[derive(PartialEq, Eq, PartialOrd)]
+  |                         ^^^^^^^^^^
+
+found 1 error

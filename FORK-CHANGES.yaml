@@ -137,13 +137,18 @@ files:
   - {"path": "antt/docs/images/example-dark.svg", "change": "edited", "why": "The `Bag` example in the form `antt fmt` writes (#135)"}
   - {"path": "antt/docs/images/example-light.svg", "change": "edited", "why": "The `Bag` example in the form `antt fmt` writes (#135)"}
   - {"path": "antt/docs/primer/src/Snippets.antt", "change": "edited", "why": "Drop three unused imports (#132)"}
-  - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122)"}
+  - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122); a proof that was copied along with its sources is checked against the copy too"}
   - {"path": "rattle/logic/floats/antt-project.json", "change": "edited", "why": "Enable the `char` and `string` extensions its mounted libraries use (#131)"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121); `#[kernel]` is an attribute of functions"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); The messages name `\"system\"` among the accepted ABIs (#886); the message for a misplaced `#[kernel]`"}
   - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227); Re-export `Convention` (#886)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294); `\"system\"` is `\"win64\"` for a Windows build and `\"C\"` for any other (#886); `#[kernel]` exports a function under its own name with the C ABI"}
   - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294); Pass the build's target to `with_abi` (#886)"}
+  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); an error for a `PartialOrd` that is derived before `Ord`; an error for a derive whose name is imported for another trait"}
+  - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227)"}
+  - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294)"}
+  - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294)"}
   - {"path": "rattle/compiler/resolve/src/headers/lang.rt", "change": "edited", "why": "`Win64Fn` is a struct lang item with one type parameter (#294)"}
   - {"path": "rattle/compiler/resolve/src/scope/implicit.rt", "change": "edited", "why": "A `Win64Fn` holds a C-like pointer, which is not assumed unconditional (#294)"}
   - {"path": "rattle/compiler/resolve/src/scope/lifetime.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in a type (#294); `extern \"system\" fn(..)` in a type (#886)"}
@@ -608,7 +613,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque.rt", "change": "edited", "why": "`mod lending` for `push_front_mut`, `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Deque.antt", "change": "edited", "why": "`pub mod Lending`: the answers for `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/compiler/syntax/src/view/items.rt", "change": "edited", "why": "The `Attribute` view says whether the attribute has arguments, for resolve's checks of `#[ignore]` and `#[should_panic]`"}
-  - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229)"}
+  - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229); `is_fieldless` is a loop, whose goals the default tactic proves"}
   - {"path": "rattle/tests/language/tags/src/main.rt", "change": "edited", "why": "Test `repr(C)` and `repr(C, u8)` enums without fields (#229)"}
   - {"path": "rattle/compiler/resolve/src/macros/whereabouts.rt", "change": "edited", "why": "Carry each `include_bytes!` file's bytes to expansion and write them as a `b\"...\"` literal (#231)"}
   - {"path": "rattle/compiler/resolve/src/resolver.rt", "change": "edited", "why": "`Setup::is_windows`, kept in the definitions (#886)"}
@@ -691,3 +696,38 @@ files:
   - {"path": "rattle/compiler/syntax/expand/src/rules.rt", "change": "edited", "why": "Refuse a rule whose `builtin #` is followed by more than a path, since those tokens count as the caller's own"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `builtin # NAME` in any crate's macro, now limited to a path after the name (test added)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "What `emit_ptx` and a GPU add to what is trusted"}
+  - {"path": "rattle/compiler/elaborate/src/subtrees.rt", "change": "edited", "why": "`Patterns::enter_elements` visits an array's elements in the order that Rust declares their variables, and `first_gap` moved here"}
+  - {"path": "rattle/compiler/elaborate/src/walk/array_patterns.rt", "change": "edited", "why": "`first_gap` moved to `subtrees.rt`; what a pattern leaves of an array is dropped in rustc's order"}
+  - {"path": "rattle/compiler/elaborate/src/walk/patterns.rt", "change": "edited", "why": "An array pattern's variables are dropped in Rust's order after a `..`"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariant of `Patterns::enter_elements`; the invariants of `take_apart` and `release_in_order`"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Subtrees.antt", "change": "edited", "why": "The invariant of `Patterns::enter_elements`"}
+  - {"path": "rattle/compiler/typeck/src/checker/patterns/slices.rt", "change": "edited", "why": "A `..` that stands for no element is kept in an array's pattern where several follow it, since it changes the order of drops"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Subtrees.antt", "change": "edited", "why": "Answers the three goals of `Patterns::enter_elements` that the default tactic leaves"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants.rt", "change": "edited", "why": "A borrowed constant is refused if its type names a closure or future that depends on a type parameter, also through a variable that is never assigned"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Constants.antt", "change": "edited", "why": "The invariant of the second loop of `find_generic_closure`"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants/blocks.rt", "change": "edited", "why": "A repeated `const` block that may ask the size of a generic closure or future is refused"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Constants/Blocks.antt", "change": "edited", "why": "The invariants of `is_repeated` and `first_sized_by_closure`"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariants of the check of repeated `const` blocks"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/ArrayPatterns.antt", "change": "edited", "why": "The invariants of `take_apart` and `release_in_order`"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/ArrayPatterns.antt", "change": "edited", "why": "Answers the goals of the order in which the parts are released"}
+  - {"path": "rattle/compiler/resolve/src/steps/derived.rt", "change": "edited", "why": "A derived `clone` copies only if `Copy` is derived in the same attribute or an earlier one, and a `PartialOrd` that is derived before `Ord` is refused; a derive that runs a macro is refused if its name is imported for another trait that can be derived"}
+  - {"path": "rattle/compiler/types/src/item/generics.rt", "change": "edited", "why": "`has_type_parameter`"}
+  - {"path": "rattle/compiler/types/src/items.rt", "change": "edited", "why": "A type with const parameters can have a `clone` that copies"}
+  - {"path": "rattle/compiler/elaborate/src/derived.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
+  - {"path": "rattle/compiler/proving/statements/src/data/clones.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
+  - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!`'s own variable has the name that it has in Rust's"}
+  - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "A silent format borrows the names that its string captures"}
+  - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "A proof records the path that it is written at"}
+  - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "The check of a copied proof asks for the current folder"}
+  - {"path": "rattle/compiler/cli/specs/Allows.antt", "change": "edited", "why": "`disk::absolute` asks for the current folder"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`absolute`"}
+  - {"path": "rattle/compiler/cli/src/paths.rt", "change": "edited", "why": "`copied_roots` and `moved`"}
+  - {"path": "rattle/tests/prover/recorded.sh", "change": "edited", "why": "Cases for a tree that is copied"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "In the dialect, every borrow of plain constants gets a static"}
+  - {"path": "rattle/tests/language/README.md", "change": "edited", "why": "Which borrowed constants get a static in the dialect"}
+  - {"path": "rattle/compiler/borrowck/src/moves.rt", "change": "edited", "why": "A part of a pinned variable can't be assigned"}
+  - {"path": "rattle/compiler/borrowck/src/error.rt", "change": "edited", "why": "The message for a pinned value names that too"}
+  - {"path": "rattle/tests/errors/markers/inferred_unpin.stderr", "change": "edited", "why": "The new message for a pinned value"}
+  - {"path": "rattle/tests/errors/markers/pinned_locals.stderr", "change": "edited", "why": "The new message for a pinned value"}
+  - {"path": "rattle/tests/errors/markers/pinned_slices.stderr", "change": "edited", "why": "The new message for a pinned value"}
+  - {"path": "rattle/tests/errors/markers/shared_pins.stderr", "change": "edited", "why": "The new message for a pinned value"}
