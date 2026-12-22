@@ -164,7 +164,7 @@ def is_alike(side, kind, name, is_const, old, new):
     """Whether a surviving mutant is of one of the kinds that mean the same as the original."""
     if side == 'text': return False
     if is_const:  # Its value is compared, so an operation or a cast that loses nothing has the same one in each mode.
-        return kind in ('another mode', 'another cast') or kind == 'swapped operands' and '(Mir.mul ' in new
+        return kind in ('another mode', 'another cast') or kind == 'swapped operands' and is_a_product(old, new)
     if kind == 'another local read':  # `x = copy y; return x` against `return y`
         for m in re.finditer(r'\(Mir\.seq \(Mir\.assign (\d+) \(Mir\.operand \(Mir\.copy (\d+)\)\)\) (\(Mir\.seq \(Mir\.return \(Mir\.copy )\1(?=\)\))', old):
             if old[:m.start(3)] + m[3] + m[2] + old[m.end():] == new: return True
@@ -172,6 +172,15 @@ def is_alike(side, kind, name, is_const, old, new):
     if kind != 'an exit from another block': return False
     body = lambda text: outermost(tree(text[text.index('body = ') + len('body = '):-2]), [])
     return body(old) == body(new)
+
+def is_a_product(old, new):
+    """Whether the two differ in the operands of one `mul`."""
+    def at(x, y):
+        if x == y: return True
+        if isinstance(x, str) or isinstance(y, str) or len(x) != len(y): return False
+        if x[0] == 'Mir.binary' and x[3:] == [y[4], y[3]]: return x[:3] == y[:3] and x[1][0] == 'Mir.mul'
+        return all(at(a, b) for a, b in zip(x, y))
+    return at(*(tree(text[text.index('body = ') + len('body = '):-2]) for text in (old, new)))
 
 def outermost(x, ends, direct=True):
     """A body in which each `exit` leaves the outermost of the blocks that end where its own does. `ends` says of each block
@@ -202,18 +211,27 @@ from RattleBodies.Item use shape_in
 from RattleBodies.Program use
     Entries, Entry, Functions, check_entry, constant_by_mir, constant_by_text, eq_result, function_of, is_listed, stage_of
 from RattleBodies.Report use Verdict, judged, not_an_item, same_so_far, validated
-from RattleCrate.Crate use constants, functions, members, mir
+from RattleCrate.Crate use constant-mir, constants, functions, mir
+use RattleCrate.Crate as Crate
 from RattleCrate.Passes use checked
 from RattleIntegers.Integer use negative, negsuc, pos
-from RattleLanguage.Syntax use Function, FunctionId
+from RattleBodies.Operators use Cast
+from RattleBodies.Source use Members, converting, intrinsic, item, one, two
+from RattleCalls.Types use c_bool, c_int, c_isize, c_usize
+from RattleLanguage.Syntax use
+    BinaryOp, Function, FunctionId, Mode, UnaryOp, i128, i16, i32, i64, i8, u128, u16, u32, u64, u8
 from RattleLanguage.Target use bits64
 from RattleLanguage.Value use Value
 from RattleValidate.Result use Result, ok
 from native.Bool use eqb
 from native.List use length
 from std.Bool use cond, not, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
+
+-- The methods that the mutants' texts name, before the crate's own.
+abbrev members : Members
+members = MORE ++ Crate.members
 
 abbrev without : FunctionId → List FunctionId → List FunctionId
 without id [] = []
@@ -227,6 +245,11 @@ abbrev with_text : FunctionId → Text → Entries → Entries
 with_text id text [] = []
 with_text id text (e ∷ rest) =
     cond (eqb id e.number) (record { number = id; scope = e.scope; shape = shape_in text } ∷ rest) (e ∷ with_text id text rest)
+
+-- The same, where the new text uses other names.
+abbrev with_entry : Entry → Entries → Entries
+with_entry new [] = []
+with_entry new (e ∷ rest) = cond (eqb new.number e.number) (new ∷ rest) (e ∷ with_entry new rest)
 
 abbrev verdict : Entries → Functions → FunctionId → Verdict
 verdict fns code id =
@@ -269,17 +292,24 @@ def main():
     print(f'{len(made)} of {everything} mutants of {len(names)} functions and constants', flush=True)
     parts = [[k for k in range(len(made)) if k % PARTS == j] for j in range(PARTS)]
     def judge(j):
-        out, rows = [MODULE], []
+        out, rows, more = [], [], {}
         for k in parts[j]:
             side, _, name, new = made[k]
             number = library.number(name)
             if side == 'MIR': out.append(f'abbrev m{k} : Function\nm{k} = {new}\n\n')
             else: out.append(f'abbrev m{k} : Text\nm{k} = {as_text(new.encode())}\n\n')
-            code = f'(with_mir {number} m{k} mir)' if side == 'MIR' else 'mir'
-            if name in constants: rows.append(f'({k}, same_value ' + (f'(with_text {number} m{k} constants)' if side == 'text' else 'constants') + f' {code} {number})')
-            else: rows.append(f'({k}, verdict ' + (f'(with_text {number} m{k} functions)' if side == 'text' else 'functions') + f' {code} {number})')
+            code, text = 'constant-mir' if name in constants else 'mir', f'with_text {number} m{k}'
+            if side == 'text':
+                scope, _, methods = library.names_in(library.source.items[name], tokens(new))
+                if (scope, methods) != library.entry(name)[0][1::2]:
+                    text = f'with_entry (record {{ number = {number}; scope = {scope_text(scope)}; shape = shape_in m{k} }})'
+                    more.update({(ty, short): library.number(to) for ty, short, to in methods})
+            if side == 'MIR': code = f'(with_mir {number} m{k} {code})'
+            if name in constants: rows.append(f'({k}, same_value ' + (f'({text} constants)' if side == 'text' else 'constants') + f' {code} {number})')
+            else: rows.append(f'({k}, verdict ' + (f'({text} functions)' if side == 'text' else 'functions') + f' {code} {number})')
         out.append('abbrev pub all : List (FunctionId × Verdict)\nall = [\n    ' + ',\n    '.join(rows) + ' ]\n')
-        write(work, f'Mutants{j}', ''.join(out))
+        head = MODULE.replace('MORE', members_text([(*it, n) for it, n in more.items()]))
+        write(work, f'Mutants{j}', head + ''.join(out))
         done = antt(work, 'nf', '--step-limit', '1000000000', f'src/Mutants{j}.antt', 'all')
         if done.returncode: sys.exit(f'Mutants{j}: {done.stdout[:3000]}')
         return dict((int(m[1]), m[2]) for it in elements_of(plain(done.stdout)) for m in [re.fullmatch(r'\((\d+), (.*)\)', it)])
@@ -309,7 +339,10 @@ def main():
     with open(os.path.join(work, 'survivors.txt'), 'w', encoding='utf-8') as f:
         for side, kind, name, new in survivors + alike:
             f.write('alike: ' * ((side, kind, name, new) in alike) + f'{side}: {kind}: {name}: {new[new.index("body = "):] if side == "MIR" else new}\n')
-    print(f'{len(made) - len(survivors) - len(alike)} of {len(made)} refused, {len(alike)} mean the same, {len(survivors)} survivors')
+    unread = sum(count[it] for count in kinds.values() for it in ('not_an_item', 'types_not_covered', 'text_not_covered', 'mir_not_covered'))
+    refused = len(made) - len(survivors) - len(alike)
+    print(f'{refused} of {len(made)} refused, {len(alike)} mean the same, {len(survivors)} survivors; {refused - unread} of the refused ones '
+          f'by comparing the two sides, and {unread} as ill-typed or unreadable')
     sys.exit(1 if survivors else 0)
 
 if __name__ == '__main__':

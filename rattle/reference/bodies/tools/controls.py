@@ -38,6 +38,11 @@ UNCOVERED = [  # (name, what to replace in SIGN's text, by what)
     ('chained-comparison', BODY, 'self < 0 < 0'),
     ('closure', BODY, '(|x: i8| x < 0)(self)'),
     ('tuple', BODY, '(self, 0).0 < 0'),
+    ('function-after-a-return', BODY, 'return self < 0; fn f() {}'),
+    ('constant-after-a-return', BODY, 'return self < 0; const X: i8 = 1;'),
+    ('use-after-a-return', BODY, 'return self < 0; use a::b;'),
+    ('item-in-an-arm', BODY, 'if self < 0 { return true; fn f() {} } else { false }'),
+    ('item-in-a-block', BODY, '{ return self < 0; fn f() {} }'),
     ('two-members', BODY, 'self < 0 } pub fn b(self) -> bool { true'),
 ]
 ALIKE = [  # Other texts for the same MIR, which have to be accepted: so the refusals above aren't of any change at all.
@@ -46,6 +51,68 @@ ALIKE = [  # Other texts for the same MIR, which have to be accepted: so the ref
     ('a-block', BODY, '{ self < 0 }'), ('a-hidden-variable', BODY, 'let x = 1_u8; let x = self; x < 0'),
     ('what-a-return-leaves-out', BODY, 'return self < 0; true'),
 ]
+
+MACHINE = """abbrev program : Program
+program = record {
+  declarations = record {
+    target = x86_64;
+    limits = record { max_type_depth = 8 };
+    types = λ _. none;
+    impls = λ _. none;
+    any_trait = 0;
+    thread_locals = λ _. none;
+  };
+  functions = λ id. function_of id mir;
+  statics = [];
+  system_calls = λ _. none;
+  foreign = no_foreign_code;
+}
+
+-- SIGN's body, and in its place one that isn't covered.
+abbrev with_body : Mir.Body → Function
+with_body body = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [ Mir.int i8 ];
+  result = Mir.bool;
+  variables = [];
+  body = body;
+}
+
+"""
+ENDS = """
+  pub machine-ends : (f : Function) → function_of NUMBER mir ≡ some f →
+      ¬ (ok (bool true) ≡ RattleValidate.Result.unsupported)
+        × Ends program (enter program (Operations.call (record { id = NUMBER; generic_args = [] }) [ int i8 (negsuc 0) ] (result_type program f)))
+            (ok (bool true))
+  machine-ends f listed =
+      denoted program refl (λ id f e. e) passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl (length checked) grind
+        (ok (bool true)) refl
+
+  pub machine-other-value : (f : Function) → function_of NUMBER mir ≡ some f →
+      ¬ (ok (bool false) ≡ RattleValidate.Result.unsupported)
+        × Ends program (enter program (Operations.call (record { id = NUMBER; generic_args = [] }) [ int i8 (negsuc 0) ] (result_type program f)))
+            (ok (bool false))
+  machine-other-value f listed =
+      denoted program refl (λ id f e. e) passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl (length checked) grind
+        (ok (bool false)) refl
+
+  pub machine-out-of-range : AllInRange [ int i8 (pos 200) ]
+  machine-out-of-range = (refl, tt)
+
+  pub machine-loop : is_plain (with_body (Mir.seq (Mir.loop Mir.skip) Mir.skip)) ≡ true
+  machine-loop = refl
+
+  pub machine-memory : is_plain (with_body (Mir.seq (Mir.assign 0 (Mir.address_of (Mir.deref (Mir.copy 0) Mir.bool))) Mir.skip)) ≡ true
+  machine-memory = refl
+"""
+IMPORTS = """from RattleBodies.Denotes use is_plain, result_type
+from RattleBodies.Ends use Ends
+from RattleBodies.Range use AllInRange
+from RattleCrate.Passes use denoted, passes
+use RattleDenotation.Operations as Operations
+from RattleDenotation.Program use Program, enter, no_foreign_code
+from RattleLanguage.Target use x86_64
+"""
 
 def main():
     crate, source, kernel, work = sys.argv[1:]
@@ -86,10 +153,14 @@ def main():
             if not good:
                 claims.append(f'\n  pub {name}-parses : elim (file {name}-new) as (λ _. Bool) [ none ↦ false | some _ ↦ true ] ≡ true\n  {name}-parses = refl\n')
                 wanted[f'{name}-parses'] = True
-    head = MODULE.replace('constant_by_text, eq_result, function_of, is_listed, stage_of', 'constant_by_text, eq_result, function_of, is_listed, run_mir, run_source, stage_of')
-    head = head.replace('from std.Bool use cond, not, ◌&&◌', 'from std.Bool use Bool, cond, false, not, true, ◌&&◌').replace('from std.List', 'from Rattle.syntax.specs.Grammar use file\nfrom RattleLanguage.Syntax use ' + ', '.join(f'{s}{w}' for s in 'iu' for w in (8, 16, 32, 64, 128)) + '\nfrom RattleLanguage.Value use bool, int\nfrom RattleValidate.Result use faulted\nfrom std.List', 1)
-    head = head.replace('\nabbrev without', 'from std.Path use refl, ◌≡◌\n\nabbrev without', 1)
-    write(work, 'Controls', head + ''.join(out) + unfolded() + ''.join(claims))
+    head = MODULE.replace('MORE ++ ', '').replace('constant_by_text, eq_result, function_of, is_listed, stage_of', 'constant_by_text, eq_result, function_of, is_listed, run_mir, run_source, stage_of')
+    head = head.replace('from std.Bool use cond, not, ◌&&◌', 'from std.Bool use Bool, cond, false, not, true, ◌&&◌').replace('from std.List', 'from Rattle.syntax.specs.Grammar use file\nfrom RattleLanguage.Value use bool, int\nfrom RattleValidate.Result use faulted\nfrom std.List', 1)
+    head = head.replace('\n-- The methods that', 'from std.Path use refl, ◌≡◌\n\n-- The methods that', 1)
+    # MIR's own semantics, in a program of these functions on x86-64: the tree of SIGN ends in `true` at -1, and in no other value.
+    out.append(MACHINE.replace('NUMBER', str(number)))
+    claims.append(ENDS.replace('NUMBER', str(number)))
+    wanted.update({'machine-ends': True, 'machine-other-value': False, 'machine-out-of-range': False, 'machine-loop': False, 'machine-memory': False})
+    write(work, 'Controls', head.replace('from RattleIntegers', IMPORTS + 'from RattleIntegers', 1) + ''.join(out) + unfolded() + ''.join(claims))
     write(work, 'Lib', ''.join(f'pub mod {it}\n' for it in ['Crate', 'Passes', 'Controls']))
     done = antt(work, 'check', '--no-advice', 'src/Controls.antt').stdout
     with open(os.path.join(work, 'controls.txt'), 'w', encoding='utf-8') as f: f.write(done)

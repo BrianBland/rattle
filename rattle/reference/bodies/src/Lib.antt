@@ -4,6 +4,9 @@
 pub mod Operators
 pub mod Steps
 pub mod Mir
+pub mod Range
+pub mod Ends
+pub mod Denotes
 pub mod MirTree
 pub mod Literal
 pub mod Source

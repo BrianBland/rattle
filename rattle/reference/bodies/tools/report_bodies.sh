@@ -14,7 +14,7 @@ build=(--jobs=8 --aspects=//reference/bodies:bodies.bzl%bodies --output_groups=b
 bazel build "${build[@]}" < /dev/null
 folder=bazel-bin/library/$crate/$crate.theorem.cache
 mkdir -p "$work/terms"
-find -L "$folder" -name "Rattle-$crate-crate-*.oantt" -print0 |
+find -L "$folder" \( -name "Rattle-$crate-crate-src*.oantt" -o -name "Rattle-$crate-crate-code*.oantt" \) -print0 |
     xargs -0 -P 6 -I{} sh -c '"$ANTT" print "$1" > "$2/$(basename "$1").txt"' _ {} "$work/terms"
 arguments=("$crate" "library/$crate/src" "$work/terms" "$work/report")
 python3 -B "$tools/items_test.py"

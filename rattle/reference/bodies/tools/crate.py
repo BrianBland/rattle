@@ -140,7 +140,10 @@ class Library:
         if self.source.hides_types(self.source.modules[it.module]): return None, 'a type of its file has a primitive name'
         toks = self.source.expanded(it)
         if toks is None: return None, 'a macro in the body'
-        text = it.render(toks)
+        return (it.render(toks), *self.names_in(it, toks)), None
+
+    def names_in(self, it, toks):
+        """(scope, the names of the functions and constants that it uses, the methods' names) for these tokens of the item."""
         scope, uses, methods, k = {}, [], set(), 0
         own = it.owner[1] if it.owner else None
         words = [t for _, t in toks]
@@ -163,14 +166,13 @@ class Library:
                 methods.add((own if words[k - 1] == 'Self' else words[k - 1], words[k + 2]))
             if t == '.' and k + 1 < len(words) and re.match(r'[a-z_]\w*$', words[k + 1]): methods.add((None, words[k + 1]))
             k += 1
-        # A method's name stands for one function for each type. Those that the compiler's function doesn't call are left out
-        # here: a call of one of them is then refused.
-        members, needed = [], set(self.callees(name))
+        # A method's name stands for one function for each type, whether or not the compiler's function calls it.
+        members = []
         for ty, short in sorted(methods, key=str):
             for one in PRIMITIVES if ty is None else [ty]:
                 them = self.source.members.get((one, short), [])
-                if len(them) == 1 and not them[0].is_unplain and (to := self.target(them[0])) and (them[0].kind == 'const' or them[0].name in needed): members.append((one, short, them[0].name))
-        return (text, scope, uses, members), None
+                if len(them) == 1 and not them[0].is_unplain and (to := self.target(them[0])): members.append((one, short, them[0].name))
+        return scope, uses, members
 
     def callees(self, name):
         """The functions that its MIR calls, by name."""
@@ -180,6 +182,14 @@ class Library:
 def called(term):
     # A number is printed in base 2 ^ 32 or so as `(lit nat [a b])`; `nat` reads it.
     return [nat(tree(m)) if False else str(int(nat(tree(m)[2]))) for m in re.findall(r'"RattleLanguage\.Syntax\.function" (\(lit nat \[[^\]]*\]\))', term)]
+
+def scope_text(scope):
+    pairs = ', '.join('([ ' + ', '.join(as_text(p.encode()) for p in path) + f' ], {to})' for path, to in scope.items())
+    return f'[ {pairs} ]' if pairs else '[]'
+
+def members_text(rows):
+    rows = ', '.join(f'({CORE_TYPES[ty]}, {as_text(short.encode())}, item {n})' for ty, short, n in rows)
+    return f'[ {rows} ]' if rows else '[]'
 
 def program(library, constants, functions):
     """The module with the texts, the compiler's functions and the entries. Users come before what they use."""
@@ -191,18 +201,15 @@ def program(library, constants, functions):
         out.append(f'\n-- {name}\nabbrev pub {x}-text : Text\n{x}-text = {as_text(text.encode())}\n')
         out.append(f'\nabbrev pub {x} : Mir.Function\n{x} = {conv(tree(library.term(name)[1]))}\n')
     def entries(names):
-        rows = []
-        for name in names:
-            scope = library.entry(name)[0][1]
-            pairs = ', '.join('([ ' + ', '.join(as_text(p.encode()) for p in path) + f' ], {to})' for path, to in scope.items())
-            rows.append(f'    record {{ number = {library.number(name)}; scope = ' + (f'[ {pairs} ]' if pairs else '[]') + f'; shape = shape_in {ident[name]}-text }}')
+        rows = [f'    record {{ number = {library.number(name)}; scope = {scope_text(library.entry(name)[0][1])}; shape = shape_in {ident[name]}-text }}' for name in names]
         return '[\n' + ',\n'.join(rows) + ' ]' if rows else '[]'
     out.append(f'\nabbrev pub constants : Entries\nconstants = {entries(constants)}\n')
     out.append(f'\nabbrev pub functions : Entries\nfunctions = {entries(functions)}\n')
-    rows = ', '.join(f'({CORE_TYPES[ty]}, {as_text(short.encode())}, item {n})' for (ty, short, _), n in members.items())
-    out.append('\nabbrev pub members : Members\nmembers = ' + (f'[ {rows} ]' if rows else '[]') + '\n')
-    rows = ', '.join(f'({library.number(name)}, {x})' for name, x in ident.items())
-    out.append(f'\nabbrev pub mir : Functions\nmir = [ {rows} ]\n')
+    out.append('\nabbrev pub members : Members\nmembers = ' + members_text([(ty, short, n) for (ty, short, _), n in members.items()]) + '\n')
+    # The constants' numbers are of this tool's making, so what a constant is in MIR is kept apart from the functions.
+    for own, names in (('mir', functions), ('constant-mir', constants)):
+        rows = ', '.join(f'({library.number(name)}, {ident[name]})' for name in names)
+        out.append(f'\nabbrev pub {own} : Functions\n{own} = ' + (f'[ {rows} ]' if rows else '[]') + '\n')
     ids = ', '.join(str(library.number(name)) for name in functions)
     out.append(f'\nabbrev pub ids : List Mir.FunctionId\nids = ' + (f'[ {ids} ]' if ids else '[]') + '\n')
     return ''.join(out)

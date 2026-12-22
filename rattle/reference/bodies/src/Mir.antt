@@ -18,7 +18,7 @@ from RattleLanguage.Value use Value, bool
 from RattleValidate.Mir use Locals, start, update
 from RattleValidate.Result use Result, bind, faulted, ok, unsupported
 from native.List use get_elem?
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -103,6 +103,12 @@ result_of w ty (leaving _ _) = faulted
 result_of w ty crashed = faulted
 result_of w ty outside = unsupported
 
--- The arguments' types are for the caller to check.
+abbrev pub have_types : PointerSize → List Ty → List Value → Bool
+have_types w [] [] = true
+have_types w (ty ∷ types) (v ∷ values) = has_type (on_target w ty) v && have_types w types values
+have_types w _ _ = false
+
 abbrev pub run : Machine → Function → List Value → Result Value
-run m f args = result_of m.word f.result (run_body m (local_types f) (start args) f.body)
+run m f args =
+    cond (have_types m.word f.parameters args) (result_of m.word f.result (run_body m (local_types f) (start args) f.body))
+      faulted

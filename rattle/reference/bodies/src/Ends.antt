@@ -1,0 +1,79 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How the tree of a function ends, in the semantics of MIR (`logic/semantics/denotation`), if it only calls and returns.
+--
+-- A tree there leaves two things open that a function without memory does: a call, and the test for room on the stack or for
+-- tables. A call is answered here by what the callee's own tree ends in, where the tree is the one that the program enters
+-- (`Program.enter`). The test passes: where it doesn't, the program aborts, and this says nothing of such a run.
+-- A tree that does anything else, such as a load, an abort or a choice, has no end here.
+from RattleDenotation.Operations use Call, Op, Room, reserve
+from RattleDenotation.Program use Program, enter
+from RattleTrees.Node use Node, fault, graft, op, ret, ◌⊕◌
+from RattleTrees.Proofs.Tree use pure-bind, root-bind, root-node
+from RattleTrees.Tree use Tree, node, pure, root, ◌>>=◌
+from RattleValidate.Result use Result, faulted, ok
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+
+mod _ (program : Program) where
+  pub data EndsAt : {A : Type 0} → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → Result A → Type 1 where
+    returns : {A : Type 0} (a : A) → EndsAt (ret a) (ok a)
+    faults : {A : Type 0} → EndsAt {A = A} fault faulted
+    reserves : {A : Type 0} (room : Room) (next : Unit → Tree (Op ⊕ Call) A) (r : Result A) →
+        EndsAt (root (next tt)) r → EndsAt (op (inl (reserve room)) next) r
+    calls : {A : Type 0} (it : Call.Operation) (next : RattleLanguage.Value.Value → Tree (Op ⊕ Call) A) (v : RattleLanguage.Value.Value) (r : Result A) →
+        EndsAt (root (enter program it)) (ok v) → EndsAt (root (next v)) r → EndsAt (op (inr it) next) r
+    call_faults : {A : Type 0} (it : Call.Operation) (next : RattleLanguage.Value.Value → Tree (Op ⊕ Call) A) →
+        EndsAt (root (enter program it)) faulted → EndsAt (op (inr it) next) faulted
+
+  abbrev pub Ends : {A : Type 0} → Tree (Op ⊕ Call) A → Result A → Type 1
+  Ends t r = EndsAt (root t) r
+
+  -- A tree ends in one way.
+  pub ends_once : {A : Type 0} (n : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A)) (r s : Result A) → EndsAt n r → EndsAt n s → r ≡ s
+  ends_once _ _ _ (returns a) (returns _) = refl
+  ends_once _ _ _ faults faults = refl
+  ends_once _ _ _ (reserves room next r h) (reserves _ _ s k) = ends_once _ r s h k
+  ends_once _ _ _ (calls it next v r h k) (calls _ _ u s h' k') =
+      ends_once _ r s k (subst (λ x. EndsAt (root (next x)) s) (sym (value (ends_once _ (ok v) (ok u) h h'))) k') where
+    value : ok v ≡ ok u → v ≡ u
+    value p = grind (p)
+  ends_once _ _ _ (calls it next v r h k) (call_faults _ _ h') = absurd (grind (ends_once _ (ok v) faulted h h'))
+  ends_once _ _ _ (call_faults it next h) (calls _ _ u s h' k') = absurd (grind (ends_once _ faulted (ok u) h h'))
+  ends_once _ _ _ (call_faults it next h) (call_faults _ _ _) = refl
+
+  pub ends_pure : {A : Type 0} (a : A) → Ends (pure a) (ok a)
+  ends_pure a = rw (root-node (ret a)) (returns a)
+
+  pub ends_fault : {A : Type 0} → Ends {A = A} (node fault) faulted
+  ends_fault {A} = rw (root-node {A = A} fault) faults
+
+  pub ends_reserving : {A : Type 0} (room : Room) (t : Tree (Op ⊕ Call) A) (r : Result A) → Ends t r →
+      Ends (node (op (inl (reserve room)) λ _. t)) r
+  ends_reserving room t r h = rw (root-node (op (inl (reserve room)) λ _. t)) (reserves room (λ _. t) r h)
+
+  mod _ {A B : Type 0} (next : A → Tree (Op ⊕ Call) B) where
+    grafted : (n : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A)) (a : A) (r : Result B) → EndsAt n (ok a) → Ends (next a) r →
+        EndsAt (graft (λ x. root (next x)) (λ u. u >>= next) n) r
+    grafted _ _ r (returns a) k = k
+    grafted _ a r (reserves room t _ h) k =
+        reserves room (λ u. t u >>= next) r (rw (root-bind (t tt) next) (grafted (root (t tt)) a r h k))
+    grafted _ a r (calls it t v _ h h') k =
+        calls it (λ u. t u >>= next) v r h (rw (root-bind (t v) next) (grafted (root (t v)) a r h' k))
+
+    grafted_fault : (n : Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A)) → EndsAt n faulted →
+        EndsAt (graft (λ x. root (next x)) (λ u. u >>= next) n) faulted
+    grafted_fault _ faults = faults
+    grafted_fault _ (reserves room t _ h) =
+        reserves room (λ u. t u >>= next) faulted (rw (root-bind (t tt) next) (grafted_fault (root (t tt)) h))
+    grafted_fault _ (calls it t v _ h h') =
+        calls it (λ u. t u >>= next) v faulted h (rw (root-bind (t v) next) (grafted_fault (root (t v)) h'))
+    grafted_fault _ (call_faults it t h) = call_faults it (λ u. t u >>= next) h
+
+    -- One tree after another.
+    pub ends_bind : (t : Tree (Op ⊕ Call) A) (a : A) (r : Result B) → Ends t (ok a) → Ends (next a) r → Ends (t >>= next) r
+    ends_bind t a r h k = rw (root-bind t next) (grafted (root t) a r h k)
+
+    pub ends_bind_fault : (t : Tree (Op ⊕ Call) A) → Ends t faulted → Ends (t >>= next) faulted
+    ends_bind_fault t h = rw (root-bind t next) (grafted_fault (root t) h)

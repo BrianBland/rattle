@@ -14,7 +14,7 @@ use RattleBodies.Sound as Sound
 from RattleBodies.Sound use Linked, Meets, SameAll, SameEnv
 from RattleBodies.Steps use Machine, Operand, Tree, arg, eq_tree, eq_tree_sound, run_tree
 from RattleCalls.MirTree use core_of
-from RattleCalls.Types use CoreType, all_have, eq_ct, eq_ct_sound, has
+from RattleCalls.Types use CoreType, all_have, eq_ct, eq_ct_sound, has, on_target, value_type
 from RattleLanguage.Syntax use Function, FunctionId, Ty, local_types
 from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value
@@ -23,10 +23,10 @@ from RattleValidate.Normal use Fresh, Temps, then_option, then_some
 from RattleValidate.Result use Result, faulted
 from Rattle.base.specs.Text use Text
 from native.List use get_elem?
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- MIR's side
 
@@ -64,13 +64,15 @@ mod _ (m : Machine) (args : List Value) where
 
   -- What the function's tree gives is what running it gives.
   pub mir_tree_sound : (ts : List CoreType) (result : CoreType) (f : Function) → all_have m.word ts args ≡ true →
+      M.have_types m.word f.parameters args ≡ true →
       core_of f.result ≡ some result → (tree : Tree) → mir_tree m.word ts result f ≡ some tree →
       M.run m f args ≡ run_tree m args no_temps zero tree
-  mir_tree_sound ts result f h hr tree e =
+  mir_tree_sound ts result f h typed hr tree e =
       let b = body_sound m args (local_types f) result f.body (at_start ts) (start args) no_temps zero
         (start_agrees (local_types f) result ts h) fresh_start (λ _ _. none) (λ _. faulted) [] [] (λ known l t n tr ag fr no. grind)
         (λ depth next no. grind) tree e in
-      same (M.run_body m (local_types f) (start args) f.body) ∙ b where
+      (λ i. cond (typed i) (M.result_of m.word f.result (M.run_body m (local_types f) (start args) f.body)) faulted)
+        ∙ same (M.run_body m (local_types f) (start args) f.body) ∙ b where
     same : (flow : M.Flow) → M.result_of m.word f.result flow
         ≡ RattleBodies.MirTree.finish m args (local_types f) result (λ _. faulted) [] flow
     same (M.returned v) = grind (RattleBodies.MirTree.core_of_sound f.result result hr)
@@ -182,6 +184,35 @@ both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
 both true b h = (refl, h)
 both false b h = grind
 
+both_true : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+both_true true b ha hb = hb
+both_true false b ha hb = grind
+
+-- Arguments of the source's types have MIR's, if those are the same.
+arguments_typed : (w : PointerSize) (tys : List Ty) (ts : List CoreType) (vs : List Value) → are_types (cores_of tys) ts ≡ true →
+    all_have w ts vs ≡ true → M.have_types w tys vs ≡ true
+arguments_typed w [] [] [] h ha = refl
+arguments_typed w (ty ∷ tys) [] vs h ha = none_left (core_of ty) (cores_of tys) h where
+  none_left : (a : Option CoreType) (b : Option (List CoreType)) →
+      are_types (then_option a λ t. then_option b λ ts. some (t ∷ ts)) [] ≡ true → M.have_types w (ty ∷ tys) vs ≡ true
+  none_left (some a) (some b) h = grind
+  none_left (some a) none h = grind
+  none_left none b h = grind
+arguments_typed w (ty ∷ tys) (t ∷ ts) (v ∷ vs) h ha =
+    let q = parts (core_of ty) (cores_of tys) refl refl h in
+    let r = both _ _ ha in
+    let same : on_target w ty ≡ value_type w t = λ i. on_target w (sym (RattleCalls.MirTree.core_of_sound ty t q.0) i) in
+    both_true _ _ (rw same r.0) (arguments_typed w tys ts vs q.1 r.1) where
+  parts : (a : Option CoreType) (b : Option (List CoreType)) → core_of ty ≡ a → cores_of tys ≡ b →
+      are_types (then_option a λ t. then_option b λ ts. some (t ∷ ts)) (t ∷ ts) ≡ true →
+      (core_of ty ≡ some t) × (are_types (cores_of tys) ts ≡ true)
+  parts (some a) (some b) ea eb h =
+      let q = both (eq_ct a t) (eq_types b ts) h in
+      (ea ∙ (λ i. some (eq_ct_sound a t q.0 i)), rw eb q.1)
+  parts (some a) none ea eb h = grind
+  parts none b ea eb h = grind
+arguments_typed w tys ts vs h ha = grind
+
 trees_same : (a b : Option Tree) → same_trees a b ≡ true → (t : Tree) × (a ≡ some t) × (b ≡ some t)
 trees_same (some a) (some b) h = (a, refl, grind (eq_tree_sound a b h))
 trees_same a b h = grind
@@ -198,7 +229,8 @@ function_sound s source mir may_call linked args parameters ty statements its f 
     let c = both _ _ h in
     let e = trees_same (source_tree s may_call its.0 parameters ty statements) (mir_tree s.word its.0 its.1 f) (both _ _ c.1).1 in
     let r = result_holds (core_of f.result) its.1 c.0 in
-    let p = mir_tree_sound (record { word = s.word; run = mir }) args its.0 its.1 f ha r e.0 e.2 in
+    let typed = arguments_typed s.word f.parameters its.0 args (both _ _ c.1).0 ha in
+    let p = mir_tree_sound (record { word = s.word; run = mir }) args its.0 its.1 f ha typed r e.0 e.2 in
     rw p (source_tree_sound s source mir may_call linked args parameters ty statements its hs ha e.0 e.1) where
   result_holds : (o : Option CoreType) (t : CoreType) → holds_types o t ≡ true → o ≡ some t
   result_holds (some u) t h = grind (eq_ct_sound u t h)
