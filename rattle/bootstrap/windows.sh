@@ -16,7 +16,8 @@
 #      the place of NAME.rt)
 #   4. links build/windows/rattle.exe, and checks that every function it imports from rattle_host.dll is one that the DLL
 #      exports
-#   5. writes build/windows/SHA256SUMS: the sha256 of rattle.exe and of the DLL
+#   5. writes build/windows/std (the library for Windows: for each crate its interface, codegen interface, object and bodies)
+#      and build/windows/SHA256SUMS: the sha256 of rattle.exe and of the DLL
 #
 # Nothing in here is proved: every step is `--unproved`, and the steps that prove refuse a Windows program.
 # Two runs write the same bytes (rattle/tests/windows/compiler/README.md says how to check).
@@ -163,5 +164,18 @@ rm -rf "$out/std"
 mkdir -p "$out/std"
 for crate in core os access heap global alloc std; do
   cp "$out"/objects/$crate.interface "$out"/objects/$crate.codegen-interface "$out"/objects/$crate.object "$out/std/"
+done
+
+# The bodies are what `rattle build -O3` compiles again with the program (the `.object` files are for `--baseline`). The step needs no
+# Windows machine: `bodies --target x86_64-windows` runs on Linux and writes the same bytes as the same step on Windows, which
+# was checked once (the seven .bodies files). A crate's line lists the crates it needs, as the build files do.
+echo "bodies for -O3"
+declare -A below=([core]="" [global]="core" [os]="core" [access]="core os" [heap]="core access os" [alloc]="core global"
+  [std]="core access alloc global heap os")
+for crate in core global os access heap alloc std; do
+  options=()
+  for d in ${below[$crate]}; do options+=(--interface "$out/std/$d.interface" --codegen-interface "$out/std/$d.codegen-interface"); done
+  "$compiler" bodies --target $target --library-crates "$libraries" --crate-name "$crate" --output "$out/std/$crate.bodies" \
+    "${options[@]}" "$(root library/$crate)"
 done
 (cd "$out" && cp "$dll" rattle_host.dll && sha256sum rattle.exe rattle_host.dll > SHA256SUMS && cat SHA256SUMS)

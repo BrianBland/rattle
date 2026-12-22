@@ -943,3 +943,6 @@ files:
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Add `KERNEL_PREFIX`, which the host's symbol of a `#[kernel]` function has; `emit_ptx` takes it off (#297)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A row in \"What is trusted\" for what a GPU kernel trusts"}
   - {"path": "rattle/tests/ffi/libc/src/main.rt", "change": "edited", "why": "A `#[kernel]` named like a C library function, which the calls must still reach (#297)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The message for a crate that does not list the target says what to write in its `#![targets]` line (#294)"}
+  - {"path": "rattle/tests/language/errors/target.stderr", "change": "edited", "why": "The new wording of that message (#294)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the message for an unlisted target says (#294)"}
