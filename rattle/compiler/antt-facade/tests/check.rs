@@ -303,7 +303,7 @@ pub few : Few\nfew = both none (some 7)";
         "Color::Red",
     ];
     let literals = [
-        "1u8", "-1", "-1i8", "2f64", "1e5", "'a'", "-0x80", "-0xFF", "-0b101", "-0o17", "-b'a'", "-1_000", "0xFF", "b'a'",
+        "1u8", "-1", "-1i8", "2f64", "1e5", "'a'", "-0x80", "-0xFF", "-0b101", "-0o17", "-b'a'", "-1_000",
     ];
     let operations = ["n+1", "n-1", "n*2", "x∷rest"];
     for name in constants.into_iter().chain(literals).chain(operations) {
@@ -327,8 +327,10 @@ pub few : Few\nfew = both none (some 7)";
 
     // Outside a pattern they are what they seem, or antt refuses them.
     check_beside(specs, "elim specs.few [ specs.some n ↦ specs.LIMIT | _ ↦ 1 ]").unwrap();
-    let error = matching("specs.some 7").unwrap_err();
-    assert!(!error.message().contains("match anything"), "{error:?}");
+    for numeral in ["7", "0xFF", "b'a'"] {
+        let error = matching(&format!("specs.some {numeral}")).unwrap_err();
+        assert!(!error.message().contains("match anything"), "{error:?}");
+    }
 }
 
 #[test]
