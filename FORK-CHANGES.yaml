@@ -954,3 +954,5 @@ files:
   - {"path": "antt/crates/antt-elab/src/elab/shows/call_words.rs", "change": "edited", "why": "Use the shared tactic set remark formatter without copying the names"}
   - {"path": "antt/crates/antt-elab/src/matter.rs", "change": "edited", "why": "Replay tactic set remarks using borrowed names from the recorded data"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}
+  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "Ignore document notifications after shutdown"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
