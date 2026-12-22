@@ -8,6 +8,7 @@
 mod characters;
 mod check;
 mod conv;
+mod data;
 mod eval;
 pub mod fragment;
 mod level;
@@ -16,5 +17,6 @@ pub mod load;
 pub mod parser;
 pub mod print;
 mod scope;
+mod signature;
 mod term;
 pub mod tree;

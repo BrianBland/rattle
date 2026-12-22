@@ -9,7 +9,7 @@ use crate::tree::{BinderSort, Clause, DataClause, Raw};
 /// Why the text is outside of the fragment, if it is.
 fn term(t: &Raw) -> Result<(), &'static str> {
     match t {
-        Raw::Var(_, _) | Raw::Inst(_, _, _) | Raw::Type(_) | Raw::Hole => Ok(()),
+        Raw::Var(_, _) | Raw::Inst(_, _, _) | Raw::Type(_) | Raw::Hole | Raw::Elim(_, _) => Ok(()),
         Raw::Pi(_, a, b) | Raw::Pis(_, a, b) | Raw::App(a, b) | Raw::The(a, b) => {
             term(a)?;
             term(b)
@@ -46,7 +46,6 @@ fn term(t: &Raw) -> Result<(), &'static str> {
         Raw::FCoe(_, _, _, _, _) | Raw::TCoe(_, _, _, _, _, _) => Err("data-coercion"),
         Raw::V(_) | Raw::VIn(_) | Raw::VProj(_) => Err("V-type"),
         Raw::Box(_, _, _, _, _) | Raw::Cap(_, _, _, _, _) => Err("composite"),
-        Raw::Elim(_, _) => Err("data"),
         Raw::Lit(_) => Err("native-literal"),
     }
 }
@@ -64,21 +63,28 @@ fn declaration(d: &DataClause) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn clause(c: &Clause) -> Result<(), &'static str> {
+/// An axiom is let through if it is among those that the caller allows by name.
+fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
     match c {
         Clause::Sig(_, _, t) | Clause::Def(_, t) => term(t),
-        Clause::Record(d) => declaration(d),
-        Clause::Data(_) => Err("data"),
+        Clause::Record(d) | Clause::Data(d) => declaration(d),
         Clause::Sealed(_, _, _) => Err("sealed"),
         Clause::Symbol(_, _) => Err("symbol"),
-        Clause::Axiom(_, _, _) => Err("axiom"),
+        Clause::Axiom(x, _, t) => {
+            for allowed in axioms {
+                if allowed == x {
+                    return term(t);
+                }
+            }
+            Err("axiom")
+        }
     }
 }
 
 /// Where a file leaves the fragment, by the number of the declaration, and why.
-pub fn fragment(clauses: &[Clause]) -> Result<(), (usize, &'static str)> {
+pub fn fragment(clauses: &[Clause], axioms: &[String]) -> Result<(), (usize, &'static str)> {
     for i in 0..clauses.len() {
-        if let Err(why) = clause(&clauses[i]) {
+        if let Err(why) = clause(&clauses[i], axioms) {
             return Err((i, why));
         }
     }

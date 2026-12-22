@@ -44,16 +44,19 @@ impl Kernel {
             }
             return Ok(true);
         }
-        self.equal_heads(a, b)
+        if self.is_empty(&ty) {
+            return Ok(true);
+        }
+        self.equal_heads(Some(&ty), a, b)
     }
 
     /// Two types, of whatever universes: equal ones are in the same.
     pub fn equal_types(&mut self, a: &T, b: &T) -> Result<bool, Fault> {
-        if Rc::ptr_eq(a, b) { Ok(true) } else { self.equal_heads(a, b) }
+        if Rc::ptr_eq(a, b) { Ok(true) } else { self.equal_heads(None, a, b) }
     }
 
-    /// Two terms of one type that is neither a function type nor a record type. The definition that stands later in the file is unfolded first.
-    fn equal_heads(&mut self, a: &T, b: &T) -> Result<bool, Fault> {
+    /// Two terms of the type, which is in head form and has no rule of its own, or two types. The definition that stands later in the file is unfolded first.
+    fn equal_heads(&mut self, ty: Option<&T>, a: &T, b: &T) -> Result<bool, Fault> {
         let mut a = self.whnf_core(a)?;
         let mut b = self.whnf_core(b)?;
         loop {
@@ -62,7 +65,7 @@ impl Kernel {
                 return Ok(true);
             }
             match (self.stuck_on(&a), self.stuck_on(&b)) {
-                (None, None) => return self.equal_forms(&a, &b),
+                (None, None) => return self.equal_forms(ty, &a, &b),
                 (Some(d), Some(e)) if d == e => {
                     if self.equal_stuck(&a, &b)?.is_some() {
                         return Ok(true);
@@ -77,7 +80,7 @@ impl Kernel {
         }
     }
 
-    fn equal_forms(&mut self, a: &T, b: &T) -> Result<bool, Fault> {
+    fn equal_forms(&mut self, ty: Option<&T>, a: &T, b: &T) -> Result<bool, Fault> {
         match (&a.term, &b.term) {
             (Term::Type(l), Term::Type(k)) => Ok(l == k),
             (Term::Pi(a1, a2), Term::Pi(b1, b2)) => {
@@ -109,8 +112,26 @@ impl Kernel {
                 }
                 Ok(answer)
             }
+            (Term::Con(c, fields), Term::Con(e, others)) => match ty {
+                Some(ty) if c == e => self.equal_constructors(ty, *c, fields, others),
+                _ => Ok(false),
+            },
             _ => Ok(self.equal_stuck(a, b)?.is_some()),
         }
+    }
+
+    /// One constructor, field by field, at the types that the first one's fields give.
+    fn equal_constructors(&mut self, ty: &T, c: u32, fields: &[T], others: &[T]) -> Result<bool, Fault> {
+        let Some((_, levels, arguments)) = self.sort_instance(ty) else {
+            return Ok(false);
+        };
+        let types = self.field_types(c, &levels, &arguments, fields);
+        for k in 0..fields.len() {
+            if !self.equal(&types[k], &fields[k], &others[k])? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Two terms that are stuck, or a constant's applications: their type, if they are equal part by part.
@@ -122,6 +143,12 @@ impl Kernel {
             }
             (Term::Record(r, ls), Term::Record(q, ks)) if r == q && same_levels(ls, ks) => {
                 Ok(Some(at_levels(&self.records[*r as usize].ty, ls)))
+            }
+            (Term::Sort(s, ls), Term::Sort(q, ks)) if s == q && same_levels(ls, ks) => {
+                Ok(Some(at_levels(&self.sorts[*s as usize].ty, ls)))
+            }
+            (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && same_levels(ls, ks) => {
+                Ok(Some(at_levels(&self.sorts[*s as usize].eliminator, ls)))
             }
             (Term::App(f, x), Term::App(g, y)) => {
                 let Some(ty) = self.equal_stuck(f, g)? else {

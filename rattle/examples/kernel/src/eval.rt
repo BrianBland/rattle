@@ -3,16 +3,19 @@
 
 //! What the rules are read against: the items that were admitted, and the context. And evaluation, by plain substitution.
 
+use crate::data::{DataType, Sort};
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{Label, T, Term, app, at_levels, free, instantiate, instantiate_all, proj};
+use crate::signature::Constructor;
+use crate::term::{Label, T, Term, apply, at_levels, free, instantiate, instantiate_all, proj, unwind};
 use std::rc::Rc;
 
 pub struct Definition {
     /// How many level parameters it has
     pub levels: usize,
     pub ty: T,
-    pub body: T,
+    /// An axiom has none
+    pub body: Option<T>,
 }
 
 /// A declared record.
@@ -82,6 +85,9 @@ impl Fields {
 pub struct Kernel {
     pub definitions: Vec<Definition>,
     pub records: Vec<RecordType>,
+    pub data: Vec<DataType>,
+    pub sorts: Vec<Sort>,
+    pub constructors: Vec<Constructor>,
     pub context: Vec<Variable>,
     /// How many steps are left for this item
     pub steps: u64,
@@ -89,21 +95,17 @@ pub struct Kernel {
 
 pub const STEPS: u64 = 20000000;
 
-fn definition_at_head(t: &T) -> Option<u32> {
-    let mut t = t;
-    loop {
-        match &t.term {
-            Term::App(f, _) => t = f,
-            Term::Proj(r, _) => t = r,
-            Term::Def(d, _) => return Some(*d),
-            _ => return None,
-        }
-    }
-}
-
 impl Kernel {
     pub fn new() -> Kernel {
-        Kernel { definitions: Vec::new(), records: Vec::new(), context: Vec::new(), steps: STEPS }
+        Kernel {
+            definitions: Vec::new(),
+            records: Vec::new(),
+            data: Vec::new(),
+            sorts: Vec::new(),
+            constructors: Vec::new(),
+            context: Vec::new(),
+            steps: STEPS,
+        }
     }
 
     pub fn step(&mut self) -> Result<(), Fault> {
@@ -131,20 +133,58 @@ impl Kernel {
         let _ = self.context.pop();
     }
 
-    /// Computes until a former, a variable or a definition's name is at the head: β, a record's β, and what a `let` binds.
+    /// The body of as many λ as there are arguments, with these for the variables, and the arguments that are left.
+    fn beta(&self, head: &T, arguments: &[T]) -> T {
+        let mut values: Vec<T> = Vec::new();
+        let mut body = head.clone();
+        while let Term::Lam(b) = &body.clone().term {
+            if values.len() == arguments.len() {
+                break;
+            }
+            values.insert(0, arguments[values.len()].clone());
+            body = b.clone();
+        }
+        apply(&instantiate_all(&body, &values), &arguments[values.len()..arguments.len()])
+    }
+
+    /// An application's next step, or None if there is none. `Err` holds what it is then: its head and the eliminated argument are computed.
+    fn application(&mut self, t: &T) -> Result<Result<T, T>, Fault> {
+        let (first, mut arguments) = unwind(t);
+        let head = self.whnf_core(&first)?;
+        match &head.term {
+            Term::Lam(_) => return Ok(Ok(self.beta(&head, &arguments))),
+            // the head was no application, but computes to one
+            Term::App(_, _) => return Ok(Ok(apply(&head, &arguments))),
+            Term::Elim(sort, levels) => {
+                let n = self.eliminator_arguments(*sort);
+                if arguments.len() >= n {
+                    let last = self.whnf_core(&arguments[n - 1])?;
+                    if let Term::Con(c, fields) = &last.term {
+                        let value = self.eliminate(*sort, levels, &arguments[0..n], *c, fields);
+                        return Ok(Ok(apply(&value, &arguments[n..arguments.len()])));
+                    }
+                    if !Rc::ptr_eq(&last, &arguments[n - 1]) {
+                        arguments[n - 1] = last;
+                        return Ok(Err(apply(&head, &arguments)));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if Rc::ptr_eq(&first, &head) { Ok(Err(t.clone())) } else { Ok(Err(apply(&head, &arguments))) }
+    }
+
+    /// Computes until a former, a constructor, a variable or a definition's name is at the head: β, a record's β, an eliminator at a constructor, and
+    /// what a `let` binds.
     pub fn whnf_core(&mut self, t: &T) -> Result<T, Fault> {
         let mut t = t.clone();
         loop {
             self.step()?;
             let next = match &t.term {
-                Term::App(f, x) => {
-                    let head = self.whnf_core(f)?;
-                    match &head.term {
-                        Term::Lam(body) => instantiate(body, x),
-                        _ if Rc::ptr_eq(&head, f) => return Ok(t.clone()),
-                        _ => return Ok(app(&head, x)),
-                    }
-                }
+                Term::App(_, _) => match self.application(&t)? {
+                    Ok(next) => next,
+                    Err(stuck) => return Ok(stuck),
+                },
                 Term::Proj(r, label) => {
                     let head = self.whnf_core(r)?;
                     match &head.term {
@@ -176,18 +216,48 @@ impl Kernel {
         }
     }
 
-    fn unfolded_head(&self, t: &T) -> T {
+    /// The definition, in head position or under the eliminators and projections there, that keeps a term from computing, if one does.
+    pub fn stuck_on(&self, t: &T) -> Option<u32> {
         match &t.term {
-            Term::App(f, x) => app(&self.unfolded_head(f), x),
-            Term::Proj(r, label) => proj(&self.unfolded_head(r), *label),
-            Term::Def(d, levels) => at_levels(&self.definitions[*d as usize].body, levels),
-            _ => t.clone(),
+            Term::App(_, _) => {
+                let (head, arguments) = unwind(t);
+                match &head.term {
+                    Term::Elim(sort, _) => {
+                        let n = self.eliminator_arguments(*sort);
+                        if arguments.len() < n { None } else { self.stuck_on(&arguments[n - 1]) }
+                    }
+                    _ => self.stuck_on(&head),
+                }
+            }
+            Term::Proj(r, _) => self.stuck_on(r),
+            Term::Def(d, _) if self.definitions[*d as usize].body.is_some() => Some(*d),
+            _ => None,
         }
     }
 
-    /// The definition that `whnf_core`'s answer is stuck on, if it is.
-    pub fn stuck_on(&self, t: &T) -> Option<u32> {
-        definition_at_head(t)
+    /// The term with that definition's body in its place.
+    fn unfolded_head(&self, t: &T) -> T {
+        match &t.term {
+            Term::App(_, _) => {
+                let (head, mut arguments) = unwind(t);
+                match &head.term {
+                    Term::Elim(sort, _) => {
+                        let n = self.eliminator_arguments(*sort);
+                        if arguments.len() >= n {
+                            arguments[n - 1] = self.unfolded_head(&arguments[n - 1]);
+                        }
+                        apply(&head, &arguments)
+                    }
+                    _ => apply(&self.unfolded_head(&head), &arguments),
+                }
+            }
+            Term::Proj(r, label) => proj(&self.unfolded_head(r), *label),
+            Term::Def(d, levels) => match &self.definitions[*d as usize].body {
+                Some(body) => at_levels(body, levels),
+                None => t.clone(),
+            },
+            _ => t.clone(),
+        }
     }
 
     /// The answer of `whnf_core` with the definition at its head unfolded.

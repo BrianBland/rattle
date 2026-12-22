@@ -112,7 +112,15 @@ impl Kernel {
                 let record = &self.records[*r as usize];
                 self.at_arity(record.levels, levels, &record.ty)
             }
-            Term::Lam(_) | Term::Rec(_) => Err(Fault::No("CannotInfer")),
+            Term::Sort(s, levels) => {
+                // (a sort of the declaration that is being checked is not there yet)
+                if *s as usize >= self.sorts.len() {
+                    return Err(Fault::No("UnknownData"));
+                }
+                self.at_arity(self.data_of(*s).levels, levels, &self.sorts[*s as usize].ty)
+            }
+            Term::Elim(s, levels) => self.at_arity(self.data_of(*s).levels + 1, levels, &self.sorts[*s as usize].eliminator),
+            Term::Lam(_) | Term::Rec(_) | Term::Con(_, _) => Err(Fault::No("CannotInfer")),
         }
     }
 
@@ -136,6 +144,10 @@ impl Kernel {
                     Some(record) => self.check_literal(literal, &record),
                     None => Err(Fault::No("ExpectedRecord")),
                 }
+            }
+            Term::Con(c, fields) => {
+                let ty = self.whnf(ty)?;
+                self.check_constructor_term(*c, fields, &ty)
             }
             Term::Let(a, value, body) => {
                 let _ = self.is_type(a)?;

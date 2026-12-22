@@ -42,6 +42,12 @@ pub enum Term {
     Def(u32, Vec<Level>),
     /// A declared record's type constant, which is applied to the parameters
     Record(u32, Vec<Level>),
+    /// A sort of a data declaration, which is applied to the parameters and the indices
+    Sort(u32, Vec<Level>),
+    /// A constructor with all of its fields. Its type gives the levels and the parameters
+    Con(u32, Vec<T>),
+    /// A sort's eliminator, with the motives' level as its last level
+    Elim(u32, Vec<Level>),
 }
 
 struct Facts {
@@ -100,7 +106,12 @@ pub fn node(term: Term) -> T {
             }
         }
         Term::Proj(t, _) => facts.child(t, 0),
-        Term::Def(_, ls) | Term::Record(_, ls) => facts.levels(ls),
+        Term::Def(_, ls) | Term::Record(_, ls) | Term::Sort(_, ls) | Term::Elim(_, ls) => facts.levels(ls),
+        Term::Con(_, fields) => {
+            for field in fields {
+                facts.child(field, 0);
+            }
+        }
     }
     Rc::new(Node { term, loose: facts.loose, levels: facts.levels, free: facts.free })
 }
@@ -127,8 +138,10 @@ enum Put<'a> {
     Values(&'a [T]),
     /// For the level parameters
     Levels(&'a [Level]),
-    /// For one variable of the context
+    /// For the last variable of the context
     Variable(u32, &'a T),
+    /// For the same, the variable of a binder that is put round the term
+    Binder(u32),
 }
 
 fn unchanged(put: &Put, t: &T, depth: u32) -> bool {
@@ -136,6 +149,7 @@ fn unchanged(put: &Put, t: &T, depth: u32) -> bool {
         Put::Values(_) => t.loose <= depth,
         Put::Levels(_) => !t.levels,
         Put::Variable(x, _) => t.free <= *x,
+        Put::Binder(x) => t.free <= *x,
     }
 }
 
@@ -166,7 +180,10 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
                     return (*value).clone();
                 }
             }
-            Term::Free(*x)
+            match put {
+                Put::Binder(y) if x == y => Term::Bound(depth),
+                _ => Term::Free(*x),
+            }
         }
         Term::Type(l) => Term::Type(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() }),
         Term::Pi(a, b) => Term::Pi(walk(put, a, depth), walk(put, b, depth + 1)),
@@ -191,6 +208,15 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Proj(t, label) => Term::Proj(walk(put, t, depth), *label),
         Term::Def(d, ls) => Term::Def(*d, put_levels(put, ls)),
         Term::Record(r, ls) => Term::Record(*r, put_levels(put, ls)),
+        Term::Sort(s, ls) => Term::Sort(*s, put_levels(put, ls)),
+        Term::Elim(s, ls) => Term::Elim(*s, put_levels(put, ls)),
+        Term::Con(c, fields) => {
+            let mut out = Vec::new();
+            for field in fields {
+                out.push(walk(put, field, depth));
+            }
+            Term::Con(*c, out)
+        }
     })
 }
 
@@ -211,4 +237,76 @@ pub fn at_levels(t: &T, args: &[Level]) -> T {
 /// The term with a value in place of the context's last variable.
 pub fn replace_free(t: &T, x: u32, value: &T) -> T {
     walk(&Put::Variable(x, value), t, 0)
+}
+
+/// The body of a binder whose variable was the context's last.
+pub fn bind(t: &T, x: u32) -> T {
+    walk(&Put::Binder(x), t, 0)
+}
+
+/// `instantiate_all` for a term that keeps its innermost variables, those of so many binders.
+pub fn instantiate_under(body: &T, values: &[T], binders: usize) -> T {
+    walk(&Put::Values(values), body, binders as u32)
+}
+
+pub fn apply(f: &T, xs: &[T]) -> T {
+    let mut t = f.clone();
+    for x in xs {
+        t = app(&t, x);
+    }
+    t
+}
+
+/// The head of an application, and its arguments in order.
+pub fn unwind(t: &T) -> (T, Vec<T>) {
+    let mut backward = Vec::new();
+    let mut head = t.clone();
+    while let Term::App(f, x) = &head.clone().term {
+        backward.push(x.clone());
+        head = f.clone();
+    }
+    let mut arguments = Vec::new();
+    while let Some(x) = backward.pop() {
+        arguments.push(x);
+    }
+    (head, arguments)
+}
+
+/// The parts of a term, each with the number of binders that stand round it.
+pub fn parts(t: &T) -> Vec<(T, u32)> {
+    let mut out = Vec::new();
+    match &t.term {
+        Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) | Term::Elim(_, _) => {}
+        Term::Pi(a, b) => {
+            out.push((a.clone(), 0));
+            out.push((b.clone(), 1));
+        }
+        Term::Lam(b) => out.push((b.clone(), 1)),
+        Term::App(a, b) | Term::The(a, b) => {
+            out.push((a.clone(), 0));
+            out.push((b.clone(), 0));
+        }
+        Term::Let(a, t, u) => {
+            out.push((a.clone(), 0));
+            out.push((t.clone(), 0));
+            out.push((u.clone(), 1));
+        }
+        Term::RecTy(fields) => {
+            for k in 0..fields.len() {
+                out.push((fields[k].1.clone(), k as u32));
+            }
+        }
+        Term::Rec(fields) => {
+            for field in fields {
+                out.push((field.1.clone(), 0));
+            }
+        }
+        Term::Proj(t, _) => out.push((t.clone(), 0)),
+        Term::Con(_, fields) => {
+            for field in fields {
+                out.push((field.clone(), 0));
+            }
+        }
+    }
+    out
 }

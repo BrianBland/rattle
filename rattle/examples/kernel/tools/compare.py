@@ -25,7 +25,8 @@ STATUS = {"accept": 0, "reject": 1, "limit": 3, "unsupported": 4}
 
 
 def run_kernel(kernel, path):
-    status, out, _ = f.run([kernel, str(path)], {"PATH": "/usr/bin:/bin"})
+    axioms = f.axioms_flag(path.read_text(encoding="utf-8"))
+    status, out, _ = f.run([kernel, *axioms, str(path)], {"PATH": "/usr/bin:/bin"})
     lines = out.splitlines()
     first = lines[0].split(" ")[0] if lines else ""
     if len(lines) != 1 or STATUS.get(first) != status or (first == "accept" and lines[0] != "accept"):

@@ -38,9 +38,9 @@ CONTROLS = [
     ("scope", "scope.rt", 'self.bind("_");\n        }', "self.bind(&xs[0]);\n        }", "the first name of a group is in scope in the type of the next"),
     ("scope", "scope.rt", "if level::is_small(&l) { Ok(l) }", "if true { Ok(l) }", "a level of any size"),
     ("scope", "scope.rt", "RawLevel::Plus(a, n) => Ok(level::plus(&self.level_of(a)?, *n as u64)),", "RawLevel::Plus(a, _) => self.level_of(a),", "`ℓ + n` is ℓ"),
-    ("load", "load.rt", "is_taken_by_the_kernel(x) || names.items.get(x).is_some()", "is_taken_by_the_kernel(x)", "two items of one name"),
-    ("load", "load.rt", "let body = scope.term(body)?;\n    new_name(names, x, Named::Definition(id))?;", "let body = scope.term(body)?;\n    let _ = new_name(names, x, Named::Definition(id));", "a definition whose name is taken is admitted"),
-    ("fence", "load.rt", 'x == "Prim" || x.starts_with("Prim.")', "false", "a user's name under Prim"),
+    ("load", "load.rt", "is_taken_by_the_kernel(x) || names.is_taken(x)", "is_taken_by_the_kernel(x)", "two items of one name"),
+    ("load", "load.rt", "    new_name(names, x, Named::Definition(id))?;", "    let _ = new_name(names, x, Named::Definition(id));", "a definition whose name is taken is admitted"),
+    ("fence", "scope.rt", 'x == "Prim" || x.starts_with("Prim.")', "false", "a user's name under Prim"),
     # Levels
     ("level", "level.rt", "offsets.push((a.offsets[i].0, larger(a.offsets[i].1, b.offsets[j].1)));", "offsets.push((a.offsets[i].0, a.offsets[i].1));", "the join takes the left offset"),
     ("level", "level.rt", "constant: larger(a.constant, b.constant)", "constant: a.constant", "the join takes the left constant"),
@@ -68,7 +68,7 @@ CONTROLS = [
     ("eval", "eval.rt", "values.push(before[k - 1 - i].clone());", "values.push(before[i].clone());", "the earlier fields in the wrong order"),
     ("eval", "eval.rt", "if outside.len() != record.params {", "if outside.len() > record.params {", "a record without all of its parameters has fields"),
     ("eval", "eval.rt", "fields.push((field.0, at_levels(&field.1, levels)));", "fields.push((field.0, field.1.clone()));", "a declared field's levels are not instantiated"),
-    ("eval", "eval.rt", "Term::Def(d, levels) => at_levels(&self.definitions[*d as usize].body, levels),", "Term::Def(d, _) => self.definitions[*d as usize].body.clone(),", "δ does not instantiate the levels"),
+    ("eval", "eval.rt", "Some(body) => at_levels(body, levels),", "Some(body) => if levels.len() == 4294967295 { t.clone() } else { body.clone() },", "δ does not instantiate the levels"),
     # Conversion
     ("conv", "conv.rt", "if a[i] != b[i] {", "if false {", "level arguments are not compared"),
     ("conv", "conv.rt", "(Term::Type(l), Term::Type(k)) => Ok(l == k),", "(Term::Type(l), Term::Type(k)) => Ok(crate::level::at_most(l, k)),", "universes are cumulative"),
@@ -108,9 +108,56 @@ CONTROLS = [
     ("check", "check.rt", "if literal[k].0 != record.fields[k].0 {", "if false {", "a literal's labels are not compared"),
     ("check", "check.rt", "self.check(&literal[k].1, &record.in_literal(k, literal))?;", "if k == 0 {\n                self.check(&literal[k].1, &record.in_literal(k, literal))?;\n            }", "only a literal's first field is checked"),
     ("check", "check.rt", "if self.equal_types(&found, ty)? {", "if true {", "the type that is found is not compared"),
+    # Data: the shape of a declaration
+    ("signature", "signature.rt", "external(index, signature, fields, domains.len())?;", "", "a recursive field's index may mention anything"),
+    ("signature", "signature.rt", "external(&domains[k], signature, fields, k)?;", "", "a sort to the left of an arrow"),
+    ("signature", "signature.rt", "external(a, signature, &fields, 0)?;", "", "a sort anywhere in a field's type"),
+    ("signature", "signature.rt", "external(index, signature, &fields, 0)?;", "", "the target's index may mention anything"),
+    ("signature", "signature.rt", "Term::Sort(s, _) | Term::Elim(s, _) => *s < first_sort,", "Term::Sort(s, _) | Term::Elim(s, _) => *s != first_sort,", "only the first sort is kept out"),
+    ("signature", "signature.rt", "fields[fields.len() - 1 - past].recursive.is_none()", "true", "a field's type may mention a recursive field"),
+    ("signature", "signature.rt", "inside + part.1", "inside", "the binders inside of a field's type are not counted"),
+    ("signature", "signature.rt", "*k as usize == depth + np - 1 - i", "*k as usize >= depth", "the parameters may vary"),
+    ("signature", "signature.rt", "if first != l {", "if false {", "sorts in two universes"),
+    ("signature", "signature.rt", "twice = twice || x == y;", "", "a declaration may give one name twice"),
+    ("signature", "signature.rt", "(is_sort && names.is_taken(x))", "false", "a sort may be named like a constructor"),
+    ("scope", "scope.rt", "if self.levels(ls)? != self.own_levels() {", "if false {", "a sort in its declaration at other levels"),
+    ("scope", "scope.rt", "Some(all) if all.len() == 1 => Ok(Some(all[0])),", "Some(all) if all.len() > 0 => Ok(Some(all[0])),", "a name of two constructors is the first's"),
+    ("scope", "scope.rt", "if constructor.sort == sort {", "if true {", "`X.c` is any constructor c"),
+    ("scope", "scope.rt", "arguments.len() == c.fields", "arguments.len() <= c.fields", "a constructor without its last fields"),
+    ("load", "load.rt", "is_taken_by_the_kernel(x) || names.is_taken(x)", "is_taken_by_the_kernel(x) || names.items.get(x).is_some()", "an item may be named like a constructor"),
+    # Data: its typing
+    ("data", "data.rt", "if !level::at_most(&l, bound) {", "if false {", "fields of any size"),
+    ("data", "data.rt", "self.check(&t, &instantiate_all(&telescope[k], &values))?;", "", "an index is not checked"),
+    ("data", "data.rt", "self.fitting(&r.domains, &signature.level, &mut inside)?;", "let _ = self.assume_all(&r.domains, &inside);\n                    inside = reversed(&self.assume_all(&r.domains, &values));\n                    for v in &values {\n                        inside.push(v.clone());\n                    }", "infinitary domains are not checked"),
+    ("data", "data.rt", "self.fitting(indices, &signature.level, &mut params.clone())?;", "", "index telescopes are not checked"),
+    ("data", "data.rt", "let _ = self.is_type(&ty)?;\n            let x = self.assume(&ty);\n            params", "let x = self.assume(&ty);\n            params", "parameters are not checked"),
+    ("data", "data.rt", "self.check_indices(&constructor.target, &values, &signature.sorts[sort], params)", "Ok(())", "the target's indices are not checked"),
+    ("data", "data.rt", "self.check_indices(&r.indices, &inside, &signature.sorts[sort], params)?;", "", "a recursive field's indices are not checked"),
+    ("data", "data.rt", "if self.constructors[constructor as usize].sort != s {", "if self.data_of(self.constructors[constructor as usize].sort).first_sort != self.data_of(s).first_sort {", "a constructor is of any sort of its declaration"),
+    ("data", "data.rt", "self.check(&fields[k], &types[k])?;", "", "a constructor's fields are not checked"),
+    ("data", "data.rt", "if self.equal_types(&target, ty)? { Ok(()) }", "if true { Ok(()) }", "a constructor's indices are not compared"),
+    ("data", "data.rt", "self.data_of(s).constructors == 0 && self.data_of(s).is_plain", "self.data_of(s).constructors == 0", "E5 with indices"),
+    ("data", "data.rt", "self.data_of(s).constructors == 0 && self.data_of(s).is_plain", "self.data_of(s).is_plain", "E5 with constructors"),
+    ("data", "data.rt", "is_plain = is_plain && signature.sorts[k].len() == 0;", "is_plain = signature.sorts[k].len() == 0;", "E5 looks at the last sort alone"),
+    ("data", "data.rt", "(constructor - d.first_constructor) as usize", "0", "ι takes the first method"),
+    ("data", "data.rt", "&at_levels(&c.fields[k].ty, levels), &values", "&c.fields[k].ty, &values", "a field's type keeps the declaration's levels"),
+    ("data", "data.rt", "let index = at_levels(index, &levels[0..levels.len() - 1]);", "", "a hypothesis's index keeps the declaration's levels"),
+    ("data", "data.rt", "Term::Elim(r.sort, levels.to_vec())", "Term::Elim(self.data_of(r.sort).first_sort, levels.to_vec())", "a hypothesis is by the first sort's eliminator"),
+    ("data", "data.rt", "t = app(&t, &self.hypothesis(r, levels, shared, &values, &fields[k]));", "t = app(&t, &fields[k]);", "ι passes the field for its hypothesis"),
+    ("data", "data.rt", "(n - 1 - i) as u32", "i as u32", "a hypothesis's variables in the other order"),
+    ("data", "data.rt", "&motives[(r.sort - first_sort) as usize]", "&motives[0]", "a hypothesis is of the first motive"),
+    ("data", "data.rt", "&motives[(c.sort - first_sort) as usize]", "&motives[0]", "a method is of the first motive"),
+    ("data", "data.rt", "let _ = self.assume(&hypothesis);", "", "a method has no hypothesis"),
+    ("data", "data.rt", "level::param(signature.levels as u32)", "signature.level.clone()", "the motives are at the declaration's level"),
+    ("conv", "conv.rt", "Some(ty) if c == e =>", "Some(ty) if fields.len() == others.len() =>", "two constructors are equal"),
+    ("conv", "conv.rt", "if !self.equal(&types[k], &fields[k], &others[k])? {", "if k + 1 == fields.len() && !self.equal(&types[k], &fields[k], &others[k])? {", "a constructor's last field alone is compared"),
+    ("conv", "conv.rt", "if s == q && same_levels(ls, ks) => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].ty", "if same_levels(ls, ks) => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].ty", "every sort is every other"),
+    ("conv", "conv.rt", "if s == q && same_levels(ls, ks) => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].ty", "if s == q => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].ty", "one sort at two levels"),
+    ("conv", "conv.rt", "if s == q && same_levels(ls, ks) => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].eliminator", "if same_levels(ls, ks) => {\n                Ok(Some(at_levels(&self.sorts[*s as usize].eliminator", "every eliminator is every other"),
+    ("check", "check.rt", "self.data_of(*s).levels + 1, levels", "self.data_of(*s).levels, levels", "an eliminator without the motives' level"),
     # Declarations
     ("declare", "load.rt", "let _ = self.is_type(&ty)?;\n", "", "a definition's type is not checked"),
-    ("declare", "load.rt", "self.check(&body, &ty)?;\n", "", "a definition's body is not checked"),
+    ("declare", "load.rt", "self.check(body, &ty)?;\n", "let _ = body;\n", "a definition's body is not checked"),
     ("declare", "load.rt", "if !distinct(&all) {", "if !distinct(&new.fields) {", "a field may have a parameter's name"),
     ("declare", "load.rt", "if !distinct(&all) {", "if !distinct(&new.params) {", "two fields of a declared record of one name"),
     ("declare", "load.rt", "if !level::at_most(&least, &new.level) {", "if false {", "a record in too small a universe"),
@@ -130,7 +177,7 @@ def planted(number, control, scratch):
     if old == "FENCE":
         path = copy / "src" / "load.rt"
         text = path.read_text(encoding="utf-8")
-        old, new = "if let Err((i, why)) = fragment(&clauses) {", "if let (true, Err((i, why))) = (false, fragment(&clauses)) {"
+        old, new = "if let Err((i, why)) = fragment(&clauses, axioms) {", "if let (true, Err((i, why))) = (false, fragment(&clauses, axioms)) {"
     if text.count(old) != 1:
         return None
     path.write_text(text.replace(old, new), encoding="utf-8")

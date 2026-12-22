@@ -21,17 +21,55 @@ pub enum Fault {
 pub enum Named {
     Definition(u32),
     Record(u32),
+    Sort(u32),
+}
+
+/// A constructor, as a name means it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct KnownConstructor {
+    pub id: u32,
+    pub sort: u32,
+    pub fields: usize,
+}
+
+/// The data declaration that is being read. Its sorts are bound outside of its parameters, and so can be shadowed.
+#[derive(Clone, Copy)]
+pub struct Own {
+    pub first_sort: u32,
+    pub sorts: usize,
 }
 
 /// The names of the file so far, and the numbers of its labels.
 pub struct Names {
     pub items: HashMap<String, Named>,
+    /// Those of several declarations may share a name
+    pub constructors: HashMap<String, Vec<KnownConstructor>>,
     labels: HashMap<String, Label>,
+    /// A declaration has taken a name under `Prim`, as antt-core lets none do
+    pub under_prim: bool,
 }
 
 impl Names {
     pub fn new() -> Names {
-        Names { items: HashMap::new(), labels: HashMap::new() }
+        Names { items: HashMap::new(), constructors: HashMap::new(), labels: HashMap::new(), under_prim: false }
+    }
+
+    /// Whether an item or a constructor has the name.
+    pub fn is_taken(&self, x: &str) -> bool {
+        self.items.get(x).is_some() || self.constructors.get(x).is_some()
+    }
+
+    pub fn note_prim(&mut self, x: &str) {
+        self.under_prim = self.under_prim || x == "Prim" || x.starts_with("Prim.");
+    }
+
+    pub fn add_constructor(&mut self, x: &str, constructor: KnownConstructor) {
+        let mut all = match self.constructors.get(x) {
+            Some(known) => known.clone(),
+            None => Vec::new(),
+        };
+        all.push(constructor);
+        self.constructors.insert(x.to_string(), all);
     }
 
     pub fn label(&mut self, name: &str) -> Label {
@@ -45,7 +83,7 @@ impl Names {
 }
 
 fn is_built_in(name: &str) -> bool {
-    name == "Fiber" || name == "IsContr" || name == "Equiv" || name.starts_with("Prim.")
+    name == "Fiber" || name == "IsContr" || name == "Equiv"
 }
 
 pub struct Scope<'a> {
@@ -53,11 +91,22 @@ pub struct Scope<'a> {
     pub level_params: &'a [String],
     /// Innermost last. None: a binder that is written `_`, to which nothing refers
     locals: Vec<Option<String>>,
+    own: Option<Own>,
 }
 
 impl<'a> Scope<'a> {
     pub fn new(names: &'a mut Names, level_params: &'a [String]) -> Scope<'a> {
-        Scope { names, level_params, locals: Vec::new() }
+        Scope { names, level_params, locals: Vec::new(), own: None }
+    }
+
+    /// The scope of a constructor's type.
+    pub fn within(names: &'a mut Names, level_params: &'a [String], sorts: &[String], own: Own) -> Scope<'a> {
+        let mut scope = Scope::new(names, level_params);
+        for x in sorts {
+            scope.bind_label(x);
+        }
+        scope.own = Some(own);
+        scope
     }
 
     pub fn bind(&mut self, x: &str) {
@@ -122,18 +171,120 @@ impl<'a> Scope<'a> {
         Ok(out)
     }
 
-    fn named(&self, x: &str, past: u32, levels: Vec<Level>, applied: bool) -> Result<T, Fault> {
+    /// The sort of the declaration being read that the variable stands for, if it does.
+    fn own_sort(&self, i: u32) -> Option<u32> {
+        let own = self.own?;
+        let place = self.locals.len() - 1 - i as usize;
+        if place < own.sorts { Some(own.first_sort + place as u32) } else { None }
+    }
+
+    /// The declaration's own level parameters, at which alone it may use its sorts.
+    pub fn own_levels(&self) -> Vec<Level> {
+        let mut out = Vec::new();
+        for i in 0..self.level_params.len() {
+            out.push(level::param(i as u32));
+        }
+        out
+    }
+
+    fn variable(&self, i: u32, levels: Option<&[RawLevel]>) -> Result<T, Fault> {
+        match (self.own_sort(i), levels) {
+            (None, None) => Ok(node(Term::Bound(i))),
+            (None, Some(_)) => Err(Fault::No("Parse")),
+            (Some(sort), None) => Ok(node(Term::Sort(sort, self.own_levels()))),
+            (Some(sort), Some(ls)) => {
+                if self.levels(ls)? != self.own_levels() {
+                    return Err(Fault::No("InvalidSignature"));
+                }
+                Ok(node(Term::Sort(sort, self.own_levels())))
+            }
+        }
+    }
+
+    /// A name that is no constructor's.
+    fn named(&self, x: &str, past: u32, levels: Option<&[RawLevel]>) -> Result<T, Fault> {
         match self.local(x, past) {
-            Ok(i) if !applied => return Ok(node(Term::Bound(i))),
-            Ok(_) => return Err(Fault::No("Parse")),
+            Ok(i) => return self.variable(i, levels),
             Err(0) => {}
+            // past the item of the name stands the built-in one
+            Err(1) if self.names.is_taken(x) && is_built_in(x) => return Err(Fault::Unsupported("built-in-definition")),
             Err(_) => return Err(Fault::No("UnboundName")),
         }
+        let levels = match levels {
+            Some(ls) => self.levels(ls)?,
+            None => Vec::new(),
+        };
         match self.names.items.get(x) {
             Some(Named::Definition(d)) => Ok(node(Term::Def(*d, levels))),
             Some(Named::Record(r)) => Ok(node(Term::Record(*r, levels))),
-            None if is_built_in(x) => Err(Fault::Unsupported("built-in-definition")),
+            Some(Named::Sort(s)) => Ok(node(Term::Sort(*s, levels))),
+            None if is_built_in(x) || is_built_in(x.strip_prefix("Prim.").unwrap_or("")) => Err(Fault::Unsupported("built-in-definition")),
             None => Err(Fault::No("UnboundName")),
+        }
+    }
+
+    /// The constructor of this name, if it is one's. The names of the declaration being read are among them, as far as it is read.
+    fn bare(&self, x: &str, past: u32) -> Result<Option<KnownConstructor>, Fault> {
+        if self.local(x, past) != Err(0) || self.names.items.get(x).is_some() {
+            return Ok(None);
+        }
+        match self.names.constructors.get(x) {
+            None => Ok(None),
+            Some(all) if all.len() == 1 => Ok(Some(all[0])),
+            Some(_) => Err(Fault::No("AmbiguousName")),
+        }
+    }
+
+    /// The constructor `x.c`, if x is a sort.
+    fn qualified(&self, x: &str, past: u32, c: &str) -> Result<Option<KnownConstructor>, Fault> {
+        let sort = match self.local(x, past) {
+            Ok(i) => self.own_sort(i),
+            Err(0) => match self.names.items.get(x) {
+                Some(Named::Sort(s)) => Some(*s),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        let Some(sort) = sort else {
+            return Ok(None);
+        };
+        if let Some(all) = self.names.constructors.get(c) {
+            for constructor in all {
+                if constructor.sort == sort {
+                    return Ok(Some(*constructor));
+                }
+            }
+        }
+        Err(Fault::No("UnboundName"))
+    }
+
+    /// An application, with its arguments the last first: a constructor takes exactly its fields.
+    fn spine(&mut self, head: &Raw, backward: &[&Raw]) -> Result<T, Fault> {
+        let (constructor, levels) = match head {
+            Raw::Var(x, past) => (self.bare(x, *past)?, 0),
+            Raw::Inst(x, past, ls) => (self.bare(x, *past)?, ls.len()),
+            Raw::Proj(t, c, ls) => match &**t {
+                Raw::Var(x, past) => (self.qualified(x, *past, c)?, ls.len()),
+                _ => (None, 0),
+            },
+            _ => (None, 0),
+        };
+        let mut f = match constructor {
+            Some(_) => None,
+            None => Some(self.form(head)?),
+        };
+        let mut arguments = Vec::new();
+        for i in 0..backward.len() {
+            let x = self.term(backward[backward.len() - 1 - i])?;
+            match &f {
+                Some(g) => f = Some(node(Term::App(g.clone(), x))),
+                None => arguments.push(x),
+            }
+        }
+        match (f, constructor) {
+            (Some(t), _) => Ok(t),
+            (None, Some(c)) if levels == 0 && arguments.len() == c.fields => Ok(node(Term::Con(c.id, arguments))),
+            _ => Err(Fault::No("Parse")),
         }
     }
 
@@ -166,12 +317,24 @@ impl<'a> Scope<'a> {
     }
 
     pub fn term(&mut self, t: &Raw) -> Result<T, Fault> {
+        let mut backward: Vec<&Raw> = Vec::new();
+        let mut head = t;
+        while let Raw::App(f, x) = head {
+            backward.push(&**x);
+            head = &**f;
+        }
+        self.spine(head, &backward)
+    }
+
+    /// A term that is neither an application nor a constructor.
+    fn form(&mut self, t: &Raw) -> Result<T, Fault> {
         Ok(match t {
-            Raw::Var(x, past) => self.named(x, *past, Vec::new(), false)?,
-            Raw::Inst(x, past, ls) => {
-                let ls = self.levels(ls)?;
-                self.named(x, *past, ls, true)?
-            }
+            Raw::Var(x, past) => self.named(x, *past, None)?,
+            Raw::Inst(x, past, ls) => self.named(x, *past, Some(ls))?,
+            Raw::Elim(x, ls) => match self.names.items.get(x) {
+                Some(Named::Sort(s)) => node(Term::Elim(*s, self.levels(ls)?)),
+                _ => return Err(Fault::No("UnboundName")),
+            },
             Raw::Type(l) => node(Term::Type(self.level(l)?)),
             Raw::Pi(x, a, b) => {
                 let a = self.term(a)?;
@@ -179,10 +342,6 @@ impl<'a> Scope<'a> {
             }
             Raw::Pis(xs, a, b) => self.group(xs, a, b)?,
             Raw::Lam(_, x, b) => node(Term::Lam(self.under(x, b)?)),
-            Raw::App(f, x) => {
-                let f = self.term(f)?;
-                node(Term::App(f, self.term(x)?))
-            }
             Raw::Let(x, a, t, u) => {
                 let a = self.term(a)?;
                 let t = self.term(t)?;
@@ -223,8 +382,8 @@ impl<'a> Scope<'a> {
             Raw::Proj(t, f, ls) => {
                 if let Raw::Var(x, 0) = &**t {
                     // `Prim.X` is a definition of the kernel's own
-                    if x.as_str() == "Prim" && self.local(x, 0).is_err() && self.names.items.get(x).is_none() {
-                        return Err(Fault::Unsupported("built-in-definition"));
+                    if x.as_str() == "Prim" && self.local(x, 0).is_err() && !self.names.is_taken(x) {
+                        return Err(if is_built_in(f) { Fault::Unsupported("built-in-definition") } else { Fault::No("UnboundName") });
                     }
                 }
                 if ls.len() > 0 {

@@ -1,7 +1,8 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `rattle-kernel FILE.core.antt` prints one line, the kernel's answer.
+//! `rattle-kernel FILE.core.antt` prints one line, the kernel's answer. A file with an axiom is `unsupported`, unless `--allow-axioms NAME,...` before the
+//! file names it.
 //!
 //! `--print` prints the file as the reader took it. `--round-trip FILE…` says of each file whether that print reads back as the same tree.
 
@@ -25,8 +26,8 @@ fn read(path: &str) -> Option<String> {
 }
 
 #[unconfined]
-fn answer(text: &str) -> u8 {
-    match decide(text) {
+fn answer(text: &str, axioms: &[String]) -> u8 {
+    match decide(text, axioms) {
         Ok(()) => {
             println!("accept");
             ACCEPTED
@@ -61,8 +62,8 @@ fn comes_back(text: &str) -> &'static str {
 fn main() -> u8 {
     let mut args = env::args();
     let _ = args.next();
-    let Some(first) = args.next() else {
-        println!("usage: rattle-kernel FILE.core.antt | --print FILE | --round-trip FILE...");
+    let Some(mut first) = args.next() else {
+        println!("usage: rattle-kernel [--allow-axioms NAME,...] FILE.core.antt | --print FILE | --round-trip FILE...");
         return CALLED_WRONGLY;
     };
     if first.as_str() == "--round-trip" {
@@ -71,6 +72,13 @@ fn main() -> u8 {
             println!("{} {}", word, path);
         }
         return ACCEPTED;
+    }
+    let mut axioms = Vec::new();
+    if first.as_str() == "--allow-axioms" {
+        for name in args.next().unwrap_or_default().split(',') {
+            axioms.push(name.to_string());
+        }
+        first = args.next().unwrap_or_default();
     }
     let only_print = first.as_str() == "--print";
     let path = if only_print { args.next().unwrap_or_default() } else { first };
@@ -84,5 +92,5 @@ fn main() -> u8 {
             return ACCEPTED;
         }
     }
-    answer(&text)
+    answer(&text, &axioms)
 }
