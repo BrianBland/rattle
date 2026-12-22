@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cbindgen`: a C header for the functions that a crate exports. Issue #1157.
+//! `cbindgen`: a C header for the functions that a crate exports.
 //!
 //! A crate's files are cut into tokens (`lex`) and read as items (`parse`),
 //! each name is resolved through the crate's modules (`names`), integers are

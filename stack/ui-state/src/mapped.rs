@@ -1,5 +1,5 @@
 //! Mapped signals: a read-only view of part of a signal, such as one field
-//! of a struct. Issue #893.
+//! of a struct.
 //!
 //! Owns: `Mapped<T, U>`, a signal's handle with the function that picks the
 //! part. Never absorbs: values or subscriptions, which stay in `Signals`.

@@ -1,4 +1,4 @@
-//! Forms posted to a server function. See issue #338.
+//! Forms posted to a server function.
 //!
 //! Owns: `Form` and `File`, read from an `application/x-www-form-urlencoded`
 //! or `multipart/form-data` body (RFC 7578) and written as multipart; and

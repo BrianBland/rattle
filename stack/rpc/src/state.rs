@@ -1,6 +1,5 @@
 //! What every server function shares: values set up once when the server
 //! starts (a database pool, a cache, a configuration), one of each type.
-//! See issue #342.
 //!
 //! Owns: `State`, the values by type, given to `mount_with` and read by a
 //! body with `cx.state::<T>()`. Never absorbs: anything per request (that

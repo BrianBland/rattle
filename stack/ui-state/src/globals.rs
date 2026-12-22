@@ -1,5 +1,5 @@
 //! Signals and memos declared once, at module level, and used from any
-//! component without context or props. Issue #307.
+//! component without context or props.
 //!
 //! Owns: the declaration of a global (`Global`) and each app's own copy
 //! of every global it uses (`Globals`). Never absorbs: tracking reads and

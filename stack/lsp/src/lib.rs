@@ -1,8 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `lsp`: a language server for Rattle source files (`.rt` and `.rs`), issue
-//! #1163. An editor starts the `lsp` program and speaks the Language Server
+//! `lsp`: a language server for Rattle source files (`.rt` and `.rs`). An editor starts the `lsp` program and speaks the Language Server
 //! Protocol with it over standard input and output.
 //!
 //! Owns two separate things. Errors come from a check command that the user

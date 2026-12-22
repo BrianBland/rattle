@@ -1,5 +1,5 @@
 //! A static site: every page of a `ui-state` app written to an HTML file
-//! for any static host, and pages written again one at a time. Issue #333.
+//! for any static host, and pages written again one at a time.
 //!
 //! Owns: the file each route's page lives in, writing a page only when its
 //! bytes change, and which pages are due to be written again. Never

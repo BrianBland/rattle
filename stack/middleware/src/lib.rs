@@ -1,4 +1,4 @@
-//! `middleware`: layers around handlers. See issue #276.
+//! `middleware`: layers around handlers.
 //!
 //! Owns: `Layer`, `Stack` (an ordered list of layers), the CORS layer, the
 //! gzip layer (`compress`), the rate limit (`limit`) and protection against

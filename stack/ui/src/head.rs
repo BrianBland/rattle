@@ -1,4 +1,4 @@
-//! The document head, set from anywhere in the tree. See issue #320.
+//! The document head, set from anywhere in the tree.
 //!
 //! Owns: the head markers (`title`, `meta`, `link`, `stylesheet`,
 //! `style`, `script`) and `render_document`, which lifts them out of the page into

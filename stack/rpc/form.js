@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Forms posted to a server function from a page with a script (issue #338).
+// Forms posted to a server function from a page with a script.
 // Without this file the browser posts the form itself and the server sends
 // it back to the page; with it, the page posts the same fields and files and
 // gets the function's answer, so it can show it without a reload.

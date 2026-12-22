@@ -1,4 +1,4 @@
-//! Features of the system that a component calls by name (issue 350), such as the label on the Dock icon.
+//! Features of the system that a component calls by name, such as the label on the Dock icon.
 //!
 //! A feature is a `Plugin`: a value that says which permissions it needs and does one thing. `call` is the one
 //! way to run it, and does so only when the user has allowed all of them. An app's own plugins work like the

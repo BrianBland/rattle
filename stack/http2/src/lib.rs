@@ -1,4 +1,4 @@
-//! `http2`: HTTP/2 for the Rattle back end. See issue #272.
+//! `http2`: HTTP/2 for the Rattle back end.
 //!
 //! Owns (currently): pure RFC 7541 HPACK header compression (`hpack`): the
 //! primitives and whole header blocks, encoded and decoded, with no I/O and no

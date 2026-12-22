@@ -3999,7 +3999,7 @@ CONTROLS = [
     ("migrate", "migrate/src/backend.rs",
      'Err(e) if e == format!("no table {TABLE}") => return Ok(Vec::new()),', "",
      "status_gives_the_version_and_the_pending_migrations_without_writing"),
-    # migrate (point 7 of the review of #1293): a step begins READ COMMITTED
+    # migrate: a step begins READ COMMITTED
     ("migrate", "migrate/src/backend.rs",
      'const BEGIN_POSTGRES: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";', 'const BEGIN_POSTGRES: &str = "BEGIN";',
      "a_postgres_step_begins_read_committed_then_takes_the_lock"),
@@ -7694,7 +7694,7 @@ CONTROLS = [
     ("tls", "tls/src/stream.rs",
      "Some(left) => self.inner.set_write_timeout(Some(left)),", "Some(_) => Ok(()),",
      ("a_write_that_timed_out_leaves_no_hole_and_no_double", "dropping_a_stream_never_waits_for_a_peer_that_reads_nothing")),
-    # tls (point 10 of the review of #1293): a drop never waits for the socket
+    # tls: a drop never waits for the socket
     ("tls", "tls/src/stream.rs",
      "            self.deadline = Some(self.deadline.map_or(soon, |deadline| deadline.min(soon)));\n", "            let _ = soon;\n",
      "dropping_a_stream_never_waits_for_a_peer_that_reads_nothing"),
@@ -7959,28 +7959,28 @@ CONTROLS = [
     ("notes", "notes/src/lib.rs",
      "config.secure = config.secure || server.is_secure();", "config.secure = config.secure || server.is_secure() && std::env::var_os(\"NOTES_NEVER\").is_some();",
      "with_tls_the_same_routes_are_served_over_https_and_without_it_over_http"),
-    # uuid (#1180): the variant bits of a version 4, and the end of one millisecond's counter
+    # uuid: the variant bits of a version 4, and the end of one millisecond's counter
     ("uuid", "uuid/src/lib.rs",
      "bytes[8] = (bytes[8] & 0x3F) | 0x80;", "bytes[8] = bytes[8] & 0x3F;",
      ("version4_from_known_random_bytes", "version4_from_the_os_random_source")),
     ("uuid", "uuid/src/lib.rs",
      "if next_rand >= (1u128 << 74) {", "if next_rand >= (1u128 << 75) {",
      "the_generator_reports_exhaustion_and_keeps_its_state"),
-    # csv (#1184): the formula guard and the field limit
+    # csv: the formula guard and the field limit
     ("csv", "csv/src/writer.rs",
      "Some('=' | '+' | '-' | '@' | '\\t' | '\\r')", "Some('=' | '+' | '-' | '\\t' | '\\r')",
      "the_formula_guard_prefixes_dangerous_fields"),
     ("csv", "csv/src/reader.rs",
      "if self.field.len() >= self.limits.max_field_bytes {", "if self.field.len() > self.limits.max_field_bytes {",
      ("a_field_over_its_limit_is_refused_before_it_is_held", "a_field_is_never_held_past_its_limit")),
-    # auth recovery codes (#1133)
+    # auth recovery codes
     ("auth", "auth/src/recovery.rs",
      "Ok(bytes) if bytes.len() == CODE_BYTES => Some(bytes),", "Ok(bytes) if bytes.len() >= CODE_BYTES => Some(bytes),",
      "seal_refuses_anything_that_is_not_a_code"),
     ("auth", "auth/src/recovery.rs",
      "found = Some(i);", "found = found.or(Some(i));",
      ("the_same_text_stored_twice_reports_its_last_position", "the_salt_changes_the_stored_text_of_the_same_code")),
-    # client pool (#1170) and Expect: 100-continue (#1179)
+    # client pool and Expect: 100-continue
     ("client", "client/src/pool.rs",
      "                && !surplus\n", "                && (true || !surplus)\n",
      ("pool::a_connection_with_bytes_after_the_answer_is_not_reused", "pool::bytes_after_a_chunked_answer_are_not_pooled", "pool::bytes_after_a_head_without_a_body_are_not_pooled")),
@@ -8001,11 +8001,11 @@ CONTROLS = [
     ("client", "client/src/lib.rs",
      "Err(Error::Timeout) => return Ok(Interim::Timeout(buf)),", "Err(Error::Timeout) => return Ok(Interim::Timeout(Vec::new())),",
      ("expect100::a_final_head_split_across_the_wait_is_not_lost", "expect100::a_100_continue_split_across_the_wait_is_not_lost")),
-    # ws permessage-deflate (#1174): the size limit counts the decompressed message
+    # ws permessage-deflate: the size limit counts the decompressed message
     ("ws", "ws/src/decode.rs",
      "crate::deflate::decompress(&data, self.limits.max_message)", "crate::deflate::decompress(&data, usize::MAX)",
      ("deflate::the_size_limit_applies_after_decompression", "deflate::the_limit_applies_to_an_rfc7692_payload_after_decompression")),
-    # json: a missing key is not null (#1100), the escapes of a pointer (#1167)
+    # json: a missing key is not null, the escapes of a pointer
     ("json", "json/src/wire.rs",
      "None => $crate::Wire::from_missing()?,", "None => $crate::Wire::from_value(&$crate::Value::Null)?,",
      ("missing_keys_are_not_explicit_null", "records_read_back_only_their_own_shape")),
@@ -8013,20 +8013,20 @@ CONTROLS = [
      "Some('1') => out.push('/'),", "Some('1') => out.push('~'),",
      ("escaped_tokens_name_keys_with_tildes_and_slashes", "parse_splits_and_unescapes_tokens",
       "unescape_only_recognises_0_and_1", "rfc6901_section_5_examples")),
-    # http content negotiation (#1183): a weight over 1 is refused
+    # http content negotiation: a weight over 1 is refused
     ("http", "http/src/negotiate.rs",
      "if base == 1000 && digits.iter().any(|b| *b != b'0') {", "if false {",
      "malformed_q_values_make_the_element_be_ignored"),
-    # app (#1101): `</scripture>` does not end a script
+    # app: `</scripture>` does not end a script
     ("app", "app/src/page.rs",
      "byte.is_ascii_whitespace() || matches!(*byte, b'/' | b'>')", "true || byte.is_ascii_whitespace()",
      "comments_declarations_and_script_text_are_left_alone"),
-    # postgres (#1169 with the TLS part): COPY reads through the channel, not the bare socket
+    # postgres: COPY reads through the channel, not the bare socket
     ("postgres", "postgres/src/lib.rs",
      "                arm(stream, deadline);\n                stream.read(buf)\n", "                { let _ = deadline; let mut raw = stream.get_ref(); raw.read(buf) }\n",
      ("secure::copy_from_stdin_over_tls_reads_what_the_server_sent_through_the_channel",
       "secure::a_tls_error_while_a_copy_looks_at_what_the_server_sent_is_a_tls_error")),
-    # postgres (#1169): a COPY row has its values escaped
+    # postgres: a COPY row has its values escaped
     ("postgres", "postgres/src/copy.rs",
      "                '\\\\' => row.push_str(\"\\\\\\\\\"),", "                '\\\\' => row.push('\\\\'),",
      ("a_backslash_in_a_value_is_doubled", "a_value_that_reads_like_null_is_not_null",
@@ -8034,7 +8034,7 @@ CONTROLS = [
     ("postgres", "postgres/src/copy.rs",
      "                '\\n' => row.push_str(\"\\\\n\"),", "                '\\n' => row.push('\\n'),",
      ("a_line_feed_in_a_value_is_escaped_and_cannot_add_a_row", "a_carriage_return_in_a_value_is_escaped", "a_value_cannot_add_a_column_or_a_row")),
-    # postgres (point 4 of the review of #1293): a COPY FROM STDIN has exactly one Sync, after its data
+    # postgres: a COPY FROM STDIN has exactly one Sync, after its data
     ("postgres", "postgres/src/copy.rs",
      "    out.extend_from_slice(&FLUSH);", "    let _ = FLUSH;\n    out.extend_from_slice(&SYNC);",
      ("copy_in_query_ends_with_flush_and_has_no_sync", "copy_from_stdin_sends_the_data_and_finishes",
@@ -8055,11 +8055,11 @@ CONTROLS = [
     ("postgres", "postgres/src/copy.rs",
      "                    self.wire.write(&SYNC, deadline)?;\n                    loop {", "                    loop {",
      "copy_from_stdin_an_error_at_the_start_leaves_the_connection_usable"),
-    # postgres (point 11 of the review of #1293): the look at what the server sent reports a TLS error as one
+    # postgres: the look at what the server sent reports a TLS error as one
     ("postgres", "postgres/src/copy.rs",
      "                Err(e) => return Err(wire.failed(e)),", "                Err(e) => return Err(crate::failure(e)),",
      "secure::a_tls_error_while_a_copy_looks_at_what_the_server_sent_is_a_tls_error"),
-    # bindgen (the second reading of #1259 and #1293): what the preprocessor lets through, and C allows, must not loop
+    # bindgen: what the preprocessor lets through, and C allows, must not loop
     ("bindgen", "bindgen/src/parse.rs",
      "if self.header.typedefs.contains_key(&name) && self.header.resolve(&kind) == self.header.resolve(&Type::Named(name.clone())) {",
      "if false {",
@@ -8208,7 +8208,7 @@ CONTROLS = [
     ("metrics", "metrics/src/health.rs",
      '.unwrap_or_else(|_| Response::text(500, "internal server error"))', '.expect("constant header")',
      "no_part_of_the_metrics_code_can_panic_by_construction"),
-    # json patch (#1293): the bytes of strings and keys are bounded, and the bound comes before the copy
+    # json patch: the bytes of strings and keys are bounded, and the bound comes before the copy
     ("json", "json/src/patch.rs",
      "    if size > MAX_SIZE || total > MAX_BYTES {\n        return Err(\"document is too large\");",
      "    if size > MAX_SIZE {\n        return Err(\"document is too large\");",
@@ -8247,7 +8247,7 @@ CONTROLS = [
     ("json", "json/src/patch.rs",
      "grown((doc.size, doc.bytes), path, (nodes, bytes + key_bytes, depth), old)?;", "let _ = (old, nodes, bytes, depth, key_bytes);",
      "a_copy_is_measured_before_anything_else_of_it_is_done"),
-    # ws permessage-deflate (#1293): browsers' offers are accepted, several offers are alternatives, a window may be added by the server
+    # ws permessage-deflate: browsers' offers are accepted, several offers are alternatives, a window may be added by the server
     ("ws", "ws/src/deflate.rs",
      '("client_max_window_bits", None) => true,', '("client_max_window_bits", None) => false,',
      ("deflate::the_server_accepts_the_offers_of_chrome_and_firefox", "deflate::accept_deflate_negotiates_what_a_browser_offers",
@@ -8281,7 +8281,7 @@ CONTROLS = [
      "        .any(acceptable)\n", "        .all(acceptable)\n",
      ("deflate::several_offers_of_the_extension_are_alternatives", "deflate::accept_deflate_takes_the_offer_that_works_among_several",
       "deflate::the_server_declines_an_offer_it_cannot_take")),
-    # ws permessage-deflate (#1293): a client takes the window a server adds
+    # ws permessage-deflate: a client takes the window a server adds
     ("ws", "ws/src/deflate.rs",
      'if name.eq_ignore_ascii_case("server_max_window_bits") {\n                let Some(bits)', 'if false {\n                let Some(bits)',
      ("deflate::the_client_takes_a_server_max_window_bits_the_server_adds", "deflate::a_connection_opens_when_the_server_adds_a_server_max_window_bits")),
@@ -8295,7 +8295,7 @@ CONTROLS = [
     ("ws", "ws/src/deflate.rs",
      "if asked.is_some_and(|asked| bits > asked) {", "if asked.is_some_and(|asked| bits > asked + 100) {",
      "deflate::the_client_takes_a_server_max_window_bits_the_server_adds"),
-    # ws hub (#1293): a subscriber dropped without `leave` gives its place back
+    # ws hub: a subscriber dropped without `leave` gives its place back
     ("ws", "ws/src/hub.rs",
      "the other side. A poisoned lock is still freed from.\n        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);\n        remove_from_all_rooms(&mut inner, &self.queue);",
      "the other side. A poisoned lock is still freed from.\n        let _inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);\n        let _ = &self.queue;",
@@ -8307,7 +8307,7 @@ CONTROLS = [
      ("hub::a_subscriber_dropped_without_leave_gives_up_its_place", "hub::a_handle_dropped_between_two_publishes_is_not_sent_the_second",
       "hub::a_place_is_free_for_a_new_subscriber_once_the_old_one_is_dropped", "hub::the_place_is_kept_while_any_clone_of_the_handle_lives",
       "hub::a_handle_dropped_on_another_thread_while_publishing_does_not_deadlock")),
-    # forward proxies (#1188): only http:// goes through one
+    # forward proxies: only http:// goes through one
     ("client", "client/src/lib.rs",
      "        Some(_) if url.secure => Err(Error::BadUrl(", "        Some(_) if false => Err(Error::BadUrl(",
      "proxy::an_https_url_through_a_proxy_is_refused_before_anything_is_connected"),

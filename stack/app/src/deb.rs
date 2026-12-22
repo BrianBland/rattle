@@ -3,7 +3,7 @@
 
 //! What goes into a `.deb`, the package of Debian, Ubuntu and the systems
 //! made from them. Pure: files in, the package's bytes out, the same bytes
-//! each time. Issue #355.
+//! each time.
 //!
 //! A package is an `ar` archive of three members: the format's version, a tar
 //! archive that says what the package is, and a tar archive of the files as

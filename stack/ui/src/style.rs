@@ -1,5 +1,4 @@
 //! Styles: class lists, inline `style` values and scoped style sheets.
-//! See issue #254.
 //!
 //! Owns: `classes`, `inline`, `scope` and `Sheet`, which build the text of
 //! a `class` or `style` attribute and a component's own `<style>` entry.

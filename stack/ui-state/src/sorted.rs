@@ -1,5 +1,5 @@
 //! Sorted views: a sorted read of a signal that holds a list, leaving the
-//! list itself in its own order. Issue #893.
+//! list itself in its own order.
 //!
 //! Owns: `peek_sorted_by_key` and `read_sorted_by_key` on `Signals<Vec<T>>`.
 //! Never absorbs: a stored copy of the list; each read sorts references to
