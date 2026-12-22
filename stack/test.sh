@@ -89,6 +89,7 @@ CRATES=(
   "serverless:serverless:http,json,server,client"
   "gpu-core:gpu_core:"
   "gpu:gpu:gpu_core"
+  "azure-blob:azure_blob:crypto,datetime,client"
 )
 
 # A typo must not report success without running any tests. Check the
