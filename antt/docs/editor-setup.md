@@ -56,7 +56,7 @@ version = "0.0.1"
 schema_version = 1
 authors = ["Local AnTT user"]
 description = "Starts an already built AnTT language server."
-repository = "https://github.com/openrattleorg/rattle"
+repository = "https://github.com/rattle-foundation/rattle"
 
 [language_servers.antt]
 name = "AnTT"

@@ -240,7 +240,7 @@ an entry unless the folder is in the repository too.
 ## Publishing to the index
 
 The package index ([rfcs/0000-package-index.md](../../rfcs/0000-package-index.md)) is a
-Git repository, `openrattleorg/crates-index`, with one JSON Lines file for each
+Git repository, `rattle-foundation/crates-index`, with one JSON Lines file for each
 package. Publishing is adding one line to one file. `publish` and `yank` make that
 line and check it, on your machine, by the rules that the index's validator
 (`.github/scripts/crate_index.py`) applies to the pull request, so that a refusal
@@ -653,9 +653,12 @@ Where it follows `cargo search`: the output, `--limit` (10 by default, at most 1
 - **The index cannot be listed over HTTPS.** Its files can only be asked for by name (RFC,
   "Reading it"). For an address, `search` reads the `search.json` that the site builder
   (`.github/scripts/crate_site.py`) writes: one folder above `index/`, or beside the index
-  files when they are at the top of the site. The default is `https://crates.openrattle.org/index/`,
-  so `https://crates.openrattle.org/search.json`. When that file is not served, `search`
-  says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
+  files when they are at the top of the site. The default is the top of the index repository,
+  `https://raw.githubusercontent.com/rattle-foundation/crates-index/main/`, so
+  `.../main/search.json`. That repository does not exist yet: until it does, `add NAME`,
+  `search`, `publish` and `install NAME` say that there is no package index yet, and what
+  works instead (`add --path DIR`, `add URL`). When the index is there but that file is not
+  served, `search` says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
   package file by package file and needs no network.
 - **The search is by words in the name and the description**, done here, not by a server
   (the RFC has none). There are no keywords or categories in a record.

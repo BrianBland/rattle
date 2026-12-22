@@ -1,6 +1,6 @@
 # runtime
 
-An async runtime in plain Rust: a single-thread executor with spawned tasks, timers, and non-blocking TCP sockets waited on with `poll(2)` (`WSAPoll` on Windows). Tracking: [#240](https://github.com/openrattleorg/rattle/issues/240).
+An async runtime in plain Rust: a single-thread executor with spawned tasks, timers, and non-blocking TCP sockets waited on with `poll(2)` (`WSAPoll` on Windows). Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 | Module | What | Notes |
 |---|---|---|

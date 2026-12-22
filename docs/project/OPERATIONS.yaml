@@ -1,8 +1,0 @@
-schema: operations
-document: OPERATIONS
-# rule key -> the check that enforces it (test:, gate:, lint:, workflow:, RT-/OPT- id); every body rule needs one
-enforcement:
-  upstream-sync-is-reviewed:
-  - gate:.github/scripts/fork_changes.py
-body:
-  upstream-sync-is-reviewed: Upstream changes arrive as a pull request that lists every file the fork changes.

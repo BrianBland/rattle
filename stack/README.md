@@ -75,6 +75,8 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`migrate`](migrate/README.md) | Schema migrations for `db` and `postgres`: a list of numbered SQL scripts, applied once each in a transaction of its own, checked by checksum, one process at a time | `crypto`, `postgres`, `db` |
 | [`cargo-rattle`](cargo-rattle/README.md) | The package manager's command half: `pack`, `add`, `lock`, `vendor`, `publish`, `search`, `update`, `test`, `bench`, `install` and more, with [a guide](cargo-rattle/GUIDE.md) (a Python script for now; tests in `tests/`) | |
 | [`monitoring`](monitoring/README.md) | Cloud logs and metrics ingestion for Google Cloud Monitoring, AWS CloudWatch and Azure Monitor | `crypto`, `datetime`, `json`, `client`, `object-store` |
+| [`aws`](aws/README.md) | SQS, DynamoDB, the Redshift Data API and Bedrock: signed calls to the host of the region, one JSON request each | `crypto`, `json`, `client`, `object-store` |
+| [`aws-live`](aws-live/README.md) | One check of each AWS client against a real account | the clients it checks |
 
 `cloud` is build files, not a Rust crate, so `test.sh` doesn't list it.
 
@@ -105,7 +107,7 @@ cargo-rattle pack /path/to/stack/json                    # json-0.1.0.zip and it
 cargo-rattle publish /path/to/stack/json --index CHECKOUT # the index's entry; nothing is sent
 ```
 
-Upload the `.zip` as an asset of the release `v0.1.0` of `openrattleorg/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`; nothing else names it.
+Upload the `.zip` as an asset of the release `v0.1.0` of `rattle-foundation/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`; nothing else names it.
 
 Three limits of the first packages, each with its cause:
 

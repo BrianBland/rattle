@@ -275,9 +275,11 @@ def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    prog_manifest.setdefault("packages", {})[name] = entry
+    old = prog_manifest.setdefault("packages", {}).get(name)
+    prog_manifest["packages"][name] = entry
     prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
+    return old
 
 
 def add_from_index(args):
@@ -311,8 +313,13 @@ def add_from_index(args):
         record = _release(file, max(usable, key=_number))
     entry = _record_entry(record, name)
     requires = _record_requires(record, name)
-    write_program_entry(name, entry)
+    old = write_program_entry(name, entry)
     print("cargo rattle: added %s %s, from the index" % (name, entry["version"]))
+    if type(old) is dict and old != entry:  # an entry of this name is there already
+        print("  it replaces %s %s (%s)"
+              % (name, old.get("version"), old.get("path") or old.get("url")))
+        if "url" in old:
+            print("  to go back: cargo rattle add %s" % old["url"])
     print("  sha256: %s" % entry["sha256"])
     if requires:
         print("  note: it requires %s; `cargo rattle update` adds what is missing"
@@ -1660,8 +1667,13 @@ def cmd_vendor(args):
 # change nothing outside the current folder unless `--submit` is given. The
 # rules are copied from the validator; tests/fixtures hold its vectors.
 
-INDEX = "https://raw.githubusercontent.com/openrattleorg/crates-index/main/"
-INDEX_REPO = "openrattleorg/crates-index"
+INDEX = "https://raw.githubusercontent.com/rattle-foundation/crates-index/main/"
+INDEX_REPO = "rattle-foundation/crates-index"
+# What a person is told while that repository does not exist yet (a 404 for its config.json).
+NO_INDEX = ("there is no package index yet, so a package cannot be found, added, published or "
+            "installed by name. Until there is one, depend on a package by folder "
+            "(`cargo rattle add --path DIR`) or by the address of its archive "
+            "(`cargo rattle add URL`, pinned by its sha256)")
 SHORTEST_NAME, LONGEST_NAME = 3, 32  # in the index only
 MOST_RECORD = 4096  # bytes of one line, without its newline
 MOST_FILE = 1 << 20  # bytes of a package file
@@ -2283,9 +2295,10 @@ class IndexSource:
         self.local = not where.startswith("https://")
         if not self.local and not where.endswith("/"):
             self.where += "/"
+        self.known = self.local
         if self.local and not Path(where).is_dir():
             raise Refusal("index-missing", "%s is not a folder: the index is a checkout of "
-                          "openrattleorg/crates-index, or the https:// address that serves "
+                          "rattle-foundation/crates-index, or the https:// address that serves "
                           "its files" % q(where, 100))
 
     def read(self, rel):
@@ -2293,7 +2306,22 @@ class IndexSource:
         if self.local:
             path = Path(self.where) / rel
             return path.read_bytes() if path.is_file() else None
-        return fetch(self.where + rel, MOST_FILE + 1, missing_ok=True)
+        data = fetch(self.where + rel, MOST_FILE + 1, missing_ok=True)
+        if data is None:
+            self.require()
+        return data
+
+    def require(self):
+        """Raises `index-absent` when the address serves no index at all (no config.json:
+        a 404 for the whole repository), so that a missing package is not told as a missing
+        index. A network error is not caught: it stays a network error."""
+        if self.known:
+            return
+        if fetch(self.where + "config.json", MOST_FILE + 1, missing_ok=True) is None:
+            raise Refusal("index-absent", NO_INDEX if self.where == INDEX else
+                          "%s serves no package index (it has no config.json)"
+                          % q(self.where, 100))
+        self.known = True
 
     def names(self):
         """The names of all packages, or None if the index is an address (it has no
@@ -2877,7 +2905,7 @@ def run_refusals(fn, args):
 
 def _which_index(p, public):
     p.add_argument("--index", metavar="INDEX", help="the index: a folder (a checkout of "
-                   "openrattleorg/crates-index) or an https:// address (default: %s)" % public)
+                   "rattle-foundation/crates-index) or an https:// address (default: %s)" % public)
     p.add_argument("--registry", metavar="NAME", help="the index that [registries.NAME] of a "
                    ".rattle/config.toml gives (default: its `registry.default`, if any)")
     p.set_defaults(public_index=public)
@@ -4709,7 +4737,7 @@ def cmd_update(args):
 # (.github/scripts/crate_site.py), and `search` reads that. An index that is a
 # folder (a checkout) needs no such file: its package files are read.
 
-SEARCH_INDEX = "https://crates.openrattle.org/index/"
+SEARCH_INDEX = INDEX  # search.json would be at the top of the index repository
 MOST_SEARCH = 4 << 20  # bytes of search.json; the site builder fails above this
 LIMIT, MOST_LIMIT = 10, 100  # results shown by default, and at most (as `cargo search`)
 
@@ -4762,6 +4790,7 @@ def read_listing(index):
     address = search_address(index.where)
     data = fetch(address, MOST_SEARCH, missing_ok=True)
     if data is None:
+        index.require()
         raise Refusal("search-missing", "%s is not served, so this index cannot be searched "
                       "from its address (its files can only be asked for by name). Search a "
                       "checkout of it with --index FOLDER" % q(address, 100))
@@ -5030,6 +5059,12 @@ def install_from_index(name, version):
     if not _NAME_OK.match(name) or (version is not None and not _VERS.fullmatch(version)):
         die("%s is not a package name, or its version has not three numbers"
             % q(name + ("@" + version if version else "")))
+    try:
+        IndexSource(INDEX).require()
+    except Refusal as refusal:
+        if refusal.code == "index-absent":
+            die("cannot install %s: %s" % (name, refusal.detail))
+        # a network error does not change what is said below
     die("cannot install %s from the index yet: a package archive holds crates and no build "
         "file, and nothing in rfcs/0000-packages.md says which program a package builds or "
         "where its build file comes from (an open question of the RFC). Build it from a folder instead: "
@@ -5075,7 +5110,7 @@ def cmd_uninstall(args):
 # beside `Rattle.json`, which `clean` removes. Nothing here uses a shell.
 
 IS_WINDOWS = os.name == "nt"
-RELEASES = "https://github.com/openrattleorg/rattle/releases"
+RELEASES = "https://github.com/rattle-foundation/rattle/releases"
 NOT_PROVED = "note: nothing was proved, so the program comes with no guarantee."
 NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts."
 # The compiler prints its own note about this on every build; ours says it once, so that one goes.
@@ -6484,7 +6519,7 @@ def main():
                         "of the index, with a version if you want one (default: the newest "
                         "that is not yanked); not with --path")
     p.add_argument("--index", default=INDEX, help="for a name: the index, a folder (a "
-                   "checkout of openrattleorg/crates-index) or an https:// address "
+                   "checkout of rattle-foundation/crates-index) or an https:// address "
                    "(default: %(default)s)")
     p.set_defaults(fn=lambda a: run_refusals(cmd_add_any, a))
 

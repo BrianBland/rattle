@@ -1,8 +1,7 @@
 # AArch64 (A64) integer model
 
 A Lean 4 model of 64-bit A64 user mode, in the style of `x86-model/x86/lean`. It
-has no dependencies beyond Lean core. Tracking issue:
-[#7](https://github.com/openrattleorg/rattle/issues/7).
+has no dependencies beyond Lean core. Tracking issue: [#31](https://github.com/rattle-foundation/rattle/issues/31).
 
 ## Scope
 

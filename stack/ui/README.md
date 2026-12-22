@@ -1,6 +1,6 @@
 # ui
 
-The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#56](https://github.com/openrattleorg/rattle/issues/56).
+The core of a UI library for Rattle, of our own design. The design is [RFC 0058](../../rfcs/0058-front-end.md), and the work is tracked in [#38](https://github.com/rattle-foundation/rattle/issues/38).
 
 | File | Owns |
 |---|---|
@@ -178,7 +178,7 @@ Each class becomes a function returning a name made from the module path and cla
 `a11y` computes what a screen reader sees from the element tree alone, so
 every renderer reports the same thing: the web renderer's DOM already
 carries it, and a native renderer hands `tree` to its platform's
-accessibility API ([#266](https://github.com/openrattleorg/rattle/issues/266)).
+accessibility API.
 
 ```rust
 use ui::a11y::{check, focus_order, next_focus, tree};
@@ -480,4 +480,4 @@ stack/test.sh ui
 Signals and the app runtime are in [`ui-state`](../ui-state/README.md).
 [`ui-web`](../ui-web/README.md) applies the runtime's patches to the browser
 DOM using rustc's Wasm target. Rattle's own Wasm backend is tracked in
-[#20](https://github.com/openrattleorg/rattle/issues/20).
+[#34](https://github.com/rattle-foundation/rattle/issues/34).
