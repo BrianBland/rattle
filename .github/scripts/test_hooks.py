@@ -55,6 +55,40 @@ class HookTests(unittest.TestCase):
         self.assertFalse(self.ran.exists())
         self.assertIn("NOT RUN", said)
 
+    def test_every_spelling_of_the_old_setting_is_taken_back(self):
+        everywhere = self.dir / "gitconfig"
+        for where, value in (("--local", "tools/hooks/"), ("--local", "./tools/hooks"),
+                             ("--local", str(self.clone / "tools/hooks")), ("--global", "tools/hooks")):
+            with self.subTest(where=where, value=value):
+                everywhere.write_text("")
+                env = {"GIT_CONFIG_GLOBAL": str(everywhere)}
+                self.git(self.clone, "config", where, "core.hooksPath", value, **env)
+                done = subprocess.run(["bash", "tools/hooks/install.sh"], cwd=self.clone, capture_output=True, text=True,
+                                      env={**os.environ, **env})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.git(self.clone, "checkout", "-q", "origin/theirs", **env)
+                self.git(self.clone, "checkout", "-q", "main", **env)
+                self.assertFalse(self.ran.exists())
+
+    def test_a_clone_with_the_old_setting_is_told_at_the_next_commit(self):
+        self.git(self.clone, "config", "core.hooksPath", "tools/hooks")
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty",
+                               "-m", "x"], cwd=self.clone, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("install.sh", done.stderr)
+
+    def test_a_toolchain_file_of_a_branch_stops_the_guards(self):
+        self.assertEqual(self.install().returncode, 0)
+        for file in ("rust-toolchain", "rust-toolchain.toml", "antt/rust-toolchain", "antt/rust-toolchain.toml"):
+            with self.subTest(file):
+                self.git(self.clone, "checkout", "-q", "-B", "one", "origin/main")
+                (self.clone / file).parent.mkdir(exist_ok=True)
+                (self.clone / file).write_text("[toolchain]\npath = '/nowhere'\n")
+                self.git(self.clone, "add", "-A")
+                self.assertIn("NOT RUN", self.commit(self.clone, "a toolchain"))
+        for hook in ("pre-commit", "pre-push"):
+            self.assertIn("{,antt/}rust-toolchain{,.toml}", (ROOT / "tools/hooks" / hook).read_text())
+
     def test_the_guards_run_on_a_branch_of_ours_and_when_told_to(self):
         self.assertEqual(self.install().returncode, 0)
         self.git(self.clone, "checkout", "-q", "-b", "ours")

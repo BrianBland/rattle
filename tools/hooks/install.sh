@@ -6,15 +6,22 @@
 # Do not point core.hooksPath at this folder: Git would then run whatever hook the checked-out branch has here, and
 # that is code of whoever wrote the branch. This takes that setting back if an earlier version of the docs gave it to you.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
-cd "$here"
-case $(git config --local --get core.hooksPath || true) in
-  "") ;;
-  tools/hooks|"$here") git config --local --unset-all core.hooksPath; echo "install.sh: core.hooksPath is unset" ;;
-  *) echo "install.sh: core.hooksPath names another folder, so nothing was changed" >&2; exit 1 ;;
-esac
-to=$(git rev-parse --path-format=absolute --git-path hooks)
+here=$(cd "$(dirname "$0")" && pwd -P)
+top=$(git -C "$here" rev-parse --show-toplevel)
+cd "$top"
+# Where Git looks now, whatever the setting is called and wherever it is written.
+now=$(git rev-parse --git-path hooks)
+to=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
 mkdir -p "$to"
+if [ "$(cd "$now" 2>/dev/null && pwd -P)" = "$here" ]; then
+  git config --local --unset-all core.hooksPath || true
+  # It is still there if the setting is yours for every repository: then this clone gets its own.
+  if [ "$(cd "$(git rev-parse --git-path hooks)" 2>/dev/null && pwd -P)" = "$here" ]; then git config --local core.hooksPath "$to"; fi
+  echo "install.sh: Git no longer takes its hooks from tools/hooks"
+elif [ "$(cd "$now" 2>/dev/null && pwd -P)" != "$(cd "$to" && pwd -P)" ]; then
+  echo "install.sh: core.hooksPath names another folder, $now, so nothing was changed" >&2; exit 1
+fi
+cd "$here"
 for hook in pre-commit pre-push; do
   if [ -e "$to/$hook" ] && ! grep -q MISTAKES.yaml "$to/$hook"; then
     echo "install.sh: $to/$hook is not one of ours, so it stays" >&2; exit 1
