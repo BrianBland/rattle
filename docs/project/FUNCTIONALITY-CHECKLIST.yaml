@@ -457,7 +457,7 @@ rows:
     rust: "cargo and crates.io"
     rattle: "No"
     issue: 405
-    reason: "cargo rattle adds a package by URL and sha256, locks, vendors and updates; naming a package by name and version needs the live index (crates.openrattle.org)."
+    reason: "cargo rattle adds a package by URL and sha256, locks, vendors and updates; naming a package by name and version needs a live package index."
   - id: tool-rattle-lsp
     area: tooling
     feature: "A language server for Rattle source in editors"
@@ -3014,7 +3014,7 @@ rows:
     rust: "cargo search"
     rattle: "No"
     issue: 405
-    reason: "cargo rattle search reads the index by name and description, from a folder or from the site's search.json; crates.openrattle.org does not serve that file yet."
+    reason: "cargo rattle search reads the index by name and description, from a folder or from the site's search.json; the index has no site yet that serves that file."
   - id: tool-cargo-tree
     area: tooling
     feature: "Print the dependency graph"
