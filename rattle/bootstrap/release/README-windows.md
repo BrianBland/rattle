@@ -36,7 +36,7 @@ After unpacking, `SHA256SUMS` in the folder lists the sha256 of every other file
 
 ## Where it was tested
 
-On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administrator rights, in a fresh folder with only the Windows system folders on `PATH`: `hello.rt`, both programs in `examples\`, and three more (reading and writing a file, four threads, a TCP echo on 127.0.0.1) were built with `build.cmd` and run, and each gave the expected output. It has not been tried on Windows 10 or on a Windows 11 machine. If it fails for you, please say so at https://github.com/openrattleorg/rattle/issues/294, with your Windows version and what it printed.
+On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administrator rights, in a fresh folder with only the Windows system folders on `PATH`: `hello.rt`, both programs in `examples\`, and three more (reading and writing a file, four threads, a TCP echo on 127.0.0.1) were built with `build.cmd` and run, and each gave the expected output. It has not been tried on Windows 10 or on a Windows 11 machine. If it fails for you, please say so at https://github.com/rattle-foundation/rattle/issues/29, with your Windows version and what it printed.
 
 ## What is in here
 
