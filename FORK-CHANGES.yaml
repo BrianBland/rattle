@@ -1097,3 +1097,8 @@ files:
   - {"path": "rattle/compiler/resolve/src/collect/tests.rt", "change": "edited", "why": "The harness's name prefix is shared with the import check, and only a value can be a test's second name"}
   - {"path": "rattle/compiler/resolve/src/names/imports/aliases.rt", "change": "edited", "why": "An import can't give a name that starts with `__test_`, which the test harness trusts"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Add the error for it"}
+  - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A call of a closure takes no hint from the expected type; a closure among the arguments keeps the expected type from deciding what it returns"}
+  - {"path": "rattle/compiler/typeck/src/checker/calls/arguments.rt", "change": "edited", "why": "A call asks `anticipate_call`, which leaves the expected type out where a closure decides the result"}
+  - {"path": "rattle/compiler/typeck/src/checker/forms.rt", "change": "edited", "why": "The hint for a path call's first argument asks `anticipate_call`"}
+  - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "`has_closure`, for a call to tell that a closure is written among its arguments"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a call's expected type reaching its closure's body"}
