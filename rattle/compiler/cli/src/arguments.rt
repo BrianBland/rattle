@@ -101,6 +101,11 @@ options:
   --trial                   report what is unproved, and write no theorem; the full step can still
                             fail after it, as on an asm fn's bytes
   --no-callees              with --trial and --only, leave the functions that those use unproved
+  --lint-contracts          warn of a clause that says less than it seems to: an ensures that is true of
+                            anything, a requires that nothing meets, a pattern that names a constant.
+                            The warnings change no verdict
+  --lint-contracts-more     with --lint-contracts, also warn of a function whose ensures never mention
+                            its result. That is often meant, so it is off by default
   --records FILE            the .contracts.records of each crate below, even indirectly, which make a
                             trial over its cache faster
   --unproved-module MODULE  prove only as much of it as the other modules use
@@ -249,6 +254,8 @@ pub struct Arguments<'a> {
     pub is_sliced: bool,
     pub is_trial: bool,
     pub skips_callees: bool,
+    pub lints_contracts: bool,
+    pub lints_more: bool,
     pub writes_mir: bool,
     pub refuses_fallback: bool,
     asks_for_notes: bool,
@@ -317,6 +324,8 @@ impl<'a> Arguments<'a> {
             profile: None,
             is_trial: false,
             skips_callees: false,
+            lints_contracts: false,
+            lints_more: false,
             writes_mir: false,
             refuses_fallback: false,
             asks_for_notes: false,
@@ -379,6 +388,10 @@ impl<'a> Arguments<'a> {
                 arguments.is_trial = true;
             } else if word.as_str() == "--no-callees" {
                 arguments.skips_callees = true;
+            } else if word.as_str() == "--lint-contracts" {
+                arguments.lints_contracts = true;
+            } else if word.as_str() == "--lint-contracts-more" {
+                arguments.lints_more = true;
             } else if word.as_str() == "--no-fallback" {
                 arguments.refuses_fallback = true;
             } else if let Some((_, value)) = words.next() {
@@ -423,6 +436,14 @@ impl<'a> Arguments<'a> {
         arguments.check_mir()?;
         if arguments.is_trial && !matches!(arguments.step, Step::Theorem) {
             return Err(String::from("error: only the `theorem` step takes `--trial`"));
+        }
+        if (arguments.lints_contracts || arguments.lints_more)
+            && !matches!(arguments.step, Step::Theorem)
+        {
+            return Err(String::from("error: only the `theorem` step takes `--lint-contracts`"));
+        }
+        if arguments.lints_more && !arguments.lints_contracts {
+            return Err(String::from("error: `--lint-contracts-more` needs `--lint-contracts`"));
         }
         if arguments.skips_callees && (!arguments.is_trial || arguments.only.is_empty()) {
             return Err(String::from("error: `--no-callees` needs `--trial` and `--only`"));

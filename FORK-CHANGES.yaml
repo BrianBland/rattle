@@ -1008,3 +1008,11 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "The assertions bind `left_val` and `right_val`, Rust's names, and not `left` and `right`, which a caller's constant can have (test added)"}
   - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "`ready!` binds `t`, Rust's name, and not `value` (test added)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about the names that a library macro binds, which are Rust's now (test added)"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The options `--lint-contracts` and `--lint-contracts-more` of the theorem step (#9)"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`warn`, which prints a warning that changes no result (#9)"}
+  - {"path": "rattle/compiler/cli/src/lib.rt", "change": "edited", "why": "Declares the module `lints` (#9)"}
+  - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "The theorem step prints the contract warnings before it proves, when asked (#9)"}
+  - {"path": "rattle/tests/prover/files/BUILD.bazel", "change": "edited", "why": "Runs `lints.sh` (#9)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Documents the contract warnings and what they cannot find (#9)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Points misleading contracts at the warnings (#9)"}
+  - {"path": "rattle/compiler/cli/specs/Allows.antt", "change": "edited", "why": "What `disk::warn` and `lints::report` may do: write (#9)"}

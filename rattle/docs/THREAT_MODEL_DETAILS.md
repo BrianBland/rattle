@@ -107,9 +107,25 @@ No command prints what a clause resolves to, and an open goal repeats the clause
 - **For a program,** write its claim in AnTT, and prove by `refl` that `main-guarantee` equals it, as [this file](../tests/programs/allowing/frugal/proofs/Guarantee.antt) does. If they differ, the error shows what the program's claim computes to at that place. Use only the logic's names, and don't rely on the author's copy of that file.
 - **For a library,** write a program that calls the function, with an `ensures` of your own, and get its verdict. That checks only the uses that you wrote.
 
+### Warnings for contracts that say less than they seem to
+
+`rattle theorem --lint-contracts` reads the clauses of the crate's own modules and prints a warning for each clause below, with its place, what is missing and the next step. It is off by default. A warning changes no verdict and nothing that is proved: the step ends as it would without the option, and prints `found nothing to warn of` if it has no warning.
+
+| Lint | Warns of | Why it is exact |
+|---|---|---|
+| `always_true` | an `ensures` that is `⊤`, has the same text on both sides of `≡` or `↔`, or compares two numerals truly | the text shows it, and each such clause is true whatever the function does |
+| `unmet_requires` | a `requires` with a conjunct that is `⊥`, compares a term with itself by `≢`, `<` or `>`, or compares two numerals falsely, unless the function's type is `!` | no call can meet it, so any `ensures` is provable |
+| `shadowed_constant` | an `elim` arm in a clause whose pattern uses the name of a `const` of the crate, as in `elim x [ Some N ↦ .. ]` | the name binds a new variable, so the arm matches any `Some`; write `result ≡ Some types.N` |
+
+`--lint-contracts-more` adds `unmentioned_result`: a function with `ensures` clauses of which none says a word of `result`. It is often meant (a `try_reserve` that may fail either way), so it is not part of the first set. In the library today it names `neighbors_mut`, `give_back`, `as_mut_ptr` and the `try_reserve` family.
+
+`#[allow(NAME, reason = "WHY")]` on the function, or on the impl, trait or module around it, silences one lint; `weak_contract` names all four. Without a reason it silences nothing.
+
+What it does not find, because the text alone cannot show it: a `requires` that no argument can meet for want of a type (`x < 0` of a `u8`), two `requires` that exclude one another, an `ensures` that is true by the types (`result ≤ 255` of a `u8`) or by the preconditions, a variant's name in a pattern (`Some Red`), a `&mut` parameter whose `.new` no clause mentions, a total function with no clause about its failure, and what a macro writes. A proof that mutates the code and sees whether the contract still holds does find those; it is not here.
+
 ### Contracts that mislead
 
-The compiler accepts these with no warning, except where a line says that it refuses one. They are easy to write by accident:
+The compiler accepts these with no warning, except where a line says that it refuses one, and except for the few that `rattle theorem --lint-contracts` finds (next). They are easy to write by accident:
 
 - A constant's or a parameter's name in a pattern binds a variable, so `Some N` matches any `Some`. Write `result ≡ Some types.N`. The compiler refuses a longer name in capitals in a clause's `elim`, `let (..)`, `λ (..)` or `do (..) ←`, like `Some LIMIT`, and any Rust path, like `Some u8::MAX`, but neither in `specs/`. A misspelled constructor after the first case binds one too, in a clause or in `specs/`, and AnTT's warning isn't shown. So does a variant's own name inside a pattern, if its type is one of the recursive types whose fields clauses can't see. For a `Json` that recurs through a map, `Some Null` matches any `Some`.
 - A variant's name, alone or as `Color::Red`, binds a variable too wherever the value isn't that enum itself, such as a reference, a cell, a wrapper or a type parameter. So `Some Red` matches any `Some` of an `Option<&Color>`. The compiler refuses `Some Color::Red` in a clause's `elim` or `let (..)`, but not in `specs/`.

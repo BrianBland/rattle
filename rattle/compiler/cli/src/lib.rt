@@ -19,6 +19,7 @@ mod explanations;
 pub mod exports;
 pub mod header;
 pub mod host;
+pub mod lints;
 pub mod messages;
 pub mod mir_file;
 pub mod paths;
