@@ -193,13 +193,13 @@ The core comes first: language, library, compiler and proofs, then the tools. Fr
 
 Projects by other people that we build with, test for, or learn from. Each keeps its own home and its own maintainer.
 
-| Project | What it is | What we do together |
+| Project | What it is | What we are working on together |
 |---|---|---|
-| [Bob](https://github.com/Bndrwe/bob) | A 3D renderer in 1.16 MB, with every index and cast proved | We build and prove it before each release |
+| [Bob](https://github.com/Bndrwe/bob) | A 3D renderer in 1.16 MB, with every index and cast proved | Building and proving it with each preview before that preview goes out |
 | [maraca](https://github.com/apenugon/maraca) | A package manager and [registry](https://maraca.dev) with more than 600 packages | One package format, so that `cargo rattle` can use its packages |
-| [ratnes](https://github.com/mikolalysenko/ratnes) | An NES emulator with more than 3,600 functions that are proved to return | It shows where big proofs are slow, and we make them faster |
-| [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | It reads our library's contracts |
-| [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | ARM64 code for the Mac, with a proof | Its hardware tests check our ARM64 model against real processors |
+| [ratnes](https://github.com/mikolalysenko/ratnes) | An NES emulator with more than 3,600 functions that are proved to return | Finding out what makes big proofs slow |
+| [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | Trying it on the contracts of our library |
+| [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | Native ARM64 for the Mac, aiming at a full proof | Using its hardware tests to check our ARM64 model against a real processor |
 
 You build something with Rattle, or for it? [Open an issue](https://github.com/rattle-foundation/rattle/issues/new) or say hello on [Discord](https://discord.gg/AAUDYuWYb2).
 
