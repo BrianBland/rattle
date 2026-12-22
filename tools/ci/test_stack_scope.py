@@ -1,8 +1,6 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """stack_scope.py: a pull request runs the stack controls its change can break, and no fewer."""
-import re
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +8,7 @@ from pathlib import Path
 import stack_scope as S
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 TEST_SH = '''CRATES=(
   "log:rattle_log:"
   "http:rattle_http:rattle_log"
@@ -50,7 +49,7 @@ class Scope(unittest.TestCase):
 
     def test_shared_files_and_the_runner_run_everything(self):
         for f in ("stack/test.sh", "stack/controls.py", "stack/README.md", "stack/assets/x.css",
-                  ".github/workflows/antt.yml", ".github/scripts/stack_scope.py"):
+                  ".github/workflows/ci.yml", "tools/ci/stack_scope.py"):
             self.assertIsNone(S.scope(["stack/log/src/lib.rs", f], GRAPH), f)
 
     def test_every_real_control_is_in_scope_when_its_planted_file_changes(self):
@@ -82,12 +81,26 @@ class Plan(unittest.TestCase):
         self.assertEqual(S.plan(["antt/x.rs"], GRAPH, PER, per_part=EACH), ([], False, [1]))
 
 
-class Workflow(unittest.TestCase):
-    def test_main_prints_the_three_outputs(self):
-        out = subprocess.run([sys.executable, "-B", str(ROOT / ".github/scripts/stack_scope.py"), "--all"],
-                             input="", capture_output=True, text=True, check=True).stdout
-        total = len(S.load_controls(ROOT / "stack/controls.py"))
-        self.assertEqual(out, f"stack_crates=\nstack_controls=true\nstack_parts={S.parts(total)}\n".replace(" ", ""))
+class Reading(unittest.TestCase):
+    def test_controls_are_read_as_data_and_never_run(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "ran"
+            path = Path(tmp) / "controls.py"
+            path.write_text(f"open({str(marker)!r}, 'w').write('x')\nCONTROLS = [('http', 'a', 'b', 'c', 't')]\n", encoding="utf-8")
+            self.assertEqual(S.load_controls(path), [("http", "a", "b", "c", "t")])
+            self.assertFalse(marker.exists(), "controls.py was executed")
+
+    def test_a_control_list_that_is_not_plain_data_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "controls.py"
+            path.write_text("CONTROLS = [('http', make())]\n", encoding="utf-8")
+            with self.assertRaises(Exception):   # never a result: the file is not run to find out
+                S.load_controls(path)
+
+    def test_the_real_controls_are_plain_data(self):
+        self.assertGreater(len(S.load_controls(ROOT / "stack/controls.py")), 2000)
 
 
 if __name__ == "__main__":

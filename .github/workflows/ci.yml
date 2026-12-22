@@ -1,38 +1,118 @@
-# The pull request check: this repository's scripts and their tests, links, names,
-# Windows paths, formatting and the project notes. It is the only workflow for now.
-# It builds neither AnTT nor Rattle: those gates are not run here yet, and a change
-# to them says in its description what its author ran (CONTRIBUTING.md).
-# `python3 tools/check.py` runs the same steps on your machine.
+# The one workflow that tests a change.
+#
+#   pull request   stage 1 (about five minutes: formatting, lints, scripts, names, links, secrets,
+#                  workflow lint, and the tests of the crates the change can reach), then stage 2
+#                  (what is long, only for the paths concerned, in shards of even time)
+#   merge queue    stage 1, then the long landing gate and the release builds, once for a whole group
+#   manual         everything
+#
+# `plan` decides what the change selects (tools/ci/plan.py, taken from the BASE of the change, never
+# from the change itself). `ci-ok` is the one required check: green only if every job the plan
+# required ran and passed. A skipped or cancelled job that was required is a failure (tools/ci/gate.py).
+#
+# Run the first stage on your own machine with: python3 tools/check.py
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
-# A newer push to a pull request replaces the run that it made stale.
+# A pull request has one group: a new push replaces its older run. A merge group is never cancelled.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_TERM_COLOR: always
+  # Smaller target folders and caches; debug information is never read in CI.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
-  ci:
-    name: ci
+  plan:
+    name: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      antt_shards: ${{ steps.plan.outputs.antt_shards }}
+      stack_parts: ${{ steps.plan.outputs.stack_parts }}
     steps:
+      # The planner and the gate come from the base of the change: a change cannot loosen
+      # the rule that says what it must pass. The change itself is only read as data.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The whole history, without file contents: the fork-changes check needs the
-          # merge base with upstream, not the old blobs.
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
+          path: trusted
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: subject
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: actionlint
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          # Only reads Cargo.toml files; the stable cargo of the runner is enough, no toolchain to install.
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          args=(--root subject --event "$EVENT" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY")
+          if [ "$EVENT" = merge_group ]; then args+=(--base "$MG_BASE" --head "$MG_HEAD"); fi
+          if [ "$DRAFT" = true ]; then args+=(--draft); fi
+          python3 -B trusted/tools/ci/plan.py "${args[@]}"
+
+  stage1-repo:
+    name: stage 1, repository checks
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Names, links, paths, secrets, floor documents
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          base="${MG_BASE:-$(git rev-parse HEAD^1)}"
+          python3 -B tools/check.py --ci --group repo --base "$base" --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  stage1-workflows:
+    name: stage 1, workflow lint
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install actionlint and zizmor, both pinned
         env:
           VERSION: 1.7.12
           SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
@@ -40,53 +120,381 @@ jobs:
           f="actionlint_${VERSION}_linux_amd64.tar.gz"
           curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/$f"
           echo "$SHA256  $f" | sha256sum -c -
-          tar xzf "$f" actionlint
-          ./actionlint -color
-      - name: No whitespace errors in the change
+          mkdir -p "$HOME/bin" && tar xzf "$f" -C "$HOME/bin" actionlint
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --quiet --require-hashes -r tools/ci/requirements-ci.txt
+      - name: actionlint, zizmor, and the repository's own workflow rules
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PLAN: ${{ needs.plan.outputs.plan }}
         run: |
-          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            git diff --check "$BASE" HEAD
-          else
-            git diff --check HEAD^ HEAD || true
-          fi
-      - name: Every tracked path can be checked out on Windows
-        run: python3 .github/scripts/windows_paths.py
-      - name: No test picks a port by dropping its listener
-        run: python3 -B .github/scripts/free_ports.py
-      - name: CODEOWNERS owners match MAINTAINERS
-        run: python3 -B .github/scripts/codeowners.py --check
-      - name: Names follow Rust, never invented ones
-        run: python3 -B .github/scripts/naming.py --check
-      - name: Every job has a time limit, every workflow a concurrency group
-        run: python3 -B .github/scripts/workflow_limits.py --check
-      - name: The project YAML templates, their samples and antt's copy agree
-        run: python3 -B .github/scripts/project_yaml.py --check
-      - name: The shipped skills keep their review step
-        run: python3 .github/scripts/skill_models.py
-      - name: The feature checklist is honest and append-only
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B tools/check.py --ci --group workflows --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  stage1-scripts:
+    name: stage 1, tests of the scripts
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Unit tests of the repository checks and of the CI tools
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PLAN: ${{ needs.plan.outputs.plan }}
         run: |
-          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            python3 -B .github/scripts/functionality_checklist.py --check --base "$BASE"
-          else
-            python3 -B .github/scripts/functionality_checklist.py --check
-          fi
-      - name: Every relative Markdown link points at a file that exists
-        run: python3 .github/scripts/md_links.py
-      - name: Every rule in the floor documents names a check that exists
-        run: python3 -B .github/scripts/floor_docs.py
-      - name: Every lesson in MISTAKES.yaml has a guard that exists
-        run: python3 -B .github/scripts/mistakes.py
-      - name: The generated redtest checklist is current
-        run: python3 -B .github/scripts/redtest_checklist.py --check || echo "::warning::docs/project/REDTEST-CHECKLIST.yaml is stale; run python3 .github/scripts/redtest_checklist.py"
-      - name: FORK-CHANGES.yaml lists every upstream file we change
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B tools/check.py --ci --group scripts --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  ci-controls:
+    name: stage 1, planted bugs in the CI tools
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.plan).ci }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Each planted bug must fail exactly its tests
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
         run: |
-          git fetch --quiet --filter=blob:none https://github.com/anthropics/rattle.git main
-          python3 .github/scripts/fork_changes.py FETCH_HEAD
-      - name: Unit tests for the repository's scripts
-        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
-      - name: Each planted bug fails exactly its named tests
-        run: python3 -B .github/scripts/ci_controls.py
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B tools/check.py --ci --group ci-controls --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  stage1-rust:
+    name: stage 1, rustfmt and clippy
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.plan).antt.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-check
+          # Only main writes the cache; a pull request, a fork's too, only reads it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: cargo fmt, cargo clippy
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B tools/check.py --ci --group rust --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  antt-fast:
+    name: stage 1, antt tests (the quick crates)
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.plan).antt.fast[0] != null && github.event_name != 'merge_group' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests of the affected crates that take little time
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 -B tools/check.py --ci --group antt-fast --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  stack-tests:
+    name: stage 1, stack tests (the affected crates)
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.plan).stack.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: The affected crates, built with rustc alone
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          rustc --version
+          python3 -B tools/check.py --ci --group stack-tests --base HEAD --plan-file "$RUNNER_TEMP/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+  # ---- stage 2: starts only when nothing in stage 1 failed (a stage-1 job that the plan did
+  # not select is skipped, which is not a failure).
+
+  antt-shards:
+    name: antt tests, shard ${{ matrix.shard }} of ${{ matrix.of }}
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0] != null && !fromJSON(needs.plan.outputs.plan).draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.antt_shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: This shard's test programs
+        env:
+          CRATES: ${{ join(fromJSON(needs.plan.outputs.plan).antt.slow, ',') }}
+          SHARD: ${{ matrix.shard }}
+          OF: ${{ matrix.of }}
+        run: python3 -B tools/ci/shards.py run --crates "$CRATES" --shard "$SHARD/$OF"
+
+  antt-proofs:
+    name: antt, release build and the standard library
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && fromJSON(needs.plan.outputs.plan).antt.lib && !fromJSON(needs.plan.outputs.plan).draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: antt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        run: cargo build --locked --release -p antt -p antt-core
+      - name: Check the standard library
+        run: ./target/release/antt check lib
+      - name: Check it again from the cache
+        run: |
+          ./target/release/antt check lib > out.txt 2>&1
+          cat out.txt
+          if grep -q 'cannot tell which build it is' out.txt; then exit 1; fi
+          # A working cache is shown, not assumed: every module of std must
+          # say it was loaded from the cache on this second run.
+          python3 - out.txt <<'PY'
+          import re, sys
+          m = re.search(r"library `std`: (\d+) module\(s\) \((\d+) unchanged, loaded from the cache", open(sys.argv[1]).read())
+          sys.exit(0 if m and m[1] == m[2] else "the second check did not load every module of std from the cache")
+          PY
+      - name: The first-proof tutorial shows what antt really prints
+        run: python3 ../.github/scripts/first_proof.py target/release/antt
+
+  stack-controls:
+    name: stack, planted bugs, part ${{ matrix.part }} of ${{ strategy.job-total }}
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && fromJSON(needs.plan.outputs.plan).stack.controls && !fromJSON(needs.plan.outputs.plan).draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.stack_parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Each control plants one realistic bug in a copy of stack/ and must make exactly its named
+      # test fail. A pull request runs the controls of the crates it reaches; the merge queue, all.
+      - name: Negative controls
+        env:
+          # Empty means every crate; crate folder names never hold a space.
+          CRATES: ${{ join(fromJSON(needs.plan.outputs.plan).stack.crates, ' ') }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: |
+          # shellcheck disable=SC2086 # CRATES is split into words on purpose
+          python3 -B stack/controls.py --shard "$PART/$PARTS" $CRATES
+
+  x86-run:
+    name: x86 runner, host tests
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, antt-fast, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && fromJSON(needs.plan.outputs.plan).x86run && !fromJSON(needs.plan.outputs.plan).draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: x86-model/x86-run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A forked runner starts with no timers
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror -o "$RUNNER_TEMP/timers_fork" tests/timers_fork.c timers.c
+          "$RUNNER_TEMP/timers_fork"
+      - name: Negative control, the same test without the reset, fails
+        run: |
+          sed 's/^  forget_timers();$/  \/\/ control: no reset/' tests/timers_fork.c > "$RUNNER_TEMP/control.c"
+          grep -q 'control: no reset' "$RUNNER_TEMP/control.c"
+          cc -std=gnu11 -I"$PWD/tests" -o "$RUNNER_TEMP/control" "$RUNNER_TEMP/control.c" timers.c
+          if out=$("$RUNNER_TEMP/control"); then echo "control passed, so the test cannot see the bug"; exit 1; fi
+          echo "$out" | grep -q "FAIL: the parent's withdrawal reached the child"
+      - name: Concurrent confine noted[] and persona stress test under TSan
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=thread -pthread -o "$RUNNER_TEMP/confine_races" tests/confine_races.c
+          "$RUNNER_TEMP/confine_races"
+      - name: Timers table tracks only live timers
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror -o "$RUNNER_TEMP/timers_growth" tests/timers_growth.c timers.c
+          "$RUNNER_TEMP/timers_growth"
+      - name: Zero-length socket addresses name no peer
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror -pthread -o "$RUNNER_TEMP/send_zero_addr" tests/send_zero_addr.c confine.c
+          "$RUNNER_TEMP/send_zero_addr"
+
+  # ---- the merge queue only: the long gate runs once for a whole group, never on a push.
+
+  landing:
+    name: devloop --landing (Linux x86-64)
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: antt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The gate checks its table of invisible characters against Python's Unicode data, which
+      # must be 15.1.0: CPython 3.13 has it, the runner's own 3.14 has 16.0.0.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # devloop builds in DEVLOOP_TARGET_DIR, not in antt/target
+          workspaces: antt -> target/devloop/target
+          shared-key: antt-landing
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Gate
+        env:
+          FMT_CHECK: "1"
+          DEVLOOP_TARGET_DIR: target/devloop
+          # One lane at a time: all at once peaked at 38 GB; the runner has 16.
+          DEVLOOP_SERIAL: "1"
+          # devloop builds with its own flags; the variables of this workflow's top must not change them.
+          CARGO_PROFILE_TEST_DEBUG: ""
+          CARGO_PROFILE_DEV_DEBUG: ""
+          CARGO_INCREMENTAL: ""
+        run: ./devloop.sh --landing
+
+  macos:
+    name: release build (macOS arm64)
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, stage1-rust, stack-tests, ci-controls]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: antt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build and check the standard library
+        run: |
+          cargo build --locked --release -p antt -p antt-core
+          ./target/release/antt check lib
+
+  # The one check that branch protection requires. It reads the plan: a job that the plan
+  # required must have succeeded; skipped and cancelled are failures there. The copy of
+  # gate.py is the base's, not the change's.
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() }}
+    needs: [plan, stage1-repo, stage1-workflows, stage1-scripts, ci-controls, stage1-rust, antt-fast, stack-tests, antt-shards, antt-proofs, stack-controls, x86-run, landing, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - name: Every job that had to run ran and passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B tools/ci/gate.py --needs "$NEEDS" --summary "$GITHUB_STEP_SUMMARY"

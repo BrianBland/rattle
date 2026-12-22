@@ -3,9 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which stack/ crates a pull request's negative controls cover, and on how many runners.
 
-stack/controls.py holds over 1300 controls, about 50 runner-minutes for all of
-them, and every pull request touching stack/ ran all of them on five runners
-however small the change (22 Dec 2026). A control plants a bug in one crate and
+stack/controls.py holds about 2,400 controls. A pull request used to run all of
+them however small the change. A control plants a bug in one crate and
 needs that crate's tests to catch it, so a change can only break the controls
 of the crates it changes and of the crates built on them (test.sh's CRATES
 lists each crate's dependencies).
@@ -14,23 +13,24 @@ So a pull request runs the controls of the changed crates and every crate that
 depends on them, on one runner for every PER_PART of them (at least one). A change to anything in stack/ that is not one crate's folder (test.sh,
 controls.py, a shared file) runs everything, and so does every run on main.
 
-    git diff --name-only BASE HEAD | stack_scope.py [--all]
-prints three lines for $GITHUB_OUTPUT:
-    stack_crates=NAMES     space separated; empty means every crate
-    stack_controls=true    false when no control is in scope (the tests still run)
-    stack_parts=[1,2,...]  the matrix
+tools/ci/plan.py calls plan() and prints the answer with the rest of the plan:
+the crates whose controls run (empty: every crate), whether any control is in scope,
+and the matrix of parts.
 """
-import importlib.util
+import ast
 import math
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# A part of 300 controls takes about 3 minutes, inside the job's timeout (#748).
-PER_PART = 300
+# A part is sized by time, not by count: the controls of one part take about this long
+# on a free runner. SECONDS_PER_CONTROL is the measured mean (tools/ci/timings.json says the real one).
+PART_SECONDS = 420
+SECONDS_PER_CONTROL = 2.2
+PER_PART = int(PART_SECONDS / SECONDS_PER_CONTROL)
 # Files outside stack/ that decide how the controls run: changing one runs them all.
-RUNS_ALL = {".github/workflows/antt.yml", ".github/scripts/stack_scope.py"}
+RUNS_ALL = {".github/workflows/ci.yml", "tools/ci/stack_scope.py"}
 
 
 def crates(test_sh):
@@ -50,12 +50,15 @@ def counts(controls):
 
 
 def load_controls(path):
-    """controls.py's own CONTROLS list: its rows come in several spellings, so
-    reading the module beats matching its text."""
-    spec = importlib.util.spec_from_file_location("stack_controls", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.CONTROLS
+    """controls.py's CONTROLS list, read as data. The file is never run: this is called
+    on a pull request's copy in a job whose answer decides what must pass, and a
+    program that the pull request wrote must not give that answer (ast.literal_eval
+    refuses anything that is not a plain literal)."""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "CONTROLS" for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise ValueError(f"{path} has no CONTROLS list")
 
 
 def scope(files, graph):
@@ -95,17 +98,3 @@ def plan(files, graph, per_crate, everything=False, per_part=PER_PART):
     if not wanted:
         return [], False, [1]
     return wanted, True, parts(sum(per_crate[f] for f in wanted), per_part)
-
-
-def main(argv):
-    graph = crates((ROOT / "stack/test.sh").read_text(encoding="utf-8"))
-    per_crate = counts(load_controls(ROOT / "stack/controls.py"))
-    names, run, parts = plan(sys.stdin.read().split(), graph, per_crate, "--all" in argv[1:])
-    print(f"stack_crates={' '.join(names)}")
-    print(f"stack_controls={'true' if run else 'false'}")
-    print(f"stack_parts=[{','.join(map(str, parts))}]")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))

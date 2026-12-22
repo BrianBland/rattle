@@ -1,0 +1,71 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""steps.py and check.py: the first stage is written once, and the jobs of ci.yml run exactly its groups."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tools"))
+import plan as P  # noqa: E402
+import steps as S  # noqa: E402
+import check as C  # noqa: E402
+
+PLAN = P.build(["antt/Cargo.lock", "stack/log/a.rs", ".github/workflows/ci.yml"], "pull_request",
+               {"core": ("antt/crates/core", set()), "cli": ("antt/crates/cli", {"core"})}, root=ROOT, timings={})
+
+
+class Steps(unittest.TestCase):
+    def test_every_step_has_a_unique_id(self):
+        ids = [s.id for s in S.all_steps(PLAN, "BASE", "UP")]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_every_group_that_ci_runs_is_a_job_of_ci_yml(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        called = set(re.findall(r"check\.py --ci --group ([a-z0-9-]+)", text))
+        groups = {s.group for s in S.all_steps(PLAN, "BASE", "UP")}
+        self.assertEqual(called, groups)
+
+    def test_every_script_a_step_calls_exists(self):
+        for s in S.all_steps(PLAN, "BASE", "UP"):
+            for part in s.cmd:
+                if part.startswith((".github/scripts/", "tools/ci/")) and part.endswith(".py"):
+                    self.assertTrue((ROOT / part).is_file(), f"{s.id}: {part}")
+
+    def test_the_quick_set_needs_no_build(self):
+        for s in S.all_steps(PLAN, "BASE", "UP"):
+            if S.quick(s):
+                self.assertNotIn("cargo", s.cmd[0], s.id)
+
+    def test_a_missing_tool_is_not_run_here_and_a_failure_on_ci(self):
+        step = S.Step("x", "g", "needs a tool", ["definitely-not-installed-tool"], need="definitely-not-installed-tool")
+        failed, skipped, _ = C.report([step], runner=lambda s: (0, "", 0), say=lambda *_: None)
+        self.assertEqual((failed, skipped), ([], [step]))
+        failed, skipped, _ = C.report([step], runner=lambda s: (0, "", 0), say=lambda *_: None, strict=True)
+        self.assertEqual((failed, skipped), ([step], []))
+
+    def test_a_failing_step_is_reported_with_the_command_that_shows_it(self):
+        step = S.Step("naming", "repo", "names", ["x"])
+        said = []
+        failed, _, results = C.report([step], runner=lambda s: (1, "boom\n", 0.1), say=said.append)
+        self.assertEqual(failed, [step])
+        self.assertTrue(any("python3 tools/check.py --only naming" in line for line in said))
+        md = C.summary(results, "abc123", "repo")
+        self.assertIn("python3 tools/check.py --only naming", md)
+        self.assertIn("boom", md)
+
+    def test_a_green_run_has_no_failure_section(self):
+        _, _, results = C.report([S.Step("a", "repo", "a", ["x"])], runner=lambda s: (0, "", 0.1), say=lambda *_: None)
+        self.assertNotIn("What to run", C.summary(results, "abc", "repo"))
+
+    def test_a_workflow_job_cannot_name_a_group_that_does_not_exist(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for group in re.findall(r"--group ([a-z0-9-]+)", text):
+            self.assertIn(group, {"repo", "workflows", "scripts", "ci-controls", "rust", "antt-fast", "stack-tests"})
+
+
+if __name__ == "__main__":
+    unittest.main()

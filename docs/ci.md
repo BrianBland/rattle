@@ -1,0 +1,53 @@
+# How CI works
+
+CI answers two questions: is something wrong (in about five minutes), and is it safe to merge (once, in the
+merge queue, for a whole group of changes). Everything is written down in files you can run yourself.
+
+## On your machine
+
+    python3 tools/check.py            # the first stage, for what your change touches
+    python3 tools/check.py --quick    # only the checks that need no build, a minute or two
+    python3 tools/check.py --plan     # what your change selects: crates, stack crates, Bazel packages, models
+    python3 tools/check.py --only ID  # one step, by the id a failed run names
+
+When a run fails, its summary page lists each failed step with the one command that shows it on your machine.
+
+## Pull requests
+
+| Stage | Jobs | Takes |
+|---|---|---|
+| plan | which crates, packages and models the change can affect (`tools/ci/plan.py`), from the dependency graph; anything it cannot place selects everything | seconds |
+| 1 | formatting, clippy for the affected crates, repository checks (names, links, Windows paths, secrets, project documents), workflow lint (actionlint, zizmor, `tools/ci/workflow_rules.py`), unit tests of the scripts, the tests of the affected stack crates and of the quick antt crates | about 5 minutes |
+| 2 | only after stage 1 passed, only for the paths concerned: the remaining antt tests in shards of equal measured time, the release build and `antt check lib`, the planted bugs (`stack/controls.py`) of the stack crates the change reaches, the x86 runner tests | 5 to 15 minutes |
+| `ci-ok` | the one required check. Green only if every job the plan required succeeded. A required job that was skipped or cancelled fails it | seconds |
+| `description` | the pull request text: `## Soundness` for the trusted base, the model declaration, no key or token in a commit | seconds |
+
+A draft pull request runs stage 1 only. Marking it ready starts stage 2.
+
+## The merge queue
+
+A pull request that passed is put in the merge queue. The queue builds it merged into the newest `main`, together
+with the changes queued before it, and runs stage 1 again, the long landing gate (`devloop.sh --landing`, about an
+hour), the macOS release build, and every planted bug of `stack/` if `stack/` changed. Only then does it merge.
+Nobody merges `main` into a branch to keep it current, and a merge does not start the other pull requests again.
+
+## Rules every workflow keeps (`tools/ci/workflow_rules.py`)
+
+Every action is pinned to a full commit; `permissions: {}` at the top; no write permission except where named; no
+`pull_request_target` or `workflow_run`; no secret and no self-hosted runner in a workflow a pull request starts;
+a time limit on every job; a concurrency group on every workflow; `persist-credentials: false` on every checkout;
+no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
+a change cannot loosen the rule that judges it.
+
+## Settings on GitHub
+
+The settings that cannot live in a file are `.github/rulesets/*.json` and the commands below, which a repository
+administrator runs once (replace OWNER/REPO):
+
+    gh api -X PUT repos/OWNER/REPO/actions/permissions -F enabled=true -f allowed_actions=selected -F sha_pinning_required=true
+    gh api -X PUT repos/OWNER/REPO/actions/permissions/selected-actions -F github_owned_allowed=true -F verified_allowed=false \
+      -f 'patterns_allowed[]=Swatinem/rust-cache@*' -f 'patterns_allowed[]=zizmorcore/zizmor-action@*'
+    gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+    gh api -X PUT repos/OWNER/REPO/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+    gh api -X POST repos/OWNER/REPO/rulesets --input .github/rulesets/main.json
+    gh api -X POST repos/OWNER/REPO/rulesets --input .github/rulesets/tags.json

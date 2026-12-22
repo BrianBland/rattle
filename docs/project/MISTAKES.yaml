@@ -9,13 +9,9 @@ enforcement:
   - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
   - gate:.github/scripts/tracked_binaries.py
   stack-controls-run-whole-on-every-pr:
-  - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
-  - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
-  - gate:.github/scripts/stack_scope.py
-  advisory-lanes-on-every-pull-request:
-  - test:.github/scripts/test_platform_lanes.py::test_a_plain_change_skips_the_lanes
-  - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
-  - gate:.github/scripts/platform_lanes.py
+  - test:tools/ci/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
+  - test:tools/ci/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
+  - gate:tools/ci/stack_scope.py
   owner-paths-judged-by-author:
   - gate:.github/scripts/trusted_base.py
   vague-model-declaration:
@@ -23,12 +19,10 @@ enforcement:
   - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
   - test:.github/scripts/test_model_declaration.py::test_an_ai_co_author_needs_an_assisted_by
   codeql-in-the-repo:
-  - lint:.github/scripts/workflow_limits.py
-  - test:.github/scripts/test_workflow_limits.py::test_a_missing_codeql_workflow_is_refused
-  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  - lint:tools/ci/workflow_rules.py
   job-without-time-limit:
-  - lint:.github/scripts/workflow_limits.py
-  - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
+  - lint:tools/ci/workflow_rules.py
+  - test:tools/ci/test_workflow_rules.py::test_a_job_without_a_time_limit_is_refused
   invented-name:
   - lint:.github/scripts/naming.py
   - test:.github/scripts/test_naming.py::test_an_invented_crate_folder_is_refused
@@ -167,7 +161,3 @@ lessons:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
     prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them; a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part
     guards: [.github/scripts/test_stack_scope.py in the repo checks job, test_ci_queue.py WhatAPushToMainStarts, ci_controls.py control on stack_scope.py]
-  advisory-lanes-on-every-pull-request:
-    cause: platforms.yml built Linux arm64 and both Windows lanes, about an hour of runners, on every push to every pull request that touched antt/ (83 runs in one day), though the lanes do not gate a merge; with only so many runners at once, 100 runs waited and core could not merge (22 Dec 2026)
-    prevention: each push to main builds every lane; a pull request builds them only when platform_lanes.py finds a platform path or a changed line that names a platform, or the label platforms
-    guards: [.github/scripts/test_platform_lanes.py in the repo checks job, ci_controls.py control on platform_lanes.py]

@@ -156,6 +156,31 @@ class Parts(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
 
+    def test_the_workflow_runs_every_part_through_one_key_of_a_matrix(self):
+        workflow = (STACK.parent / ".github" / "workflows" / "ci.yml").read_text()
+        job = re.search(r"^  stack-controls:\n(.*?)^  \w", workflow, re.M | re.S).group(1)
+        # job-total counts every job of the matrix, so a second key would make parts of it.
+        keys = re.search(r"^      matrix:\n((?:        .*\n)+)", job, re.M).group(1)
+        self.assertEqual(re.findall(r"^        (\w+):", keys, re.M), ["part"], keys)
+        self.assertIn('--shard "$PART/$PARTS"', job)
+        self.assertIn("PARTS: ${{ strategy.job-total }}", job)
+        self.assertIn("fail-fast: false", job)
+
+    def test_the_matrix_has_a_part_for_the_controls_in_scope(self):
+        # The matrix comes from tools/ci/plan.py through stack_scope.py: one part for every
+        # PART_SECONDS of measured control time, so it grows with the list by itself.
+        workflow = (STACK.parent / ".github" / "workflows" / "ci.yml").read_text()
+        job = re.search(r"^  stack-controls:\n(.*?)^  \w", workflow, re.M | re.S).group(1)
+        self.assertIn("part: ${{ fromJSON(needs.plan.outputs.stack_parts) }}", job)
+        sys.path.insert(0, str(STACK.parent / "tools" / "ci"))
+        import stack_scope
+        count = len(load_controls().CONTROLS)
+        per_part = stack_scope.PER_PART
+        for n in (1, count, 2 * count + 7):
+            self.assertGreaterEqual(len(stack_scope.parts(n, per_part)), -(-n // per_part), n)
+        # a part of controls must fit the job's time limit with room to spare
+        self.assertLessEqual(per_part * stack_scope.SECONDS_PER_CONTROL, 25 * 60 * 0.6)
+
 
 class RunPassesTheChangedFolder(unittest.TestCase):
     def test_a_control_rebuilds_from_its_changed_folder_and_the_clean_build(self):

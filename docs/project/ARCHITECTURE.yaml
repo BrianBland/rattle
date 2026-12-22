@@ -4,7 +4,7 @@ document: ARCHITECTURE
 enforcement:
   stack-crates-are-std-only:
   - gate:stack/test.sh
-  - workflow:.github/workflows/stack-cloud.yml
+  - workflow:.github/workflows/ci.yml
   every-stack-test-has-a-control:
   - gate:stack/controls.py
   - test:.github/scripts/test_stack_controls.py::test_each_control_changes_a_crate_that_its_test_is_built_from

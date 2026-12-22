@@ -1,0 +1,207 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""plan.py: a change selects what it can break, and when unsure, everything."""
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plan as P  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+GRAPH = {
+    "core": ("antt/crates/core", set()),
+    "elab": ("antt/crates/elab", {"core"}),
+    "cli": ("antt/crates/cli", {"elab"}),
+    "lone": ("antt/crates/lone", set()),
+    "judge": ("antt/kernels/judge", set()),
+    "proved": ("antt/kernels/proved", {"judge"}),
+    "proved-kernel": ("antt/kernels/proved/kernel", {"proved"}),
+}
+TIMINGS = {"antt": {"core": 100.0, "elab": 600.0, "cli": 50.0, "lone": 20.0}}
+
+
+def plan(files, event="pull_request", graph=GRAPH, timings=TIMINGS, root=ROOT, draft=False):
+    return P.build(files, event, graph, root=root, timings=timings, draft=draft)
+
+
+class Selection(unittest.TestCase):
+    def test_a_crate_change_reaches_the_crates_built_on_it_and_no_others(self):
+        self.assertEqual(plan(["antt/crates/core/src/lib.rs"])["antt"]["crates"], ["cli", "core", "elab"])
+        self.assertEqual(plan(["antt/crates/cli/src/main.rs"])["antt"]["crates"], ["cli"])
+        self.assertEqual(plan(["antt/crates/lone/src/lib.rs"])["antt"]["crates"], ["lone"])
+
+    def test_the_deepest_crate_folder_wins(self):
+        self.assertEqual(plan(["antt/kernels/proved/kernel/src/lib.rs"])["antt"]["crates"], ["proved-kernel"])
+        self.assertEqual(plan(["antt/kernels/proved/src/lib.rs"])["antt"]["crates"], ["proved", "proved-kernel"])
+
+    def test_the_build_inputs_of_antt_select_every_crate(self):
+        for f in ("antt/Cargo.lock", "antt/Cargo.toml", "antt/rust-toolchain.toml", "antt/tools/cfg/a.toml", "antt/devloop.sh"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["all"], f)
+            self.assertEqual(p["antt"]["crates"], sorted(GRAPH), f)
+
+    def test_antt_data_selects_every_crate_and_the_library_check(self):
+        for f in ("antt/lib/std/Nat.antt", "antt/fixtures/accept/a.antt", "antt/mathlib/x.antt"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["all"] and p["antt"]["lib"], f)
+
+    def test_a_file_in_antt_that_no_crate_holds_selects_every_crate(self):
+        self.assertTrue(plan(["antt/something-new/x.rs"])["antt"]["all"])
+
+    def test_antt_prose_selects_no_test(self):
+        p = plan(["antt/docs/a.md", "antt/README.md"])
+        self.assertFalse(p["antt"]["run"])
+        self.assertEqual(p["antt"]["crates"], [])
+
+    def test_a_path_no_rule_knows_selects_everything(self):
+        p = plan(["something/new.bin"])
+        self.assertTrue(p["full"] and p["antt"]["all"] and p["stack"]["all"] and p["bazel"]["all"])
+        self.assertEqual(p["lean"], sorted(P.MODELS))
+        self.assertIn("no rule for something/new.bin", p["reasons"])
+
+    def test_an_unreadable_graph_selects_everything(self):
+        p = P.build(["antt/crates/core/src/lib.rs"], "pull_request", None, root=ROOT, timings={})
+        self.assertTrue(p["full"])
+        self.assertTrue(p["antt"]["all"])
+
+    def test_docs_only_changes_select_no_heavy_job(self):
+        p = plan(["README.md", "docs/a.md", "LICENSE", "rfcs/0001.md"])
+        self.assertEqual(p["required"], P.ALWAYS)
+        self.assertFalse(p["full"])
+
+    def test_a_change_to_ci_requires_its_controls(self):
+        for f in (".github/workflows/ci.yml", "tools/ci/plan.py", "tools/check.py"):
+            self.assertIn("ci-controls", plan([f])["required"], f)
+
+    def test_the_quick_tier_is_what_fits_the_budget_and_the_rest_waits_for_stage_two(self):
+        p = plan(["antt/Cargo.lock"])["antt"]
+        # 20 + 50 + 100 s and 5 s for each of the three never timed; elab (600 s) does not fit
+        self.assertEqual(p["fast"], ["cli", "core", "judge", "lone", "proved", "proved-kernel"])
+        self.assertEqual(p["slow"], ["elab"])
+
+    def test_crates_that_were_never_timed_are_not_free(self):
+        graph = {f"c{i}": (f"antt/crates/c{i}", set()) for i in range(100)}
+        p = plan(["antt/Cargo.lock"], graph=graph, timings={"antt": {"c0": 1.0}})["antt"]
+        self.assertTrue(p["slow"], "a hundred unmeasured crates all fit the quick tier")
+        self.assertLess(len(p["fast"]), 100)
+
+    def test_every_affected_crate_is_in_exactly_one_tier(self):
+        for f in ("antt/Cargo.lock", "antt/crates/core/a.rs", "antt/kernels/judge/a.rs"):
+            p = plan([f])["antt"]
+            self.assertEqual(sorted(p["fast"] + p["slow"]), p["crates"], f)
+            self.assertFalse(set(p["fast"]) & set(p["slow"]), f)
+
+
+class Stack(unittest.TestCase):
+    def test_a_pull_request_runs_the_controls_of_the_crates_it_reaches(self):
+        p = plan(["stack/log/src/lib.rs"])["stack"]
+        self.assertTrue(p["run"] and p["controls"])
+        self.assertFalse(p["all"])
+        self.assertIn("log", p["tests"])
+        self.assertIn("log", p["crates"])
+        self.assertLess(len(p["crates"]), 30)
+
+    def test_the_merge_queue_runs_every_control_when_stack_changed(self):
+        p = plan(["stack/log/src/lib.rs"], event="merge_group")["stack"]
+        self.assertTrue(p["all"] and p["controls"])
+        self.assertEqual(p["crates"], [])
+
+    def test_the_merge_queue_runs_none_when_stack_did_not_change(self):
+        self.assertFalse(plan(["README.md"], event="merge_group")["stack"]["run"])
+
+    def test_a_shared_file_runs_everything(self):
+        self.assertTrue(plan(["stack/test.sh"])["stack"]["all"])
+
+
+class Other(unittest.TestCase):
+    def test_a_bazel_package_is_the_nearest_folder_with_a_build_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "rattle/library/json").mkdir(parents=True)
+            (root / "rattle/library/json/BUILD.bazel").write_text("")
+            (root / "rattle/library/json/src").mkdir()
+            p = plan(["rattle/library/json/src/a.rt"], root=root)["bazel"]
+            self.assertEqual(p["packages"], ["rattle/library/json"])
+            self.assertFalse(p["all"])
+
+    def test_a_file_with_no_package_above_it_selects_every_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(plan(["rattle/library/a.rt"], root=Path(tmp))["bazel"]["all"])
+
+    def test_the_inputs_of_bazel_select_every_package(self):
+        for f in ("rattle/MODULE.bazel", "rattle/.bazelrc", "rattle/bazel/x.bzl", "rattle/third_party/a/b", "rattle/foo/rules.bzl"):
+            self.assertTrue(plan([f])["bazel"]["all"], f)
+
+    def test_a_lean_model_and_the_host_runner(self):
+        p = plan(["x86-model/x86/Semantics.lean", "x86-model/x86-run/timers.c"])
+        self.assertEqual(p["lean"], ["x86-model"])
+        self.assertTrue(p["x86run"])
+        self.assertIn("x86-run", p["required"])
+
+    def test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests(self):
+        p = plan(["antt/crates/core/src/lib.rs"], event="merge_group")
+        self.assertIn("landing", p["required"])
+        self.assertIn("macos", p["required"])
+        self.assertNotIn("antt-fast", p["required"])
+        self.assertNotIn("antt-shards", p["required"])
+        pr = plan(["antt/crates/core/src/lib.rs"])
+        self.assertNotIn("landing", pr["required"])
+        self.assertIn("antt-fast", pr["required"])
+
+    def test_a_draft_does_not_require_the_heavy_stage(self):
+        p = plan(["antt/Cargo.lock", "stack/log/a.rs"], draft=True)
+        self.assertFalse(set(p["required"]) & P.HEAVY)
+        self.assertIn("stage1-repo", p["required"])
+        self.assertTrue(set(plan(["antt/Cargo.lock", "stack/log/a.rs"])["required"]) & P.HEAVY)
+
+
+class Workflow(unittest.TestCase):
+    """The names that the plan requires are the jobs of ci.yml, and ci-ok waits for every job."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        cls.jobs = re.findall(r"^  ([a-z0-9-]+):\n", text[text.index("\njobs:\n"):], re.M)
+        cls.text = text
+
+    def test_every_required_job_is_a_job_of_the_workflow(self):
+        every = P.required_jobs({"antt": {"run": True, "fast": ["a"], "slow": ["b"], "lib": True},
+                                 "stack": {"run": True, "controls": True}, "x86run": True, "ci": True}, "pull_request")
+        every += P.required_jobs({"antt": {"run": True, "fast": [], "slow": [], "lib": True},
+                                  "stack": {"run": True, "controls": True}, "x86run": True, "ci": True}, "merge_group")
+        for job in set(every) | set(P.ALWAYS):
+            self.assertIn(job, self.jobs)
+
+    def test_ci_ok_waits_for_every_other_job(self):
+        block = self.text[self.text.index("\n  ci-ok:\n"):]
+        needs = re.search(r"needs: \[(.*?)\]", block).group(1).replace(" ", "").split(",")
+        self.assertEqual(sorted(needs), sorted(j for j in self.jobs if j != "ci-ok"))
+
+    def test_ci_ok_runs_even_when_a_job_failed_or_was_cancelled(self):
+        block = self.text[self.text.index("\n  ci-ok:\n"):]
+        self.assertRegex(block, r"if: \$\{\{ always\(\) \}\}")
+
+    def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
+        plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
+        self.assertIn("github.event.pull_request.base.sha", plan_job)
+        self.assertIn("python3 -B trusted/tools/ci/plan.py", plan_job)
+        block = self.text[self.text.index("\n  ci-ok:\n"):]
+        self.assertIn("github.event.pull_request.base.sha", block)
+
+    def test_stage_two_does_not_start_after_a_failure_in_stage_one(self):
+        for job in ("antt-shards", "antt-proofs", "stack-controls", "x86-run"):
+            block = self.text[self.text.index(f"\n  {job}:\n"):]
+            block = block[:block.index("runs-on")]
+            self.assertIn("!failure()", block, job)
+            self.assertIn("stage1-repo", block, job)
+
+    def test_the_landing_gate_runs_only_in_the_merge_queue(self):
+        block = self.text[self.text.index("\n  landing:\n"):]
+        self.assertIn("github.event_name == 'merge_group'", block[:block.index("runs-on")])
+
+
+if __name__ == "__main__":
+    unittest.main()

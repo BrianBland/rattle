@@ -2,18 +2,83 @@ schema: cicd
 document: CICD
 # rule key -> the check that enforces it (test:, gate:, lint:, workflow:, RT-/OPT- id); every body rule needs one
 enforcement:
+  one-required-check-is-green-only-if-everything-ran:
+  - gate:tools/ci/gate.py
+  - test:tools/ci/test_gate.py::test_a_skipped_required_job_is_red
+  - test:tools/ci/test_gate.py::test_a_cancelled_required_job_is_red
+  - test:tools/ci/test_gate.py::test_a_required_job_the_gate_does_not_wait_for_is_red
+  - workflow:.github/workflows/ci.yml
+  the-plan-is-read-from-the-base-of-the-change:
+  - test:tools/ci/test_plan.py::test_the_planner_and_the_gate_come_from_the_base_of_the_change
+  - workflow:.github/workflows/ci.yml
+  an-unknown-path-selects-everything:
+  - gate:tools/ci/plan.py
+  - test:tools/ci/test_plan.py::test_a_path_no_rule_knows_selects_everything
+  - test:tools/ci/test_plan.py::test_an_unreadable_graph_selects_everything
+  a-change-selects-the-crates-built-on-it:
+  - gate:tools/ci/plan.py
+  - test:tools/ci/test_plan.py::test_a_crate_change_reaches_the_crates_built_on_it_and_no_others
+  - test:tools/ci/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
+  stage-two-starts-only-after-stage-one:
+  - test:tools/ci/test_plan.py::test_stage_two_does_not_start_after_a_failure_in_stage_one
+  - workflow:.github/workflows/ci.yml
+  the-landing-gate-runs-in-the-merge-queue-only:
+  - test:tools/ci/test_plan.py::test_the_landing_gate_runs_only_in_the_merge_queue
+  - test:tools/ci/test_plan.py::test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests
+  - workflow:.github/workflows/ci.yml
+  the-merge-queue-runs-every-planted-bug:
+  - test:tools/ci/test_plan.py::test_the_merge_queue_runs_every_control_when_stack_changed
+  - gate:tools/ci/plan.py
+  shards-run-every-test-program-once-and-are-even:
+  - gate:tools/ci/shards.py
+  - test:tools/ci/test_shards.py::test_every_unit_lands_in_exactly_one_shard
+  - test:tools/ci/test_shards.py::test_the_split_is_even_by_time
+  every-action-is-pinned-to-a-commit:
+  - lint:tools/ci/workflow_rules.py
+  - test:tools/ci/test_workflow_rules.py::test_an_action_pinned_to_a_tag_is_refused
+  - workflow:.github/workflows/ci.yml
+  workflows-take-no-permission-by-default:
+  - lint:tools/ci/workflow_rules.py
+  - test:tools/ci/test_workflow_rules.py::test_a_missing_top_level_permissions_is_refused
+  - test:tools/ci/test_workflow_rules.py::test_a_write_permission_outside_the_allowed_list_is_refused
+  - workflow:.github/workflows/ci.yml
+  no-workflow-runs-a-strangers-code-with-secrets:
+  - lint:tools/ci/workflow_rules.py
+  - test:tools/ci/test_workflow_rules.py::test_pull_request_target_is_refused
+  - test:tools/ci/test_workflow_rules.py::test_a_secret_in_a_pull_request_workflow_is_refused
+  - test:tools/ci/test_workflow_rules.py::test_a_self_hosted_runner_in_a_pull_request_workflow_is_refused
+  - workflow:.github/workflows/description.yml
   every-job-has-a-time-limit:
-  - lint:.github/scripts/workflow_limits.py
-  - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
+  - lint:tools/ci/workflow_rules.py
+  - test:tools/ci/test_workflow_rules.py::test_a_job_without_a_time_limit_is_refused
+  - workflow:.github/workflows/ci.yml
   every-workflow-has-a-concurrency-group:
-  - test:.github/scripts/test_workflow_limits.py::test_a_workflow_without_concurrency_is_refused
+  - test:tools/ci/test_workflow_rules.py::test_a_workflow_without_a_concurrency_group_is_refused
+  - workflow:.github/workflows/ci.yml
   code-scanning-is-a-repo-workflow:
-  - lint:.github/scripts/workflow_limits.py
-  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
-  repo-check-scripts-are-tested:
-  - gate:.github/scripts/ci_controls.py
+  - lint:tools/ci/workflow_rules.py
+  - workflow:.github/workflows/codeql.yml
+  the-ci-tools-are-tested-by-planted-bugs:
+  - gate:tools/ci/controls.py
+  - workflow:.github/workflows/ci.yml
+  the-first-stage-is-one-command:
+  - gate:tools/check.py
+  - test:tools/ci/test_steps.py::test_every_group_that_ci_runs_is_a_job_of_ci_yml
+  - test:tools/ci/test_steps.py::test_a_failing_step_is_reported_with_the_command_that_shows_it
 body:
-  every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
+  one-required-check-is-green-only-if-everything-ran: ci-ok is green only if every job the plan required succeeded; a skipped or cancelled required job fails it, and so does a plan that is missing.
+  the-plan-is-read-from-the-base-of-the-change: The plan and the gate run from the base of a pull request or merge group, so a change cannot loosen the rule that judges it.
+  an-unknown-path-selects-everything: A path that no rule knows, or a dependency graph that cannot be read, selects every job; a rule can only widen a plan.
+  a-change-selects-the-crates-built-on-it: A change to a crate selects the crate and everything that depends on it, dev-dependencies included.
+  stage-two-starts-only-after-stage-one: The long jobs of a pull request start only when nothing in the first stage failed.
+  the-landing-gate-runs-in-the-merge-queue-only: The landing gate (devloop --landing) runs once per merge group and never on a push to a pull request.
+  the-merge-queue-runs-every-planted-bug: In the merge queue every planted bug of stack/ runs whenever stack/ changed; a pull request runs those of the crates it reaches.
+  shards-run-every-test-program-once-and-are-even: Test programs are split by measured time; every program runs in exactly one shard, and one with no time still runs.
+  every-action-is-pinned-to-a-commit: Every action is pinned to a full commit, with its version in a comment.
+  workflows-take-no-permission-by-default: Every workflow says permissions {} at the top, and a write permission is allowed only where tools/ci/workflow_rules.py names it.
+  no-workflow-runs-a-strangers-code-with-secrets: No pull_request_target, no workflow_run, no secret and no self-hosted runner in a workflow that a pull request starts.
+  every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a runner for six hours.
   every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
-  code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, on main and weekly, never GitHub's default setup and never on a pull request.
-  repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
+  code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, never GitHub's default setup.
+  the-ci-tools-are-tested-by-planted-bugs: The CI tools have unit tests, and each planted bug in tools/ci/controls.py fails exactly its named tests.
+  the-first-stage-is-one-command: python3 tools/check.py runs on a contributor's machine the same steps that the first-stage jobs of ci.yml run, and a failure names the command that shows it.
