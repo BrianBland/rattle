@@ -2000,7 +2000,7 @@ CONTROLS = [
     ("lsp", "lsp/src/source.rs",
      "while stop < end && !self.starts_field(stop + 1, end) {",
      "while false && !self.starts_field(stop + 1, end) {",
-     "hover_has_the_declaration_and_its_docs"),
+     ("hover_has_the_declaration_and_its_docs", "hover_over_a_declaration_with_wide_blanks_does_not_cut_one")),
     ("lsp", "lsp/src/lookup.rs",
      "Some(owner) => owner == of && !of.is_empty() && what != What::Field,",
      "Some(_) => !of.is_empty() && what != What::Field,",
