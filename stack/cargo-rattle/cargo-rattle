@@ -6022,6 +6022,9 @@ def cmd_check(args):
 # every file of the kit is as listed in its KIT.json.
 
 KIT_FOLDER = "prove"
+# What the compiler says when a package has no default tactic, and when a function prints with no mark.
+_NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
+_NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -6259,6 +6262,7 @@ class Prove:
         text = out_text, err_text
         if status != 0:
             self.print_text(text)
+            self.hint(text)
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
             raise Refused("the %s said that it checks no proof" % what)
@@ -6277,6 +6281,19 @@ class Prove:
         for t, stream in zip(text, (sys.stdout, sys.stderr)):
             if t.strip():
                 print(self.shown(t).rstrip("\n"), file=stream)
+
+    def hint(self, text):
+        """One line for each of two errors that every first proof meets, and that a package from an older
+        `new` still has: no default tactic, and a function that prints. Only for people: not in JSON."""
+        if self.json is not None:
+            return
+        joined = "\n".join(text)
+        if _NEEDS_TACTIC.search(joined):
+            print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
+        if _NEEDS_UNCONFINED.search(joined):
+            print("help: put `#[unconfined]` above the function that the error names (a package from "
+                  "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
+                  file=sys.stderr)
 
     def source_line(self, path, number):
         """Line `number` (from 1) of a file that a step named, as the step read it, or None."""
@@ -7025,6 +7042,8 @@ fn double(x: u8) -> u8
     x + x
 }
 
+// `main` prints, so it needs `#[unconfined]`: it may do output, and no contract speaks for it.
+#[unconfined]
 fn main() {
     println!("Hello, Rattle! Twice 21 is {}.", double(21));
 }
@@ -7040,6 +7059,10 @@ pub fn double(x: u8) -> u8
     x + x
 }
 """
+# The default tactic: `prove` needs one, or an answer for each goal in proofs/.
+DEFAULT_TACTIC = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic"
+PROOFS_LIB = ("-- Turns on the default tactic, which tries to prove every goal that your contracts leave open.\n"
+              + DEFAULT_TACTIC + "\n")
 GITIGNORE = "/target\n"
 
 
@@ -7071,6 +7094,9 @@ def _write_new(folder, name, library):
     files = [(manifest, text)]
     if not source.exists() and not source.with_suffix(".rs").exists():
         files.append((source, LIB_RT if library else MAIN_RT))
+        # The proofs of the template: only with the template, so that code that is there keeps its own.
+        if not (folder / "proofs").exists():
+            files.append((folder / "proofs" / "Lib.antt", PROOFS_LIB))
     ignore = folder / ".gitignore"
     if not ignore.exists():
         files.append((ignore, GITIGNORE))
@@ -7078,6 +7104,7 @@ def _write_new(folder, name, library):
         old = ignore.read_text(encoding="utf-8")
         files.append((ignore, old + ("" if old.endswith("\n") or not old else "\n") + GITIGNORE))
     for file, content in files:  # LF on every system: the same bytes everywhere
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(content.encode("utf-8"))
     say("Created", "%s `%s` package" % ("library" if library else "binary (application)", name), False)
 

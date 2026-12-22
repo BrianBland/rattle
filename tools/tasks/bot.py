@@ -378,7 +378,7 @@ class Bot:
         have = {}
         for s in list(linked.values()) + recent:
             m = re.search(rf"<!-- tasks:part parent={n} cid={cid} n=(\d+) -->", s.get("body") or "")
-            if m:
+            if m and self.by_bot(s):         # anyone can write that line into an issue of their own
                 have[int(m.group(1))] = s
         made = []
         for i, p in enumerate(parts, 1):

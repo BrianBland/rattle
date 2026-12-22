@@ -146,12 +146,12 @@ class Base(unittest.TestCase):
 
 
 class New(Base):
-    def test_a_new_program_is_three_files_and_nothing_else(self):
+    def test_a_new_program_is_four_files_and_nothing_else(self):
         code, out, err = self.run_in(self.work, "new", "hello")
         self.assertEqual(code, 0, err)
         found = sorted(p.relative_to(self.work / "hello").as_posix()
                        for p in (self.work / "hello").rglob("*") if p.is_file())
-        self.assertEqual(found, [".gitignore", "Rattle.json", "src/main.rt"])
+        self.assertEqual(found, [".gitignore", "Rattle.json", "proofs/Lib.antt", "src/main.rt"])
         self.assertEqual((self.work / "hello/.gitignore").read_text(), "/target\n")
 
     def test_the_manifest_is_the_one_that_pack_reads(self):
