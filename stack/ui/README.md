@@ -118,7 +118,7 @@ builds each node in that namespace (see `stack/ui-web`).
 
 ## The document head
 
-Any component can set the page's title and head entries by drawing a marker where it draws (#320):
+Any component can set the page's title and head entries by drawing a marker where it draws:
 
 ```rust
 vec![head::title("Post 7"), head::meta("description", "All about post 7"),
@@ -129,7 +129,7 @@ vec![head::title("Post 7"), head::meta("description", "All about post 7"),
 
 ## Styles
 
-`style` builds class and style values and a component's own scoped CSS (#254):
+`style` builds class and style values and a component's own scoped CSS:
 
 ```rust
 let class = style::classes(&[("tab", true), ("active", is_active)])?;   // "tab active"
@@ -142,7 +142,7 @@ A class value computed from a signal is just a new attribute, so the diff change
 
 ### Fonts and favicon
 
-`page_assets` links the favicon and preloads fonts from the head (#325):
+`page_assets` links the favicon and preloads fonts from the head:
 
 ```rust
 let font = page_assets::Font::new("/fonts/inter.woff2")?;
@@ -153,7 +153,7 @@ The icon and font types come from the file extension, and other files are refuse
 
 ### Utility classes
 
-`utility` makes the style sheet from the utility classes a page uses, with no Node install (#326):
+`utility` makes the style sheet from the utility classes a page uses, with no Node install:
 
 ```rust
 let page = Element::node(Node::new("div")?.attr("class", "flex gap-2 p-4 md:px-8 hover:bg-blue")?);
@@ -164,7 +164,7 @@ Spacing (`p-4` is 1rem), display, flex alignment, text size and colour, borders 
 
 ### CSS modules
 
-`css_module!` gives each module its own class names, so two modules can both use `title` (#324):
+`css_module!` gives each module its own class names, so two modules can both use `title`:
 
 ```rust
 ui::css_module! { pub mod styles { title { "color": "red" } sub_title { "font-size": "12px" } } }

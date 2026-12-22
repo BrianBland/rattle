@@ -138,6 +138,8 @@ python3 -B stack/image/test.py  # random PNG and JPEG files read here and by Pil
 python3 -B stack/guide/test.py  # GUIDE.md against the real program (PostgreSQL too when PGHOST is set)
 ```
 
+You need a stable `rustc` (1.100 worked) and Node.js on your `PATH`: the tests of `ui` and `rpc` run it, and `stack/test.sh` stops at the first crate that fails, so a machine without Node.js stops at `ui`. A test of one crate, such as `stack/test.sh json`, needs only `rustc`.
+
 Pass crate folder names to select which test suites run. The script then
 builds only those crates and the ones they use.
 

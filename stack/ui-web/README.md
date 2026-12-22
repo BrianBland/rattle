@@ -1,6 +1,6 @@
 # ui-web
 
-The browser renderer from [RFC 0058](../../rfcs/0058-front-end.md).
+Shows a [`ui-state`](../ui-state/README.md) app in a web browser, as WebAssembly. It is the browser renderer of [RFC 0058](../../rfcs/0058-front-end.md).
 The [counter](examples/counter.rs) is an ordinary [ui-state app](../ui-state/README.md).
 The same Rust code that builds the native tests runs in the browser through
 rustc's `wasm32-unknown-unknown` target. Rattle's own verified Wasm target

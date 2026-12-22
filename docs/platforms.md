@@ -1,6 +1,6 @@
 # Platforms and proof levels
 
-What a proof means on each platform, what CI promises there, and how the platform work fits together. The order of the work is in the [roadmap](../ROADMAP.md), and what runs today is in the [support tables](../README.md#platform-support). Issue numbers are those of [Open Rattle's tracker](https://github.com/rattle-foundation/rattle/issues).
+What a proof means on each platform, what CI promises there, and how the platform work fits together. The order of the work is in the [roadmap](../ROADMAP.md), and what runs today is in the [support tables](../README.md#platform-support). Issue numbers are those of [this project's tracker](https://github.com/rattle-foundation/rattle/issues).
 
 A proof about a Rattle function holds on every target that its crate allows. A proof that the machine code does what the function says is written against one processor and one operating system, so each new target needs its own.
 

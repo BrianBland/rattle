@@ -39,7 +39,7 @@ Rattle is a language that looks like Rust and lets you prove what a function pro
 
 ## Get started
 
-Check a library of proofs on Linux or a Mac. You need [rustup](https://rustup.rs). Building AnTT takes about 15 minutes and 9 GiB of memory.
+Build AnTT, the proof checker, and check a library of proofs, on Linux or a Mac. You need git, a C compiler and [rustup](https://rustup.rs). Building AnTT takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 git clone https://github.com/rattle-foundation/rattle
@@ -54,7 +54,7 @@ Then write [your first proof](antt/docs/first-proof.md). The Rattle compiler [bu
 
 <img src="docs/images/readme/works.svg" width="16" height="16" align="absmiddle" alt="Works">&nbsp; Works &nbsp;&nbsp;&nbsp; <img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress">&nbsp; In progress &nbsp;&nbsp;&nbsp; <img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned">&nbsp; Planned &nbsp;&nbsp;&nbsp; –&nbsp; Not planned
 
-Numbers count finished features. Click a symbol to follow the work or join it. On Windows, a preview of the compiler makes programs that run; nothing about them is proved ([details](rattle/docs/windows.md)).
+Numbers count finished features. Click a symbol to follow the work or join it. "Proofs reach" says how far down a proof goes: "the program" is the source code, "machine code" is the finished executable, and "up to the OS" is the executable with its calls into the operating system taken on trust ([what each level means](docs/platforms.md)). On Windows, a preview of the compiler makes programs that run; nothing about them is proved ([details](rattle/docs/windows.md)).
 
 ### Systems
 
@@ -163,8 +163,9 @@ The core comes first: language, library, compiler and proofs, then the tools. Fr
 
 People and AI agents are welcome.
 
-1. Open an [issue](https://github.com/rattle-foundation/rattle/issues) and say what you plan, or start with a small fix.
-2. Change one thing, run its tests, and send a pull request.
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md). Issues labeled [good first issue](https://github.com/rattle-foundation/rattle/labels/good%20first%20issue) are small and have a clear end.
+2. Open an [issue](https://github.com/rattle-foundation/rattle/issues) and say what you plan, or start with a small fix.
+3. Change one thing, run its tests, and send a pull request.
 
 Questions and plans: [Discord](https://discord.gg/AAUDYuWYb2).
 
@@ -227,4 +228,4 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 
 ## License
 
-[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of this project and of its predecessors; [NOTICE](NOTICE) says more, except where a folder's `NOTICE` or license file says otherwise. See [NOTICE](NOTICE).
+[Apache 2.0](LICENSE), copyright 2026 Anthropic PBC and the contributors of this project and of its predecessors; [NOTICE](NOTICE) says more, except where a folder's `NOTICE` or license file says otherwise.
