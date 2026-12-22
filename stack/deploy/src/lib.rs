@@ -18,6 +18,7 @@
 //! string, so YAML never reads `true`, `null` or `12345` as anything else;
 //! the same app always gives the same bytes.
 
+pub mod actions;
 mod app;
 pub mod cloud_run;
 pub mod container_apps;
@@ -29,6 +30,7 @@ pub mod oci_container;
 pub mod registry;
 pub mod schedule;
 
+pub use actions::CiDeploy;
 pub use app::{App, DeployError};
 pub use registry::{Registry, RegistryError};
 pub use schedule::{Schedule, ScheduleError};
