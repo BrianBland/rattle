@@ -630,7 +630,12 @@ fn refused_not_hanging(address: SocketAddr) {
     match TcpStream::connect_timeout(&address, LONG) {
         Err(_) => {}
         Ok(mut stream) => {
-            stream.set_read_timeout(Some(LONG)).unwrap();
+            // (macOS says `InvalidInput` for a connection that is over. One can come about after the listener was
+            // closed: a process that another test starts at that moment may have inherited it.)
+            if let Err(e) = stream.set_read_timeout(Some(LONG)) {
+                assert_eq!(e.kind(), ErrorKind::InvalidInput, "{e}");
+                return;
+            }
             let _ = stream.write_all(b"GET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
             let mut out = Vec::new();
             match stream.read_to_end(&mut out) {
