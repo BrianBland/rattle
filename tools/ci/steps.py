@@ -58,6 +58,7 @@ def repo_steps(base, upstream):
     add("skills", "repo", "shipped skills", script("skill_models.py"))
     add("checklist", "repo", "functionality checklist is honest", script("functionality_checklist.py", "--check", "--base", base))
     add("md-links", "repo", "relative Markdown links resolve", script("md_links.py"))
+    add("language-reference", "repo", "every statement of the language reference has a test", PY + ["rattle/docs/language/check.py"])
     add("fork-changes", "repo", "FORK-CHANGES lists every edited upstream file", script("fork_changes.py", upstream or "-"),
         skip=None if upstream else f"{UPSTREAM} could not be fetched")
     add("floor-docs", "repo", "every rule in the floor documents names a check", script("floor_docs.py"))
@@ -82,6 +83,8 @@ def script_steps():
     s = []
     add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
     add("tests-repo-scripts", "scripts", "unit tests of the repo checks", PY + ["-m", "unittest", "discover", "-s", SCRIPTS, "-p", "test_*.py"])
+    add("tests-language-reference", "scripts", "unit tests of the language reference check",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/docs/language", "-p", "test_*.py"])
     add("tests-ci", "scripts", "unit tests of the CI tools", PY + ["-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py"])
     add("tests-tasks", "scripts", "unit tests of the task bot", PY + ["-m", "unittest", "discover", "-s", "tools/tasks", "-p", "test_*.py"])
     add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
