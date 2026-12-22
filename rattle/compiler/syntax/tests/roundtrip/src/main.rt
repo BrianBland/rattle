@@ -1,0 +1,234 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The parser's tree must keep everything of the text it read.
+//!
+//! For each text that parses without an error, two things have to hold:
+//!
+//! 1. *Cover.* The tree's leaves, in order, are apart, have only space and comments between them, and
+//!    together hold exactly the tokens that the lexer finds in the text. So no token is dropped,
+//!    doubled, reordered or invented.
+//! 2. *Round trip.* Print the leaves again, once with a space between every two and once with the
+//!    original space and comments cut down to one space or one newline. Parsing that gives a tree with
+//!    the same forms, token kinds and token texts, and nothing is left over.
+//!
+//! The texts are every `.rt` and `.rs` file under `rattle/`, the same files with a token cut, doubled,
+//! swapped or replaced (kept when the result still parses), and programs that `generate` writes.
+//! A file may also be named on the command line, or a folder, which is read like `rattle/`.
+
+#![dialect(Rust)]
+
+mod cover;
+mod generate;
+mod known;
+mod names;
+mod tree;
+
+use cover::{Problem, check_text};
+use generate::Random;
+
+/// Where `rattle/` is, from the folder of this package.
+const ROOT: &str = "../../../..";
+
+/// Files above this size are only covered, not mutated.
+const MUTATE_UP_TO: usize = 6_000;
+const MUTATIONS: usize = 4_000;
+const PROGRAMS: usize = 3_000;
+
+/// The most generated programs that the parser may refuse, in percent. About 5 percent do today.
+const MOST_REJECTED_PERCENT: usize = 8;
+
+fn main() {
+    let mut roots: Vec<String> = std::env::args().skip(2).collect();
+    // `--dump FILE` shows the leaves and the shape of one file.
+    if roots.first().map(|it| it.as_str()) == Some("--dump") {
+        for path in &roots[1..] {
+            let text = std::fs::read_to_string(path).expect("it is there");
+            cover::dump(&text);
+        }
+        return;
+    }
+    // `--implied` lists what nodes have outside their children, with how often, for `known`.
+    let lists_implied = roots.first().map(|it| it.as_str()) == Some("--implied");
+    if lists_implied {
+        roots.remove(0);
+    }
+    // `--reduce FILE` cuts a file down to the tokens that make it fail as it does.
+    if roots.first().map(|it| it.as_str()) == Some("--reduce") {
+        let text = std::fs::read_to_string(&roots[1]).expect("it is there");
+        println!("{}", cover::verdict(&text));
+        println!("{}", cover::reduce(&text));
+        return;
+    }
+    // `--verdicts FILE` reads texts that are apart by lines that start with `////`, and says for each whether it passes.
+    if roots.first().map(|it| it.as_str()) == Some("--verdicts") {
+        let whole = std::fs::read_to_string(&roots[1]).expect("it is there");
+        let mut index = 0;
+        for part in whole.split("\n//// ") {
+            let text = part.strip_prefix("//// ").unwrap_or(part);
+            let text = text.split_once('\n').map_or("", |it| it.1);
+            let verdict = match cover::check_text("snippet", text) {
+                Ok(()) => "ok".to_string(),
+                Err(problem) => problem.show().lines().next().unwrap_or("").to_string(),
+            };
+            println!("//// {index} {verdict}\n{text}");
+            index += 1;
+        }
+        return;
+    }
+    // `--emit N` writes N generated programs, each after a line that says whether the parser takes it.
+    if roots.first().map(|it| it.as_str()) == Some("--emit") {
+        let count: usize = roots.get(1).and_then(|it| it.parse().ok()).unwrap_or(100);
+        let mut random = Random::new(0x5eed_1234_abcd_0001, false);
+        for index in 0..count {
+            let text = generate::program(&mut random);
+            let verdict = match cover::check_text("generated", &text) {
+                Ok(()) => "ok".to_string(),
+                Err(problem) => problem.show().lines().next().unwrap_or("").to_string(),
+            };
+            println!("//// {index} {verdict}\n{text}");
+        }
+        return;
+    }
+    let is_default = roots.is_empty();
+    if is_default {
+        roots.push(ROOT.to_string());
+    }
+
+    let mut files = Vec::new();
+    for root in &roots {
+        find_files(root, &mut files);
+    }
+    files.sort();
+
+    if lists_implied {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for path in &files {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                cover::implied(&text, &mut counts);
+            }
+        }
+        counts.sort();
+        for (key, count) in counts {
+            println!("{count} {key}");
+        }
+        return;
+    }
+
+    let mut found: Vec<String> = Vec::new();
+    let (mut parsed, mut unparsed, mut mutated, mut kept, mut written) = (0, 0, 0, 0, 0);
+    let mut small: Vec<(String, String)> = Vec::new();
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        match check_text(path, &text) {
+            Err(Problem::Unparsed(why)) => {
+                unparsed += 1;
+                // Files of other people's projects may use Rust that the parser does not take.
+                if is_default && !known::is_unparsed(path) {
+                    found.push(format!("{path}: does not parse: {why}"));
+                } else if !is_default {
+                    eprintln!("{path}: does not parse: {why}");
+                }
+            }
+            Err(problem) => {
+                if !known::is_known(path, problem.name()) {
+                    found.push(format!("{path}: {}", problem.show()));
+                }
+            }
+            Ok(()) => parsed += 1,
+        }
+        if text.len() <= MUTATE_UP_TO && text.len() > 40 {
+            small.push((path.clone(), text));
+        }
+    }
+
+    let mut random = Random::new(0x5eed_1234_abcd_0001, true);
+    if !small.is_empty() {
+        for _ in 0..MUTATIONS {
+            let which = random.below(small.len());
+            let (path, text) = &small[which];
+            let changed = generate::mutate(text, &mut random);
+            mutated += 1;
+            match check_text(path, &changed) {
+                Err(Problem::Unparsed(_)) => {}
+                Err(problem) => {
+                    kept += 1;
+                    if !known::is_known_text(&changed, problem.name()) {
+                        found.push(format!("mutation of {path}: {}\n--- text\n{changed}\n---", problem.show()));
+                    }
+                }
+                Ok(()) => kept += 1,
+            }
+        }
+    }
+    let mut rejected = 0usize;
+    for _ in 0..PROGRAMS {
+        let text = generate::program(&mut random);
+        written += 1;
+        match check_text("generated", &text) {
+            Err(Problem::Unparsed(why)) => {
+                // The generator is not the grammar: it makes some programs that rustc rejects and some that
+                // rustc takes and the parser does not. Only a jump in their share is a finding.
+                rejected += 1;
+                if rejected == 1 {
+                    eprintln!("first generated program that does not parse: {why}\n{text}");
+                }
+            }
+            Err(problem) => {
+                if !known::is_known_text(&text, problem.name()) {
+                    found.push(format!("generated: {}\n--- text\n{text}\n---", problem.show()));
+                }
+            }
+            Ok(()) => {}
+        }
+    }
+
+    if rejected * 100 > PROGRAMS * MOST_REJECTED_PERCENT {
+        found.push(format!("{rejected} of {PROGRAMS} generated programs do not parse, more than {MOST_REJECTED_PERCENT} percent"));
+    }
+    eprintln!(
+        "{rejected} generated programs do not parse. {} files ({parsed} fine, {unparsed} that do not parse), {mutated} mutations ({kept} still parse), {written} generated programs",
+        files.len()
+    );
+    if found.is_empty() {
+        println!("round trip: ok");
+    } else {
+        for line in &found {
+            println!("{line}");
+        }
+        println!("round trip: {} problems", found.len());
+        std::process::exit(1);
+    }
+}
+
+/// Every `.rt` and `.rs` file below `path`, or `path` itself if it is one. It follows no symbolic link, and
+/// skips the folders that Bazel and Cargo make.
+fn find_files(path: &str, files: &mut Vec<String>) {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        return;
+    }
+    if metadata.is_file() {
+        if path.ends_with(".rt") || path.ends_with(".rs") {
+            files.push(path.to_string());
+        }
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("bazel-") || name == "build" || name == "target" || name == ".git" || name == "node_modules" {
+            continue;
+        }
+        find_files(&format!("{path}/{name}"), files);
+    }
+}

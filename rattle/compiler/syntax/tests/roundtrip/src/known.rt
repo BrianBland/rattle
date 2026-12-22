@@ -1,0 +1,127 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Findings that are not mended yet. Each line says what it is, so that the test says no more than the truth.
+//! A line that no longer matches anything is dead weight: take it out when its finding is mended.
+
+/// The keywords that a form implies: it is in the text of a node but in no child. Any other keyword outside the
+/// children is a modifier or a name that no leaf holds, such as `mut`, `ref`, `pub`, `move` or `unsafe`.
+/// It is what the parser has been seen to do on the files of this repository and of a list of public projects.
+const IMPLIED_KEYWORDS: &[(&str, &str)] = &[
+    ("Arm", "If"),
+    ("Async", "Async"),
+    ("AsyncClosure", "Async"),
+    ("Await", "Await"),
+    ("Binding", "Const"),
+    ("Borrow", "Const"),
+    ("Break", "Break"),
+    ("Cast", "As"),
+    ("Const", "Const"),
+    ("ConstBlock", "Const"),
+    ("ConstParameter", "Const"),
+    ("Continue", "Continue"),
+    ("DoFinally", "Do"),
+    ("DynType", "Dyn"),
+    ("Enum", "Enum"),
+    ("Extern", "Extern"),
+    ("ExternCrate", "As"),
+    ("ExternCrate", "Crate"),
+    ("ExternCrate", "Extern"),
+    ("FnType", "Extern"),
+    ("FnType", "Fn"),
+    ("For", "For"),
+    ("For", "In"),
+    ("Function", "Extern"),
+    ("Function", "Fn"),
+    ("Ghost", "Ghost"),
+    ("GhostField", "Ghost"),
+    ("GhostUse", "Ghost"),
+    ("If", "Else"),
+    ("If", "If"),
+    ("Impl", "As"),
+    ("Impl", "For"),
+    ("Impl", "Impl"),
+    ("ImplType", "Impl"),
+    ("ImportAs", "As"),
+    ("Let", "Let"),
+    ("LetStatement", "Else"),
+    ("LetStatement", "Let"),
+    ("List", "For"),
+    ("List", "Where"),
+    ("Loop", "Loop"),
+    ("Match", "Match"),
+    ("Module", "Mod"),
+    ("PointerType", "Const"),
+    ("Qualifier", "As"),
+    ("RawBorrow", "Const"),
+    ("Receiver", "Const"),
+    ("ReferenceType", "Const"),
+    ("Restricted", "In"),
+    ("Return", "Return"),
+    ("Static", "Static"),
+    ("Struct", "Struct"),
+    ("Trait", "Trait"),
+    ("TupleStruct", "Struct"),
+    ("TypeAlias", "TypeKeyword"),
+    ("Unsafe", "Unsafe"),
+    ("Use", "Use"),
+    ("UseBound", "Use"),
+    ("While", "While"),
+];
+
+/// Whether a node of this form may have this name, number, text or lifetime outside its children. The form
+/// implies it. Anything else is a part of the text that no leaf has.
+pub fn is_implied(form: &str, kind: &str, word: &str, before_colon: bool) -> bool {
+    if kind != "Identifier" {
+        return IMPLIED_KEYWORDS.iter().any(|it| it.0 == form && it.1 == kind);
+    }
+    match (form, word) {
+        // Words that are keywords only where the form has them.
+        ("DoFinally", "finally") | ("LevelParameter", "level") | ("Logic", "logic") => true,
+        ("MacroRules", "macro_rules") | ("RawBorrow", "raw") => true,
+        // A name before the colon in the parameters of a function type, as in `fn(x: u8)`. The grammar leaves
+        // it out, since it can mean nothing. Rust's own tree keeps it.
+        ("List", _) => before_colon,
+        _ => false,
+    }
+}
+
+/// Files that this test cannot read, by the end of their paths, and why. Most are tests of errors, or `.rs`
+/// files that the expander changes before the parser sees them, which this test does not call.
+const UNPARSED: &[(&str, &str)] = &[
+    ("tests/dialect/conditions/src/main.rs", "attributes on parameters, which the expander erases first"),
+    ("tests/dialect/erased_attributes/src/main.rs", "attributes on parameters, which the expander erases first"),
+    ("tests/dialect/skipped/src/main.rs", "a tool's attribute in a macro, which the expander erases first"),
+    ("tests/dialect/gen_name/src/gen.rs", "`gen` as a name, which a `.rs` file allows"),
+    ("tests/dialect/gen_name/src/main.rs", "`gen` as a name, which a `.rs` file allows"),
+    ("tests/dialect/scopes/src/words.rs", "contract words as names, which a `.rs` file allows"),
+    ("tests/language/macros/docs/src/main.rs", "`requires` as the name of a macro, which a `.rs` file allows"),
+    ("tests/language/macros/binder_docs/src/main.rs", "an attribute on a lifetime binder, which the expander erases first"),
+    ("tests/language/lexical/preamble/src/main.rs", "a byte order mark and a shebang line, which the loader takes off"),
+    ("tests/errors/dialect/raw_names.rs", "a test of an error"),
+    ("tests/errors/missing/unions.rs", "a test of an error"),
+    ("tests/errors/modules/contract_words.rt", "a test of an error"),
+    ("tests/errors/syntax.rt", "a test of an error"),
+    ("tests/errors/tests/erased_control.rt", "a test of an error"),
+    ("tests/errors/tests/swallowed.rt", "a test of an error"),
+    ("tests/errors/tests/unread_text.rt", "a test of an error"),
+    ("third_party/rust/tests/errors/bodies.rt", "a test of an error"),
+    // `#[cfg_attr(a, unsafe(no_mangle))]` is Rust 2024, and the parser takes the arguments of an attribute for
+    // expressions, so that `unsafe(..)` and `fn` fail.
+    ("third_party/llvm-libc/bootstrap/image/memory.rs", "`cfg_attr(a, unsafe(b))`: the parser reads the arguments of an attribute as expressions and rejects what rustc takes"),
+];
+
+/// Files that are meant not to parse.
+pub fn is_unparsed(path: &str) -> bool {
+    UNPARSED.iter().any(|it| path.ends_with(it.0))
+}
+
+/// A file with a finding, by the end of its path and the kind of the finding.
+pub fn is_known(_path: &str, _kind: &str) -> bool {
+    false
+}
+
+/// A made-up text with a finding.
+pub fn is_known_text(_text: &str, _kind: &str) -> bool {
+    false
+}
