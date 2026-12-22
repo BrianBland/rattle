@@ -17,15 +17,19 @@ On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level 
 From code, set more than the defaults (port 8080, `/health`, 256 MB, one to three instances):
 
 ```rust
-use deploy::{cloud_run, fly, App};
+use deploy::{cloud_run, fly, registry, App, Registry};
 let app = App::new("notes", "ghcr.io/you/notes:1.0")?.instances(0, 5)?.region("ams")?;
 std::fs::write("fly.toml", fly::fly_toml(&app))?;
 // Each host has its own names for regions: this is Cloud Run's in the Netherlands.
 let app = app.region("europe-west4")?;
 std::fs::write("service.yaml", cloud_run::service_yaml(&app))?;
+
+let reg = Registry::new("my-project", "us-central1", "apps/notes", "1.0")?;
+let uri = registry::artifact_registry_uri(&reg);
+std::fs::write("artifact-registry.json", registry::artifact_registry_json(&reg))?;
 ```
 
-The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret.
+The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret. The `registry` module builds container image URIs and repository configs for Artifact Registry (`artifact_registry_uri`, `artifact_registry_json`), ECR (`ecr_uri`, `ecr_lifecycle_json`), ACR (`acr_uri`, `acr_json`) and OCIR (`ocir_uri`, `ocir_json`).
 
 | Each file | Why |
 |---|---|
