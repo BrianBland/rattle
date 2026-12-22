@@ -4,8 +4,9 @@
 //! The part that touches the disk and the socket: each command, done.
 //!
 //! Every decision comes from the pure modules (`args`, `template`, `page`,
-//! `package`, `watch`); what stays here is making folders, reading and writing
-//! files, listening, and running macOS's own signing and disk image tools.
+//! `package`, `watch`, `doctor`); what stays here is making folders, reading and writing
+//! files, listening, running macOS's own signing and disk image tools, and
+//! starting the programs `doctor` asks about.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -20,6 +21,7 @@ use http::response::Response;
 use http::router::Router;
 use server::{Call, Handler};
 
+use crate::doctor;
 use crate::package;
 use crate::page;
 use crate::template;
@@ -429,4 +431,56 @@ fn tool(program: &str, args: &[&OsStr]) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("{program}: {}", String::from_utf8_lossy(&done.stderr).trim()))
+}
+/// Looks for the tools a build needs, on this machine.
+#[cfg(panic = "unwind")]
+pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
+    let system = if cfg!(target_os = "macos") {
+        doctor::System::Mac
+    } else if cfg!(windows) {
+        doctor::System::Windows
+    } else {
+        doctor::System::Other
+    };
+    // A folder of its own: `create_dir` fails if someone else made it first.
+    let scratch = std::env::temp_dir().join(format!("app-doctor-{}", std::process::id()));
+    fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let chrome = std::env::var("CHROME").ok();
+    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch));
+    let _ = fs::remove_dir_all(&scratch);
+    Ok(findings)
+}
+
+/// Rattle's standard library, whose panics abort, can't start a program.
+#[cfg(not(panic = "unwind"))]
+pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
+    Err("doctor starts other programs, which an app command built with Rattle can't do yet: build it with rustc".into())
+}
+
+/// Starts one program, and waits for it. What it compiles goes into `scratch`.
+#[cfg(panic = "unwind")]
+fn start(ask: &doctor::Ask, scratch: &Path) -> doctor::Answer {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(ask.program);
+    command.args(ask.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if !ask.source.is_empty() {
+        command.arg("-o").arg(scratch.join("made"));
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return doctor::Answer::Absent,
+        Err(e) => return doctor::Answer::Failed(e.to_string()),
+    };
+    if let Some(mut input) = child.stdin.take() {
+        // A program that ends without reading its input is judged by how it ends.
+        let _ = input.write_all(ask.source.as_bytes());
+    }
+    match child.wait_with_output() {
+        Ok(done) if done.status.success() => doctor::Answer::Said(String::from_utf8_lossy(&done.stdout).into_owned()),
+        Ok(done) => {
+            let said = if done.stderr.is_empty() { done.stdout } else { done.stderr };
+            doctor::Answer::Failed(String::from_utf8_lossy(&said).into_owned())
+        }
+        Err(e) => doctor::Answer::Failed(e.to_string()),
+    }
 }

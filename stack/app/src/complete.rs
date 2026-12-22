@@ -69,6 +69,7 @@ pub const COMMANDS: &[Command] = &[
         takes: Value::Shell,
         options: &[],
     },
+    Command { name: "doctor", about: "look for the tools a build needs", takes: Value::Nothing, options: &[] },
     Command { name: "help", about: "say how to call this", takes: Value::Nothing, options: &[] },
 ];
 

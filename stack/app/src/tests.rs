@@ -7,6 +7,7 @@ use std::io::{self, Cursor, Read, Write};
 use std::path::PathBuf;
 
 use crate::args::{self, Command};
+use crate::doctor::{self, Answer, Ask, State, System};
 use crate::{complete, package, page, run, template, watch};
 
 /// A fresh empty folder under the system's temporary folder.
@@ -26,6 +27,7 @@ fn parsed(line: &str) -> Result<Command, String> {
 fn a_command_line_means_one_command_or_is_refused() {
     assert_eq!(parsed(""), Ok(Command::Help));
     assert_eq!(parsed("help"), Ok(Command::Help));
+    assert_eq!(parsed("doctor"), Ok(Command::Doctor));
     assert_eq!(parsed("new shop"), Ok(Command::New { name: "shop".into() }));
     assert_eq!(parsed("serve"), Ok(Command::Serve { dir: ".".into(), port: args::DEFAULT_PORT }));
     assert_eq!(parsed("serve shop --port 9000"), Ok(Command::Serve { dir: "shop".into(), port: 9000 }));
@@ -40,6 +42,8 @@ fn a_command_line_means_one_command_or_is_refused() {
         "completions bash zsh",
         "build",
         "help me",
+        "doctor shop",
+        "doctor --fix",
         "new",
         "new --force",
         "new shop extra",
@@ -567,7 +571,7 @@ fn bash_completes_commands_options_folders_and_shells() {
     fs::write(dir.join("shot.txt"), "").unwrap();
     // The words of the line, the last of which is being typed, and what is offered.
     for (words, offered) in [
-        ("''", "new|serve|bundle|package|completions|help|"),
+        ("''", "new|serve|bundle|package|completions|doctor|help|"),
         ("se", "serve|"),
         ("x", ""),
         ("new sh", ""),
@@ -588,6 +592,8 @@ fn bash_completes_commands_options_folders_and_shells() {
         ("package shop --dmg ''", "shop|show room|shot.txt|"),
         ("completions ''", "bash|zsh|fish|"),
         ("completions z", "zsh|"),
+        ("doctor ''", ""),
+        ("doctor sh", ""),
         ("help ''", ""),
     ] {
         // Outside a completion compopt fails, as it does in the bash that lacks it.
@@ -611,13 +617,14 @@ fn zsh_is_asked_for_the_right_words() {
     let dir = folder("zsh");
     let start = "compdef() { print -r -- compdef $@; }; _describe() { print -r -- $1 ${(P)#2}; }; _arguments() { print -rl -- $words[1] $CURRENT $@; }\n";
     for (words, asked) in [
-        ("''", "command 6\n"),
+        ("''", "command 7\n"),
         ("new ''", "new\n2\n1:name: \n"),
         ("serve ''", "serve\n2\n--port[the port to listen on]:port: \n1:folder:_files -/\n"),
         ("bundle --out ''", "bundle\n3\n--out[the folder to write]:folder:_files -/\n1:folder:_files -/\n"),
         ("package ''", "package\n2\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
         ("package --dmg ''", "package\n3\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
         ("completions ''", "completions\n2\n1:shell:(bash zsh fish)\n"),
+        ("doctor ''", ""),
         ("help ''", ""),
     ] {
         let script = format!("{start}{}\nwords=(app {words}); CURRENT=${{#words}}; _app", complete::script(complete::Shell::Zsh));
@@ -635,7 +642,7 @@ fn fish_offers_commands_options_folders_and_shells() {
     fs::create_dir(dir.join("show room")).unwrap();
     fs::write(dir.join("shot.txt"), "").unwrap();
     for (line, offered) in [
-        ("", "new|serve|bundle|package|completions|help"),
+        ("", "new|serve|bundle|package|completions|doctor|help"),
         ("se", "serve"),
         ("x", ""),
         ("serve --", "--port"),
@@ -646,6 +653,7 @@ fn fish_offers_commands_options_folders_and_shells() {
         ("package sh", "shop/|show room/|shot.txt"),
         ("completions ", "bash|zsh|fish"),
         ("completions z", "zsh"),
+        ("doctor ", ""),
         ("help ", ""),
     ] {
         let script = format!("{}\ncomplete -C 'app {line}'", complete::script(complete::Shell::Fish));
@@ -655,4 +663,122 @@ fn fish_offers_commands_options_folders_and_shells() {
         assert_eq!(words, wanted, "app {line}");
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A machine with everything, but for what `differs` answers.
+fn machine(system: System, chrome: Option<&str>, differs: impl Fn(&Ask) -> Option<Answer>) -> Vec<doctor::Finding> {
+    doctor::examine(system, chrome, &mut |ask| {
+        differs(ask).unwrap_or_else(|| {
+            Answer::Said(match ask.program {
+                "rustc" if ask.source.is_empty() => "rustc 1.98.0 (88d9e12ae 2026-08-18)\n".into(),
+                "rustc" => String::new(),
+                "python3" => "Python 3.14.2\n".into(),
+                _ => "Chromium 140.0.1\n".into(),
+            })
+        })
+    })
+}
+
+fn finding<'a>(findings: &'a [doctor::Finding], name: &str) -> &'a doctor::Finding {
+    findings.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no {name} in {findings:?}"))
+}
+
+fn is_missing(finding: &doctor::Finding) -> bool {
+    matches!(&finding.state, State::Missing { fix } if !fix.is_empty())
+}
+
+#[test]
+fn doctor_passes_a_machine_with_every_tool() {
+    for system in [System::Mac, System::Windows, System::Other] {
+        let findings = machine(system, None, |_| None);
+        assert!(doctor::healthy(&findings), "{findings:?}");
+        assert!(findings.iter().all(|f| f.state == State::Ready), "{findings:?}");
+        assert_eq!(findings.iter().any(|f| f.name == "Chrome"), system != System::Windows);
+    }
+    let text = doctor::report(&machine(System::Mac, None, |_| None));
+    assert!(text.starts_with("ok        rustc            rustc 1.98.0 (88d9e12ae 2026-08-18)\n"), "{text}");
+    assert!(text.ends_with("This machine can build an app.\n"), "{text}");
+}
+
+#[test]
+fn doctor_says_how_to_get_what_is_missing() {
+    // No WebAssembly library: the error of the compiler, and the command that installs it.
+    let findings = machine(System::Other, None, |ask| {
+        ask.args.contains(&doctor::WASM).then(|| Answer::Failed("note: hm\nerror[E0463]: can't find crate for `std`\n  |\n".into()))
+    });
+    assert!(!doctor::healthy(&findings));
+    assert_eq!(finding(&findings, "native programs").state, State::Ready);
+    let wasm = finding(&findings, "WebAssembly");
+    assert!(is_missing(wasm) && wasm.detail == "error[E0463]: can't find crate for `std`", "{wasm:?}");
+    let text = doctor::report(&findings);
+    assert!(text.contains("\nmissing   WebAssembly      error[E0463]") && text.contains("rustup target add wasm32-unknown-unknown"), "{text}");
+    assert!(!text.contains("can build an app"), "{text}");
+
+    // No linker: each system has its own way to get one.
+    let fixes = [System::Mac, System::Windows, System::Other].map(|system| {
+        let findings = machine(system, None, |ask| (ask.source.starts_with("fn main")).then(|| Answer::Failed("error: linker `cc` not found".into())));
+        let linker = finding(&findings, "native programs");
+        assert!(is_missing(linker) && !doctor::healthy(&findings));
+        linker.state.clone()
+    });
+    assert!(fixes[0] != fixes[1] && fixes[1] != fixes[2] && fixes[0] != fixes[2]);
+
+    // No rustc: what needs it is not tried, and not called missing.
+    let findings = machine(System::Other, None, |ask| {
+        assert!(ask.program != "rustc" || ask.source.is_empty(), "compiled without a compiler");
+        (ask.program == "rustc").then_some(Answer::Absent)
+    });
+    assert!(is_missing(finding(&findings, "rustc")) && !doctor::healthy(&findings));
+    assert_eq!(finding(&findings, "WebAssembly").state, State::Skipped);
+    assert_eq!(finding(&findings, "native programs").state, State::Skipped);
+}
+
+#[test]
+fn doctor_refuses_a_tool_that_is_too_old_or_has_no_version() {
+    for (said, good) in [
+        ("rustc 1.85.0 (4d91de4e4 2025-02-17)", true),
+        ("rustc 1.84.1 (e71f9a9a9 2025-01-27)", false),
+        ("rustc 1.100.0-nightly (abc 2026-12-01)", true),
+        ("rustc 2.0.0", true),
+        ("rustc 1.9.0", false),
+        ("rustc", false),
+        ("", false),
+    ] {
+        let findings = machine(System::Other, None, |ask| (ask.program == "rustc" && ask.source.is_empty()).then(|| Answer::Said(said.into())));
+        assert_eq!(finding(&findings, "rustc").state == State::Ready, good, "{said:?}");
+        assert_eq!(doctor::healthy(&findings), good, "{said:?}");
+    }
+    // On Windows `python3` may be a stand-in that only names a shop; `python` is the real one.
+    let stand_in = |ask: &Ask| match ask.program {
+        "python3" => Some(Answer::Failed("Python was not found".into())),
+        "python" => Some(Answer::Said("Python 3.12.1".into())),
+        _ => None,
+    };
+    assert_eq!(finding(&machine(System::Windows, None, stand_in), "Python").detail, "Python 3.12.1");
+    let python = machine(System::Other, None, stand_in);
+    assert!(is_missing(finding(&python, "Python")) && finding(&python, "Python").detail.contains("Python was not found"));
+}
+
+#[test]
+fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
+    let findings = machine(System::Mac, None, |ask| (!["rustc", "python3"].contains(&ask.program)).then_some(Answer::Absent));
+    assert!(is_missing(finding(&findings, "Chrome")) && doctor::healthy(&findings));
+    assert!(doctor::report(&findings).contains("\noptional  Chrome "));
+    // CHROME that names nothing is not passed over for another, as in the tests.
+    let findings = machine(System::Mac, Some("/no/chrome"), |ask| (ask.program == "/no/chrome").then_some(Answer::Absent));
+    assert!(is_missing(finding(&findings, "Chrome")));
+    let findings = machine(System::Mac, Some("/my/chrome"), |ask| (ask.program == "/my/chrome").then(|| Answer::Said("Mine 1.0\u{1b}[2J".into())));
+    assert_eq!(finding(&findings, "Chrome").detail, "Mine 1.0[2J", "a control character went to the terminal");
+}
+
+/// This test was compiled here, so rustc is here and links programs.
+#[cfg(panic = "unwind")]
+#[test]
+fn doctor_finds_the_compiler_that_built_this_test() {
+    let findings = run::doctor().unwrap();
+    assert_eq!(finding(&findings, "rustc").state, State::Ready, "{findings:?}");
+    assert_eq!(finding(&findings, "native programs").state, State::Ready, "{findings:?}");
+    let wasm = finding(&findings, "WebAssembly");
+    assert!(wasm.state == State::Ready || wasm.detail.starts_with("error"), "{wasm:?}");
+    assert!(!std::env::temp_dir().join(format!("app-doctor-{}", std::process::id())).exists(), "left its folder behind");
 }

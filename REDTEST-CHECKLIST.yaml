@@ -13,6 +13,9 @@ inventory:
   tracked_files: 61095
   classes:
     production: 27150
+  tracked_files: 61094
+  classes:
+    production: 27151
     test: 19545
     vendored: 12979
     tooling: 1230
@@ -27,7 +30,7 @@ test_inventory:
     - harness: "antt fixtures (.antt)"
       files: 9507
     - harness: "data and expected outputs"
-      files: 5487
+      files: 5488
     - harness: "javascript (bun test)"
       files: 5
     - harness: "python (unittest and self-tests)"
@@ -37,6 +40,8 @@ test_inventory:
     - harness: "rust (cargo test / rustc --test)"
       files: 1150
   rust_test_functions_in_production_files: 1107
+      files: 1149
+  rust_test_functions_in_production_files: 1102
   gaps:
     - Test identities are not enumerated per runner yet (cargo test -- --list, bun test, rattle system tests).
 modules:
@@ -151,6 +156,7 @@ modules:
     gaps: [no check covers this module yet]
   - id: stack
     production_files: 622
+    production_files: 623
     check_ids: [stack-cloud, ui-library]
   - id: x86-model
     production_files: 1247

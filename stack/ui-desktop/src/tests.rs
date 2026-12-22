@@ -186,3 +186,629 @@ fn a_window_that_cannot_open_is_an_error() {
     assert_eq!(opened, Err(expected));
     quit();
 }
+
+#[test]
+fn a_place_that_is_not_a_number_is_no_place() {
+    assert_eq!(Config::new("Here").position(1.0, 2.0).position, Some((1.0, 2.0)));
+    assert_eq!(Config::new("Nowhere").position(f64::NAN, 2.0).position, None);
+}
+
+mod several {
+    use super::*;
+    use crate::menu::Menu;
+    use crate::shortcuts::Refusal;
+    use crate::windows::{Act, Happened, Windows};
+
+    /// Opens windows and says what it hears. `count` is its number of clicks.
+    struct Desk;
+
+    #[derive(Default)]
+    struct Heard {
+        count: u32,
+        heard: Vec<WindowEvent>,
+        opened: Vec<Window>,
+        owned: std::rc::Rc<()>,
+    }
+
+    impl App for Desk {
+        type State = Heard;
+        type Msg = ();
+        fn update(_: &mut Heard, _: (), _: &mut Outbox<()>) {}
+        fn on_event(state: &mut Heard, name: &str, event: Event<'_>, control: &mut Control, _: &mut Outbox<()>) {
+            match name {
+                "add" => {
+                    state.count += 1;
+                    log(Level::Info, "desk", || format!("now {}", state.count));
+                }
+                "open" => {
+                    let owned = state.owned.clone();
+                    let first = move || Heard { owned: owned.clone(), ..Heard::default() };
+                    let config = Config::new("Panel").child(state.opened.is_empty()).position(3.0, 4.0);
+                    state.opened.push(open::<Desk>(&config, first).unwrap());
+                }
+                "act" => {
+                    let window = state.opened[0];
+                    window.set_title("New");
+                    window.set_size(f64::NAN, 50.0);
+                    window.set_position(f64::NAN, 1.0);
+                    window.set_position(5.0, 6.0);
+                    window.set_zoom(f64::NAN);
+                    window.set_zoom(99.0);
+                    window.set_on_top(true);
+                    window.set_full_screen(true);
+                    window.set_minimized(false);
+                    window.focus();
+                    window.ask_to_close();
+                    window.close();
+                }
+                "send" => state.opened[0].send("say \"hi\" </script>"),
+                "refuse" => control.prevent_default(),
+                _ => state.heard.extend(WindowEvent::read(&event)),
+            }
+        }
+        fn view(state: &Heard) -> Element {
+            let names = ["add", "open", "act", "send", "refuse", "hear"];
+            let button = |name| Element::node(Node::new("button").unwrap().attr("data-on-click", name).unwrap());
+            let main = names.into_iter().fold(Node::new("main").unwrap(), |main, name| main.child(button(name)).unwrap());
+            Element::node(main.child(Element::text(&format!("{} {:?}", state.count, state.heard))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    fn desk() -> Windows {
+        let config = Config::new("Desk");
+        let mut windows = Windows::new(&config, Host::new::<Desk>(&config, Heard::default));
+        assert_eq!(windows.next().unwrap(), (1, Act::Bar(vec![Menu::edit(), Menu::window()])), "a menu bar comes first");
+        assert_eq!(windows.next().unwrap(), (1, Act::Open { config: Box::new(config), above: None }));
+        ask(&mut windows, 1, "start", b"");
+        windows
+    }
+
+    pub fn ask(windows: &mut Windows, window: u64, call: &str, body: &[u8]) -> (u16, String) {
+        let answer = windows.answer(window, "POST", &format!("app://localhost/__app/{call}"), body);
+        (answer.status, String::from_utf8(answer.body).unwrap())
+    }
+
+    /// Clicks the button with this place in `names`.
+    fn click(windows: &mut Windows, window: u64, button: u32) -> String {
+        let words = [0, 1, button, 0, 0].map(u32::to_le_bytes);
+        let (status, answer) = ask(windows, window, "event", words.as_flattened());
+        assert_eq!(status, 200);
+        answer
+    }
+
+    pub fn acts(windows: &mut Windows) -> Vec<(u64, Act)> {
+        std::iter::from_fn(|| windows.next()).collect()
+    }
+
+    /// The scripts that wait to run, without the name they all call.
+    pub fn scripts(windows: &mut Windows) -> Vec<(u64, String)> {
+        let script = |act| match act {
+            Act::Script(code) => String::from(code.strip_prefix("globalThis.__app?.").unwrap()),
+            other => format!("{other:?}"),
+        };
+        acts(windows).into_iter().map(|(window, act)| (window, script(act))).collect()
+    }
+
+    #[test]
+    fn each_window_runs_its_own_app_and_logs_its_own_records() {
+        let mut windows = desk();
+        click(&mut windows, 1, 0);
+        click(&mut windows, 1, 1);
+        ask(&mut windows, 2, "start", b"");
+        assert!(click(&mut windows, 2, 0).contains("\"1 []\""));
+        assert!(click(&mut windows, 1, 0).contains("\"2 []\""));
+        assert_eq!(ask(&mut windows, 2, "log", b"").1, r#"[["info","desk","now 1"]]"#);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 1"],["info","desk","now 2"]]"#);
+        assert_eq!(ask(&mut windows, 2, "stop", b"").0, 200);
+        click(&mut windows, 1, 0);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 3"]]"#, "the other window still logs");
+        assert_eq!(ask(&mut windows, 9, "start", b"").0, 404);
+    }
+
+    #[test]
+    fn what_a_handler_asks_of_a_window_is_done_in_order() {
+        let mut windows = desk();
+        click(&mut windows, 1, 1);
+        let config = Box::new(Config::new("Panel").child(true).position(3.0, 4.0));
+        assert_eq!(acts(&mut windows), [(2, Act::Open { config, above: Some(1) }), (2, Act::Position(3.0, 4.0))]);
+        click(&mut windows, 1, 2);
+        assert_eq!(acts(&mut windows), [
+            Act::Title("New".to_owned()), Act::Size(1.0, 50.0), Act::Position(5.0, 6.0), Act::Zoom(10.0),
+            Act::OnTop(true), Act::FullScreen(true), Act::Minimized(false), Act::Focus, Act::AskToClose, Act::Close,
+        ].map(|act| (2, act)));
+        assert_eq!(open::<Desk>(&Config::new("Lost"), Heard::default), Err(Error::NotRunning));
+        assert_eq!(this(), None);
+    }
+
+    #[test]
+    fn events_wait_for_the_app_and_text_arrives_as_text() {
+        let mut windows = desk();
+        click(&mut windows, 1, 1);
+        acts(&mut windows);
+        windows.happened(2, Happened::Focused);
+        windows.happened(2, Happened::Resized(300.5, 200.0));
+        click(&mut windows, 1, 3);
+        assert_eq!(acts(&mut windows), []);
+        ask(&mut windows, 2, "start", b"");
+        windows.happened(2, Happened::Moved(-1.0, 2.0));
+        windows.happened(2, Happened::Blurred);
+        let expected = [
+            r#"("window-focus", {}, false)"#, r#"("window-resize", {"width":300.5,"height":200}, false)"#,
+            r#"("window-message", {"from":1,"text":"say \"hi\" </script>"}, false)"#,
+            r#"("window-move", {"x":-1,"y":2}, false)"#, r#"("window-blur", {}, false)"#,
+        ];
+        assert_eq!(scripts(&mut windows), expected.map(|script| (2, script.to_owned())));
+    }
+
+    #[test]
+    fn a_window_closes_unless_its_app_keeps_it() {
+        let mut windows = desk();
+        let asked = [(1, r#"("window-close", {}, true)"#.to_owned())];
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows), asked);
+        assert_eq!(ask(&mut windows, 1, "keep", b"").0, 200);
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows), asked);
+        assert_eq!(windows.answer(1, "GET", "app://localhost/__app/close", b"").status, 404);
+        assert_eq!(acts(&mut windows), []);
+        assert_eq!(ask(&mut windows, 1, "close", b"").0, 200);
+        assert_eq!(acts(&mut windows), [(1, Act::Close)]);
+    }
+
+    #[test]
+    fn a_page_that_cannot_answer_does_not_keep_its_window_open() {
+        let mut windows = desk();
+        windows.happened(1, Happened::CloseAsked);
+        acts(&mut windows);
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(acts(&mut windows), [(1, Act::Close)], "it never answered the first time");
+        click(&mut windows, 1, 1);
+        acts(&mut windows);
+        windows.happened(2, Happened::CloseAsked);
+        assert_eq!(acts(&mut windows), [(2, Act::Close)], "its app has not started");
+        ask(&mut windows, 1, "start", b"");
+        windows.happened(1, Happened::CloseAsked);
+        assert_eq!(scripts(&mut windows)[0].1, r#"("window-close", {}, true)"#, "a new page is asked again");
+    }
+
+    #[test]
+    fn a_closed_window_drops_its_app_takes_its_dialogs_and_tells_its_opener() {
+        let owned = std::rc::Rc::new(());
+        let state = owned.clone();
+        let config = Config::new("Desk");
+        let first = move || Heard { owned: state.clone(), ..Heard::default() };
+        let mut windows = Windows::new(&config, Host::new::<Desk>(&config, first));
+        ask(&mut windows, 1, "start", b"");
+        click(&mut windows, 1, 1); // 2, a child
+        click(&mut windows, 1, 1); // 3, not one
+        ask(&mut windows, 3, "start", b"");
+        click(&mut windows, 3, 1); // 4, a child of 3
+        click(&mut windows, 1, 1); // 5, no child
+        acts(&mut windows);
+        // The closure and the app of 1, the closures of the other four, and the app of 3.
+        assert_eq!(std::rc::Rc::strong_count(&owned), 8);
+        windows.happened(3, Happened::Closed);
+        assert_eq!(std::rc::Rc::strong_count(&owned), 6);
+        assert_eq!(scripts(&mut windows), [
+            (4, "Close".to_owned()), (1, r#"("window-closed", {"window":3}, false)"#.to_owned()),
+        ]);
+        windows.happened(3, Happened::Closed);
+        windows.happened(4, Happened::Closed);
+        assert_eq!(acts(&mut windows), [], "nobody is left to hear of the closed window's own");
+        windows.happened(1, Happened::Closed);
+        assert_eq!(acts(&mut windows), [(2, Act::Close)]);
+        drop(windows);
+        assert_eq!(std::rc::Rc::strong_count(&owned), 1);
+    }
+
+    #[test]
+    fn a_second_run_that_is_refused_leaves_the_windows_alone() {
+        let mut windows = desk();
+        let config = Config::new("Second");
+        drop(Windows::new(&config, Host::new::<Desk>(&config, Heard::default)));
+        click(&mut windows, 1, 0);
+        assert_eq!(ask(&mut windows, 1, "log", b"").1, r#"[["info","desk","now 1"]]"#);
+    }
+
+    #[test]
+    fn each_event_is_read_and_no_other_is() {
+        let read = |name, detail| WindowEvent::read(&Event::Custom { name, detail });
+        let resized = WindowEvent::Resized { width: 3.5, height: 2.0 };
+        assert_eq!(read("window-resize", r#"{"width":3.5,"height":2}"#), Some(resized));
+        assert_eq!(read("window-move", r#"{"x":-1,"y":2}"#), Some(WindowEvent::Moved { x: -1.0, y: 2.0 }));
+        assert_eq!(read("window-focus", "{}"), Some(WindowEvent::Focused));
+        assert_eq!(read("window-blur", "{}"), Some(WindowEvent::Blurred));
+        assert_eq!(read("window-close", "{}"), Some(WindowEvent::CloseAsked));
+        let read_text = format!("{:?}", read("window-message", r#"{"from":4,"text":"a"}"#));
+        assert_eq!(read_text, r#"Some(Message { from: Window(4), text: "a" })"#);
+        assert_eq!(read("menu", r#"{"item":"save"}"#), Some(WindowEvent::Menu { item: "save".to_owned() }));
+        assert_eq!(read("shortcut", r#"{"name":"find"}"#), Some(WindowEvent::Shortcut { name: "find".to_owned() }));
+        for (detail, why) in [
+            (r#"{"name":"find","why":"taken"}"#, Refusal::Taken), (r#"{"name":"find","why":"no-key"}"#, Refusal::NoKey),
+            (r#"{"name":"find","why":"failed"}"#, Refusal::Failed),
+        ] {
+            let refused = WindowEvent::ShortcutRefused { name: "find".to_owned(), why };
+            assert_eq!(read("shortcut-refused", detail), Some(refused));
+        }
+        assert_eq!(format!("{:?}", read("window-closed", r#"{"window":2}"#)), "Some(Closed { window: Window(2) })");
+        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("menu", "{}"), ("shortcut", "{}"), ("other", "{}")] {
+            assert_eq!(read(name, detail), None, "{name}");
+        }
+        assert_eq!(WindowEvent::read(&Event::Input { value: "{}" }), None);
+    }
+}
+
+mod menus {
+    use super::several::{acts, ask, scripts};
+    use super::*;
+    use crate::menu::{Entry, Item, Menu, Tray, choose, set_menus, set_tray, show_menu};
+    use crate::windows::{Act, Happened, Windows};
+    use ui_state::events::data::Modifiers;
+    use ui_state::reactive::Reactive;
+    use ui_state::shortcuts::Shortcut;
+    use ui_state::signals::Signal;
+
+    /// An editor whose File menu follows a signal. A typed word is what to do.
+    struct Editor;
+
+    struct Draft {
+        graph: Reactive<bool>,
+        dirty: Signal,
+        chosen: Vec<String>,
+    }
+
+    fn file(dirty: bool) -> Menu {
+        let save = Item::new("Save", "save").shortcut(&Shortcut::new("S", COMMAND)).unwrap().enabled(dirty);
+        let more = Menu::new("More").item(Item::new("Wrap lines", "wrap").checked(dirty));
+        Menu::new("File").item(save).separator().menu(more)
+    }
+
+    const COMMAND: Modifiers = Modifiers { shift: false, ctrl: false, alt: false, meta: true };
+
+    fn one(name: &str) -> Menu {
+        Menu::new("One").item(Item::new("One", name))
+    }
+
+    fn draft() -> Draft {
+        let mut graph = Reactive::new();
+        let dirty = graph.signal(false);
+        graph.effect(move |cx| {
+            set_menus(vec![file(*cx.read(dirty)?), Menu::edit()]);
+            None
+        });
+        graph.after_apply().unwrap();
+        Draft { graph, dirty, chosen: Vec::new() }
+    }
+
+    impl App for Editor {
+        type State = Draft;
+        type Msg = ();
+        fn update(_: &mut Draft, _: (), _: &mut Outbox<()>) {}
+        fn on_event(state: &mut Draft, _: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+            if let Some(WindowEvent::Menu { item }) = WindowEvent::read(&event) {
+                return state.chosen.push(item);
+            }
+            let Event::Input { value } = event else { return };
+            match value {
+                "same" => set_menus(vec![file(false), Menu::edit()]),
+                "type" => state.graph.set(state.dirty, true).unwrap(),
+                "tray" => set_tray(Some(Tray::new("Editor", one("tray")).image(b"png"))),
+                "no tray" => set_tray(None),
+                "point" => show_menu(one("point")),
+                "open" => _ = open::<Editor>(&Config::new("Other"), draft).unwrap(),
+                name => choose(name),
+            }
+            state.graph.after_apply().unwrap();
+        }
+        fn view(state: &Draft) -> Element {
+            let main = Node::new("main").unwrap().attr("data-on-input", "do").unwrap().attr("data-on-menu", "menu").unwrap();
+            Element::node(main.child(Element::text(&state.chosen.join(" "))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    /// An editor in window 1, and what its start asked for.
+    fn editor() -> (Windows, Vec<(u64, Act)>) {
+        let config = Config::new("Editor");
+        let mut windows = Windows::new(&config, Host::new::<Editor>(&config, draft));
+        acts(&mut windows);
+        ask(&mut windows, 1, "start", b"");
+        let first = acts(&mut windows);
+        (windows, first)
+    }
+
+    /// Types `word` in the window and says what it asked for.
+    fn say(windows: &mut Windows, window: u64, word: &str) -> Vec<(u64, Act)> {
+        let body = [[1, 0].map(u32::to_le_bytes).as_flattened(), word.as_bytes()].concat();
+        assert_eq!(ask(windows, window, "event", &body).0, 200, "{word}");
+        acts(windows)
+    }
+
+    /// The name and number of each item.
+    fn numbers(menus: &[Menu]) -> Vec<(String, u64)> {
+        let mut found = Vec::new();
+        for menu in &mut menus.to_vec() {
+            menu.items(&mut |item| found.push((item.name.clone(), item.number)));
+        }
+        found
+    }
+
+    fn bar(acts: &[(u64, Act)]) -> &[Menu] {
+        let [(_, Act::Bar(menus))] = acts else { panic!("{acts:?}") };
+        menus
+    }
+
+    /// Without the numbers, which are never the same twice.
+    fn plain(mut menus: Vec<Menu>) -> Vec<Menu> {
+        menus.iter_mut().for_each(|menu| menu.items(&mut |item| item.number = 0));
+        menus
+    }
+
+    #[test]
+    fn a_chosen_item_reaches_the_handler_of_the_app_that_set_the_menu() {
+        let (mut windows, first) = editor();
+        let save = numbers(bar(&first))[0].clone();
+        assert_eq!(save.0, "save");
+        windows.chosen(save.1);
+        assert_eq!(scripts(&mut windows), [(1, r#"("menu", {"item":"save"}, false)"#.to_owned())]);
+        // What the page then sends.
+        let name = "menu";
+        let words = [4, 0, name.len() as u32].map(u32::to_le_bytes);
+        let body = [words.as_flattened(), name.as_bytes(), br#"{"item":"save"}"#].concat();
+        let (status, answer) = ask(&mut windows, 1, "event", &body);
+        assert_eq!(status, 200);
+        assert!(answer.contains("save"), "the handler ran, and the page shows what it did: {answer}");
+        windows.chosen(save.1 + 1000);
+        assert_eq!(acts(&mut windows), [], "no such item");
+    }
+
+    #[test]
+    fn a_menu_follows_the_signals_it_reads() {
+        let (mut windows, first) = editor();
+        assert_eq!(plain(bar(&first).to_vec()), [file(false), Menu::edit()]);
+        assert_eq!(say(&mut windows, 1, "nothing"), [], "no signal changed");
+        assert_eq!(say(&mut windows, 1, "same"), [], "the menu that is there already");
+        let old = numbers(bar(&first));
+        let changed = say(&mut windows, 1, "type");
+        assert_eq!(plain(bar(&changed).to_vec()), [file(true), Menu::edit()], "Save is on, and Wrap lines checked");
+        windows.chosen(old[0].1);
+        assert_eq!(acts(&mut windows), [], "an item of the menu that was there before");
+        windows.chosen(numbers(bar(&changed))[1].1);
+        assert_eq!(scripts(&mut windows), [(1, r#"("menu", {"item":"wrap"}, false)"#.to_owned())]);
+        ask(&mut windows, 1, "start", b"");
+        let again = acts(&mut windows);
+        assert_eq!(plain(bar(&again).to_vec()), [file(false), Menu::edit()], "a new page starts from the first state");
+    }
+
+    #[test]
+    fn the_tray_and_a_menu_at_the_pointer_have_items_of_their_own() {
+        let (mut windows, first) = editor();
+        let shown = say(&mut windows, 1, "tray");
+        let [(1, Act::Tray(Some(tray)))] = &shown[..] else { panic!("{shown:?}") };
+        assert_eq!((tray.title.as_str(), tray.image.as_deref()), ("Editor", Some(&b"png"[..])));
+        assert_eq!(say(&mut windows, 1, "tray"), [], "the same tray again");
+        let pointed = say(&mut windows, 1, "point");
+        let [(1, Act::Popup(menu))] = &pointed[..] else { panic!("{pointed:?}") };
+        let each = [numbers(bar(&first))[0].1, numbers(&[tray.menu.clone()])[0].1, numbers(&[menu.clone()])[0].1];
+        each.iter().for_each(|number| windows.chosen(*number));
+        let expected = ["save", "tray", "point"].map(|name| (1, format!(r#"("menu", {{"item":"{name}"}}, false)"#)));
+        assert_eq!(scripts(&mut windows), expected);
+        assert_eq!(say(&mut windows, 1, "no tray"), [(1, Act::Tray(None))]);
+        windows.chosen(each[1]);
+        assert_eq!(acts(&mut windows), [], "its icon is gone");
+        assert_eq!(say(&mut windows, 1, "no tray"), []);
+    }
+
+    #[test]
+    fn a_test_chooses_an_item_by_its_name() {
+        let (mut windows, first) = editor();
+        let shown = say(&mut windows, 1, "tray");
+        let [(1, Act::Tray(Some(tray)))] = &shown[..] else { panic!("{shown:?}") };
+        assert_eq!(say(&mut windows, 1, "wrap"), [(1, Act::Choose(numbers(bar(&first))[1].1))]);
+        assert_eq!(say(&mut windows, 1, "tray"), [], "a word of its own here");
+        assert_eq!(say(&mut windows, 1, "Save"), [], "a label is not a name");
+        choose("tray");
+        assert_eq!(say(&mut windows, 1, "none"), [(1, Act::Choose(numbers(&[tray.menu.clone()])[0].1))]);
+    }
+
+    #[test]
+    fn a_closed_window_takes_its_menus_with_it() {
+        let (mut windows, first) = editor();
+        let other = say(&mut windows, 1, "open")[0].0;
+        say(&mut windows, 1, "tray");
+        ask(&mut windows, other, "start", b"");
+        let second = acts(&mut windows);
+        assert_eq!(second[0].0, other, "the app that set the bar last has it");
+        windows.chosen(numbers(bar(&first))[0].1);
+        assert_eq!(acts(&mut windows), []);
+        windows.happened(other, Happened::Closed);
+        let default = Act::Bar(vec![Menu::edit(), Menu::window()]);
+        let closed = acts(&mut windows);
+        assert_eq!(closed[0], (other, default), "the bar is the first one again, and the tray of 1 is still there");
+        assert!(matches!(closed[1..], [(1, Act::Script(_))]), "{closed:?}");
+        windows.chosen(numbers(bar(&second))[0].1);
+        assert_eq!(acts(&mut windows), []);
+        let again = say(&mut windows, 1, "type");
+        assert_eq!(plain(bar(&again).to_vec()), [file(true), Menu::edit()]);
+        windows.happened(1, Happened::Closed);
+        assert!(matches!(acts(&mut windows)[..], [(1, Act::Bar(_)), (1, Act::Tray(None))]));
+    }
+
+    #[test]
+    fn outside_of_an_app_there_is_no_menu_to_set() {
+        let (mut windows, _) = editor();
+        set_menus(vec![one("lost")]);
+        set_tray(Some(Tray::new("Lost", one("lost"))));
+        show_menu(one("lost"));
+        assert_eq!(say(&mut windows, 1, "nothing"), []);
+    }
+
+    #[test]
+    fn a_shortcut_has_the_key_that_the_system_knows() {
+        let key = |name: &str| Item::new("", "").shortcut(&Shortcut::new(name, COMMAND)).map(|item| item.key);
+        for (name, expected) in [
+            ("s", "s"), ("S", "s"), ("É", "é"), (",", ","), (" ", " "), ("Enter", "\r"), ("Tab", "\t"),
+            ("Escape", "\u{1b}"), ("Backspace", "\u{8}"), ("Delete", "\u{7f}"), ("ArrowUp", "\u{f700}"),
+            ("ArrowDown", "\u{f701}"), ("ArrowLeft", "\u{f702}"), ("ArrowRight", "\u{f703}"), ("F1", "\u{f704}"),
+            ("F12", "\u{f70f}"), ("F20", "\u{f717}"), ("Home", "\u{f729}"), ("End", "\u{f72b}"),
+            ("PageUp", "\u{f72c}"), ("PageDown", "\u{f72d}"),
+        ] {
+            assert_eq!(key(name).as_deref(), Ok(expected), "{name}");
+        }
+        for name in ["", "\n", "Shift", "F0", "F21", "Fn", "Dead", "ss"] {
+            assert_eq!(key(name), Err(Error::NoSuchKey), "{name:?}");
+        }
+        let held = Modifiers { shift: true, ..COMMAND };
+        assert_eq!(Item::new("", "").shortcut(&Shortcut::new("Z", held)).unwrap().held, held);
+    }
+
+    #[test]
+    fn an_item_is_on_unless_told_and_the_usual_menus_are_the_systems() {
+        let item = Item::new("One", "one");
+        assert_eq!((item.enabled, item.checked), (true, false));
+        let item = item.enabled(false).checked(true);
+        assert_eq!((item.enabled, item.checked), (false, true));
+        for menu in [Menu::edit(), Menu::window()] {
+            assert!(menu.entries.iter().all(|entry| matches!(entry, Entry::System(_) | Entry::Separator)));
+        }
+    }
+}
+
+mod keys {
+    use super::several::{acts, ask, scripts};
+    use super::*;
+    use crate::shortcuts::{Keys, Refusal, press, register, unregister};
+    use crate::windows::{Act, Happened, Windows};
+    use ui_state::events::data::Modifiers;
+    use ui_state::shortcuts::Shortcut;
+
+    const OPTION: Modifiers = Modifiers { shift: false, ctrl: false, alt: true, meta: false };
+
+    /// An app that holds Option-F as "find", and shows what it hears. A typed word is what to do.
+    struct Finder;
+
+    impl App for Finder {
+        type State = Vec<WindowEvent>;
+        type Msg = ();
+        fn update(_: &mut Self::State, _: (), _: &mut Outbox<()>) {}
+        fn on_event(heard: &mut Self::State, _: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+            heard.extend(WindowEvent::read(&event));
+            let Event::Input { value } = event else { return };
+            match value {
+                "press" => press("find"),
+                "end" => unregister("find"),
+                "open" => _ = open::<Finder>(&Config::new("Other"), start).unwrap(),
+                key => register("find", &Shortcut::new(key, OPTION)).unwrap(),
+            }
+        }
+        fn view(heard: &Self::State) -> Element {
+            let main = Node::new("main").unwrap().attr("data-on-input", "do").unwrap();
+            let main = main.attr("data-on-shortcut", "keys").unwrap();
+            Element::node(main.child(Element::text(&format!("{heard:?}"))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    fn start() -> Vec<WindowEvent> {
+        register("find", &Shortcut::new("F", OPTION)).unwrap();
+        Vec::new()
+    }
+
+    /// A finder in window 1, and the number of its shortcut.
+    fn finder() -> (Windows, u64) {
+        let config = Config::new("Finder");
+        let mut windows = Windows::new(&config, Host::new::<Finder>(&config, start));
+        acts(&mut windows);
+        ask(&mut windows, 1, "start", b"");
+        let first = acts(&mut windows);
+        let [(1, Act::Hold(number, Keys { key: 'f', held: OPTION }))] = first[..] else { panic!("{first:?}") };
+        (windows, number)
+    }
+
+    /// Types `word` in the window and says what it asked for.
+    fn say(windows: &mut Windows, window: u64, word: &str) -> Vec<(u64, Act)> {
+        let body = [[1, 0].map(u32::to_le_bytes).as_flattened(), word.as_bytes()].concat();
+        assert_eq!(ask(windows, window, "event", &body).0, 200, "{word}");
+        acts(windows)
+    }
+
+    #[test]
+    fn a_registered_shortcut_is_triggered_and_unregistered() {
+        let (mut windows, find) = finder();
+        assert_eq!(say(&mut windows, 1, "press"), [(1, Act::Press(find))]);
+        windows.pressed(find);
+        assert_eq!(scripts(&mut windows), [(1, r#"("shortcut", {"name":"find"}, false)"#.to_owned())]);
+        // What the page then sends.
+        let words = [4, 0, "shortcut".len() as u32].map(u32::to_le_bytes);
+        let body = [words.as_flattened(), b"shortcut", br#"{"name":"find"}"#].concat();
+        let (_, answer) = ask(&mut windows, 1, "event", &body);
+        assert!(answer.contains("Shortcut { name:"), "the handler ran, and the page shows it: {answer}");
+        assert_eq!(say(&mut windows, 1, "end"), [(1, Act::LetGo(find))]);
+        assert_eq!(say(&mut windows, 1, "end"), []);
+        assert_eq!(say(&mut windows, 1, "press"), []);
+        windows.pressed(find);
+        assert_eq!(acts(&mut windows), [], "a press from before it was given back");
+    }
+
+    #[test]
+    fn a_shortcut_that_is_taken_is_reported_and_can_be_asked_for_again() {
+        let (mut windows, find) = finder();
+        windows.refused(find + 1, Refusal::Failed);
+        assert_eq!(acts(&mut windows), []);
+        let mut number = find;
+        for (why, word) in [(Refusal::Taken, "taken"), (Refusal::NoKey, "no-key"), (Refusal::Failed, "failed")] {
+            windows.refused(number, why);
+            let expected = format!(r#"("shortcut-refused", {{"name":"find","why":"{word}"}}, false)"#);
+            assert_eq!(scripts(&mut windows), [(1, expected)]);
+            assert_eq!(say(&mut windows, 1, "end"), [], "there is nothing to give back");
+            let again = say(&mut windows, 1, "f");
+            let [(1, Act::Hold(new, _))] = again[..] else { panic!("{again:?}") };
+            number = new;
+        }
+    }
+
+    #[test]
+    fn a_name_has_one_shortcut_and_the_same_one_again_changes_nothing() {
+        let (mut windows, find) = finder();
+        assert_eq!(say(&mut windows, 1, "f"), []);
+        let changed = say(&mut windows, 1, "F2");
+        let [(1, Act::LetGo(old)), (1, Act::Hold(new, keys))] = changed[..] else { panic!("{changed:?}") };
+        assert_eq!((old, keys), (find, Keys { key: '\u{f705}', held: OPTION }));
+        windows.pressed(new);
+        assert_eq!(scripts(&mut windows).len(), 1);
+    }
+
+    #[test]
+    fn a_closed_window_gives_back_its_own_shortcuts() {
+        let (mut windows, find) = finder();
+        let other = say(&mut windows, 1, "open")[0].0;
+        ask(&mut windows, other, "start", b"");
+        let asked = acts(&mut windows);
+        let [(_, Act::Hold(second, _))] = asked[..] else { panic!("{asked:?}") };
+        assert_eq!(say(&mut windows, other, "press"), [(other, Act::Press(second))], "each app has its own names");
+        windows.pressed(second);
+        assert_eq!(scripts(&mut windows)[0].0, other);
+        windows.happened(other, Happened::Closed);
+        assert_eq!(acts(&mut windows)[0], (other, Act::LetGo(second)));
+        windows.pressed(find);
+        assert_eq!(scripts(&mut windows).len(), 1, "the other window's still works");
+    }
+
+    #[test]
+    fn a_shortcut_needs_a_key_and_an_app() {
+        assert_eq!(register("find", &Shortcut::new("Shift", OPTION)), Err(Error::NoSuchKey));
+        let (mut windows, _) = finder();
+        register("lost", &Shortcut::new("l", OPTION)).unwrap();
+        unregister("find");
+        press("find");
+        windows.happened(1, Happened::Focused);
+        assert_eq!(say(&mut windows, 1, "f").len(), 1, "only the window's own event");
+    }
+}

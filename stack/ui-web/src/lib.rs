@@ -264,6 +264,20 @@ pub fn contents() -> Vec<u8> {
     PAGE.with_borrow(|slot| slot.as_ref().map(|page| page.bytes.clone()).unwrap_or_default())
 }
 
+/// A running app, its buffer and what it has logged, set aside. Dropping it drops the app's state.
+#[derive(Default)]
+pub struct Aside {
+    page: Option<Page>,
+    logged: Vec<devtools::Record>,
+}
+
+/// Runs `next` in the place of the app that runs now, and gives that one back. A program with several windows
+/// (`ui-desktop`) runs one app for each, and puts it in place while it answers that window. Not from a handler:
+/// the app that runs cannot be set aside while it is handling an event.
+pub fn exchange(next: Aside) -> Aside {
+    Aside { page: PAGE.replace(next.page), logged: console::exchange(next.logged) }
+}
+
 // A malformed request returns zero. For a runaway dispatch, the host
 // still gets cancellation flags, but the patch list is null.
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
