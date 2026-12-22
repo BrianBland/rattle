@@ -527,7 +527,7 @@ pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
     let scratch = std::env::temp_dir().join(format!("app-doctor-{}", std::process::id()));
     fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     let chrome = std::env::var("CHROME").ok();
-    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch));
+    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch, Duration::from_secs(doctor::TIME_LIMIT)));
     let _ = fs::remove_dir_all(&scratch);
     Ok(findings)
 }
@@ -538,10 +538,13 @@ pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
     Err("doctor starts other programs, which an app command built with Rattle can't do yet: build it with rustc".into())
 }
 
-/// Starts one program, and waits for it. What it compiles goes into `scratch`.
+/// Starts one program, and waits for it for `limit`: a program that is still running then is stopped, and is
+/// `Hung`. What it compiles goes into `scratch`.
 #[cfg(panic = "unwind")]
-fn start(ask: &doctor::Ask, scratch: &Path) -> doctor::Answer {
+pub(crate) fn start(ask: &doctor::Ask, scratch: &Path, limit: Duration) -> doctor::Answer {
+    use std::io::Read;
     use std::process::{Command, Stdio};
+    use std::time::Instant;
     let mut command = Command::new(ask.program);
     command.args(ask.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if !ask.source.is_empty() {
@@ -556,12 +559,47 @@ fn start(ask: &doctor::Ask, scratch: &Path) -> doctor::Answer {
         // A program that ends without reading its input is judged by how it ends.
         let _ = input.write_all(ask.source.as_bytes());
     }
-    match child.wait_with_output() {
-        Ok(done) if done.status.success() => doctor::Answer::Said(String::from_utf8_lossy(&done.stdout).into_owned()),
-        Ok(done) => {
-            let said = if done.stderr.is_empty() { done.stdout } else { done.stderr };
-            doctor::Answer::Failed(String::from_utf8_lossy(&said).into_owned())
+    // Its output is read on threads of their own, which are not waited for when it is stopped: a program it
+    // started may hold the pipes open for a while.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    for (at, pipe) in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)]
+        .into_iter()
+        .enumerate()
+    {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            let _ = sender.send((at, bytes));
+        });
+    }
+    let end = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return doctor::Answer::Hung;
+            }
+            Err(e) => return doctor::Answer::Failed(e.to_string()),
         }
-        Err(e) => doctor::Answer::Failed(e.to_string()),
+    };
+    let mut said = [Vec::new(), Vec::new()];
+    for _ in 0..2 {
+        match receiver.recv_timeout(end.saturating_duration_since(Instant::now()).max(Duration::from_secs(1))) {
+            Ok((at, bytes)) => said[at] = bytes,
+            Err(_) => return doctor::Answer::Hung,
+        }
+    }
+    let [stdout, stderr] = said;
+    if status.success() {
+        doctor::Answer::Said(String::from_utf8_lossy(&stdout).into_owned())
+    } else {
+        let said = if stderr.is_empty() { stdout } else { stderr };
+        doctor::Answer::Failed(String::from_utf8_lossy(&said).into_owned())
     }
 }
