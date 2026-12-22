@@ -387,7 +387,7 @@ mod proved {
 
     #[test]
     fn text_is_that_of_framing_rt() {
-        // The live text is compared as it is, from mark to mark, so that nothing in it can hide from the comparison.
+        // Compare the marked live lines with the proved text after removing clauses. This catches accidental drift.
         let here = include_str!("request.rs");
         let begin = here.lines().position(|l| l.starts_with("// ---- proved: ")).expect("the first mark");
         let end = here.lines().position(|l| l == "// ---- end of the proved text").expect("the mark at the end");
