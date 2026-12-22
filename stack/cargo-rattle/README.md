@@ -150,7 +150,10 @@ that ends has no use for it. A library is built by the compiler's steps (`interf
 `object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface` and `bodies` only,
 into `target/check`: it reads the code and checks its types, which is what a type error needs, and
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
-`target` that is a link is unlinked and what it points to is left alone.
+`target` that is a link is unlinked and what it points to is left alone. Every other command that writes
+below `target` (`build`, `check`, `run`, `prove`, `bench`, `fuzz`) refuses when a link, or on Windows a junction,
+is on the path below the project's folder, since it would write and delete where the link leads: remove the link, or name
+a folder with `--target-dir` (that is your own choice and is not checked).
 
 **A program that calls the C library** (an `unsafe extern "C"` block, as `getpid` or `__errno_location`)
 cannot be linked by the compiler alone: it needs an image, a program with the C library in it, which the

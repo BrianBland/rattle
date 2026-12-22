@@ -3874,6 +3874,7 @@ def cmd_bench(args):
         die("the package depends on %s, which is not a crate of this package or of the compiler's "
             "std, so its benchmarks cannot be built here" % ", ".join(unknown))
     folder = package.joinpath(*_BENCH_FOLDER)
+    refuse_links(package, folder)
     folder.mkdir(parents=True, exist_ok=True)
     encoding = getattr(sys.stdout, "encoding", None)
     micro = "\u00b5" if _printable("\u00b5", encoding) == "\u00b5" else "u"
@@ -4178,6 +4179,7 @@ def _fuzz_build(package, name, file, args):
         die("the package depends on %s, which is not a crate of this package or of the compiler's "
             "std, so its fuzz targets cannot be built here" % ", ".join(unknown))
     work = package.joinpath(*_FUZZ_WORK, name)
+    refuse_links(package, work)
     work.mkdir(parents=True, exist_ok=True)
     program = work / "target.bin"
     command = app_command(compiler, crates, sorted(crates), file, program)
@@ -5445,9 +5447,40 @@ def find_manifest(manifest_path):
     return folder / MANIFEST
 
 
-def target_dir(project, args):
-    return Path(args.target_dir).resolve() if getattr(args, "target_dir", None) \
-        else project.folder / "target"
+def is_link(path):
+    """Whether `path` is a link: a symbolic link, or on Windows a junction or any other reparse point."""
+    path = Path(path)
+    if path.is_symlink():
+        return True
+    if os.name == "nt":
+        try:
+            return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except OSError:
+            return False
+    return False
+
+
+def refuse_links(base, path):
+    """Stops when a link is anywhere on `path` below the folder `base`: a command that writes or
+    deletes there would do it where the link leads, and a project that is cloned can bring a
+    `target` that leads to a folder of yours. The links of `base` and above are the user's own."""
+    here = Path(base)
+    for part in Path(path).relative_to(base).parts:
+        here = here / part
+        if is_link(here):
+            die("%s is a link, and this command writes and deletes below it, so it would do that "
+                "where the link leads. Remove the link, or name another folder with --target-dir" % here)
+
+
+def target_dir(project, args, check=True):
+    """The target folder: --target-dir (taken as the person's own choice), else `target` of the
+    project, which must have no link on its path unless `check` is off (`clean` only unlinks)."""
+    if getattr(args, "target_dir", None):
+        return Path(args.target_dir).resolve()
+    target = project.folder / "target"
+    if check:
+        refuse_links(project.folder, target)
+    return target
 
 
 def load_project(args):
@@ -6659,15 +6692,18 @@ def _same_drive(path):
 
 def cmd_clean(args):
     project = load_project_for_clean(args)
-    target = target_dir(project, args)
+    target = target_dir(project, args, check=False)  # it removes a link, never what it leads to
     if args.release:
         target = target / "release"
     if not target.exists() and not target.is_symlink():
         say("Removed", "0 files", False)
         return
     files, size = 0, 0
-    if target.is_symlink() or not target.is_dir():
-        target.unlink()
+    if is_link(target) or not target.is_dir():
+        if os.name == "nt" and is_link(target) and not target.is_symlink():
+            os.rmdir(target)  # a junction: removes it, not what it leads to
+        else:
+            target.unlink()
     else:
         for path in target.rglob("*"):
             if path.is_file() and not path.is_symlink():
