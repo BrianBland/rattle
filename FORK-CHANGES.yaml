@@ -1023,3 +1023,5 @@ files:
   - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "`os-unproved` is an `unproved` module of `std`: it makes the calls that start a program (#12)"}
   - {"path": "rattle/library/std/src/os.rt", "change": "edited", "why": "`pub mod unproved;`, the calls that start a program (#12)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Says that starting another program is outside every guarantee (#12)"}
+  - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "`mod launch` and the three streams of a `Child` (#12)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "What `Command` does now, and what has no proof (#12)"}
