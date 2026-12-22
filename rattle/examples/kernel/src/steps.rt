@@ -4,13 +4,28 @@
 //! The steps of evaluation that ask nothing of the context: β, a field of a literal, and a cube at dimensions. Each is proved to be a step of
 //! `specs/Computes.antt`.
 
-use crate::term::{apply, instantiate_all, Label, T, Term};
+use crate::term::{apply, instantiate, instantiate_all, Label, T, Term};
 
 ghost { use Rattle.kernel.specs.Trees as trees };
 ghost { from Rattle.kernel.specs.Substitution use replace, values };
 ghost { from Rattle.kernel.specs.Computes use Component, Computes, applied };
 ghost { from std.List use reverse };
 ghost { from std.Option use some };
+
+/// The step of a term that needs nothing computed before it, if it is one: a `let`, a term with its type, and `out_s` of an `in_s`.
+pub fn at_once(t: &T) -> Option<T>
+    ensures { (u : trees.Tree) → result ≡ some u → Computes t.now u }
+{
+    match &t.term {
+        Term::Let(_, value, body) => Some(instantiate(body, value)),
+        Term::The(_, value) => Some(value.clone()),
+        Term::Out(e) => match &e.term {
+            Term::In(value) => Some(value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 /// The body of as many λ as there are arguments, with these for the variables, and the arguments that are left. It aborts at a term with a loose
 /// variable, which evaluation never meets.

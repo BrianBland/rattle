@@ -99,7 +99,7 @@ its variables reach, are an invariant of the type, and `proofs/Substitution.antt
 substitution of levels in a term (that of a single level is proved), and whether a value has loose variables of its own, which would need renumbering and which no caller but `beta` is proved to avoid.
 
 `specs/Computes.antt` transcribes the β rules (P1, P3, P4, J5, J6) and those of `let` and `the` (Δ2) as a relation between terms. In `src/steps.rt`, β at any number of arguments, a field of a
-literal and a cube at dimensions are proved to be such steps. It is a claim about terms without their types. Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
+literal, a cube at dimensions, `out_s` of an `in_s`, `let` and `the` are proved to be such steps. It is a claim about terms without their types. Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
 definitions, and has the Kan operations' and the eliminators' rules besides.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example

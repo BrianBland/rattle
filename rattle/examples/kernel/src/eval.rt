@@ -9,7 +9,7 @@ use crate::level::Level;
 use crate::native::{Numbers, Operation};
 use crate::scope::Fault;
 use crate::signature::Constructor;
-use crate::steps::{beta, component, cube_at, under_dimensions};
+use crate::steps::{at_once, beta, component, cube_at, under_dimensions};
 use crate::term::{apply, at, at_levels, free, instantiate, instantiate_all, is_same_text, Label, node, proj, T, Term, unwind};
 use crate::universe::{Composite, VType};
 use std::collections::HashMap;
@@ -498,6 +498,9 @@ impl Kernel {
     }
 
     fn core_step(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
+        if let Some(next) = at_once(t) {
+            return Ok(Ok(next));
+        }
         let next = match &t.term {
             Term::App(_, _) => match self.application(t, unfolds)? {
                 Ok(next) => next,
@@ -514,8 +517,6 @@ impl Kernel {
                     _ => return Ok(Err(proj(&head, *label))),
                 }
             }
-            Term::Let(_, value, body) => instantiate(body, value),
-            Term::The(_, value) => value.clone(),
             Term::System(rows) => match self.live(rows) {
                 Some(value) => value,
                 None => panic!("a system none of whose faces holds"),

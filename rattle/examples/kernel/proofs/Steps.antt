@@ -9,9 +9,9 @@ use Rattle.kernel.crate.needs as needs
 from Rattle.kernel.crate.proofs.Substitution use unchanged
 from Rattle.kernel.crate.proofs.Together use Closed, together
 from Rattle.kernel.specs.Computes use
-    Component, Computes, F6_app, F6_reflexive, F6_transitive, J5_β, P1_β, P4_β, applied, cubes, here, later
+    Component, Computes, F6_app, F6_reflexive, F6_transitive, J5_β, J6_β, P1_β, P4_β, applied, cubes, here, later, Δ2_2, Δ2_4
 from Rattle.kernel.specs.Substitution use loose_of, replace, values
-from Rattle.kernel.specs.Trees use Tree, app, at_dimensions, cube, field, fields_of, lam, lam_proof, trees_of
+from Rattle.kernel.specs.Trees use Tree, app, at_dimensions, cube, define, extent_in, extent_out, field, fields_of, lam, lam_proof, the, trees_of
 from native.List use drop, get_elem?, length, take
 from std.List use List, [], append-nil, append_assoc, reverse, reverse-append, reverse-cons, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -40,6 +40,26 @@ left : (l : List Tree) (k : ℕ) {x : Tree} → get_elem? l k ≡ some x → dro
 left [] k found = grind
 left (y ∷ l) zero found = grind
 left (y ∷ l) (suc k) found = left l k found
+
+pub steps-at_once-returns {𝓁} : needs.steps-at_once-returns-goal {𝓁}
+steps-at_once-returns known = λ u same.
+    elim known.match-term.branch
+      [ inl way ↦
+          let is : known.args.t.now ≡ define way.in-Let.field-0 way.in-Let.field-1 way.in-Let.field-2 = grind_qf in
+          let gives : replace (values [ way.in-Let.field-1 ]) 0 way.in-Let.field-2 ≡ u = grind_qf in
+          subst (λ (t : Tree). Computes t u) (sym is) (subst (Computes (define way.in-Let.field-0 way.in-Let.field-1 way.in-Let.field-2)) gives Δ2_2)
+      | inr (inl way) ↦
+          let is : known.args.t.now ≡ the way.in-The.field-0 u = grind_qf in
+          subst (λ (t : Tree). Computes t u) (sym is) Δ2_4
+      | inr (inr (inl way)) ↦
+          elim way.match-term-in-Out.branch
+            [ inl deep ↦
+                let is : known.args.t.now ≡ extent_out (extent_in u) = grind_qf in
+                subst (λ (t : Tree). Computes t u) (sym is) J6_β
+            | inr deep ↦ absurd grind_qf
+            ]
+      | inr (inr (inr way)) ↦ absurd grind_qf
+      ]
 
 pub steps-beta-loop-k-init {𝓁} : needs.steps-beta-loop-k-init-goal {𝓁}
 steps-beta-loop-k-init known =
