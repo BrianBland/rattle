@@ -40,6 +40,7 @@ pub struct App {
     pub(crate) min: u32,
     pub(crate) max: u32,
     pub(crate) region: String,
+    pub(crate) data: Option<String>,
 }
 
 fn is_label(name: &str) -> bool {
@@ -72,6 +73,7 @@ impl App {
             min: 1,
             max: 3,
             region: "iad".to_string(),
+            data: None,
         })
     }
 
@@ -111,6 +113,20 @@ impl App {
         }
         self.min = min;
         self.max = max;
+        Ok(self)
+    }
+
+    /// A directory that the app writes to, such as `/data` of the `notes` image.
+    /// The rest of the filesystem stays read-only. ECS, its OpenTofu file and
+    /// Kubernetes mount an empty volume there, which is lost with the instance.
+    /// On Fargate the image has to declare the directory as a `VOLUME` and own it
+    /// by the user that the program runs as, or the program cannot write there.
+    pub fn data(mut self, dir: &str) -> Result<App, DeployError> {
+        let fine = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
+        if !dir.starts_with('/') || dir.len() < 2 || dir.contains("..") || !dir.chars().all(fine) {
+            return Err(DeployError::BadPath(dir.to_string()));
+        }
+        self.data = Some(dir.to_string());
         Ok(self)
     }
 

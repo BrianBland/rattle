@@ -88,6 +88,13 @@ pub fn gcp_hcl(app: &App) -> String {
 pub fn aws_hcl(app: &App) -> Result<String, DeployError> {
     let (cpu, mem) = fargate_size(app.memory_mb)?;
     let desired = app.min.max(1);
+    let (volume, mount) = match &app.data {
+        Some(dir) => (
+            "\n\x20 volume {\n\x20   name = \"data\"\n\x20 }",
+            format!("\n\x20   mountPoints            = [{{ sourceVolume = \"data\", containerPath = \"{dir}\" }}]"),
+        ),
+        None => ("", String::new()),
+    };
     Ok(format!(
         "terraform {{\n\
          \x20 required_version = \">= 1.6\"\n\
@@ -126,7 +133,7 @@ pub fn aws_hcl(app: &App) -> Result<String, DeployError> {
          \x20 network_mode             = \"awsvpc\"\n\
          \x20 requires_compatibilities = [\"FARGATE\"]\n\
          \x20 cpu                      = \"{cpu}\"\n\
-         \x20 memory                   = \"{mem}\"\n\
+         \x20 memory                   = \"{mem}\"{volume}\n\
          \x20 container_definitions = jsonencode([{{\n\
          \x20   name                   = \"{name}\"\n\
          \x20   image                  = \"{image}\"\n\
@@ -134,7 +141,7 @@ pub fn aws_hcl(app: &App) -> Result<String, DeployError> {
          \x20   user                   = \"65534:65534\"\n\
          \x20   readonlyRootFilesystem = true\n\
          \x20   portMappings           = [{{ containerPort = {port}, protocol = \"tcp\" }}]\n\
-         \x20   environment            = [{{ name = \"PORT\", value = \"{port}\" }}]\n\
+         \x20   environment            = [{{ name = \"PORT\", value = \"{port}\" }}]{mount}\n\
          \x20 }}])\n\
          }}\n\n\
          resource \"aws_ecs_service\" \"{name}\" {{\n\

@@ -14,6 +14,7 @@ $STACK_OUT/deploy iac-gcp notes ghcr.io/you/notes:1.0 > main.tf   # also iac-aws
 $STACK_OUT/deploy cloud-scheduler nightly my-gcp-project "0 2 * * *" https://example.com/run > job.json && curl -fsS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" -d @job.json "https://cloudscheduler.googleapis.com/v1/projects/my-gcp-project/locations/us-central1/jobs"
 $STACK_OUT/deploy eventbridge nightly "0 2 * * *" LAMBDA_ARN ROLE_ARN > schedule.json && aws scheduler create-schedule --cli-input-json file://schedule.json
 $STACK_OUT/deploy cloudfront docs > site.json && aws cloudformation deploy --template-file site.json --stack-name docs   # then copy the site into the BucketName output
+$STACK_OUT/deploy ecs notes IMAGE /data > task.json   # the notes image writes its database: an empty volume at /data (also iac-aws, kubernetes)
 ```
 
 On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted and health checks run on the ALB target group against the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
@@ -55,6 +56,19 @@ let workflow = actions::gcp_workflow_yaml(&ci);
 | Fly and Cloud Run: TLS ends in front, `min 0` lets them stop when idle | These hosts run the image's own user, which `cloud` makes non-root |
 | A name, image, path or region that could break out of its place is refused | Nothing from a caller can add a key to the file |
 | Every name, image, path and region is written in double quotes | YAML would read a bare `true`, `null` or `12345` as a boolean, null or number, and refuse a bare `-` or `x:` |
+
+## What has run on AWS
+
+On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/README.md), run from a fork's GitHub Actions with an OIDC role (no stored key):
+
+| File | What happened |
+|---|---|
+| `iac-aws notes IMAGE /data` | `tofu apply` made the ECR repository, ECS cluster, task definition and service |
+| `aws_workflow_yaml` | built the image, pushed it to ECR and moved the service to it; `/health` answered 200 |
+| `kubernetes notes IMAGE /data` | applied to a one-node EKS cluster; the rollout finished and `/health` answered 200 |
+| `eventbridge` | the schedule invoked a Lambda function every minute |
+
+The workflow ran as written, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run.
 
 No file here ever holds a secret. Keep secrets in the host (`fly secrets`, Secret Manager, a Kubernetes Secret).
 

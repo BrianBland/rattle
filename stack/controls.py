@@ -1509,6 +1509,12 @@ CONTROLS = [
     ("deploy", "deploy/src/static_site.rs",
      '"RestrictPublicBuckets": true', '"RestrictPublicBuckets": false',
      "a_static_site_keeps_its_bucket_private"),
+    ("deploy", "deploy/src/kubernetes.rs",
+     "emptyDir: {}\\n", "",
+     "a_data_directory_is_an_empty_volume_and_the_rest_stays_read_only"),
+    ("deploy", "deploy/src/app.rs",
+     'dir.contains("..") || ', "",
+     "a_data_directory_that_is_not_a_plain_absolute_path_is_refused"),
     # aws deploy controls end
     ("deploy", 'deploy/src/cloud_run.rs',
      'location: \\"{region}\\"', 'location: {region}',

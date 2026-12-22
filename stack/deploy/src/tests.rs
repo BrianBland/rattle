@@ -787,3 +787,25 @@ fn a_static_site_keeps_its_bucket_private() {
         assert_eq!(static_site::cloudfront_template(name), None, "{name:?}");
     }
 }
+
+#[test]
+fn a_data_directory_is_an_empty_volume_and_the_rest_stays_read_only() {
+    let app = notes().data("/data").unwrap();
+    let ecs = ecs::task_definition_json(&app).unwrap();
+    assert!(ecs.contains("\"containerPath\": \"/data\""), "{ecs}");
+    assert!(ecs.contains("\"volumes\": [") && ecs.contains("\"readonlyRootFilesystem\": true"), "{ecs}");
+    let tofu = iac::aws_hcl(&app).unwrap();
+    assert!(tofu.contains("volume {") && tofu.contains("containerPath = \"/data\""), "{tofu}");
+    let kube = kubernetes::manifest_yaml(&app);
+    assert!(kube.contains("mountPath: \"/data\"") && kube.contains("emptyDir: {}"), "{kube}");
+    for file in [ecs::task_definition_json(&notes()).unwrap(), iac::aws_hcl(&notes()).unwrap(), kubernetes::manifest_yaml(&notes())] {
+        assert!(!file.contains("volume") && !file.contains("mountPoints"), "{file}");
+    }
+}
+
+#[test]
+fn a_data_directory_that_is_not_a_plain_absolute_path_is_refused() {
+    for dir in ["", "/", "data", "/a/../b", "/a b", "/a\"b", "/a\n"] {
+        assert!(notes().data(dir).is_err(), "{dir:?}");
+    }
+}
