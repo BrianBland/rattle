@@ -177,7 +177,7 @@ mod _ (w : PointerSize) where
               then_option (norm_annotated ty x.1) λ v.
                 then_option (norm_tail ct ((name, v) ∷ nenv) x.2 rest) λ tr. some (prepend x.0 tr)
       norm_tail _ _ _ _ = none
-    
+
       pub norm_tail_expr : CoreType → NEnv → ℕ → Ast Sort.expr → Option Tree
       norm_tail_expr ct nenv n (Ast.if_else test on_true on_false) =
           then_option (norm_expr nenv n test) λ x.
@@ -187,7 +187,7 @@ mod _ (w : PointerSize) where
       norm_tail_expr ct nenv n (Ast.block statements) = norm_tail ct nenv n statements
       norm_tail_expr ct nenv n e =
           then_option (norm_expr nenv n e) λ x. then_option (norm_settle ct x.1) λ o. some (leaf x.0 o)
-    
+
       pub norm_tail_else : CoreType → NEnv → ℕ → Ast (Sort.maybe Sort.expr) → Option Tree
       norm_tail_else ct nenv n (Ast.some e) = norm_tail_expr ct nenv n e
       norm_tail_else _ _ _ _ = none

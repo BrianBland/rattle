@@ -1,0 +1,4 @@
+# Written by the tools in this folder, which compare them byte for byte.
+validate/src/T?Tests.txt -whitespace
+validate/src/T?Mir.antt -whitespace
+**/data/*.kernel.txt -whitespace
