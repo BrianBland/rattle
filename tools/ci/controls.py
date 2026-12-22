@@ -149,6 +149,37 @@ CONTROLS = [
     (CI + "timings.py", "            tests[current] = tests.get(current, 0) + int(m.group(1))", "            pass",
      "test_timings", "test_the_tests_of_each_program_are_counted_for_the_cutting_of_long_ones"),
     # --- workflow_rules.py
+    # Any mention of the guard counts, whatever stands beside it.
+    (CI + "workflow_rules.py", '    if "||" in text or "!(" in text or "#" in text:\n        return False\n    return any(term.strip() in GUARDS for term in text.split("&&"))',
+     "    return any(g in text for g in GUARDS)",
+     "test_workflow_rules", ("test_a_guard_with_an_or_beside_it_is_refused", "test_a_guard_under_a_not_is_refused",
+                             "test_a_guard_in_a_comment_is_refused", "test_a_guard_that_is_part_of_another_term_is_refused")),
+    # The guard may be any part of the condition, not one whole term.
+    (CI + "workflow_rules.py", '    return any(term.strip() in GUARDS for term in text.split("&&"))', '    return any(g in text for g in GUARDS)',
+     "test_workflow_rules", "test_a_guard_that_is_part_of_another_term_is_refused"),
+    # `permissions: write-all` and an inline map pass.
+    (CI + "workflow_rules.py", '        if p and p.group(1) != "{}":', "        if False:",
+     "test_workflow_rules", "test_write_all_and_an_inline_map_are_refused"),
+    # A quoted `write` is not a write.
+    (CI + "workflow_rules.py", '["\']?write["\']?', "write",
+     "test_workflow_rules", "test_a_quoted_write_is_still_a_write"),
+    # An input in brackets or through format() reaches a script.
+    (CI + "workflow_rules.py", r"(\binputs\s*[.\[]|\bformat\s*\()", r"(\binputs\s*\.)",
+     "test_workflow_rules", "test_an_input_spelled_with_brackets_or_through_format_is_refused"),
+    # --- lanes.py: a report that did not happen is not reported as done
+    (CI + "lanes.py", '    if code != 0:\n        raise RuntimeError(f"{what}', '    if False:\n        raise RuntimeError(f"{what}',
+     "test_lanes", ("test_a_failed_comment_on_a_red_lane_is_an_error_not_a_report", "test_a_failed_close_is_an_error_not_a_report",
+                    "test_a_failed_comment_on_a_green_lane_is_an_error_and_closes_nothing")),
+    (CI + "lanes.py", '            must("could not comment on the issue", gh("issue", "comment", str(number), "--repo", repo, "--body", text, runner=runner))',
+     '            (lambda r: r)(gh("issue", "comment", str(number), "--repo", repo, "--body", text, runner=runner))',
+     "test_lanes", "test_a_failed_comment_on_a_red_lane_is_an_error_not_a_report"),
+    # --- the lanes' report jobs
+    (".github/workflows/platforms.yml", "github.ref == 'refs/heads/main' && github.event_name", "github.event_name",
+     "test_lanes", "test_a_report_job_runs_only_for_main"),
+    (".github/workflows/stack-cloud.yml", "github.ref == 'refs/heads/main' && github.event_name", "github.event_name",
+     "test_lanes", "test_a_report_job_runs_only_for_main"),
+    (".github/workflows/platforms.yml", '["success", "failure", "cancelled"]', '["success", "failure"]',
+     "test_lanes", "test_a_report_job_runs_when_the_lane_was_cancelled_and_says_what_to_do_then"),
     (CI + "workflow_rules.py", r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$"', r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{7,40}$"',
      "test_workflow_rules", "test_an_action_pinned_to_a_short_commit_is_refused"),
     (CI + "workflow_rules.py", 'for forbidden in ("pull_request_target", "workflow_run"):', 'for forbidden in ("workflow_run",):',
