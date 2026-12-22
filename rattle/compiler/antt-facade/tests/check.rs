@@ -297,7 +297,8 @@ pub few : Few\nfew = both none (some 7)";
     }
     let constants = ["LIMIT", "«LIMIT»", "MAX_2", "-LIMIT", "u8::MAX", "types::LIMIT", "Color::Red"];
     let literals = ["1u8", "-1", "-1i8", "2f64", "1e5", "'a'"];
-    for name in constants.into_iter().chain(literals) {
+    let operations = ["n+1", "x∷rest"];
+    for name in constants.into_iter().chain(literals).chain(operations) {
         for pattern in [
             format!("specs.some {name}"),
             format!("specs.both _ (specs.some {name})"),
@@ -311,6 +312,28 @@ pub few : Few\nfew = both none (some 7)";
     check_beside(specs, "elim specs.few [ specs.some n ↦ specs.LIMIT | _ ↦ 1 ]").unwrap();
     let error = matching("specs.some 7").unwrap_err();
     assert!(!error.message().contains("match anything"), "{error:?}");
+}
+
+#[test]
+fn rejects_a_value_that_a_let_would_bind() {
+    let specs = "pub LIMIT : ℕ\nLIMIT = 2\n
+pub record Pair : Type 0 where\n  pub first : ℕ\n  pub second : ℕ\n
+pub pair : Pair\npair = record { first = 1 ; second = 2 }";
+    let taking = |pattern: &str| {
+        let text = format!("let record {{ first = {pattern} ; second = n }} = specs.pair in specs.LIMIT");
+        check_beside(specs, &text)
+    };
+
+    for name in ["m", "_", "M", "Limit", "0<n", "n'"] {
+        taking(name).unwrap();
+    }
+    for name in ["LIMIT", "Hue::Warm", "1u8", "-1", "'a'", "n+1"] {
+        let error = taking(name).unwrap_err();
+        assert!(error.message().contains("match anything"), "{error:?}");
+    }
+
+    // A name after `let` is no pattern, even in capitals, and nor is a field's.
+    check_beside(specs, "let LIMIT = specs.LIMIT in LIMIT").unwrap();
 }
 
 fn check_cases(is_open: bool, imported: &str, cases: &str) -> Result<Vec<u8>, Error> {

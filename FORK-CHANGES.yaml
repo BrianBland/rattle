@@ -959,3 +959,6 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "The test of the edition note"}
   - {"path": "rattle/compiler/cli/rattle/proofs/Invariants.antt", "change": "edited", "why": "The loop over the crates with no edition"}
   - {"path": "rattle/compiler/cli/rattle/proofs/Invariants/Build.antt", "change": "edited", "why": "The loop over the crates with no edition"}
+  - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
+  - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
+  - {"path": "rattle/compiler/antt-facade/tests/check.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let` and an operator without spaces"}

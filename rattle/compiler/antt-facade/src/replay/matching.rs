@@ -17,7 +17,7 @@ const SUFFIXES: [&str; 14] = [
 ];
 
 impl<'t> Replay<'_, '_, '_, 't> {
-    /// `texts` is where the authors' text with cases lies. antt gives no warning, since it doesn't know the code's
+    /// `texts` is where the authors' text with cases or a `let` lies. antt gives no warning, since it doesn't know the code's
     /// constants and literals.
     pub(super) fn check_matches(&self, built: &Built<'t>, texts: &[Span]) -> Result<(), Refusal> {
         if texts.is_empty() {
@@ -28,23 +28,27 @@ impl<'t> Replay<'_, '_, '_, 't> {
         let is_written = |at: Span| texts.iter().any(|it| it.covers(at));
         let mut variables = built.pattern_variables(&self.names).into_iter();
         let value = variables.find(|it| {
-            it.by == BoundBy::Match && reads_as_a_value(&it.name) && is_written(it.at)
+            matches!(it.by, BoundBy::Match | BoundBy::Let) && reads_as_a_value(&it.name) && is_written(it.at)
         });
         value.map_or(Ok(()), |PatternVariable { at, name, .. }| {
             let message = format!(
                 "`{name}` would match anything in a pattern; compare with it by `≡`, write a variant's path, \
-                 or rename a variable"
+                 put spaces around an operator, or rename a variable"
             );
             Err(Refusal::new(at, message))
         })
     }
 }
 
-/// Like `LIMIT`, `-1`, `1u8`, `'a'` and `u8::MAX`. antt takes each for one name.
+/// Like `LIMIT`, `-1`, `1u8`, `'a'`, `u8::MAX`, `x∷[]` and `n+1`. antt takes each for one name.
 fn reads_as_a_value(name: &str) -> bool {
     let positive = name.strip_prefix('-').unwrap_or(name);
     let is_quoted = name.len() > 2 && name.starts_with('\'') && name.ends_with('\'');
-    is_in_capitals(positive) || is_a_number(positive) || is_quoted || name.contains("::")
+    is_in_capitals(positive)
+        || is_a_number(positive)
+        || is_quoted
+        || name.contains("::")
+        || joins_two(name)
 }
 
 /// A single capital is as likely a variable.
@@ -52,6 +56,11 @@ fn is_in_capitals(name: &str) -> bool {
     let is_in_one = |it: char| it.is_ascii_uppercase() || it.is_ascii_digit() || it == '_';
     let begins_one = name.starts_with(|it: char| it.is_ascii_uppercase());
     name.len() > 1 && begins_one && name.chars().all(is_in_one)
+}
+
+/// An operator without spaces around it is a part of the name.
+fn joins_two(name: &str) -> bool {
+    name.contains(['∷', '+']) && name.chars().count() > 1
 }
 
 /// `0<n` and `2n` are good names for variables.
