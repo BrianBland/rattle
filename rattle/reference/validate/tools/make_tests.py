@@ -6,7 +6,7 @@
 Reads the MIR functions that tools/kernel_to_antt.py wrote, makes the mutants of each (a changed constant, swapped
 operands of a non-commutative operator, a changed operator, a dropped assignment, swapped branches of a `cond`), and
 writes OUT_PREFIX + 'Mutants.antt' (the mutants as MIR functions) and OUT_PREFIX + 'Tests.antt' (one Bool per function
-and per mutant: what `check_text` says), plus OUT_PREFIX + 'Tests.txt' (names and what each mutant changed)."""
+and per mutant: what `check_text_tree` says), plus OUT_PREFIX + 'Tests.txt' (names and what each mutant changed)."""
 import re, sys
 
 mirs, text_name, text_mod, mir_mod, prefix, first = sys.argv[1:7]
@@ -81,12 +81,12 @@ for idx, name in enumerate(names):
     assert d.endswith(' }')
     ms = mutants(body)
     item = int(first) + idx
-    test_lines.append('abbrev pub ok_%s : Bool\nok_%s = check_text %s %d %s\n' % (name, name, text_name, item, name))
+    test_lines.append('abbrev pub ok_%s : Bool\nok_%s = check_text_tree %s %d %s\n' % (name, name, text_name, item, name))
     info.append((name, 'ok_%s' % name, 'function', ''))
     for k, (what, nb) in enumerate(ms):
         mn = '%s_m%d' % (name, k)
         mut_lines.append('abbrev pub %s : Mir.Function\n%s = %s\n' % (mn, mn, d[:bi] + nb + ' }'))
-        test_lines.append('abbrev pub ok_%s : Bool\nok_%s = check_text %s %d %s\n' % (mn, mn, text_name, item, mn))
+        test_lines.append('abbrev pub ok_%s : Bool\nok_%s = check_text_tree %s %d %s\n' % (mn, mn, text_name, item, mn))
         info.append((name, 'ok_%s' % mn, 'mutant', what))
 
 head = '-- Copyright 2026 Open Rattle contributors\n-- SPDX-License-Identifier: Apache-2.0\n\n-- Written by tools/make_tests.py.\n'
@@ -94,7 +94,7 @@ with open(prefix + 'Mutants.antt', 'w', encoding='utf-8', newline='\n') as f:
     f.write(head + 'use RattleLanguage.Syntax as Mir\nfrom std.List use List, [], \u25cc\u2237\u25cc\n\n' + '\n'.join(mut_lines))
 mutmod = prefix.split('/')[-1] + 'Mutants'
 with open(prefix + 'Tests.antt', 'w', encoding='utf-8', newline='\n') as f:
-    f.write(head + 'from RattleValidate.Check use check_text\n')
+    f.write(head + 'from RattleValidate.CheckTree use check_text_tree\n')
     f.write('from RattleValidate.%s use %s\n' % (mir_mod, ', '.join(names)))
     allm = [l.split(' ')[2] for l in mut_lines if l.startswith('abbrev')]
     f.write('from RattleValidate.%s use %s\n' % (mutmod, ', '.join(allm)))

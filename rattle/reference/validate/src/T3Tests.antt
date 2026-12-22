@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Written by tools/make_tests.py.
-from RattleValidate.Check use check_text
+from RattleValidate.CheckTree use check_text_tree
 from RattleValidate.T3Mir use callee, calls, shifted, casted, looped
 from RattleValidate.T3Mutants use callee_m0, callee_m1, callee_m2, shifted_m0, casted_m0, casted_m1, looped_m0, looped_m1, looped_m2, looped_m3, looped_m4, looped_m5, looped_m6, looped_m7, looped_m8, looped_m9, looped_m10
 from RattleValidate.T3Text use t3_text
@@ -10,70 +10,70 @@ from std.Bool use Bool
 from std.List use List, [], ◌∷◌
 
 abbrev pub ok_callee : Bool
-ok_callee = check_text t3_text 1 callee
+ok_callee = check_text_tree t3_text 1 callee
 
 abbrev pub ok_callee_m0 : Bool
-ok_callee_m0 = check_text t3_text 1 callee_m0
+ok_callee_m0 = check_text_tree t3_text 1 callee_m0
 
 abbrev pub ok_callee_m1 : Bool
-ok_callee_m1 = check_text t3_text 1 callee_m1
+ok_callee_m1 = check_text_tree t3_text 1 callee_m1
 
 abbrev pub ok_callee_m2 : Bool
-ok_callee_m2 = check_text t3_text 1 callee_m2
+ok_callee_m2 = check_text_tree t3_text 1 callee_m2
 
 abbrev pub ok_calls : Bool
-ok_calls = check_text t3_text 2 calls
+ok_calls = check_text_tree t3_text 2 calls
 
 abbrev pub ok_shifted : Bool
-ok_shifted = check_text t3_text 3 shifted
+ok_shifted = check_text_tree t3_text 3 shifted
 
 abbrev pub ok_shifted_m0 : Bool
-ok_shifted_m0 = check_text t3_text 3 shifted_m0
+ok_shifted_m0 = check_text_tree t3_text 3 shifted_m0
 
 abbrev pub ok_casted : Bool
-ok_casted = check_text t3_text 4 casted
+ok_casted = check_text_tree t3_text 4 casted
 
 abbrev pub ok_casted_m0 : Bool
-ok_casted_m0 = check_text t3_text 4 casted_m0
+ok_casted_m0 = check_text_tree t3_text 4 casted_m0
 
 abbrev pub ok_casted_m1 : Bool
-ok_casted_m1 = check_text t3_text 4 casted_m1
+ok_casted_m1 = check_text_tree t3_text 4 casted_m1
 
 abbrev pub ok_looped : Bool
-ok_looped = check_text t3_text 5 looped
+ok_looped = check_text_tree t3_text 5 looped
 
 abbrev pub ok_looped_m0 : Bool
-ok_looped_m0 = check_text t3_text 5 looped_m0
+ok_looped_m0 = check_text_tree t3_text 5 looped_m0
 
 abbrev pub ok_looped_m1 : Bool
-ok_looped_m1 = check_text t3_text 5 looped_m1
+ok_looped_m1 = check_text_tree t3_text 5 looped_m1
 
 abbrev pub ok_looped_m2 : Bool
-ok_looped_m2 = check_text t3_text 5 looped_m2
+ok_looped_m2 = check_text_tree t3_text 5 looped_m2
 
 abbrev pub ok_looped_m3 : Bool
-ok_looped_m3 = check_text t3_text 5 looped_m3
+ok_looped_m3 = check_text_tree t3_text 5 looped_m3
 
 abbrev pub ok_looped_m4 : Bool
-ok_looped_m4 = check_text t3_text 5 looped_m4
+ok_looped_m4 = check_text_tree t3_text 5 looped_m4
 
 abbrev pub ok_looped_m5 : Bool
-ok_looped_m5 = check_text t3_text 5 looped_m5
+ok_looped_m5 = check_text_tree t3_text 5 looped_m5
 
 abbrev pub ok_looped_m6 : Bool
-ok_looped_m6 = check_text t3_text 5 looped_m6
+ok_looped_m6 = check_text_tree t3_text 5 looped_m6
 
 abbrev pub ok_looped_m7 : Bool
-ok_looped_m7 = check_text t3_text 5 looped_m7
+ok_looped_m7 = check_text_tree t3_text 5 looped_m7
 
 abbrev pub ok_looped_m8 : Bool
-ok_looped_m8 = check_text t3_text 5 looped_m8
+ok_looped_m8 = check_text_tree t3_text 5 looped_m8
 
 abbrev pub ok_looped_m9 : Bool
-ok_looped_m9 = check_text t3_text 5 looped_m9
+ok_looped_m9 = check_text_tree t3_text 5 looped_m9
 
 abbrev pub ok_looped_m10 : Bool
-ok_looped_m10 = check_text t3_text 5 looped_m10
+ok_looped_m10 = check_text_tree t3_text 5 looped_m10
 
 abbrev pub results : List Bool
 results = ok_callee ∷ ok_callee_m0 ∷ ok_callee_m1 ∷ ok_callee_m2 ∷ ok_calls ∷ ok_shifted ∷ ok_shifted_m0 ∷ ok_casted ∷ ok_casted_m0 ∷ ok_casted_m1 ∷ ok_looped ∷ ok_looped_m0 ∷ ok_looped_m1 ∷ ok_looped_m2 ∷ ok_looped_m3 ∷ ok_looped_m4 ∷ ok_looped_m5 ∷ ok_looped_m6 ∷ ok_looped_m7 ∷ ok_looped_m8 ∷ ok_looped_m9 ∷ ok_looped_m10 ∷ []
