@@ -56,6 +56,8 @@ pub mod stream;
 pub use error::{Alert, AlertDescription, AlertLevel, Error, Result};
 
 #[cfg(test)]
+mod proved;
+#[cfg(test)]
 mod builder;
 // The live tests start `openssl`, and Rattle's std has no `process::Child`. Rustc's test build unwinds on a
 // panic and Rattle's aborts, so `panic = "unwind"` keeps this module in the first only.

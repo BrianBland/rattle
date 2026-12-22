@@ -1,0 +1,113 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Facts about the spec of the record protection that need no code: the places of the nonce, the nonce of a sequence
+-- number is never that of another, and in a run of records that each use the sequence number after the last, no
+-- two nonces are the same.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use item
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.tls.specs use After, nonce, padded, xor_bytes
+from native.Bits use bit_xor_cancel_left
+from std.Logic use ◌≢◌
+from RattleGenerated.Prelude use None, Some
+from native.List use length, replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+-- the imports above
+
+-- Xor with the same list on the left is one to one.
+pub xor_bytes_inj : (iv a b : List ℕ) → length a ≡ length iv → length b ≡ length iv → xor_bytes iv a ≡ xor_bytes iv b → a ≡ b
+unfolding xor_bytes
+xor_bytes_inj [] [] [] _ _ _ = refl
+xor_bytes_inj [] [] (y ∷ ys) la lb h = absurd (omega only lb)
+xor_bytes_inj [] (x ∷ xs) _ la lb h = absurd (omega only la)
+xor_bytes_inj (v ∷ vs) [] _ la lb h = absurd (omega only la)
+xor_bytes_inj (v ∷ vs) (x ∷ xs) [] la lb h = absurd (omega only lb)
+xor_bytes_inj (v ∷ vs) (x ∷ xs) (y ∷ ys) la lb h =
+    let head : bit_xor v x ≡ bit_xor v y = cc only h in
+    let tail : xor_bytes vs xs ≡ xor_bytes vs ys = cc only h in
+    let hx : x ≡ y = sym (bit_xor_cancel_left v x) ∙ ap (bit_xor v) head ∙ bit_xor_cancel_left v y in
+    let rest : xs ≡ ys = xor_bytes_inj vs xs ys (omega only la) (omega only lb) tail in
+    rw (hx, rest) refl
+
+-- The sequence number as 12 bytes (4 zeros, then 8) tells the number: two 64-bit numbers with the same bytes are equal.
+pub padded_inj : (n m : ℕ) → n < 18446744073709551616 → m < 18446744073709551616 → padded n ≡ padded m → n ≡ m
+unfolding padded big_endian replicate
+padded_inj n m hn hm h =
+    let d0 : n / 72057594037927936 % 256 ≡ m / 72057594037927936 % 256 = cc only h in
+    let d1 : n / 281474976710656 % 256 ≡ m / 281474976710656 % 256 = cc only h in
+    let d2 : n / 1099511627776 % 256 ≡ m / 1099511627776 % 256 = cc only h in
+    let d3 : n / 4294967296 % 256 ≡ m / 4294967296 % 256 = cc only h in
+    let d4 : n / 16777216 % 256 ≡ m / 16777216 % 256 = cc only h in
+    let d5 : n / 65536 % 256 ≡ m / 65536 % 256 = cc only h in
+    let d6 : n / 256 % 256 ≡ m / 256 % 256 = cc only h in
+    let d7 : n / 1 % 256 ≡ m / 1 % 256 = cc only h in
+    omega only (hn, hm, d0, d1, d2, d3, d4, d5, d6, d7)
+
+pub padded_length : (n : ℕ) → length (padded n) ≡ 12
+unfolding padded big_endian replicate
+padded_length n = refl
+
+pub nonce_inj : (iv : List ℕ) (n m : ℕ) → length iv ≡ 12 → n < 18446744073709551616 → m < 18446744073709551616
+    → nonce iv n ≡ nonce iv m → n ≡ m
+unfolding nonce
+nonce_inj iv n m l hn hm h =
+    padded_inj n m hn hm (xor_bytes_inj iv (padded n) (padded m) (padded_length n ∙ sym l) (padded_length m ∙ sym l) h)
+
+-- The first four bytes of the padded number are zeros, and the next eight are the number.
+pub padded_low : (n k : ℕ) → k < 4 → item (padded n) k ≡ 0
+unfolding padded replicate item
+padded_low n zero h = refl
+padded_low n (suc zero) h = refl
+padded_low n (suc (suc zero)) h = refl
+padded_low n (suc (suc (suc zero))) h = refl
+padded_low n (suc (suc (suc (suc k)))) h = absurd (omega only h)
+
+pub padded_high : (n j : ℕ) → item (padded n) (suc (suc (suc (suc j)))) ≡ item (big_endian 8 n) j
+unfolding padded replicate item
+padded_high n j = refl
+
+-- A byte of the XOR is the XOR of the bytes.
+pub item_xor : (a b : List ℕ) (k : ℕ) → k < length a → length b ≡ length a → item (xor_bytes a b) k ≡ bit_xor (item a k) (item b k)
+unfolding xor_bytes item
+item_xor [] b k h l = absurd (omega only h)
+item_xor (x ∷ a) [] k h l = absurd (omega only l)
+item_xor (x ∷ a) (y ∷ b) zero h l = refl
+item_xor (x ∷ a) (y ∷ b) (suc k) h l = item_xor a b k (omega only h) (omega only l)
+
+pub length_xor : (a b : List ℕ) → length b ≡ length a → length (xor_bytes a b) ≡ length a
+unfolding xor_bytes
+length_xor [] b l = refl
+length_xor (x ∷ a) [] l = absurd (omega only l)
+length_xor (x ∷ a) (y ∷ b) l = ap suc (length_xor a b (omega only l))
+
+-- The counter after the use of n is n + 1, and it exists only while that is a 64-bit number.
+pub after_some : (m n : ℕ) → After (Some m) n → (m ≡ n + 1) × (n + 1 < 18446744073709551616)
+unfolding After
+after_some m n h = (h.1, h.0)
+
+-- ... and when there is none, n was the last number: the counter does not wrap.
+pub after_none : (n : ℕ) → After None n → 18446744073709551616 ≤ n + 1
+unfolding After
+after_none n h =
+    let cases : (n + 1 < 18446744073709551616) ⊎ (18446744073709551616 ≤ n + 1) = omega in
+    elim cases [
+      | inl lt ↦ absurd (h lt)
+      | inr ge ↦ ge
+    ]
+
+-- Two different sequence numbers give two different nonces.
+pub nonce_distinct : (iv : List ℕ) (n m : ℕ) → length iv ≡ 12 → n < 18446744073709551616 → m < 18446744073709551616
+    → n ≢ m → nonce iv n ≢ nonce iv m
+nonce_distinct iv n m l hn hm ne e = ne (nonce_inj iv n m l hn hm e)
+
+-- A record that uses n and leaves `next` as the counter: every number that is used from then on, `m`, is larger, so
+-- its nonce is not that of n.
+pub never_again : (iv : List ℕ) (n k m : ℕ) → length iv ≡ 12 → After (Some k) n → k ≤ m → m < 18446744073709551616
+    → nonce iv n ≢ nonce iv m
+never_again iv n k m l a le hm =
+    let s = after_some k n a in
+    nonce_distinct iv n m l (omega only (s.1, le, hm)) hm (λ e. omega only (e, s.0, le))
