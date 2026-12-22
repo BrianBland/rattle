@@ -152,6 +152,10 @@ class Actions(unittest.TestCase):
     def test_an_input_inside_a_script_is_refused(self):
         self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo ${{ inputs.a }}"))))
 
+    def test_an_input_spelled_with_brackets_or_through_format_is_refused(self):
+        for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}"):
+            self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo " + text))), text)
+
     def test_a_checkout_that_keeps_the_token_is_refused(self):
         bad = ACTION.replace("    - uses: actions/setup-python", f"    - uses: actions/checkout@{SHA} # v7.0.1\n    - uses: actions/setup-python")
         self.assertTrue(any("persist-credentials" in p for p in action_problems(bad)))
@@ -187,6 +191,39 @@ class WritePermission(unittest.TestCase):
     def test_a_guard_that_only_looks_like_one_is_refused(self):
         bad = self.ISSUE.replace("github.event_name != 'pull_request'", "github.event_name == 'pull_request'")
         self.assertTrue(any("can run for a pull request" in p for p in problems(bad, "nightly.yml")))
+
+    def refused(self, condition):
+        bad = self.ISSUE.replace("${{ github.event_name != 'pull_request' }}", condition)
+        return any("can run for a pull request" in p for p in problems(bad, "nightly.yml"))
+
+    def test_a_guard_with_an_or_beside_it_is_refused(self):
+        self.assertTrue(self.refused("${{ github.event_name != 'pull_request' || always() }}"))
+
+    def test_a_guard_under_a_not_is_refused(self):
+        self.assertTrue(self.refused("${{ !(github.event_name != 'pull_request') }}"))
+
+    def test_a_guard_in_a_comment_is_refused(self):
+        self.assertTrue(self.refused("${{ true # github.event_name != 'pull_request' }}"))
+
+    def test_a_guard_that_is_part_of_another_term_is_refused(self):
+        self.assertTrue(self.refused("${{ (github.event_name != 'pull_request') == false }}"))
+
+    def test_a_guard_beside_other_terms_with_and_is_fine(self):
+        self.assertFalse(self.refused("${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}"))
+
+    def test_write_all_and_an_inline_map_are_refused(self):
+        for value in ("write-all", "{ issues: write }", "'write-all'"):
+            bad = GOOD.replace("    permissions:\n      contents: read\n", f"    permissions: {value}\n")
+            self.assertTrue(any("must be `{}` or a block" in p for p in problems(bad)), value)
+
+    def test_an_empty_map_and_a_block_are_fine(self):
+        self.assertEqual([p for p in problems(GOOD) if "must be" in p], [])
+        ok = GOOD.replace("    permissions:\n      contents: read\n", "    permissions: {}\n")
+        self.assertEqual([p for p in problems(ok) if "must be" in p], [])
+
+    def test_a_quoted_write_is_still_a_write(self):
+        bad = GOOD.replace("      contents: read", '      issues: "write"')
+        self.assertTrue(any("write permission issues" in p for p in problems(bad, "ci.yml")))
 
     def test_issues_write_is_allowed_only_to_the_lanes_that_report(self):
         self.assertTrue(any("write permission issues" in p for p in problems(self.ISSUE, "ci.yml")))

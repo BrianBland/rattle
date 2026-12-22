@@ -70,7 +70,8 @@ jobs:
   report:
     name: tell people when the lane is red
     needs: [changed, container]
-    if: ${{ always() && github.event_name != 'pull_request' && contains(fromJSON('["success", "failure"]'), needs.container.result) }}
+    # A lane that runs into its time limit ends in the state the clock gives it, and that is red at night too.
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.container.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -86,8 +87,11 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RESULT: ${{ needs.container.result }}
+          EVENT: ${{ github.event_name }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # a person who cancels a run by hand has not found a fault; a run that the clock cancelled has
+          if [ "$RESULT" = cancelled ] && [ "$EVENT" != schedule ]; then echo "cancelled by hand: nothing to report"; exit 0; fi
           state=red
           if [ "$RESULT" = success ]; then state=green; fi
           python3 -B tools/ci/lanes.py report --repo "$REPO" --title "CI lane red: stack cloud" --state "$state" --url "$URL" --sha "$SHA"

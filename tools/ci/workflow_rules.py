@@ -15,9 +15,10 @@
 7. Every checkout says `persist-credentials: false`.
 8. No `run:` script contains `${{ github.event... }}` or `${{ github.head_ref }}`: text
    that a pull request author chose must reach a script through `env:`.
-9. A job that holds a write permission (except `security-events`, the upload of code scanning), in a workflow that a pull request can start, says in its
-   `if:` that it does not run for a pull request.
-10. The composite actions in `.github/actions/` keep rules 1, 7 and 8, and every `run:` step of one names its `shell:`.
+9. A job that holds a write permission (except `security-events`, the upload of code scanning), in a workflow that a pull request can start, has an
+   `if:` that holds one exact guard (`github.event_name != 'pull_request'`, or `== 'schedule'`, `'workflow_dispatch'`, `'push'`) as a whole
+   `&&` term, and no `||`, `!(` or comment. Every `permissions:` is `{}` or a block, never `write-all` or an inline map.
+10. The composite actions in `.github/actions/` keep rules 1, 7 and 8 (no `inputs.`, `inputs[` or `format(` inside a script), and every `run:` step of one names its `shell:`.
 
 zizmor and actionlint find more; this keeps the few rules that this repository
 depends on even where those tools are not installed, and each rule has a test.
@@ -37,12 +38,28 @@ WRITES = {
     "stack-cloud.yml": {"issues"},
     "tasks.yml": {"issues"},
 }
-NOT_FOR_PR = re.compile(r"github\.event_name\s*(!=\s*'pull_request'|==\s*'(schedule|workflow_dispatch|push)')")
+# The terms of an `if:` that keep a job away from a pull request, each in this exact spelling, joined to the rest by `&&` only.
+GUARDS = {"github.event_name != 'pull_request'", "github.event_name == 'schedule'", "github.event_name == 'workflow_dispatch'",
+          "github.event_name == 'push'"}
 USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)(.*)$")
 PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
-WRITE = re.compile(r"^\s+([\w-]+):\s*write\s*(#.*)?$")
+WRITE = re.compile(r"""^\s+([\w-]+):\s*["']?write["']?\s*(#.*)?$""")
+# `permissions:` with a value on the same line: only `{}` is allowed; anything else (write-all, an inline map) hides a permission.
+PERMISSIONS_INLINE = re.compile(r"^\s*permissions:[ \t]*(\S[^#\n]*?)[ \t]*(#.*)?$")
 NO_TOKEN = re.compile(r"persist-credentials:\s*false")
 UNTRUSTED = re.compile(r"\$\{\{\s*(github\.event\.|github\.head_ref)")
+# In a composite action's script: an input, however it is spelled, and format(), which can carry one in.
+INPUT_IN_SCRIPT = re.compile(r"\$\{\{[^}]*(\binputs\s*[.\[]|\bformat\s*\()")
+
+
+def guarded(condition):
+    """True if this `if:` text holds an exact guard against pull requests and nothing that could undo it:
+    no `||`, no `!(`, no comment, and the guard is one whole `&&` term."""
+    text = " ".join(condition.split())
+    text = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", text)
+    if "||" in text or "!(" in text or "#" in text:
+        return False
+    return any(term.strip() in GUARDS for term in text.split("&&"))
 
 
 def top_level(text):
@@ -141,6 +158,10 @@ def problems(name, text):
         w = WRITE.match(line)
         if w and w.group(1) not in WRITES.get(name, set()):
             out.append(f"{name}:{n}: write permission {w.group(1)} is not allowed in this workflow")
+    for n, line in enumerate(text.splitlines(), 1):
+        p = PERMISSIONS_INLINE.match(line)
+        if p and p.group(1) != "{}":
+            out.append(f"{name}:{n}: `permissions: {p.group(1)}` must be `{{}}` or a block of `scope: level` lines")
     top = top_level(text)
     if "permissions" not in top or top["permissions"][0] != "{}":
         out.append(f"{name}: the top level must say `permissions: {{}}`")
@@ -170,7 +191,7 @@ def problems(name, text):
             # security-events is how code scanning uploads its result; GitHub itself withholds it from a fork's pull request
             writes = [m.group(1) for line in body if (m := WRITE.match(line)) and m.group(1) != "security-events"]
             cond = re.search(r"^    if:(.*(?:\n      .*)*)", block, re.M)
-            if writes and not (cond and NOT_FOR_PR.search(cond.group(1))):
+            if writes and not (cond and guarded(cond.group(1))):
                 out.append(f"{name}: job {job} holds write permission ({', '.join(writes)}) and can run for a pull request")
     return out
 
@@ -189,7 +210,7 @@ def action_problems(name, text):
             out.append(f"{name}:{n}: checkout keeps the token on disk (persist-credentials: false is missing)")
     lines = text.splitlines()
     for n, body in run_blocks(text):
-        if UNTRUSTED.search(body) or re.search(r"\$\{\{\s*inputs\.", body):
+        if UNTRUSTED.search(body) or INPUT_IN_SCRIPT.search(body):
             out.append(f"{name}:{n}: a run script reads an input or event text directly; pass it through env:")
         start = n - 1
         while start > 0 and not re.match(r"^\s*-\s", lines[start]):

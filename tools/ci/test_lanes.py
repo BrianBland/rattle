@@ -92,6 +92,22 @@ class Report(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             L.report("o/r", "t", "red", "u", SHA, Fake(fail=["issue list"]))
 
+    def test_a_failed_comment_on_a_red_lane_is_an_error_not_a_report(self):
+        run = Fake(issues=[{"number": 4, "title": "T"}], fail=["issue comment"])
+        with self.assertRaises(RuntimeError):
+            L.report("o/r", "T", "red", "u", SHA, runner=run)
+
+    def test_a_failed_close_is_an_error_not_a_report(self):
+        run = Fake(issues=[{"number": 4, "title": "T"}], fail=["issue close"])
+        with self.assertRaises(RuntimeError):
+            L.report("o/r", "T", "green", "u", SHA, runner=run)
+
+    def test_a_failed_comment_on_a_green_lane_is_an_error_and_closes_nothing(self):
+        run = Fake(issues=[{"number": 4, "title": "T"}], fail=["issue comment"])
+        with self.assertRaises(RuntimeError):
+            L.report("o/r", "T", "green", "u", SHA, runner=run)
+        self.assertFalse(any(c[:2] == ["issue", "close"] for c in run.calls))
+
     def test_a_failed_creation_is_an_error(self):
         with self.assertRaises(RuntimeError):
             L.report("o/r", "t", "red", "u", SHA, Fake(fail=["issue create"]))
@@ -100,6 +116,33 @@ class Report(unittest.TestCase):
         f = Fake()
         L.find_issue("o/r", "t", f)
         self.assertIn(L.LABEL, f.calls[0])
+
+
+class Workflows(unittest.TestCase):
+    """The jobs that call lanes.py report only for main, and count a lane that ran out of time as red."""
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def reports(self):
+        found = []
+        for name in ("platforms.yml", "stack-cloud.yml", "nightly.yml"):
+            path = self.ROOT / ".github/workflows" / name
+            if path.is_file():
+                text = path.read_text(encoding="utf-8")
+                job = text[text.index("\n  report:\n"):]
+                found.append((name, job[:job.index("steps:")], job))
+        return found
+
+    def test_there_is_a_report_job_to_look_at(self):
+        self.assertTrue(self.reports())
+
+    def test_a_report_job_runs_only_for_main(self):
+        for name, head, _ in self.reports():
+            self.assertIn("github.ref == 'refs/heads/main'", head, name)
+
+    def test_a_report_job_runs_when_the_lane_was_cancelled_and_says_what_to_do_then(self):
+        for name, head, job in self.reports():
+            self.assertIn("cancelled", head, name)
+            self.assertIn('"$EVENT" != schedule', job, name)
 
 
 if __name__ == "__main__":

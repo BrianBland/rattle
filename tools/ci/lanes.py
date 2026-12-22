@@ -29,6 +29,14 @@ def gh(*args, runner=subprocess.run):
     return done.returncode, done.stdout, done.stderr
 
 
+def must(what, result):
+    """`result` is what gh() returned; a failure raises, so that a job never says it told people when it did not."""
+    code, _, err = result
+    if code != 0:
+        raise RuntimeError(f"{what}: {err[-300:]}")
+    return result
+
+
 def last_green_sha(repo, workflow, runner=subprocess.run):
     """The commit of the newest successful run of `workflow` on main, or None."""
     code, out, _ = gh("api", f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=success&per_page=1",
@@ -60,7 +68,7 @@ def report(repo, title, state, url, sha, runner=subprocess.run):
     if state == "red":
         text = f"Red again on {short}: {url}"
         if number is not None:
-            gh("issue", "comment", str(number), "--repo", repo, "--body", text, runner=runner)
+            must("could not comment on the issue", gh("issue", "comment", str(number), "--repo", repo, "--body", text, runner=runner))
             return f"commented on issue {number}"
         body = (f"This lane failed on commit {short}.\n\nRun: {url}\n\nThe log of the run says which step. "
                 "This issue is closed by the lane itself when it is green again; later red runs add a comment here.")
@@ -71,8 +79,8 @@ def report(repo, title, state, url, sha, runner=subprocess.run):
         return f"opened {out.strip()}"
     if number is None:
         return "green, and no issue is open"
-    gh("issue", "comment", str(number), "--repo", repo, "--body", f"Green again on {short}: {url}", runner=runner)
-    gh("issue", "close", str(number), "--repo", repo, runner=runner)
+    must("could not comment on the issue", gh("issue", "comment", str(number), "--repo", repo, "--body", f"Green again on {short}: {url}", runner=runner))
+    must("could not close the issue", gh("issue", "close", str(number), "--repo", repo, runner=runner))
     return f"closed issue {number}"
 
 
