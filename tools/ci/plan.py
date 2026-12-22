@@ -47,6 +47,9 @@ ANTT_DATA = re.compile(r"^antt/(lib|mathlib|fixtures|tools|third_party)/")
 ANTT_DOCS = re.compile(r"^antt/(docs|editors|bench)/|^antt/[^/]*\.md$|^antt/LICENSE")
 # Inputs of every Bazel package.
 BAZEL_BUILD = re.compile(r"^rattle/(MODULE\.bazel(\.lock)?|\.bazelrc|\.bazelversion|REPO\.bazel|BUILD\.bazel|bazel/|third_party/|bootstrap(\.sh|/)|antt/)|\.bzl$")
+# Rattle sources that the AnTT job also checks: the reference mounts are generated from the compiler's
+# source, and `antt check` reads them.
+ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)")
 RATTLE_DOCS = re.compile(r"^rattle/(docs/|[^/]*\.md$|LICENSE|NOTICE)")
 
 
@@ -117,6 +120,7 @@ class Plan:
         self.antt_changed = set()
         self.antt_all = False
         self.antt_lib = False          # `antt check lib` and the tutorial must run
+        self.mounts = False            # the reference mounts, and what they are generated from, changed
         self.antt_any = False
         self.stack_files = []
         self.bazel_pkgs = set()
@@ -182,6 +186,8 @@ class Plan:
         if RATTLE_DOCS.match(path):
             self.docs = True
             return self.note(path, "rattle docs")
+        if ANTT_MOUNTS.match(path):
+            self.mounts = True
         if BAZEL_BUILD.search(path):
             self.bazel_all = True
             return self.note(path, "bazel build input")
@@ -221,7 +227,7 @@ class Plan:
         slow = [c for c in crates if c not in fast]
         run = bool(crates) or self.antt_any or self.antt_lib or bool(self.full)
         return {"run": run, "all": bool(self.antt_all or self.full), "crates": crates, "fast": sorted(fast), "slow": sorted(slow),
-                "lib": bool(self.antt_lib or self.full), "seconds": round(sum(sec(c) for c in crates))}
+                "lib": bool(self.antt_lib or self.mounts or self.full), "seconds": round(sum(sec(c) for c in crates))}
 
     def stack(self, everything):
         """Which stack crates to test, whether controls run, on how many parts."""

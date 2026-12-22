@@ -28,6 +28,9 @@ CI = "tools/ci/"
 WF = ".github/workflows/ci.yml"
 
 CONTROLS = [
+    # --- plan.py: the mounts' source must select the AnTT proofs job
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.full),', '"lib": bool(self.antt_lib or self.full),',
+     "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),

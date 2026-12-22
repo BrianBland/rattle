@@ -48,6 +48,15 @@ class Selection(unittest.TestCase):
             p = plan([f])
             self.assertTrue(p["antt"]["all"] and p["antt"]["lib"], f)
 
+    def test_the_reference_mounts_and_their_source_select_the_library_check_only(self):
+        for f in ("rattle/reference/mounts/generate.sh", "rattle/reference/mounts/syntax_types/src/Lib.antt",
+                  "rattle/compiler/limits/src/lib.rt", "rattle/compiler/backend/x86/assembler/src/instruction.rt"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["lib"], f)
+            self.assertFalse(p["antt"]["all"], f)
+            self.assertEqual(p["antt"]["crates"], [], f)
+        self.assertFalse(plan(["rattle/compiler/limits/BUILD.bazel"])["antt"]["lib"])
+
     def test_a_file_in_antt_that_no_crate_holds_selects_every_crate(self):
         self.assertTrue(plan(["antt/something-new/x.rs"])["antt"]["all"])
 
