@@ -202,6 +202,11 @@ fn symbol(names: &mut Names, x: &str, bound: &Option<Raw>, id: u32) -> Result<It
 }
 
 impl Kernel {
+    /// Whether the constructor's first field is of the constructor's own sort.
+    fn counts_itself(&self, suc: usize) -> bool {
+        matches!(&self.constructors[suc].fields[0].ty.term, Term::Sort(s, _) if *s == self.constructors[suc].sort)
+    }
+
     /// Ties the item that was just admitted to the extension whose operation or numbers its name says it holds. `helpers` are the definitions of the
     /// module so far, by name.
     fn note_native(&mut self, x: &str, is_sealed: bool, natives: &[String], helpers: &mut HashMap<String, u32>) -> Result<(), Fault> {
@@ -210,7 +215,7 @@ impl Kernel {
             let sort = self.constructors[suc].sort;
             // by position, as the literals are by name: a sort of another shape has no equations
             let is_simple = self.is_simple(&node(Term::Sort(sort, Vec::new())));
-            if is_simple && self.at_fields(suc as u32, 1).is_ok() && self.at_fields(suc as u32 - 1, 0).is_ok() && self.constructors[suc - 1].sort == sort {
+            if is_simple && self.at_fields(suc as u32, 1).is_ok() && self.at_fields(suc as u32 - 1, 0).is_ok() && self.constructors[suc - 1].sort == sort && self.counts_itself(suc) {
                 self.numbers = Some(Numbers { sort, zero: suc as u32 - 1, suc: suc as u32 });
             }
         }

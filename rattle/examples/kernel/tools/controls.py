@@ -501,6 +501,9 @@ CONTROLS = [
     ("seal", "scope.rt", "                    None => built_in(x.strip_prefix(\"Prim.\").unwrap_or(\"\")),\n", "                    None => None,\n", "`Υ` does not find a built-in name"),
     ("seal", "scope.rt", "                    None => built_in(x.strip_prefix(\"Prim.\").unwrap_or(\"\")),\n", "                    None => built_in(x.strip_prefix(\"Prim.\").unwrap_or(x)),\n", "`Υ` finds a bare built-in name"),
     # Natives, sharing and the library
+    ("native", "eval.rt", "if unfolds && self.has_arithmetic(*d) {", "if false {", "a sum counts where its own seal is open"),
+    ("native", "native.rt", "operation.arithmetic.is_some() && holds(&self.assumed, phi),", "operation.arithmetic.is_some(),", "machine arithmetic is asked first, whatever the seal"),
+    ("native", "load.rt", " && self.counts_itself(suc) {", " {", "the numbers' `suc` may take anything"),
     ("native", "class.rt", "constructor.dimensions == 0 && constructor.fields.len() == n", "constructor.fields.len() == n", "a constructor with a dimension makes a term of its fields"),
     ("native", "class.rt", "constructor.dimensions == 0 && constructor.fields.len() == n", "constructor.dimensions == 0", "a constructor makes a term of any number of fields"),
     ("native", "class.rt", "                self.at_fields(*c, fields.len())?;\n", "", "the walk does not count a constructor's fields"),

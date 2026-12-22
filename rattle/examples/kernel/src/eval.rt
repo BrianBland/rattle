@@ -313,6 +313,14 @@ impl Kernel {
     /// An application's next step, or None if there is none. `Err` holds what it is then: its head and the eliminated argument are computed.
     fn application(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
         let (first, mut arguments) = unwind(t);
+        if let Term::Def(d, _) = &first.term {
+            // where its own seal is open it would unfold, and count
+            if unfolds && self.has_arithmetic(*d) {
+                if let Some(value) = self.operation_step(*d, &first, &arguments)? {
+                    return Ok(Ok(value));
+                }
+            }
+        }
         let head = self.head_form(&first, unfolds)?;
         match &head.term {
             Term::Lam(_, _) | Term::LamProof(_, _) => return Ok(Ok(beta(&head, &arguments))),

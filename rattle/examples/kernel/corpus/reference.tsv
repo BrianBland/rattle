@@ -2333,6 +2333,7 @@ tests/native/accept/ADifferenceWithZeroIsTheModules.core.antt	0a05c1d0bf2758968b
 tests/native/accept/AGreatestOfSuccessorsIsTheModules.core.antt	1478e39c5656c5fbea40429203d24f027d1378cc309b9334a82d877803ba0ab9	accept	none	none	none	0.00,0.00,0.00
 tests/native/accept/AGreatestWithZeroAfterIsTheModules.core.antt	6b974ce4b103b5d503daf933c95afaf1c6d6050b4e94e14e26da2fc8af6d05e4	accept	none	none	none	0.00,0.00,0.00
 tests/native/accept/AGreatestWithZeroBeforeIsTheModules.core.antt	605b06096869f55e321151e53c22ffb173e6e1b3b9e7dfcf2352a733512c61cd	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ALargeSumUnderItsSymbol.core.antt	c0bea1a6c56f1b2e13cb5502cdbb76afb142c93d6cb4b4edc16643dc8e8c2a91	accept	none	accept	accept	0.00,0.11,0.10
 tests/native/accept/ALeastOfSuccessorsIsTheModules.core.antt	cf24bcf1a5761bc816d0b63ba9839ddbead3606e2c6cb3fd5316970f8463fcf5	accept	none	none	none	0.00,0.00,0.00
 tests/native/accept/ALeastWithZeroAfterIsTheModules.core.antt	868902b0f1ebed58aa81e4b0b9678f41632b46eda9919e343ab462a048dc3e61	accept	none	none	none	0.00,0.00,0.00
 tests/native/accept/ALeastWithZeroBeforeIsTheModules.core.antt	46c39eaf244ae345ff091ca28b22bd56cac8869804e0e2acdf7fa89ef1a3a852	accept	none	none	none	0.00,0.00,0.00

@@ -426,6 +426,15 @@ impl Kernel {
         }
     }
 
+    /// Whether machine arithmetic answers for the definition although its seal is open.
+    pub fn has_arithmetic(&self, d: u32) -> bool {
+        let entry = &self.definitions[d as usize];
+        match (&entry.operation, &entry.body) {
+            (Some(operation), Body::Sealed(phi, _)) => operation.arithmetic.is_some() && holds(&self.assumed, phi),
+            _ => false,
+        }
+    }
+
     /// What an operation is at literals. Without its equations it is only computed where its seal is shut, and nothing but the seal's own face is assumed
     /// for that.
     pub fn operation_step(&mut self, d: u32, head: &T, arguments: &[T]) -> Result<Option<T>, Fault> {

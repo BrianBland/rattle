@@ -12,7 +12,7 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 |---|---|
 | `src/` | The kernel, in Rattle's Rust dialect: a fault in it aborts, and an abort is no yes |
 | `cli/` | The program, `rattle-kernel` |
-| `corpus/` | What the two Rust kernels say of each fixture, and of 25,247 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
+| `corpus/` | What the two Rust kernels say of each fixture, and of 25,250 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
 | `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one that they can read: `native/` has some over modules of its own, and `library/` some whose items are partly refused |
 | `tools/` | The harness |
 | `specs/`, `proofs/` | The rules, transcribed in AnTT, and the proofs of the contracts in `src/` |
@@ -48,7 +48,7 @@ python3 tools/library.py KERNEL       # antt/lib, against antt-core
 python3 tools/library_mutants.py KERNEL COUNT SEED FILE...   # wrong versions of a library's items
 python3 tools/closures.py KERNEL FOLDER FILE.antt...   # modules with all that they rest on, one library
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
-python3 tools/controls.py BUILD       # plants each of 536 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 539 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -58,8 +58,8 @@ was added), one for each file that is not accepted by all.
 | | Files | Agrees: yes | Agrees: no | `unsupported` | Wrong no | Wrong yes |
 |---|---:|---:|---:|---:|---:|---:|
 | AnTT's fixtures and judge tests | 2,296 | 1,115 | 1,179 | 2 | 0 | 0 |
-| `tests/` | 337 | 72 | 265 | 0 | 0 | 0 |
-| Mutants | 25,247 | 3,513 | 21,715 | 19 | 0 | 0 |
+| `tests/` | 338 | 73 | 265 | 0 | 0 | 0 |
+| Mutants | 25,250 | 3,516 | 21,715 | 19 | 0 | 0 |
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 

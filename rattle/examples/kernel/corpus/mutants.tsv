@@ -25121,6 +25121,9 @@ tests/native/accept/ACompositeWithATubeIsItself.core.antt	endpoint	2	83f35291bee
 tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	0	ef1bd2e86411a980	none	reject Parse -	reject Parse -
 tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	1	5a2a795f420843e3	none	reject IllSorted t	reject IllSorted t
 tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	2	8413951e5ac85e4a	none	reject Parse -	reject Parse -
+tests/native/accept/ALargeSumUnderItsSymbol.core.antt	argument	0	0dfd52ab165de992	none	accept	accept
+tests/native/accept/ALargeSumUnderItsSymbol.core.antt	argument	1	3c71f3daa7b9229a	none	accept	accept
+tests/native/accept/ALargeSumUnderItsSymbol.core.antt	argument	2	2f95b97f9332644c	none	accept	accept
 tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	0	e186be1f9cbc9ea1	none	reject TypeMismatch isZero	reject TypeMismatch isZero
 tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	1	1e6d0e53e79e0beb	none	reject TypeMismatch isZero	reject TypeMismatch isZero
 tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	2	83bd4d9fa05d980c	none	reject TypeMismatch isZero	reject TypeMismatch isZero
