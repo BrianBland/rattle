@@ -19,7 +19,7 @@ from chain import marks
 from mutate import judge
 from report import shown, text_for, traits
 from statements import Contracts, deep_contract, statement
-from texts import HERE, Crate
+from texts import HERE
 
 NEAR = {'≤': '<', '<': '≤', '≥': '>', '>': '≥', '≡': '≢', '≢': '≡', '+': '-', '-': '+', '*': '+', '/': '%', '%': '/', '^': '*',
         '×': '⊎', '⊎': '×', '→': '×', '+ℤ': '-ℤ', '-ℤ': '+ℤ', '*ℤ': '+ℤ', '<ℤ': '≤ℤ', '≤ℤ': '<ℤ', 'min': 'max', 'max': 'min',
@@ -131,13 +131,13 @@ def in_body(text, start, end, types, others, has_result):
 
 def main():
     root, work, outcomes, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-    contracts, plain, expanded, others = Contracts(kernels), Crate(root), traits.Crate(root), same_kinds()
+    contracts, expanded, others = Contracts(kernels), traits.Crate(root), same_kinds()
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
     chosen = {}
     for line in open(outcomes, encoding='utf-8'):
         if line.rstrip().endswith(': validated'):
             name = line.split(':')[0]
-            text = text_for(plain, expanded, name, contracts.adopt(name) and contracts.of_traits[name])[0]
+            text = text_for(expanded, name, contracts.adopt(name) and contracts.of_traits[name])[0]
             said = ' '.join(text[m.start():closing(text, m.end() - 1) + 1] for m in [*KEYWORD.finditer(text), *ghosts(text)])
             shape = re.sub(r'\s+', ' ', re.sub(r'::At(\d+|Word)\b|(?<!\w)(0x\w+|\d{2,})', 'N', said))
             chosen.setdefault(shape, (name, text))

@@ -1689,6 +1689,7 @@ num-wrappers-impl-Rem-for-Wrapping-u16-rem
 num-wrappers-impl-Rem-for-Wrapping-u32-rem
 num-wrappers-impl-Rem-for-Wrapping-u64-rem
 num-wrappers-impl-Rem-for-Wrapping-u8-rem
+num-wrappers-impl-Rem-for-Wrapping-usize-rem
 num-wrappers-impl-Shl-usize-for-Wrapping-i128-shl
 num-wrappers-impl-Shl-usize-for-Wrapping-i16-shl
 num-wrappers-impl-Shl-usize-for-Wrapping-i32-shl
@@ -1723,6 +1724,7 @@ num-wrappers-impl-Sub-for-Saturating-u128-sub
 num-wrappers-impl-Sub-for-Saturating-u16-sub
 num-wrappers-impl-Sub-for-Saturating-u32-sub
 num-wrappers-impl-Sub-for-Saturating-u64-sub
+num-wrappers-impl-Sub-for-Saturating-u8-sub
 num-wrappers-impl-Sub-for-Saturating-usize-sub
 num-wrappers-impl-Sub-for-Wrapping-i128-sub
 num-wrappers-impl-Sub-for-Wrapping-i16-sub
@@ -2134,6 +2136,7 @@ ops-borrowed-impl-Mul-u16-for-a-u16-mul
 ops-borrowed-impl-Mul-u32-for-a-u32-mul
 ops-borrowed-impl-Mul-u64-for-a-u64-mul
 ops-borrowed-impl-Mul-u8-for-a-u8-mul
+ops-borrowed-impl-Mul-usize-for-a-usize-mul
 ops-borrowed-impl-MulAssign-a-i128-for-i128-mul_assign
 ops-borrowed-impl-MulAssign-a-i16-for-i16-mul_assign
 ops-borrowed-impl-MulAssign-a-i32-for-i32-mul_assign
@@ -2244,6 +2247,7 @@ ops-borrowed-impl-SubAssign-a-i8-for-i8-sub_assign
 ops-borrowed-impl-SubAssign-a-isize-for-isize-sub_assign
 ops-borrowed-impl-SubAssign-a-u128-for-u128-sub_assign
 ops-borrowed-impl-SubAssign-a-u16-for-u16-sub_assign
+ops-borrowed-impl-SubAssign-a-u32-for-u32-sub_assign
 ops-borrowed-impl-SubAssign-a-u64-for-u64-sub_assign
 ops-borrowed-impl-SubAssign-a-u8-for-u8-sub_assign
 ops-borrowed-impl-SubAssign-a-usize-for-usize-sub_assign
@@ -2355,6 +2359,7 @@ ops-borrowed_bits-impl-BitXor-a-bool-for-bool-bitxor
 ops-borrowed_bits-impl-BitXor-a-i128-for-i128-bitxor
 ops-borrowed_bits-impl-BitXor-a-i16-for-i16-bitxor
 ops-borrowed_bits-impl-BitXor-a-i32-for-i32-bitxor
+ops-borrowed_bits-impl-BitXor-a-i64-for-i64-bitxor
 ops-borrowed_bits-impl-BitXor-a-i8-for-i8-bitxor
 ops-borrowed_bits-impl-BitXor-a-isize-for-isize-bitxor
 ops-borrowed_bits-impl-BitXor-a-u128-for-u128-bitxor
@@ -2432,6 +2437,7 @@ ops-forwarded-impl-AddAssign-for-i32-add_assign
 ops-forwarded-impl-AddAssign-for-i64-add_assign
 ops-forwarded-impl-AddAssign-for-i8-add_assign
 ops-forwarded-impl-AddAssign-for-isize-add_assign
+ops-forwarded-impl-AddAssign-for-u128-add_assign
 ops-forwarded-impl-AddAssign-for-u16-add_assign
 ops-forwarded-impl-AddAssign-for-u32-add_assign
 ops-forwarded-impl-AddAssign-for-u64-add_assign
@@ -2519,6 +2525,7 @@ ops-forwarded-impl-Shl-i32-for-i32-shl
 ops-forwarded-impl-Shl-i32-for-i64-shl
 ops-forwarded-impl-Shl-i32-for-i8-shl
 ops-forwarded-impl-Shl-i32-for-isize-shl
+ops-forwarded-impl-Shl-i32-for-u128-shl
 ops-forwarded-impl-Shl-i32-for-u16-shl
 ops-forwarded-impl-Shl-i32-for-u32-shl
 ops-forwarded-impl-Shl-i32-for-u64-shl
@@ -2548,6 +2555,7 @@ ops-forwarded-impl-Shl-u8-for-i8-shl
 ops-forwarded-impl-Shl-u8-for-isize-shl
 ops-forwarded-impl-Shl-u8-for-u128-shl
 ops-forwarded-impl-Shl-u8-for-u16-shl
+ops-forwarded-impl-Shl-u8-for-u32-shl
 ops-forwarded-impl-Shl-u8-for-u64-shl
 ops-forwarded-impl-Shl-u8-for-u8-shl
 ops-forwarded-impl-Shl-u8-for-usize-shl
@@ -2575,6 +2583,7 @@ ops-forwarded-impl-ShlAssign-i32-for-u128-shl_assign
 ops-forwarded-impl-ShlAssign-i32-for-u16-shl_assign
 ops-forwarded-impl-ShlAssign-i32-for-u32-shl_assign
 ops-forwarded-impl-ShlAssign-i32-for-u64-shl_assign
+ops-forwarded-impl-ShlAssign-i32-for-u8-shl_assign
 ops-forwarded-impl-ShlAssign-i32-for-usize-shl_assign
 ops-forwarded-impl-ShlAssign-i64-for-i64-shl_assign
 ops-forwarded-impl-ShlAssign-i8-for-i8-shl_assign
@@ -2700,6 +2709,7 @@ ops-forwarded-impl-ShrAssign-u32-for-u64-shr_assign
 ops-forwarded-impl-ShrAssign-u32-for-u8-shr_assign
 ops-forwarded-impl-ShrAssign-u32-for-usize-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-i128-shr_assign
+ops-forwarded-impl-ShrAssign-u8-for-i16-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-i32-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-i64-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-i8-shr_assign
@@ -2707,6 +2717,7 @@ ops-forwarded-impl-ShrAssign-u8-for-isize-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-u128-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-u16-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-u32-shr_assign
+ops-forwarded-impl-ShrAssign-u8-for-u64-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-u8-shr_assign
 ops-forwarded-impl-ShrAssign-u8-for-usize-shr_assign
 ops-forwarded-impl-ShrAssign-usize-for-i128-shr_assign

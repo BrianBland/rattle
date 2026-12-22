@@ -20,11 +20,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(100000)
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bodies/tools'))
-import items, traits
+import traits
 from chain import marks, unfolding
 from statements import OPERATIONS, PIECE, Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
 from statements_to_antt import HEAD as STATEMENTS_HEAD, source
-from texts import HERE, Crate, as_antt, indent
+from texts import HERE, as_antt
 
 KEYWORDS = ('requires', 'ensures', 'total_if', 'panics_only_if')
 SYNTAX = ('Arguments, Contract, Terms, always, and_clause, and_term, and_value, at_bits, at_least, at_most, bool, both, by_clause, '
@@ -113,41 +113,22 @@ def numbers(contract, text):
 def has_clause(contracts, name):
     return any(f'{name}-{it}-as-written' in contracts.bodies for it in KEYWORDS)
 
-def clauses_in(text):
-    """The keywords of the clauses that a function's text has in its header, with the star of a starred one."""
-    lines = text.split('\n')
-    at = next(k for k, line in enumerate(lines) if re.match(r'\s*(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn ', line))
-    end = next((k for k in range(at, len(lines)) if lines[k] == ' ' * indent(lines[at]) + '{'), at)
-    header = '\n'.join(re.sub(r'//.*', '', line) for line in lines[at:end + 1])
-    return re.findall(r'(?<![\w-])(requires\*?|ensures\*?|total_if|panics_only_if|spec)(?=[^\w-][^{};]*\{)', header)
+def text_for(crate, name, method=None):
+    """The function's text as it stands in the file, or as a macro of the crate writes it, or None and why. With `method`,
+    a trait's by the compiler's name, it is the text of the trait and then of the `impl`."""
+    if why := crate.doubt(name, method):
+        return None, why
+    text, why = crate.text_of_method(name, method) if method else crate.text_of_function(name)
+    return (None, 'a macro that is not read') if text and '$' in text else (text, why)
 
-def text_for(texts, expanded, name, method=None):
-    """The function's text as it stands in the file, or as a macro of the crate writes it, or None and why."""
-    if word := expanded.renames(name, bool(method)) or method and expanded.renames(method, True):
-        return None, f'a module that gives `{word}` another meaning'
-    if method:
-        if why := expanded.doubt(name, method):
-            return None, why
-        text, why = expanded.text_of_method(name, method)
-        return (None, 'a macro that is not read') if text and '$' in text else (text, why)
-    text, why = texts.text(name)
-    if text is not None and '$' not in text:
-        return text, None
-    it = expanded.items.get(name)
-    if it is None or it.kind != 'fn' or it.is_unplain or it.has_cfg or it.owner and not it.head:
-        return None, why or 'a macro that is not read'
-    text = it.render(it.toks)
-    return (None, 'a macro that is not read') if '$' in text else (text, None)
-
-def without_clause(contracts, texts, expanded, methods, name):
+def without_clause(expanded, methods, name):
     """The outcome of a function for which the compiler shows no clause as it was written."""
-    text, why = text_for(texts, expanded, name, methods.get(name))
-    found = [] if text is None else clauses_in(text)
-    if text is not None and name not in methods:
-        theirs, why = expanded.clauses_of_trait(name)
-        found += theirs or []
+    why = text_for(expanded, name, methods.get(name))[1]
+    theirs, unknown = ([], None) if why else expanded.clauses_of_trait(name)
+    why = why or unknown
     if why:
         return f'unvalidated: {why}, and the compiler has no clause'
+    found = theirs + expanded.clauses_of(name)
     if any(it.endswith('*') or it == 'spec' for it in found):
         return 'unvalidated: a starred clause or a `spec`'
     return f'mismatch: the compiler has no clause, and the text has: {", ".join(found)}' if found else 'without a clause'
@@ -229,10 +210,10 @@ def compute(work, asked, parts=1):
 
 LIB = '-- Written by tools/report.py.\n'
 
-def verdicts(root, work, cases, chosen):
+def verdicts(crate, root, work, cases, chosen):
     """What antt computes for each function, the claims that it admits, and the comparison with the compiler's terms."""
     parts = min(8, len(chosen))
-    lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
+    lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')), crate)
     texts_of = ''.join(f'\nabbrev pub {name}-text : Text\n{name}-text = {as_antt(text)}\n' for name, *_, text in chosen)
     write(work, 'Report', LIB + IMPORTS + f'\nabbrev pub crate : Marks\ncrate = {lib_marks}\n' + texts_of
           + ''.join(it[0] + it[1] for it in cases.values()) + '\n'
@@ -264,7 +245,7 @@ def verdicts(root, work, cases, chosen):
 def main():
     crate, root, work, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     project(work, 'RattleReport')
-    contracts, texts, expanded = Contracts(kernels), Crate(root), traits.Crate(root)
+    contracts, expanded = Contracts(kernels), traits.Crate(root, crate == 'core')
     every, outcome, chosen, methods = contracts.functions(), {}, [], {}
     for name in every:
         try:
@@ -275,7 +256,7 @@ def main():
     names = [it for it in every if it not in outcome and has_clause(contracts, it)]
     for name in every:
         if name not in outcome and not has_clause(contracts, name):
-            outcome[name] = without_clause(contracts, texts, expanded, methods, name)
+            outcome[name] = without_clause(expanded, methods, name)
     for name in names:
         if name not in methods and (theirs := expanded.clauses_of_trait(name)[0]):
             outcome[name] = f'mismatch: the compiler has no clause of the trait, and the text has: {", ".join(theirs)}'
@@ -286,7 +267,7 @@ def main():
         except Unknown as unknown:
             outcome[name] = 'unvalidated: ' + why_not(contracts, name, unknown)
             continue
-        text, why = text_for(texts, expanded, name, methods.get(name))
+        text, why = text_for(expanded, name, methods.get(name))
         if text is None:
             outcome[name] = f'unvalidated: {why}'
         else:
@@ -307,7 +288,7 @@ def main():
     write(work, 'Statements', STATEMENTS_HEAD + MORE + ''.join(source(it) for _, it, *_ in chosen))
     cases = {name: case(name, it, contract, f'{name}-text', sorts, result, numbers(contract, text))
              for name, it, sorts, result, contract, text in chosen}
-    found, agreeing, compared = verdicts(root, work, cases, chosen) if chosen else ({}, [], "0 of 0 statements are the compiler's")
+    found, agreeing, compared = verdicts(crate, root, work, cases, chosen) if chosen else ({}, [], "0 of 0 statements are the compiler's")
 
     for name in cases:
         text = found[name]
@@ -319,7 +300,7 @@ def main():
             outcome[name] = 'mismatch: ' + shown(text)
     with open(os.path.join(work, 'outcomes.txt'), 'w', encoding='utf-8') as f:
         f.writelines(f'{name}: {it}\n' for name, it in outcome.items())
-    absent = expanded.with_clause(set(outcome), clauses_in)
+    absent = expanded.with_clause(set(outcome))
     with open(os.path.join(work, 'absent.txt'), 'w', encoding='utf-8') as f:
         f.writelines(f'{name}: {"public" if is_public else "private to the crate, or an `impl`"}\n' for name, is_public in absent)
     if set(outcome) != set(contracts.functions()):

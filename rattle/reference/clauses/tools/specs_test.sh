@@ -4,7 +4,7 @@
 # usage (ANTT set to the antt binary): tools/specs_test.sh
 # The controls of the clauses that say something with core's own `specs`, signed integers, `Option` and pairs, of a
 # trait's clauses in an `impl`, and of core's `Wrapping` and `Saturating`. In data/ are the compiler's terms of 34 functions,
-# of 33 methods of traits and of 28 functions of the two types. Between them they use every width and every row of
+# of 33 methods of traits and of 27 functions of the two types with one of a `NonZero`. Between them they use every width and every row of
 # src/Operations.antt that a validated clause has. All have to be validated, and then no change of a statement or of a text
 # may be. The tables' names are compared with core's files, and terms that the compiler didn't give have to be refused.
 set -euo pipefail
@@ -46,7 +46,7 @@ refuse ops-add-impl-Add-for-u8-add '/ops-add-Add-add-ensures-as-written" =/s/ gi
 refuse ops-bits-impl-BitAnd-for-i8-bitand '/impl-BitAnd-for-i8-members" =/s/IsSignedAnd/IsSignedOr/' traits "ensures: .*IsSignedOr"
 refuse ops-neg-impl-Neg-for-i8-neg '/ops-neg-Neg-neg-ensures-as-written" =/d' traits "the compiler has no ops-neg-Neg-neg-ensures-as-written"
 # Another type of core that has the same field, one of another crate, and another field.
-refuse num-wrappers-methods-impl-Saturating-i128-from_le '/from_le-ensures/s/num-wrappers-Saturating-Value/num-wrappers-Wrapping-Value/g' wrappers "the binders of num-wrappers-methods-impl-Saturating-i128-from_le"
+refuse num-wrappers-methods-impl-Saturating-i128-from_le '/from_le-/s/num-wrappers-Saturating-Value/num-wrappers-Wrapping-Value/g' wrappers "binders: .*num-wrappers-Wrapping|binders: .*Sorts.Wrapping"
 refuse num-wrappers-methods-impl-Saturating-i128-from_le '/from_le-/s/Rattle-core-crate-declarations\.num-wrappers/Rattle-other-crate-declarations.num-wrappers/g' wrappers "binders: .*Rattle-other-crate"
 refuse num-wrappers-methods-impl-Saturating-u8-2-pow '/u8-2-pow-ensures/s/field-0/field-1/' wrappers "ensures: .*field-1"
 refuse num-wrappers-impl-Add-for-Wrapping-u64-add '/impl-Add-for-Wrapping-u64-members" =/s/WrapsSum/StopsSum/' wrappers "ensures: .*StopsSum"

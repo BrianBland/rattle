@@ -5,7 +5,7 @@
 
 Small crates with names that are easy to get wrong, and what items.py has to say of each: the item that a path stands
 for, the text that a macro leaves, or that it can't tell. items.py is trusted, so these are its controls."""
-import os, sys, tempfile
+import os, re, sys, tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from items import Crate, Item, Unread, text_of
@@ -56,6 +56,18 @@ CONTROLS = {
     'two-imports-without-a-cfg': (names, {**with_b('use crate::a::f; use crate::c::f;'), 'c.rt': F}, ('b',), ['f'], None),
     'an-import-of-itself': (names, with_b('use f;'), ('b',), ['f'], None),
     'a-circle-of-imports': (names, {**A, 'a.rt': 'use crate::b::f;', 'b.rt': 'use crate::a::f;'}, ('b',), ['f'], None),
+    # An item that isn't read, or isn't a function or a constant, may be what the name means, and not what a `*` brings.
+    'a-star-alone': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;'}, ('b',), ['f'], 'a-f'),
+    'a-star-and-an-own-item': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\n' + F}, ('b',), ['f'], 'b-f'),
+    'a-star-and-a-macro-with-no-rule-that-is-read': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nmacro_rules! mk { ($v:vis) => { $v ' + F + ' }; }\nmk!(pub);'}, ('b',), ['f'], None),
+    'a-star-and-a-macro-that-is-read': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nmacro_rules! mk { () => { ' + F + ' }; }\nmk!();'}, ('b',), ['f'], 'b-f'),
+    'a-star-and-an-unknown-macro': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nmk!();'}, ('b',), ['f'], None),
+    'a-star-of-a-module-with-an-unknown-macro': (names, {'a.rt': F, 'c.rt': 'pub use crate::a::*;\nmk!();', 'b.rt': 'use crate::c::*;'}, ('b',), ['f'], None),
+    'a-path-into-a-module-with-an-unknown-macro': (names, {'a.rt': F, 'c.rt': 'pub use crate::a::*;\nmk!();', 'b.rt': ''}, ('b',), ['crate', 'c', 'f'], None),
+    'a-star-and-an-extern-block': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nextern "C" { fn f() -> u8; }'}, ('b',), ['f'], None),
+    'a-star-and-a-static': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nstatic f: u8 = 1;'}, ('b',), ['f'], None),
+    'a-star-and-a-struct': (names, {'a.rt': F, 'b.rt': 'use crate::a::*;\nstruct f(u8);'}, ('b',), ['f'], None),
+    'a-star-and-a-module-under-a-cfg': (names, {'a.rt': 'pub mod m { ' + F + ' }', 'b.rt': 'use crate::a::*;\n#[cfg(x)] mod m { ' + F + ' }'}, ('b',), ['m', 'f'], None),
     # A primitive type's name that is something else's.
     'no-type-hidden': (hides, {'lib.rt': 'type word = u8;'}, False),
     'a-type': (hides, {'lib.rt': 'type u32 = u64;'}, True),
@@ -63,6 +75,8 @@ CONTROLS = {
     'a-type-by-a-star': (hides, {'lib.rt': 'mod a { pub type u32 = u64; }\nuse a::*;'}, True),
     'a-type-by-two-stars': (hides, {'lib.rt': 'mod a { pub use b::*; pub mod b { pub type u32 = u64; } }\nuse a::*;'}, True),
     'a-star-of-another-crate': (hides, {'lib.rt': 'use other::*;'}, True),
+    'an-unknown-macro-s-type': (hides, {'lib.rt': 'mk!();'}, True),
+    'a-type-of-a-macro-with-no-rule-that-is-read': (hides, {'lib.rt': 'macro_rules! mk { ($v:vis) => { $v type u32 = u64; }; }\nmk!(pub);'}, True),
     'a-module': (hides, {'lib.rt': 'mod u8 { pub const MAX: u8 = 1; }'}, True),
     # What a macro leaves.
     'an-expression-stays-one': (body, {'lib.rt': 'macro_rules! m { ($x:expr) => { $x * 2 }; }\nfn g() -> u8 { m!(1 + 2) }'}, 'g', '( ( 1 + 2 ) * 2 )'),
@@ -104,6 +118,8 @@ CONTROLS.update({
 
 def main():
     wrong = []
+    with open(__file__, encoding='utf-8') as f: keys = re.findall(r"^    '([\w-]+)': \(", f.read(), re.M)
+    if len(keys) != len(CONTROLS): wrong.append('two controls of one name')
     for name, (what, *given, wanted) in CONTROLS.items():
         found = what(*given)
         if found != wanted: wrong.append(f'{name}: {found!r}, and not {wanted!r}')

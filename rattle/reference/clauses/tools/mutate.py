@@ -18,7 +18,7 @@ sys.setrecursionlimit(100000)
 from chain import marks
 from report import IMPORTS, KEYWORDS, compute, lists, numbers, project, shown, text_for, traits, write
 from statements import AT, INTEGERS, OPERATIONS, RELATIONS, Contracts, Unknown, deep_contract, head, short, spine, statement, tree
-from texts import HERE, Crate, as_antt
+from texts import HERE, as_antt
 
 TO = {
     'Prim.Native.Nat.◌<◌': 'Prim.Native.Nat.◌≤◌', 'Prim.Native.Nat.◌≤◌': 'Prim.Native.Nat.◌<◌',
@@ -213,10 +213,10 @@ def judge(work, lib_marks, cases):
 def main():
     root, work, outcomes, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     wanted = [line.split(':')[0] for line in open(outcomes, encoding='utf-8') if line.rstrip().endswith(': validated')]
-    contracts, plain, expanded = Contracts(kernels), Crate(root), traits.Crate(root)
+    contracts, expanded = Contracts(kernels), traits.Crate(root)
     for name in wanted:
         contracts.adopt(name)
-    texts = {name: text_for(plain, expanded, name, contracts.of_traits.get(name))[0] for name in wanted}
+    texts = {name: text_for(expanded, name, contracts.of_traits.get(name))[0] for name in wanted}
     index(contracts, wanted)
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
     made, unread, seen, same = [], [], set(), 0

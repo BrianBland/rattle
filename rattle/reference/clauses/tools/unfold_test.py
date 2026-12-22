@@ -23,7 +23,7 @@ def constant(name):
 # The trait `T` has the ghost `gives`, and its method `f` ensures `gives self other result`.
 CLAUSE = '(let gives (Pi _ Self (Type 0)) (. Self-T gives) (((gives@0 self) other) result))'
 
-def definitions(gives, clause=CLAUSE, own=('self', 'other'), limit='(def "Said")', members='(def "i-members")', cited=None):
+def definitions(gives, clause=CLAUSE, own=('self', 'other'), limit='(def "Said")', members='(def "i-members")', cited=None, short=None):
     trait = lambda body: f'(lam this_target (lam Self (lam Self-T (lam these-ghosts (lam this-call (lam self (lam other {body})))))))'
     kind = lambda ty: f'(Pi this_target X (Pi Self {TYPE} (Pi Self-T M (Pi these-ghosts G (Pi this-call C (Pi self Self (Pi other Self {ty})))))))'
     at = lambda name: '(lam this_target ' + call(constant(name), 'this_target', NAT, call(members, 'this_target')) + ')'
@@ -31,6 +31,14 @@ def definitions(gives, clause=CLAUSE, own=('self', 'other'), limit='(def "Said")
     simple = f'(Pi this_target X (Pi these-ghosts G (Pi this-call C (Pi self {NAT} (Pi other {NAT} {TYPE})))))'
     limits = (f'(lam this_target (lam this-call (lam {own[0]} (lam {own[1]} {limit}))))',
               f'(Pi this_target X (Pi this-call C (Pi {own[0]} {NAT} (Pi {own[1]} {NAT} {TYPE}))))')
+    inner = lambda text: text[text.index(' ', text.index('this_target') + 12) + 1:-1] if text.startswith('(Pi') else text[len('(lam this_target '):-1]
+    said, of = trait('(def "Trivial")'), kind(TYPE)
+    # The trait's clause for its own piece, under `this_target`, and the `impl` that cites it without that.
+    in_short = {} if not short else {
+        'T-f-requires': (f'(lam this_target (def "{short}"))', of),
+        'T-f-requires.@abbrev': (inner(said), inner(of)),
+        'i-f-requires': ('(lam this_target ' + call(constant('T-f-requires.@abbrev'), NAT, call(members, 'this_target')) + ')', simple),
+    }
     return {
         'T-f-requires': (trait('(def "Trivial")'), kind(TYPE)),
         'T-f-ensures': (trait(f'(lam result {cite})'), kind(f'(Pi result Self {TYPE})')),
@@ -39,7 +47,7 @@ def definitions(gives, clause=CLAUSE, own=('self', 'other'), limit='(def "Said")
         'i-f-requires': (at('T-f-requires'), simple),
         'i-f-ensures': (at('T-f-ensures'), simple),
         'i-f-ensures-as-written': (at(cited or 'T-f-ensures-as-written'), simple),
-        'i-f-total_if': limits, 'i-f-panics_only_if': limits,
+        'i-f-total_if': limits, 'i-f-panics_only_if': limits, **in_short,
     }
 
 def outcome(**given):
@@ -77,6 +85,8 @@ CASES = [  # What it shows, the definitions, and the two bodies that have to com
     ('a clause that isn\'t the trait\'s', dict(gives=SUM, cited='T-f-ensures'), 'refused'),
     ('a ghost that the members don\'t have', dict(gives=SUM, clause='((. Self-T other_ghost) self)'), 'refused'),
     ('two parameters of one name', dict(gives=SUM, own=('one', 'one')), 'refused'),
+    ('the short form in the trait\'s own piece', dict(gives=SUM, short='T-f-requires.@abbrev'), (SAID, PLAIN)),
+    ('a short form of another definition', dict(gives=SUM, short='Other.@abbrev'), 'refused'),
     ('members that aren\'t known', dict(gives=SUM, members='(def "k")'),
      (lam('(let gives (Pi _ (data "N") (Type 0)) (. ((def "k") this_target) gives) (((gives@0 self) other) result))', *CLAUSES), PLAIN)),
 ]

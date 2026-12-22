@@ -153,8 +153,9 @@ sort_named generics self w =
 abbrev pub referred : Access → Sort → Option Sort
 referred access s = cond access.is_pinned none (some (cond access.is_mutable (unique s) (shared s)))
 
--- core's `Option<T>`, its `Wrapping<T>` and `Saturating<T>`, which are records of one field, and `NonZero<T>` of a number, which a contract takes as that number: the compiler has
--- `num-nonzero-NonZero-Value = λ T _. T`.
+-- core's `Option<T>`, its `Wrapping<T>` and `Saturating<T>`, which are records of one field, and `NonZero<T>` of a number,
+-- which a contract takes as that number: the compiler has `num-nonzero-NonZero-Value = λ T _. T`. These, and the primitive
+-- types, are known by their names alone. tools/traits.py leaves out a function where a name may be another type.
 abbrev pub wrapped_sort : Text → Option Sort → Option Sort
 wrapped_sort w none = none
 wrapped_sort w (some s) =
@@ -342,6 +343,22 @@ ghosts_of named theirs own (name ∷ names) =
       | none ↦ (name, none) ∷ others
       | some e ↦ (name, cond (uses_none named e) (some e) none) ∷ others ]
 
+-- The ghosts that only the `impl` has. The trait's clauses don't see them, so one that uses such a name has no meaning here.
+abbrev pub only_own : (theirs : List Text) → List Text → Ghosts
+only_own theirs [] = []
+only_own theirs (name ∷ names) = cond (is_text_among theirs name) (only_own theirs names) ((name, none) ∷ only_own theirs names)
+  where
+    is_text_among : List Text → Text → Bool
+    is_text_among [] w = false
+    is_text_among (one ∷ others) w = same_text one w || is_text_among others w
+
+-- Another crate's `specs` are other definitions, also in a ghost.
+abbrev pub ghosts_are_known : (is_core : Bool) → Members → Bool
+ghosts_are_known is_core (ast.cons (ast.declared _ _ _ (ast.ghost_item _ _ (some value))) later) =
+    (is_core || not (mentions (codes "specs") value)) && ghosts_are_known is_core later
+ghosts_are_known is_core (ast.cons _ later) = ghosts_are_known is_core later
+ghosts_are_known is_core _ = true
+
 -- The function among the members. There has to be one, and beside it only types and ghosts.
 abbrev pub the_function : Members → Option (Ast ast.Sort.item)
 the_function (ast.cons (ast.declared attributes seen modifiers
@@ -418,14 +435,15 @@ with_trait outer theirs own (ast.declared attributes seen modifiers
     cond (is_unmarked attributes && is_plain modifiers && same_text name own_name && has_same_length names h.bound
           && all_differ (binder (codes "result") h.result (scope_named names h.bound))
           && only [ "requires", "ensures" ] cs && only [ "total_if", "panics_only_if" ] h.clauses
-          && all_known h.marks.is_core cs && all_without (ghost_names theirs ++ ghost_names own) h.clauses)
+          && all_known h.marks.is_core cs && ghosts_are_known h.marks.is_core theirs && ghosts_are_known h.marks.is_core own
+          && all_without (ghost_names theirs ++ ghost_names own) h.clauses)
       (some (record {
         bound = h.bound;
         result = h.result;
         clauses = cs ++ h.clauses;
         marks = h.marks;
         names = names;
-        ghosts = ghosts_of named theirs own (ghost_names theirs);
+        ghosts = ghosts_of named theirs own (ghost_names theirs) ++ only_own (ghost_names theirs) (ghost_names own);
       }))
       none
 with_trait outer theirs own _ own_name h = none

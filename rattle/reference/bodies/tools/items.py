@@ -249,7 +249,12 @@ class Item:
 class Module:
     def __init__(self, path):
         self.path, self.items, self.uses, self.modules, self.types = path, {}, [], {}, set()
+        self.twice = set()  # the names of two types, or of one with a `cfg`
         self.unsure = []  # the `use` lines with a `cfg`
+        self.others = set()  # the names of a `static`, a trait, a type and a module under a `cfg`
+        self.has_unread = False  # an item that isn't read, which may have any name
+
+HIDDEN = object()  # a name that may be an item's which isn't read
 
 class Crate:
     def __init__(self, root):
@@ -322,6 +327,7 @@ class Crate:
             try: made = expand(rules, inside)
             except (Unread, IndexError) as e:
                 self.unread[str(e)] += 1
+                self.module(path).has_unread = True
                 continue
             self.read(made, path, counts, True, them)
 
@@ -334,6 +340,7 @@ class Crate:
                 at = self.item(toks, at, path, module, counts, is_macro, own, waiting, here)
             except (Unread, IndexError) as e:
                 self.unread[str(e)] += 1
+                module.has_unread = True
                 at = start + 1
                 while at < len(toks) and toks[at][1] not in (';', '{'): at += 1
                 try: at = close(toks, at) if at < len(toks) and toks[at][1] == '{' else at + 1
@@ -373,8 +380,8 @@ class Crate:
             if toks[k + 2][1] == ';':
                 self.module(path + (name,)); return k + 3
             end = close(toks, k + 2)
-            if not any('cfg' in a for a in attributes):
-                self.read(toks[k + 3:end - 1], path + (name,), defaultdict(int), is_macro, own)
+            if any('cfg' in a for a in attributes): module.others.add(name)
+            else: self.read(toks[k + 3:end - 1], path + (name,), defaultdict(int), is_macro, own)
             return end
         word = next((j for j in range(k, len(toks)) if toks[j][1] not in ('const', 'unsafe', 'async', 'extern', 'final') or
                      toks[j][1] == 'const' and re.match(r'\w', toks[j + 1][1]) and toks[j + 1][1] not in ('fn', 'unsafe', 'async', 'extern', 'const')), None)
@@ -399,10 +406,16 @@ class Crate:
                 after = end + (end < len(toks) and toks[end][1] == ';')
                 if rules is None:
                     self.unread[f'macro {toks[j][1]}'] += 1
+                    module.has_unread = True
                 else:
                     waiting.append((rules, inside, dict(own)))
                 return after
-        if kind in ('struct', 'enum', 'type', 'trait', 'union'): module.types.add(toks[word + 1][1])
+        if kind in ('struct', 'enum', 'type', 'trait', 'union'):
+            name = toks[word + 1][1]
+            if name in module.types or any(a.startswith('cfg') for a in attributes): module.twice.add(name)
+            module.types.add(name)
+        elif kind == 'static': module.others.add(toks[word + 1 + (toks[word + 1][1] == 'mut')][1])
+        elif kind not in ('ghost', ';'): module.has_unread = True  # such as an `extern` block
         j = word
         while toks[j][1] not in (';', '{'):
             j = close(toks, j) if toks[j][1] in OPEN else j + 1
@@ -475,7 +488,8 @@ class Crate:
         for a in attributes:
             if m := re.fullmatch(r'intrinsic\s*=\s*"(\w+)"', a): it.intrinsic = m[1]
         it.has_cfg = any(a.startswith('cfg') for a in attributes)
-        if name in self.items: it.is_unplain = self.items[name].is_unplain = True  # two of one name
+        it.is_twice = name in self.items
+        if it.is_twice: it.is_unplain = self.items[name].is_unplain = True  # two of one name
         self.items[name] = it
         if not owner: self.module(path).items[short] = it
 
@@ -516,7 +530,7 @@ class Crate:
         elif first == 'self': here = path
         else:
             it = self.within(path, first, depth)
-            if it is None: return None
+            if it is None or it is HIDDEN: return None
             if isinstance(it, Item): return it if not rest else None
             here = it
         if not rest: return here
@@ -525,9 +539,11 @@ class Crate:
         for name in rest[1:]:
             if not isinstance(it, tuple): return None
             it = self.within(it, name, depth)
-        return it
+        return None if it is HIDDEN else it
 
     def within(self, path, name, depth):
+        """What the name is in the module: an item, a module's path, None, or HIDDEN. A module's own item hides what a `*`
+        brings, so one that isn't read here may be what the name means."""
         module = self.modules.get(path)
         if module is None: return None
         if name in module.items: return module.items[name]
@@ -535,6 +551,7 @@ class Crate:
         found, stars = self.imports(module)
         if name in found:
             return self.resolve(path, list(found[name]), depth + 1) if found[name] not in (None, (name,)) else None
+        if module.has_unread or name in module.others or name in module.types: return HIDDEN
         for star in stars:
             there = self.resolve(path, list(star), depth + 1) if star else None
             if isinstance(there, tuple) and there != path:
@@ -544,9 +561,37 @@ class Crate:
 
     is_core = True
 
+    # Types and traits
+
+    def type_within(self, path, name, depth=0):
+        """The module and the name of the type or the trait that a name is in a module, None if it is none there, or HIDDEN if
+        that isn't known."""
+        module = self.modules.get(path)
+        if module is None: return None
+        if name in module.twice: return HIDDEN
+        if name in module.types: return path, name
+        found, stars = self.imports(module)
+        if name in found:
+            return HIDDEN if depth > 12 or found[name] in (None, (name,)) else self.type_of(path, found[name], depth + 1) or HIDDEN
+        if module.has_unread or name in module.others or depth > 12: return HIDDEN
+        for star in stars:
+            there = self.resolve(path, list(star), depth + 1) if star else None
+            if isinstance(there, tuple) and there != path:
+                if it := self.type_within(there, name, depth + 1): return it
+            elif not isinstance(there, tuple) and not (star and star[-1][:1].isupper()): return HIDDEN  # not an enum's variants
+        return None
+
+    def type_of(self, path, names, depth=0):
+        """The same for a path with these names. A single name may also be the prelude's."""
+        if len(names) == 1 and names[0] not in ('crate', 'self', 'super'):
+            return self.type_within(path, names[0], depth) or (self.type_within(('prelude',), names[0], depth) if self.is_core else None)
+        there = self.resolve(path, list(names[:-1]), depth)
+        return self.type_within(there, names[-1], depth) if isinstance(there, tuple) else HIDDEN
+
     def hides_types(self, module, seen=()):
         """Whether the module may give a primitive type's name to something else: itself, by `use`, or by a `*`."""
         if module.path in seen: return False
+        if module.has_unread: return True
         found, stars = self.imports(module)
         if any(name in PRIMITIVES for name in [*found, *module.types, *module.modules]): return True
         for star in stars:
