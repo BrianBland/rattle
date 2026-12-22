@@ -12,6 +12,7 @@ with it over standard input and output. AnTT files have
 | Go to definition | The text of the crate, by names and scopes |
 | Hover: the declaration and its doc comment | The same |
 | Completion: variables, items, fields, methods, variants, keywords | The same |
+| Open proof goals: a problem on the line of each, a hover with the goal and its facts, and an action that adds its answer to `proofs/Lib.antt` | A second command that you give, such as `cargo rattle prove --message-format json` |
 | Find references | The same, over the workspace if the name is public |
 | Document symbols: fields in their type, methods in their `impl` | The text of the file |
 | Rename | The same as references, and only where no place is in doubt |
@@ -67,6 +68,31 @@ you have typed since. An editor that can't take versions gets the changes alone.
 
 Expect a refusal for most fields and for many methods. A name that only a macro's output has is not seen, so build the
 crate after a rename.
+
+## Open proof goals
+
+Put the command before the check, after `--goals`, and end it with `--` if a check follows:
+
+```
+lsp --goals cargo rattle prove --message-format json -- rattle mir ...
+```
+
+- It runs when a file is saved (`.rt`, `.rs` or `.antt`), never while typing, in the workspace's folder, which
+  has to be the one with `Rattle.json`. It reads what is on the disk, so unsaved text is not proved.
+- One run at a time: a new save ends the run that is going, and everything that it started, and begins again.
+  The command `rattle.goals.stop` (`workspace/executeCommand`) ends it and starts none, and `rattle.goals.run`
+  starts one without a save. The editor extension has both as commands.
+- The command prints the lines that [stack/cargo-rattle/PROVE-JSON.md](../cargo-rattle/PROVE-JSON.md) describes. A
+  line of another version, a run with no last line and a last line that is not `proved` or `refused` show no
+  goals, and the server says why. A goal outside the workspace, or on a line that the file does not have, is
+  only said in the log.
+- Each goal is a problem from its line to the end of the line, with the function, the goal's name and what it
+  says. Hover on that line shows the goal, what may be used and what the compiler said under it. The action
+  "Add the answer of goal ... to proofs/Lib.antt" puts the answer that the compiler printed into that file of
+  the crate that the line is in: the imports after its `mod` line, the rest at its end, or the whole text in a
+  new file if the editor can make one. Only the first goal of a function has its answer printed.
+- Like the check, the command comes from your editor's settings alone, and it writes to the workspace
+  (`target/`).
 
 ## What it does not know
 

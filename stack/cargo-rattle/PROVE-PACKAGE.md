@@ -3,11 +3,11 @@
 This package can prove a Rattle crate, on Linux x86-64, with no checkout of the repository and no Bazel. It needs
 Python 3.11 or newer (for `cargo-rattle`) and nothing else.
 
-    tar xzf rattle-prove-x86_64-linux.tar.gz
-    cd rattle-prove-x86_64-linux
+    tar xzf rattle-x86_64-linux.tar.gz
+    cd rattle-x86_64-linux
     sha256sum --check --quiet SHA256SUMS
     cd /path/to/your/crate          # Rattle.json, src/lib.rt, specs/, proofs/
-    /path/to/rattle-prove-x86_64-linux/cargo-rattle prove
+    /path/to/rattle-x86_64-linux/cargo-rattle prove
 
 A crate is a folder with `src/lib.rt` (or `src/main.rt` for a program), `specs/` and `proofs/`, as in the repository's
 `skills/rattle/SKILL.md`, and a `Rattle.json`:
