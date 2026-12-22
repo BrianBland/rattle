@@ -21,6 +21,15 @@ REQUIRED = ["plan", "stage1-repo", "stack-tests"]
 
 
 class Gate(unittest.TestCase):
+    def test_a_change_to_the_ci_says_where_to_test_it(self):
+        plan = {"required": REQUIRED, "ci": True, "full": False, "event": "pull_request"}
+        n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
+        n["plan"]["outputs"]["plan"] = json.dumps(plan)
+        self.assertIn("run `ci.yml` by hand", G.render(n, []))
+        plan["ci"] = False
+        n["plan"]["outputs"]["plan"] = json.dumps(plan)
+        self.assertNotIn("by hand", G.render(n, []))
+
     def test_all_required_jobs_passing_is_green(self):
         self.assertEqual(G.judge(needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})), [])
 

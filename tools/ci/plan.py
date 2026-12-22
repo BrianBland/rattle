@@ -210,8 +210,9 @@ class Plan:
         everything = sorted(self.graph) if self.graph else []
         crates = everything if self.antt_all or self.full else sorted(affected_crates(self.antt_changed, self.graph or {}))
         measured = self.timings.get("antt", {})
-        # a crate that was never timed is assumed to take a little, so a new crate cannot hide behind a zero
-        sec = lambda c: measured.get(c, shards.DEFAULT_SECONDS if measured else 0.0)  # noqa: E731
+        # a crate that was never timed is assumed to take a little, so a new crate cannot hide behind a zero;
+        # with no timings at all nothing is known to be quick, so nothing joins the first stage
+        sec = lambda c: measured.get(c, shards.DEFAULT_SECONDS if measured else FAST_SECONDS + 1.0)  # noqa: E731
         fast, used = [], 0.0
         for c in sorted(crates, key=sec):
             if used + sec(c) <= FAST_SECONDS:

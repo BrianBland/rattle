@@ -57,6 +57,15 @@ def judge(needs):
     return problems
 
 
+def edits_ci(needs):
+    """True when the plan says a pull request changes the CI tools or workflows (a full run by hand does not)."""
+    try:
+        plan = json.loads(needs["plan"]["outputs"]["plan"])
+        return bool(plan["ci"]) and not plan["full"] and plan.get("event") == "pull_request"
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def render(needs, problems):
     """A short text for the job summary."""
     lines = ["## ci-ok", ""]
@@ -64,6 +73,10 @@ def render(needs, problems):
         lines += ["**Not green.**", ""] + [f"- {p}" for p in problems]
     else:
         lines += ["Every job that had to run ran and passed."]
+    if edits_ci(needs):
+        lines += ["", "This change edits the CI itself. The plan and this gate above ran from the base, "
+                  "so they have not judged the new version: run `ci.yml` by hand on the branch "
+                  "(Actions, ci, Run workflow) to test it."]
     lines += ["", "| job | result |", "|---|---|"]
     lines += [f"| {job} | {(info or {}).get('result')} |" for job, info in sorted((needs or {}).items())]
     return "\n".join(lines) + "\n"

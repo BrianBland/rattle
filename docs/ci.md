@@ -39,6 +39,10 @@ a time limit on every job; a concurrency group on every workflow; `persist-crede
 no text a pull request author chose inside a script. The plan and the gate are taken from the base of the change, so
 a change cannot loosen the rule that judges it.
 
+## Testing a change to the CI itself
+
+The plan and the gate always come from the base of a pull request, so a change to `tools/ci/` or the workflows is judged by the old version: run `ci.yml` by hand on the branch (Actions, ci, Run workflow) to test the new one, and `ci-ok` on such a pull request says so.
+
 ## Settings on GitHub
 
 The settings that cannot live in a file are `.github/rulesets/*.json` and the commands below, which a repository

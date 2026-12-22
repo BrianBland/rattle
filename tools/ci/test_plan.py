@@ -88,6 +88,12 @@ class Selection(unittest.TestCase):
         self.assertTrue(p["slow"], "a hundred unmeasured crates all fit the quick tier")
         self.assertLess(len(p["fast"]), 100)
 
+    def test_with_no_timings_at_all_nothing_is_quick(self):
+        # the first real run put the whole antt suite into the first stage
+        graph = {"a": ("antt/crates/a", set()), "b": ("antt/crates/b", {"a"})}
+        p = plan(["antt/Cargo.lock"], graph=graph, timings={})["antt"]
+        self.assertEqual((p["fast"], p["slow"]), ([], ["a", "b"]))
+
     def test_every_affected_crate_is_in_exactly_one_tier(self):
         for f in ("antt/Cargo.lock", "antt/crates/core/a.rs", "antt/kernels/judge/a.rs"):
             p = plan([f])["antt"]
