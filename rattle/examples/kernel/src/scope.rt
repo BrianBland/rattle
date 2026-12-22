@@ -1,0 +1,242 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finds what each name means: a variable, a definition or a record that stands above. The answer is a term with no names.
+
+use crate::level::{self, Level};
+use crate::term::{Label, T, Term, node};
+use crate::tree::{Raw, RawLevel};
+use std::collections::HashMap;
+
+/// Why a declaration is refused.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fault {
+    /// The kind of the refusal, in the words of AnTT's kernels
+    No(&'static str),
+    Unsupported(&'static str),
+    Limit(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Named {
+    Definition(u32),
+    Record(u32),
+}
+
+/// The names of the file so far, and the numbers of its labels.
+pub struct Names {
+    pub items: HashMap<String, Named>,
+    labels: HashMap<String, Label>,
+}
+
+impl Names {
+    pub fn new() -> Names {
+        Names { items: HashMap::new(), labels: HashMap::new() }
+    }
+
+    pub fn label(&mut self, name: &str) -> Label {
+        if let Some(known) = self.labels.get(name) {
+            return *known;
+        }
+        let label = self.labels.len() as Label;
+        self.labels.insert(name.to_string(), label);
+        label
+    }
+}
+
+fn is_built_in(name: &str) -> bool {
+    name == "Fiber" || name == "IsContr" || name == "Equiv" || name.starts_with("Prim.")
+}
+
+pub struct Scope<'a> {
+    pub names: &'a mut Names,
+    pub level_params: &'a [String],
+    /// Innermost last. None: a binder that is written `_`, to which nothing refers
+    locals: Vec<Option<String>>,
+}
+
+impl<'a> Scope<'a> {
+    pub fn new(names: &'a mut Names, level_params: &'a [String]) -> Scope<'a> {
+        Scope { names, level_params, locals: Vec::new() }
+    }
+
+    pub fn bind(&mut self, x: &str) {
+        self.locals.push(if x == "_" { None } else { Some(x.to_string()) })
+    }
+
+    /// A field's label binds whatever its spelling.
+    pub fn bind_label(&mut self, x: &str) {
+        self.locals.push(Some(x.to_string()))
+    }
+
+    fn forget(&mut self, n: usize) {
+        for _ in 0..n {
+            let _ = self.locals.pop();
+        }
+    }
+
+    /// The index of the variable x past so many nearer ones, or how many are left to pass.
+    fn local(&self, x: &str, past: u32) -> Result<u32, u32> {
+        let mut left = past;
+        let n = self.locals.len();
+        for i in 0..n {
+            if let Some(y) = &self.locals[n - 1 - i] {
+                if y.as_str() == x {
+                    if left == 0 {
+                        return Ok(i as u32);
+                    }
+                    left -= 1;
+                }
+            }
+        }
+        Err(left)
+    }
+
+    fn level_of(&self, l: &RawLevel) -> Result<Level, Fault> {
+        match l {
+            RawLevel::Num(n) => Ok(level::constant(*n as u64)),
+            RawLevel::Var(x) => {
+                for i in 0..self.level_params.len() {
+                    if self.level_params[i] == *x {
+                        return Ok(level::param(i as u32));
+                    }
+                }
+                Err(Fault::No("UnboundName"))
+            }
+            RawLevel::Plus(a, n) => Ok(level::plus(&self.level_of(a)?, *n as u64)),
+            RawLevel::Max(a, b) => Ok(level::max(&self.level_of(a)?, &self.level_of(b)?)),
+        }
+    }
+
+    /// A level that the text writes, which has a greatest size.
+    fn level(&self, l: &RawLevel) -> Result<Level, Fault> {
+        let l = self.level_of(l)?;
+        if level::is_small(&l) { Ok(l) } else { Err(Fault::No("LevelTooLarge")) }
+    }
+
+    fn levels(&self, ls: &[RawLevel]) -> Result<Vec<Level>, Fault> {
+        let mut out = Vec::new();
+        for l in ls {
+            out.push(self.level(l)?);
+        }
+        Ok(out)
+    }
+
+    fn named(&self, x: &str, past: u32, levels: Vec<Level>, applied: bool) -> Result<T, Fault> {
+        match self.local(x, past) {
+            Ok(i) if !applied => return Ok(node(Term::Bound(i))),
+            Ok(_) => return Err(Fault::No("Parse")),
+            Err(0) => {}
+            Err(_) => return Err(Fault::No("UnboundName")),
+        }
+        match self.names.items.get(x) {
+            Some(Named::Definition(d)) => Ok(node(Term::Def(*d, levels))),
+            Some(Named::Record(r)) => Ok(node(Term::Record(*r, levels))),
+            None if is_built_in(x) => Err(Fault::Unsupported("built-in-definition")),
+            None => Err(Fault::No("UnboundName")),
+        }
+    }
+
+    /// The body under one binder.
+    fn under(&mut self, x: &str, body: &Raw) -> Result<T, Fault> {
+        self.bind(x);
+        let body = self.term(body)?;
+        self.forget(1);
+        Ok(body)
+    }
+
+    /// `(x y : A) → B`: A is read again under each binder, where the names before it are not in scope.
+    fn group(&mut self, xs: &[String], a: &Raw, b: &Raw) -> Result<T, Fault> {
+        let mut domains = Vec::new();
+        let depth = self.locals.len();
+        for _ in 0..xs.len() {
+            domains.push(self.term(a)?);
+            self.bind("_");
+        }
+        self.forget(self.locals.len() - depth);
+        for x in xs {
+            self.bind(x);
+        }
+        let mut t = self.term(b)?;
+        self.forget(xs.len());
+        while let Some(domain) = domains.pop() {
+            t = node(Term::Pi(domain, t));
+        }
+        Ok(t)
+    }
+
+    pub fn term(&mut self, t: &Raw) -> Result<T, Fault> {
+        Ok(match t {
+            Raw::Var(x, past) => self.named(x, *past, Vec::new(), false)?,
+            Raw::Inst(x, past, ls) => {
+                let ls = self.levels(ls)?;
+                self.named(x, *past, ls, true)?
+            }
+            Raw::Type(l) => node(Term::Type(self.level(l)?)),
+            Raw::Pi(x, a, b) => {
+                let a = self.term(a)?;
+                node(Term::Pi(a, self.under(x, b)?))
+            }
+            Raw::Pis(xs, a, b) => self.group(xs, a, b)?,
+            Raw::Lam(_, x, b) => node(Term::Lam(self.under(x, b)?)),
+            Raw::App(f, x) => {
+                let f = self.term(f)?;
+                node(Term::App(f, self.term(x)?))
+            }
+            Raw::Let(x, a, t, u) => {
+                let a = self.term(a)?;
+                let t = self.term(t)?;
+                node(Term::Let(a, t, self.under(x, u)?))
+            }
+            Raw::The(a, t) => {
+                let a = self.term(a)?;
+                node(Term::The(a, self.term(t)?))
+            }
+            Raw::RecTy(fields) => {
+                let mut out = Vec::new();
+                for field in fields {
+                    let a = self.term(&field.1)?;
+                    out.push((self.names.label(&field.0), a));
+                    self.bind_label(&field.0);
+                }
+                self.forget(fields.len());
+                node(Term::RecTy(out))
+            }
+            Raw::Sigma(parts) => {
+                let mut out = Vec::new();
+                for k in 0..parts.len() {
+                    let a = self.term(&parts[k].1)?;
+                    out.push((self.names.label(&k.to_string()), a));
+                    self.bind(&parts[k].0);
+                }
+                self.forget(parts.len());
+                node(Term::RecTy(out))
+            }
+            Raw::Rec(fields) => {
+                let mut out = Vec::new();
+                for field in fields {
+                    let t = self.term(&field.1)?;
+                    out.push((self.names.label(&field.0), t));
+                }
+                node(Term::Rec(out))
+            }
+            Raw::Proj(t, f, ls) => {
+                if let Raw::Var(x, 0) = &**t {
+                    // `Prim.X` is a definition of the kernel's own
+                    if x.as_str() == "Prim" && self.local(x, 0).is_err() && self.names.items.get(x).is_none() {
+                        return Err(Fault::Unsupported("built-in-definition"));
+                    }
+                }
+                if ls.len() > 0 {
+                    return Err(Fault::No("Parse"));
+                }
+                let t = self.term(t)?;
+                node(Term::Proj(t, self.names.label(f)))
+            }
+            Raw::Paren(t) => self.term(t)?,
+            Raw::Hole => return Err(Fault::No("MetaInKernel")),
+            // the fence has refused every other form
+            _ => return Err(Fault::Unsupported("form")),
+        })
+    }
+}

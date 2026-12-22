@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 CORPUS = HERE.parent / "corpus"
 ANTT_ROOT = HERE.parents[3] / "antt"
 FIXTURES = ANTT_ROOT / "fixtures"
+OWN = HERE.parent / "tests"
 JUDGE_TESTS = ANTT_ROOT / "kernels" / "judge" / "tests"
 TOOLS = Path(os.environ.get("ANTT_TOOLS", "/opt/missions"))
 # Files that a run makes and nobody keeps. In memory where the system has it: on a busy disk, making a folder takes longer
@@ -32,18 +33,24 @@ def fixture_files():
     files = []
     for tree in ("accept", "reject"):
         files += (FIXTURES / tree).rglob("*.core.antt")
+        files += (OWN / tree).glob("*.core.antt")
     files += JUDGE_TESTS.glob("*.core.antt")
     return sorted(files)
 
 
 def name_of(path):
-    """The file's name in the tables: its path below antt/."""
-    return str(Path(path).resolve().relative_to(ANTT_ROOT))
+    """The file's name in the tables: its path below antt/, or below examples/kernel/ for this kernel's own tests."""
+    path = Path(path).resolve()
+    return str(path.relative_to(HERE.parent if path.is_relative_to(OWN) else ANTT_ROOT))
+
+
+def path_of(name):
+    return (HERE.parent if name.startswith("tests/") else ANTT_ROOT) / name
 
 
 def area_of(name):
     parts = name.split("/")
-    return parts[2] if parts[0] == "fixtures" else "judge-tests"
+    return {"fixtures": parts[2], "tests": "own"}.get(parts[0], "judge-tests")
 
 
 def sha256(data):

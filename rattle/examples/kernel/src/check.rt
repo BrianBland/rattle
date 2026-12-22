@@ -1,0 +1,170 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The typing rules. Introductions are checked and eliminations inferred, as in theory.md, R4.
+
+use crate::eval::{Fields, Kernel};
+use crate::level::{self, Level};
+use crate::scope::Fault;
+use crate::term::{Label, T, Term, at_levels, instantiate, instantiate_all, replace_free, universe};
+
+pub fn distinct(labels: &[(Label, T)]) -> bool {
+    for i in 0..labels.len() {
+        for j in 0..i {
+            if labels[i].0 == labels[j].0 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+impl Kernel {
+    /// The level of a type.
+    pub fn is_type(&mut self, t: &T) -> Result<Level, Fault> {
+        let ty = self.infer(t)?;
+        let ty = self.whnf(&ty)?;
+        match &ty.term {
+            Term::Type(l) => Ok(l.clone()),
+            _ => Err(Fault::No("ExpectedType")),
+        }
+    }
+
+    /// The types of a telescope, under the values of what is outside of it, the innermost first: the least level that holds them all. Its variables
+    /// stay in the context, and `values` gets them.
+    pub fn telescope(&mut self, fields: &[(Label, T)], values: &mut Vec<T>) -> Result<Level, Fault> {
+        let mut sum = level::constant(0);
+        for field in fields {
+            let ty = instantiate_all(&field.1, values);
+            let l = self.is_type(&ty)?;
+            sum = level::max(&sum, &l);
+            let x = self.assume(&ty);
+            values.insert(0, x);
+        }
+        Ok(sum)
+    }
+
+    fn at_arity(&self, wanted: usize, levels: &[Level], ty: &T) -> Result<T, Fault> {
+        if levels.len() == wanted { Ok(at_levels(ty, levels)) } else { Err(Fault::No("LevelArity")) }
+    }
+
+    pub fn infer(&mut self, t: &T) -> Result<T, Fault> {
+        self.step()?;
+        match &t.term {
+            Term::Bound(_) => Err(Fault::No("UnboundVariable")),
+            Term::Free(x) => Ok(self.context[*x as usize].ty.clone()),
+            Term::Type(l) => Ok(universe(level::plus(l, 1))),
+            Term::Pi(a, b) => {
+                let l = self.is_type(a)?;
+                let x = self.assume(a);
+                let k = self.is_type(&instantiate(b, &x))?;
+                self.forget();
+                Ok(universe(level::max(&l, &k)))
+            }
+            Term::App(f, x) => {
+                let ty = self.infer(f)?;
+                let ty = self.whnf(&ty)?;
+                let Term::Pi(domain, codomain) = &ty.term else {
+                    return Err(Fault::No("ExpectedFunction"));
+                };
+                self.check(x, domain)?;
+                Ok(instantiate(codomain, x))
+            }
+            Term::Let(a, value, body) => {
+                let _ = self.is_type(a)?;
+                self.check(value, a)?;
+                let x = self.define(a, value);
+                let ty = self.infer(&instantiate(body, &x))?;
+                self.forget();
+                Ok(replace_free(&ty, self.context.len() as u32, value))
+            }
+            Term::The(a, t) => {
+                let _ = self.is_type(a)?;
+                self.check(t, a)?;
+                Ok(a.clone())
+            }
+            Term::RecTy(fields) => {
+                if !distinct(fields) {
+                    return Err(Fault::No("InvalidRecordType"));
+                }
+                let l = self.telescope(fields, &mut Vec::new())?;
+                for _ in 0..fields.len() {
+                    self.forget();
+                }
+                Ok(universe(l))
+            }
+            Term::Proj(r, label) => {
+                let ty = self.infer(r)?;
+                let ty = self.whnf(&ty)?;
+                let Some(record) = self.fields(&ty) else {
+                    return Err(Fault::No("ExpectedRecord"));
+                };
+                match record.find(*label) {
+                    Some(k) => Ok(record.of(k, r)),
+                    None => Err(Fault::No("UnknownField")),
+                }
+            }
+            Term::Def(d, levels) => {
+                let definition = &self.definitions[*d as usize];
+                self.at_arity(definition.levels, levels, &definition.ty)
+            }
+            Term::Record(r, levels) => {
+                let record = &self.records[*r as usize];
+                self.at_arity(record.levels, levels, &record.ty)
+            }
+            Term::Lam(_) | Term::Rec(_) => Err(Fault::No("CannotInfer")),
+        }
+    }
+
+    /// `ty` is a type.
+    pub fn check(&mut self, t: &T, ty: &T) -> Result<(), Fault> {
+        self.step()?;
+        match &t.term {
+            Term::Lam(body) => {
+                let ty = self.whnf(ty)?;
+                let Term::Pi(domain, codomain) = &ty.term else {
+                    return Err(Fault::No("ExpectedFunction"));
+                };
+                let x = self.assume(domain);
+                self.check(&instantiate(body, &x), &instantiate(codomain, &x))?;
+                self.forget();
+                Ok(())
+            }
+            Term::Rec(literal) => {
+                let ty = self.whnf(ty)?;
+                match self.fields(&ty) {
+                    Some(record) => self.check_literal(literal, &record),
+                    None => Err(Fault::No("ExpectedRecord")),
+                }
+            }
+            Term::Let(a, value, body) => {
+                let _ = self.is_type(a)?;
+                self.check(value, a)?;
+                let x = self.define(a, value);
+                self.check(&instantiate(body, &x), ty)?;
+                self.forget();
+                Ok(())
+            }
+            _ => {
+                let found = self.infer(t)?;
+                if self.equal_types(&found, ty)? { Ok(()) } else { Err(Fault::No("TypeMismatch")) }
+            }
+        }
+    }
+
+    /// The literal has the record type's fields, in its order.
+    fn check_literal(&mut self, literal: &[(Label, T)], record: &Fields) -> Result<(), Fault> {
+        if literal.len() != record.fields.len() {
+            return Err(Fault::No("FieldMismatch"));
+        }
+        for k in 0..literal.len() {
+            if literal[k].0 != record.fields[k].0 {
+                return Err(Fault::No("FieldMismatch"));
+            }
+        }
+        for k in 0..literal.len() {
+            self.check(&literal[k].1, &record.in_literal(k, literal))?;
+        }
+        Ok(())
+    }
+}

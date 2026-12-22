@@ -1,0 +1,182 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! From a text to an answer: it is read, held to the fence, and its names are found; then each declaration is checked over those above it.
+
+use crate::check::distinct;
+use crate::eval::{Definition, Kernel, RecordType, STEPS};
+use crate::fragment::fragment;
+use crate::level::{self, Level};
+use crate::parser::parse;
+use crate::scope::{Fault, Named, Names, Scope};
+use crate::term::{Label, T, Term, node, universe};
+use crate::tree::{Clause, DataClause, Refusal};
+
+struct NewRecord {
+    levels: usize,
+    params: Vec<(Label, T)>,
+    level: Level,
+    fields: Vec<(Label, T)>,
+}
+
+enum Item {
+    Definition(usize, T, T),
+    Record(NewRecord),
+}
+
+fn refusal(fault: Fault, item: &str) -> Refusal {
+    match fault {
+        Fault::No(kind) => Refusal::Reject(kind.to_string(), item.to_string()),
+        Fault::Unsupported(why) => Refusal::Unsupported(why.to_string(), item.to_string()),
+        Fault::Limit(what) => Refusal::Limit(what.to_string()),
+    }
+}
+
+fn name_of(clause: &Clause) -> &str {
+    match clause {
+        Clause::Sig(x, _, _)
+        | Clause::Def(x, _)
+        | Clause::Sealed(x, _, _)
+        | Clause::Axiom(x, _, _)
+        | Clause::Symbol(x, _) => x,
+        Clause::Data(d) | Clause::Record(d) => &d.names[0],
+    }
+}
+
+/// The names of the definitions that serve the Kan rules in AnTT's kernels, which no declaration may take.
+fn is_taken_by_the_kernel(x: &str) -> bool {
+    x == "hcom:V" || x == "coe:V" || x == "hcom:fcom" || x == "coe:fcom"
+}
+
+/// A name for a new item, which no other has.
+fn new_name(names: &mut Names, x: &str, named: Named) -> Result<(), Fault> {
+    // antt-core refuses every declaration of these
+    if x == "Prim" || x.starts_with("Prim.") {
+        return Err(Fault::Unsupported("name-under-Prim"));
+    }
+    if is_taken_by_the_kernel(x) || names.items.get(x).is_some() {
+        return Err(Fault::No("DuplicateDefinition"));
+    }
+    names.items.insert(x.to_string(), named);
+    Ok(())
+}
+
+fn record(names: &mut Names, d: &DataClause) -> Result<NewRecord, Fault> {
+    let mut scope = Scope::new(names, &d.level_params);
+    let mut params = Vec::new();
+    for param in &d.params {
+        let ty = scope.term(&param.1)?;
+        params.push((scope.names.label(&param.0), ty));
+        scope.bind(&param.0);
+    }
+    let sort = scope.term(&d.sort_types[0])?;
+    let Term::Type(l) = &sort.term else {
+        return Err(Fault::No("Parse"));
+    };
+    let mut fields = Vec::new();
+    for field in &d.constructors {
+        let ty = scope.term(&field.1)?;
+        fields.push((scope.names.label(&field.0), ty));
+        scope.bind_label(&field.0);
+    }
+    Ok(NewRecord { levels: d.level_params.len(), params, level: l.clone(), fields })
+}
+
+/// The names of the whole file are found before anything is checked, as AnTT does.
+fn items(clauses: &[Clause]) -> Result<Vec<(String, Item)>, Refusal> {
+    let mut names = Names::new();
+    let mut out = Vec::new();
+    let mut definitions = 0;
+    let mut records = 0;
+    for i in 0..clauses.len() {
+        let x = name_of(&clauses[i]);
+        let read = match &clauses[i] {
+            // its definition is the next clause
+            Clause::Sig(_, _, _) => continue,
+            Clause::Def(_, body) => match &clauses[i - 1] {
+                Clause::Sig(_, levels, ty) => definition(&mut names, x, levels, ty, body, definitions),
+                _ => Err(Fault::No("Parse")),
+            },
+            Clause::Record(d) => match record(&mut names, d) {
+                Ok(new) => new_name(&mut names, x, Named::Record(records)).map(|_| Item::Record(new)),
+                Err(fault) => Err(fault),
+            },
+            _ => Err(Fault::Unsupported("declaration")),
+        };
+        match read {
+            Ok(item) => {
+                match &item {
+                    Item::Definition(_, _, _) => definitions += 1,
+                    Item::Record(_) => records += 1,
+                }
+                out.push((x.to_string(), item));
+            }
+            Err(fault) => return Err(refusal(fault, x)),
+        }
+    }
+    Ok(out)
+}
+
+fn definition(names: &mut Names, x: &str, levels: &[String], ty: &crate::tree::Raw, body: &crate::tree::Raw, id: u32) -> Result<Item, Fault> {
+    let mut scope = Scope::new(names, levels);
+    let ty = scope.term(ty)?;
+    let body = scope.term(body)?;
+    new_name(names, x, Named::Definition(id))?;
+    Ok(Item::Definition(levels.len(), ty, body))
+}
+
+impl Kernel {
+    fn add_record(&mut self, new: NewRecord) -> Result<(), Fault> {
+        // signatures.md, "Record declarations": no two parameters and no two fields share a name, and no field has a parameter's. `_` is a name here
+        let mut all = new.params.clone();
+        for field in &new.fields {
+            all.push(field.clone());
+        }
+        if !distinct(&all) {
+            return Err(Fault::No("InvalidSignature"));
+        }
+        let mut values = Vec::new();
+        let _ = self.telescope(&new.params, &mut values)?;
+        let least = self.telescope(&new.fields, &mut values)?;
+        if !level::at_most(&least, &new.level) {
+            return Err(Fault::No("InvalidSignature"));
+        }
+        let mut ty = universe(new.level);
+        let mut k = new.params.len();
+        while k > 0 {
+            k -= 1;
+            ty = node(Term::Pi(new.params[k].1.clone(), ty));
+        }
+        self.records.push(RecordType { levels: new.levels, ty, params: new.params.len(), fields: new.fields });
+        Ok(())
+    }
+
+    fn add(&mut self, item: Item) -> Result<(), Fault> {
+        self.steps = STEPS;
+        self.context = Vec::new();
+        match item {
+            Item::Definition(levels, ty, body) => {
+                let _ = self.is_type(&ty)?;
+                self.check(&body, &ty)?;
+                self.definitions.push(Definition { levels, ty, body });
+                Ok(())
+            }
+            Item::Record(new) => self.add_record(new),
+        }
+    }
+}
+
+/// Whether every declaration of the text is well typed.
+pub fn decide(text: &str) -> Result<(), Refusal> {
+    let clauses = parse(text)?;
+    if let Err((i, why)) = fragment(&clauses) {
+        return Err(Refusal::Unsupported(why.to_string(), name_of(&clauses[i]).to_string()));
+    }
+    let mut kernel = Kernel::new();
+    for item in items(&clauses)? {
+        if let Err(fault) = kernel.add(item.1) {
+            return Err(refusal(fault, &item.0));
+        }
+    }
+    Ok(())
+}

@@ -7,6 +7,7 @@
 
 #![dialect(Rust)]
 
+use kernel::load::decide;
 use kernel::parser::parse;
 use kernel::print::{name, print};
 use kernel::tree::Refusal;
@@ -21,11 +22,6 @@ const UNSUPPORTED: u8 = 4;
 
 fn read(path: &str) -> Option<String> {
     String::from_utf8(fs::read(path).ok()?).ok()
-}
-
-fn decide(text: &str) -> Result<(), Refusal> {
-    let _ = parse(text)?;
-    Err(Refusal::Unsupported("checking".to_string(), "-".to_string()))
 }
 
 #[unconfined]

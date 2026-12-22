@@ -1,0 +1,238 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the rules are read against: the items that were admitted, and the context. And evaluation, by plain substitution.
+
+use crate::level::Level;
+use crate::scope::Fault;
+use crate::term::{Label, T, Term, app, at_levels, free, instantiate, instantiate_all, proj};
+use std::rc::Rc;
+
+pub struct Definition {
+    /// How many level parameters it has
+    pub levels: usize,
+    pub ty: T,
+    pub body: T,
+}
+
+/// A declared record.
+pub struct RecordType {
+    pub levels: usize,
+    /// `(p : A) → … → Type ℓ`
+    pub ty: T,
+    pub params: usize,
+    /// Field k is under the parameters and the k fields before it
+    pub fields: Vec<(Label, T)>,
+}
+
+pub struct Variable {
+    pub ty: T,
+    /// Of a `let`
+    pub value: Option<T>,
+}
+
+/// A record type at its parameters.
+pub struct Fields {
+    pub fields: Vec<(Label, T)>,
+    /// The values of the variables outside of the first field, the innermost first
+    outside: Vec<T>,
+}
+
+impl Fields {
+    /// The type of field k, where `value` gives the fields before it.
+    fn at(&self, k: usize, before: &[T]) -> T {
+        let mut values = Vec::new();
+        for i in 0..k {
+            values.push(before[k - 1 - i].clone());
+        }
+        for v in &self.outside {
+            values.push(v.clone());
+        }
+        instantiate_all(&self.fields[k].1, &values)
+    }
+
+    /// The type of field k in a literal with these fields.
+    pub fn in_literal(&self, k: usize, literal: &[(Label, T)]) -> T {
+        let mut before = Vec::new();
+        for i in 0..k {
+            before.push(literal[i].1.clone());
+        }
+        self.at(k, &before)
+    }
+
+    /// The type of field k of the element t.
+    pub fn of(&self, k: usize, t: &T) -> T {
+        let mut before = Vec::new();
+        for i in 0..k {
+            before.push(proj(t, self.fields[i].0));
+        }
+        self.at(k, &before)
+    }
+
+    pub fn find(&self, label: Label) -> Option<usize> {
+        for k in 0..self.fields.len() {
+            if self.fields[k].0 == label {
+                return Some(k);
+            }
+        }
+        None
+    }
+}
+
+pub struct Kernel {
+    pub definitions: Vec<Definition>,
+    pub records: Vec<RecordType>,
+    pub context: Vec<Variable>,
+    /// How many steps are left for this item
+    pub steps: u64,
+}
+
+pub const STEPS: u64 = 20000000;
+
+fn definition_at_head(t: &T) -> Option<u32> {
+    let mut t = t;
+    loop {
+        match &t.term {
+            Term::App(f, _) => t = f,
+            Term::Proj(r, _) => t = r,
+            Term::Def(d, _) => return Some(*d),
+            _ => return None,
+        }
+    }
+}
+
+impl Kernel {
+    pub fn new() -> Kernel {
+        Kernel { definitions: Vec::new(), records: Vec::new(), context: Vec::new(), steps: STEPS }
+    }
+
+    pub fn step(&mut self) -> Result<(), Fault> {
+        if self.steps == 0 {
+            return Err(Fault::Limit("steps"));
+        }
+        self.steps -= 1;
+        Ok(())
+    }
+
+    /// One more variable of this type.
+    pub fn assume(&mut self, ty: &T) -> T {
+        let x = free(self.context.len());
+        self.context.push(Variable { ty: ty.clone(), value: None });
+        x
+    }
+
+    pub fn define(&mut self, ty: &T, value: &T) -> T {
+        let x = free(self.context.len());
+        self.context.push(Variable { ty: ty.clone(), value: Some(value.clone()) });
+        x
+    }
+
+    pub fn forget(&mut self) {
+        let _ = self.context.pop();
+    }
+
+    /// Computes until a former, a variable or a definition's name is at the head: β, a record's β, and what a `let` binds.
+    pub fn whnf_core(&mut self, t: &T) -> Result<T, Fault> {
+        let mut t = t.clone();
+        loop {
+            self.step()?;
+            let next = match &t.term {
+                Term::App(f, x) => {
+                    let head = self.whnf_core(f)?;
+                    match &head.term {
+                        Term::Lam(body) => instantiate(body, x),
+                        _ if Rc::ptr_eq(&head, f) => return Ok(t.clone()),
+                        _ => return Ok(app(&head, x)),
+                    }
+                }
+                Term::Proj(r, label) => {
+                    let head = self.whnf_core(r)?;
+                    match &head.term {
+                        Term::Rec(fields) => {
+                            let mut found = None;
+                            for field in fields {
+                                if field.0 == *label {
+                                    found = Some(field.1.clone());
+                                }
+                            }
+                            match found {
+                                Some(value) => value,
+                                None => return Err(Fault::No("UnknownField")),
+                            }
+                        }
+                        _ if Rc::ptr_eq(&head, r) => return Ok(t.clone()),
+                        _ => return Ok(proj(&head, *label)),
+                    }
+                }
+                Term::Let(_, value, body) => instantiate(body, value),
+                Term::The(_, value) => value.clone(),
+                Term::Free(x) => match &self.context[*x as usize].value {
+                    Some(value) => value.clone(),
+                    None => return Ok(t.clone()),
+                },
+                _ => return Ok(t.clone()),
+            };
+            t = next;
+        }
+    }
+
+    fn unfolded_head(&self, t: &T) -> T {
+        match &t.term {
+            Term::App(f, x) => app(&self.unfolded_head(f), x),
+            Term::Proj(r, label) => proj(&self.unfolded_head(r), *label),
+            Term::Def(d, levels) => at_levels(&self.definitions[*d as usize].body, levels),
+            _ => t.clone(),
+        }
+    }
+
+    /// The definition that `whnf_core`'s answer is stuck on, if it is.
+    pub fn stuck_on(&self, t: &T) -> Option<u32> {
+        definition_at_head(t)
+    }
+
+    /// The answer of `whnf_core` with the definition at its head unfolded.
+    pub fn unfold(&mut self, t: &T) -> Result<T, Fault> {
+        let t = self.unfolded_head(t);
+        self.whnf_core(&t)
+    }
+
+    pub fn whnf(&mut self, t: &T) -> Result<T, Fault> {
+        let mut t = self.whnf_core(t)?;
+        while self.stuck_on(&t).is_some() {
+            t = self.unfold(&t)?;
+        }
+        Ok(t)
+    }
+
+    /// The fields of a type in head form, if it is a record type.
+    pub fn fields(&self, ty: &T) -> Option<Fields> {
+        let mut arguments = Vec::new();
+        let mut head = ty.clone();
+        loop {
+            let next = match &head.term {
+                Term::App(f, x) => {
+                    arguments.push(x.clone());
+                    f.clone()
+                }
+                Term::RecTy(fields) if arguments.len() == 0 => {
+                    return Some(Fields { fields: fields.clone(), outside: arguments });
+                }
+                Term::Record(r, levels) => return self.record_fields(*r, levels, arguments),
+                _ => return None,
+            };
+            head = next;
+        }
+    }
+
+    fn record_fields(&self, r: u32, levels: &[Level], outside: Vec<T>) -> Option<Fields> {
+        let record = &self.records[r as usize];
+        if outside.len() != record.params {
+            return None;
+        }
+        let mut fields = Vec::new();
+        for field in &record.fields {
+            fields.push((field.0, at_levels(&field.1, levels)));
+        }
+        Some(Fields { fields, outside })
+    }
+}

@@ -19,6 +19,8 @@ import fixtures as f
 
 SEED = 1
 PER_KIND = 4
+# Of the kernel's own tests, which are few and all of whose text is of the fragment
+PER_KIND_OWN = 40
 TABLE = f.CORPUS / "mutants.tsv"
 NAMES = ["file", "kind", "number", "sha256", "antt", "new", "proved"]
 MUTANTS = f.SCRATCH / "rattle-kernel-mutants"
@@ -358,6 +360,7 @@ def mutants_of(path):
     if "{-" in text:
         return []
     source, seen, out = Source(text), {text}, []
+    most = PER_KIND_OWN if path.is_relative_to(f.OWN) else PER_KIND
     for kind, make in KINDS.items():
         # (a dict keeps the order in which they are found: a set's order changes from run to run)
         every = list(dict.fromkeys(make(source)))
@@ -369,7 +372,7 @@ def mutants_of(path):
                 seen.add(mutant)
                 out.append((kind, number, mutant))
                 number += 1
-                if number == PER_KIND:
+                if number == most:
                     break
     return out
 

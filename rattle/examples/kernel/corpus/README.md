@@ -1,11 +1,11 @@
 # Reference verdicts
 
-What the two Rust kernels say of each fixture and of each mutant of an accept fixture. The kernel in this folder is compared
+What the two Rust kernels say of each fixture, of each file of `tests/`, and of each mutant of those that they accept. The kernel in this folder is compared
 with these tables, and never reads them.
 
 | Table | Made by | Columns |
 |---|---|---|
-| `reference.tsv` | `python3 tools/reference.py` | file (below `antt/`), sha256, the fixture's header, `antt check`, `antt-core --kernel new`, `antt-core --kernel proved`, seconds of each |
+| `reference.tsv` | `python3 tools/reference.py` | file (below `antt/`, or `tests/…` for this folder's own), sha256, the fixture's header, `antt check`, `antt-core --kernel new`, `antt-core --kernel proved`, seconds of each |
 | `mutants.tsv` | `python3 tools/mutate.py` | the fixture, the kind of edit, its number, the first 16 digits of the text's sha256, the three verdicts |
 
 Both keep the rows whose hash is known, so a second run asks only about new text. The mutants themselves are made again from

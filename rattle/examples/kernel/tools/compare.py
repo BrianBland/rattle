@@ -61,7 +61,7 @@ def rows_of(mutants, areas):
         items = [(mutate.path_of(r["file"], r["kind"], r["number"]), table[mutate.key(r)]) for r in made]
     else:
         rows = f.read_table(f.CORPUS / "reference.tsv")
-        items = [(f.ANTT_ROOT / r["file"], r) for r in rows]
+        items = [(f.path_of(r["file"]), r) for r in rows]
         for path, row in items:
             assert f.sha256(path.read_bytes()) == row["sha256"], f"{path} has changed: run tools/reference.py"
     return [(p, r) for p, r in items if not areas or f.area_of(r["file"]) in areas]

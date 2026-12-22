@@ -22618,3 +22618,934 @@ fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	0	c20f326ea9e6087e	re
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	1	0cd71bd0de48e391	reject TypeMismatch	reject TypeMismatch ok2	reject TypeMismatch ok2
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	2	2bff844557f2cb78	reject TypeMismatch	reject TypeMismatch ok3	reject TypeMismatch ok3
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	3	2076acee963f0e41	reject TypeMismatch	reject TypeMismatch ok1	reject TypeMismatch ok1
+tests/accept/AMonoid.core.antt	level	0	e4329c78c7898da0	reject InvalidSignature	reject InvalidSignature Monoid	reject InvalidSignature Monoid
+tests/accept/AMonoid.core.antt	level	1	9166f49543bbd983	reject InvalidSignature	reject InvalidSignature Monoid	reject TypeMismatch Monoid
+tests/accept/AMonoid.core.antt	level	2	1b8bd47d101ad144	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	level	3	ea0e45fba1ae39ab	accept	accept	accept
+tests/accept/AMonoid.core.antt	level	4	d82299b5e7c33f75	accept	accept	accept
+tests/accept/AMonoid.core.antt	level	5	4d525d1f0f6835f0	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/AMonoid.core.antt	level	6	5c90711926cf713f	reject InvalidSignature	reject InvalidSignature Hom	reject InvalidSignature Hom
+tests/accept/AMonoid.core.antt	level	7	104f7ff3483f872f	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/AMonoid.core.antt	level	8	fb4997320e8b1e4f	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/AMonoid.core.antt	level	9	2cb0df328ab31e44	reject TypeMismatch	reject TypeMismatch Monoid	reject TypeMismatch Monoid
+tests/accept/AMonoid.core.antt	names	0	50041fdac753b4ae	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	names	1	c6e4e40c4808c17a	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	2	fdcdcf57a3972d77	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	3	557d600cd5669fb5	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	4	145f7e288135ac1f	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	5	fad0bcc4bdc9fee7	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	6	4f994275f0bd269a	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	7	769e47c311e749f4	reject UnboundName	reject UnboundName opposite	reject UnboundName opposite
+tests/accept/AMonoid.core.antt	names	8	e9698b5e680deb14	accept	accept	accept
+tests/accept/AMonoid.core.antt	names	9	824683ecff596672	reject ExpectedFunction	reject ExpectedFunction opposite	reject ExpectedFunction opposite
+tests/accept/AMonoid.core.antt	names	10	8b07e27e0509350d	reject UnboundName	reject UnboundName endo	reject UnboundName endo
+tests/accept/AMonoid.core.antt	names	11	f9bb2b04a98bc6db	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	12	fd7275a9e2f596ef	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	13	9ffc35ca85063652	reject ExpectedRecord	reject ExpectedRecord action	reject ExpectedRecord action
+tests/accept/AMonoid.core.antt	names	14	cf67e0df02cccae9	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/AMonoid.core.antt	names	15	31085e6477be10a4	reject ExpectedFunction	reject ExpectedFunction Same	reject ExpectedFunction Same
+tests/accept/AMonoid.core.antt	names	16	27dc91ac2276a0ce	reject TypeMismatch	reject TypeMismatch identity	reject TypeMismatch identity
+tests/accept/AMonoid.core.antt	names	17	fc310748ca27fc62	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/AMonoid.core.antt	names	18	084221cc9ea57f7a	accept	accept	accept
+tests/accept/AMonoid.core.antt	names	19	2910845562f3c26a	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	20	aeeefe1f2f454d32	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	21	031c7f0c882cf31f	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	names	22	2d62dc94ac56661f	reject ExpectedFunction	reject ExpectedFunction opposite	reject ExpectedFunction opposite
+tests/accept/AMonoid.core.antt	names	23	d25b7148ae239804	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	24	ebae0fc10196791d	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	25	46fab459131df086	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	26	d2d2ecb212f48795	reject ExpectedFunction	reject ExpectedFunction endo	reject ExpectedFunction endo
+tests/accept/AMonoid.core.antt	names	27	b69cf9a1634a21e2	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	names	28	30ee958ed873424a	reject UnboundName	reject UnboundName opposite	reject UnboundName opposite
+tests/accept/AMonoid.core.antt	names	29	387ed117d433dac3	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	30	51f762ff2b59ea8a	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	names	31	0231fe6181a47a40	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	32	116fcbeb895b5052	reject UnboundName	reject UnboundName opposite	reject UnboundName opposite
+tests/accept/AMonoid.core.antt	names	33	973c8ca7310a47fc	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	names	34	ac25c69e7fe5220a	reject ExpectedRecord	reject ExpectedRecord action	reject ExpectedRecord action
+tests/accept/AMonoid.core.antt	names	35	b7ffc3c03b04ec6f	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	36	cfd9cc73beb58ac1	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	37	e1793d7694bdd469	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	names	38	d3acdd5337330ad2	reject ExpectedRecord	reject ExpectedRecord opposite	reject ExpectedRecord opposite
+tests/accept/AMonoid.core.antt	names	39	bc761f7eb91f7001	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	0	f5e82955367bc8de	accept	accept	accept
+tests/accept/AMonoid.core.antt	argument	1	793c2d35cbbc0b5a	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	argument	2	5d3e533902485f73	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	3	c178aecf7140caf7	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	4	91053a43b6f243a0	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	argument	5	752ac13c780367ce	reject ExpectedFunction	reject ExpectedFunction opposite	reject ExpectedFunction opposite
+tests/accept/AMonoid.core.antt	argument	6	c281be4d638734e8	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	7	9bf10dc395dcbbe3	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	8	e3625012369b0939	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	9	6a0162ac8059cd12	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	argument	10	dd076a13c5c64904	accept	accept	accept
+tests/accept/AMonoid.core.antt	argument	11	8c4e1fdd83c85d87	reject TypeMismatch	reject TypeMismatch identity	reject TypeMismatch identity
+tests/accept/AMonoid.core.antt	argument	12	0bf65101b17dee17	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/AMonoid.core.antt	argument	13	9628d523509400d6	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	argument	14	59289d2b0f0e4b39	reject TypeMismatch	reject TypeMismatch Monoid	reject TypeMismatch Monoid
+tests/accept/AMonoid.core.antt	argument	15	80c907a8c62f9724	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	16	8ee7c0c4b1f71c8a	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	17	3e82cc8f994d4e13	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	18	f42d921bb3a3accd	reject TypeMismatch	reject TypeMismatch identity	reject TypeMismatch identity
+tests/accept/AMonoid.core.antt	argument	19	506a960ba93142b5	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	argument	20	0290cfd43d990bed	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
+tests/accept/AMonoid.core.antt	argument	21	4418b1b22f3db301	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/AMonoid.core.antt	argument	22	4d5af2491d119c8d	reject TypeMismatch	reject TypeMismatch opposite	reject TypeMismatch opposite
+tests/accept/AMonoid.core.antt	field	0	ed6e17b8d9977d7d	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	1	77851f9bff58eec7	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	2	a42f9050cc50c19d	reject FieldMismatch	reject FieldMismatch identity	reject FieldMismatch identity
+tests/accept/AMonoid.core.antt	field	3	59af38d99465f89f	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	4	ccc02dd4d24174cf	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	field	5	e0c4d7c35a5ce188	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	6	9b22782d4e197d47	reject FieldMismatch	reject FieldMismatch action	reject FieldMismatch action
+tests/accept/AMonoid.core.antt	field	7	3082ae94cc89502e	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	field	8	2058c65d4e151868	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	field	9	01f051094a0568dd	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	field	10	97cdb5459ad84ce1	reject FieldMismatch	reject FieldMismatch identity	reject FieldMismatch identity
+tests/accept/AMonoid.core.antt	field	11	b54ead4f713f05bc	reject UnboundName	reject UnboundName action	reject UnboundName action
+tests/accept/AMonoid.core.antt	field	12	08a70a34c0e5aeec	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	field	13	886d06cbbb633b64	reject FieldMismatch	reject FieldMismatch identity	reject FieldMismatch identity
+tests/accept/AMonoid.core.antt	field	14	314bcab12c6e1f3f	reject FieldMismatch	reject FieldMismatch action	reject FieldMismatch action
+tests/accept/AMonoid.core.antt	field	15	0a03a3b144c6a0e4	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	16	f4baeb9110e4790c	reject FieldMismatch	reject FieldMismatch endo	reject FieldMismatch endo
+tests/accept/AMonoid.core.antt	field	17	dd56022cc4641f18	reject FieldMismatch	reject FieldMismatch action	reject FieldMismatch action
+tests/accept/AMonoid.core.antt	field	18	1f386e8b3f2fe312	reject FieldMismatch	reject FieldMismatch opposite	reject FieldMismatch opposite
+tests/accept/AMonoid.core.antt	another-type	0	ad6579713eb0c723	reject ExpectedType	reject ExpectedType action	reject ExpectedType action
+tests/accept/AMonoid.core.antt	another-type	1	8f0597915ac97643	reject ExpectedType	reject ExpectedType identity	reject ExpectedType identity
+tests/accept/AMonoid.core.antt	another-type	2	20975fed2f26f6e2	reject ExpectedFunction	reject ExpectedFunction identity	reject ExpectedFunction identity
+tests/accept/AMonoid.core.antt	another-item	0	ce8ae8fba95eaea2	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/AMonoid.core.antt	another-item	1	11994ec72127ddc4	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	another-item	2	c79d0b010ceeeafb	reject TypeMismatch	reject TypeMismatch Hom	reject TypeMismatch Hom
+tests/accept/AMonoid.core.antt	another-item	3	49dd1cff15ca725c	reject ExpectedFunction	reject ExpectedFunction Hom	reject ExpectedFunction Hom
+tests/accept/AMonoid.core.antt	another-item	4	8ccd5b14d4eb1636	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/AMonoid.core.antt	another-item	5	a274f777ed73cbb2	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/AMonoid.core.antt	another-item	6	ec465136072ec879	reject ExpectedFunction	reject ExpectedFunction Hom	reject ExpectedFunction Hom
+tests/accept/AMonoid.core.antt	another-item	7	64729813b0eea264	reject ExpectedRecord	reject ExpectedRecord action	reject ExpectedRecord action
+tests/accept/AMonoid.core.antt	another-item	8	aa18e5b8cf61eb1a	reject ExpectedFunction	reject ExpectedFunction action	reject ExpectedFunction action
+tests/accept/AMonoid.core.antt	another-item	9	196523dcf17a8199	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/EqualityOfFunctions.core.antt	level	0	19e864602707d20b	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	level	1	a1fc4dc1d3e771a4	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	2	24d1dc815ac898fc	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	level	3	e339c2ae14690d2e	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	level	4	ce2d54de7be8fcf7	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	5	b8ce8176a74662d7	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	level	6	50c247e5927a1ec2	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	level	7	0e2e3c50375eed30	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	level	8	c085ed11962759fe	reject TypeMismatch	reject TypeMismatch refl	reject TypeMismatch refl
+tests/accept/EqualityOfFunctions.core.antt	level	9	a2e58827fd390e84	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	level	10	50c7b15c041f16d9	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	11	bd11722805223939	reject TypeMismatch	reject TypeMismatch refl	reject TypeMismatch refl
+tests/accept/EqualityOfFunctions.core.antt	level	12	3d2cf63704bc893b	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	13	45765f310f493789	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	level	14	01934317cadbffb3	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	level	15	2af1a2c952ee65ab	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	16	4bb054af5fbb9493	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	level	17	44da374f82e2e1d7	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	18	5b1f524c2680d5db	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	19	d8f8aea505873dc7	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	level	20	c7318f9b7e4fec0b	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	level	21	940498b02c227281	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	level	22	15ef675ecffbc8c1	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	level	23	4f5927aafa2d4765	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	level	24	eadfb20faaf79ea5	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	level	25	6b89397d343a1630	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	level	26	4141fdac878f4f1c	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	level	27	3eb5f7ea5a774cee	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	level	28	201f16dca98b61ac	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	level	29	f4684f26a873d9db	reject TypeMismatch	reject TypeMismatch Eq	reject TypeMismatch Eq
+tests/accept/EqualityOfFunctions.core.antt	names	0	826f954560818841	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	names	1	4a4ea51ca7291960	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	names	2	f1d6d86abd1a33c7	reject ExpectedType	reject ExpectedType Eq	reject ExpectedType Eq
+tests/accept/EqualityOfFunctions.core.antt	names	3	841bfe28a3a14735	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	names	4	c4c0bb88ce0cce15	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	names	5	bb7d3c752f2cb435	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	names	6	8c7fa04d20c7365d	reject ExpectedFunction	reject ExpectedFunction cong	reject ExpectedFunction cong
+tests/accept/EqualityOfFunctions.core.antt	names	7	d6dcb31256f41b14	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	8	be6473673108f578	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	9	5aadc4766bf1c6a8	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	10	7a74c8c0db57cd25	reject ExpectedFunction	reject ExpectedFunction cong	reject ExpectedFunction cong
+tests/accept/EqualityOfFunctions.core.antt	names	11	eb5f43b1cb5d85cd	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	12	15a6219ddb28b7e7	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	names	13	5b9e39ada05b4c3f	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	14	5a800dbabb195d0a	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	names	15	80c1a5396fca0b19	reject UnboundName	reject UnboundName assoc	reject UnboundName assoc
+tests/accept/EqualityOfFunctions.core.antt	names	16	d22984f93ec3eb5e	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	17	b6964aa760fa746d	reject ExpectedFunction	reject ExpectedFunction cong	reject ExpectedFunction cong
+tests/accept/EqualityOfFunctions.core.antt	names	18	82e3550bb2dd27aa	reject ExpectedFunction	reject ExpectedFunction trans	reject ExpectedFunction trans
+tests/accept/EqualityOfFunctions.core.antt	names	19	d297f1c12ab3e707	reject ExpectedFunction	reject ExpectedFunction transport	reject ExpectedFunction transport
+tests/accept/EqualityOfFunctions.core.antt	names	20	187602ded2ce2d00	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	21	cd3fa48d1ba48540	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	names	22	7a59e35fa926da1d	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	23	e0db52300ef0cbb9	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	names	24	6d25ea40db9ddd9b	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	25	94b7d7a365cb11c6	reject UnboundName	reject UnboundName cong	reject UnboundName cong
+tests/accept/EqualityOfFunctions.core.antt	names	26	6d49da44175a8440	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	27	c50469c8c5ec65f0	reject UnboundName	reject UnboundName sym	reject UnboundName sym
+tests/accept/EqualityOfFunctions.core.antt	names	28	c6c1625cd2e019e2	reject ExpectedFunction	reject ExpectedFunction compose	reject ExpectedFunction compose
+tests/accept/EqualityOfFunctions.core.antt	names	29	f4f52df6af5b13ed	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	30	95233c429621e627	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	31	ff3128d2f69efe46	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	names	32	7e18bdd129b10b63	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	33	5c34ff27ce41bb88	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	names	34	47bcbc14a64d0dbb	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	names	35	9bed04915d46a1f2	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	36	41f3a4a9725ad581	reject TypeMismatch	reject TypeMismatch compose	reject TypeMismatch compose
+tests/accept/EqualityOfFunctions.core.antt	names	37	1410c99489385ee0	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	names	38	6c698c53b82a53ec	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	names	39	27a4e28fdcde7821	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	0	c14608429ba97739	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	argument	1	5e4d864deaffaba3	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	argument	2	ee88c8b0d1e35452	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	argument	3	05217807296c7710	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	4	48567c2b23c6ec7a	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	5	08a7c44f35066576	reject Parse	reject Parse cong	reject Parse cong
+tests/accept/EqualityOfFunctions.core.antt	argument	6	0e796934f478ad41	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	argument	7	e47aac250c4f7c37	reject Parse	reject Parse transport	reject Parse transport
+tests/accept/EqualityOfFunctions.core.antt	argument	8	05bfc8ad3f0b3c08	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	9	02ac3e1831ab682e	accept	accept	accept
+tests/accept/EqualityOfFunctions.core.antt	argument	10	ec261cfc99e75e35	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	argument	11	5fea46b9184787c0	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	12	453b3b623d1c8a8c	reject Parse	reject Parse sym	reject Parse sym
+tests/accept/EqualityOfFunctions.core.antt	argument	13	b707617f02840e30	reject Parse	reject Parse trans	reject Parse trans
+tests/accept/EqualityOfFunctions.core.antt	argument	14	def9f556a34ee060	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	15	57fa0f76a0dcc59c	reject Parse	reject Parse assoc	reject Parse assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	16	fbe007ae86476ad0	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	17	17c736137061b25b	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	18	2d79abde33e1a252	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	19	7b2ac95667d8a2d5	reject Parse	reject Parse assoc	reject Parse assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	20	78c6beb02f735460	reject Parse	reject Parse assoc	reject Parse assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	21	831a82119ee2ec43	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	22	02ec024756a2e44d	reject Parse	reject Parse sym	reject Parse sym
+tests/accept/EqualityOfFunctions.core.antt	argument	23	39d67740cfbf5325	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	24	168f6865016fcde1	reject ExpectedFunction	reject ExpectedFunction assoc	reject ExpectedFunction assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	25	c1b99a304a5d64fc	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	26	4cc51733d01e70eb	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	27	917b3e1c026125be	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	argument	28	76cf51ac128954a8	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	29	96fe910703e70938	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	30	5bbc17b4230b4c10	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	31	84c7addcc0c29b0d	reject Parse	reject Parse assoc	reject Parse assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	32	f307657f8fe2a007	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	33	3a6e2b8690cf2f6d	reject Parse	reject Parse sym	reject Parse sym
+tests/accept/EqualityOfFunctions.core.antt	argument	34	f2e1947b547ee26d	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	35	5e57e6d315aa4ef4	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	argument	36	eeb5c7543815adc2	reject Parse	reject Parse sym	reject Parse sym
+tests/accept/EqualityOfFunctions.core.antt	argument	37	593d32804fb466e9	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	argument	38	c00e2eb24357a804	reject Parse	reject Parse -	reject Parse -
+tests/accept/EqualityOfFunctions.core.antt	argument	39	b065c70d885360cb	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	another-item	0	ae293145361c26fe	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	1	fcaaa71661243424	reject ExpectedType	reject ExpectedType cong	reject ExpectedType cong
+tests/accept/EqualityOfFunctions.core.antt	another-item	2	bcbc85fe583b8839	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	3	f5e54109ae79cec0	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	another-item	4	50beb930108aef53	reject ExpectedType	reject ExpectedType assoc	reject ExpectedType assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	5	2c32c8c7412fa862	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	6	53f55a381aa76dbe	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	7	f5618a80f3593f56	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	8	79a19766606d8c3d	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	9	832bf627257b5037	reject TypeMismatch	reject TypeMismatch transport	reject TypeMismatch transport
+tests/accept/EqualityOfFunctions.core.antt	another-item	10	79cf5859ba7a415b	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	11	c66889443323245a	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	12	6e032015f0637534	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	13	2b64a935d66a940b	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	14	b4dd4b3eb1434cbc	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	another-item	15	9644c3038e5609bc	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	16	0cad7a057f91bc28	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	17	8b6a36aee98b1776	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	18	e3158ee9dc0a5f86	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	19	5a181b484915f679	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	20	1edd5a8dda83b117	reject TypeMismatch	reject TypeMismatch cong	reject TypeMismatch cong
+tests/accept/EqualityOfFunctions.core.antt	another-item	21	36144d9b50bdf41e	reject TypeMismatch	reject TypeMismatch sym	reject TypeMismatch sym
+tests/accept/EqualityOfFunctions.core.antt	another-item	22	0a52935b48a4c6d3	reject UnboundName	reject UnboundName assoc	reject UnboundName assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	23	903af724ee22472f	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	24	007e904f1a92e0f4	reject ExpectedType	reject ExpectedType trans	reject ExpectedType trans
+tests/accept/EqualityOfFunctions.core.antt	another-item	25	1cea9fc766e0f846	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	26	b9f4817deaab4d8c	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	27	be04f052c59afc21	reject ExpectedType	reject ExpectedType cong	reject ExpectedType cong
+tests/accept/EqualityOfFunctions.core.antt	another-item	28	58c7d6c13f7f94da	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	29	cd444d8a9d740678	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	30	e43d7e264241e956	reject ExpectedType	reject ExpectedType cong	reject ExpectedType cong
+tests/accept/EqualityOfFunctions.core.antt	another-item	31	17c9588131f135a9	reject ExpectedType	reject ExpectedType assoc	reject ExpectedType assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	32	4d7c2e26c7f70ef3	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	33	bd6de9981c9f51c3	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	another-item	34	50486b428da69303	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	35	c0db01e9ea95cfe8	reject ExpectedType	reject ExpectedType trans	reject ExpectedType trans
+tests/accept/EqualityOfFunctions.core.antt	another-item	36	3de56eb150112872	reject TypeMismatch	reject TypeMismatch assoc	reject TypeMismatch assoc
+tests/accept/EqualityOfFunctions.core.antt	another-item	37	a1d1b9c7e2d397fb	reject TypeMismatch	reject TypeMismatch trans	reject TypeMismatch trans
+tests/accept/EqualityOfFunctions.core.antt	another-item	38	b80dc3113f943d21	reject UnboundName	reject UnboundName sym	reject UnboundName sym
+tests/accept/EqualityOfFunctions.core.antt	another-item	39	9d9485fcb83d530e	reject LevelArity	reject LevelArity assoc	reject LevelArity assoc
+tests/accept/LetIsTransparent.core.antt	level	0	802f1b4b85b29d7a	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	1	ab94ccf0f679abc5	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	2	f21a1682a38e2e30	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	3	47b3a15ff6ec2e8d	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	4	ad4a5883cdd367b8	reject TypeMismatch	reject TypeMismatch two	reject TypeMismatch two
+tests/accept/LetIsTransparent.core.antt	level	5	1171ca004eb4d56d	reject TypeMismatch	reject TypeMismatch under	reject TypeMismatch under
+tests/accept/LetIsTransparent.core.antt	level	6	22bfb373051d6f14	reject TypeMismatch	reject TypeMismatch two	reject TypeMismatch two
+tests/accept/LetIsTransparent.core.antt	level	7	bc567cc14f2f49ed	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	8	d1fb5f5603190cf0	reject TypeMismatch	reject TypeMismatch under	reject TypeMismatch under
+tests/accept/LetIsTransparent.core.antt	level	9	379b767c5a3835ce	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	10	28b847b6949d5411	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	11	df519206aecfd1e4	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	12	4227d36f53e7f1d9	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	13	bad63e107710f60c	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	14	24b253790e52da0c	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	15	0eadd34f49813a27	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	level	16	b977d245d2bbfb02	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	17	b7dbd47c7b19ef3b	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	18	45acf62556e75f8c	reject TypeMismatch	reject TypeMismatch in-a-type	reject TypeMismatch in-a-type
+tests/accept/LetIsTransparent.core.antt	level	19	c1c200630a5440d7	reject TypeMismatch	reject TypeMismatch two	reject TypeMismatch two
+tests/accept/LetIsTransparent.core.antt	level	20	957541d2fca7c2a1	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	21	583b49a0f94b318d	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	22	99822c8b0f473bf6	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	level	23	90fa4ffe121c9bc6	reject TypeMismatch	reject TypeMismatch in-a-type	reject TypeMismatch in-a-type
+tests/accept/LetIsTransparent.core.antt	level	24	56d69f52ec5ff989	reject TypeMismatch	reject TypeMismatch fields	reject TypeMismatch fields
+tests/accept/LetIsTransparent.core.antt	names	0	2f60826a7126fbcc	reject ExpectedType	reject ExpectedType one	reject ExpectedType one
+tests/accept/LetIsTransparent.core.antt	names	1	b8f9fb94c7f6b877	reject ExpectedType	reject ExpectedType out-of-scope	reject ExpectedType out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	2	579e0caf2e9c3aed	reject ExpectedType	reject ExpectedType two	reject ExpectedType two
+tests/accept/LetIsTransparent.core.antt	names	3	0a62121c9d751f7b	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	4	da277f5dc3ec8974	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	5	ec7e5a923a7fcbe7	reject ExpectedFunction	reject ExpectedFunction three	reject ExpectedFunction three
+tests/accept/LetIsTransparent.core.antt	names	6	854c18f6c21a1d7d	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	7	ed5c326fa6a6e953	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	names	8	b128041708e0bb8a	reject UnboundName	reject UnboundName out-of-scope	reject UnboundName out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	9	fb71045b2d6a2f57	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	names	10	d00eef33882845d3	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	names	11	2e5232afd07d5fda	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	names	12	29265635588f2314	reject UnboundName	reject UnboundName three	reject UnboundName three
+tests/accept/LetIsTransparent.core.antt	names	13	9d7d677c3c69b0ce	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	names	14	d1e24efb74a92894	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	15	70a5a8569da61f6b	reject ExpectedType	reject ExpectedType inferred	reject ExpectedType inferred
+tests/accept/LetIsTransparent.core.antt	names	16	22602e3f03f798c4	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	17	11584898ac5b754d	reject TypeMismatch	reject TypeMismatch out-of-scope	reject TypeMismatch out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	18	5d218c3fea70f60c	reject TypeMismatch	reject TypeMismatch out-of-scope	reject TypeMismatch out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	19	f7e3f1f63d766f93	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	names	20	d4ea75742ff31b48	reject ExpectedFunction	reject ExpectedFunction applied	reject ExpectedFunction applied
+tests/accept/LetIsTransparent.core.antt	names	21	2d86dc3a9166979b	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	names	22	1d71000585e44e4f	reject TypeMismatch	reject TypeMismatch out-of-scope	reject TypeMismatch out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	23	ecdf3af883fd55d6	reject UnboundName	reject UnboundName two	reject UnboundName two
+tests/accept/LetIsTransparent.core.antt	names	24	a56d3149eac799a3	reject TypeMismatch	reject TypeMismatch inferred	reject TypeMismatch inferred
+tests/accept/LetIsTransparent.core.antt	names	25	791b06f245cf3656	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	names	26	6bccd1aabc128a90	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	names	27	7abcd4bda55c8756	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	names	28	d89a1d045d8c0aa3	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	names	29	340397a80bfc2d34	reject TypeMismatch	reject TypeMismatch under	reject TypeMismatch under
+tests/accept/LetIsTransparent.core.antt	names	30	147c284d24966d86	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	names	31	5f6418f07f76a6af	reject ExpectedFunction	reject ExpectedFunction out-of-scope	reject ExpectedFunction out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	32	acecd7b5b3a829e2	reject ExpectedFunction	reject ExpectedFunction out-of-scope	reject ExpectedFunction out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	33	4a34712d654dd983	reject TypeMismatch	reject TypeMismatch out-of-scope	reject TypeMismatch out-of-scope
+tests/accept/LetIsTransparent.core.antt	names	34	65f331fd6e8cac9d	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	names	35	b0364396ab55020c	reject UnboundName	reject UnboundName one	reject UnboundName one
+tests/accept/LetIsTransparent.core.antt	names	36	6f60166ba29c84bb	reject UnboundName	reject UnboundName under	reject UnboundName under
+tests/accept/LetIsTransparent.core.antt	names	37	abd28ae7ea2862f5	reject UnboundName	reject UnboundName inferred	reject UnboundName inferred
+tests/accept/LetIsTransparent.core.antt	names	38	a00779ec4c89ae67	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	names	39	05f95627c0b04c25	reject TypeMismatch	reject TypeMismatch one	reject TypeMismatch one
+tests/accept/LetIsTransparent.core.antt	argument	0	3c14887a6de050f9	reject TypeMismatch	reject TypeMismatch applied	reject TypeMismatch applied
+tests/accept/LetIsTransparent.core.antt	argument	1	b16c466d8f1fb98f	reject TypeMismatch	reject TypeMismatch out-of-scope	reject TypeMismatch out-of-scope
+tests/accept/LetIsTransparent.core.antt	argument	2	5d5647c07aaa52f1	reject TypeMismatch	reject TypeMismatch three	reject TypeMismatch three
+tests/accept/LetIsTransparent.core.antt	argument	3	3f10bb1a2cf76990	reject UnboundName	reject UnboundName inferred	reject UnboundName inferred
+tests/accept/LetIsTransparent.core.antt	argument	4	68fcc1458c0b89a7	reject UnboundName	reject UnboundName out-of-scope	reject UnboundName out-of-scope
+tests/accept/LetIsTransparent.core.antt	argument	5	dafb3ddca3a0b1ad	reject TypeMismatch	reject TypeMismatch inferred	reject TypeMismatch inferred
+tests/accept/LetIsTransparent.core.antt	argument	6	2e45ba8153819f2e	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LetIsTransparent.core.antt	argument	7	15af551ec5751252	reject TypeMismatch	reject TypeMismatch one	reject TypeMismatch one
+tests/accept/LetIsTransparent.core.antt	argument	8	774fa7bd8d7774d7	reject UnboundName	reject UnboundName three	reject UnboundName three
+tests/accept/LetIsTransparent.core.antt	field	0	b53955892c26971f	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	field	1	4592aa909b90f8f2	reject UnboundName	reject UnboundName fields	reject UnboundName fields
+tests/accept/LetIsTransparent.core.antt	let-dropped	0	f5bc788add6e8b2f	reject UnboundName	reject UnboundName inferred	reject UnboundName inferred
+tests/accept/LetIsTransparent.core.antt	let-dropped	1	e49629056e002568	reject UnboundName	reject UnboundName three	reject UnboundName three
+tests/accept/LetIsTransparent.core.antt	let-dropped	2	6fb52295f8871b45	reject UnboundName	reject UnboundName under	reject UnboundName under
+tests/accept/LetIsTransparent.core.antt	let-dropped	3	673497c25f2692f3	accept	accept	accept
+tests/accept/LetIsTransparent.core.antt	let-dropped	4	2300ba715df6ed4a	reject UnboundName	reject UnboundName out-of-scope	reject UnboundName out-of-scope
+tests/accept/LetIsTransparent.core.antt	let-dropped	5	60428f1eed4c0aa3	reject UnboundName	reject UnboundName fields	reject UnboundName fields
+tests/accept/LetIsTransparent.core.antt	let-dropped	6	918af1034f53421a	reject UnboundName	reject UnboundName under	reject UnboundName under
+tests/accept/LetIsTransparent.core.antt	let-dropped	7	3bb18b2dcb172d5d	reject UnboundName	reject UnboundName two	reject UnboundName two
+tests/accept/LetIsTransparent.core.antt	let-dropped	8	de85dd3afc129814	reject UnboundName	reject UnboundName two	reject UnboundName two
+tests/accept/LetIsTransparent.core.antt	let-dropped	9	5eef00c9ac91c588	reject UnboundName	reject UnboundName in-a-type	reject UnboundName in-a-type
+tests/accept/LetIsTransparent.core.antt	let-dropped	10	65dd40276af2fb67	reject UnboundName	reject UnboundName three	reject UnboundName three
+tests/accept/LetIsTransparent.core.antt	let-dropped	11	5ea3d3c8e8567670	reject UnboundName	reject UnboundName one	reject UnboundName one
+tests/accept/LetIsTransparent.core.antt	let-dropped	12	cafd0ddbbe2e5eb6	reject UnboundName	reject UnboundName applied	reject UnboundName applied
+tests/accept/LevelsAreCompared.core.antt	level	0	472af63e7a74aa75	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	1	b41a27b55d173d83	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	2	1f2d294a74ab7633	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	3	c06f0eae716c0008	reject TypeMismatch	reject TypeMismatch instance	reject TypeMismatch instance
+tests/accept/LevelsAreCompared.core.antt	level	4	5f61f490cf8985f6	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	5	f04531ff33314c7f	reject TypeMismatch	reject TypeMismatch instance	reject TypeMismatch instance
+tests/accept/LevelsAreCompared.core.antt	level	6	09a2a540bada2e97	reject TypeMismatch	reject TypeMismatch zero	reject TypeMismatch zero
+tests/accept/LevelsAreCompared.core.antt	level	7	cbcc5a9026eeaa63	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	8	223ce072563fcbfe	reject TypeMismatch	reject TypeMismatch small-constant	reject TypeMismatch small-constant
+tests/accept/LevelsAreCompared.core.antt	level	9	b28bfd9728f6ce27	reject TypeMismatch	reject TypeMismatch flat	reject TypeMismatch flat
+tests/accept/LevelsAreCompared.core.antt	level	10	9cf8dfc8eeb286bd	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	11	eb04e6fa753af6fb	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	12	c1b35cee31d08950	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	13	5fdf9f84f4b4a9d4	reject TypeMismatch	reject TypeMismatch constants	reject TypeMismatch constants
+tests/accept/LevelsAreCompared.core.antt	level	14	5463f38c314bfb64	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	15	334eef1fd0e0de89	reject TypeMismatch	reject TypeMismatch small-constant	reject TypeMismatch small-constant
+tests/accept/LevelsAreCompared.core.antt	level	16	7401f88385ed5027	reject TypeMismatch	reject TypeMismatch absorbed	reject TypeMismatch absorbed
+tests/accept/LevelsAreCompared.core.antt	level	17	8554714d6dbac01f	reject TypeMismatch	reject TypeMismatch flat	reject TypeMismatch flat
+tests/accept/LevelsAreCompared.core.antt	level	18	52ffc2fa1c8c2eb3	reject TypeMismatch	reject TypeMismatch small-constant	reject TypeMismatch small-constant
+tests/accept/LevelsAreCompared.core.antt	level	19	ec94b74262f15fef	reject TypeMismatch	reject TypeMismatch instance	reject TypeMismatch instance
+tests/accept/LevelsAreCompared.core.antt	level	20	a03896257ee037c6	reject TypeMismatch	reject TypeMismatch flat	reject TypeMismatch flat
+tests/accept/LevelsAreCompared.core.antt	level	21	1a282a462e536f1c	reject TypeMismatch	reject TypeMismatch small-constant	reject TypeMismatch small-constant
+tests/accept/LevelsAreCompared.core.antt	level	22	f7173e6f17923a2f	reject TypeMismatch	reject TypeMismatch constants	reject TypeMismatch constants
+tests/accept/LevelsAreCompared.core.antt	level	23	bd53a42a3aa322c0	reject TypeMismatch	reject TypeMismatch raise	reject TypeMismatch raise
+tests/accept/LevelsAreCompared.core.antt	level	24	fd572600a75c2929	reject TypeMismatch	reject TypeMismatch flat	reject TypeMismatch flat
+tests/accept/LevelsAreCompared.core.antt	level	25	0646ee222e84fbf3	reject TypeMismatch	reject TypeMismatch absorbed	reject TypeMismatch absorbed
+tests/accept/LevelsAreCompared.core.antt	level	26	f34ff34adbbe7b09	reject TypeMismatch	reject TypeMismatch flat	reject TypeMismatch flat
+tests/accept/LevelsAreCompared.core.antt	level	27	8d96969399778eea	reject TypeMismatch	reject TypeMismatch absorbed	reject TypeMismatch absorbed
+tests/accept/LevelsAreCompared.core.antt	level	28	d99daf1853f233d0	reject TypeMismatch	reject TypeMismatch zero	reject TypeMismatch zero
+tests/accept/LevelsAreCompared.core.antt	level	29	9cf6b2d7b7f30b66	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	30	f469a8a84ee692de	reject TypeMismatch	reject TypeMismatch small-constant	reject TypeMismatch small-constant
+tests/accept/LevelsAreCompared.core.antt	level	31	2df1659e9bcec738	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	32	dab40861003172f9	reject TypeMismatch	reject TypeMismatch zero	reject TypeMismatch zero
+tests/accept/LevelsAreCompared.core.antt	level	33	fb02ba2852bd98a9	reject TypeMismatch	reject TypeMismatch raise	reject TypeMismatch raise
+tests/accept/LevelsAreCompared.core.antt	level	34	6c52505865531453	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	level	35	582ca84d504a496f	reject TypeMismatch	reject TypeMismatch raise	reject TypeMismatch raise
+tests/accept/LevelsAreCompared.core.antt	level	36	74bef641492d29a8	reject TypeMismatch	reject TypeMismatch constants	reject TypeMismatch constants
+tests/accept/LevelsAreCompared.core.antt	level	37	67ede4772555b240	accept	accept	accept
+tests/accept/LevelsAreCompared.core.antt	level	38	9388644a2654786f	reject InvalidSignature	reject InvalidSignature Lift	reject InvalidSignature Lift
+tests/accept/LevelsAreCompared.core.antt	level	39	c283ea4cf9da366a	reject TypeMismatch	reject TypeMismatch absorbed	reject TypeMismatch absorbed
+tests/accept/LevelsAreCompared.core.antt	names	0	4a7207430b936981	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	names	1	2656235e4c0e28ae	reject TypeMismatch	reject TypeMismatch raise	reject TypeMismatch raise
+tests/accept/LevelsAreCompared.core.antt	names	2	b508ce87a8f668a9	reject TypeMismatch	reject TypeMismatch raise	reject TypeMismatch raise
+tests/accept/LevelsAreCompared.core.antt	names	3	cdfef0b1f3a69239	reject TypeMismatch	reject TypeMismatch at	reject TypeMismatch at
+tests/accept/LevelsAreCompared.core.antt	argument	0	4cf8fb4cafd33906	reject Parse	reject Parse at	reject Parse at
+tests/accept/LevelsAreCompared.core.antt	argument	1	123970903bdb3133	reject Parse	reject Parse raise	reject Parse raise
+tests/accept/LevelsAreCompared.core.antt	argument	2	fc4c1f91995df4d6	reject Parse	reject Parse at	reject Parse at
+tests/accept/LevelsAreCompared.core.antt	field	0	2f56706ae6ca049e	reject FieldMismatch	reject FieldMismatch raise	reject FieldMismatch raise
+tests/accept/NumeralsByIteration.core.antt	level	0	ea954c298c542ccb	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	1	79201f1ccb32a498	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	2	984f4e74727f607d	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	3	046b3aebc5f18de9	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	4	6cf1a9196b1ca53e	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	5	5c6ef658623d1c9f	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	level	6	43b6fa201421978e	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	level	7	a5ddc7cb1fb0faa9	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	8	b4dffd18385ff582	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	level	9	07fa934d765055d5	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	10	5145c0a9c09731ca	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	level	11	c45b09bd497a58ae	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	12	59a87041211cfeae	reject TypeMismatch	reject TypeMismatch Nat	reject TypeMismatch Nat
+tests/accept/NumeralsByIteration.core.antt	level	13	e7768db4f7af9f1c	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	14	11881d5e17003a00	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	level	15	2e83e8a6455e5f14	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	16	0224d1f177b84784	reject TypeMismatch	reject TypeMismatch Nat	reject TypeMismatch Nat
+tests/accept/NumeralsByIteration.core.antt	level	17	f258b49f7234217b	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	18	ba75f579da1a1bec	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	19	c1ab78007fe0ed26	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	20	3310ae3d139780fb	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	21	a0becb39b8150b67	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	level	22	489e358223c584b8	reject TypeMismatch	reject TypeMismatch Nat	reject TypeMismatch Nat
+tests/accept/NumeralsByIteration.core.antt	level	23	23f2dd925caaad70	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	24	32bbe7c9810c1784	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	level	25	96b862a0db5c9e13	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	26	292807a9a16bc0b9	reject TypeMismatch	reject TypeMismatch Nat	reject TypeMismatch Nat
+tests/accept/NumeralsByIteration.core.antt	level	27	43d1b6f081a8f165	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	level	28	aa06b2a88960ba0a	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	level	29	4c2a41893df887ff	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	names	0	d8ecc014833b2ddd	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	1	b5d22c677829d0f3	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	2	20c304e4840c8546	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	names	3	16876d16a438b976	reject TypeMismatch	reject TypeMismatch suc	reject TypeMismatch suc
+tests/accept/NumeralsByIteration.core.antt	names	4	692604ec7aaa9970	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	5	e144a767233946ef	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	names	6	a1104ed6371f9f95	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	7	ea651143f4810969	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	names	8	afa4a48adde8b033	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	9	5d7986aefbae8de1	reject TypeMismatch	reject TypeMismatch suc	reject TypeMismatch suc
+tests/accept/NumeralsByIteration.core.antt	names	10	7c0f3cb7ca95f67e	reject TypeMismatch	reject TypeMismatch suc	reject TypeMismatch suc
+tests/accept/NumeralsByIteration.core.antt	names	11	43e7d9d7daae6cee	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	12	0fedf806acfb1ee4	reject ExpectedFunction	reject ExpectedFunction suc	reject ExpectedFunction suc
+tests/accept/NumeralsByIteration.core.antt	names	13	170928dfcee1586e	reject ExpectedFunction	reject ExpectedFunction big	reject ExpectedFunction big
+tests/accept/NumeralsByIteration.core.antt	names	14	64f7d016cf8299bd	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	names	15	536ad44143ffe136	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	16	b2454de91b6a1f9d	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	names	17	e1f7c44bd1287118	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	18	ca8b9e3377d82e62	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	19	8e769a39d590399e	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	names	20	94d2d08bdcf635e4	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	21	11fc21060ddb6164	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	names	22	f94c7b6baa061a59	reject TypeMismatch	reject TypeMismatch zero	reject TypeMismatch zero
+tests/accept/NumeralsByIteration.core.antt	names	23	0627eeee7dd783fd	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	24	48fef294258bc9a9	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	25	6b3df9f5727de4bb	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	names	26	4a82f71280cb8d82	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	names	27	6af58645753b0adb	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	28	6ab3fc3998fb4062	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	29	85a389e4d42960db	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	30	e73f505027144a8c	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	names	31	6c3eb6770a878cf0	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	names	32	ef0e1b9334866d15	reject TypeMismatch	reject TypeMismatch Same	reject TypeMismatch Same
+tests/accept/NumeralsByIteration.core.antt	names	33	be0135722daaebd9	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	names	34	8a90e9090255ee58	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	names	35	0e1c8fb7f0c69c36	reject ExpectedFunction	reject ExpectedFunction add	reject ExpectedFunction add
+tests/accept/NumeralsByIteration.core.antt	names	36	4f04ee5cd28b7c0e	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	names	37	b4ae1c5323943db3	reject ExpectedFunction	reject ExpectedFunction add	reject ExpectedFunction add
+tests/accept/NumeralsByIteration.core.antt	names	38	b5e7fb304a4aea92	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	names	39	c545b4c02fe64419	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	argument	0	a25c21fdf97c56b0	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	argument	1	cda10cacac0be520	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	argument	2	49cbae8c76255591	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	argument	3	7ed1bdb743a2e5f2	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	argument	4	befd35c61f0dccc8	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	5	9fc59c9dfaa69a89	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	6	c0d55a47f738c1de	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	7	63559c7d989f94b2	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	argument	8	61276c7e4ee067a5	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	9	90d5f27898f8f3e6	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	10	4debd46d4cc0043d	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	11	8a4fcad4a663838a	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	argument	12	02ad4abcb011d341	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	argument	13	e9acf7927672af2a	reject Parse	reject Parse pow	reject Parse pow
+tests/accept/NumeralsByIteration.core.antt	argument	14	2794a68633be3034	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	15	857bb9a32b351cbc	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	argument	16	9a46dc0a5211aedc	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	17	9f821b00affc4dde	reject TypeMismatch	reject TypeMismatch suc	reject TypeMismatch suc
+tests/accept/NumeralsByIteration.core.antt	argument	18	4d910f8128b517e5	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	argument	19	d63b212f997933c7	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	argument	20	17b9bd4f2dffb387	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	21	935ea85ae3b835b3	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	22	0a63c12a77c38b1c	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	23	0679aa1f70537833	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	24	5894355793c6ee27	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	25	9896d46a2e420d47	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	26	64662c9f60d833b9	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	27	47cad6b730648145	reject TypeMismatch	reject TypeMismatch suc	reject TypeMismatch suc
+tests/accept/NumeralsByIteration.core.antt	argument	28	3f381daedbb048d1	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	29	9c06c13615214b5f	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	30	6e68670ffc4ab1e7	reject TypeMismatch	reject TypeMismatch mul	reject TypeMismatch mul
+tests/accept/NumeralsByIteration.core.antt	argument	31	0e3a40c71bf7b4a5	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	32	b78b4edf039bbf34	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	argument	33	3fbd53833160163e	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	argument	34	d4569701f31bb92b	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	35	0cd2352527d9af7f	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	argument	36	625187be284d5493	accept	accept	accept
+tests/accept/NumeralsByIteration.core.antt	argument	37	518ac09df163bd36	reject Parse	reject Parse -	reject Parse -
+tests/accept/NumeralsByIteration.core.antt	argument	38	b855ef5add920f70	reject TypeMismatch	reject TypeMismatch add	reject TypeMismatch add
+tests/accept/NumeralsByIteration.core.antt	argument	39	b323b2c8fa7c8090	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	let-dropped	0	de09383644a5904d	reject UnboundName	reject UnboundName big	reject UnboundName big
+tests/accept/NumeralsByIteration.core.antt	another-item	0	e0ae3f3650495b8d	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	another-item	1	cf9833617ab36ec3	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	2	223165145ccce1be	reject ExpectedType	reject ExpectedType Same	reject ExpectedType Same
+tests/accept/NumeralsByIteration.core.antt	another-item	3	b6bc3b1822ffa96a	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	4	26171b6796c30f28	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	another-item	5	5fb3a3636e58d63c	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	6	0a98ab126f211a26	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	7	f02a840763b682b9	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	another-item	8	8aa2221518d0687e	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	9	38a83de8405f44e5	reject ExpectedType	reject ExpectedType mul	reject ExpectedType mul
+tests/accept/NumeralsByIteration.core.antt	another-item	10	642c61138781a18b	reject ExpectedType	reject ExpectedType three	reject ExpectedType three
+tests/accept/NumeralsByIteration.core.antt	another-item	11	0f42858ff5b9c839	reject TypeMismatch	reject TypeMismatch pow	reject TypeMismatch pow
+tests/accept/NumeralsByIteration.core.antt	another-item	12	ca5eb6ee60ab2adf	reject TypeMismatch	reject TypeMismatch eight	reject TypeMismatch eight
+tests/accept/NumeralsByIteration.core.antt	another-item	13	73533c740b4c7a76	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	another-item	14	2d90c8e0384c68c4	reject ExpectedType	reject ExpectedType Same	reject ExpectedType Same
+tests/accept/NumeralsByIteration.core.antt	another-item	15	527877c0b928b260	reject ExpectedFunction	reject ExpectedFunction big	reject ExpectedFunction big
+tests/accept/NumeralsByIteration.core.antt	another-item	16	a52689e7832a7790	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	17	316905a003b9a256	reject ExpectedFunction	reject ExpectedFunction big	reject ExpectedFunction big
+tests/accept/NumeralsByIteration.core.antt	another-item	18	2b34322880e127c9	reject ExpectedType	reject ExpectedType Same	reject ExpectedType Same
+tests/accept/NumeralsByIteration.core.antt	another-item	19	d645cf48b17a64d9	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	20	5b64580785a608f2	reject TypeMismatch	reject TypeMismatch eight	reject TypeMismatch eight
+tests/accept/NumeralsByIteration.core.antt	another-item	21	7809506215930cf2	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	22	b3e83ea4d737dc52	reject ExpectedType	reject ExpectedType three	reject ExpectedType three
+tests/accept/NumeralsByIteration.core.antt	another-item	23	6f623d9434a1c6bf	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	24	23fe2759679d616b	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	25	63f0d44827b93d34	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	26	d2b1ccc3acec7578	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	27	d13562740166760c	reject TypeMismatch	reject TypeMismatch eight	reject TypeMismatch eight
+tests/accept/NumeralsByIteration.core.antt	another-item	28	1c811efc62057ae2	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	29	0068f95bfe66d0d4	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	30	15ce1ef9b1719b44	reject ExpectedType	reject ExpectedType Same	reject ExpectedType Same
+tests/accept/NumeralsByIteration.core.antt	another-item	31	28a11985d7b23855	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	32	f41be2743d7eb8fe	reject TypeMismatch	reject TypeMismatch eight	reject TypeMismatch eight
+tests/accept/NumeralsByIteration.core.antt	another-item	33	70daa85dd951cdc0	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	34	8a79d8f9c728f354	reject TypeMismatch	reject TypeMismatch power	reject TypeMismatch power
+tests/accept/NumeralsByIteration.core.antt	another-item	35	268f903116424857	reject UnboundName	reject UnboundName pow	reject UnboundName pow
+tests/accept/NumeralsByIteration.core.antt	another-item	36	c9ae3e2cca3844b9	reject UnboundName	reject UnboundName eight	reject UnboundName eight
+tests/accept/NumeralsByIteration.core.antt	another-item	37	cabd720efd81bed0	reject TypeMismatch	reject TypeMismatch square	reject TypeMismatch square
+tests/accept/NumeralsByIteration.core.antt	another-item	38	b7ee8c0976255847	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/NumeralsByIteration.core.antt	another-item	39	d19258ec8a6d0f72	reject TypeMismatch	reject TypeMismatch big	reject TypeMismatch big
+tests/accept/PairsAndTheirEta.core.antt	level	0	a9a7c45a8a712222	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	level	1	f5dad5d3bb4ad461	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	level	2	83f6996dcfab190d	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	3	660b68fd4eab94ef	reject TypeMismatch	reject TypeMismatch swap	reject TypeMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	level	4	35c951be66044906	reject TypeMismatch	reject TypeMismatch swap	reject TypeMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	level	5	10500201ec6a6310	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	6	240c626568a5c0ec	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	level	7	ef4c286642be0333	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	8	5bf46d661896256c	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	level	9	48c7e6ece2ae1869	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	level	10	f44036f4f030b370	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	level	11	f34920d8d03267e2	reject TypeMismatch	reject TypeMismatch third	reject TypeMismatch third
+tests/accept/PairsAndTheirEta.core.antt	level	12	8a36522a51981363	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	level	13	b50f3311a093381e	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	level	14	8660928d05111951	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	level	15	8c70832c8ac523c6	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	level	16	f3fb6adb2df4a6db	reject InvalidSignature	reject InvalidSignature Both	reject InvalidSignature Both
+tests/accept/PairsAndTheirEta.core.antt	level	17	af782f0d622c95b4	reject TypeMismatch	reject TypeMismatch third	reject TypeMismatch third
+tests/accept/PairsAndTheirEta.core.antt	level	18	2617abf298be010e	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	level	19	175d6787cb31475c	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	20	13f799bea1d7c139	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	level	21	78bcaf0d7a00a97e	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	level	22	4de102989dbaf2d0	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	level	23	e412277ceca3d846	reject TypeMismatch	reject TypeMismatch third	reject TypeMismatch third
+tests/accept/PairsAndTheirEta.core.antt	level	24	77aa2ef8e8fc613e	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	level	25	58452a7159cfd1c9	reject InvalidSignature	reject InvalidSignature Both	reject InvalidSignature Both
+tests/accept/PairsAndTheirEta.core.antt	level	26	02b2577c3f03d5b5	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	27	6846295720eee535	reject TypeMismatch	reject TypeMismatch Sum	reject TypeMismatch Sum
+tests/accept/PairsAndTheirEta.core.antt	level	28	5b8c76e98f8618a8	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	level	29	51d4820a6e9303cb	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	level	30	5448933d9466b3d8	reject TypeMismatch	reject TypeMismatch Sum	reject TypeMismatch Sum
+tests/accept/PairsAndTheirEta.core.antt	level	31	6fa2a7f8be521525	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	level	32	fb9ea804c81fa25c	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	level	33	0b6b2d2e14db98ec	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	level	34	b624f7c32c2f5477	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	level	35	2c8fba3ea9dc7817	reject TypeMismatch	reject TypeMismatch swap	reject TypeMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	level	36	d014f06b6afb7392	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	level	37	908d3331e28415a1	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	level	38	431d95396a50ef9c	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	level	39	65ddf0ca7b9286d0	reject TypeMismatch	reject TypeMismatch Sum	reject TypeMismatch Sum
+tests/accept/PairsAndTheirEta.core.antt	names	0	21cfa73b2009df2f	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	names	1	1e1b480f1e8d0601	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	names	2	87b51df481ccf5e4	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	names	3	0e777245040e2bcd	reject UnboundName	reject UnboundName there-and-back	reject UnboundName there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	4	dad9173da7dfeace	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	names	5	69dd4baf73a9063b	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	6	5a3fe565cd6e62d3	reject ExpectedFunction	reject ExpectedFunction uncurry	reject ExpectedFunction uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	7	27da8d66d2b63a62	reject ExpectedRecord	reject ExpectedRecord third	reject ExpectedRecord third
+tests/accept/PairsAndTheirEta.core.antt	names	8	74a110698a482b3d	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	names	9	ac5caa6e0c9a69b9	reject ExpectedFunction	reject ExpectedFunction uncurry	reject ExpectedFunction uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	10	3feebeacf6700067	reject UnboundName	reject UnboundName there-and-back	reject UnboundName there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	11	82e8eff7c2309d58	reject UnboundName	reject UnboundName uncurry	reject UnboundName uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	12	9404e933ed8f992e	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	names	13	13ba9aaac3f30cca	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	names	14	1e82b1a8fa0dfeb8	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	15	893f59299726d29f	reject UnboundName	reject UnboundName uncurry	reject UnboundName uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	16	a0af38be13fc6d88	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	names	17	b3106058c1afe8b3	reject UnboundName	reject UnboundName eta-declared	reject UnboundName eta-declared
+tests/accept/PairsAndTheirEta.core.antt	names	18	86f6f98a95b7986f	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	names	19	67cd542550198f33	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	names	20	cf8316d2d5ccced3	reject UnboundName	reject UnboundName eta-declared	reject UnboundName eta-declared
+tests/accept/PairsAndTheirEta.core.antt	names	21	044ab9def2d76968	reject ExpectedFunction	reject ExpectedFunction uncurry	reject ExpectedFunction uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	22	446b7ad6bb6ffeac	reject UnboundName	reject UnboundName uncurry	reject UnboundName uncurry
+tests/accept/PairsAndTheirEta.core.antt	names	23	66cac50725a0d726	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	names	24	f412d4adc9b252b9	reject ExpectedFunction	reject ExpectedFunction there-and-back	reject ExpectedFunction there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	25	cf421b3bab4c8564	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	names	26	8ac4860c544acdc2	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	names	27	06c3fbe367e56fb2	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	names	28	5608bcf70ddb97df	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	29	bfd68e0e86b57209	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	names	30	fffae8689e95a2c4	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	names	31	16c426cf286ca709	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	names	32	c96f9888f48e69ee	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	names	33	54993e3f086c42f0	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	names	34	d2e1f9223767ffb8	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	names	35	d5c72e9085aef375	reject ExpectedRecord	reject ExpectedRecord from	reject ExpectedRecord from
+tests/accept/PairsAndTheirEta.core.antt	names	36	4ba67e613bcd0b88	reject UnboundName	reject UnboundName curry	reject UnboundName curry
+tests/accept/PairsAndTheirEta.core.antt	names	37	27ffe54fe1a18d18	reject UnboundName	reject UnboundName there-and-back	reject UnboundName there-and-back
+tests/accept/PairsAndTheirEta.core.antt	names	38	684a9b42d80e2d8d	reject ExpectedRecord	reject ExpectedRecord to	reject ExpectedRecord to
+tests/accept/PairsAndTheirEta.core.antt	names	39	1c27d3c5a3d8a6a6	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	argument	0	5e588bb8b3a47b8a	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	argument	1	fe9c07a249bdb579	reject UnboundName	reject UnboundName uncurry	reject UnboundName uncurry
+tests/accept/PairsAndTheirEta.core.antt	argument	2	65fd24d2c45220bd	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	argument	3	b8cde1d62e0263aa	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	4	9b7ee3ac7cd4fdca	reject Parse	reject Parse there-and-back	reject Parse there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	5	f96b2b0516fda2ee	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	6	d8a8707b67c36f66	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	7	039ffbdd5f795e59	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	8	c86b399dba43788b	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	9	a81a5f93269514f5	reject Parse	reject Parse from	reject Parse from
+tests/accept/PairsAndTheirEta.core.antt	argument	10	9aa5b5f3041e560b	reject Parse	reject Parse there-and-back	reject Parse there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	11	e987d6ca3ffd8d00	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	argument	12	be8045536d493f1c	reject Parse	reject Parse eta-declared	reject Parse eta-declared
+tests/accept/PairsAndTheirEta.core.antt	argument	13	e3d199da3a848f7d	reject Parse	reject Parse pair	reject Parse pair
+tests/accept/PairsAndTheirEta.core.antt	argument	14	0dcd5bcd6f29b9b0	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	argument	15	ed71514706f66e72	reject Parse	reject Parse curry	reject Parse curry
+tests/accept/PairsAndTheirEta.core.antt	argument	16	d22f2f9468d14345	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	argument	17	c1d758285a49730e	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	18	58d13edd5675b5d4	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	19	bff0f83a4f1892c7	reject Parse	reject Parse swap-twice	reject Parse swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	20	aecac753b3d78501	reject Parse	reject Parse uncurry	reject Parse uncurry
+tests/accept/PairsAndTheirEta.core.antt	argument	21	d81cabb70dccb8b7	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	22	8cf02e414825f10a	reject Parse	reject Parse swap-twice	reject Parse swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	23	775ab0cd9df2e811	reject UnboundName	reject UnboundName third	reject UnboundName third
+tests/accept/PairsAndTheirEta.core.antt	argument	24	97a961d8c4af3eb4	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	25	f4cbc41ab884bf20	reject TypeMismatch	reject TypeMismatch swap	reject TypeMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	argument	26	009032d8722bbe95	reject UnboundName	reject UnboundName eta-declared	reject UnboundName eta-declared
+tests/accept/PairsAndTheirEta.core.antt	argument	27	4a09917632ec872c	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	argument	28	c65a450af85bc50f	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	argument	29	ae72337a573ba4bd	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	argument	30	da401e52387db035	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	31	251cca76a65ff9ff	reject Parse	reject Parse swap-twice	reject Parse swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	32	7271432ab48cb9d4	reject TypeMismatch	reject TypeMismatch swap-twice	reject TypeMismatch swap-twice
+tests/accept/PairsAndTheirEta.core.antt	argument	33	59badd960e3dbb67	accept	accept	accept
+tests/accept/PairsAndTheirEta.core.antt	argument	34	521ac72a9948c71f	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	argument	35	1f1f42e581d9631c	reject UnboundName	reject UnboundName there-and-back	reject UnboundName there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	36	2571c73255abb198	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	argument	37	69e5b23bb0186012	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	argument	38	af3f13ba261964a9	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	argument	39	1d2d3db057066fff	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	field	0	b8af2d1df2dbc8b6	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	field	1	a9807d918ed6325e	reject FieldMismatch	reject FieldMismatch from	reject FieldMismatch from
+tests/accept/PairsAndTheirEta.core.antt	field	2	f754810262484134	reject TypeMismatch	reject TypeMismatch Sum	reject TypeMismatch Sum
+tests/accept/PairsAndTheirEta.core.antt	field	3	d8d0fb48a41be57b	reject FieldMismatch	reject FieldMismatch curry	reject FieldMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	field	4	52a63d11a4613831	reject FieldMismatch	reject FieldMismatch curry	reject FieldMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	field	5	8b9dc0246fa6083c	reject FieldMismatch	reject FieldMismatch to	reject FieldMismatch to
+tests/accept/PairsAndTheirEta.core.antt	field	6	6b3043c4f82b035c	reject FieldMismatch	reject FieldMismatch pair	reject FieldMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	field	7	bfdbbfcafcc49491	reject FieldMismatch	reject FieldMismatch uncurry	reject FieldMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	field	8	67afc595027d269c	reject FieldMismatch	reject FieldMismatch curry	reject FieldMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	field	9	243d34eded1352ff	reject FieldMismatch	reject FieldMismatch swap	reject FieldMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	field	10	52266fdd344ad630	reject UnboundName	reject UnboundName Sum	reject UnboundName Sum
+tests/accept/PairsAndTheirEta.core.antt	field	11	2a5b57fb8d15a750	reject FieldMismatch	reject FieldMismatch curry	reject FieldMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	field	12	34345b636ba35257	reject FieldMismatch	reject FieldMismatch swap	reject FieldMismatch swap
+tests/accept/PairsAndTheirEta.core.antt	field	13	ce1ccdf165aaa888	reject FieldMismatch	reject FieldMismatch pair	reject FieldMismatch pair
+tests/accept/PairsAndTheirEta.core.antt	field	14	e1b2d531ab2906c5	reject FieldMismatch	reject FieldMismatch uncurry	reject FieldMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	field	15	64dcf0399f7ce4b7	reject FieldMismatch	reject FieldMismatch to	reject FieldMismatch to
+tests/accept/PairsAndTheirEta.core.antt	field	16	5d789c4aa3c9e936	reject FieldMismatch	reject FieldMismatch from	reject FieldMismatch from
+tests/accept/PairsAndTheirEta.core.antt	field	17	9029d55efde09f6b	reject TypeMismatch	reject TypeMismatch Pair	reject TypeMismatch Pair
+tests/accept/PairsAndTheirEta.core.antt	another-item	0	a2f3322b9964df44	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	1	9843a15856b20f3b	reject LevelArity	reject LevelArity eta-declared	reject LevelArity eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	2	c0ddb01d37324d53	reject ExpectedType	reject ExpectedType swap	reject ExpectedType swap
+tests/accept/PairsAndTheirEta.core.antt	another-item	3	a3a5b89fa903d424	reject ExpectedFunction	reject ExpectedFunction swap-twice	reject ExpectedFunction swap-twice
+tests/accept/PairsAndTheirEta.core.antt	another-item	4	4b3e4b040a1b3dae	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	5	8a51dd9c4c29741b	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	6	18b350fe30d77e71	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	7	66e4ea9c53ea9ff3	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	8	ce18efcc9ade372b	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	9	67b0ca2209c4bcad	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	another-item	10	ac79411afdd06706	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	11	d50b3ca8c18e5dce	reject LevelArity	reject LevelArity eta-declared	reject LevelArity eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	12	46f5e7326c7695cb	reject ExpectedFunction	reject ExpectedFunction eta-declared	reject ExpectedFunction eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	13	fc056563a9f7e509	reject ExpectedType	reject ExpectedType swap-twice	reject ExpectedType swap-twice
+tests/accept/PairsAndTheirEta.core.antt	another-item	14	cc46e9bb55a88194	reject TypeMismatch	reject TypeMismatch to	reject TypeMismatch to
+tests/accept/PairsAndTheirEta.core.antt	another-item	15	f84e5831d5f74cc9	reject ExpectedFunction	reject ExpectedFunction swap-twice	reject ExpectedFunction swap-twice
+tests/accept/PairsAndTheirEta.core.antt	another-item	16	156f6818d662418b	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	another-item	17	f837ed1a7e081883	reject LevelArity	reject LevelArity uncurry	reject LevelArity uncurry
+tests/accept/PairsAndTheirEta.core.antt	another-item	18	a42e29a03a7327b8	reject ExpectedType	reject ExpectedType swap-twice	reject ExpectedType swap-twice
+tests/accept/PairsAndTheirEta.core.antt	another-item	19	c2be9a6c1d565816	reject ExpectedType	reject ExpectedType swap-twice	reject ExpectedType swap-twice
+tests/accept/PairsAndTheirEta.core.antt	another-item	20	333112c1113cfda2	reject TypeMismatch	reject TypeMismatch from	reject TypeMismatch from
+tests/accept/PairsAndTheirEta.core.antt	another-item	21	e9296cbbdac3db37	reject ExpectedFunction	reject ExpectedFunction first	reject ExpectedFunction first
+tests/accept/PairsAndTheirEta.core.antt	another-item	22	bd61173a9b237491	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	23	4f6a97a09f8581d5	reject TypeMismatch	reject TypeMismatch from	reject TypeMismatch from
+tests/accept/PairsAndTheirEta.core.antt	another-item	24	5c2b34ed1ea0b468	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	25	513c3d2c608a89a2	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	another-item	26	1d31edaeb48bc05c	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	27	05143dbc4bb05f18	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	28	bd5520068fbde64f	reject TypeMismatch	reject TypeMismatch first	reject TypeMismatch first
+tests/accept/PairsAndTheirEta.core.antt	another-item	29	f94ff5cc041aba53	reject TypeMismatch	reject TypeMismatch curry	reject TypeMismatch curry
+tests/accept/PairsAndTheirEta.core.antt	another-item	30	6a29016e4060cb2a	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	31	30f5d4a2b075a444	reject LevelArity	reject LevelArity eta-declared	reject LevelArity eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	32	d690ce7b73e3fc32	reject LevelArity	reject LevelArity there-and-back	reject LevelArity there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	33	62c7e66ce546bc2d	reject LevelArity	reject LevelArity to	reject LevelArity to
+tests/accept/PairsAndTheirEta.core.antt	another-item	34	803d7c81eb1a6958	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	35	728f51cf1a848d3b	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	36	192376d2f2fd6e34	reject TypeMismatch	reject TypeMismatch eta-declared	reject TypeMismatch eta-declared
+tests/accept/PairsAndTheirEta.core.antt	another-item	37	46662818bdad786e	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PairsAndTheirEta.core.antt	another-item	38	e1af5ff1c6b441f4	reject TypeMismatch	reject TypeMismatch there-and-back	reject TypeMismatch there-and-back
+tests/accept/PairsAndTheirEta.core.antt	another-item	39	463ea13f90d800ba	reject TypeMismatch	reject TypeMismatch uncurry	reject TypeMismatch uncurry
+tests/accept/PastEveryBinding.core.antt	level	0	18e437a4a41cc563	reject TypeMismatch	reject TypeMismatch x	reject TypeMismatch x
+tests/accept/PastEveryBinding.core.antt	level	1	78e7c9c8c307491d	reject TypeMismatch	reject TypeMismatch x	reject TypeMismatch x
+tests/accept/PastEveryBinding.core.antt	level	2	d4c32eb5513d8712	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t
+tests/accept/PastEveryBinding.core.antt	level	3	867e8f5beec4ef44	accept	accept	accept
+tests/accept/PastEveryBinding.core.antt	level	4	426be399afcd7ba0	accept	accept	accept
+tests/accept/PastEveryBinding.core.antt	level	5	d2162422b44e7355	reject TypeMismatch	reject TypeMismatch x	reject TypeMismatch x
+tests/accept/PastEveryBinding.core.antt	level	6	42abcfdc20f25b37	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t
+tests/accept/PastEveryBinding.core.antt	level	7	76e044f25bf28f42	reject TypeMismatch	reject TypeMismatch u	reject TypeMismatch u
+tests/accept/PastEveryBinding.core.antt	endpoint	0	8c60c0c73bdd8557	reject Parse	reject Parse -	reject Parse -
+tests/accept/PastEveryBinding.core.antt	another-item	0	72b734d7b37fe0c4	reject TypeMismatch	reject TypeMismatch u	reject TypeMismatch u
+tests/accept/PastEveryBinding.core.antt	another-item	1	47d40190bb86141d	reject UnboundName	reject UnboundName t	reject UnboundName t
+tests/accept/PastEveryBinding.core.antt	another-item	2	526a084191dd22d5	reject UnboundName	reject UnboundName u	reject UnboundName u
+tests/accept/PastEveryBinding.core.antt	another-item	3	3124d1a09dd7adb4	reject UnboundName	reject UnboundName u	reject UnboundName u
+tests/accept/PastEveryBinding.core.antt	another-item	4	a1476e196f4ade81	accept	accept	accept
+tests/accept/PastEveryBinding.core.antt	another-item	5	4c1349175daa6e47	accept	accept	accept
+tests/accept/PastEveryBinding.core.antt	another-item	6	ce7983b3956567d6	reject UnboundName	reject UnboundName t	reject UnboundName t
+tests/accept/PastEveryBinding.core.antt	another-item	7	9b32d4bada8416ca	reject UnboundName	reject UnboundName u	reject UnboundName u
+tests/accept/PastEveryBinding.core.antt	another-item	8	c1baf13b55659b2a	accept	accept	accept
+tests/accept/PastEveryBinding.core.antt	another-item	9	17497cfea765c775	reject UnboundName	reject UnboundName u	reject UnboundName u
+tests/accept/PastEveryBinding.core.antt	another-item	10	a2daab3bd509a6a8	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	0	a5fe8c9d80de8627	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	1	585a6dbf6a2921bb	reject TypeMismatch	reject TypeMismatch same-group	reject TypeMismatch same-group
+tests/accept/ShadowedNames.core.antt	level	2	a53224f10868f412	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	3	8bd9747412e6f527	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	4	a304d20094270472	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	5	3b9c91899170da15	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	6	83ab5f45d2774be0	reject TypeMismatch	reject TypeMismatch same-group	reject TypeMismatch same-group
+tests/accept/ShadowedNames.core.antt	level	7	dcd27783c9c38036	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	8	5b0bf0a74038b95a	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ShadowedNames.core.antt	level	9	d96778122fcda1ab	reject TypeMismatch	reject TypeMismatch same-group	reject TypeMismatch same-group
+tests/accept/ShadowedNames.core.antt	level	10	daf069a0064cd18f	reject TypeMismatch	reject TypeMismatch make	reject TypeMismatch make
+tests/accept/ShadowedNames.core.antt	level	11	9910f6a129814328	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	12	4af18d7910ade1f9	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ShadowedNames.core.antt	level	13	5ad4de8ac396bc41	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	14	83b78309dcacc5c9	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	15	cc550bb6ffae3945	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	level	16	f768d4366a8a0cc9	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ShadowedNames.core.antt	level	17	bfbfebd128631231	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	0	0e7640a4b26002cc	reject ExpectedType	reject ExpectedType let-shadows	reject ExpectedType let-shadows
+tests/accept/ShadowedNames.core.antt	names	1	7cf1bfae698949b7	reject TypeMismatch	reject TypeMismatch group	reject TypeMismatch group
+tests/accept/ShadowedNames.core.antt	names	2	25ee866e2226e43a	reject UnboundName	reject UnboundName same-group	reject UnboundName same-group
+tests/accept/ShadowedNames.core.antt	names	3	10074c8276e56d2d	reject TypeMismatch	reject TypeMismatch group	reject TypeMismatch group
+tests/accept/ShadowedNames.core.antt	names	4	a1e3b2d352248617	reject TypeMismatch	reject TypeMismatch one	reject TypeMismatch one
+tests/accept/ShadowedNames.core.antt	names	5	6167f50ee0b31f2d	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	6	dbe3a1c77c41cd91	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	7	38fee711381691a6	reject TypeMismatch	reject TypeMismatch two	reject TypeMismatch two
+tests/accept/ShadowedNames.core.antt	names	8	df9a008c75abc815	reject UnboundName	reject UnboundName same-group	reject UnboundName same-group
+tests/accept/ShadowedNames.core.antt	names	9	9e095b4ba21def46	reject TypeMismatch	reject TypeMismatch same-group	reject TypeMismatch same-group
+tests/accept/ShadowedNames.core.antt	names	10	64a5ea40d15a32d1	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	11	fd694e3ddb9c1d8e	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	12	fea86f4ddba21a91	reject UnboundName	reject UnboundName group	reject UnboundName group
+tests/accept/ShadowedNames.core.antt	names	13	a22406603d148356	reject ExpectedType	reject ExpectedType same-group	reject ExpectedType same-group
+tests/accept/ShadowedNames.core.antt	names	14	598387fddd0d82c6	reject TypeMismatch	reject TypeMismatch let-shadows	reject TypeMismatch let-shadows
+tests/accept/ShadowedNames.core.antt	names	15	07b4295f8a2468da	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	16	cba7f39105646377	reject UnboundName	reject UnboundName two	reject UnboundName two
+tests/accept/ShadowedNames.core.antt	names	17	c8556d66020a2bfd	reject TypeMismatch	reject TypeMismatch make	reject TypeMismatch make
+tests/accept/ShadowedNames.core.antt	names	18	eb313e860e3e0846	reject ExpectedType	reject ExpectedType let-shadows	reject ExpectedType let-shadows
+tests/accept/ShadowedNames.core.antt	names	19	d11cc09f301aa1e3	reject TypeMismatch	reject TypeMismatch group	reject TypeMismatch group
+tests/accept/ShadowedNames.core.antt	names	20	c1d0e13ef3c6c91f	reject UnboundName	reject UnboundName same-group	reject UnboundName same-group
+tests/accept/ShadowedNames.core.antt	names	21	5330e6e7198e02b8	reject UnboundName	reject UnboundName let-shadows	reject UnboundName let-shadows
+tests/accept/ShadowedNames.core.antt	names	22	4ab05449437d9528	reject ExpectedType	reject ExpectedType group	reject ExpectedType group
+tests/accept/ShadowedNames.core.antt	names	23	fafad93a2382c9cc	reject TypeMismatch	reject TypeMismatch same-group	reject TypeMismatch same-group
+tests/accept/ShadowedNames.core.antt	names	24	7fc26f207a26e392	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	25	64093999eb6df38e	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	26	d4e50cd5d8447cf1	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	27	60a7ad51fb243dff	reject UnboundName	reject UnboundName group	reject UnboundName group
+tests/accept/ShadowedNames.core.antt	names	28	fbbfbdc15db4e5cc	reject ExpectedFunction	reject ExpectedFunction let-shadows	reject ExpectedFunction let-shadows
+tests/accept/ShadowedNames.core.antt	names	29	455551aa133748e9	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	30	a959f9997680c9ec	reject ExpectedFunction	reject ExpectedFunction group	reject ExpectedFunction group
+tests/accept/ShadowedNames.core.antt	names	31	15e26ace729802fe	reject ExpectedRecord	reject ExpectedRecord labels	reject ExpectedRecord labels
+tests/accept/ShadowedNames.core.antt	names	32	6d164198ae31db0e	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	33	619a7f509f9a0718	reject ExpectedType	reject ExpectedType same-group	reject ExpectedType same-group
+tests/accept/ShadowedNames.core.antt	names	34	200bb5a661beb12b	reject TypeMismatch	reject TypeMismatch group	reject TypeMismatch group
+tests/accept/ShadowedNames.core.antt	names	35	3b46bcb3f6f1792e	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	names	36	6fc75e78be37a56c	reject ExpectedFunction	reject ExpectedFunction same-group	reject ExpectedFunction same-group
+tests/accept/ShadowedNames.core.antt	names	37	11ddd8d094f03d26	reject TypeMismatch	reject TypeMismatch make	reject TypeMismatch make
+tests/accept/ShadowedNames.core.antt	names	38	12b7c5814a859ee2	reject TypeMismatch	reject TypeMismatch types	reject TypeMismatch types
+tests/accept/ShadowedNames.core.antt	names	39	ac50d8f3ddb5320a	reject TypeMismatch	reject TypeMismatch types	reject TypeMismatch types
+tests/accept/ShadowedNames.core.antt	endpoint	0	360a49d441f2f7cf	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	endpoint	1	3cc741584e5c5c1f	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	endpoint	2	3a1fc5257fd2678c	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	endpoint	3	13351ed6afb7f0f9	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	endpoint	4	f84e9bce6bac70ea	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	endpoint	5	267d6a8b8b2a3938	reject Parse	reject Parse -	reject Parse -
+tests/accept/ShadowedNames.core.antt	argument	0	aad0ddc2f36f56c1	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	field	0	bc90267a38f5b65e	reject FieldMismatch	reject FieldMismatch make	reject FieldMismatch make
+tests/accept/ShadowedNames.core.antt	field	1	db9009a4a393f689	reject UnboundName	reject UnboundName labels	reject UnboundName labels
+tests/accept/ShadowedNames.core.antt	field	2	9b0ec25a0921c40e	accept	accept	accept
+tests/accept/ShadowedNames.core.antt	field	3	c1f98ad6e7c97491	reject FieldMismatch	reject FieldMismatch make	reject FieldMismatch make
+tests/accept/ShadowedNames.core.antt	field	4	a6531ffd51fc19ab	reject UnknownField	reject UnknownField labels	reject UnknownField labels
+tests/accept/ShadowedNames.core.antt	let-dropped	0	0711a83f51e325db	reject UnboundName	reject UnboundName let-shadows	reject UnboundName let-shadows
+tests/accept/ShadowedNames.core.antt	another-item	0	b3a84c4785cf5285	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	1	3710765d097478e4	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	2	14ea073bb118eb3c	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	3	4ccabdc4891a2e34	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	4	bfdd9322f0e85ada	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	5	7e38aa940cd8d083	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/ShadowedNames.core.antt	another-item	6	d89cf677cff6119e	reject ExpectedType	reject ExpectedType make	reject ExpectedType make
+tests/accept/UnitAndEta.core.antt	level	0	6bcdd1d7e98366c0	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	level	1	74f7c98c69705dac	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	2	50d56b0e7138324e	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	3	5df8949f9efa931a	reject TypeMismatch	reject TypeMismatch Unit	reject TypeMismatch Unit
+tests/accept/UnitAndEta.core.antt	level	4	f0ec70ffb3cef669	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	5	b1decf2a366c6405	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	6	9e0681322d5ecdb5	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	7	431a28ff7644d672	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	8	b6f59449b06ea90c	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	9	124b3b81be2659b9	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	10	d94ffb564e276ff8	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	11	24b4cefedbb79a44	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	12	4ec692a8e71f5fc3	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	13	960f03e6e5134a42	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	level	14	14551da70bd8b835	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	0	1d439fc61b87881d	reject TypeMismatch	reject TypeMismatch functions	reject TypeMismatch functions
+tests/accept/UnitAndEta.core.antt	names	1	2b48c3698748eb80	reject ExpectedFunction	reject ExpectedFunction projected	reject ExpectedFunction projected
+tests/accept/UnitAndEta.core.antt	names	2	7b674fe24358e791	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	3	832876184213101e	reject TypeMismatch	reject TypeMismatch projected	reject TypeMismatch projected
+tests/accept/UnitAndEta.core.antt	names	4	117f0b15100598ea	reject UnboundName	reject UnboundName at-a-type-that-is-given	reject UnboundName at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	5	c220d75ce26e461e	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	6	c8fb74bfdf453a70	reject TypeMismatch	reject TypeMismatch functions	reject TypeMismatch functions
+tests/accept/UnitAndEta.core.antt	names	7	d12c1ec63cabd3a4	reject ExpectedFunction	reject ExpectedFunction spine	reject ExpectedFunction spine
+tests/accept/UnitAndEta.core.antt	names	8	b09f0751422f1c57	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	9	6edbfbbb0017902c	reject TypeMismatch	reject TypeMismatch all	reject TypeMismatch all
+tests/accept/UnitAndEta.core.antt	names	10	3756e06083e25e8d	reject TypeMismatch	reject TypeMismatch nested	reject TypeMismatch nested
+tests/accept/UnitAndEta.core.antt	names	11	3be6ffca89fc5ac8	reject ExpectedFunction	reject ExpectedFunction projected	reject ExpectedFunction projected
+tests/accept/UnitAndEta.core.antt	names	12	63e2bb0abd2dc58c	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	13	e9ec67c42b6c8630	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	14	b67aff09effe99d3	reject ExpectedFunction	reject ExpectedFunction projected	reject ExpectedFunction projected
+tests/accept/UnitAndEta.core.antt	names	15	a2e44610df322a65	reject ExpectedFunction	reject ExpectedFunction all	reject ExpectedFunction all
+tests/accept/UnitAndEta.core.antt	names	16	51b0d07c0904d8c0	reject TypeMismatch	reject TypeMismatch projected	reject TypeMismatch projected
+tests/accept/UnitAndEta.core.antt	names	17	16fa371222ce4a87	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	18	7a6ac84e1a77987b	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	19	560c83298a4e9547	reject TypeMismatch	reject TypeMismatch functions	reject TypeMismatch functions
+tests/accept/UnitAndEta.core.antt	names	20	2e122e9de53e07b1	reject UnboundName	reject UnboundName projected	reject UnboundName projected
+tests/accept/UnitAndEta.core.antt	names	21	55e1d6c2d933c591	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	22	d79e77fd781d5cf9	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	23	ab85fb8427963aa5	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	24	b0a75a1d9d3a40d6	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	25	3f69e9681e485ea0	reject TypeMismatch	reject TypeMismatch functions	reject TypeMismatch functions
+tests/accept/UnitAndEta.core.antt	names	26	fee49f7988ed7b7b	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	27	58b4b143ed89b642	reject TypeMismatch	reject TypeMismatch argument	reject TypeMismatch argument
+tests/accept/UnitAndEta.core.antt	names	28	6ca31bd2412e8cca	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	names	29	77a42cf394285618	reject ExpectedFunction	reject ExpectedFunction at-a-type-that-is-given	reject ExpectedFunction at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	30	8907d52356f9091b	reject ExpectedFunction	reject ExpectedFunction at-a-type-that-is-given	reject ExpectedFunction at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	31	2a0227f2999a8029	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	32	f36868a85bc76926	reject UnboundName	reject UnboundName spine	reject UnboundName spine
+tests/accept/UnitAndEta.core.antt	names	33	ae0a45b0713f3441	reject UnboundName	reject UnboundName at-a-type-that-is-given	reject UnboundName at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	34	07682d7611717f1d	reject ExpectedType	reject ExpectedType spine	reject ExpectedType spine
+tests/accept/UnitAndEta.core.antt	names	35	0d8550f56a7281fb	reject ExpectedFunction	reject ExpectedFunction at-a-type-that-is-given	reject ExpectedFunction at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	36	3c831c5e64c52158	reject UnboundName	reject UnboundName functions	reject UnboundName functions
+tests/accept/UnitAndEta.core.antt	names	37	90d19be30fd13b7f	reject ExpectedFunction	reject ExpectedFunction at-a-type-that-is-given	reject ExpectedFunction at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	names	38	921bf79995c779d3	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	names	39	96b6fbe3784e8047	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	argument	0	78128a13174bd9a9	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	1	852602b7e7137fa9	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	argument	2	34128a6a6b1228aa	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	3	d29604ce86d3b8b3	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	4	ee8efbfc5b4f2079	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	5	6ce7cf1f6312140e	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	6	855c0a47f0a2aa7e	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	argument	7	13e097fd50394e0b	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	8	74e38af07f2e2413	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	argument	9	afd98e70ad758376	reject TypeMismatch	reject TypeMismatch spine	reject TypeMismatch spine
+tests/accept/UnitAndEta.core.antt	argument	10	59d74e135f46616a	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	argument	11	ddb12d627e93bf24	accept	accept	accept
+tests/accept/UnitAndEta.core.antt	field	0	0b3bbab7cb83518e	reject TypeMismatch	reject TypeMismatch nested	reject TypeMismatch nested
+tests/accept/UnitAndEta.core.antt	field	1	a5c879eafaf79532	reject TypeMismatch	reject TypeMismatch nested	reject TypeMismatch nested
+tests/accept/UnitAndEta.core.antt	field	2	61e8b77cad736cf4	reject TypeMismatch	reject TypeMismatch nested	reject TypeMismatch nested
+tests/accept/UnitAndEta.core.antt	field	3	ca4163d9b971c8ce	reject UnknownField	reject UnknownField projected	reject UnknownField projected
+tests/accept/UnitAndEta.core.antt	field	4	82e6420d7ca39a89	reject TypeMismatch	reject TypeMismatch nested	reject TypeMismatch nested
+tests/accept/UnitAndEta.core.antt	another-item	0	5f385d7b0eb047d4	reject LevelArity	reject LevelArity argument	reject LevelArity argument
+tests/accept/UnitAndEta.core.antt	another-item	1	ccb619e051413ee6	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	2	f1a3f4d484639ebf	reject ExpectedType	reject ExpectedType at-a-type-that-is-given	reject ExpectedType at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	3	3dc26bda8f3b7082	reject LevelArity	reject LevelArity functions	reject LevelArity functions
+tests/accept/UnitAndEta.core.antt	another-item	4	decda80f4e0c14da	reject ExpectedType	reject ExpectedType argument	reject ExpectedType argument
+tests/accept/UnitAndEta.core.antt	another-item	5	84ac183f9d213dde	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
+tests/accept/UnitAndEta.core.antt	another-item	6	bd9fa49540b8c889	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	7	4dfd63b10dfd2325	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	8	d22fa2fa12f1a758	reject ExpectedType	reject ExpectedType spine	reject ExpectedType spine
+tests/accept/UnitAndEta.core.antt	another-item	9	5641088c6c3bc087	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested
+tests/accept/UnitAndEta.core.antt	another-item	10	f37033ede6b4e164	reject LevelArity	reject LevelArity spine	reject LevelArity spine
+tests/accept/UnitAndEta.core.antt	another-item	11	b03abccfe674ebcb	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	12	79e37e8a22850c0f	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
+tests/accept/UnitAndEta.core.antt	another-item	13	75e7552e462551e1	reject ExpectedType	reject ExpectedType spine	reject ExpectedType spine
+tests/accept/UnitAndEta.core.antt	another-item	14	dd6daac87bbed831	reject ExpectedType	reject ExpectedType at-a-type-that-is-given	reject ExpectedType at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	15	eae55d65ffe46097	reject LevelArity	reject LevelArity spine	reject LevelArity spine
+tests/accept/UnitAndEta.core.antt	another-item	16	605ffbf0f097ff41	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
+tests/accept/UnitAndEta.core.antt	another-item	17	2c17015cd69f5df4	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	18	141fd1ec4c29a0ee	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested
+tests/accept/UnitAndEta.core.antt	another-item	19	8fa9a19b3a93499b	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	20	41050765b3eec021	reject LevelArity	reject LevelArity at-a-type-that-is-given	reject LevelArity at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	21	faf79d1c5527041a	reject LevelArity	reject LevelArity argument	reject LevelArity argument
+tests/accept/UnitAndEta.core.antt	another-item	22	568b66b9d8eda451	reject ExpectedType	reject ExpectedType argument	reject ExpectedType argument
+tests/accept/UnitAndEta.core.antt	another-item	23	a3a8892ab8f6ef66	reject LevelArity	reject LevelArity at-a-type-that-is-given	reject LevelArity at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	24	1c4c74049fab3e0a	reject ExpectedType	reject ExpectedType spine	reject ExpectedType spine
+tests/accept/UnitAndEta.core.antt	another-item	25	aa5ddeb5c067809e	reject ExpectedType	reject ExpectedType at-a-type-that-is-given	reject ExpectedType at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	26	134c18ca74f7882f	reject ExpectedType	reject ExpectedType at-a-type-that-is-given	reject ExpectedType at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	27	d1102906171ca7e7	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	28	8bb925cac5f78a67	reject LevelArity	reject LevelArity spine	reject LevelArity spine
+tests/accept/UnitAndEta.core.antt	another-item	29	6cf538e5f6fecd0c	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
+tests/accept/UnitAndEta.core.antt	another-item	30	f04741368b03c19b	reject LevelArity	reject LevelArity at-a-type-that-is-given	reject LevelArity at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	31	cfcc606817b84948	reject LevelArity	reject LevelArity projected	reject LevelArity projected
+tests/accept/UnitAndEta.core.antt	another-item	32	842e9a7bc3753ffb	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	33	71b2b23de4074c9a	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	34	53892431c56bc6db	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	35	99ae7657a7869b94	reject LevelArity	reject LevelArity nested	reject LevelArity nested
+tests/accept/UnitAndEta.core.antt	another-item	36	60175ca309cd823e	reject TypeMismatch	reject TypeMismatch at-a-type-that-is-given	reject TypeMismatch at-a-type-that-is-given
+tests/accept/UnitAndEta.core.antt	another-item	37	d54176045ccfe3fa	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested
+tests/accept/UnitAndEta.core.antt	another-item	38	c0c0f5debeabbd2f	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
+tests/accept/UnitAndEta.core.antt	another-item	39	202660a4622a0590	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested

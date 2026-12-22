@@ -6,7 +6,15 @@
 #![dialect(Rust)]
 
 mod characters;
+mod check;
+mod conv;
+mod eval;
+pub mod fragment;
+mod level;
 pub mod lexer;
+pub mod load;
 pub mod parser;
 pub mod print;
+mod scope;
+mod term;
 pub mod tree;

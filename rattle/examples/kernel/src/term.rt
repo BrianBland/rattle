@@ -1,0 +1,214 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Terms with no names. A bound variable is an index, and a variable of the context a number, so a term that is put in for a bound variable has none
+//! of its own to shift.
+
+use crate::level::{self, Level};
+use std::rc::Rc;
+
+/// A field's label, by its number in the loader's table.
+pub type Label = u32;
+
+pub type T = Rc<Node>;
+
+#[derive(Debug)]
+pub struct Node {
+    pub term: Term,
+    /// How many binders outside of the node its bound variables reach.
+    pub loose: u32,
+    /// Whether a level parameter occurs.
+    pub levels: bool,
+    /// One more than the greatest variable of the context that occurs, or 0.
+    pub free: u32,
+}
+
+#[derive(Debug)]
+pub enum Term {
+    Bound(u32),
+    Free(u32),
+    Type(Level),
+    /// The second is under the binder
+    Pi(T, T),
+    Lam(T),
+    App(T, T),
+    /// Type, term, and the body under the binder
+    Let(T, T, T),
+    The(T, T),
+    /// Field k is under the k fields before it
+    RecTy(Vec<(Label, T)>),
+    Rec(Vec<(Label, T)>),
+    Proj(T, Label),
+    Def(u32, Vec<Level>),
+    /// A declared record's type constant, which is applied to the parameters
+    Record(u32, Vec<Level>),
+}
+
+struct Facts {
+    loose: u32,
+    levels: bool,
+    free: u32,
+}
+
+impl Facts {
+    fn child(&mut self, t: &T, binders: u32) {
+        let loose = if t.loose > binders { t.loose - binders } else { 0 };
+        if loose > self.loose {
+            self.loose = loose;
+        }
+        if t.free > self.free {
+            self.free = t.free;
+        }
+        self.levels = self.levels || t.levels;
+    }
+
+    fn levels(&mut self, ls: &[Level]) {
+        for l in ls {
+            self.levels = self.levels || level::has_params(l);
+        }
+    }
+}
+
+pub fn node(term: Term) -> T {
+    let mut facts = Facts { loose: 0, levels: false, free: 0 };
+    match &term {
+        Term::Bound(i) => facts.loose = *i + 1,
+        Term::Free(x) => facts.free = *x + 1,
+        Term::Type(l) => facts.levels = level::has_params(l),
+        Term::Pi(a, b) => {
+            facts.child(a, 0);
+            facts.child(b, 1);
+        }
+        Term::Lam(b) => facts.child(b, 1),
+        Term::App(a, b) | Term::The(a, b) => {
+            facts.child(a, 0);
+            facts.child(b, 0);
+        }
+        Term::Let(a, t, u) => {
+            facts.child(a, 0);
+            facts.child(t, 0);
+            facts.child(u, 1);
+        }
+        Term::RecTy(fields) => {
+            for k in 0..fields.len() {
+                facts.child(&fields[k].1, k as u32);
+            }
+        }
+        Term::Rec(fields) => {
+            for field in fields {
+                facts.child(&field.1, 0);
+            }
+        }
+        Term::Proj(t, _) => facts.child(t, 0),
+        Term::Def(_, ls) | Term::Record(_, ls) => facts.levels(ls),
+    }
+    Rc::new(Node { term, loose: facts.loose, levels: facts.levels, free: facts.free })
+}
+
+pub fn app(f: &T, x: &T) -> T {
+    node(Term::App(f.clone(), x.clone()))
+}
+
+pub fn proj(t: &T, label: Label) -> T {
+    node(Term::Proj(t.clone(), label))
+}
+
+pub fn free(x: usize) -> T {
+    node(Term::Free(x as u32))
+}
+
+pub fn universe(l: Level) -> T {
+    node(Term::Type(l))
+}
+
+/// What a walk over a term puts for its leaves.
+enum Put<'a> {
+    /// For the bound variables that reach out of the term: `values[0]` for the innermost
+    Values(&'a [T]),
+    /// For the level parameters
+    Levels(&'a [Level]),
+    /// For one variable of the context
+    Variable(u32, &'a T),
+}
+
+fn unchanged(put: &Put, t: &T, depth: u32) -> bool {
+    match put {
+        Put::Values(_) => t.loose <= depth,
+        Put::Levels(_) => !t.levels,
+        Put::Variable(x, _) => t.free <= *x,
+    }
+}
+
+fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level> {
+    let mut out = Vec::new();
+    for l in ls {
+        out.push(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() });
+    }
+    out
+}
+
+/// The values are closed but for variables of the context, so none is shifted under a binder.
+fn walk(put: &Put, t: &T, depth: u32) -> T {
+    if unchanged(put, t, depth) {
+        return t.clone();
+    }
+    node(match &t.term {
+        Term::Bound(i) => {
+            if let Put::Values(values) = put {
+                // i is at least depth, for the term is not unchanged. There is a value for each: a variable without one aborts
+                return values[(*i - depth) as usize].clone();
+            }
+            Term::Bound(*i)
+        }
+        Term::Free(x) => {
+            if let Put::Variable(y, value) = put {
+                if x == y {
+                    return (*value).clone();
+                }
+            }
+            Term::Free(*x)
+        }
+        Term::Type(l) => Term::Type(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() }),
+        Term::Pi(a, b) => Term::Pi(walk(put, a, depth), walk(put, b, depth + 1)),
+        Term::Lam(b) => Term::Lam(walk(put, b, depth + 1)),
+        Term::App(f, x) => Term::App(walk(put, f, depth), walk(put, x, depth)),
+        Term::The(a, t) => Term::The(walk(put, a, depth), walk(put, t, depth)),
+        Term::Let(a, t, u) => Term::Let(walk(put, a, depth), walk(put, t, depth), walk(put, u, depth + 1)),
+        Term::RecTy(fields) => {
+            let mut out = Vec::new();
+            for k in 0..fields.len() {
+                out.push((fields[k].0, walk(put, &fields[k].1, depth + k as u32)));
+            }
+            Term::RecTy(out)
+        }
+        Term::Rec(fields) => {
+            let mut out = Vec::new();
+            for field in fields {
+                out.push((field.0, walk(put, &field.1, depth)));
+            }
+            Term::Rec(out)
+        }
+        Term::Proj(t, label) => Term::Proj(walk(put, t, depth), *label),
+        Term::Def(d, ls) => Term::Def(*d, put_levels(put, ls)),
+        Term::Record(r, ls) => Term::Record(*r, put_levels(put, ls)),
+    })
+}
+
+/// The body of one binder at a value.
+pub fn instantiate(body: &T, value: &T) -> T {
+    walk(&Put::Values(&[value.clone()]), body, 0)
+}
+
+/// A term under several binders, at their values: `values[0]` is the innermost's.
+pub fn instantiate_all(body: &T, values: &[T]) -> T {
+    walk(&Put::Values(values), body, 0)
+}
+
+pub fn at_levels(t: &T, args: &[Level]) -> T {
+    walk(&Put::Levels(args), t, 0)
+}
+
+/// The term with a value in place of the context's last variable.
+pub fn replace_free(t: &T, x: u32, value: &T) -> T {
+    walk(&Put::Variable(x, value), t, 0)
+}

@@ -23,7 +23,7 @@ def main():
     if named:
         files = named
     else:
-        said = {str(f.ANTT_ROOT / r["file"]): r["antt"] for r in f.read_table(f.CORPUS / "reference.tsv")}
+        said = {str(f.path_of(r["file"])): r["antt"] for r in f.read_table(f.CORPUS / "reference.tsv")}
         table = {mutate.key(r): r["antt"] for r in f.read_table(mutate.TABLE)}
         said.update((str(mutate.path_of(r["file"], r["kind"], r["number"])), table[mutate.key(r)]) for r in mutate.written())
         files = sorted(said)
