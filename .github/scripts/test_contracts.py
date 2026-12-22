@@ -408,6 +408,31 @@ class Evasions(unittest.TestCase):
         head = edit((BUILDP, '    srcs = glob(["src/**/*.rt"]),\n', ""))
         self.assertEqual([r.kind for r in self.risky(head)], ["srcs of a target changed"])
 
+    def test_srcs_that_lose_a_file_in_any_other_way(self):
+        glob = 'glob(["src/**/*.rt"])'
+        with_exclude = with_files(stack__x__BUILD_dot_bazel=BUILD.replace(glob, 'glob(["src/**/*.rt"], exclude = ["src/x.rt"])'))
+        cases = [
+            (with_exclude, '["src/x.rt"]', '["src/x.rt", "src/aead.rt"]'),
+            (with_exclude, '"src/**/*.rt"', '"src/*.rt"'),
+            (with_exclude, 'exclude = ["src/x.rt"]', 'exclude = ["src/x.rt"], allow_empty = True'),
+        ]
+        for base, old, new in cases:
+            head = dict(base)
+            head[BUILDP] = head[BUILDP].replace(old, new)
+            self.assertEqual([r.kind for r in self.risky(head, base)], ["srcs of a target changed"], new)
+        for new in ('select({"//a": glob(["src/**/*.rt"])})', glob + ' + glob(["more/*.rt"])',
+                    '[f for f in glob(["src/**/*.rt"]) if f != "src/aead.rt"]', 'glob(["src/**/*.rt"], allow_empty = True)'):
+            head = edit((BUILDP, glob, new))
+            self.assertEqual([r.kind for r in self.risky(head)], ["srcs of a target changed"], new)
+
+    def test_srcs_read_through_a_name_defined_elsewhere_in_the_file(self):
+        base = with_files(stack__x__BUILD_dot_bazel='SRCS = glob(["src/**/*.rt"])\n\n' + BUILD.replace('glob(["src/**/*.rt"])', "SRCS"))
+        head = dict(base)
+        head[BUILDP] = head[BUILDP].replace('SRCS = glob(["src/**/*.rt"])', 'SRCS = glob(["src/a.rt"])')
+        self.assertEqual([r.kind for r in self.risky(head, base)], ["srcs of a target changed"])
+        head[BUILDP] = base[BUILDP].replace('SRCS = glob(["src/**/*.rt"])', 'SRCS = glob(["src/**/*.rt", "more/*.rt"])')
+        self.assertEqual(self.risky(head, base), [])
+
     def test_srcs_that_only_grow_say_nothing(self):
         head = edit((BUILDP, 'glob(["src/**/*.rt"])', 'glob(["src/**/*.rt", "more/*.rt"])'))
         self.assertEqual(self.risky(head), [])

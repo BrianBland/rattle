@@ -74,6 +74,12 @@ of the change, and the text of the pull request reaches it through `env`.
   contract, a default method replaced, an `impl` that a `#[path = "..."]`, `include!` or a generated file
   hides, and a function called through a macro (the function that went is a row; what the macro makes is not
   read). A `use` that binds a name in a file with no contract is read only where it is public.
+- **A `mod` that a macro wraps and drops.** A `mod x;` written inside a macro body, or a macro call that
+  stops producing it, is not read as a module declaration.
+- **A `srcs` computed outside the file.** A name that the file assigns at top level is read with its value;
+  one that a `load()`ed `.bzl` file defines, or a function's result, is compared by its written text only.
+  Any new `select`, `+`, `for` or `allow_empty` in `srcs` is a row, and so is a pattern that left or an
+  `exclude` entry that came, but a pattern that only widens (`*.rt` to `**/*.rt`) is a row too.
 - **Names that resolve across files.** Only the files a change touches are read. A glob or a `pub use` in an
   untouched file that starts to win over a name, a second crate of the same name that is not a `rattle_library`
   or lives outside a `BUILD.bazel`, and a spec definition shadowed through a chain of re-exports are not seen.
