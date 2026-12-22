@@ -220,7 +220,7 @@ It copies each package into `vendor/`, after checking its hash and the index's r
 
 ## Publish a package
 
-The index is a Git repository, `openrattleorg/crates-index`, with one JSON Lines file for each package. Publishing is adding one line to one file, by pull request. A bot validates it and merges. Read [the RFC](../../rfcs/0000-package-index.md) for every rule. `cargo rattle` checks the same rules on your machine first, so that a refusal comes before the pull request.
+The index is a Git repository, `rattle-foundation/crates-index`, with one JSON Lines file for each package. Publishing is adding one line to one file, by pull request. A bot validates it and merges. Read [the RFC](../../rfcs/0000-package-index.md) for every rule. `cargo rattle` checks the same rules on your machine first, so that a refusal comes before the pull request.
 
 1. **Upload the archive** that `pack` made, as an asset of a release of your repository. GitHub's own archive of a tag is not the same bytes and is refused. The URL looks like `https://github.com/you/tiny/releases/download/v0.1.0/tiny-0.1.0.zip`. The index takes archives only from the hosts in its `hosts.txt`: `github.com` to begin with.
 
@@ -286,7 +286,7 @@ $ cargo rattle uninstall NAME
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
 | `add NAME` | `add` takes a URL. The reader of the index is not in `add` yet |
 | A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
-| A filled index | On 21 December 2026 `openrattleorg/crates-index` held only a README, a license and a `CNAME`: no `config.json`, no `reserved.txt`, no package. So `search` and `update` with no `--index` find nothing, and `publish` without `--index` stops with `refused (reserved-invalid): the index has no reserved.txt`. `https://crates.openrattle.org/search.json` answered 404, and `search` said so: `refused (search-missing): ... Search a checkout of it with --index FOLDER` |
+| A filled index | The repository `rattle-foundation/crates-index` does not exist yet. Until it does, `add NAME`, `search`, `publish` and `install NAME` stop with `refused (index-absent): there is no package index yet, ...` and name what works: `add --path DIR` and `add URL`. |
 | `audit`, `review`, `owners` | Planned in the RFCs, not commands |
 | Lock file in the build | A build never reads `Rattle.lock.json` |
 | Test of one test | The unit is a Bazel target |

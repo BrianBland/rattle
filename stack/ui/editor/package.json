@@ -1,14 +1,14 @@
 {
   "name": "rattle-ui",
   "displayName": "Rattle UI markup",
-  "description": "Formats markup! and turns HTML into it, with the ui program of Open Rattle.",
+  "description": "Formats markup! and turns HTML into it, with the ui program of Rattle.",
   "version": "0.1.0",
-  "publisher": "openrattleorg",
+  "publisher": "rattle-foundation",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openrattleorg/rattle.git",
+    "url": "https://github.com/rattle-foundation/rattle.git",
     "directory": "stack/ui/editor"
   },
   "engines": { "vscode": "^1.82.0" },
