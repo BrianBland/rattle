@@ -138,15 +138,20 @@ impl Store {
             &self.config.service,
             &authority,
         );
-        let request = Request::new(method, &url_text)
+        let mut request = Request::new(method, &url_text)
             .map_err(|_| Error::BadHeader("the URL could not be built"))?
             .header("x-amz-date", &signed.amz_date)
             .map_err(|_| Error::BadHeader("x-amz-date"))?
             .header("x-amz-content-sha256", &signed.content_sha256)
             .map_err(|_| Error::BadHeader("x-amz-content-sha256"))?
             .header("Authorization", &signed.authorization)
-            .map_err(|_| Error::BadHeader("Authorization"))?
-            .body(body);
+            .map_err(|_| Error::BadHeader("Authorization"))?;
+        if let Some(token) = &self.config.credentials.session_token {
+            request = request
+                .header("x-amz-security-token", token)
+                .map_err(|_| Error::BadHeader("x-amz-security-token"))?;
+        }
+        let request = request.body(body);
         let response = client::send(&request, &self.options).map_err(|e| {
             Error::Client(match e {
                 client::Error::BadUrl(_) => "the URL is not valid",
