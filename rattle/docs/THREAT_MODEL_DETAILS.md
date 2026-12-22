@@ -328,7 +328,6 @@ Such a program can get a verdict, which is about the code that runs.
 - A parameter's default, such as `O = <T as Widen>::Wide`, takes a blanket impl's type even if `T` is given a named impl.
 - A type that holds an impl of `native::PartialEq` has another id than the same type written with the dialect's `PartialEq`.
 - In a generic function, a call through a borrowed table of functions, as in `&[block_on]`, can trap if one is used at a closure's or an async block's type. No case that we tried gets a theorem.
-- A `|` that binds a variable in a very long pattern is tested twice. If a constant's `==` changes its answer, that can trap, or silently bind another alternative.
 - On a `Box<F>` or a `&mut F`, `Future::poll` runs in place of `F`'s own `poll`.
 - A constant may read a writable static through a raw pointer, and one that isn't a scalar can then see later writes.
 - If `A: Send`, a method of `impl dyn A + Send` can run on a `&dyn A`, since they are one type.
