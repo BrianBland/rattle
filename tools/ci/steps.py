@@ -83,6 +83,8 @@ def script_steps():
     add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
     add("tests-repo-scripts", "scripts", "unit tests of the repo checks", PY + ["-m", "unittest", "discover", "-s", SCRIPTS, "-p", "test_*.py"])
     add("tests-ci", "scripts", "unit tests of the CI tools", PY + ["-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py"])
+    add("tests-tasks", "scripts", "unit tests of the task bot", PY + ["-m", "unittest", "discover", "-s", "tools/tasks", "-p", "test_*.py"])
+    add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
     return s
 
 
