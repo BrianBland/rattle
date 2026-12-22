@@ -247,8 +247,7 @@ class Bot:
         for p in self.prs():
             if p["number"] in covering and p["user"]["login"] != who:
                 raise Refusal(f"@{who} pull request #{p['number']} by {p['user']['login']} already says it fixes #{n}. Say hello there, or pick another." + self.more(v))
-        mine = [r["number"] for r in self.c.paged("/issues", state="open", assignee=who) if "pull_request" not in r and r["number"] != n]
-        allowed = rules.limit_for(self.merged(who), member, self.cfg)
+        mine, allowed = self.held_and_allowed(who, n, member)
         if len(mine) >= allowed:
             raise Refusal(f"@{who} you hold " + ", ".join(f"#{m}" for m in mine[:5]) + f" and the limit for you is {allowed}. Finish one or `/release` it, then claim again." + self.more(v))
         near = self.overlaps(v, who, covering)
@@ -256,6 +255,15 @@ class Bot:
         if near:
             return f"@{who} it is yours. Heads up, this is only a warning and the claim stands: the same files are in " + "; ".join(near[:5]) + ". Talk to them before you start."
         return None
+
+    def held_and_allowed(self, who, n, member):
+        """The other tasks that `who` holds, and how many they may hold."""
+        mine = [r["number"] for r in self.c.paged("/issues", state="open", assignee=who) if "pull_request" not in r and r["number"] != n]
+        return mine, rules.limit_for(self.merged(who), member, self.cfg)
+
+    def over_limit(self, who, n, member):
+        mine, allowed = self.held_and_allowed(who, n, member)
+        return len(mine) >= allowed
 
     def do_release(self, raw, comments, c, cmd, member):
         who, n = c["user"]["login"], raw["number"]
@@ -303,7 +311,8 @@ class Bot:
             raise Refusal(f"@{who} {err}.\n\nOne part to a line, after `/split`:\n\n    - title | files: a/, b/ | after: 1 | size: small")
         if keep is not None and not (1 <= keep <= len(parts) and (holder == who or member)):
             raise Refusal(f"@{who} `keep` takes the number of one part, and only the holder or a member may use it.")
-        if origin is c and not (member or holder == who or self.merged(who) >= self.cfg["split_min_merged"]):
+        # A holder too: whoever claims, splits and claims again would otherwise fill the list with issues.
+        if origin is c and not (member or self.merged(who) >= self.cfg["split_min_merged"]):
             self.reply(n, c["id"], f"@{who} a split by someone with no merged pull request needs a member to confirm it. A member writes `/split confirm` here, and I make {len(parts)} parts.\n\n<!-- tasks:pending by={who} cid={c['id']} sum={rules.digest(cmd.rest)} -->", comments)
             self.react(c, "eyes")
             return "wait"
@@ -343,6 +352,18 @@ class Bot:
             raise Refusal(f"@{who} the list changed after the member was asked. Post `/split` again.")
         return origin, cmd.rest
 
+    def blocker(self, ref, who):
+        """The issue that a part waits for, or a refusal: there may be none of that number, or a pull request."""
+        try:
+            found = self.issue(ref)
+        except api.ApiError as e:
+            if e.status in (404, 410):
+                raise Refusal(f"@{who} `after: #{ref}`: there is no issue with that number.") from e
+            raise
+        if "pull_request" in found:
+            raise Refusal(f"@{who} `after: #{ref}`: that is a pull request. Name an issue.")
+        return found
+
     def make_parts(self, raw, origin, parts):
         """Create the parts, link each as a sub-issue, and the `after` ones as blocked by. Safe to run again:
         a part is found by the hidden line in its body, so a run that stopped halfway finishes the rest."""
@@ -350,6 +371,8 @@ class Bot:
         total = (raw.get("sub_issues_summary") or {}).get("total") or 0
         if total + len(parts) > 100:
             raise Refusal(f"@{origin['user']['login']} an issue can have 100 sub-issues, and #{n} has {total}.")
+        for ref in sorted({r for p in parts for k, r in p.after if k == "issue"}):    # before the first part is made
+            self.blocker(ref, origin["user"]["login"])
         linked = {s["number"]: s for s in self.c.paged(f"/issues/{n}/sub_issues")}
         recent = [r for r in self.c.get("/issues", state="open", sort="created", direction="desc", per_page=100) if "pull_request" not in r]
         have = {}
@@ -523,6 +546,8 @@ class Bot:
                 self.write_state(n, comments, {**state, "pr": pr["number"], "files": bool(v["files"])})
             return
         if holder is None:
+            if self.over_limit(author, n, pr.get("author_association") in MEMBERS):
+                return                           # the pull request covers #n all the same, so nobody else can claim it
             try:
                 self.give(n, comments, author, self.cfg["lease_days"], pr=pr["number"], files=bool(v["files"]))
                 self._tasks = None

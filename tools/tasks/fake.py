@@ -109,7 +109,8 @@ class Fake:
 
     def view_pr(self, p):
         return {"number": p["number"], "title": p["title"], "body": p["body"], "state": p["state"], "draft": p["draft"],
-                "user": self.user(p["user"]), "updated_at": p["updated_at"], "created_at": p["created_at"]}
+                "user": self.user(p["user"]), "updated_at": p["updated_at"], "created_at": p["created_at"],
+                "author_association": "MEMBER" if p["user"] in self.members else "NONE"}
 
     # ---------------------------------------------------------------- the transport
 
