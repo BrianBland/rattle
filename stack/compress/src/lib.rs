@@ -1,5 +1,5 @@
 //! `compress`: DEFLATE (RFC 1951), gzip (RFC 1952) and zlib (RFC 1950), in
-//! plain Rust. See issue #276.
+//! plain Rust.
 //!
 //! Owns: CRC-32, Adler-32, a DEFLATE encoder, a DEFLATE decoder and the gzip
 //! member and zlib formats around them. Never absorbs: HTTP

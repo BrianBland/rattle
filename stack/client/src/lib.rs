@@ -1,4 +1,4 @@
-//! `client`: an HTTP/1.1 client for the Rattle back end. See issue #280.
+//! `client`: an HTTP/1.1 client for the Rattle back end.
 //!
 //! Owns: `send`, which connects, writes one request and reads the answer,
 //! and `open`, which gives the head and leaves the body to be read as it
@@ -15,7 +15,7 @@
 //! one pool; an idle connection is peeked before reuse: a byte already
 //! waiting or an end of file means it is dropped and a fresh one is taken.
 //! `http://` is plain: use it for services on a private network, never across
-//! the internet. `https://` and `wss://` are TLS 1.3 (#271) and need
+//! the internet. `https://` and `wss://` are TLS 1.3 and need
 //! `Options.tls`, the roots to trust: without them the URL is refused, never
 //! sent in the clear and never sent unchecked. The certificate is checked
 //! (chain to one of those roots, the URL's host as the name, the system clock

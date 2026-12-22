@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""The first stage, written once: every step that CI's first stage runs.
+
+tools/check.py runs these on a contributor's machine, and each first-stage job of
+ci.yml runs one group of them through the same file, so what CI says and what
+`python3 tools/check.py` says cannot drift apart (test_steps.py checks the jobs).
+
+A step is a command with a stable id. `python3 tools/check.py --only ID` runs just
+that one, which is what the failure summary on GitHub tells you to do.
+"""
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ".github/scripts"
+PY = [sys.executable, "-B"]
+UPSTREAM = "https://github.com/anthropics/rattle.git"
+
+
+class Step:
+    """id: stable name; group: the CI job that runs it; need: a program that must exist, if any."""
+
+    def __init__(self, id, group, name, cmd, cwd=".", need=None, hint=None, env=None, skip=None):
+        self.id, self.group, self.name, self.cmd, self.cwd = id, group, name, cmd, cwd
+        self.need, self.hint, self.env, self.skip = need, hint, env or {}, skip
+
+    @property
+    def missing(self):
+        if self.skip:
+            return self.skip
+        if self.need and not shutil.which(self.need):
+            return self.hint or f"{self.need} is not installed"
+        return None
+
+    def shell(self):
+        return " ".join(c if re.fullmatch(r"[\w./:=@+,-]+", c) else repr(c) for c in self.cmd)
+
+
+def script(name, *args):
+    return PY + [f"{SCRIPTS}/{name}", *args]
+
+
+def repo_steps(base, upstream):
+    """Checks of the files in the repository: names, links, paths, secrets, the project's own rules."""
+    s = []
+    add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
+    add("whitespace", "repo", "no whitespace error in the change", ["git", "diff", "--check", base, "HEAD"])
+    add("windows-paths", "repo", "every path can be checked out on Windows", script("windows_paths.py"))
+    add("test-ports", "repo", "no test picks a port by dropping its listener", script("free_ports.py"))
+    add("codeowners", "repo", "CODEOWNERS matches MAINTAINERS", script("codeowners.py", "--check"))
+    add("naming", "repo", "names follow Rust, none is invented", script("naming.py", "--check"))
+    add("project-yaml", "repo", "project YAML templates agree", script("project_yaml.py", "--check"))
+    add("skills", "repo", "shipped skills", script("skill_models.py"))
+    add("checklist", "repo", "functionality checklist is honest", script("functionality_checklist.py", "--check", "--base", base))
+    add("md-links", "repo", "relative Markdown links resolve", script("md_links.py"))
+    add("fork-changes", "repo", "FORK-CHANGES lists every edited upstream file", script("fork_changes.py", upstream or "-"),
+        skip=None if upstream else f"{UPSTREAM} could not be fetched")
+    add("floor-docs", "repo", "every rule in the floor documents names a check", script("floor_docs.py"))
+    add("mistakes", "repo", "every lesson in MISTAKES has a guard", script("mistakes.py", "--commits", f"{base}..HEAD"))
+    add("secrets", "repo", "no key or token in a commit", script("no_secrets.py", base, "HEAD"))
+    add("binaries", "repo", "no build output or large binary is tracked", script("tracked_binaries.py"))
+    return s
+
+
+def workflow_steps():
+    s = []
+    add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
+    add("actionlint", "workflows", "workflow syntax and shell (actionlint)", ["actionlint", "-color"], need="actionlint",
+        hint="install actionlint: github.com/rhysd/actionlint")
+    add("zizmor", "workflows", "workflow security (zizmor)", ["zizmor", "--offline", "--min-severity", "low", ".github"], need="zizmor",
+        hint="install zizmor: pip install zizmor")
+    add("workflow-rules", "workflows", "pins, permissions, triggers and time limits", PY + ["tools/ci/workflow_rules.py"])
+    return s
+
+
+def script_steps():
+    s = []
+    add = lambda *a, **k: s.append(Step(*a, **k))  # noqa: E731
+    add("tests-repo-scripts", "scripts", "unit tests of the repo checks", PY + ["-m", "unittest", "discover", "-s", SCRIPTS, "-p", "test_*.py"])
+    add("tests-ci", "scripts", "unit tests of the CI tools", PY + ["-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py"])
+    add("tests-tasks", "scripts", "unit tests of the task bot", PY + ["-m", "unittest", "discover", "-s", "tools/tasks", "-p", "test_*.py"])
+    add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
+    return s
+
+
+def ci_control_steps():
+    return [Step("ci-controls", "ci-controls", "planted bugs in CI's own tools are caught", PY + ["tools/ci/controls.py"])]
+
+
+def rust_steps(plan):
+    """cargo fmt for all of antt, clippy for the affected crates. The tests are a job of their own."""
+    a = plan["antt"]
+    cargo = dict(need="cargo", hint="cargo is not installed (rustup.rs)")
+    s = [Step("fmt", "rust", "cargo fmt", ["cargo", "fmt", "--all", "--check"], "antt", **cargo)]
+    if a["run"]:
+        pk = ["--workspace"] if a["all"] or not a["crates"] else [x for c in a["crates"] for x in ("-p", c)]
+        s.append(Step("clippy", "rust", "cargo clippy", ["cargo", "clippy", "--locked", "--all-targets", *pk, "--", "-D", "warnings"], "antt", **cargo))
+    return s
+
+
+def antt_fast_steps(plan):
+    fast = plan["antt"]["fast"]
+    if not fast:
+        return []
+    # Two steps, so a slow first stage says whether the build or the tests took the time.
+    pk = [x for c in fast for x in ("-p", c)]
+    return [Step("antt-fast-build", "antt-fast", "build the tests of " + ", ".join(fast),
+                 ["cargo", "test", "--locked", "--no-run", *pk], "antt", need="cargo", hint="cargo is not installed (rustup.rs)"),
+            Step("antt-fast", "antt-fast", "tests of " + ", ".join(fast),
+                 PY + ["tools/ci/shards.py", "run", "--crates", ",".join(fast), "--shard", "1/1"],
+                 need="cargo", hint="cargo is not installed (rustup.rs)")]
+
+
+def stack_steps(plan):
+    st = plan["stack"]
+    if not st["run"]:
+        return []
+    tests = [] if st["all"] else st["tests"]
+    return [Step("stack-tests", "stack-tests", "stack crate tests" + ("" if st["all"] else ": " + " ".join(tests)),
+                 ["bash", "stack/test.sh", *tests], need="rustc", hint="rustc is not installed (rustup.rs)")]
+
+
+def all_steps(plan, base, upstream):
+    return (repo_steps(base, upstream) + workflow_steps() + script_steps() + (ci_control_steps() if plan["ci"] else [])
+            + rust_steps(plan) + antt_fast_steps(plan) + stack_steps(plan))
+
+
+def quick(step):
+    """Steps that need nothing built: what `check.py --quick` runs."""
+    return step.group in ("repo", "workflows", "scripts", "ci-controls")
+
+
+def env_for(step):
+    return {**os.environ, **step.env}

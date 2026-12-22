@@ -1,5 +1,5 @@
 //! `ui`: the core of a Rattle UI library, of our own design.
-//! See rfcs/0058-front-end.md and issue #56.
+//! See rfcs/0058-front-end.md and
 //!
 //! Owns: the element tree, server-side rendering and diffing, and a local
 //! component registry for the CLI. The element tree, rendering and diffing

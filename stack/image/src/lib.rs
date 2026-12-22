@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `image`: PNG and JPEG read and written, and pictures made smaller, in
-//! plain Rust, for the asset pipeline (`assets`). Issue #323.
+//! plain Rust, for the asset pipeline (`assets`).
 //!
 //! Owns: the pixels of a picture (`Image`, 8-bit RGBA), reading and writing
 //! PNG (`png`) and JPEG (`jpeg`), and resampling (`resize`). Never absorbs:

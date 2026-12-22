@@ -6108,8 +6108,8 @@ class Kit:
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
-                "Download `rattle-prove-x86_64-linux.tar.gz` from the same release as the compiler and unpack it "
-                "in the folder that holds `rattle`, so that it adds a `%s/` folder there" % (file, KIT_FOLDER))
+                "The Linux package of a release, `rattle-x86_64-linux.tar.gz`, brings the kit in its folder `%s/`: "
+                "use the `cargo-rattle` and the `rattle` of that package" % (file, KIT_FOLDER))
         try:
             text = read_regular(file, _PROVE_KIT_TEXT)
             data = json.loads(text.decode("utf-8"))

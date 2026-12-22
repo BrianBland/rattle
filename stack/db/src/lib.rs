@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `db`: an embedded SQL database in one file, written in Rattle with no C
-//! library. Issue #281.
+//! library.
 //!
 //! ```text
 //! let mut db = Database::open(Path::new("shop.db"))?;

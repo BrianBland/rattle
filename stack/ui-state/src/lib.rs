@@ -1,5 +1,5 @@
 //! `ui_state`: signals and the app runtime for the Rattle UI library.
-//! See rfcs/0058-front-end.md (the `ui-state` layer) and issue #56.
+//! See rfcs/0058-front-end.md (the `ui-state` layer) and
 //!
 //! Owns: state that changes over time. `signals` tracks who read what, so a
 //! write wakes only those readers. `reactive` runs memos and schedules effects

@@ -1,5 +1,5 @@
 //! `ws`: the WebSocket protocol (RFC 6455) for the Rattle back end, as pure
-//! code, and a socket run over any blocking stream. See issue #274 (part of #69).
+//! code, and a socket run over any blocking stream.
 //!
 //! Owns: the opening handshake of both sides (`handshake`), reading frames from
 //! bytes and putting messages together (`decode`), writing frames

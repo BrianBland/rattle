@@ -1,5 +1,5 @@
 //! Upload functions: a body far larger than one request, read by the
-//! server function as it arrives, never whole in memory (issue #337).
+//! server function as it arrives, never whole in memory.
 //!
 //! Owns: `Upload`, the `Read` a body declared with [`upload_fn!`] gets;
 //! the server's side of the parts protocol (`answer`: the open uploads,

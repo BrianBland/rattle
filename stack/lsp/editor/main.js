@@ -25,6 +25,8 @@ function activate(context) {
         log,
         problems,
         vscode.commands.registerCommand("rattle-lsp.restart", restart),
+        vscode.commands.registerCommand("rattle-lsp.runProof", () => proof("rattle.goals.run")),
+        vscode.commands.registerCommand("rattle-lsp.stopProof", () => proof("rattle.goals.stop")),
         workspace.onDidChangeConfiguration((change) => change.affectsConfiguration("rattle-lsp") && restart()),
         workspace.onDidChangeWorkspaceFolders(restart),
         workspace.onDidGrantWorkspaceTrust(restart),
@@ -81,16 +83,18 @@ function setting(name) {
 }
 
 async function start() {
-    const program = setting("path"), check = setting("check") ?? [];
+    const program = setting("path"), check = setting("check") ?? [], goals = setting("goals") ?? [];
     if (!program || !vscode.workspace.isTrusted) {
         log.appendLine(program ? "No server: the workspace is not trusted." : "No server: rattle-lsp.path is empty.");
         return;
     }
-    if (typeof program !== "string" || !Array.isArray(check) || !check.every((word) => typeof word === "string")) {
-        vscode.window.showErrorMessage("Rattle: rattle-lsp.path must be a text and rattle-lsp.check a list of texts.");
+    const words = (list) => Array.isArray(list) && list.every((word) => typeof word === "string");
+    if (typeof program !== "string" || !words(check) || !words(goals)) {
+        vscode.window.showErrorMessage("Rattle: rattle-lsp.path must be a text, and rattle-lsp.check and rattle-lsp.goals lists of texts.");
         return;
     }
-    const started = new Client(program, check.length ? ["--", ...check] : [], {
+    const args = [...(goals.length ? ["--goals", ...goals] : []), ...(check.length ? ["--", ...check] : [])];
+    const started = new Client(program, args, {
         onNotice: notice,
         onText: (text) => log.append(text),
         onEnd: (why) => ended(started, why),
@@ -131,6 +135,11 @@ function tell(what, document, params = {textDocument: {uri: document.uri.toStrin
     if (isReady && document.languageId === FILES.language && document.uri.scheme === FILES.scheme) {
         client.tell(`textDocument/${what}`, params);
     }
+}
+
+// Runs the command for goals now, or stops it. It also runs on each save.
+function proof(command) {
+    return isReady ? client.ask("workspace/executeCommand", {command}) : null;
 }
 
 function ask(what, document, {line, character}) {

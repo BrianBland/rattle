@@ -1,5 +1,4 @@
-//! `session`: cookies and signed sessions for the Rattle back end. See
-//! issue #277.
+//! `session`: cookies and signed sessions for the Rattle back end.
 //!
 //! Owns: reading the `Cookie` field, writing a `Set-Cookie` field, a
 //! session value that carries its time of issue and a keyed signature, and

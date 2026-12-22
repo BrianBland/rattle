@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `bindgen`: Rattle's declarations of the functions, types and constants of
-//! a C header. Issue #1157.
+//! a C header.
 //!
 //! The C compiler preprocesses the header (`run`), its output is cut into
 //! tokens (`lex`) and read as C's declarations (`parse`), with C's integer

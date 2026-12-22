@@ -1,17 +1,17 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `app`: the command that creates, serves and bundles a web app. Issue #264.
+//! `app`: the command that creates, serves and bundles a web app.
 //!
 //! `app new NAME` writes a starter app into the folder NAME; `app serve
 //! [DIR] [--port N]` serves DIR on this machine while it is written; `app
 //! bundle [DIR] [--out OUT]` writes the files to put on a host, the assets
 //! under their hashed names. `app package PROGRAM` makes a built desktop
 //! program into a macOS app, signed, with a disk image if asked, or with
-//! `--deb` into a package for Debian and Ubuntu (issue #355).
+//! `--deb` into a package for Debian and Ubuntu.
 //! `app completions SHELL` prints the script that completes all this in
 //! bash, zsh or fish. `app doctor` says which tools a build with `ui` needs
-//! and this machine lacks (issue #1161).
+//! and this machine lacks.
 //!
 //! Owns: reading the command line (`args`), the starter app (`template`),
 //! pointing a page at the hashed assets (`page`), what a change in the
@@ -35,7 +35,7 @@
 //! - `serve` answers a path that ends in `/` with that folder's `index.html`,
 //!   and leaves every other path to `files`, which keeps requests inside
 //!   the folder;
-//! - `serve` reloads hot (`watch`, issue #263): each page it sends carries
+//! - `serve` reloads hot (`watch`): each page it sends carries
 //!   the reload script and can't be kept by the browser; `/__app/changes`
 //!   streams one event per change: `style` for a style sheet, `markup` for
 //!   a page, and `reload` for anything else or a file that came or went;

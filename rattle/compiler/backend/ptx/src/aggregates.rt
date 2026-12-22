@@ -3,14 +3,31 @@
 
 //! The arrays and structs that no pass split into numbers, such as an array that is indexed by a number that only the
 //! launch knows. Each local of such a type has a place of its own in the thread's memory, `values`, and is copied from
-//! there as a run of words. Enums aren't done.
+//! there as a run of words. Enums aren't done. Where the words are read and written as wholes, they are registers
+//! instead: see `Writer::accessed_text`.
 
-use crate::kernel::{Writer, MOST_STORAGE};
+use crate::kernel::{Writer, MOST_IN_REGISTERS, MOST_STORAGE};
 use crate::registers::Class;
 use layout::{Kind, ShapeId};
 use mir::{IntTy, Intrinsic, Local, Operand, Place, Rvalue, Ty};
 
+/// Where an array or a struct, or a part of one, is.
+#[derive(Clone, Drop)]
+enum At {
+    /// So many bytes into `values`.
+    Slot(u64),
+    /// At a generic address.
+    Address(String),
+}
+
 impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
+    fn after(&mut self, at: &At, bytes: u64) -> At {
+        match at {
+            At::Slot(offset) => At::Slot(*offset + bytes),
+            At::Address(address) => At::Address(self.sum(address, &format!("{bytes}"))),
+        }
+    }
+
     /// The layout of a type that is an array or a struct.
     fn aggregate_shape(&self, ty: Ty) -> Option<ShapeId> {
         if !matches!(ty, Ty::Term(_)) || self.class(ty).is_ok() {
@@ -41,8 +58,9 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         }
         let pointer = self.fresh(Class::Pointer);
         self.load(".param", Class::Pointer, &format!("{pointer}"), name);
-        let to = self.slot(local, shape)?;
-        self.instruction(&format!("st.u64 [{to}], {pointer}"));
+        if let At::Slot(offset) = self.slot(local, shape)? {
+            self.access(false, "u64", offset, 8, format!("{pointer}"));
+        }
         Ok(true)
     }
 
@@ -57,8 +75,8 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         Ok(self.aggregate_of(local)?.map(|shape| (local, shape)))
     }
 
-    /// The address of the local's own place, which it gets when it is first named.
-    fn slot(&mut self, local: Local, shape: ShapeId) -> Result<String, String> {
+    /// The local's own place, which it gets when it is first named.
+    fn slot(&mut self, local: Local, shape: ShapeId) -> Result<At, String> {
         let offset = match self.slots.get(&local) {
             Some(offset) => *offset,
             None => {
@@ -72,20 +90,20 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 if end > MOST_STORAGE {
                     return Err(format!("its variables take {end} bytes of memory, and a thread has {MOST_STORAGE}"));
                 }
+                if layout.size() > MOST_IN_REGISTERS {
+                    self.large.push((offset, end));
+                }
                 self.slots_size = end;
                 self.slots_align = self.slots_align.max(align);
                 self.slots.insert(local, offset);
                 offset
             }
         };
-        let all = self.fresh(Class::Pointer);
-        self.instruction(&format!("mov.u64 {all}, values"));
-        self.instruction(&format!("cvta.local.u64 {all}, {all}"));
-        Ok(self.sum(&format!("{all}"), &format!("{offset}")))
+        Ok(At::Slot(offset))
     }
 
     /// Copies an array or a struct of this shape from one address to another.
-    fn copy_memory(&mut self, to: &str, from: &str, shape: ShapeId) {
+    fn copy_memory(&mut self, to: &At, from: &At, shape: ShapeId) {
         let layout = self.layouts.layout(shape);
         let word = match layout.align() {
             0 | 1 => IntTy::U8,
@@ -99,17 +117,23 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         while at < layout.size() {
             let part = self.fresh(class);
             let ty = class.memory_type();
-            self.instruction(&format!("ld.{ty} {part}, [{from}+{at}]"));
-            self.instruction(&format!("st.{ty} [{to}+{at}], {part}"));
+            match from {
+                At::Slot(offset) => self.access(true, ty, *offset + at, step, format!("{part}")),
+                At::Address(from) => self.instruction(&format!("ld.{ty} {part}, [{from}+{at}]")),
+            }
+            match to {
+                At::Slot(offset) => self.access(false, ty, *offset + at, step, format!("{part}")),
+                At::Address(to) => self.instruction(&format!("st.{ty} [{to}+{at}], {part}")),
+            }
             at += step;
         }
     }
 
-    /// Writes an operand of this shape at an address.
-    fn put(&mut self, address: &str, shape: ShapeId, operand: Operand) -> Result<(), String> {
+    /// Writes an operand of this shape at a place.
+    fn put(&mut self, to: &At, shape: ShapeId, operand: Operand) -> Result<(), String> {
         if let Some((local, shape)) = self.aggregate_operand(operand)? {
             let from = self.slot(local, shape)?;
-            self.copy_memory(address, &from, shape);
+            self.copy_memory(to, &from, shape);
             return Ok(());
         }
         if !self.is_something(operand)? {
@@ -121,17 +145,21 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         let class = self.some_class(ty)?;
         let value = self.value(operand)?;
         let value = self.passed(value);
-        self.instruction(&format!("st.{} [{address}], {value}", class.memory_type()));
+        let ty = class.memory_type();
+        match to {
+            At::Slot(offset) => self.access(false, ty, *offset, class.size(), value),
+            At::Address(address) => self.instruction(&format!("st.{ty} [{address}], {value}")),
+        }
         Ok(())
     }
 
     /// Where a field of a struct of this shape is, and what is there.
-    fn field_of(&mut self, address: &str, shape: ShapeId, field: u64) -> Result<(String, ShapeId), String> {
+    fn field_of(&mut self, whole: &At, shape: ShapeId, field: u64) -> Result<(At, ShapeId), String> {
         let unknown = || String::from("it has a type of unknown size");
         let of_struct = self.layouts.find_shape(shape).ok_or_else(unknown)?;
         let offset = of_struct.offset(0, field).ok_or_else(unknown)?;
         let shape = self.layouts.field(shape, 0, field).ok_or_else(unknown)?;
-        Ok((self.sum(address, &format!("{offset}")), shape))
+        Ok((self.after(whole, offset), shape))
     }
 
     /// Writes what a local of this shape is assigned.
@@ -146,7 +174,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                         Kind::Array(_) => {
                             let element = self.layouts.element(shape).ok_or_else(unknown)?;
                             let offset = index as u64 * self.layouts.layout(element).size();
-                            (self.sum(&to, &format!("{offset}")), element)
+                            (self.after(&to, offset), element)
                         }
                         _ => self.field_of(&to, shape, index as u64)?,
                     };
@@ -165,7 +193,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                     return Err(String::from("its MIR repeats nothing"));
                 };
                 for index in 0..length {
-                    let at = self.sum(&to, &format!("{}", index * size));
+                    let at = self.after(&to, index * size);
                     self.put(&at, element, operand)?;
                 }
                 Ok(())
@@ -175,7 +203,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
                 if may_be_unaligned {
                     return Err(String::from("it reads or writes through a pointer that may be unaligned"));
                 }
-                self.copy_memory(&to, &from, shape);
+                self.copy_memory(&to, &At::Address(from), shape);
                 Ok(())
             }
             Rvalue::Extract(Operand::Copy(whole), 0, field) => {
@@ -198,7 +226,17 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
         };
         let from = self.slot(local, shape)?;
         let (from, _) = self.field_of(&from, shape, field as u64)?;
-        self.load("", class, to, &from);
+        match from {
+            At::Slot(offset) => match class {
+                Class::Bool => {
+                    let byte = self.fresh(Class::Int(IntTy::U8));
+                    self.access(true, class.memory_type(), offset, 1, format!("{byte}"));
+                    self.instruction(&format!("setp.ne.u32 {to}, {byte}, 0"));
+                }
+                _ => self.access(true, class.memory_type(), offset, class.size(), String::from(to)),
+            },
+            At::Address(address) => self.load("", class, to, &address),
+        }
         Ok(())
     }
 
@@ -209,7 +247,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
             return Err(String::from("it reads or writes through a pointer that may be unaligned"));
         }
         let from = self.slot(local, shape)?;
-        self.copy_memory(&to, &from, shape);
+        self.copy_memory(&At::Address(to), &from, shape);
         Ok(())
     }
 }
