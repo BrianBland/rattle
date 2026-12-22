@@ -1,0 +1,16 @@
+schema: security
+document: SECURITY
+# rule key -> the check that enforces it (test:, gate:, lint:, workflow:, RT-/OPT- id); every body rule needs one
+enforcement:
+  no-keys-in-commits:
+  - gate:.github/scripts/no_secrets.py
+  - test:.github/scripts/test_no_secrets.py::test_a_key_added_then_deleted_is_still_refused
+  no-key-files:
+  - test:.github/scripts/test_no_secrets.py::test_key_and_environment_files_are_refused
+  ci-runs-only-trusted-code-with-secrets:
+  - gate:.github/scripts/trusted_base.py
+  - test:.github/scripts/test_trusted_base.py::test_not_trusted
+body:
+  no-keys-in-commits: No commit in a pull request may add a key or token, even one a later commit deletes. Keys live only in the maintainers' keychains and in Cloudflare or GitHub secrets.
+  no-key-files: Key and environment files (.env, .pem and the like) are refused outright.
+  ci-runs-only-trusted-code-with-secrets: A workflow that holds a secret runs only scripts from the base branch, never code from the pull request.

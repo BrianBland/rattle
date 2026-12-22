@@ -18,10 +18,10 @@ Read first:
 
 | File | Why |
 |---|---|
-| `OPTIMIZE.yaml` | Earlier rulings. A recorded ruling is settled unless you bring new evidence; open ones come before new work |
-| `MISTAKES.yaml` | Past mistakes and the checks that stop them |
-| `TODO.yaml`, `ROADMAP.yaml` | Planned work the structure must allow |
-| `reviews/` | Full reports earlier rulings cite |
+| `docs/project/OPTIMIZE.yaml` | Earlier rulings. A recorded ruling is settled unless you bring new evidence; open ones come before new work |
+| `docs/project/MISTAKES.yaml` | Past mistakes and the checks that stop them |
+| `docs/project/TODO.yaml`, `ROADMAP.md` | Planned work the structure must allow |
+| `docs/project/reviews/` | Full reports earlier rulings cite |
 | The area's README and tests | Current contracts |
 
 ## 2. Rule on cohesion, module by module
@@ -58,7 +58,7 @@ Builds and benchmarks are heavy: run one at a time and size parallel jobs by mem
 
 ## 5. Check the checks
 
-A check that reruns everything on any change can cost more than the code it guards. Flag a CI job or gate that does whole-repository work for a one-crate change, and a failure in one module that aborts unrelated work. Each such finding gets a fix and a `MISTAKES.yaml` lesson whose enforcement names the gate that now stops it.
+A check that reruns everything on any change can cost more than the code it guards. Flag a CI job or gate that does whole-repository work for a one-crate change, and a failure in one module that aborts unrelated work. Each such finding gets a fix and a `docs/project/MISTAKES.yaml` lesson whose enforcement names the gate that now stops it.
 
 ## 6. Repair
 
@@ -72,7 +72,7 @@ When comparing with an upstream project (Rust, Linux and others), read its curre
 
 ## 7. Record the rulings
 
-Record every finding in `OPTIMIZE.yaml` with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
+Record every finding in `docs/project/OPTIMIZE.yaml` with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
 
 ## Specialist review (optional)
 

@@ -18,12 +18,12 @@ A test runner executes the assertions someone wrote. Red testing shows that a sp
 | Rattle tests | [Testing](../../rattle/README.md#testing) |
 | Unsafe code | Miri; each checked crate keeps a `miri-checked` record that must match its tree |
 | CI | `ci-ok` (everything) and `trusted-base` (a trusted-path change must have a `## Soundness` section) |
-| Lessons | `MISTAKES.yaml`: each lesson names the check that fails if the mistake returns |
-| Open work | `TODO.yaml`, GitHub issues |
+| Lessons | `docs/project/MISTAKES.yaml`: each lesson names the check that fails if the mistake returns |
+| Open work | `docs/project/TODO.yaml`, GitHub issues |
 
 ## 1. Inventory before claiming coverage
 
-1. Read the area's README, `MISTAKES.yaml`, `TODO.yaml`, existing tests and the CI workflows.
+1. Read the area's README, `docs/project/MISTAKES.yaml`, `docs/project/TODO.yaml`, existing tests and the CI workflows.
 2. List the production functions in scope, in every language, including callbacks and generated code the project owns.
 3. List every existing test identity in every harness (Rust unit and integration tests, doctests, shell and Python harnesses, AnTT proof checks). If a harness can't be enumerated, say so and give its count; a census of one language is an incomplete inventory.
 4. Map functions to named behavioral tests. Write down the untested paths honestly. Compiling, a passing parent function or a test file name is not proof that a nested path ran.
@@ -53,7 +53,7 @@ Fake only at true platform boundaries, and fake the platform, not the owner: a f
 3. **Green:** fix the owner with the smallest cohesive change. Don't weaken expected outcomes, add sleeps, or exclude code to look covered.
 4. **Refactor** with the focused test green, then rerun it.
 5. Run the smallest relevant build and the affected consumers, then the area's full gate before committing.
-6. Keep code, test and any lesson in the same pull request. If it fixes a mistake, add or cite a `MISTAKES.yaml` lesson and a `Mistake: KEY` trailer.
+6. Keep code, test and any lesson in the same pull request. If it fixes a mistake, add or cite a `docs/project/MISTAKES.yaml` lesson and a `Mistake: KEY` trailer.
 
 ## 5. Negative controls
 
@@ -84,11 +84,11 @@ A static check is not behavioral proof, and a behavioral test does not replace t
 
 ## 9. Durable checklist (for larger efforts)
 
-When you map a whole area, keep `REDTEST-CHECKLIST.yaml` in that area following [references/checklist-contract.yaml](references/checklist-contract.yaml): each check has its production owner, exact assertion names, the command that runs it, its negative control and its current evidence. Status is derived, never set by hand: **Fail** for a current failure, then **Not coded**, **Pass** (current receipt and detected control), **Needs device**, **Not tested**. Mapped and tested are separate counts; full mapping is never presented as coverage. Anything that generates the checklist is committed beside it.
+When you map a whole area, keep `docs/project/REDTEST-CHECKLIST.yaml` in that area following [references/checklist-contract.yaml](references/checklist-contract.yaml): each check has its production owner, exact assertion names, the command that runs it, its negative control and its current evidence. Status is derived, never set by hand: **Fail** for a current failure, then **Not coded**, **Pass** (current receipt and detected control), **Needs device**, **Not tested**. Mapped and tested are separate counts; full mapping is never presented as coverage. Anything that generates the checklist is committed beside it.
 
 ## 10. Grow from every escaped bug
 
-When a bug escapes the tests: reproduce it red, fix it green, add the static or behavioral check that would have caught it, and record the lesson in `MISTAKES.yaml` with the gate that enforces it. Then look for the same class elsewhere in the repo and fix those in the same pull request or open an issue for each.
+When a bug escapes the tests: reproduce it red, fix it green, add the static or behavioral check that would have caught it, and record the lesson in `docs/project/MISTAKES.yaml` with the gate that enforces it. Then look for the same class elsewhere in the repo and fix those in the same pull request or open an issue for each.
 
 ## 11. Finish what you find
 

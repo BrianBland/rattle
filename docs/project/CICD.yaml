@@ -1,0 +1,19 @@
+schema: cicd
+document: CICD
+# rule key -> the check that enforces it (test:, gate:, lint:, workflow:, RT-/OPT- id); every body rule needs one
+enforcement:
+  every-job-has-a-time-limit:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
+  every-workflow-has-a-concurrency-group:
+  - test:.github/scripts/test_workflow_limits.py::test_a_workflow_without_concurrency_is_refused
+  code-scanning-is-a-repo-workflow:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  repo-check-scripts-are-tested:
+  - gate:.github/scripts/ci_controls.py
+body:
+  every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
+  every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
+  code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, on main and weekly, never GitHub's default setup and never on a pull request.
+  repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
