@@ -1176,6 +1176,7 @@ class WindowsStarters(unittest.TestCase):
         self.plant_scripts()
         self.start(exe, self.path + ";" + str(stub) + ";" + str(real))
         self.assertEqual(self.planted(), [])
+        self.refused(self.start(exe, self.path + ";" + str(stub).replace("\\", "/"), cwd=self.tool))
         # a folder with slashes, or in quotes, is taken as well
         python = Path(sys.executable).parent
         for entry in (str(python).replace("\\", "/"), '"%s"' % python):
