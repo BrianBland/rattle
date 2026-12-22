@@ -3672,6 +3672,9 @@ CONTROLS = [
     ("postgres", "postgres/src/lib.rs",
      "if config.password.is_some() && config.tls.is_none() && !login.proved {", "if false && config.tls.is_none() && !login.proved {",
      "a_server_that_says_ok_at_once_is_refused_when_a_password_was_given_and_there_is_no_tls"),
+    ("postgres", "postgres/src/pool.rs",
+     "if keep && conn.reset().is_err() {", "if keep && false && conn.reset().is_err() {",
+     ("a_connection_that_cannot_be_reset_is_closed_not_kept", "a_pool_does_not_reuse_a_connection_that_listens", "a_pooled_connection_does_not_hand_on_notifications", "a_refused_raw_listen_leaves_the_connection_reusable_by_the_pool", "a_session_is_reset_when_its_connection_goes_back_to_the_pool")),
     ("postgres", "postgres/src/exchange.rs",
      "map(|v| CELL_BYTES + v.as_ref().map_or(0, Vec::len))", "map(|v| v.as_ref().map_or(0, Vec::len))",
      ("values_that_hold_nothing_still_count", "rows_and_bytes_over_the_limits_are_refused")),
@@ -3826,7 +3829,7 @@ CONTROLS = [
      "                    state.open += 1;\n                    drop(state);", "                    state.open += 2;\n                    drop(state);",
      # Counted twice, the pool fills up early; with the line left out, `open`
      # goes below zero, and which tests see that first depends on timing.
-     ("a_connection_past_its_lifetime_is_closed_when_it_is_returned", "a_connection_returned_inside_a_transaction_is_closed_not_reused", "a_connection_that_failed_is_closed_and_never_handed_out_again", "a_failed_sign_in_gives_the_place_back", "a_returned_connection_is_used_again_with_one_sign_in", "an_idle_connection_past_its_lifetime_is_closed_and_replaced", "an_idle_connection_that_is_too_old_is_closed_and_replaced", "close_ends_idle_sessions_refuses_get_and_closes_what_comes_back", "get_as_a_whole_stays_inside_the_checkout_timeout_even_when_sign_in_hangs", "get_waits_at_most_the_checkout_timeout_and_says_so", "many_threads_share_a_small_pool_and_never_exceed_it", "a_pool_does_not_reuse_a_connection_that_listens")),
+     ("a_connection_past_its_lifetime_is_closed_when_it_is_returned", "a_connection_returned_inside_a_transaction_is_closed_not_reused", "a_connection_that_failed_is_closed_and_never_handed_out_again", "a_connection_that_cannot_be_reset_is_closed_not_kept", "a_failed_sign_in_gives_the_place_back", "a_returned_connection_is_used_again_with_one_sign_in", "an_idle_connection_past_its_lifetime_is_closed_and_replaced", "an_idle_connection_that_is_too_old_is_closed_and_replaced", "close_ends_idle_sessions_refuses_get_and_closes_what_comes_back", "get_as_a_whole_stays_inside_the_checkout_timeout_even_when_sign_in_hangs", "get_waits_at_most_the_checkout_timeout_and_says_so", "many_threads_share_a_small_pool_and_never_exceed_it", "a_pool_does_not_reuse_a_connection_that_listens")),
     ("postgres", "postgres/src/pool.rs",
      "                shared.lock().open -= 1;", "                shared.lock().open -= 0;",
      ("a_failed_sign_in_gives_the_place_back", "get_as_a_whole_stays_inside_the_checkout_timeout_even_when_sign_in_hangs")),
