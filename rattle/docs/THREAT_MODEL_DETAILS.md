@@ -117,6 +117,8 @@ No command prints what a clause resolves to, and an open goal repeats the clause
 | `unmet_requires` | a `requires` with a conjunct that is `⊥`, compares a term with itself by `≢`, `<` or `>`, or compares two numerals falsely, unless the function's type is `!` | no call can meet it, so any `ensures` is provable |
 | `shadowed_constant` | an `elim` arm in a clause whose pattern uses the name of a `const` of the crate, as in `elim x [ Some N ↦ .. ]` | the name binds a new variable, so the arm matches any `Some`; write `result ≡ Some types.N` |
 | `unqualified_constructor` | an `elim` arm in a clause whose pattern holds a bare name that starts with a capital, has a lower-case letter and is not `Some`, `None`, `Ok`, `Err` or a name that a `use` line of the file brings in, as in `Some Red` | such a name is a variable, so the arm matches any value; write `types.Red` for a variant. The compiler refuses it only where the value's type has a constructor of that name or a near one. In the library, the examples, the tests and `stack/` no clause has one |
+| `io_without_always` | a function other than `main` with a `requires io` or `ensures io` clause and no `always io` | without `always io` the function may do any IO, whatever its `io` clauses say. No function of the library, the examples, the tests or `stack/` is like that |
+| `blind_equality` | an `ensures` conjunct that says `a ≡ b` where the types of both are a `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, an atomic, a `Waker` or a C function pointer, as `result ≡ b` | a clause cannot look into these, so any two are equal and the conjunct is true whatever the function returns. Of 3,323 clauses of the form `a ≡ b` in the tree none is like that |
 
 `--lint-contracts-more` adds `unmentioned_result`: a function with `ensures` clauses of which none says a word of `result`. It is often meant (a `try_reserve` that may fail either way), so it is not part of the first set. In the library today it names `neighbors_mut`, `give_back`, `as_mut_ptr` and the `try_reserve` family.
 
@@ -163,7 +165,7 @@ The compiler accepts these with no warning, except where a line says that it ref
 
 Equality can say less than it does in code:
 
-- A clause sees nothing inside a `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, atomic or `Weak`, even as a field, except for a lock's level. So `result ≡ a` holds of a function that takes two cells and returns `b`. The `.field-0` of an `Rc` or `Arc` of a cell of a `dyn` reads as that `dyn`, but isn't what the cell holds.
+- A clause sees nothing inside a `Cell`, `RefCell`, `OnceCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyCell`, `LazyLock`, `TakeOnce`, atomic or `Weak`, even as a field, except for a lock's level. So `result ≡ a` holds of a function that takes two cells and returns `b`. `blind_equality` warns of that. The `.field-0` of an `Rc` or `Arc` of a cell of a `dyn` reads as that `dyn`, but isn't what the cell holds.
 - Any two C function pointers are equal too, as are any two `Waker`s, and any two `Weak`s of a `dyn`.
 - Any two `MaybeUninit`s that a clause sees as `None` are equal, whatever bytes they hold. That holds in an import's clause too.
 - Equal `dyn`s behind a reference, a `Box`, an `Rc` or an `Arc` have the same impls. But a proof by hand picks how their hidden values are read, so those may differ, even if they are functions. Any two guards of a `dyn`, such as `Ref`s or `MutexGuard`s, are equal.
@@ -177,7 +179,7 @@ Some claims cover less than they seem to:
 - In a function with a level parameter, a static whose name clashes with a loop's generated name can be described wrongly, even as another crate's private static. A library's theorem accepts that, but a program that calls the function gets a verdict only if the description is true.
 - If `main`'s contract allows it, as it does by default in the dialect, a function whose own contract shows no IO can do some, or exit.
 - `always io` says nothing of a `File` that its function is given, so one that allows no IO may still close it.
-- Outside `main`, a function with `requires io` or `ensures io` may leave out `always io`. So `ensures io { result ≡ 1 }` alone allows any IO.
+- Outside `main`, a function with `requires io` or `ensures io` may leave out `always io`. So `ensures io { result ≡ 1 }` alone allows any IO, which `io_without_always` warns of.
 - `main`'s `always io` holds after each call that completes, so it says nothing of one that never returns. A proof may also share the calls out among sessions in any way, so a claim about one session says nothing of the others. It may even add starts of sessions that never happened, so a run that makes no call can show several in `own_calls`. Use `Own`, or `Kept` with a claim about every session.
 - `main`'s `ensures` sees an exit's status modulo 256, and covers only arguments and environments that fit in memory beside the statics.
 - `bytes_in` and `bytes_out` miss calls like `pwrite64`, and a descriptor that is opened again. Use `Transfers`, or rule out every other call.

@@ -111,6 +111,18 @@ quiet "fn f(v: &mut [u8]) -> usize ensures { (result ≡ length v.old) × (lengt
 quiet "fn f(v: &mut [u8]) -> &mut [u8] ensures { length result.old ≡ length v.old } { v } $main" --lint-contracts-more
 quiet "#[allow(unmentioned_new, reason = \"a test\")] $cleared" --lint-contracts-more
 
+# A function with an `io` clause and no `always io` may do any IO at all.
+warns io_without_always "fn f() -> u8 ensures io { result ≡ 1 } { 1 } $main"
+quiet "fn f() -> u8 ensures io { result ≡ 1 } always io { ⊤ } { 1 } $main"
+quiet "fn f() -> u8 ensures { result ≡ 1 } { 1 } $main"
+
+# A clause cannot look into a cell, so it cannot tell two of them apart.
+warns blind_equality "use core::cell::Cell; fn f<'a>(a: &'a Cell<u8>, b: &'a Cell<u8>) -> &'a Cell<u8>
+  ensures { result ≡ b } { a } $main"
+quiet "use core::cell::Cell; fn f(a: &Cell<u8>, n: u8) -> u8 ensures { result ≡ n } { n } $main"
+quiet "use core::cell::Cell; #[allow(blind_equality, reason = \"a test\")] fn f<'a>(a: &'a Cell<u8>, b: &'a Cell<u8>) -> &'a Cell<u8>
+  ensures { result ≡ b } { a } $main"
+
 # The note says what a stronger clause would be about, for this function.
 attempt "fn f(x: &mut u8) -> u8 ensures { ⊤ } { 7 } $main" --lint-contracts
 grep -q 'result ≡ …` for what it returns and `x.new ≡ …` for what becomes of `x`' "$work/errors" || {
