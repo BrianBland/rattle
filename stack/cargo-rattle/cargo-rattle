@@ -6928,6 +6928,8 @@ KIT_FOLDER = "prove"
 # What the compiler says when a package has no default tactic, and when a function prints with no mark.
 _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
+# A contract that names `specs.NAME` where specs/ does not define it: the compiler says only that the module has no NAME.
+_NO_SPEC = re.compile(r"module `Rattle\.[^`\n]*\.specs` has no `([^`\n]+)` that can be named from here")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -7143,6 +7145,7 @@ class Prove:
         self.unsnapped = []
         self.lock = None
         self.json = None
+        self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         if getattr(args, "message_format", "human") == "json":
             self.json = JsonReport(self.source_line, self.shown)
         self.lines = {}
@@ -7167,6 +7170,7 @@ class Prove:
         if status != 0:
             self.print_text(text)
             self.hint(text)
+            self.step_failed = True
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
             raise Refused("the %s said that it checks no proof" % what)
@@ -7197,6 +7201,10 @@ class Prove:
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
+                  file=sys.stderr)
+        for name in dict.fromkeys(_NO_SPEC.findall(joined)):
+            print("help: define `%s` in specs/Lib.antt (make the folder specs/ if it is not there), as `above` "
+                  "is defined in the section \"A loop and its invariant\" of rattle/docs/FIRST-PROOF.md" % name,
                   file=sys.stderr)
 
     def source_line(self, path, number):
@@ -7858,6 +7866,9 @@ def cmd_prove(args):
         sys.exit(_BUILD_INTERRUPTED)
     except Refused as why:
         print("error: %s, so nothing is proved" % why, file=sys.stderr)
+        if job is not None and job.step_failed and job.json is None:
+            print("help: change the code, its contract or proofs/, then run `cargo rattle prove` again",
+                  file=sys.stderr)
         _prove_json_end(job, wants_json, "refused", FAILED)
         sys.exit(FAILED)
     except StepTimedOut as why:
