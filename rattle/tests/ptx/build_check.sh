@@ -50,6 +50,11 @@ with_gpu=("${options[@]}" --interface gpu.interface --codegen-interface gpu.code
 for kernel in vector_add saxpy; do
     grep -q "^\.visible \.entry $kernel(" device.ptx || { echo "no kernel $kernel"; exit 1; }
 done
+# The pointers of saxpy's slices are held in registers. In the thread's memory, a loop would reload them at each turn.
+if grep -q "\.local" device.ptx; then
+    echo "device.ptx: a struct is in the thread's memory"
+    exit 1
+fi
 
 # The compiler itself refuses this one, before `emit_ptx`.
 if "$rattle" bodies "${with_gpu[@]}" --crate-name host_pointer --output host_pointer.bodies \
