@@ -54,7 +54,7 @@ Then write [your first proof](antt/docs/first-proof.md). The Rattle compiler [bu
 
 <img src="docs/images/readme/works.svg" width="16" height="16" align="absmiddle" alt="Works">&nbsp; Works &nbsp;&nbsp;&nbsp; <img src="docs/images/readme/progress.svg" width="16" height="16" align="absmiddle" alt="In progress">&nbsp; In progress &nbsp;&nbsp;&nbsp; <img src="docs/images/readme/planned.svg" width="16" height="16" align="absmiddle" alt="Planned">&nbsp; Planned &nbsp;&nbsp;&nbsp; –&nbsp; Not planned
 
-Numbers count finished features. Click a symbol to follow the work or join it. On Windows, a preview of the compiler makes programs that run; nothing about them is proved ([details](rattle/docs/windows.md)).
+Numbers count finished features. Click a symbol to follow the work or join it. "Proofs reach" says how far down a proof goes: "the program" is the source code, "machine code" is the finished executable, and "up to the OS" is the executable with its calls into the operating system taken on trust ([what each level means](docs/platforms.md)). On Windows, a preview of the compiler makes programs that run; nothing about them is proved ([details](rattle/docs/windows.md)).
 
 ### Systems
 
