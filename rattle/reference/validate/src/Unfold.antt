@@ -1,8 +1,0 @@
--- Copyright 2026 Open Rattle contributors
--- SPDX-License-Identifier: Apache-2.0
-
--- What the kernel has to unfold to run the grammar on the body of a function, once, for every proof that reads a
--- parsed body (`tools/auto_unfold.py` finds such a list).
-from Rattle.syntax.specs.Grammar use body, within
-
-pub unfolding ParseBody = (body, Rattle.syntax.specs.Lookahead.at_word, Rattle.syntax.specs.Input.front, within, Rattle.syntax.specs.Input.size, Rattle.syntax.specs.Grammar.any_block_like, Rattle.syntax.specs.Grammar.unary, Rattle.syntax.specs.Grammar.primary, Rattle.syntax.specs.Grammar.path_expr, Rattle.syntax.specs.Grammar.path, Rattle.syntax.specs.Lookahead.at_byte, Rattle.syntax.specs.Notation.extend, Rattle.syntax.specs.Operators.precedence, Rattle.syntax.specs.Grammar.operator, Rattle.syntax.specs.Grammar.block, Rattle.syntax.specs.Lookahead.starts_braced_call, Rattle.syntax.specs.Lookahead.continues_braced_call, Rattle.syntax.specs.Input.joined, Rattle.syntax.specs.Input.take_bytes, Rattle.syntax.specs.Lookahead.same_kind, Rattle.syntax.specs.Input.upcoming, Rattle.syntax.specs.Input.past_trivia, Rattle.syntax.specs.Tokens.skip_trivia, Rattle.syntax.specs.Tokens.after_trivia, Rattle.syntax.specs.Tokens.starts_comment, Rattle.syntax.specs.Input.prepend, Rattle.syntax.specs.Tokens.first_token, Rattle.syntax.specs.Tokens.is_word_byte, Rattle.syntax.specs.Tokens.punctuation_token, Rattle.syntax.specs.Input.drop_bytes, Rattle.syntax.specs.Tokens.starts_raw, Rattle.syntax.specs.Tokens.starts_raw_name, Rattle.syntax.specs.Tokens.word_token, Rattle.syntax.specs.Tokens.word_end, Rattle.syntax.specs.Notation.repeat, Rattle.syntax.specs.Grammar.Expressions.statement)
