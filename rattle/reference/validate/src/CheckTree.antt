@@ -1,0 +1,143 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The checker for the core with `if`: a function item and a MIR function pass if their trees are the same. A pass
+-- means that the source meaning and `Mir.run` give the same result at every argument that the parameters bind, and
+-- that this result is a value or a fault, never `unsupported`.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.specs.Grammar use body, file
+from Rattle.syntax.specs.Input use Input
+from RattleLanguage.Syntax use Function
+from RattleLanguage.Value use Value
+from RattleValidate.Check use Binds, Agree, agree_cast, fresh0, init_sl, agrees_init, item_at, t0, to_result
+from RattleValidate.Mir use Flow, crashed, returned, run, start
+from RattleValidate.MirTree use mir_tree_sound, norm_tree
+from RattleValidate.Normal use Fresh, Temps, exec, sem_opd, then_option, then_some
+from RattleValidate.Params use Cover, params_sound
+from RattleValidate.Result use Defined, Result, bind, faulted, ok, unsupported
+from RattleValidate.Source use CoreType, Env, bind_parameters, core_type, eval_block, eval_item, settle
+from RattleValidate.SrcNorm use NEnv, norm_params
+from RattleValidate.SrcTree use norm_tail, tail_sound
+from RattleValidate.MirNorm use outcome
+from RattleValidate.Normal use Opd
+from RattleValidate.Tree use Tree, branch, eq_tree, eq_tree_sound, leaf, pick, tres
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- A path of a body is at most this many statements long.
+abbrev pub fuel : ℕ
+fuel = 64
+
+-- A function item: its tree, and how many parameters it has.
+abbrev pub norm_item_tree : Ast Sort.item → Option (Tree × ℕ)
+norm_item_tree
+    (Ast.declared _ _ _
+      (Ast.function_item none _ Ast.nil parameters (Ast.some result) Ast.nil _ (some input))) =
+  then_option (body input) λ statements.
+    then_option (norm_params parameters) λ q.
+      then_option (core_type result) λ ct.
+        then_option (norm_tail ct q.0 0 statements) λ tr. some (tr, q.1)
+norm_item_tree _ = none
+
+abbrev pub check_trees : Tree → Option Tree → Bool
+check_trees a (some b) = eq_tree a b
+check_trees a none = false
+
+abbrev pub check_tree : Ast Sort.item → Function → Bool
+check_tree item f =
+    elim (norm_item_tree item) [
+      none ↦ false
+      | some a ↦ check_trees a.0 (norm_tree fuel (init_sl a.1) 0 f.body) ]
+
+abbrev pub Def : Flow → Type 0
+Def fl = Defined (to_result fl)
+
+pub pick_def : (x : Option Value) (fa fb : Flow) → Def fa → Def fb → Def (pick x fa fb)
+pick_def x fa fb da db = grind
+
+pub outcome_def : (args : List Value) (o : Opd) (x : Option (Temps × ℕ)) → Def (outcome args o x)
+outcome_def args o x = grind
+
+pub branch_def : (args : List Value) (c : Opd) (a b : Tree) (x : Option (Temps × ℕ)) →
+    ((t' : Temps) (m : ℕ) → Def (tres args t' m a)) → ((t' : Temps) (m : ℕ) → Def (tres args t' m b)) →
+    Def (elim x as (λ _. Flow) [
+      none ↦ crashed
+      | some p ↦ pick (sem_opd args p.0 c) (tres args p.0 p.1 a) (tres args p.0 p.1 b) ])
+branch_def args c a b none da db = grind
+branch_def args c a b (some p) da db = pick_def (sem_opd args p.0 c) _ _ (da p.0 p.1) (db p.0 p.1)
+
+pub tres_def : (tr : Tree) (args : List Value) (t : Temps) (n : ℕ) → Def (tres args t n tr)
+tres_def (leaf s o) args t n = outcome_def args o (exec args t n s)
+tres_def (branch s c a b) args t n =
+    branch_def args c a b (exec args t n s) (λ t' m. tres_def a args t' m) (λ t' m. tres_def b args t' m)
+
+pub check_unpack_tree_go : (f : Function) (a : Tree × ℕ) (ob : Option Tree) →
+    norm_tree fuel (init_sl a.1) 0 f.body ≡ ob → check_trees a.0 ob ≡ true →
+    (a' : Tree × ℕ) × (some a ≡ some a') × (b : Tree) × (norm_tree fuel (init_sl a'.1) 0 f.body ≡ some b) × (a'.0 ≡ b)
+check_unpack_tree_go f a none e h = grind
+check_unpack_tree_go f a (some b) e h = (a, refl, b, e, eq_tree_sound a.0 b h)
+
+pub check_unpack_tree : (f : Function) (ni : Option (Tree × ℕ)) →
+    elim ni as (λ _. Bool) [
+      none ↦ false
+      | some a ↦ check_trees a.0 (norm_tree fuel (init_sl a.1) 0 f.body) ] ≡ true →
+    (a : Tree × ℕ) × (ni ≡ some a) × (b : Tree) × (norm_tree fuel (init_sl a.1) 0 f.body ≡ some b) × (a.0 ≡ b)
+check_unpack_tree f none h = grind
+check_unpack_tree f (some a) h = check_unpack_tree_go f a (norm_tree fuel (init_sl a.1) 0 f.body) refl h
+
+pub item_unpack_tree : (parameters : Ast (Sort.many Sort.parameter)) (result : Ast Sort.type) (input : Input)
+    (x : Tree × ℕ) →
+    (then_option (body input) λ statements.
+      then_option (norm_params parameters) λ q.
+        then_option (core_type result) λ ct.
+          then_option (norm_tail ct q.0 0 statements) λ tr. some (tr, q.1)) ≡ some x →
+    (stmts : Ast (Sort.many Sort.statement)) × (q : NEnv × ℕ) × (ct : CoreType) × (tr : Tree) ×
+      (body input ≡ some stmts) × (norm_params parameters ≡ some q) × (core_type result ≡ some ct) ×
+      (norm_tail ct q.0 0 stmts ≡ some tr) × ((tr, q.1) ≡ x)
+item_unpack_tree parameters result input x h =
+    let s1 = then_some (body input)
+      (λ statements. then_option (norm_params parameters) λ q. then_option (core_type result) λ ct.
+        then_option (norm_tail ct q.0 0 statements) λ tr. some (tr, q.1)) x h in
+    let s2 = then_some (norm_params parameters)
+      (λ q. then_option (core_type result) λ ct.
+        then_option (norm_tail ct q.0 0 s1.0) λ tr. some (tr, q.1)) x s1.2 in
+    let s3 = then_some (core_type result)
+      (λ ct. then_option (norm_tail ct s2.0.0 0 s1.0) λ tr. some (tr, s2.0.1)) x s2.2 in
+    let s4 = then_some (norm_tail s3.0 s2.0.0 0 s1.0) (λ tr. some (tr, s2.0.1)) x s3.2 in
+    (s1.0, s2.0, s3.0, s4.0, s1.1, s2.1, s3.1, s4.1, grind (s4.2))
+
+pub assemble : (X Y : Result Value) (args : List Value) (tr b : Tree) →
+    X ≡ to_result (tres args t0 0 tr) → Y ≡ to_result (tres args t0 0 b) → tr ≡ b → Agree X Y
+assemble X Y args tr b hx hy p =
+    agree_cast X (to_result (tres args t0 0 b)) Y (to_result (tres args t0 0 b)) (grind (hx, p)) hy
+      (refl, tres_def b args t0 0)
+
+pub cover_cast : (args : List Value) (c d : ℕ) → c ≡ d → Cover args c → Cover args d
+cover_cast args c d p cv = rw⁻¹ p cv
+
+pub check_tree_sound : (item : Ast Sort.item) (f : Function) (args : List Value) (env : Env) →
+    check_tree item f ≡ true → Binds item args env → Agree (eval_item item args) (run f args)
+check_tree_sound (Ast.declared a b c (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil p (some input)))
+    f args env h hp =
+    let c1 = check_unpack_tree f
+      (norm_item_tree (Ast.declared a b c (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil p (some input)))) h in
+    let u = item_unpack_tree parameters result input c1.0 c1.1 in
+    let pr = params_sound parameters args env u.1.0 u.1.1 t0 hp u.5 in
+    let ts = tail_sound u.0 u.2 u.1.0 env args t0 0 pr.0 fresh0 u.3 u.7 in
+    let cv = cover_cast args u.1.1 c1.0.1 (grind (u.8)) pr.1 in
+    let ms = mir_tree_sound fuel args f.body (init_sl c1.0.1) 0 (start args) t0 (agrees_init args c1.0.1 cv) fresh0
+      c1.2 c1.3 in
+    assemble (eval_item (Ast.declared a b c (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil p (some input))) args)
+      (run f args) args u.3 c1.2 (grind (hp, u.4, u.6, ts)) (grind (ms)) (grind (u.8, c1.4))
+check_tree_sound item f args env h hp = grind
+
+-- The whole path that the tests run: parse the text, take the `i`-th item, check it against a MIR function.
+abbrev pub check_text_tree : Text → ℕ → Function → Bool
+check_text_tree text i f =
+    elim (file text) [
+      none ↦ false
+      | some items ↦ elim (item_at i items) [ none ↦ false | some item ↦ check_tree item f ] ]

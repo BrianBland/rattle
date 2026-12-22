@@ -1,0 +1,133 @@
+max2	ok_max2	function	
+max2	ok_max2_m0	mutant	operator lt -> le
+max2	ok_max2_m1	mutant	operands of lt swapped
+max2	ok_max2_m2	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+max2	ok_max2_m3	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 1)))
+max2	ok_max2_m4	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 0)))
+max2	ok_max2_m5	mutant	branches swapped
+min2	ok_min2	function	
+min2	ok_min2_m0	mutant	operator lt -> le
+min2	ok_min2_m1	mutant	operands of lt swapped
+min2	ok_min2_m2	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+min2	ok_min2_m3	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 0)))
+min2	ok_min2_m4	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 1)))
+min2	ok_min2_m5	mutant	branches swapped
+abs_diff	ok_abs_diff	function	
+abs_diff	ok_abs_diff_m0	mutant	operator gt -> ge
+abs_diff	ok_abs_diff_m1	mutant	operands of gt swapped
+abs_diff	ok_abs_diff_m2	mutant	operator sub -> add
+abs_diff	ok_abs_diff_m3	mutant	operands of sub swapped
+abs_diff	ok_abs_diff_m4	mutant	operator sub -> add
+abs_diff	ok_abs_diff_m5	mutant	operands of sub swapped
+abs_diff	ok_abs_diff_m6	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+abs_diff	ok_abs_diff_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+abs_diff	ok_abs_diff_m8	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 1) (Mir.copy 0)))
+abs_diff	ok_abs_diff_m9	mutant	branches swapped
+clamp	ok_clamp	function	
+clamp	ok_clamp_m0	mutant	operator lt -> le
+clamp	ok_clamp_m1	mutant	operands of lt swapped
+clamp	ok_clamp_m2	mutant	operator gt -> ge
+clamp	ok_clamp_m3	mutant	operands of gt swapped
+clamp	ok_clamp_m4	mutant	assignment dropped: (Mir.assign 4 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+clamp	ok_clamp_m5	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 1)))
+clamp	ok_clamp_m6	mutant	assignment dropped: (Mir.assign 5 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 2)))
+clamp	ok_clamp_m7	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 2)))
+clamp	ok_clamp_m8	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 0)))
+clamp	ok_clamp_m9	mutant	branches swapped
+clamp	ok_clamp_m10	mutant	branches swapped
+sign	ok_sign	function	
+sign	ok_sign_m0	mutant	constant 0 -> 1
+sign	ok_sign_m1	mutant	constant 0 -> 1
+sign	ok_sign_m2	mutant	constant 1 -> 2
+sign	ok_sign_m3	mutant	operator eq -> ne
+sign	ok_sign_m4	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 0)))
+sign	ok_sign_m5	mutant	assignment dropped: (Mir.assign 1 (Mir.operand (Mir.constant (Mir.int Mir.u32) 0)))
+sign	ok_sign_m6	mutant	assignment dropped: (Mir.assign 1 (Mir.operand (Mir.constant (Mir.int Mir.u32) 1)))
+sign	ok_sign_m7	mutant	branches swapped
+is_even	ok_is_even	function	
+is_even	ok_is_even_m0	mutant	constant 2 -> 3
+is_even	ok_is_even_m1	mutant	constant 0 -> 1
+is_even	ok_is_even_m2	mutant	operator rem -> div
+is_even	ok_is_even_m3	mutant	operands of rem swapped
+is_even	ok_is_even_m4	mutant	operator eq -> ne
+is_even	ok_is_even_m5	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.rem Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 2)))
+is_even	ok_is_even_m6	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 3) (Mir.constant (Mir.int Mir.u32) 0)))
+is_even	ok_is_even_m7	mutant	assignment dropped: (Mir.assign 1 (Mir.operand (Mir.constant Mir.bool 1)))
+is_even	ok_is_even_m8	mutant	assignment dropped: (Mir.assign 1 (Mir.operand (Mir.constant Mir.bool 0)))
+is_even	ok_is_even_m9	mutant	branches swapped
+max3	ok_max3	function	
+max3	ok_max3_m0	mutant	operator gt -> ge
+max3	ok_max3_m1	mutant	operands of gt swapped
+max3	ok_max3_m2	mutant	operator gt -> ge
+max3	ok_max3_m3	mutant	operands of gt swapped
+max3	ok_max3_m4	mutant	operator gt -> ge
+max3	ok_max3_m5	mutant	operands of gt swapped
+max3	ok_max3_m6	mutant	assignment dropped: (Mir.assign 4 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+max3	ok_max3_m7	mutant	assignment dropped: (Mir.assign 5 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 2)))
+max3	ok_max3_m8	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 0)))
+max3	ok_max3_m9	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 2)))
+max3	ok_max3_m10	mutant	assignment dropped: (Mir.assign 6 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 1) (Mir.copy 2)))
+max3	ok_max3_m11	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 1)))
+max3	ok_max3_m12	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.copy 2)))
+max3	ok_max3_m13	mutant	branches swapped
+max3	ok_max3_m14	mutant	branches swapped
+max3	ok_max3_m15	mutant	branches swapped
+sat_sub	ok_sat_sub	function	
+sat_sub	ok_sat_sub_m0	mutant	constant 0 -> 1
+sat_sub	ok_sat_sub_m1	mutant	operator gt -> ge
+sat_sub	ok_sat_sub_m2	mutant	operands of gt swapped
+sat_sub	ok_sat_sub_m3	mutant	operator sub -> add
+sat_sub	ok_sat_sub_m4	mutant	operands of sub swapped
+sat_sub	ok_sat_sub_m5	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+sat_sub	ok_sat_sub_m6	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+sat_sub	ok_sat_sub_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.constant (Mir.int Mir.u32) 0)))
+sat_sub	ok_sat_sub_m8	mutant	branches swapped
+over_limit	ok_over_limit	function	
+over_limit	ok_over_limit_m0	mutant	constant 100 -> 101
+over_limit	ok_over_limit_m1	mutant	constant 100 -> 101
+over_limit	ok_over_limit_m2	mutant	operator add -> sub
+over_limit	ok_over_limit_m3	mutant	operator gt -> ge
+over_limit	ok_over_limit_m4	mutant	operands of gt swapped
+over_limit	ok_over_limit_m5	mutant	operator sub -> add
+over_limit	ok_over_limit_m6	mutant	operands of sub swapped
+over_limit	ok_over_limit_m7	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+over_limit	ok_over_limit_m8	mutant	assignment dropped: (Mir.assign 4 (Mir.binary Mir.gt (Mir.int Mir.u32) (Mir.copy 3) (Mir.constant (Mir.int Mir.u32) 100)))
+over_limit	ok_over_limit_m9	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.constant (Mir.int Mir.u32) 100)))
+over_limit	ok_over_limit_m10	mutant	assignment dropped: (Mir.assign 2 (Mir.operand (Mir.copy 3)))
+over_limit	ok_over_limit_m11	mutant	branches swapped
+cmp_sum	ok_cmp_sum	function	
+cmp_sum	ok_cmp_sum_m0	mutant	constant 1 -> 2
+cmp_sum	ok_cmp_sum_m1	mutant	constant 2 -> 3
+cmp_sum	ok_cmp_sum_m2	mutant	operator add -> sub
+cmp_sum	ok_cmp_sum_m3	mutant	operator lt -> le
+cmp_sum	ok_cmp_sum_m4	mutant	operands of lt swapped
+cmp_sum	ok_cmp_sum_m5	mutant	assignment dropped: (Mir.assign 5 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+cmp_sum	ok_cmp_sum_m6	mutant	assignment dropped: (Mir.assign 4 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 5) (Mir.copy 2)))
+cmp_sum	ok_cmp_sum_m7	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.constant (Mir.int Mir.u32) 1)))
+cmp_sum	ok_cmp_sum_m8	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.constant (Mir.int Mir.u32) 2)))
+cmp_sum	ok_cmp_sum_m9	mutant	branches swapped
+either_zero	ok_either_zero	function	
+either_zero	ok_either_zero_m0	mutant	constant 0 -> 1
+either_zero	ok_either_zero_m1	mutant	constant 0 -> 1
+either_zero	ok_either_zero_m2	mutant	operator lt -> le
+either_zero	ok_either_zero_m3	mutant	operands of lt swapped
+either_zero	ok_either_zero_m4	mutant	operator eq -> ne
+either_zero	ok_either_zero_m5	mutant	operator eq -> ne
+either_zero	ok_either_zero_m6	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+either_zero	ok_either_zero_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 0)))
+either_zero	ok_either_zero_m8	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 1) (Mir.constant (Mir.int Mir.u32) 0)))
+either_zero	ok_either_zero_m9	mutant	branches swapped
+branch_let	ok_branch_let	function	
+branch_let	ok_branch_let_m0	mutant	constant 2 -> 3
+branch_let	ok_branch_let_m1	mutant	operator lt -> le
+branch_let	ok_branch_let_m2	mutant	operands of lt swapped
+branch_let	ok_branch_let_m3	mutant	operator sub -> add
+branch_let	ok_branch_let_m4	mutant	operands of sub swapped
+branch_let	ok_branch_let_m5	mutant	operator mul -> add
+branch_let	ok_branch_let_m6	mutant	operator sub -> add
+branch_let	ok_branch_let_m7	mutant	operands of sub swapped
+branch_let	ok_branch_let_m8	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+branch_let	ok_branch_let_m9	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 1) (Mir.copy 0)))
+branch_let	ok_branch_let_m10	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.constant (Mir.int Mir.u32) 2)))
+branch_let	ok_branch_let_m11	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+branch_let	ok_branch_let_m12	mutant	branches swapped

@@ -1,0 +1,85 @@
+#![targets("x86_64-linux")]
+
+pub fn add2(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (b < 1000) }
+{
+    a + b
+}
+
+pub fn sub2(a: u32, b: u32) -> u32
+    requires { b ≤ a }
+{
+    a - b
+}
+
+pub fn mul_add(a: u32, b: u32, c: u32) -> u32
+    requires { (a < 1000) × (b < 1000) × (c < 1000) }
+{
+    a * b + c
+}
+
+pub fn lets(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (b < 1000) }
+{
+    let s = a + b;
+    let d = s - a;
+    d * 2
+}
+
+pub fn div_rem(a: u32, b: u32) -> u32
+    requires { (a < 1000) × (0 < b) }
+{
+    let q = a / b;
+    let r = a % b;
+    q + r
+}
+
+pub fn lt2(a: u32, b: u32) -> bool
+{
+    a < b
+}
+
+pub fn ge2(a: u32, b: u32) -> bool
+{
+    a >= b
+}
+
+pub fn eq_sum(a: u32, b: u32, c: u32) -> bool
+    requires { (a < 1000) × (b < 1000) × (c < 1000) }
+{
+    a + b == c
+}
+
+pub fn chain(a: u32, b: u32, c: u32, d: u32) -> u32
+    requires { (b ≤ a) × (a < 1000) × (c < 1000) × (d < 1000) }
+{
+    (a - b) * (c + d)
+}
+
+pub fn shadow(a: u32) -> u32
+    requires { a < 1000 }
+{
+    let x = a + 1;
+    let x = x * 3;
+    x - 2
+}
+
+pub fn nested(a: u32) -> u32
+    requires { a < 1000 }
+{
+    let t = { let u = a + 1; u * u };
+    t + a
+}
+
+pub fn ne_lit(a: u32) -> bool
+{
+    a != 7
+}
+
+pub fn typed(a: u32, b: u32) -> u32
+    requires { b < 1000 }
+{
+    let k: u32 = 40;
+    let m = a % k;
+    m / (b + 1)
+}
