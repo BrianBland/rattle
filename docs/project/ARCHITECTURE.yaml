@@ -32,7 +32,7 @@ upstream:
   license: Apache-2.0, inbound = outbound, no CLA. Code already released under it stays licensed to everyone.
   name: Rattle is upstream's name. This project is not affiliated with or endorsed by Anthropic (README.md).
   habit: Prefer a new file to an edit of an upstream file (wrap, do not edit), so an upstream soundness fix stays easy to cherry-pick.
-  also_based_on: Open Rattle (https://github.com/openrattleorg/rattle); changes from it come in as docs/project/SYNC.md says.
+  also_based_on: a related fork with a shared history; changes from it come in as docs/project/SYNC.md says.
   if_upstream_takes_contributions: Stay independent with our own roadmap; keep merging upstream and send good changes back.
   if_new_releases_change_terms: Stay on the last Apache-2.0 tree and take nothing under other terms.
   if_the_name_is_objected_to: Rename. That is a finite job, not a license problem.

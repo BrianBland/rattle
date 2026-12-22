@@ -18,6 +18,6 @@ Please don't open a public issue or pull request for a soundness bug before we h
 
 ## Bugs that are also upstream
 
-Most of this code comes from [anthropics/rattle](https://github.com/anthropics/rattle) and [Open Rattle](https://github.com/openrattleorg/rattle), so a bug here is often a bug there too. Reports of such bugs are welcome here. We fix them here, and tell them where they take reports.
+Most of this code comes from [anthropics/rattle](https://github.com/anthropics/rattle), so a bug here is often a bug there too. Reports of such bugs are welcome here. We fix them here, and tell that project where it takes reports.
 
 Reports may come from people, from AI agents, or from both working together. Please say which, as for any contribution.

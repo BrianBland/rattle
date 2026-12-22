@@ -1,6 +1,6 @@
 # Hello world in Rattle, timed against Rust
 
-This note is the first time anyone in this fork built a Rattle program from a built compiler, ran it, and timed it next to the same program in Rust (issue #10). It says what was run, gives every number, and says what the numbers do not show. Read the [caveats](#caveats) before you quote a figure.
+This note is the first time anyone in this project built a Rattle program from a built compiler, ran it, and timed it next to the same program in Rust. It says what was run, gives every number, and says what the numbers do not show. Read the [caveats](#caveats) before you quote a figure.
 
 ## Summary
 
@@ -13,9 +13,9 @@ This note is the first time anyone in this fork built a Rattle program from a bu
 
 ## The compiler is unverified
 
-The compiler used is `rattle-163b03906`, SHA-256 `682959599ae40272a77bc2010ae7ebc8ed98d13584a0aed2c50a296424c87163`. It was produced by the fork's own bootstrap from source at commit `163b03906`, without the upstream seed, and its last two stages (`stage4`, `stage5`) are byte-identical. It is **unverified**: nobody has rechecked its backend proofs with AnTT alone (see [the bootstrap's recheck](../bootstrap/recheck/README.md)), so a program built with it is only as trustworthy as that binary. A first pass of this measurement used the compiler built from the upstream seed (`rattle-seeded-163b03906`, SHA-256 `90e8a727…89266`); it was thrown away when the bootstrapped one arrived, and no number below comes from it.
+The compiler used is `rattle-163b03906`, SHA-256 `682959599ae40272a77bc2010ae7ebc8ed98d13584a0aed2c50a296424c87163`. It was produced by this project's own bootstrap from source at commit `163b03906`, without the upstream seed, and its last two stages (`stage4`, `stage5`) are byte-identical. It is **unverified**: nobody has rechecked its backend proofs with AnTT alone (see [the bootstrap's recheck](../bootstrap/recheck/README.md)), so a program built with it is only as trustworthy as that binary. A first pass of this measurement used the compiler built from the upstream seed (`rattle-seeded-163b03906`, SHA-256 `90e8a727…89266`); it was thrown away when the bootstrapped one arrived, and no number below comes from it.
 
-The libraries and the program were built on 21 December from a branch of this fork that holds `main` as of `0801d6935` (20 December) and [`examples/hello-world-timing/`](../examples/hello-world-timing/), in a checkout where `rattle/build/rattle` was that binary. `main` has moved since; the commands below are the same on a newer commit.
+The libraries and the program were built on 21 December from a branch of this project that holds `main` as of `0801d6935` (20 December) and [`examples/hello-world-timing/`](../examples/hello-world-timing/), in a checkout where `rattle/build/rattle` was that binary. `main` has moved since; the commands below are the same on a newer commit.
 
 ## Machine
 
@@ -146,4 +146,4 @@ The run is a process start and one `write`. Almost all of the 1 to 2 ms is `exec
 - **Memory has two meanings** (largest process, all processes together), and for Bazel rows both include the Bazel JVM and 6 parallel jobs. They are not the compiler's own footprint except in the rows that run only `rattle build`.
 - **Only Linux x86-64.** Not run on a Mac, in a VM or on any other machine.
 - **No test.** This is a measurement and a script, not a test that fails when a number changes. The checklist row therefore stays open (see [the checklist](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml)).
-- **Not done:** the issue's tutorial pull request, a comment on issue #10, `rattle build --incremental` and `--watch`, `tests/programs/hello` and `tests/programs/cat` through Bazel, and a second machine.
+- **Not done:** a tutorial pull request, `rattle build --incremental` and `--watch`, `tests/programs/hello` and `tests/programs/cat` through Bazel, and a second machine.

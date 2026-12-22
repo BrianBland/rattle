@@ -1,9 +1,9 @@
-# How Open Rattle names things. .github/scripts/naming.py --check enforces it in CI (the repo checks job).
+# How this project names things. .github/scripts/naming.py --check enforces it in CI (the repo checks job).
 # Every entry under rust_names, words and retired is one line of JSON; naming.py reads them line by line.
 schema: naming-v1
 document: NAMING
 title: Naming
-purpose: "Open Rattle follows Rust in naming. When Rust has a word for a thing, we use Rust's word. When Rust has none, we use a plain English word that says what the thing does. Never invent a name: no brand, nickname, mascot or pun, for a tool, file, folder, crate, command or concept. A newcomer from Rust should read each name and know the thing."
+purpose: "This project follows Rust in naming. When Rust has a word for a thing, we use Rust's word. When Rust has none, we use a plain English word that says what the thing does. Never invent a name: no brand, nickname, mascot or pun, for a tool, file, folder, crate, command or concept. A newcomer from Rust should read each name and know the thing."
 enforcement:
   words-only: "Each folder in stack/ and each rattle/bazel/*.bzl file is named only with words from `words` below (split on - and _, trailing digits ignored). To add a word, add its entry in the same pull request, with Rust's term or the plain meaning."
   retired-stay-retired: "A name under `retired` may not come back, except in the files its entry lists (the history of the decision)."

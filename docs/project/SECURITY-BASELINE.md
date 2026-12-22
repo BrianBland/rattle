@@ -22,7 +22,7 @@ The [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org
 | OSPS-LE-03.01 | License file in the repository | Met | `LICENSE` at the root, and `NOTICE` for the notices of others. |
 | OSPS-LE-03.02 | License with released assets | Not applicable yet | No release. |
 | OSPS-QA-01.01 | Repository is public at a static URL | Met | https://github.com/rattle-foundation/rattle |
-| OSPS-QA-01.02 | Public record of every change | Met | The Git history, kept whole from Open Rattle and Anthropic's Rattle. |
+| OSPS-QA-01.02 | Public record of every change | Met | The Git history, kept whole, back to Anthropic's Rattle. |
 | OSPS-QA-02.01 | A list of direct dependencies | Met | `Cargo.toml` and `Cargo.lock` in `antt/` and `stack/`, `Rattle.json` for Rattle crates. |
 | OSPS-QA-04.01 | Several repositories are listed | Met | Two: this one, and [.github](https://github.com/rattle-foundation/.github) with the organization's front page. |
 | OSPS-QA-05.01 | No generated executables in version control | Partly met | `tracked_binaries.py` refuses them in the pre-commit hook, but only for someone who set `core.hooksPath`; today CI runs only its unit tests. Met when the first stage of the new CI (branch `ci-first-stage`, not merged) runs it on every pull request. |
