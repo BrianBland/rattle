@@ -5839,6 +5839,14 @@ class Build:
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
+        if upto == "object" and self.release and self.compiler.windows:
+            # `object -O3 --target x86_64-windows` is taken by the compiler, and reads the exports of every
+            # library crate below it, as for Linux: the baseline generator, which a dev build uses, does not.
+            lacking = [lib + ".rtg" for lib in libs if not (std / (lib + ".rtg")).is_file()]
+            if lacking:
+                die("--release of a library for Windows is built at -O3, which reads the exports of the "
+                    "standard library, and this package's std folder has no %s: build without --release, "
+                    "or use a package that has them" % ", ".join(lacking))
         for name in order:
             crate = self.project.crates[name]
             below = [n for n in crate_order(self.project, [name]) if n != name]
@@ -5865,8 +5873,8 @@ class Build:
                 [exe, "bodies"] + common + ["--output", self.path(outs[".rtb"]),
                                             "--export-output", self.path(outs[".rtg"])]
                 + interfaces + [root]]
-            if upto == "object" and self.compiler.windows:
-                # the baseline generator, the only one for Windows, takes the crate's source
+            if upto == "object" and self.compiler.windows and not self.release:
+                # the baseline generator, which a dev build uses for Windows, takes the crate's source
                 commands.append([exe, "object", "--baseline"] + common
                                 + ["--output", self.path(outs[".rto"])] + interfaces + [root])
             elif upto == "object":
