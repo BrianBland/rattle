@@ -7972,7 +7972,7 @@ CONTROLS = [
      "text_that_looks_ahead_from_each_word_is_read_in_one_pass"),
     ("lsp", "lsp/src/lookup.rs",
      "if !c.is_whitespace() || at + c.len_utf8() > indent {", "if !c.is_whitespace() || at + c.len_utf8() > indent + 100 {",
-     "hover_over_a_declaration_with_wide_blanks_does_not_cut_one"),
+     ("hover_over_a_declaration_with_wide_blanks_does_not_cut_one", "hover_has_the_declaration_and_its_docs")),
     ("app", "app/src/package.rs",
      "path.split(['/', '\\\\']).all(|part| part != \"..\")", "path.split(['/', '\\\\']).all(|part| part != \"...\")",
      "resources_and_icon_stay_inside_the_folder_of_the_settings"),
