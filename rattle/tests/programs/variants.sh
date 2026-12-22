@@ -108,7 +108,7 @@ build_crate() {
         proving_step theorem $1 "${theorem_options[@]}" $source $contracts $(antt_files $1/specs --spec) $proofs
     else
         proving_step contracts $1 $source $contracts $(antt_files $1/specs --antt) $impls &&
-            proving_step theorem $1 $source $contracts --contracts "$out/$name.contracts" $proofs &&
+            proving_step theorem $1 $source $contracts --contracts "$out/$name.contracts" --then-typing $proofs &&
             proving_step typing $1 $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
     fi
 }

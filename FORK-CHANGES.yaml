@@ -1107,3 +1107,29 @@ files:
   - {"path": "rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt", "change": "edited", "why": "Answer the goal for what push_open_parts returns, now that it can push after its loop"}
   - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A call of a function pointer whose types are still open takes no hint from the expected type"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a closure's own call and its expected type"}
+  - {"path": "rattle/compiler/cli/rattle/src/axioms.rt", "change": "edited", "why": "Start an .axioms file with the executable's length and hashes"}
+  - {"path": "rattle/compiler/cli/rattle/src/hosted.rt", "change": "edited", "why": "Remove the old .axioms file before the new one is written, and name the executable in it"}
+  - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "Remove the old .axioms file before the new one is written, and name the executable in it"}
+  - {"path": "rattle/compiler/driver/files/src/disk.rt", "change": "edited", "why": "Read each file again before answering, so that an edit during a step gives no answer"}
+  - {"path": "rattle/tests/deep/BUILD.bazel", "change": "edited", "why": "Builds a program from three folders with 1 and 16 threads and compares the bytes"}
+  - {"path": "rattle/tests/config/effort.sh", "change": "edited", "why": "A step that meets a limit ends with status 3, which is no refusal"}
+  - {"path": "rattle/tests/language/macros/asked_modules/edited.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "Two new tests: a file edited during a step, and --then-typing"}
+  - {"path": "rattle/tests/prover/assembly.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/cutoff.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/facts.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/hypotheses.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/imports.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/large.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/steps.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/swapped.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/axioms/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/bounds.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/cuts.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/damaged.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/layers.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/shared.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/trial.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/scalars/width/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "errors_test expects status 3 where the expected text says that a limit was met"}

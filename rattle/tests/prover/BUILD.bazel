@@ -25,6 +25,7 @@ _CORE = ["//library/core:core_files"]
         ("collisions", "medium", _CORE),
         ("cutoff", "large", []),
         ("doubled", "large", []),
+        ("edited", "medium", []),
         ("facts", "large", []),
         ("futures", "medium", _CORE),
         ("hidden", "large", []),
@@ -41,6 +42,7 @@ _CORE = ["//library/core:core_files"]
         ("refusals", "large", ["//bazel:hash_library.sh"]),
         ("slices", "medium", []),
         ("swapped", "medium", []),
+        ("then_typing", "medium", []),
         ("unstated", "medium", []),
     ]
 ]
