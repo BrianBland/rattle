@@ -32,10 +32,12 @@ use crate::ghash::GHash;
 
 pub use crate::aead::Error;
 
+// BEGIN gcm/src/gcm.rt, without its clauses. The test `proved::text_is_that_of_gcm_rt` checks it.
 /// Bytes in the nonce.
 pub const NONCE_LEN: usize = 12;
 /// Bytes in the tag that `seal` appends.
 pub const TAG_LEN: usize = 16;
+// END gcm/src/gcm.rt
 /// The longest message in bytes: 2^36 - 32 (SP 800-38D section 5.2.1.1).
 pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
 /// The longest additional data in bytes: below 2^64 bits.
@@ -525,5 +527,13 @@ mod tests {
             }
         }
         println!("outside cases: {valid} valid, {invalid} invalid");
+    }
+}
+
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_gcm_rt() {
+        crate::proved::same_text(include_str!("gcm.rs"), include_str!("../gcm/src/gcm.rt"), "gcm/src/gcm.rt");
     }
 }

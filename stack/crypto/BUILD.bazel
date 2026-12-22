@@ -56,3 +56,9 @@ alias(
     name = "tls",
     actual = "//tls",
 )
+
+# AES-GCM (FIPS 197 and NIST SP 800-38D). Its crate is in gcm/, for the same reason.
+alias(
+    name = "gcm",
+    actual = "//gcm",
+)
