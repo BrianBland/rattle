@@ -8,7 +8,7 @@
 use std::ffi::{CStr, c_char, c_int, c_ulong, c_void};
 use std::ptr::null_mut;
 
-use crate::webview::{Id, RTLD_LAZY, Sel, class, dlopen, objc_autoreleasePoolPop, objc_autoreleasePoolPush, open, sel, send, send_id, string, text};
+use crate::webview::{Id, RTLD_LAZY, Sel, class, dlopen, is_open, objc_autoreleasePoolPop, objc_autoreleasePoolPush, sel, send, send_id, string, text};
 
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
@@ -142,7 +142,7 @@ pub fn ask_media(media: Media) -> bool {
 /// Puts `label` on the program's Dock icon, or takes the label away if it is empty, and gives what macOS then
 /// says is on it. `None` when no window of `webview` is open on this thread.
 pub fn badge(label: &str) -> Option<String> {
-    if !open() {
+    if !is_open() {
         return None;
     }
     // SAFETY: `open` is only true on the main thread, with AppKit loaded. The tile copies the label.

@@ -732,7 +732,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
 }
 
 /// Whether `run` has a window open on this thread, which is then the main one.
-pub(crate) fn open() -> bool {
+pub(crate) fn is_open() -> bool {
     RUNNING.get()
 }
 
