@@ -545,32 +545,22 @@ fn the_server_ends_as_the_editor_asks() {
 }
 
 #[test]
-fn zz_probe() {
-    use crate::source::Source;
+fn text_that_looks_ahead_from_each_word_is_read_in_one_pass() {
+    // Each of these makes every word look for the end of a statement, an arm or a pattern, which is not
+    // there: n words cost n * n steps, and a file of a megabyte kept the server busy for minutes.
     let n = 40_000;
-    let mut report = String::new();
-    for (name, text) in [
-        ("fn", "fn ".repeat(n)),
-        ("let", "let ".repeat(n)),
-        ("for", "for ".repeat(n)),
-        ("arrow", "=> ".repeat(n)),
-        ("bar", ",|".repeat(n)),
-        ("fn(", "fn f( ".repeat(n)),
-        ("a=>", "a => ".repeat(n)),
-        ("struct", "struct A { ".repeat(n)),
-        ("impl", "impl X ".repeat(n)),
-        ("pub struct fields", format!("struct A {{ {} }}", "a: B<C, ".repeat(n))),
-        ("rawstr", format!("r{}\"{}", "#".repeat(5000), "\"".repeat(n * 5))),
-        ("lifetimes", "'a ".repeat(n)),
-        ("where", "fn f() where ".repeat(n)),
-        ("if let", "if let ".repeat(n)),
-        ("mod", "mod a { ".repeat(n)),
-        ("fn{", "fn f() { ".repeat(n)),
-        ("let=", "let a = (".repeat(n)),
-    ] {
-        let start = std::time::Instant::now();
-        let source = Source::new(text);
-        report.push_str(&format!("{name}: {:?} ({} tokens)\n", start.elapsed(), source.tokens.len()));
+    for word in ["fn ", "let ", "for ", "=> ", "a => ", "where ", "if let "] {
+        let text = word.repeat(n);
+        let (tell, hear) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let source = crate::source::Source::new(text);
+            let _ = tell.send(source.tokens.len());
+        });
+        let tokens = hear.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(tokens.is_ok(), "{word:?} repeated {n} times was not read in 20 seconds");
     }
-    panic!("{report}");
+    // Code that someone wrote is nowhere near the limit.
+    let code = "fn f(x: u8) {\nlet y = 1;\nfor z in x { match z { A(w) => w, _ => y } }\n}\n".repeat(2_000);
+    let source = crate::source::Source::new(code);
+    assert_eq!(source.binds.len(), 2_000 * 4, "x, y, z and w of each copy are found");
 }
