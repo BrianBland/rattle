@@ -419,8 +419,8 @@ assert_eq!(messages.choose(["de", "pl-PL", "en"]), "pl");
 A number is read as it is written, so pass `"1.0"` as text if that is what
 the page shows. The forms are for counts, not for "1st, 2nd". `choose` takes
 the user's languages with the best first, as a browser's
-`navigator.languages` has them; `ui-web` does not send that list to the app
-yet, so the page's own script has to.
+`navigator.languages` has them. In a browser,
+[`ui_web::languages()`](../ui-web/README.md#the-users-languages) gives that list.
 
 ## Local component registry
 

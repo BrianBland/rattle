@@ -538,8 +538,8 @@ level, not component integration.
 `plural` and `read_plural` give the form of a counted message that the current
 locale uses, and `choose_locale` changes to the first of the user's languages
 that the catalog has; [ui's README](../ui/README.md#plural-forms-and-the-users-languages)
-has the rules. Sending the browser's languages to the app remains out of
-this slice.
+has the rules. In a browser, [`ui_web::languages()`](../ui-web/README.md#the-users-languages)
+gives that list.
 
 ## Props, callbacks and pure children
 

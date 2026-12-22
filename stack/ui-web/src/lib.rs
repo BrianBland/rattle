@@ -16,6 +16,7 @@ pub mod emit;
 pub mod geo;
 pub mod hydration;
 pub mod js;
+pub mod languages;
 pub mod lazy;
 pub mod notify;
 pub mod script;
@@ -23,6 +24,8 @@ pub mod script;
 pub mod stream;
 mod touch;
 mod typed;
+
+pub use languages::languages;
 
 /// The browser host, `ui.js`: it mounts an app and draws its frames. A
 /// server that sends the page serves this text as `/ui.js`.
@@ -338,6 +341,7 @@ pub extern "C" fn ui_log() -> usize {
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn ui_stop() {
     hydration::SEED.set(Vec::new());
+    languages::clear();
     emit::take();
     console::take();
     devtools::detach_all();

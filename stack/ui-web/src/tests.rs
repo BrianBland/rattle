@@ -420,6 +420,23 @@ fn what_a_component_logs_reaches_the_console_frame_once() {
 }
 
 #[test]
+fn the_browsers_languages_are_there_before_the_app_starts_and_go_with_it() {
+    assert_eq!(languages(), Vec::<String>::new());
+    languages::hand_over(b"pl-PL\nen");
+    assert_eq!(languages(), ["pl-PL", "en"]);
+    assert!(start::<Counter>(0) > 0);
+    assert_eq!(languages(), ["pl-PL", "en"]);
+    languages::hand_over(b"de");
+    assert_eq!(languages(), ["de"]);
+    ui_stop();
+    assert_eq!(languages(), Vec::<String>::new());
+    for nothing in [&b""[..], b"\n\n", b"\xff"] {
+        languages::hand_over(nothing);
+        assert_eq!(languages(), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn the_host_script_is_the_text_that_a_server_can_send() {
     assert!(UI.contains("export function mount(host, app,"));
     assert!(UI.contains("export {apply, build, childSpace, inputValue, syncField};"));

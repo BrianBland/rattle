@@ -2544,7 +2544,7 @@ rows:
     rust: "Rust UI libraries: i18n helpers"
     openrattle: "No"
     issue: 882
-    reason: "Catalog lookup, key fallback, plural forms, the choice of a locale from a list of languages and reactive locale changes are implemented and tested; values inside a text (interpolation) and handing the browser's languages to the app remain."
+    reason: "Catalog lookup, key fallback, plural forms, the choice of a locale from the browser's list of languages and reactive locale changes are implemented and tested; values inside a text (interpolation) remain."
   - id: lang-inline-format-args
     area: language
     feature: "Variables named inside format strings"
