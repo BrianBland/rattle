@@ -1,0 +1,49 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.kernel.crate.given use level-instance-given, level-max-given, level-plus-given
+from Rattle.kernel.crate.proofs.Levels use shifted
+from Rattle.kernel.crate.proofs.Normal use Ordered
+from Rattle.kernel.specs.Forms use AllNormal, HasAll, Normal, argument, joined, meaning
+from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
+from native.List use drop, length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub level-plus {𝓁} : level-plus-given {𝓁, _}
+level-plus = record {
+  loop-pair = λ now.
+      now.offsets ++ shifted now.args.n now.pair-iterator ≡ shifted now.args.n now.args.l.now.offsets;
+}
+
+-- What is built and what is left have the value of the whole.
+abbrev pub level-max {𝓁} : level-max-given {𝓁, _}
+level-max = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.a.now.offsets)
+      × (now.j ≤ length now.args.b.now.offsets)
+      × ((ρ : Assignment)
+          → larger (value ρ (joined 0 now.offsets))
+              (larger (value ρ (joined 0 (drop now.i now.args.a.now.offsets)))
+                (value ρ (joined 0 (drop now.j now.args.b.now.offsets))))
+          ≡ larger (value ρ (joined 0 now.args.a.now.offsets))
+              (value ρ (joined 0 now.args.b.now.offsets)))
+      × (Normal now.args.a.now → Normal now.args.b.now
+          → Ordered (larger now.args.a.now.constant now.args.b.now.constant) (drop now.i now.args.a.now.offsets)
+              (drop now.j now.args.b.now.offsets) now.offsets);
+}
+
+abbrev pub level-instance {𝓁} : level-instance-given {𝓁, _}
+level-instance = record {
+  loop-pair = λ now.
+      ((ρ : Assignment)
+        → larger (value ρ (meaning now.sum))
+            (value ρ (T5_5 (argument now.args.args.now) (joined 0 now.pair-iterator)))
+        ≡ value ρ (T5_5 (argument now.args.args.now) (meaning now.args.l.now)))
+      × (HasAll (length now.args.args.now) now.pair-iterator
+          → HasAll (length now.args.args.now) now.args.l.now.offsets)
+      × (AllNormal now.args.args.now → Normal now.sum);
+}

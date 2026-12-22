@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **It is a part of a kernel, and no part of that proof exists yet.** It has the
+proof that it accepts only what a written transcription of the rules derives. **It is a part of a kernel, and of that proof only the part about levels exists.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, no dimensions), `let`,
 annotations, definitions and axioms. A file with anything else is `unsupported`.
 
@@ -14,6 +14,7 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 | `corpus/` | What the two Rust kernels say of each fixture, and of 24,541 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
 | `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one |
 | `tools/` | The harness |
+| `specs/`, `proofs/` | The rules, transcribed in AnTT, and the proofs of the contracts in `src/` |
 
 | File of `src/` | What it does |
 |---|---|
@@ -59,8 +60,11 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's for safe code with no contract: no undefined behavior. It says nothing of whether a
-text is read rightly, or whether an accepted file is well typed. Only tests say that. For the reader: on all fixtures and mutants, what the reader takes prints back to the same tree, and what it refuses `antt check`
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/level.rt`. Each function there is proved to do
+what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
+in order, under every assignment. `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
+derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only
+tests say that. For the reader: on all fixtures and mutants, what the reader takes prints back to the same tree, and what it refuses `antt check`
 refuses as `Parse`.
 
 ## Core text of a library
