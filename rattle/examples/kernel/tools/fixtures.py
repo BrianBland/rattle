@@ -18,7 +18,7 @@ FIXTURES = ANTT_ROOT / "fixtures"
 OWN = HERE.parent / "tests"
 PRIM = OWN / "native" / "Prim.core.antt"
 JUDGE_TESTS = ANTT_ROOT / "kernels" / "judge" / "tests"
-TOOLS = Path(os.environ.get("ANTT_TOOLS", "/opt/missions"))
+TOOLS = Path(os.environ.get("ANTT_TOOLS", ANTT_ROOT / "target" / "release"))
 # Files that a run makes and nobody keeps. In memory where the system has it: on a busy disk, making a folder takes longer
 # than a kernel does.
 SCRATCH = Path(os.environ.get("SCRATCH", "/dev/shm" if os.access("/dev/shm", os.W_OK) else tempfile.gettempdir()))
