@@ -123,9 +123,15 @@ class TestWheel(unittest.TestCase):
             )
 
             dist_dir = tmp_path / "dist"
+            dist_dir_2 = tmp_path / "dist2"
             install_dir = tmp_path / "site"
             whl = build_wheel(dist_dir, source_root=here, library=prebuilt_lib)
+            whl_2 = build_wheel(dist_dir_2, source_root=here, library=prebuilt_lib)
             self.assertTrue(whl.is_file())
+            self.assertEqual(
+                hashlib.sha256(whl.read_bytes()).hexdigest(),
+                hashlib.sha256(whl_2.read_bytes()).hexdigest(),
+            )
 
             with zipfile.ZipFile(whl, "r") as zf:
                 names = zf.namelist()

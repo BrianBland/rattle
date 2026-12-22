@@ -12,10 +12,16 @@ Following [`rfcs/0000-python-interop.md`](../../../rfcs/0000-python-interop.md):
   `rattle_scale_f32_inplace`) are total at the C boundary and report length
   mismatches and null pointers via return codes rather than panicking.
 - `ext/rattle_pyext.c` acquires PEP 3118 buffer views for the call duration,
-  checks `float32` itemsize and format (`TypeError`), C-contiguity and
-  writeability (`ValueError` from NumPy's buffer export), rejects overlapping
-  mutable buffers (`ValueError`), and saves/restores the floating-point
-  environment around each call (`FE_DFL_ENV`).
+  checks `float32` itemsize and native format (`f`, `@f`, `=f`, and explicit
+  native endianness `<f`/`>f`, raising `TypeError` otherwise), maps
+  `BufferError` from `PyObject_GetBuffer` (non-contiguous, read-only, or
+  strided buffers such as `bytes` and `memoryview`) to `ValueError`, checks
+  4-byte alignment (`ValueError`), rejects overlapping mutable buffers
+  (`ValueError`), and saves/restores the floating-point environment around
+  each call (`FE_DFL_ENV`). The GIL is held for the entire call.
+- On Linux, `build_wheel.py` links with `-Wl,-z,nodelete` (RFC H8) and writes
+  deterministic zip entries (fixed `date_time` or `SOURCE_DATE_EPOCH`, mode
+  `0644`).
 - Assumptions H1 to H8 from `rfcs/0000-python-interop.md` still apply: the
   binding, CPython, NumPy buffer export, and C compiler are trusted, and this
   example is unproved (`proved = False`, level A1).

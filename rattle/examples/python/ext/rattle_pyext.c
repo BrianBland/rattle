@@ -35,13 +35,33 @@ static int acquire_f32_buffer(PyObject *obj, Py_buffer *view, int writable) {
         flags |= PyBUF_WRITABLE;
     }
     if (PyObject_GetBuffer(obj, view, flags) != 0) {
+        if (PyErr_ExceptionMatches(PyExc_BufferError)) {
+            PyObject *type = NULL;
+            PyObject *val = NULL;
+            PyObject *tb = NULL;
+            PyErr_Fetch(&type, &val, &tb);
+            PyErr_NormalizeException(&type, &val, &tb);
+            PyObject *msg = val ? PyObject_Str(val) : NULL;
+            Py_XDECREF(type);
+            Py_XDECREF(val);
+            Py_XDECREF(tb);
+            if (msg != NULL) {
+                PyErr_SetObject(PyExc_ValueError, msg);
+                Py_DECREF(msg);
+            } else {
+                PyErr_SetString(PyExc_ValueError, "invalid buffer");
+            }
+        }
         return -1;
     }
+    const uint16_t endian_probe = 1;
+    const char *native_fmt = (*(const uint8_t *)&endian_probe == 1) ? "<f" : ">f";
     if (view->itemsize != (Py_ssize_t)sizeof(float) ||
         view->format == NULL ||
         (strcmp(view->format, "f") != 0 &&
          strcmp(view->format, "@f") != 0 &&
-         strcmp(view->format, "=f") != 0)) {
+         strcmp(view->format, "=f") != 0 &&
+         strcmp(view->format, native_fmt) != 0)) {
         PyBuffer_Release(view);
         PyErr_SetString(PyExc_TypeError, "expected a float32 buffer");
         return -1;
@@ -93,7 +113,9 @@ static PyObject *py_dot(PyObject *Py_UNUSED(self), PyObject *const *args, Py_ssi
 
     fenv_t saved;
     int got_env = (fegetenv(&saved) == 0);
-    fesetenv(FE_DFL_ENV);
+    if (got_env) {
+        fesetenv(FE_DFL_ENV);
+    }
     int32_t rc = rattle_dot_f32(
         (const float *)a.buf, a_len,
         (const float *)b.buf, b_len,
@@ -144,7 +166,9 @@ static PyObject *py_squared_relu_into(
 
     fenv_t saved;
     int got_env = (fegetenv(&saved) == 0);
-    fesetenv(FE_DFL_ENV);
+    if (got_env) {
+        fesetenv(FE_DFL_ENV);
+    }
     int32_t rc = rattle_squared_relu_into(
         (const float *)src.buf, src_len,
         (float *)dst.buf, dst_len);
@@ -191,7 +215,9 @@ static PyObject *py_scale_inplace(
 
     fenv_t saved;
     int got_env = (fegetenv(&saved) == 0);
-    fesetenv(FE_DFL_ENV);
+    if (got_env) {
+        fesetenv(FE_DFL_ENV);
+    }
     int32_t rc = rattle_scale_f32_inplace((float *)buf.buf, len, factor);
     if (got_env) {
         fesetenv(&saved);

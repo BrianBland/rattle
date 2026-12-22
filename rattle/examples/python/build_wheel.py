@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import datetime
 import hashlib
 import os
 from pathlib import Path
@@ -51,6 +52,21 @@ def _sha256_record(data):
     digest = hashlib.sha256(data).digest()
     encoded = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return f"sha256={encoded}", len(data)
+
+
+def _zip_date_time():
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        ts = datetime.datetime.fromtimestamp(int(epoch), tz=datetime.timezone.utc)
+        return (ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second)
+    return (2026, 1, 1, 0, 0, 0)
+
+
+def _write_reproducible_entry(zf, arcname, payload):
+    info = zipfile.ZipInfo(filename=arcname, date_time=_zip_date_time())
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    zf.writestr(info, payload)
 
 
 def _write_metadata(dist_info_prefix, plat_tag):
@@ -139,6 +155,8 @@ def build_wheel(out_dir, source_root=None, library=None):
             cc_cmd.extend([
                 f"-L{libs_dir}",
                 f"-L{build_dir}",
+                "-Wl,--no-insert-timestamp",
+                "-Wl,--image-base,0x10000000",
                 str(kernel_path),
                 "-lpython3",
             ])
@@ -157,6 +175,7 @@ def build_wheel(out_dir, source_root=None, library=None):
                 f"-L{build_dir}",
                 "-lrattle_py_kernel",
                 "-Wl,-rpath,$ORIGIN",
+                "-Wl,-z,nodelete",
                 "-lm",
             ])
         subprocess.run(cc_cmd, check=True)
@@ -176,12 +195,12 @@ def build_wheel(out_dir, source_root=None, library=None):
         record_lines = []
         with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for arcname, payload in entries:
-                zf.writestr(arcname, payload)
+                _write_reproducible_entry(zf, arcname, payload)
                 digest, size = _sha256_record(payload)
                 record_lines.append(f"{arcname},{digest},{size}")
             record_path = f"{dist_info}/RECORD"
             record_lines.append(f"{record_path},,")
-            zf.writestr(record_path, ("\n".join(record_lines) + "\n").encode("utf-8"))
+            _write_reproducible_entry(zf, record_path, ("\n".join(record_lines) + "\n").encode("utf-8"))
 
         return wheel_path
 

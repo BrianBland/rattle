@@ -2,6 +2,7 @@
 """NumPy and PEP 3118 buffer tests for the installed rattle_py wheel."""
 
 import array
+import ctypes
 import sys
 import unittest
 
@@ -85,6 +86,27 @@ class TestNumPyInterop(unittest.TestCase):
         self.assertEqual(list(out), [1.0, 4.0, 9.0])
         rattle_py.scale_inplace(out, 2.0)
         self.assertEqual(list(out), [2.0, 8.0, 18.0])
+
+        # Native explicit endianness (<f on little-endian, >f on big-endian) is accepted.
+        native_dt = np.dtype("<f4" if sys.byteorder == "little" else ">f4")
+        explicit_np = np.array([1.0, 2.0, 3.0], dtype=native_dt)
+        self.assertAlmostEqual(rattle_py.dot(explicit_np, explicit_np), 14.0, places=5)
+        c_buf = (ctypes.c_float * 3)(1.0, 2.0, 3.0)
+        self.assertAlmostEqual(rattle_py.dot(c_buf, c_buf), 14.0, places=5)
+
+        # bytes, read-only memoryview, and strided memoryview map BufferError -> ValueError.
+        with self.assertRaises(ValueError):
+            rattle_py.scale_inplace(b"1234", 2.0)
+        ro_mv = memoryview(array.array("f", [1.0, 2.0, 3.0])).toreadonly()
+        with self.assertRaises(ValueError):
+            rattle_py.scale_inplace(ro_mv, 2.0)
+        with self.assertRaises(ValueError):
+            rattle_py.squared_relu_into(a, ro_mv)
+        strided_mv = memoryview(array.array("f", [1.0, 2.0, 3.0, 4.0]))[::2]
+        with self.assertRaises(ValueError):
+            rattle_py.dot(strided_mv, strided_mv)
+        with self.assertRaises(ValueError):
+            rattle_py.scale_inplace(strided_mv, 2.0)
 
     def test_dtype_layout_and_readonly_errors(self):
         f32 = np.ones(4, dtype=np.float32)
