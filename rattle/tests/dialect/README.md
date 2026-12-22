@@ -105,7 +105,6 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **Lookup passes over a type that isn't `Any`,** such as one that holds a function pointer, so `type_id` can give the id of its `Deref` target.
 - **It also passes over a type that lacks `Send`, `Sync` or `Unpin`** only since a field is an associated type, and a pointer to a plain Rattle `dyn` that lacks `Debug` or the like.
 - **`type_id` on a `&str`, a `&[T]`, a `&Path` or a `&dyn` without `Any`,** or on a slice such as `ARRAY[..]`, gives the reference's id.
-- **`<&str>::len` and `<&[T]>::len` name the library's method,** even if your trait has one for the reference.
 - **An impl for `Box<P>`, `Rc<P>`, `&P`, `&mut P` or a guard such as `RefMut<P>` doesn't cover a pointer to a `dyn`, text or a slice,** even with `P: ?Sized`. So another trait's method of the same name can run in its place. One for `P` itself takes the reference as `P`.
 - **`Cow<'_, P>` at a parameter is a `&P` or a `P`,** so it needs `P: Clone`, where `ToOwned` isn't enough, and it doesn't cover `Cow<'_, str>`.
 - **An impl without `?Sized` still applies** to a `?Sized` parameter, to a trait's `Self`, and to an associated type, such as a `Target`.
@@ -203,7 +202,6 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **`ref all` on a `str` place.** Text has no pattern that takes its parts.
 - **A guard that lends a `ref mut` variable itself,** as `b.as_ref()` does, if that is a slice, a `rest @ ..` or a `&pin mut`, if its pattern binds more of the same array or slice, or if the guard's `let` keeps the borrow for the arm. In a slice or before an `@`, it compiles but may get no proof. `(*b).as_ref()` avoids both.
 - **A trait's method of `str` or `[T]` as a function pointer,** such as `str::eq`. A closure avoids it.
-- **`<&str>::cmp` as the reference's own order,** as in `sort_by(<&str>::cmp)`, since it names the method that compares two `&str`. Write `Ord::cmp`.
 - **An associated type that holds its own impl,** as `type Receipt = Holds<Self>` does in an impl of `A`, or `trait A: B<Receipt = Holds<Self>>`, if `Holds` is bounded by `A`.
 - **An associated type that names one of its own impl at other arguments,** as `type A = <S<(X, X)> as T>::B` does in `impl<X> T for S<X>`, or two impls whose types name each other's.
 - **A bound that takes a default such as `O = <Self as A>::T`,** as `X: M` does under `trait M<O = <Self as A>::T>: A`. Write `X: A + M`.

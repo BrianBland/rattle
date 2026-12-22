@@ -1000,3 +1000,8 @@ files:
   - {"path": "rattle/compiler/typeck/specs/Ids.antt", "change": "edited", "why": "The two new errors name a type"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "A type with its own `nth` can't become a `dyn Iterator`"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `nth` on a `dyn`, which the compiler refuses now (test added)"}
+  - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`find_member` can leave out the type's own members, to find only a trait's function for it (test added)"}
+  - {"path": "rattle/compiler/resolve/src/body/value.rt", "change": "edited", "why": "`<&str>::name` and `<&Path>::name` name a trait's function for the reference, and the target's member only where no trait has one"}
+  - {"path": "rattle/compiler/resolve/src/body/sizes.rt", "change": "edited", "why": "The same for a reference to an unsized type, and the calls of `find_member` that give its new argument"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `<&str>::name`, which is fixed (test added)"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Take out the two gotchas about `<&str>::len` and `<&str>::cmp`, which are fixed (test added)"}
