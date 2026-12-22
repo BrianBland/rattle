@@ -1,0 +1,216 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a function's syntax tree means, as in `RattleValidate.Source`, with calls and with every integer type.
+--
+-- A call `f(x, y)` evaluates its arguments from left to right, gives each the type of its parameter, and is then what
+-- `Calls.run` says for `f` at these values. `Program` ties that to the bodies of the functions. A variable of that name
+-- would hide the function, and is `unsupported`.
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Ast use Ast, Modifiers, Sort
+from Rattle.syntax.specs.Grammar use body
+from Rattle.syntax.types use AndAnd, OrOr
+from RattleCalls.Types use
+    CoreType, c_bool, c_int, c_isize, c_usize, has, has_type, literal_at, value_type
+from RattleLanguage.Operators use binary_value
+from RattleLanguage.Syntax use BinaryOp, Ty, i128, i16, i32, i64, i8, u128, u16, u32, u64, u8
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use Value, bool, int, unit
+from RattleValidate.Normal use then_option
+from RattleValidate.Result use Result, bind, faulted, from_option, ok, unsupported
+from RattleValidate.Source use
+    Env, SV, bound_name, digits, eq_text, is_digit, is_end, lookup, mir_operator, single_name, typed, untyped
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub type_named : Text → List (Text × CoreType) → Option CoreType
+type_named text [] = none
+type_named text ((name, t) ∷ rest) = cond (eq_text text name) (some t) (type_named text rest)
+
+-- The names in UTF-8, such as `u8`.
+abbrev pub integers : List (Text × CoreType)
+integers = [
+    (117 ∷ 56 ∷ [], c_int u8), (117 ∷ 49 ∷ 54 ∷ [], c_int u16), (117 ∷ 51 ∷ 50 ∷ [], c_int u32),
+    (117 ∷ 54 ∷ 52 ∷ [], c_int u64), (117 ∷ 49 ∷ 50 ∷ 56 ∷ [], c_int u128),
+    (105 ∷ 56 ∷ [], c_int i8), (105 ∷ 49 ∷ 54 ∷ [], c_int i16), (105 ∷ 51 ∷ 50 ∷ [], c_int i32),
+    (105 ∷ 54 ∷ 52 ∷ [], c_int i64), (105 ∷ 49 ∷ 50 ∷ 56 ∷ [], c_int i128),
+    (117 ∷ 115 ∷ 105 ∷ 122 ∷ 101 ∷ [], c_usize), (105 ∷ 115 ∷ 105 ∷ 122 ∷ 101 ∷ [], c_isize) ]
+
+abbrev pub type_of_name : Text → Option CoreType
+type_of_name text = cond (eq_text text (98 ∷ 111 ∷ 111 ∷ 108 ∷ [])) (some c_bool) (type_named text integers)
+
+abbrev pub core_type : Ast Sort.type → Option CoreType
+core_type (Ast.named_type path) = then_option (single_name path) type_of_name
+core_type _ = none
+
+-- What a literal says, before it meets a type.
+pub data Lit : Type 0 where
+  lit_bool : Bool → Lit
+  lit_typed : CoreType → ℕ → Lit
+  lit_bare : ℕ → Lit
+
+abbrev pub suffix : ℕ × Text → Option Lit
+suffix (value, []) = some (lit_bare value)
+suffix (value, rest) = then_option (type_named rest integers) λ t. some (lit_typed t value)
+
+-- `true`, `false`, or a number in decimal, with or without the suffix of an integer type.
+abbrev pub literal_value : Text → Option Lit
+literal_value [] = none
+literal_value (c ∷ rest) =
+    cond (eq_text (c ∷ rest) (116 ∷ 114 ∷ 117 ∷ 101 ∷ [])) (some (lit_bool true))
+      (cond (eq_text (c ∷ rest) (102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ [])) (some (lit_bool false))
+        (cond (is_digit c) (suffix (digits (c - 48) rest)) none))
+
+-- Rust has no operator of the core on two types.
+abbrev pub same_kind : Value → Value → Bool
+same_kind (int ty _) v = has_type (Ty.int ty) v
+same_kind (bool _) (bool _) = true
+same_kind _ _ = false
+
+abbrev pub apply_typed : BinaryOp → Value → Value → Result SV
+apply_typed op a b =
+    cond (same_kind a b) (elim (binary_value op a b) [ some v ↦ ok (typed v) | none ↦ faulted ]) unsupported
+
+-- A literal that has met an integer has its type.
+abbrev pub literal_like : Value → ℕ → Result Value
+literal_like (int ty _) n = literal_at (Ty.int ty) n
+literal_like _ _ = unsupported
+
+abbrev pub apply_operator : BinaryOp → SV → SV → Result SV
+apply_operator op (typed a) (typed b) = apply_typed op a b
+apply_operator op (typed a) (untyped n) = bind (literal_like a n) λ b. apply_typed op a b
+apply_operator op (untyped n) (typed b) = bind (literal_like b n) λ a. apply_typed op a b
+apply_operator _ (untyped _) (untyped _) = unsupported
+
+-- What the source of a function needs from its surroundings: the types of each function, and what a call of it gives.
+pub record Calls : Type 0 where
+  pub signature : Text → Option (List CoreType × CoreType)
+  pub run : Text → List Value → Result Value
+
+-- What the call of a function is said to be: an `async` function gives a future, and not its body's value. `const` and
+-- `unsafe` say who may call it, and not what it does.
+abbrev pub is_ordinary : Modifiers → Bool
+is_ordinary words =
+    not words.is_async && not words.is_final && elim words.word as (λ _. Bool) [ none ↦ true | some _ ↦ false ]
+
+mod _ (w : PointerSize) where
+  -- The value of a typed value or of an integer literal, at a type, if it is one of that type.
+  abbrev pub settle : CoreType → SV → Result Value
+  settle t (typed v) = cond (has w t v) (ok v) unsupported
+  settle t (untyped n) = literal_at (value_type w t) n
+
+  abbrev pub settle_all : List CoreType → List SV → Result (List Value)
+  settle_all [] [] = ok []
+  settle_all (t ∷ ts) (s ∷ rest) = bind (settle t s) λ v. bind (settle_all ts rest) λ vs. ok (v ∷ vs)
+  settle_all _ _ = unsupported
+
+  abbrev pub lit_value : Lit → Result SV
+  lit_value (lit_bool b) = ok (typed (bool b))
+  lit_value (lit_typed t n) = bind (settle t (untyped n)) λ v. ok (typed v)
+  lit_value (lit_bare n) = ok (untyped n)
+
+  abbrev pub annotated : Ast (Sort.maybe Sort.type) → SV → Result SV
+  annotated Ast.none value = ok value
+  annotated (Ast.some ty) value = elim (core_type ty) [
+    | some t ↦ bind (settle t value) λ v. ok (typed v)
+    | none ↦ unsupported ]
+  annotated _ _ = unsupported
+
+  mod _ (calls : Calls) where
+    -- A call of the function of that name, unless a variable has it.
+    abbrev pub call_named : Option SV → Text → List SV → Result SV
+    call_named (some _) _ _ = unsupported
+    call_named none name found = elim (calls.signature name) [
+      | none ↦ unsupported
+      | some signature ↦ bind (settle_all signature.0 found) λ vs. bind (calls.run name vs) λ v. ok (typed v) ]
+
+    abbrev mutual
+      pub eval_expr : Env → Ast Sort.expr → Result SV
+      eval_expr env (Ast.literal token) = bind (from_option (literal_value token)) lit_value
+      eval_expr env (Ast.named path) =
+          from_option (then_option (single_name path) λ name. lookup name env)
+      eval_expr env (Ast.if_else condition then_body otherwise) =
+          bind (eval_expr env condition) λ test. elim test [
+            | typed (bool true) ↦ eval_block env then_body
+            | typed (bool false) ↦ eval_else env otherwise
+            | _ ↦ unsupported ]
+      eval_expr env (Ast.block statements) = eval_block env statements
+      eval_expr env (Ast.call (Ast.named path) arguments) =
+          bind (from_option (single_name path)) λ name.
+            bind (eval_all env arguments) λ found. call_named (lookup name env) name found
+      eval_expr env (Ast.binary left AndAnd right) =
+          bind (eval_expr env left) λ test. elim test [
+            | typed (bool false) ↦ ok (typed (bool false))
+            | typed (bool true) ↦ eval_expr env right
+            | _ ↦ unsupported ]
+      eval_expr env (Ast.binary left OrOr right) =
+          bind (eval_expr env left) λ test. elim test [
+            | typed (bool true) ↦ ok (typed (bool true))
+            | typed (bool false) ↦ eval_expr env right
+            | _ ↦ unsupported ]
+      eval_expr env (Ast.binary left op right) =
+          bind (eval_expr env left) λ a. bind (eval_expr env right) λ b.
+            elim (mir_operator op) [ some mop ↦ apply_operator mop a b | none ↦ unsupported ]
+      eval_expr _ _ = unsupported
+
+      -- The arguments of a call, from left to right.
+      pub eval_all : Env → Ast (Sort.many Sort.expr) → Result (List SV)
+      eval_all env Ast.nil = ok []
+      eval_all env (Ast.cons e rest) = bind (eval_expr env e) λ v. bind (eval_all env rest) λ vs. ok (v ∷ vs)
+      eval_all _ _ = unsupported
+
+      pub eval_else : Env → Ast (Sort.maybe Sort.expr) → Result SV
+      eval_else env Ast.none = ok (typed unit)
+      eval_else env (Ast.some e) = eval_expr env e
+      eval_else _ _ = unsupported
+
+      pub eval_block : Env → Ast (Sort.many Sort.statement) → Result SV
+      eval_block env Ast.nil = ok (typed unit)
+      eval_block env (Ast.cons (Ast.evaluate e has_semicolon) rest) =
+          bind (eval_expr env e) λ value.
+            cond (is_end rest) (cond has_semicolon (ok (typed unit)) (ok value))
+              (cond has_semicolon (eval_block env rest) unsupported)
+      eval_block env (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest) =
+          elim (bound_name pattern) [
+            | none ↦ unsupported
+            | some name ↦ bind (eval_expr env e) λ value. bind (annotated ty value) λ settled.
+                eval_block ((name, settled) ∷ env) rest ]
+      eval_block _ _ = unsupported
+
+  -- The parameters, paired with the arguments, if each argument has its parameter's type.
+  abbrev pub bind_parameters : Ast (Sort.many Sort.parameter) → List Value → Option Env
+  bind_parameters Ast.nil [] = some []
+  bind_parameters (Ast.cons (Ast.pattern_parameter pattern (Ast.some ty)) rest) (arg ∷ args) =
+      then_option (bound_name pattern) λ name.
+        then_option (core_type ty) λ t.
+          cond (has w t arg) (then_option (bind_parameters rest args) λ env. some ((name, typed arg) ∷ env)) none
+  bind_parameters _ _ = none
+
+  -- A function item, and the values of its arguments. An attribute could change what it means, so it has none.
+  abbrev pub eval_item : Calls → Ast Sort.item → List Value → Result Value
+  eval_item calls
+      (Ast.declared Ast.nil _ words
+        (Ast.function_item none _ Ast.nil parameters (Ast.some result) Ast.nil _ (some input)))
+      args =
+    cond (is_ordinary words) (elim (body input) [
+      | none ↦ unsupported
+      | some statements ↦ elim (bind_parameters parameters args) [
+        | none ↦ unsupported
+        | some env ↦ elim (core_type result) [
+          | none ↦ unsupported
+          | some t ↦ bind (eval_block calls env statements) λ value. settle t value ] ] ]) unsupported
+  eval_item _ _ _ = unsupported
+
+abbrev pub types_of : Ast (Sort.many Sort.parameter) → Option (List CoreType)
+types_of Ast.nil = some []
+types_of (Ast.cons (Ast.pattern_parameter _ (Ast.some ty)) rest) =
+    then_option (core_type ty) λ t. then_option (types_of rest) λ ts. some (t ∷ ts)
+types_of _ = none
+
+-- The types of a function item's parameters, and of its result.
+abbrev pub signature_of : Ast Sort.item → Option (List CoreType × CoreType)
+signature_of (Ast.declared _ _ _ (Ast.function_item _ _ _ parameters (Ast.some result) _ _ _)) =
+    then_option (types_of parameters) λ ts. then_option (core_type result) λ t. some (ts, t)
+signature_of _ = none

@@ -1,0 +1,5 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The part of core's specs that clauses are read with here: links to core's own files.
+pub mod Numbers

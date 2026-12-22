@@ -946,3 +946,4 @@ files:
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The message for a crate that does not list the target says what to write in its `#![targets]` line (#294)"}
   - {"path": "rattle/tests/language/errors/target.stderr", "change": "edited", "why": "The new wording of that message (#294)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the message for an unlisted target says (#294)"}
+  - {"path": "rattle/reference/check.sh", "change": "edited", "why": "Runs the controls of `reference/clauses` and `reference/calls`, which compare a function's source with its statement and its MIR"}

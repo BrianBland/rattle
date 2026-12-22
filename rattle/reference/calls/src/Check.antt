@@ -1,0 +1,178 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The checker of one function: its source and its MIR pass if they have the same types and the same tree. It takes from
+-- the functions that this one calls only what `Linked` says.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.specs.Grammar use body
+from Rattle.syntax.specs.Input use Input
+from RattleCalls.Mir use run
+from RattleCalls.MirTree use Agrees, Known, core_of, mir_tree_sound, norm_tree
+from RattleCalls.Relation use Linked, Meets, Rel, meets_cast, rel_cons
+from RattleCalls.Source use Calls, bind_parameters, core_type, eval_block, eval_item, is_ordinary, settle, signature_of, types_of
+from RattleCalls.SourceNormal use NEnv, Signature, Table, norm_params, norm_tail, ntyped
+from RattleCalls.Steps use Machine, arg
+from RattleCalls.TailSound use tail_sound
+from RattleCalls.Tree use Tree, eq_tree, eq_tree_sound, tres
+from RattleCalls.Types use CoreType, all_have, eq_ct, has
+from RattleLanguage.Syntax use Function, Ty
+from RattleLanguage.Target use PointerSize
+from RattleLanguage.Value use Value
+from RattleValidate.Check use fresh0, t0, to_result
+from RattleValidate.Mir use start
+from RattleValidate.Normal use Temps, then_option, then_some
+from RattleValidate.Params use Cover, below
+from RattleValidate.Result use Result, bind, unsupported
+from RattleValidate.Source use Env, bound_name, typed
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- A path of a body is at most this many statements long.
+abbrev pub fuel : ℕ
+fuel = 64
+
+-- The first locals hold the arguments.
+abbrev pub parameters_first : ℕ → Known
+parameters_first count l = cond (below l count) (some (arg l)) none
+
+-- The tree of a function item. An item that this doesn't cover has none.
+abbrev pub norm_item : PointerSize → Table → Ast Sort.item → Option Tree
+norm_item w table
+    (Ast.declared Ast.nil _ words
+      (Ast.function_item none _ Ast.nil parameters (Ast.some result) Ast.nil _ (some input))) =
+  cond (is_ordinary words)
+    (then_option (body input) λ statements.
+      then_option (norm_params 0 parameters) λ nenv.
+        then_option (core_type result) λ t. norm_tail w table t nenv 0 statements)
+    none
+norm_item _ _ _ = none
+
+abbrev pub is_type : Ty → CoreType → Bool
+is_type ty t = elim (core_of ty) [ some u ↦ eq_ct u t | none ↦ false ]
+
+abbrev pub are_types : List Ty → List CoreType → Bool
+are_types [] [] = true
+are_types (ty ∷ tys) (t ∷ ts) = is_type ty t && are_types tys ts
+are_types _ _ = false
+
+abbrev pub same_signature : Function → Signature → Bool
+same_signature f s =
+    eqb f.generics.parameter_count 0 && are_types f.parameters s.0 && is_type f.result s.1
+
+abbrev pub same_trees : Option Tree → Option Tree → Bool
+same_trees (some a) (some b) = eq_tree a b
+same_trees _ _ = false
+
+abbrev pub check_types : PointerSize → Table → Ast Sort.item → Function → Option Signature → Bool
+check_types w table item f none = false
+check_types w table item f (some s) =
+    same_signature f s && same_trees (norm_item w table item) (norm_tree w fuel (parameters_first (length s.0)) 0 f.body)
+
+abbrev pub check_item : PointerSize → Table → Ast Sort.item → Function → Bool
+check_item w table item f = check_types w table item f (signature_of item)
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b h = (refl, h)
+both false b h = grind
+
+pub trees_unpack : (x y : Option Tree) → same_trees x y ≡ true → (a : Tree) × (x ≡ some a) × (y ≡ some a)
+trees_unpack (some a) (some b) h = (a, refl, grind (eq_tree_sound a b h))
+trees_unpack x y h = grind
+
+pub covers : (w : PointerSize) (ts : List CoreType) (args : List Value) → all_have w ts args ≡ true → Cover args (length ts)
+covers w [] [] h l b = grind
+covers w (t ∷ ts) (v ∷ vs) h zero b = (v, refl)
+covers w (t ∷ ts) (v ∷ vs) h (suc l) b = covers w ts vs (grind (h)) l b
+covers w ts args h l b = grind
+
+pub agrees_first : (m : Machine) (args : List Value) (count : ℕ) → Cover args count →
+    Agrees m args (parameters_first count) (start args) t0
+agrees_first m args count cv l o h = grind (cv l)
+
+-- The parameters from number k on, and the arguments from number k on.
+pub params_sound : (m : Machine) (args : List Value) (t : Temps) (ps : Ast (Sort.many Sort.parameter)) (k : ℕ)
+    (rest : List Value) (nenv : NEnv) (ts : List CoreType) →
+    ((i : ℕ) → get_elem? args (k + i) ≡ get_elem? rest i) →
+    norm_params k ps ≡ some nenv → types_of ps ≡ some ts → all_have m.word ts rest ≡ true →
+    (env : Env) × (bind_parameters m.word ps rest ≡ some env) × Rel m args t nenv env
+params_sound m args t Ast.nil k [] nenv ts from hn ht h =
+    let p : [] ≡ nenv = grind (hn) in
+    rw⁻¹ p ([], refl, (λ name. ((λ v e. grind), (λ e. refl))))
+params_sound m args t (Ast.cons (Ast.pattern_parameter pattern (Ast.some ty)) others) k (v ∷ vs) nenv ts from hn ht h =
+    let n1 = then_some (bound_name pattern) (λ name. then_option (core_type ty) λ c.
+      then_option (norm_params (suc k) others) λ q. some ((name, ntyped c (arg k)) ∷ q)) nenv hn in
+    let n2 = then_some (core_type ty) (λ c.
+      then_option (norm_params (suc k) others) λ q. some ((n1.0, ntyped c (arg k)) ∷ q)) nenv n1.2 in
+    let n3 = then_some (norm_params (suc k) others) (λ q. some ((n1.0, ntyped n2.0 (arg k)) ∷ q)) nenv n2.2 in
+    let t1 = then_some (core_type ty) (λ c. then_option (types_of others) λ cs. some (c ∷ cs)) ts ht in
+    let t2 = then_some (types_of others) (λ cs. some (t1.0 ∷ cs)) ts t1.2 in
+    let same : t1.0 ≡ n2.0 = grind (t1.1, n2.1) in
+    let hh = both (has m.word t1.0 v) (all_have m.word t2.0 vs) (grind (h, t2.2)) in
+    let hv : has m.word n2.0 v ≡ true = grind (hh.0, same) in
+    let ih = params_sound m args t others (suc k) vs n3.0 t2.0 (λ i. grind (from (suc i))) n3.1 t2.1 hh.1 in
+    let p : (n1.0, ntyped n2.0 (arg k)) ∷ n3.0 ≡ nenv = grind (n3.2) in
+    rw⁻¹ p ((n1.0, typed v) ∷ ih.0, grind (n1.1, n2.1, hv, ih.1),
+      rel_cons m args t n3.0 ih.0 n1.0 (ntyped n2.0 (arg k)) (typed v) ih.2 (v, grind (from 0), refl, hv))
+params_sound m args t ps k rest nenv ts from hn ht h = grind
+
+pub item_go : (m : Machine) (calls : Calls) (table : Table) → Linked m calls table →
+    (parameters : Ast (Sort.many Sort.parameter)) (result : Ast Sort.type) (input : Input) (f : Function)
+    (args : List Value) (s : Signature) (tr : Tree) →
+    (then_option (body input) λ statements. then_option (norm_params 0 parameters) λ nenv.
+      then_option (core_type result) λ t. norm_tail m.word table t nenv 0 statements) ≡ some tr →
+    (then_option (types_of parameters) λ ts. then_option (core_type result) λ t. some (ts, t)) ≡ some s →
+    norm_tree m.word fuel (parameters_first (length s.0)) 0 f.body ≡ some tr → all_have m.word s.0 args ≡ true →
+    Meets m.word s.1
+      (elim (body input) [
+        | none ↦ unsupported
+        | some statements ↦ elim (bind_parameters m.word parameters args) [
+          | none ↦ unsupported
+          | some env ↦ elim (core_type result) [
+            | none ↦ unsupported
+            | some t ↦ bind (eval_block m.word calls env statements) λ value. settle m.word t value ] ] ])
+      (run m f args)
+item_go m calls table linked parameters result input f args s tr hi hs hm h =
+    let i1 = then_some (body input) (λ statements. then_option (norm_params 0 parameters) λ nenv.
+      then_option (core_type result) λ t. norm_tail m.word table t nenv 0 statements) tr hi in
+    let i2 = then_some (norm_params 0 parameters) (λ nenv.
+      then_option (core_type result) λ t. norm_tail m.word table t nenv 0 i1.0) tr i1.2 in
+    let i3 = then_some (core_type result) (λ t. norm_tail m.word table t i2.0 0 i1.0) tr i2.2 in
+    let s1 = then_some (types_of parameters) (λ ts. then_option (core_type result) λ t. some (ts, t)) s hs in
+    let s2 = then_some (core_type result) (λ t. some (s1.0, t)) s s1.2 in
+    let e0 : s1.0 ≡ s.0 = grind (s2.2) in
+    let e1 : s.1 ≡ i3.0 = grind (s2.2, s2.1, i3.1) in
+    let pr = params_sound m args t0 parameters 0 args i2.0 s1.0 (λ i. grind) i2.1 s1.1 (grind (h, e0)) in
+    let ts = tail_sound m calls table linked i1.0 i3.0 i2.0 pr.0 args t0 0 pr.2 fresh0 tr i3.2 in
+    let ms = mir_tree_sound m fuel args f.body (parameters_first (length s.0)) 0 (start args) t0
+      (agrees_first m args (length s.0) (covers m.word s.0 args h)) fresh0 tr hm in
+    rw e1 (meets_cast m.word i3.0 _ (bind (eval_block m.word calls pr.0 i1.0) (settle m.word i3.0)) _
+      (to_result (tres m args t0 0 tr)) (grind (i1.1, pr.1, i3.1)) (grind (ms)) ts)
+
+pub cond_is : {A : Type 0} (b : Bool) (x : Option A) (y : A) → cond b x none ≡ some y → (b ≡ true) × (x ≡ some y)
+cond_is true x y h = (refl, h)
+cond_is false x y h = grind
+
+pub meets_when : (w : PointerSize) (t : CoreType) (b : Bool) (x y : Result Value) → b ≡ true →
+    Meets w t x y → Meets w t (cond b x unsupported) y
+meets_when w t true x y h meets = meets
+meets_when w t false x y h meets = grind
+
+-- A function that passes means in the source what it does in MIR, for all arguments of its parameters' types: both fault
+-- or both give the same value, of the type that the source says, and neither is `unsupported`.
+pub item_sound : (m : Machine) (calls : Calls) (table : Table) → Linked m calls table →
+    (item : Ast Sort.item) (f : Function) (s : Signature) (args : List Value) →
+    check_item m.word table item f ≡ true → signature_of item ≡ some s → all_have m.word s.0 args ≡ true →
+    Meets m.word s.1 (eval_item m.word calls item args) (run m f args)
+item_sound m calls table linked
+    (Ast.declared Ast.nil a words (Ast.function_item none name Ast.nil parameters (Ast.some result) Ast.nil c (some input)))
+    f s args hc hs h =
+    let q = both (same_signature f s) _ (grind (hc, hs)) in
+    let u = trees_unpack _ _ q.1 in
+    let o = cond_is (is_ordinary words) _ u.0 u.1 in
+    meets_when m.word s.1 _ _ _ o.0 (item_go m calls table linked parameters result input f args s u.0 o.1 hs u.2 h)
+item_sound m calls table linked item f s args hc hs h = grind

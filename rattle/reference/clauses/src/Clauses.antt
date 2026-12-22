@@ -1,0 +1,522 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the expression of a clause says. `States` has one rule for each form of clause, and `Denotes` one for each form
+-- of term, so an expression that no rule covers is no clause here. The readers below return why they give what they
+-- give, or nothing.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌
+from Prim.Native.String use String
+from RattleClauses.Expressions use
+    Expression, abstraction, apply, at_field, binding, final, further, leaf, negation, operation as operation_of, product
+from RattleClauses.Operations use
+    Kind, Operation, Relation, Width, clause, of, operation, operations, relation, relations, widths
+from RattleClauses.Syntax use
+    Arguments, Binders, Clause, Sort, Term, Terms, Variable, always, and_clause, and_term, and_value, at_bits, at_least,
+    at_most, bool, both, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, in_saturating, in_wrapping, integer,
+    least, length_of, less, list, minus, nat, never, new_of, next, no_more, no_terms, none_of, now_of, number, old_of,
+    option, over, pair, parameter, plus, power, rest, saturating, second_of, shared, stated, three, times, truth, unique, unit,
+    variable, where_is, word_bits, wrapping
+from RattleClauses.Words use
+    Text, above, add, add_int, arrow, at_or_above, below, below_int, decide, differs, divide, equals, multiply,
+    multiply_int, raise, remainder, same_text, subtract, subtract_int, sum, up_to, up_to_int
+from RattleLemmas.Text use codes
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- The names of a clause's binders, the innermost first.
+pub data Scope : Binders → Type 0 where
+  nobody : Scope []
+  binder : {Γ : Binders} → Text → (s : Sort) → Scope Γ → Scope (s ∷ Γ)
+
+pub data Finds : {Γ : Binders} → Scope Γ → Text → (s : Sort) → Variable Γ s → Type 0 where
+  innermost : {Γ : Binders} {scope : Scope Γ} {own w : Text} {s : Sort} →
+      same_text own w ≡ true → Finds (binder own s scope) w s here
+  further_out : {Γ : Binders} {scope : Scope Γ} {own w : Text} {s t : Sort} {x : Variable Γ s} →
+      same_text own w ≡ false → Finds scope w s x → Finds (binder own t scope) w s (next x)
+
+-- Whether no binder has the name. AnTT's own names count only then.
+abbrev pub is_free : {Γ : Binders} → Scope Γ → Text → Bool
+is_free nobody w = true
+is_free (binder own s scope) w = cond (same_text own w) false (is_free scope w)
+
+-- Numerals: `31`, `1_000` and `0x1f`. Each `_` stands between two digits.
+abbrev pub digit : (base byte : ℕ) → Option ℕ
+digit base byte =
+    cond (leb 48 byte && leb byte 57) (some (byte - 48))
+      (cond (eqb base 16 && (leb 97 byte && leb byte 102)) (some (byte - 87))
+        (cond (eqb base 16 && (leb 65 byte && leb byte 70)) (some (byte - 55)) none))
+
+abbrev pub digits : (base sofar : ℕ) (after_digit : Bool) → Text → Option ℕ
+digits base sofar true [] = some sofar
+digits base sofar false [] = none
+digits base sofar after_digit (byte ∷ text) =
+    cond (eqb byte 95) (cond after_digit (digits base sofar false text) none)
+      (elim (digit base byte) [ none ↦ none | some d ↦ digits base (sofar * base + d) true text ])
+
+abbrev pub numeral : Text → Option ℕ
+numeral (first ∷ second ∷ text) =
+    cond (eqb first 48 && eqb second 120) (digits 16 0 false text) (digits 10 0 false (first ∷ second ∷ text))
+numeral text = digits 10 0 false text
+
+-- An expression that names something of the logic and gives it arguments: the name's first word, the whole name, and the
+-- arguments. A signed operator has no first word that a binder could hide.
+abbrev pub name_of : Expression → Option (Text × Text)
+name_of (leaf w) = some (w, w)
+name_of (at_field a w) = elim (name_of a) [ none ↦ none | some n ↦ some (n.0, n.1 ++ (46 ∷ w)) ]
+name_of _ = none
+
+abbrev pub with_arguments : List Expression → Expression → Option (Text × Text × List Expression)
+with_arguments es (apply f a) = with_arguments (a ∷ es) f
+with_arguments es (leaf w) = some (w, w, es)
+with_arguments es (at_field a w) = elim (name_of (at_field a w)) [ none ↦ none | some n ↦ some (n.0, n.1, es) ]
+with_arguments es _ = none
+
+abbrev pub use_of : {Γ : Binders} → Scope Γ → Expression → Option (Text × List Expression)
+use_of scope (operation_of add_int a b) = some (codes "+ℤ", [ a, b ])
+use_of scope (operation_of subtract_int a b) = some (codes "-ℤ", [ a, b ])
+use_of scope (operation_of multiply_int a b) = some (codes "*ℤ", [ a, b ])
+use_of scope (operation_of below_int a b) = some (codes "<ℤ", [ a, b ])
+use_of scope (operation_of up_to_int a b) = some (codes "≤ℤ", [ a, b ])
+use_of scope e = elim (with_arguments [] e) [
+  | none ↦ none
+  | some u ↦ cond (is_free scope u.0) (some (u.1, u.2)) none ]
+
+-- The number of the first row that has the name.
+abbrev pub is_written : List String → Text → Bool
+is_written [] w = false
+is_written (one ∷ others) w = cond (same_text (codes one) w) true (is_written others w)
+
+abbrev pub row_from {ℓ} : {A : Type ℓ} → ℕ → (A → List String) → List A → Text → Option ℕ
+row_from n names [] w = none
+row_from n names (row ∷ others) w = cond (is_written (names row) w) (some n) (row_from (suc n) names others w)
+
+abbrev pub operation_named : Text → Option ℕ
+operation_named = row_from 0 (λ (o : Operation). o.written) operations
+
+abbrev pub relation_named : Text → Option ℕ
+relation_named = row_from 0 (λ (r : Relation). r.written) relations
+
+abbrev pub width_among : List (String × Width) → Text → Option Width
+width_among [] w = none
+width_among (one ∷ others) w = cond (same_text (codes one.0) w) (some one.1) (width_among others w)
+
+-- `Denotes scope e s t`: the expression `e` is the term `t` of the sort `s`.
+mutual
+  pub data Denotes {Γ : Binders} (scope : Scope Γ) : Expression → (s : Sort) → Term Γ s → Type 0 where
+    a_name : {w : Text} {s : Sort} {x : Variable Γ s} → Finds scope w s x → Denotes scope (leaf w) s (variable x)
+    a_number : {w : Text} {n : ℕ} →
+        is_free scope w ≡ true → numeral w ≡ some n → Denotes scope (leaf w) nat (number n)
+    a_true : {w : Text} →
+        is_free scope w ≡ true → same_text w (codes "true") ≡ true → Denotes scope (leaf w) bool (truth true)
+    a_false : {w : Text} →
+        is_free scope w ≡ true → same_text w (codes "false") ≡ true → Denotes scope (leaf w) bool (truth false)
+    a_sum : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of add a b) nat (plus x y)
+    a_difference : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of subtract a b) nat (minus x y)
+    a_multiple : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of multiply a b) nat (times x y)
+    a_quotient : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of divide a b) nat (over x y)
+    a_remainder : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of remainder a b) nat (rest x y)
+    a_power : {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (operation_of raise a b) nat (power x y)
+    a_minimum : {w : Text} {a b : Expression} {x y : Term Γ nat} →
+        is_free scope w ≡ true → same_text w (codes "min") ≡ true →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (apply (apply (leaf w) a) b) nat (least x y)
+    a_maximum : {w : Text} {a b : Expression} {x y : Term Γ nat} →
+        is_free scope w ≡ true → same_text w (codes "max") ≡ true →
+        Denotes scope a nat x → Denotes scope b nat y → Denotes scope (apply (apply (leaf w) a) b) nat (greatest x y)
+    a_length : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (list s)} →
+        is_free scope w ≡ true → same_text w (codes "length") ≡ true →
+        Denotes scope a (list s) x → Denotes scope (apply (leaf w) a) nat (length_of x)
+    a_now : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (shared s)} →
+        same_text w (codes "now") ≡ true → Denotes scope a (shared s) x → Denotes scope (at_field a w) s (now_of x)
+    an_old : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (unique s)} →
+        same_text w (codes "old") ≡ true → Denotes scope a (unique s) x → Denotes scope (at_field a w) s (old_of x)
+    a_new : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (unique s)} →
+        same_text w (codes "new") ≡ true → Denotes scope a (unique s) x → Denotes scope (at_field a w) s (new_of x)
+    a_first : {w : Text} {a : Expression} {s t : Sort} {x : Term Γ (pair s t)} →
+        same_text w (codes "0") ≡ true → Denotes scope a (pair s t) x → Denotes scope (at_field a w) s (first_of x)
+    a_second : {w : Text} {a : Expression} {s t : Sort} {x : Term Γ (pair s t)} →
+        same_text w (codes "1") ≡ true → Denotes scope a (pair s t) x → Denotes scope (at_field a w) t (second_of x)
+    a_wrapped : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (wrapping s)} →
+        same_text w (codes "field-0") ≡ true → Denotes scope a (wrapping s) x → Denotes scope (at_field a w) s (in_wrapping x)
+    a_saturated : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (saturating s)} →
+        same_text w (codes "field-0") ≡ true → Denotes scope a (saturating s) x → Denotes scope (at_field a w) s (in_saturating x)
+    a_none : {w : Text} {s : Sort} →
+        is_free scope w ≡ true → same_text w (codes "None") ≡ true → Denotes scope (leaf w) (option s) (none_of s)
+    a_word : {w : Text} →
+        is_free scope w ≡ true → same_text w (codes "usize_bits") ≡ true → Denotes scope (leaf w) nat word_bits
+    a_call : {e : Expression} {name : Text} {es : List Expression} {f : ℕ} {s : Sort} {xs : Terms Γ ((operation f).takes s)} →
+        use_of scope e ≡ some (name, es) → operation_named name ≡ some f →
+        All_denote scope es ((operation f).takes s) xs → Denotes scope e ((operation f).gives s) (called f s xs)
+
+  pub data All_denote {Γ : Binders} (scope : Scope Γ) : List Expression → (ss : Binders) → Terms Γ ss → Type 0 where
+    all_done : All_denote scope [] [] no_terms
+    and_denotes : {e : Expression} {es : List Expression} {s : Sort} {ss : Binders} {x : Term Γ s} {xs : Terms Γ ss} →
+        Denotes scope e s x → All_denote scope es ss xs → All_denote scope (e ∷ es) (s ∷ ss) (and_term x xs)
+
+-- `⊤` and `⊥`, in UTF-8.
+abbrev pub top : Text
+top = [ 226, 138, 164 ]
+abbrev pub bottom : Text
+bottom = [ 226, 138, 165 ]
+
+-- `States scope e c`: the expression `e` is the clause `c`.
+mutual
+  pub data States : {Γ : Binders} → Scope Γ → Expression → Clause Γ → Type 0 where
+    a_top : {Γ : Binders} {scope : Scope Γ} {w : Text} → is_free scope w ≡ true → same_text w top ≡ true → States scope (leaf w) always
+    a_bottom : {Γ : Binders} {scope : Scope Γ} {w : Text} → is_free scope w ≡ true → same_text w bottom ≡ true → States scope (leaf w) never
+    an_equality : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {s : Sort} {x y : Term Γ s} →
+        Denotes scope a s x → Denotes scope b s y → States scope (operation_of equals a b) (equal s x y)
+    an_inequality : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {s : Sort} {x y : Term Γ s} →
+        Denotes scope a s x → Denotes scope b s y → States scope (operation_of differs a b) (differ s x y)
+    a_less : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → States scope (operation_of below a b) (less x y)
+    an_at_most : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → States scope (operation_of up_to a b) (at_most x y)
+    a_greater : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → States scope (operation_of above a b) (greater x y)
+    an_at_least : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Term Γ nat} →
+        Denotes scope a nat x → Denotes scope b nat y → States scope (operation_of at_or_above a b) (at_least x y)
+    a_pair : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Clause Γ} →
+        States scope a x → States scope b y → States scope (product a (final b)) (both x y)
+    a_triple : {Γ : Binders} {scope : Scope Γ} {a b c : Expression} {x y z : Clause Γ} →
+        States scope a x → States scope b y → States scope c z → States scope (product a (further b (final c))) (three x y z)
+    a_quadruple : {Γ : Binders} {scope : Scope Γ} {a b c d : Expression} {x y z u : Clause Γ} →
+        States scope a x → States scope b y → States scope c z → States scope d u →
+        States scope (product a (further b (further c (final d)))) (four x y z u)
+    an_either : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Clause Γ} →
+        States scope a x → States scope b y → States scope (operation_of sum a b) (either x y)
+    an_implication : {Γ : Binders} {scope : Scope Γ} {a b : Expression} {x y : Clause Γ} →
+        States scope a x → States scope b y → States scope (operation_of arrow a b) (implies x y)
+    a_denial : {Γ : Binders} {scope : Scope Γ} {a : Expression} {x : Clause Γ} →
+        States scope a x → States scope (negation a) (fails x)
+    a_relation : {Γ : Binders} {scope : Scope Γ} {e : Expression} {name : Text} {es : List Expression} {r : ℕ} {s : Sort}
+        {xs : Arguments Γ ((relation r).takes s)} →
+        use_of scope e ≡ some (name, es) → relation_named name ≡ some r →
+        All_state scope es ((relation r).takes s) xs → States scope e (stated r s xs)
+    a_binding : {Γ : Binders} {scope : Scope Γ} {w : Text} {a b : Expression} {s : Sort} {x : Term Γ s} {y : Clause (s ∷ Γ)} →
+        Denotes scope a s x → States (binder w s scope) b y → States scope (binding w a b) (where_is s x y)
+    a_width : {Γ : Binders} {scope : Scope Γ} {w own : Text} {a b : Expression} {k : Width} {y : Clause (nat ∷ Γ)} →
+        is_free scope w ≡ true → width_among widths w ≡ some k → Denotes scope a nat word_bits →
+        States (binder own nat scope) b y → States scope (apply (apply (leaf w) a) (abstraction own b)) (at_bits k y)
+
+  pub data All_state : {Γ : Binders} → Scope Γ → List Expression → (ks : List Kind) → Arguments Γ ks → Type 0 where
+    all_said : {Γ : Binders} {scope : Scope Γ} → All_state scope [] [] no_more
+    and_value_denotes : {Γ : Binders} {scope : Scope Γ} {e : Expression} {es : List Expression} {s : Sort} {ks : List Kind}
+        {x : Term Γ s} {xs : Arguments Γ ks} →
+        Denotes scope e s x → All_state scope es ks xs → All_state scope (e ∷ es) (of s ∷ ks) (and_value x xs)
+    and_states : {Γ : Binders} {scope : Scope Γ} {e : Expression} {es : List Expression} {ks : List Kind} {y : Clause Γ}
+        {xs : Arguments Γ ks} →
+        States scope e y → All_state scope es ks xs → All_state scope (e ∷ es) (clause ∷ ks) (and_clause y xs)
+
+-- Reading
+
+-- `P n` as `P m`, if the numbers are the same, and likewise for sorts.
+abbrev pub at_number {ℓ} : (P : ℕ → Type ℓ) (n m : ℕ) → P n → Option (P m)
+at_number P zero zero p = some p
+at_number P (suc n) (suc m) p = at_number (λ k. P (suc k)) n m p
+at_number P _ _ p = none
+
+abbrev pub at_sort {ℓ} : (P : Sort → Type ℓ) (s t : Sort) → P s → Option (P t)
+at_sort P nat nat p = some p
+at_sort P integer integer p = some p
+at_sort P bool bool p = some p
+at_sort P unit unit p = some p
+at_sort P (parameter n) (parameter m) p = at_number (λ k. P (parameter k)) n m p
+at_sort P (list s) (list t) p = at_sort (λ r. P (list r)) s t p
+at_sort P (option s) (option t) p = at_sort (λ r. P (option r)) s t p
+at_sort P (pair s u) (pair t v) p =
+    elim (at_sort (λ r. P (pair r u)) s t p) [ none ↦ none | some q ↦ at_sort (λ r. P (pair t r)) u v q ]
+at_sort P (wrapping s) (wrapping t) p = at_sort (λ r. P (wrapping r)) s t p
+at_sort P (saturating s) (saturating t) p = at_sort (λ r. P (saturating r)) s t p
+at_sort P (shared s) (shared t) p = at_sort (λ r. P (shared r)) s t p
+at_sort P (unique s) (unique t) p = at_sort (λ r. P (unique r)) s t p
+at_sort P _ _ p = none
+
+abbrev pub Found_name : {Γ : Binders} → Scope Γ → Text → Type 0
+Found_name {Γ} scope w = Option ((s : Sort) × (x : Variable Γ s) × Finds scope w s x)
+
+abbrev pub find_from : {Γ : Binders} (own : Text) (t : Sort) (scope : Scope Γ) (w : Text) (b : Bool) →
+    same_text own w ≡ b → Found_name scope w → Found_name (binder own t scope) w
+find_from own t scope w true e others = some (t, here, innermost e)
+find_from own t scope w false e none = none
+find_from own t scope w false e (some r) = some (r.0, next r.1, further_out e r.2)
+
+abbrev pub find : {Γ : Binders} (scope : Scope Γ) (w : Text) → Found_name scope w
+find nobody w = none
+find (binder own t scope) w = find_from own t scope w (same_text own w) refl (find scope w)
+
+abbrev pub Of_sort : {Γ : Binders} → Scope Γ → Expression → Sort → Type 0
+Of_sort {Γ} scope e s = (t : Term Γ s) × Denotes scope e s t
+
+abbrev pub A_term : {Γ : Binders} → Scope Γ → Expression → Type 0
+A_term scope e = Option ((s : Sort) × Of_sort scope e s)
+
+abbrev pub as_sort : {Γ : Binders} {scope : Scope Γ} {e : Expression} (t : Sort) → A_term scope e → Option (Of_sort scope e t)
+as_sort t none = none
+as_sort {scope = scope} {e} t (some r) = at_sort (Of_sort scope e) r.0 t r.1
+
+abbrev pub see : {A : Type 0} (a : Option A) → Option ((x : A) × a ≡ some x)
+see none = none
+see (some x) = some (x, refl)
+
+abbrev pub both_of : {A B C : Type 0} → Option A → Option B → (A → B → C) → Option C
+both_of (some a) (some b) f = some (f a b)
+both_of _ _ f = none
+
+abbrev pub pair_of : {A B : Type 0} → Option A → Option B → Option (A × B)
+pair_of (some a) (some b) = some (a, b)
+pair_of _ _ = none
+
+abbrev pub read_known : {Γ : Binders} (scope : Scope Γ) (w : Text) → is_free scope w ≡ true → A_term scope (leaf w)
+read_known scope w free =
+    elim (see (numeral w)) [
+      | some n ↦ some (nat, (number n.0, a_number free n.1))
+      | none ↦ elim (decide (same_text w (codes "true"))) [
+        | some e ↦ some (bool, (truth true, a_true free e))
+        | none ↦ elim (decide (same_text w (codes "false"))) [
+          | some e ↦ some (bool, (truth false, a_false free e))
+          | none ↦ elim (decide (same_text w (codes "usize_bits"))) [
+            | some e ↦ some (nat, (word_bits, a_word free e))
+            | none ↦ none ] ] ] ]
+
+abbrev pub read_leaf : {Γ : Binders} (scope : Scope Γ) (w : Text) → A_term scope (leaf w)
+read_leaf scope w =
+    elim (find scope w) [
+      | some r ↦ some (r.0, (variable r.1, a_name r.2))
+      | none ↦ elim (decide (is_free scope w)) [ none ↦ none | some free ↦ read_known scope w free ] ]
+
+abbrev pub read_length_of : {Γ : Binders} {scope : Scope Γ} {a : Expression} (w : Text) →
+    is_free scope w ≡ true → same_text w (codes "length") ≡ true → A_term scope a → A_term scope (apply (leaf w) a)
+read_length_of w free e (some (list s, (t, d))) = some (nat, (length_of t, a_length free e d))
+read_length_of w free e _ = none
+
+abbrev pub read_field : {Γ : Binders} {scope : Scope Γ} {a : Expression} (w : Text) → A_term scope a → A_term scope (at_field a w)
+read_field w (some (shared s, (t, d))) =
+    elim (decide (same_text w (codes "now"))) [ none ↦ none | some e ↦ some (s, (now_of t, a_now e d)) ]
+read_field w (some (unique s, (t, d))) =
+    elim (decide (same_text w (codes "old"))) [
+      | some e ↦ some (s, (old_of t, an_old e d))
+      | none ↦ elim (decide (same_text w (codes "new"))) [ none ↦ none | some e ↦ some (s, (new_of t, a_new e d)) ] ]
+read_field w (some (pair s u, (t, d))) =
+    elim (decide (same_text w (codes "0"))) [
+      | some e ↦ some (s, (first_of t, a_first e d))
+      | none ↦ elim (decide (same_text w (codes "1"))) [ none ↦ none | some e ↦ some (u, (second_of t, a_second e d)) ] ]
+read_field w (some (wrapping s, (t, d))) =
+    elim (decide (same_text w (codes "field-0"))) [ none ↦ none | some e ↦ some (s, (in_wrapping t, a_wrapped e d)) ]
+read_field w (some (saturating s, (t, d))) =
+    elim (decide (same_text w (codes "field-0"))) [ none ↦ none | some e ↦ some (s, (in_saturating t, a_saturated e d)) ]
+read_field w _ = none
+
+-- `None` has the sort that its place asks for.
+abbrev pub read_none : {Γ : Binders} (scope : Scope Γ) (e : Expression) (s : Sort) → Option (Of_sort scope e s)
+read_none scope (leaf w) (option s) =
+    elim (decide (is_free scope w)) [
+      | none ↦ none
+      | some free ↦ elim (decide (same_text w (codes "None"))) [ none ↦ none | some e ↦ some (none_of s, a_none free e) ] ]
+read_none scope _ _ = none
+
+abbrev pub or_else : {A : Type 0} → Option A → Option A → Option A
+or_else none b = b
+or_else (some a) b = some a
+
+abbrev pub Reads_terms : Type 0
+Reads_terms = (Γ : Binders) (scope : Scope Γ) (e : Expression) → A_term scope e
+
+abbrev pub read_at : Reads_terms → {Γ : Binders} (scope : Scope Γ) (e : Expression) (s : Sort) → Option (Of_sort scope e s)
+read_at read scope e s = or_else (as_sort s (read _ scope e)) (read_none scope e s)
+
+abbrev pub read_all : Reads_terms → {Γ : Binders} (scope : Scope Γ) (es : List Expression) (ss : Binders) →
+    Option ((xs : Terms Γ ss) × All_denote scope es ss xs)
+read_all read scope [] [] = some (no_terms, all_done)
+read_all read scope (e ∷ es) (s ∷ ss) =
+    both_of (read_at read scope e s) (read_all read scope es ss) λ x xs. (and_term x.0 xs.0, and_denotes x.1 xs.1)
+read_all read scope _ _ = none
+
+abbrev pub sort_found : {Γ : Binders} {scope : Scope Γ} {e : Expression} → A_term scope e → Sort
+sort_found none = unit
+sort_found (some r) = r.0
+
+abbrev pub sorts_found : Reads_terms → {Γ : Binders} → Scope Γ → List Expression → List Sort
+sorts_found read scope [] = []
+sorts_found read scope (e ∷ es) = sort_found (read _ scope e) ∷ sorts_found read scope es
+
+abbrev pub read_row : (read : Reads_terms) {Γ : Binders} (scope : Scope Γ) (e : Expression) (name : Text) (es : List Expression) →
+    use_of scope e ≡ some (name, es) → (f : ℕ) → operation_named name ≡ some f → (s : Sort) → A_term scope e
+read_row read scope e name es used f named s =
+    elim (read_all read scope es ((operation f).takes s)) [
+      | none ↦ none
+      | some r ↦ some ((operation f).gives s, (called f s r.0, a_call used named r.1)) ]
+
+abbrev pub read_called : Reads_terms → Reads_terms
+read_called read _ scope e =
+    elim (see (use_of scope e)) [
+      | none ↦ none
+      | some u ↦ elim (see (operation_named u.0.0)) [
+        | none ↦ none
+        | some f ↦ read_row read scope e u.0.0 u.0.1 u.1 f.0 f.1 ((operation f.0).chosen (sorts_found read scope u.0.1)) ] ]
+
+abbrev pub read_two : (read : Reads_terms) {Γ : Binders} (scope : Scope Γ) (a b : Expression) {e : Expression}
+    (join : (x y : Term Γ nat) → Term Γ nat) →
+    ((x y : Term Γ nat) → Denotes scope a nat x → Denotes scope b nat y → Denotes scope e nat (join x y)) → A_term scope e
+read_two read scope a b join why =
+    both_of (as_sort nat (read _ scope a)) (as_sort nat (read _ scope b))
+      λ x y. (nat, (join x.0 y.0, why x.0 y.0 x.1 y.1))
+
+abbrev pub read_extreme : (read : Reads_terms) {Γ : Binders} (scope : Scope Γ) (w : Text) (a b : Expression) →
+    A_term scope (apply (apply (leaf w) a) b)
+read_extreme read scope w a b =
+    elim (decide (is_free scope w)) [
+      | none ↦ none
+      | some free ↦ elim (decide (same_text w (codes "min"))) [
+        | some e ↦ read_two read scope a b least λ x y. a_minimum free e
+        | none ↦ elim (decide (same_text w (codes "max"))) [
+          | none ↦ none
+          | some e ↦ read_two read scope a b greatest λ x y. a_maximum free e ] ] ]
+
+abbrev pub read_with : Reads_terms → Reads_terms
+read_with read _ scope (leaf w) = read_leaf scope w
+read_with read _ scope (at_field a w) = read_field w (read _ scope a)
+read_with read _ scope (apply (leaf w) a) =
+    elim (decide (is_free scope w)) [
+      | none ↦ none
+      | some free ↦ elim (decide (same_text w (codes "length"))) [
+        | none ↦ none
+        | some e ↦ read_length_of w free e (read _ scope a) ] ]
+read_with read _ scope (apply (apply (leaf w) a) b) = read_extreme read scope w a b
+read_with read _ scope (operation_of add a b) = read_two read scope a b plus λ x y. a_sum
+read_with read _ scope (operation_of subtract a b) = read_two read scope a b minus λ x y. a_difference
+read_with read _ scope (operation_of multiply a b) = read_two read scope a b times λ x y. a_multiple
+read_with read _ scope (operation_of divide a b) = read_two read scope a b over λ x y. a_quotient
+read_with read _ scope (operation_of remainder a b) = read_two read scope a b rest λ x y. a_remainder
+read_with read _ scope (operation_of raise a b) = read_two read scope a b power λ x y. a_power
+read_with read _ scope _ = none
+
+-- The fuel bounds how deep the parts of an expression nest.
+abbrev pub read_term : ℕ → Reads_terms
+read_term zero _ scope e = none
+read_term (suc n) _ scope e = or_else (read_with (read_term n) _ scope e) (read_called (read_term n) _ scope e)
+
+abbrev pub A_clause : {Γ : Binders} → Scope Γ → Expression → Type 0
+A_clause {Γ} scope e = Option ((c : Clause Γ) × States scope e c)
+
+-- Two terms of one sort, which is the first one's, or the second one's if the first is a `None`.
+abbrev pub alike : (n : ℕ) {Γ : Binders} (scope : Scope Γ) (a b : Expression) {C : Type 0} →
+    ((s : Sort) → Of_sort scope a s → Of_sort scope b s → C) → Option C
+alike n scope a b f =
+    elim (read_term n _ scope a) [
+      | some x ↦ elim (read_at (read_term n) scope b x.0) [ none ↦ none | some y ↦ some (f x.0 x.1 y) ]
+      | none ↦ elim (read_term n _ scope b) [
+        | none ↦ none
+        | some y ↦ elim (read_none scope a y.0) [ none ↦ none | some x ↦ some (f y.0 x y.1) ] ] ]
+
+abbrev pub read_constant : {Γ : Binders} (scope : Scope Γ) (w : Text) → A_clause scope (leaf w)
+read_constant scope w =
+    elim (decide (is_free scope w)) [
+      | none ↦ none
+      | some free ↦ elim (decide (same_text w top)) [
+        | some e ↦ some (always, a_top free e)
+        | none ↦ elim (decide (same_text w bottom)) [ none ↦ none | some e ↦ some (never, a_bottom free e) ] ] ]
+
+abbrev pub compared : (n : ℕ) {Γ : Binders} (scope : Scope Γ) (a b : Expression) {e : Expression}
+    (join : Term Γ nat → Term Γ nat → Clause Γ) →
+    ((x y : Term Γ nat) → Denotes scope a nat x → Denotes scope b nat y → States scope e (join x y)) → A_clause scope e
+compared n scope a b join why =
+    both_of (as_sort nat (read_term n _ scope a)) (as_sort nat (read_term n _ scope b))
+      λ x y. (join x.0 y.0, why x.0 y.0 x.1 y.1)
+
+abbrev pub Reads_clauses : Type 0
+Reads_clauses = (Γ : Binders) (scope : Scope Γ) (e : Expression) → A_clause scope e
+
+abbrev pub read_arguments : Reads_clauses → (n : ℕ) {Γ : Binders} (scope : Scope Γ) (es : List Expression) (ks : List Kind) →
+    Option ((xs : Arguments Γ ks) × All_state scope es ks xs)
+read_arguments read n scope [] [] = some (no_more, all_said)
+read_arguments read n scope (e ∷ es) (of s ∷ ks) =
+    both_of (read_at (read_term n) scope e s) (read_arguments read n scope es ks)
+      λ x xs. (and_value x.0 xs.0, and_value_denotes x.1 xs.1)
+read_arguments read n scope (e ∷ es) (clause ∷ ks) =
+    both_of (read _ scope e) (read_arguments read n scope es ks) λ x xs. (and_clause x.0 xs.0, and_states x.1 xs.1)
+read_arguments read n scope _ _ = none
+
+abbrev pub read_statement : (read : Reads_clauses) (n : ℕ) {Γ : Binders} (scope : Scope Γ) (e : Expression) (name : Text)
+    (es : List Expression) → use_of scope e ≡ some (name, es) → (r : ℕ) → relation_named name ≡ some r → (s : Sort) →
+    A_clause scope e
+read_statement read n scope e name es used r named s =
+    elim (read_arguments read n scope es ((relation r).takes s)) [
+      | none ↦ none
+      | some xs ↦ some (stated r s xs.0, a_relation used named xs.1) ]
+
+abbrev pub read_relation : Reads_clauses → ℕ → Reads_clauses
+read_relation read n _ scope e =
+    elim (see (use_of scope e)) [
+      | none ↦ none
+      | some u ↦ elim (see (relation_named u.0.0)) [
+        | none ↦ none
+        | some r ↦ read_statement read n scope e u.0.0 u.0.1 u.1 r.0 r.1
+            ((relation r.0).chosen (sorts_found (read_term n) scope u.0.1)) ] ]
+
+abbrev pub Word_bits : {Γ : Binders} → Scope Γ → Expression → Type 0
+Word_bits scope e = Option (Denotes scope e nat word_bits)
+
+abbrev pub read_word_bits : {Γ : Binders} (scope : Scope Γ) (e : Expression) → Word_bits scope e
+read_word_bits scope (leaf w) =
+    elim (decide (is_free scope w)) [
+      | none ↦ none
+      | some free ↦ elim (decide (same_text w (codes "usize_bits"))) [ none ↦ none | some e ↦ some (a_word free e) ] ]
+read_word_bits scope _ = none
+
+abbrev pub read_width : Reads_clauses → {Γ : Binders} (scope : Scope Γ) (w : Text) (a : Expression) (own : Text) (b : Expression) →
+    A_clause scope (apply (apply (leaf w) a) (abstraction own b))
+read_width read scope w a own b =
+    elim (decide (is_free scope w)) [ none ↦ none | some free ↦
+    elim (see (width_among widths w)) [ none ↦ none | some k ↦
+      both_of (read_word_bits scope a) (read _ (binder own nat scope) b)
+        λ d y. (at_bits k.0 y.0, a_width free k.1 d y.1) ] ]
+
+abbrev pub read_binding : Reads_clauses → ℕ → {Γ : Binders} (scope : Scope Γ) (w : Text) (a b : Expression) →
+    A_clause scope (binding w a b)
+read_binding read n scope w a b =
+    elim (read_term n _ scope a) [
+      | none ↦ none
+      | some x ↦ elim (read _ (binder w x.0 scope) b) [
+        | none ↦ none
+        | some y ↦ some (where_is x.0 x.1.0 y.0, a_binding x.1.1 y.1) ] ]
+
+abbrev pub read_form : Reads_clauses → ℕ → Reads_clauses
+read_form read n _ scope (leaf w) = read_constant scope w
+read_form read n _ scope (operation_of equals a b) = alike n scope a b λ s x y. (equal s x.0 y.0, an_equality x.1 y.1)
+read_form read n _ scope (operation_of differs a b) = alike n scope a b λ s x y. (differ s x.0 y.0, an_inequality x.1 y.1)
+read_form read n _ scope (operation_of below a b) = compared n scope a b less λ x y. a_less
+read_form read n _ scope (operation_of up_to a b) = compared n scope a b at_most λ x y. an_at_most
+read_form read n _ scope (operation_of above a b) = compared n scope a b greater λ x y. a_greater
+read_form read n _ scope (operation_of at_or_above a b) = compared n scope a b at_least λ x y. an_at_least
+read_form read n _ scope (operation_of sum a b) =
+    both_of (read _ scope a) (read _ scope b) λ x y. (either x.0 y.0, an_either x.1 y.1)
+read_form read n _ scope (operation_of arrow a b) =
+    both_of (read _ scope a) (read _ scope b) λ x y. (implies x.0 y.0, an_implication x.1 y.1)
+read_form read n _ scope (product a (final b)) =
+    both_of (read _ scope a) (read _ scope b) λ x y. (both x.0 y.0, a_pair x.1 y.1)
+read_form read n _ scope (product a (further b (final c))) =
+    both_of (read _ scope a) (pair_of (read _ scope b) (read _ scope c)) λ x r. (three x.0 r.0.0 r.1.0, a_triple x.1 r.0.1 r.1.1)
+read_form read n _ scope (product a (further b (further c (final d)))) =
+    both_of (pair_of (read _ scope a) (read _ scope b)) (pair_of (read _ scope c) (read _ scope d))
+      λ l r. (four l.0.0 l.1.0 r.0.0 r.1.0, a_quadruple l.0.1 l.1.1 r.0.1 r.1.1)
+read_form read n _ scope (negation a) = elim (read _ scope a) [ none ↦ none | some x ↦ some (fails x.0, a_denial x.1) ]
+read_form read n _ scope (binding w a b) = read_binding read n scope w a b
+read_form read n _ scope (apply (apply (leaf w) a) (abstraction own b)) = read_width read scope w a own b
+read_form read n _ scope _ = none
+
+abbrev pub read_within : ℕ → Reads_clauses
+read_within zero _ scope e = none
+read_within (suc n) _ scope e = or_else (read_form (read_within n) (suc n) _ scope e) (read_relation (read_within n) (suc n) _ scope e)
+
+-- No clause of the library nests as deep as this.
+abbrev pub read_clause : {Γ : Binders} (scope : Scope Γ) (e : Expression) → A_clause scope e
+read_clause scope e = read_within 40 _ scope e

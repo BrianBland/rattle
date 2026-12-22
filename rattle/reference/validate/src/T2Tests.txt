@@ -1,0 +1,86 @@
+add2	ok_add2	function	
+add2	ok_add2_m0	mutant	operator add -> sub
+add2	ok_add2_m1	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+sub2	ok_sub2	function	
+sub2	ok_sub2_m0	mutant	operator sub -> add
+sub2	ok_sub2_m1	mutant	operands of sub swapped
+sub2	ok_sub2_m2	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+mul_add	ok_mul_add	function	
+mul_add	ok_mul_add_m0	mutant	operator mul -> add
+mul_add	ok_mul_add_m1	mutant	operator add -> sub
+mul_add	ok_mul_add_m2	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+mul_add	ok_mul_add_m3	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 2)))
+lets	ok_lets	function	
+lets	ok_lets_m0	mutant	constant 2 -> 3
+lets	ok_lets_m1	mutant	operator add -> sub
+lets	ok_lets_m2	mutant	operator sub -> add
+lets	ok_lets_m3	mutant	operands of sub swapped
+lets	ok_lets_m4	mutant	operator mul -> add
+lets	ok_lets_m5	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+lets	ok_lets_m6	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 0)))
+lets	ok_lets_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.constant (Mir.int Mir.u32) 2)))
+div_rem	ok_div_rem	function	
+div_rem	ok_div_rem_m0	mutant	operator div -> rem
+div_rem	ok_div_rem_m1	mutant	operands of div swapped
+div_rem	ok_div_rem_m2	mutant	operator rem -> div
+div_rem	ok_div_rem_m3	mutant	operands of rem swapped
+div_rem	ok_div_rem_m4	mutant	operator add -> sub
+div_rem	ok_div_rem_m5	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.div Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+div_rem	ok_div_rem_m6	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.rem Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+div_rem	ok_div_rem_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 4)))
+lt2	ok_lt2	function	
+lt2	ok_lt2_m0	mutant	operator lt -> le
+lt2	ok_lt2_m1	mutant	operands of lt swapped
+lt2	ok_lt2_m2	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.lt (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+ge2	ok_ge2	function	
+ge2	ok_ge2_m0	mutant	operator ge -> gt
+ge2	ok_ge2_m1	mutant	operands of ge swapped
+ge2	ok_ge2_m2	mutant	assignment dropped: (Mir.assign 2 (Mir.binary Mir.ge (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+eq_sum	ok_eq_sum	function	
+eq_sum	ok_eq_sum_m0	mutant	operator add -> sub
+eq_sum	ok_eq_sum_m1	mutant	operator eq -> ne
+eq_sum	ok_eq_sum_m2	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+eq_sum	ok_eq_sum_m3	mutant	assignment dropped: (Mir.assign 3 (Mir.binary Mir.eq (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 2)))
+chain	ok_chain	function	
+chain	ok_chain_m0	mutant	operator sub -> add
+chain	ok_chain_m1	mutant	operands of sub swapped
+chain	ok_chain_m2	mutant	operator add -> sub
+chain	ok_chain_m3	mutant	operator mul -> add
+chain	ok_chain_m4	mutant	assignment dropped: (Mir.assign 5 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 1)))
+chain	ok_chain_m5	mutant	assignment dropped: (Mir.assign 6 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.copy 3)))
+chain	ok_chain_m6	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 5) (Mir.copy 6)))
+shadow	ok_shadow	function	
+shadow	ok_shadow_m0	mutant	constant 1 -> 2
+shadow	ok_shadow_m1	mutant	constant 3 -> 4
+shadow	ok_shadow_m2	mutant	constant 2 -> 3
+shadow	ok_shadow_m3	mutant	operator add -> sub
+shadow	ok_shadow_m4	mutant	operator mul -> add
+shadow	ok_shadow_m5	mutant	operator sub -> add
+shadow	ok_shadow_m6	mutant	operands of sub swapped
+shadow	ok_shadow_m7	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 1)))
+shadow	ok_shadow_m8	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.constant (Mir.int Mir.u32) 3)))
+shadow	ok_shadow_m9	mutant	assignment dropped: (Mir.assign 1 (Mir.binary (Mir.sub Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.constant (Mir.int Mir.u32) 2)))
+nested	ok_nested	function	
+nested	ok_nested_m0	mutant	constant 1 -> 2
+nested	ok_nested_m1	mutant	operator add -> sub
+nested	ok_nested_m2	mutant	operator mul -> add
+nested	ok_nested_m3	mutant	operator add -> sub
+nested	ok_nested_m4	mutant	assignment dropped: (Mir.assign 3 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 1)))
+nested	ok_nested_m5	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.mul Mir.strict) (Mir.int Mir.u32) (Mir.copy 3) (Mir.copy 3)))
+nested	ok_nested_m6	mutant	assignment dropped: (Mir.assign 1 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 2) (Mir.copy 0)))
+ne_lit	ok_ne_lit	function	
+ne_lit	ok_ne_lit_m0	mutant	constant 7 -> 8
+ne_lit	ok_ne_lit_m1	mutant	operator ne -> eq
+ne_lit	ok_ne_lit_m2	mutant	assignment dropped: (Mir.assign 1 (Mir.binary Mir.ne (Mir.int Mir.u32) (Mir.copy 0) (Mir.constant (Mir.int Mir.u32) 7)))
+typed	ok_typed	function	
+typed	ok_typed_m0	mutant	constant 40 -> 41
+typed	ok_typed_m1	mutant	constant 1 -> 2
+typed	ok_typed_m2	mutant	operator rem -> div
+typed	ok_typed_m3	mutant	operands of rem swapped
+typed	ok_typed_m4	mutant	operator add -> sub
+typed	ok_typed_m5	mutant	operator div -> rem
+typed	ok_typed_m6	mutant	operands of div swapped
+typed	ok_typed_m7	mutant	assignment dropped: (Mir.assign 3 (Mir.operand (Mir.constant (Mir.int Mir.u32) 40)))
+typed	ok_typed_m8	mutant	assignment dropped: (Mir.assign 4 (Mir.binary (Mir.rem Mir.strict) (Mir.int Mir.u32) (Mir.copy 0) (Mir.copy 3)))
+typed	ok_typed_m9	mutant	assignment dropped: (Mir.assign 5 (Mir.binary (Mir.add Mir.strict) (Mir.int Mir.u32) (Mir.copy 1) (Mir.constant (Mir.int Mir.u32) 1)))
+typed	ok_typed_m10	mutant	assignment dropped: (Mir.assign 2 (Mir.binary (Mir.div Mir.strict) (Mir.int Mir.u32) (Mir.copy 4) (Mir.copy 5)))

@@ -1,0 +1,68 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a literal's text says: `true`, `false`, a byte such as `b'0'`, or a number in decimal, or in base 16, 8 or 2 after
+-- `0x`, `0o` and `0b`, with or without the suffix of an integer type. A `_` may stand between the digits.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.base.specs.Text use Text
+from RattleCalls.Source use Lit, integers, lit_bare, lit_bool, lit_typed, type_named
+from RattleCalls.Types use c_int
+from RattleLanguage.Syntax use u8
+from RattleValidate.Normal use then_option
+from RattleValidate.Source use eq_text
+from native.Bool use eqb, leb, ltb
+from std.Bool use cond, false, not, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+
+-- A digit's value, in lower or upper case.
+abbrev pub digit : ℕ → Option ℕ
+digit c =
+    cond (leb 48 c && leb c 57) (some (c - 48))
+      (cond (leb 97 c && leb c 102) (some (c - 87))
+        (cond (leb 65 c && leb c 70) (some (c - 55)) none))
+
+abbrev pub below : ℕ → Option ℕ → Option ℕ
+below base none = none
+below base (some d) = cond (ltb d base) (some d) none
+
+-- The number that the digits make, and the text that follows them.
+abbrev pub number_in : (base value : ℕ) → Text → ℕ × Text
+number_in base value [] = (value, [])
+number_in base value (c ∷ rest) =
+    cond (eqb c 95) (number_in base value rest)
+      (elim (below base (digit c)) [ some d ↦ number_in base (value * base + d) rest | none ↦ (value, c ∷ rest) ])
+
+abbrev pub suffixed : ℕ × Text → Option Lit
+suffixed (value, []) = some (lit_bare value)
+suffixed (value, rest) = then_option (type_named rest integers) λ t. some (lit_typed t value)
+
+-- The number after `0x`, `0o` or `0b`, which has a digit.
+abbrev pub in_base : ℕ → Text → Option Lit
+in_base base [] = none
+in_base base (c ∷ rest) = then_option (below base (digit c)) λ d. suffixed (number_in base d rest)
+
+-- `x`, `o` or `b` after a `0`.
+abbrev pub base_of : ℕ → Option ℕ
+base_of c = cond (eqb c 120) (some 16) (cond (eqb c 111) (some 8) (cond (eqb c 98) (some 2) none))
+
+abbrev pub number : Text → Option Lit
+number (zero_digit ∷ c ∷ rest) =
+    elim (cond (eqb zero_digit 48) (base_of c) none) [
+      | some base ↦ in_base base rest
+      | none ↦ in_base 10 (zero_digit ∷ c ∷ rest) ]
+number text = in_base 10 text
+
+-- What stands between the quotes of `b'0'`. An escape isn't covered.
+abbrev pub byte : Text → Option Lit
+byte (quote ∷ c ∷ quote2 ∷ []) =
+    cond (eqb quote 39 && eqb quote2 39 && leb 32 c && ltb c 127 && not (eqb c 92) && not (eqb c 39))
+      (some (lit_typed (c_int u8) c)) none
+byte _ = none
+
+abbrev pub literal_value : Text → Option Lit
+literal_value [] = none
+literal_value (c ∷ rest) =
+    cond (eq_text (c ∷ rest) (116 ∷ 114 ∷ 117 ∷ 101 ∷ [])) (some (lit_bool true))
+      (cond (eq_text (c ∷ rest) (102 ∷ 97 ∷ 108 ∷ 115 ∷ 101 ∷ [])) (some (lit_bool false))
+        (cond (eqb c 98) (byte rest) (number (c ∷ rest))))

@@ -1,0 +1,1032 @@
+# Written by tools/census.py; tools/census.py --check compares it with the library again.
+clauses: 15361
+headers with a clause: 8245, of which functions: 8125 (the others are closures and loose macro text)
+clauses in the planned core: 2182 of 15361 (14.2%)
+functions whose every clause is in the planned core: 702 of 8125 (8.6%)
+  outside tests/: 393 of 7301 (5.4%)
+  in tests/: 309 of 824 (37.5%)
+
+by keyword
+   9212   60.0%  ensures
+   2939   19.1%  requires
+    916    6.0%  spec
+    646    4.2%  ensures io
+    632    4.1%  requires*
+    517    3.4%  ensures*
+    472    3.1%  total_if
+     27    0.2%  requires io
+  15361  total
+
+by shape
+   1364    8.9%  specs
+    663    4.3%  specs ≡
+    586    3.8%  λ .field string application
+    563    3.7%  specs .now/.old/.new ≡
+    561    3.7%  specs .field
+    447    2.9%  specs .now/.old/.new
+    443    2.9%  specs .now/.old/.new .field
+    396    2.6%  quantifier specs .now/.old/.new .field list string ×
+    368    2.4%  ≡
+    364    2.4%  .now/.old/.new length ≡
+    299    1.9%  specs .field ≡
+    294    1.9%  .now/.old/.new length order
+    287    1.9%  specs list string ≡
+    282    1.8%  .now/.old/.new ≡
+    267    1.7%  order
+    247    1.6%  specs .now/.old/.new list string
+    238    1.5%  .now/.old/.new .field ≡
+    195    1.3%  .now/.old/.new list ≡
+    176    1.1%  .now/.old/.new application
+    168    1.1%  elim .now/.old/.new list length ≡ application
+    150    1.0%  quantifier λ specs .now/.old/.new .field list string ×
+    150    1.0%  specs list string
+    150    1.0%  λ specs .now/.old/.new .field list string
+    137    0.9%  .now/.old/.new ≡ application
+    136    0.9%  specs .now/.old/.new .field ≡
+    129    0.8%  atom
+    123    0.8%  .field ≡
+    109    0.7%  .field application
+    103    0.7%  application
+    103    0.7%  λ record .field application
+     97    0.6%  λ specs .field ≡
+     96    0.6%  .now/.old/.new length order ×
+     93    0.6%  ≡ application
+     92    0.6%  quantifier specs .field × →
+     86    0.6%  elim list ≡ order application
+     71    0.5%  list ≡
+     68    0.4%  .now/.old/.new .field ≡ application
+     68    0.4%  λ specs .field
+     63    0.4%  λ .field application
+     62    0.4%  λ specs .now/.old/.new .field
+     60    0.4%  .now/.old/.new length order +-*
+     52    0.3%  quantifier .field ≡ → application
+     50    0.3%  .now/.old/.new length ≡ +-*
+     50    0.3%  ≡ /%^
+     48    0.3%  specs .now/.old/.new list ≡
+     47    0.3%  .now/.old/.new .field application
+     44    0.3%  .now/.old/.new list ≡ application
+     43    0.3%  .now/.old/.new .field list ≡
+     42    0.3%  specs ×
+     41    0.3%  .field order
+     41    0.3%  elim list ≡ application
+     41    0.3%  macro specs ≡
+     41    0.3%  specs order
+     41    0.3%  specs ≡ ×
+     41    0.3%  ≡ +-*
+     40    0.3%  specs .now/.old/.new .field ≡ →
+     39    0.3%  .now/.old/.new .field ≡ ×
+     38    0.2%  macro λ specs .field ≡
+     38    0.2%  record ≡
+     38    0.2%  specs .field ×
+     37    0.2%  quantifier specs .now/.old/.new .field →
+     35    0.2%  quantifier .field → application
+     35    0.2%  quantifier specs .now/.old/.new .field × →
+     34    0.2%  macro λ specs .field
+     34    0.2%  quantifier specs .now/.old/.new .field list length string ×
+     34    0.2%  quantifier specs .now/.old/.new .field ≡ →
+     34    0.2%  specs .now/.old/.new list length string
+     33    0.2%  order ×
+     33    0.2%  specs .field ≡ ×
+     32    0.2%  λ elim record .field list application
+     31    0.2%  elim specs .now/.old/.new .field list
+     31    0.2%  quantifier .now/.old/.new .field ≡ → application
+     30    0.2%  quantifier specs .now/.old/.new ≡ →
+     29    0.2%  specs ≡ →
+     29    0.2%  λ specs .now/.old/.new .field ≡
+     28    0.2%  elim .now/.old/.new list ≡ application
+     27    0.2%  length ≡
+     27    0.2%  let specs .now/.old/.new .field →
+     26    0.2%  .field order /%^
+     26    0.2%  .now/.old/.new .field length ≡
+     26    0.2%  length order /%^
+     26    0.2%  record .now/.old/.new ≡
+     25    0.2%  macro λ specs .field ≡ ℤ +-*
+     25    0.2%  quantifier specs .now/.old/.new .field ×
+     24    0.2%  length order
+     24    0.2%  macro λ .field ≡ +-* /%^
+     24    0.2%  specs .now/.old/.new +-* /%^
+     23    0.1%  .now/.old/.new length order +-* ×
+     23    0.1%  .now/.old/.new length ≡ application
+     23    0.1%  specs +-*
+     22    0.1%  .now/.old/.new ≡ →
+     22    0.1%  specs order ×
+     22    0.1%  ≡ +-* /%^
+     22    0.1%  ≡ ¬ application
+     21    0.1%  quantifier .now/.old/.new length ≡ order → application
+     21    0.1%  specs .field order ×
+     20    0.1%  specs .field ≡ →
+     20    0.1%  specs .now/.old/.new +-*
+     20    0.1%  specs .now/.old/.new list length string ≡
+     19    0.1%  .field ≡ application
+     19    0.1%  .now/.old/.new .field length order
+     19    0.1%  macro specs
+     19    0.1%  macro λ specs .field ℤ +-*
+     19    0.1%  quantifier specs .field →
+     18    0.1%  let specs .now/.old/.new .field ≡ × →
+     18    0.1%  order /%^ ×
+     18    0.1%  quantifier specs .now/.old/.new length ≡ order →
+     18    0.1%  specs .now/.old/.new list string ≡
+     18    0.1%  specs list
+     18    0.1%  specs ≡ +-* /%^
+     17    0.1%  .field list ≡
+     17    0.1%  elim .field list ≡ × application
+     17    0.1%  order /%^
+     17    0.1%  specs .now/.old/.new .field length
+     17    0.1%  specs .now/.old/.new .field ≡ ×
+     17    0.1%  specs .now/.old/.new list
+     17    0.1%  λ specs .now/.old/.new .field length order
+     16    0.1%  .now/.old/.new .field ≡ × application
+     16    0.1%  order +-* /%^
+     16    0.1%  record ≡ application
+     16    0.1%  specs .now/.old/.new .field list ≡
+     16    0.1%  specs .now/.old/.new order
+     16    0.1%  specs .now/.old/.new order ×
+     15    0.1%  .now/.old/.new .field list ≡ application
+     15    0.1%  order +-* /%^ ×
+     15    0.1%  quantifier specs .now/.old/.new .field ≡ ×
+     15    0.1%  specs order /%^
+     14    0.1%  .field ≡ × application
+     14    0.1%  .now/.old/.new .field ≡ →
+     14    0.1%  .now/.old/.new length order +-* /%^
+     14    0.1%  .now/.old/.new length ≡ +-* application
+     14    0.1%  quantifier .field × → application
+     14    0.1%  quantifier specs .now/.old/.new .field ≡ × →
+     14    0.1%  specs .now/.old/.new .field list
+     14    0.1%  specs .now/.old/.new .field →
+     14    0.1%  specs .now/.old/.new length ≡
+     14    0.1%  λ .field ≡ application
+     14    0.1%  λ specs .now/.old/.new .field list
+     13    0.1%  .now/.old/.new length ≡ order ×
+     13    0.1%  quantifier specs .field ≡ →
+     13    0.1%  specs .now/.old/.new ≡ →
+     13    0.1%  λ record specs .now/.old/.new .field
+     12    0.1%  .now/.old/.new .field ≡ → application
+     12    0.1%  .now/.old/.new length order /%^
+     12    0.1%  .now/.old/.new × application
+     12    0.1%  .now/.old/.new ≡ → application
+     12    0.1%  elim .now/.old/.new list length order application
+     12    0.1%  elim list ≡ /%^ application
+     12    0.1%  quantifier .now/.old/.new .field → application
+     12    0.1%  quantifier record specs .now/.old/.new .field →
+     12    0.1%  quantifier ≡ order → application
+     12    0.1%  record .now/.old/.new ≡ ×
+     12    0.1%  record list ≡
+     12    0.1%  specs .now/.old/.new ≡ /%^
+     12    0.1%  λ record specs .now/.old/.new .field ×
+     12    0.1%  ≡ ℤ +-*
+     11    0.1%  .now/.old/.new .field
+     11    0.1%  .now/.old/.new .field order
+     11    0.1%  .now/.old/.new .field ≡ order ×
+     11    0.1%  let specs .now/.old/.new .field ≡ →
+     11    0.1%  quantifier ≡ → application
+     11    0.1%  specs .now/.old/.new length ≡ order ×
+     11    0.1%  specs .now/.old/.new ≡ ×
+     11    0.1%  specs ≡ /%^
+     11    0.1%  ≡ ℤ +-* application
+     10    0.1%  .field × application
+     10    0.1%  .now/.old/.new length order +-* application
+     10    0.1%  .now/.old/.new length ≡ order →
+     10    0.1%  .now/.old/.new list ≡ +-* application
+     10    0.1%  elim .field list order application
+     10    0.1%  quantifier elim .field list ≡ × application
+     10    0.1%  quantifier specs .now/.old/.new ≡ ↔ →
+     10    0.1%  quantifier ≡ × application
+     10    0.1%  specs .now/.old/.new .field list ×
+     10    0.1%  ≡ ⊎ application
+      9    0.1%  .field ≡ +-* /%^
+      9    0.1%  .field ≡ ×
+      9    0.1%  macro
+      9    0.1%  order +-*
+      9    0.1%  order +-* ×
+      9    0.1%  quantifier λ record specs .now/.old/.new .field ≡ ×
+      9    0.1%  specs .now/.old/.new ≡ +-*
+      9    0.1%  specs .now/.old/.new ≡ ↔
+      9    0.1%  λ specs .field list
+      9    0.1%  λ specs .now/.old/.new .field ≡ ↔
+      9    0.1%  ≡ /%^ application
+      8    0.1%  .field
+      8    0.1%  .now/.old/.new .field length ≡ application
+      8    0.1%  .now/.old/.new .field length ≡ order ×
+      8    0.1%  .now/.old/.new length ≡ order +-* /%^ → application
+      8    0.1%  .now/.old/.new list ≡ →
+      8    0.1%  .now/.old/.new ≡ ×
+      8    0.1%  elim .now/.old/.new list ≡ × application
+      8    0.1%  elim specs .now/.old/.new .field list ≡
+      8    0.1%  elim specs .now/.old/.new .field list ≡ →
+      8    0.1%  macro λ .field ≡ /%^
+      8    0.1%  macro λ specs .field /%^ ℤ +-*
+      8    0.1%  macro λ specs .field ≡ +-* /%^
+      8    0.1%  quantifier .now/.old/.new ≡ → application
+      8    0.1%  quantifier λ specs .now/.old/.new .field →
+      8    0.1%  record .now/.old/.new .field ≡
+      8    0.1%  specs .now/.old/.new .field length ≡ →
+      8    0.1%  specs .now/.old/.new length order
+      8    0.1%  specs .now/.old/.new length order ×
+      8    0.1%  specs .now/.old/.new length ≡ +-*
+      8    0.1%  specs list ≡
+      8    0.1%  specs order +-* /%^ ×
+      8    0.1%  specs ℤ order
+      8    0.1%  ℤ order application
+      7    0.0%  .field ≡ +-*
+      7    0.0%  .field ≡ →
+      7    0.0%  .now/.old/.new .field length order × application
+      7    0.0%  .now/.old/.new .field length ≡ +-* application
+      7    0.0%  .now/.old/.new .field list length ≡ →
+      7    0.0%  .now/.old/.new .field list ≡ ×
+      7    0.0%  .now/.old/.new .field order × application
+      7    0.0%  .now/.old/.new .field ≡ +-*
+      7    0.0%  .now/.old/.new list ≡ ×
+      7    0.0%  cond ≡ application
+      7    0.0%  elim .field list ≡ application
+      7    0.0%  elim .now/.old/.new list ≡ /%^ application
+      7    0.0%  length order ×
+      7    0.0%  macro λ specs .field ≡ →
+      7    0.0%  quantifier .field ≡ × application
+      7    0.0%  quantifier .now/.old/.new × application
+      7    0.0%  quantifier elim specs .now/.old/.new .field list ≡ ×
+      7    0.0%  quantifier record .now/.old/.new .field × → application
+      7    0.0%  quantifier specs .field ≡ ×
+      7    0.0%  quantifier specs .now/.old/.new .field length ≡ ×
+      7    0.0%  quantifier specs .now/.old/.new order →
+      7    0.0%  quantifier λ record specs .now/.old/.new .field ≡
+      7    0.0%  specs .field order
+      7    0.0%  specs .now/.old/.new .field ≡ × →
+      7    0.0%  specs .now/.old/.new .field ≡ ↔
+      7    0.0%  specs .now/.old/.new length
+      7    0.0%  specs .now/.old/.new length ≡ ×
+      7    0.0%  specs .now/.old/.new list length ≡ +-*
+      7    0.0%  specs order +-* ×
+      7    0.0%  specs ≡ +-*
+      7    0.0%  specs ≡ order →
+      7    0.0%  specs ≡ ℤ +-*
+      7    0.0%  λ record .field
+      7    0.0%  λ specs .now/.old/.new .field length ≡
+      7    0.0%  ≡ +-* application
+      7    0.0%  ≡ ¬
+      6    0.0%  .now/.old/.new .field length order ×
+      6    0.0%  .now/.old/.new .field length ≡ +-*
+      6    0.0%  .now/.old/.new .field × application
+      6    0.0%  .now/.old/.new length ≡ × →
+      6    0.0%  .now/.old/.new list length ≡ application
+      6    0.0%  .now/.old/.new list ≡ × ⊎ application
+      6    0.0%  elim .now/.old/.new .field list ≡ application
+      6    0.0%  list ≡ application
+      6    0.0%  order × →
+      6    0.0%  quantifier .now/.old/.new .field × → application
+      6    0.0%  quantifier .now/.old/.new .field ≡ × → application
+      6    0.0%  quantifier let specs .now/.old/.new .field ≡ × →
+      6    0.0%  quantifier record .field ≡ → application
+      6    0.0%  record .now/.old/.new .field list ≡
+      6    0.0%  record .now/.old/.new list ≡
+      6    0.0%  specs .now/.old/.new .field ≡ ↔ →
+      6    0.0%  specs .now/.old/.new order +-* ×
+      6    0.0%  specs .now/.old/.new ×
+      6    0.0%  specs order /%^ ×
+      6    0.0%  specs types
+      6    0.0%  specs ≡ ↔
+      6    0.0%  λ let specs .field
+      6    0.0%  λ specs .field list +-*
+      6    0.0%  λ specs .now/.old/.new .field length ≡ order
+      6    0.0%  λ specs .now/.old/.new .field list length ≡ order
+      6    0.0%  λ specs .now/.old/.new .field list ≡
+      6    0.0%  ≡ /%^ ×
+      5    0.0%  .field length ≡
+      5    0.0%  .now/.old/.new .field length ≡ order /%^ ×
+      5    0.0%  .now/.old/.new length ≡ →
+      5    0.0%  .now/.old/.new ≡ ↔
+      5    0.0%  elim .now/.old/.new list length ≡ +-* application
+      5    0.0%  elim specs .field list
+      5    0.0%  elim specs .now/.old/.new .field list ≡ ×
+      5    0.0%  macro let specs
+      5    0.0%  macro specs .field
+      5    0.0%  macro specs .field ≡
+      5    0.0%  macro specs ≡ ×
+      5    0.0%  macro specs ≡ →
+      5    0.0%  macro λ specs .field order +-* /%^
+      5    0.0%  quantifier .now/.old/.new .field length ≡ order → application
+      5    0.0%  quantifier .now/.old/.new .field list ≡ × → application
+      5    0.0%  quantifier elim .now/.old/.new .field list ≡ × application
+      5    0.0%  quantifier record .now/.old/.new .field → application
+      5    0.0%  quantifier specs .now/.old/.new .field list ≡ ×
+      5    0.0%  quantifier specs .now/.old/.new ≡ order +-* →
+      5    0.0%  quantifier specs .now/.old/.new ≡ × →
+      5    0.0%  quantifier specs ≡ →
+      5    0.0%  quantifier λ record specs .now/.old/.new .field length ≡ ×
+      5    0.0%  record specs .now/.old/.new .field
+      5    0.0%  specs .field +-*
+      5    0.0%  specs .field list
+      5    0.0%  specs .field ≡ +-* /%^
+      5    0.0%  specs .now/.old/.new .field length ≡ +-*
+      5    0.0%  specs .now/.old/.new order +-* →
+      5    0.0%  specs length
+      5    0.0%  specs ℤ order ×
+      5    0.0%  specs ≡ order ×
+      5    0.0%  λ specs .now/.old/.new .field +-*
+      5    0.0%  λ specs .now/.old/.new .field list length ≡ ×
+      5    0.0%  λ specs .now/.old/.new .field →
+      5    0.0%  ℤ order × application
+      5    0.0%  ≡ ⊎
+      4    0.0%  .field order /%^ →
+      4    0.0%  .field ≡ /%^
+      4    0.0%  .field ≡ ↔
+      4    0.0%  .now/.old/.new +-* application
+      4    0.0%  .now/.old/.new .field length ≡ ×
+      4    0.0%  .now/.old/.new .field order +-* /%^
+      4    0.0%  .now/.old/.new .field order /%^
+      4    0.0%  .now/.old/.new length order +-* × application
+      4    0.0%  .now/.old/.new length order × application
+      4    0.0%  .now/.old/.new list ≡ → application
+      4    0.0%  .now/.old/.new order × application
+      4    0.0%  .now/.old/.new ≡ × application
+      4    0.0%  cond specs ≡
+      4    0.0%  cond specs ≡ +-*
+      4    0.0%  elim .field list × application
+      4    0.0%  elim let cond specs types .now/.old/.new .field list ≡
+      4    0.0%  elim let specs .now/.old/.new .field list ≡ × →
+      4    0.0%  elim specs .now/.old/.new .field list ≡ ¬
+      4    0.0%  let specs .now/.old/.new length order +-*
+      4    0.0%  macro let specs .field
+      4    0.0%  macro order
+      4    0.0%  macro λ .field order
+      4    0.0%  macro λ .field ≡
+      4    0.0%  macro λ specs .field order /%^
+      4    0.0%  macro λ specs .field ≡ /%^
+      4    0.0%  macro λ specs .field ≡ /%^ ℤ +-*
+      4    0.0%  macro λ specs .field ≡ ¬
+      4    0.0%  macro λ specs .field ≡ ¬ →
+      4    0.0%  macro ≡ +-*
+      4    0.0%  macro ≡ +-* /%^
+      4    0.0%  order +-* /%^ application
+      4    0.0%  quantifier .field ≡ × → application
+      4    0.0%  quantifier elim record .now/.old/.new .field list ≡ × application
+      4    0.0%  quantifier let specs .now/.old/.new .field →
+      4    0.0%  quantifier specs .now/.old/.new .field list ≡ × →
+      4    0.0%  quantifier specs .now/.old/.new ≡ order × ↔ →
+      4    0.0%  quantifier specs .now/.old/.new ≡ order →
+      4    0.0%  quantifier specs .now/.old/.new ≡ ⊎ ↔ →
+      4    0.0%  quantifier specs ≡ × ↔ →
+      4    0.0%  quantifier λ elim let specs types .now/.old/.new .field list length
+      4    0.0%  quantifier λ let specs .now/.old/.new .field →
+      4    0.0%  quantifier λ record .now/.old/.new .field ≡ × → application
+      4    0.0%  quantifier λ record specs .now/.old/.new .field list string ≡ ×
+      4    0.0%  quantifier λ specs .now/.old/.new .field list length string ×
+      4    0.0%  quantifier ≡ +-* ℤ order ℤ +-* × → application
+      4    0.0%  record .now/.old/.new .field × application
+      4    0.0%  record specs .now/.old/.new .field ≡
+      4    0.0%  specs +-* /%^
+      4    0.0%  specs .field list ≡
+      4    0.0%  specs .field order +-* ×
+      4    0.0%  specs .now/.old/.new .field +-* →
+      4    0.0%  specs .now/.old/.new .field length +-*
+      4    0.0%  specs .now/.old/.new .field ×
+      4    0.0%  specs .now/.old/.new ≡ × →
+      4    0.0%  specs /%^
+      4    0.0%  specs length ≡
+      4    0.0%  specs ¬
+      4    0.0%  λ elim specs .now/.old/.new .field list
+      4    0.0%  λ let specs .now/.old/.new .field length order +-*
+      4    0.0%  λ let specs .now/.old/.new .field length ≡ order +-* ×
+      4    0.0%  λ record specs .field ≡
+      4    0.0%  λ specs .field ≡ ×
+      4    0.0%  λ specs .now/.old/.new .field length
+      4    0.0%  λ specs .now/.old/.new .field list length string
+      4    0.0%  λ specs .now/.old/.new .field ≡ +-* →
+      4    0.0%  ≢
+      3    0.0%  .field length ≡ ×
+      3    0.0%  .field order +-* /%^ ×
+      3    0.0%  .field order ×
+      3    0.0%  .field ≡ → application
+      3    0.0%  .now/.old/.new .field length order +-*
+      3    0.0%  .now/.old/.new .field length order /%^ × application
+      3    0.0%  .now/.old/.new .field length ≡ order →
+      3    0.0%  .now/.old/.new .field length ≡ →
+      3    0.0%  .now/.old/.new .field ≡ × → application
+      3    0.0%  .now/.old/.new length ≡ order +-* ×
+      3    0.0%  .now/.old/.new length ≡ order → application
+      3    0.0%  .now/.old/.new length ≡ ×
+      3    0.0%  .now/.old/.new ≡ +-*
+      3    0.0%  cond specs .now/.old/.new .field list
+      3    0.0%  elim .field list application
+      3    0.0%  elim let specs .now/.old/.new .field list length +-*
+      3    0.0%  elim let specs .now/.old/.new .field list ≡ ×
+      3    0.0%  elim specs .now/.old/.new list
+      3    0.0%  elim specs list ≡ ¬ ×
+      3    0.0%  elim types list ≡ application
+      3    0.0%  let .now/.old/.new list length ≡ +-* application
+      3    0.0%  let cond .now/.old/.new list length ≡ +-* application
+      3    0.0%  let specs .now/.old/.new .field list
+      3    0.0%  let specs .now/.old/.new .field ≡ ×
+      3    0.0%  macro let specs .field /%^
+      3    0.0%  macro let specs /%^
+      3    0.0%  macro specs ℤ +-*
+      3    0.0%  macro λ elim specs .field list order /%^
+      3    0.0%  order →
+      3    0.0%  quantifier .now/.old/.new .field ≡ × application
+      3    0.0%  quantifier .now/.old/.new .field ≡ × ⊎ application
+      3    0.0%  quantifier .now/.old/.new ≡ × → application
+      3    0.0%  quantifier elim specs .now/.old/.new .field list ×
+      3    0.0%  quantifier specs .field order × →
+      3    0.0%  quantifier specs .field order →
+      3    0.0%  quantifier specs .field ×
+      3    0.0%  quantifier specs .now/.old/.new length ≡ →
+      3    0.0%  quantifier specs .now/.old/.new ×
+      3    0.0%  quantifier specs ≡ order +-* /%^ × →
+      3    0.0%  quantifier λ specs .now/.old/.new .field ≡ ×
+      3    0.0%  quantifier λ specs .now/.old/.new .field ≡ ↔ →
+      3    0.0%  specs .field length ≡
+      3    0.0%  specs .field ≡ order ×
+      3    0.0%  specs .now/.old/.new .field +-*
+      3    0.0%  specs .now/.old/.new .field length ≡
+      3    0.0%  specs .now/.old/.new .field list ≡ × →
+      3    0.0%  specs .now/.old/.new .field order ×
+      3    0.0%  specs .now/.old/.new .field × →
+      3    0.0%  specs .now/.old/.new .field ≡ order ×
+      3    0.0%  specs .now/.old/.new length +-*
+      3    0.0%  specs .now/.old/.new list ≡ →
+      3    0.0%  specs .now/.old/.new ≡ +-* ↔
+      3    0.0%  types list
+      3    0.0%  λ .now/.old/.new .field ≡ application
+      3    0.0%  λ let specs .now/.old/.new .field ≡ →
+      3    0.0%  λ specs .field +-*
+      3    0.0%  λ specs .field ≡ →
+      3    0.0%  λ specs .now/.old/.new .field length ≡ order ×
+      3    0.0%  λ specs .now/.old/.new .field ≡ /%^
+      3    0.0%  λ specs .now/.old/.new .field ≡ →
+      3    0.0%  ℤ order ℤ +-* × application
+      3    0.0%  ≡ +-* /%^ application
+      3    0.0%  ≡ order +-* /%^ ×
+      3    0.0%  ≡ order +-* /%^ →
+      3    0.0%  ≡ order +-* /%^ → application
+      3    0.0%  ≡ order +-* →
+      3    0.0%  ≡ order /%^ ×
+      3    0.0%  ≡ order →
+      3    0.0%  ≡ order ↔
+      2    0.0%  .field length order /%^
+      2    0.0%  .field length ≡ +-*
+      2    0.0%  .field length ≡ order ×
+      2    0.0%  .field length ≡ order × application
+      2    0.0%  .field list ≡ ×
+      2    0.0%  .field order +-* /%^
+      2    0.0%  .field order → application
+      2    0.0%  .field ×
+      2    0.0%  .field ≡ +-* ×
+      2    0.0%  .field ≡ /%^ ×
+      2    0.0%  .field ≡ order ×
+      2    0.0%  .field ≢
+      2    0.0%  .now/.old/.new .field list length ≡ +-* application
+      2    0.0%  .now/.old/.new .field list length ≡ order +-* →
+      2    0.0%  .now/.old/.new .field list length ≡ → application
+      2    0.0%  .now/.old/.new .field ≡ +-* /%^
+      2    0.0%  .now/.old/.new .field ≡ × →
+      2    0.0%  .now/.old/.new length +-* application
+      2    0.0%  .now/.old/.new length order /%^ ×
+      2    0.0%  .now/.old/.new length ≡ /%^
+      2    0.0%  .now/.old/.new length ≡ order × application
+      2    0.0%  .now/.old/.new length ≡ → application
+      2    0.0%  .now/.old/.new list ≡ order →
+      2    0.0%  .now/.old/.new list ≡ × application
+      2    0.0%  .now/.old/.new list ≡ × →
+      2    0.0%  .now/.old/.new list ≡ ⊎
+      2    0.0%  .now/.old/.new order
+      2    0.0%  .now/.old/.new → application
+      2    0.0%  .now/.old/.new ≡ /%^
+      2    0.0%  .now/.old/.new ≡ order +-* × → application
+      2    0.0%  .now/.old/.new ≡ ¬
+      2    0.0%  .now/.old/.new ≡ × → application
+      2    0.0%  .now/.old/.new ≡ ↔ application
+      2    0.0%  cond .field ≡ +-* application
+      2    0.0%  cond .field ≡ application
+      2    0.0%  cond .now/.old/.new ≡ /%^ application
+      2    0.0%  cond specs .field ≡
+      2    0.0%  cond specs .now/.old/.new .field ≡
+      2    0.0%  cond specs .now/.old/.new list ≡
+      2    0.0%  cond ≡ +-*
+      2    0.0%  cond ≡ +-* application
+      2    0.0%  elim .field list order +-* × application
+      2    0.0%  elim .now/.old/.new .field list ≡
+      2    0.0%  elim .now/.old/.new .field list ≡ × application
+      2    0.0%  elim .now/.old/.new .field list ≡ ↔ application
+      2    0.0%  elim let specs .now/.old/.new .field list
+      2    0.0%  elim list ≡ ¬ application
+      2    0.0%  elim specs .field list length ≡ order +-* ×
+      2    0.0%  elim specs .now/.old/.new .field list length order +-* /%^ × →
+      2    0.0%  elim specs .now/.old/.new .field list order →
+      2    0.0%  elim specs .now/.old/.new list length ≡ order +-* ×
+      2    0.0%  elim specs .now/.old/.new list ≡ ¬ ×
+      2    0.0%  elim specs .now/.old/.new list ≡ ×
+      2    0.0%  elim specs .now/.old/.new list ≡ × →
+      2    0.0%  elim specs list
+      2    0.0%  elim specs list ℤ order
+      2    0.0%  elim specs list ≡ order +-*
+      2    0.0%  elim specs list ≡ order /%^ ×
+      2    0.0%  elim specs types .now/.old/.new .field list ≡ ¬ ×
+      2    0.0%  elim specs types .now/.old/.new list ≡
+      2    0.0%  elim types .now/.old/.new .field list ≡
+      2    0.0%  elim types .now/.old/.new list ≡
+      2    0.0%  length order +-*
+      2    0.0%  length order +-* ×
+      2    0.0%  let .now/.old/.new .field length ≡ order +-* /%^ × application
+      2    0.0%  let .now/.old/.new .field length ≡ order /%^ × application
+      2    0.0%  let cond specs types .now/.old/.new .field list ≡ →
+      2    0.0%  let cond specs ≡
+      2    0.0%  let specs
+      2    0.0%  let specs +-*
+      2    0.0%  let specs .now/.old/.new .field length ≡ +-* /%^
+      2    0.0%  let specs .now/.old/.new .field length ≡ +-* /%^ ×
+      2    0.0%  let specs .now/.old/.new .field length ≡ /%^ ×
+      2    0.0%  let specs .now/.old/.new .field ≡
+      2    0.0%  let specs .now/.old/.new list ≡
+      2    0.0%  let specs .now/.old/.new ×
+      2    0.0%  let specs .now/.old/.new →
+      2    0.0%  let specs ≡ +-*
+      2    0.0%  list ≡ +-* application
+      2    0.0%  list ≡ /%^
+      2    0.0%  list ≡ ×
+      2    0.0%  macro .field ≡ order +-* /%^ × →
+      2    0.0%  macro .now/.old/.new length order ×
+      2    0.0%  macro elim specs types list ≡
+      2    0.0%  macro let specs .field ≡
+      2    0.0%  macro let specs ≡
+      2    0.0%  macro order +-* /%^
+      2    0.0%  macro specs .field ≡ →
+      2    0.0%  macro specs .now/.old/.new ≡
+      2    0.0%  macro specs .now/.old/.new ≡ +-* ↔
+      2    0.0%  macro specs ≡ /%^ ℤ +-*
+      2    0.0%  macro λ cond .field ≡ +-* /%^
+      2    0.0%  macro λ specs .field order
+      2    0.0%  macro λ specs .field order /%^ ×
+      2    0.0%  macro λ specs .field ≡ order ×
+      2    0.0%  order /%^ application
+      2    0.0%  quantifier .field × application
+      2    0.0%  quantifier .now/.old/.new .field list ≡ × application
+      2    0.0%  quantifier .now/.old/.new .field order +-* × → application
+      2    0.0%  quantifier .now/.old/.new .field × application
+      2    0.0%  quantifier .now/.old/.new .field ≡ order +-* × → application
+      2    0.0%  quantifier .now/.old/.new .field ≡ ↔ → application
+      2    0.0%  quantifier .now/.old/.new length order → application
+      2    0.0%  quantifier .now/.old/.new ≡ order → application
+      2    0.0%  quantifier cond specs .now/.old/.new .field ≡ × →
+      2    0.0%  quantifier elim .now/.old/.new .field list order × → application
+      2    0.0%  quantifier elim .now/.old/.new .field list × application
+      2    0.0%  quantifier elim .now/.old/.new .field list ≡ order +-* × → application
+      2    0.0%  quantifier elim let specs types .now/.old/.new list ≡
+      2    0.0%  quantifier elim record .field list ≡ × → application
+      2    0.0%  quantifier elim specs .now/.old/.new .field list +-* ×
+      2    0.0%  quantifier elim specs .now/.old/.new .field list length +-* ×
+      2    0.0%  quantifier elim specs .now/.old/.new .field list ≡ →
+      2    0.0%  quantifier elim specs .now/.old/.new list ≡ +-* ×
+      2    0.0%  quantifier elim types .field list ≡ × application
+      2    0.0%  quantifier let specs .field +-* →
+      2    0.0%  quantifier let specs .now/.old/.new .field length ≡ × →
+      2    0.0%  quantifier list ≡ → application
+      2    0.0%  quantifier record cond specs .field ≡ ×
+      2    0.0%  quantifier record specs .field →
+      2    0.0%  quantifier record specs .field ≡ ×
+      2    0.0%  quantifier record specs .now/.old/.new .field ≡ × →
+      2    0.0%  quantifier specs .now/.old/.new .field length →
+      2    0.0%  quantifier specs .now/.old/.new .field list length ≡ × →
+      2    0.0%  quantifier specs .now/.old/.new .field ≡ × ↔
+      2    0.0%  quantifier specs .now/.old/.new length +-* →
+      2    0.0%  quantifier specs .now/.old/.new length →
+      2    0.0%  quantifier specs .now/.old/.new length ≡ order +-* × →
+      2    0.0%  quantifier specs .now/.old/.new length ≡ order +-* →
+      2    0.0%  quantifier specs .now/.old/.new length ≡ × →
+      2    0.0%  quantifier specs .now/.old/.new list ≡ × →
+      2    0.0%  quantifier specs .now/.old/.new order +-* →
+      2    0.0%  quantifier specs .now/.old/.new ≡ order +-* ↔ →
+      2    0.0%  quantifier specs .now/.old/.new ≡ order × →
+      2    0.0%  quantifier specs .now/.old/.new ≡ × ⊎
+      2    0.0%  quantifier specs length ≡ →
+      2    0.0%  quantifier specs order +-* →
+      2    0.0%  quantifier specs order →
+      2    0.0%  quantifier specs →
+      2    0.0%  quantifier specs ≡ ↔ →
+      2    0.0%  quantifier λ elim let cond specs .now/.old/.new .field list
+      2    0.0%  quantifier λ elim let record specs .now/.old/.new .field list ×
+      2    0.0%  quantifier λ elim let specs types .now/.old/.new .field list
+      2    0.0%  quantifier λ elim let specs types .now/.old/.new .field list ≡ →
+      2    0.0%  quantifier λ elim specs .field list ≡ ×
+      2    0.0%  quantifier λ let record specs .now/.old/.new .field ≡ × →
+      2    0.0%  quantifier λ let specs .field →
+      2    0.0%  quantifier λ let specs .now/.old/.new .field ≡ × →
+      2    0.0%  quantifier λ let specs .now/.old/.new .field ≡ →
+      2    0.0%  quantifier λ record .now/.old/.new .field ≡ → application
+      2    0.0%  quantifier λ record specs .now/.old/.new .field ≡ × →
+      2    0.0%  quantifier λ record specs .now/.old/.new .field ≡ →
+      2    0.0%  quantifier λ specs .field × →
+      2    0.0%  quantifier λ specs .field →
+      2    0.0%  quantifier λ specs .field ≡ →
+      2    0.0%  quantifier λ specs .now/.old/.new .field ×
+      2    0.0%  quantifier ≡ ℤ +-* → application
+      2    0.0%  quantifier ≢ → application
+      2    0.0%  record .field ≡ application
+      2    0.0%  record .now/.old/.new .field ≡ application
+      2    0.0%  record cond specs .field ≡
+      2    0.0%  record cond ≡ application
+      2    0.0%  specs +-* ×
+      2    0.0%  specs .field length ≡ +-*
+      2    0.0%  specs .field order +-* /%^ ×
+      2    0.0%  specs .field →
+      2    0.0%  specs .field ≡ order +-* /%^ →
+      2    0.0%  specs .field ≡ order →
+      2    0.0%  specs .field ≡ ¬
+      2    0.0%  specs .field ≡ ↔
+      2    0.0%  specs .field ≡ ⊎
+      2    0.0%  specs .now/.old/.new +-* ×
+      2    0.0%  specs .now/.old/.new .field length +-* /%^
+      2    0.0%  specs .now/.old/.new .field length /%^
+      2    0.0%  specs .now/.old/.new .field length order ×
+      2    0.0%  specs .now/.old/.new .field length ≡ /%^
+      2    0.0%  specs .now/.old/.new .field length ≡ order +-* ×
+      2    0.0%  specs .now/.old/.new .field length ≡ order ×
+      2    0.0%  specs .now/.old/.new .field list +-* /%^
+      2    0.0%  specs .now/.old/.new .field list ≡ +-* /%^
+      2    0.0%  specs .now/.old/.new .field list ≡ ×
+      2    0.0%  specs .now/.old/.new .field list ≡ →
+      2    0.0%  specs .now/.old/.new .field order +-*
+      2    0.0%  specs .now/.old/.new .field ≡ +-*
+      2    0.0%  specs .now/.old/.new .field ≡ ⊎
+      2    0.0%  specs .now/.old/.new length order +-*
+      2    0.0%  specs .now/.old/.new length string ≡ order ×
+      2    0.0%  specs .now/.old/.new list ≡ +-* ×
+      2    0.0%  specs .now/.old/.new list ≡ ×
+      2    0.0%  specs .now/.old/.new order /%^
+      2    0.0%  specs .now/.old/.new ℤ +-*
+      2    0.0%  specs .now/.old/.new ≡ × ⊎
+      2    0.0%  specs .now/.old/.new ≡ ⊎
+      2    0.0%  specs length ≡ →
+      2    0.0%  specs list ≡ order →
+      2    0.0%  specs order +-*
+      2    0.0%  specs order × →
+      2    0.0%  specs types .field
+      2    0.0%  specs types .now/.old/.new .field ≡ →
+      2    0.0%  specs ¬ order +-* ×
+      2    0.0%  specs ≡ +-* /%^ →
+      2    0.0%  specs ≡ ≢ →
+      2    0.0%  types .now/.old/.new .field ≡
+      2    0.0%  types .now/.old/.new .field ≡ →
+      2    0.0%  λ .field ≡ /%^ application
+      2    0.0%  λ .now/.old/.new .field application
+      2    0.0%  λ .now/.old/.new .field order
+      2    0.0%  λ cond specs .field ≡
+      2    0.0%  λ let cond specs .now/.old/.new .field length ≡ order
+      2    0.0%  λ let cond specs .now/.old/.new .field length ≡ order ×
+      2    0.0%  λ let specs .field ≡ order ×
+      2    0.0%  λ let specs .now/.old/.new .field length ≡ order ×
+      2    0.0%  λ record specs .field
+      2    0.0%  λ record specs .now/.old/.new .field ≡
+      2    0.0%  λ specs .field list +-* /%^
+      2    0.0%  λ specs .field ≡ order
+      2    0.0%  λ specs .field ≡ order ×
+      2    0.0%  λ specs .now/.old/.new .field length ≡ order +-*
+      2    0.0%  λ specs .now/.old/.new .field length ≡ ×
+      2    0.0%  λ specs .now/.old/.new .field ×
+      2    0.0%  λ specs .now/.old/.new .field ≡ +-*
+      2    0.0%  λ specs .now/.old/.new .field ≡ ×
+      2    0.0%  λ specs .now/.old/.new .field ≡ × →
+      2    0.0%  ≡ order +-* ×
+      2    0.0%  ≡ ¬ × ⊎ application
+      2    0.0%  ≡ →
+      2    0.0%  ≡ ↔
+      1    0.0%  .field length order ×
+      1    0.0%  .field length ≡ +-* ×
+      1    0.0%  .field list
+      1    0.0%  .field order +-*
+      1    0.0%  .field order +-* ×
+      1    0.0%  .field order /%^ ×
+      1    0.0%  .field ≡ +-* /%^ × application
+      1    0.0%  .field ≡ +-* application
+      1    0.0%  .field ≡ order +-* /%^ →
+      1    0.0%  .field ≡ order /%^ ×
+      1    0.0%  .field ≡ order /%^ →
+      1    0.0%  .field ≡ order →
+      1    0.0%  .field ≡ ¬ /%^ ⊎
+      1    0.0%  .field ≡ ℤ +-* × application
+      1    0.0%  .field ≡ ≢ ×
+      1    0.0%  .now/.old/.new .field length +-* application
+      1    0.0%  .now/.old/.new .field length order +-* application
+      1    0.0%  .now/.old/.new .field length order +-* × application
+      1    0.0%  .now/.old/.new .field length order /%^
+      1    0.0%  .now/.old/.new .field length order →
+      1    0.0%  .now/.old/.new .field length ≡ order +-* ×
+      1    0.0%  .now/.old/.new .field length ≡ order +-* →
+      1    0.0%  .now/.old/.new .field length ≡ order × application
+      1    0.0%  .now/.old/.new .field length ≡ order ⊎ →
+      1    0.0%  .now/.old/.new .field list application
+      1    0.0%  .now/.old/.new .field list ≡ →
+      1    0.0%  .now/.old/.new .field list ≡ ⊎
+      1    0.0%  .now/.old/.new .field order +-*
+      1    0.0%  .now/.old/.new .field order /%^ × application
+      1    0.0%  .now/.old/.new .field order ×
+      1    0.0%  .now/.old/.new .field ≡ +-* ×
+      1    0.0%  .now/.old/.new .field ≡ order /%^ ×
+      1    0.0%  .now/.old/.new .field ≡ order →
+      1    0.0%  .now/.old/.new .field ≡ ⊎ →
+      1    0.0%  .now/.old/.new length order +-* /%^ ×
+      1    0.0%  .now/.old/.new length order /%^ × application
+      1    0.0%  .now/.old/.new length order × → application
+      1    0.0%  .now/.old/.new length ≡ +-* ×
+      1    0.0%  .now/.old/.new length ≡ order +-* → application
+      1    0.0%  .now/.old/.new length ≡ order × → application
+      1    0.0%  .now/.old/.new length ≡ order ↔
+      1    0.0%  .now/.old/.new list application
+      1    0.0%  .now/.old/.new list length ≡ +-* → application
+      1    0.0%  .now/.old/.new list length ≡ order ×
+      1    0.0%  .now/.old/.new list length ≡ ×
+      1    0.0%  .now/.old/.new list length ≡ →
+      1    0.0%  .now/.old/.new list length ≡ → application
+      1    0.0%  .now/.old/.new list ≡ × → application
+      1    0.0%  .now/.old/.new order +-* /%^ × application
+      1    0.0%  .now/.old/.new order +-* × application
+      1    0.0%  .now/.old/.new order /%^ × application
+      1    0.0%  .now/.old/.new ℤ order application
+      1    0.0%  .now/.old/.new ≡ +-* application
+      1    0.0%  .now/.old/.new ≡ /%^ application
+      1    0.0%  .now/.old/.new ≡ /%^ ×
+      1    0.0%  .now/.old/.new ≡ order +-* /%^ →
+      1    0.0%  .now/.old/.new ≡ order +-* → application
+      1    0.0%  .now/.old/.new ≡ order /%^ ×
+      1    0.0%  .now/.old/.new ≡ order /%^ × → application
+      1    0.0%  .now/.old/.new ≢
+      1    0.0%  cond .field ≡ × application
+      1    0.0%  cond .now/.old/.new .field list ≡ application
+      1    0.0%  cond .now/.old/.new .field ≡ +-* × application
+      1    0.0%  cond .now/.old/.new length ≡ application
+      1    0.0%  cond specs .field
+      1    0.0%  cond specs length ≡
+      1    0.0%  elim .field list ≡ ≢ × application
+      1    0.0%  elim .now/.old/.new .field list length ≡ +-* application
+      1    0.0%  elim cond list ≡ application
+      1    0.0%  elim cond specs list ≡ ℤ +-*
+      1    0.0%  elim let specs .now/.old/.new .field list length ≡ +-*
+      1    0.0%  elim list length order × application
+      1    0.0%  elim list ≡ order +-* /%^ application
+      1    0.0%  elim list ≡ order +-* application
+      1    0.0%  elim specs .field list ≡ ×
+      1    0.0%  elim specs .now/.old/.new .field list length +-*
+      1    0.0%  elim specs .now/.old/.new .field list length ≡ +-*
+      1    0.0%  elim specs .now/.old/.new .field list ≡ ¬ ×
+      1    0.0%  elim specs .now/.old/.new list length ×
+      1    0.0%  elim specs .now/.old/.new list length ≡
+      1    0.0%  elim specs .now/.old/.new list length ≡ +-*
+      1    0.0%  elim specs .now/.old/.new list ≡ ¬
+      1    0.0%  elim specs list order
+      1    0.0%  elim specs list order ×
+      1    0.0%  elim specs types list ≡
+      1    0.0%  length order /%^ ×
+      1    0.0%  length ≡ +-*
+      1    0.0%  length ≡ application
+      1    0.0%  let .now/.old/.new .field application
+      1    0.0%  let .now/.old/.new .field length ≡ order ×
+      1    0.0%  let cond specs .field ≡
+      1    0.0%  let cond specs .now/.old/.new .field ≡ +-*
+      1    0.0%  let specs .now/.old/.new .field length ≡ +-* × →
+      1    0.0%  let specs .now/.old/.new .field length ≡ ¬ order +-* × ⊎
+      1    0.0%  let specs .now/.old/.new .field length ≡ ¬ order × ⊎
+      1    0.0%  let specs .now/.old/.new length ≡ +-*
+      1    0.0%  let specs .now/.old/.new list
+      1    0.0%  let specs order +-* ×
+      1    0.0%  let ≡ order +-* /%^ × → application
+      1    0.0%  list
+      1    0.0%  list length ≡ +-* application
+      1    0.0%  list ≡ × application
+      1    0.0%  list ≡ →
+      1    0.0%  macro .now/.old/.new ≡
+      1    0.0%  macro let specs .field ≡ +-*
+      1    0.0%  macro let specs .field ≡ order ×
+      1    0.0%  macro let specs ≡ +-*
+      1    0.0%  macro let specs ≡ order ×
+      1    0.0%  macro specs .now/.old/.new +-*
+      1    0.0%  macro specs .now/.old/.new .field
+      1    0.0%  macro specs .now/.old/.new .field →
+      1    0.0%  macro specs .now/.old/.new length order ×
+      1    0.0%  macro specs .now/.old/.new ≡ →
+      1    0.0%  macro specs ≡ order ×
+      1    0.0%  macro specs ≡ ¬
+      1    0.0%  macro λ cond specs .field ≡
+      1    0.0%  macro λ let specs .field order
+      1    0.0%  macro ≡
+      1    0.0%  macro ≡ ≢ ×
+      1    0.0%  macro ≢
+      1    0.0%  order /%^ × application
+      1    0.0%  order × ⊎
+      1    0.0%  order ℤ order × application
+      1    0.0%  quantifier .field ≡ →
+      1    0.0%  quantifier .now/.old/.new .field length ≡ → application
+      1    0.0%  quantifier .now/.old/.new .field list → application
+      1    0.0%  quantifier .now/.old/.new .field list ≡ → application
+      1    0.0%  quantifier .now/.old/.new .field order → application
+      1    0.0%  quantifier .now/.old/.new .field ≡ +-* → application
+      1    0.0%  quantifier .now/.old/.new .field ≡ order × → application
+      1    0.0%  quantifier .now/.old/.new .field ≡ order → application
+      1    0.0%  quantifier .now/.old/.new length ≡ → application
+      1    0.0%  quantifier .now/.old/.new list length ≡ × → application
+      1    0.0%  quantifier .now/.old/.new list ≡ ×
+      1    0.0%  quantifier .now/.old/.new list ≡ × → application
+      1    0.0%  quantifier .now/.old/.new list ≡ → application
+      1    0.0%  quantifier .now/.old/.new order × application
+      1    0.0%  quantifier .now/.old/.new → application
+      1    0.0%  quantifier .now/.old/.new ≡ order +-* → application
+      1    0.0%  quantifier .now/.old/.new ≡ × application
+      1    0.0%  quantifier cond specs .now/.old/.new .field ≡ ×
+      1    0.0%  quantifier cond specs .now/.old/.new ≡ order +-* →
+      1    0.0%  quantifier elim .now/.old/.new .field list ≡ → application
+      1    0.0%  quantifier elim let cond specs .now/.old/.new .field list
+      1    0.0%  quantifier elim specs .now/.old/.new .field list length ≡ +-* ×
+      1    0.0%  quantifier elim specs .now/.old/.new .field list length ≡ ×
+      1    0.0%  quantifier elim specs .now/.old/.new .field list ≡ × ⊎
+      1    0.0%  quantifier length ≡ → application
+      1    0.0%  quantifier let cond specs .now/.old/.new .field list
+      1    0.0%  quantifier let record specs .field ×
+      1    0.0%  quantifier let specs .field ×
+      1    0.0%  quantifier let specs .now/.old/.new .field × →
+      1    0.0%  quantifier let specs .now/.old/.new .field ≡ ¬ × →
+      1    0.0%  quantifier let specs .now/.old/.new .field ≡ ×
+      1    0.0%  quantifier record specs ≡ →
+      1    0.0%  quantifier specs .field list ≡ →
+      1    0.0%  quantifier specs .field ≡ × →
+      1    0.0%  quantifier specs .now/.old/.new .field +-* →
+      1    0.0%  quantifier specs .now/.old/.new .field length order →
+      1    0.0%  quantifier specs .now/.old/.new .field length ≡ order × →
+      1    0.0%  quantifier specs .now/.old/.new .field length ≡ × →
+      1    0.0%  quantifier specs .now/.old/.new .field length ≡ →
+      1    0.0%  quantifier specs .now/.old/.new .field list +-* /%^ →
+      1    0.0%  quantifier specs .now/.old/.new .field list length ≡ ×
+      1    0.0%  quantifier specs .now/.old/.new .field list ≡ order +-* /%^ ×
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ +-* × →
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ +-* →
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ order +-* × →
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ order →
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ × ⊎
+      1    0.0%  quantifier specs .now/.old/.new .field ≡ ≢ →
+      1    0.0%  quantifier specs .now/.old/.new length ≡ order /%^ × →
+      1    0.0%  quantifier specs .now/.old/.new list ≡ order +-* →
+      1    0.0%  quantifier specs .now/.old/.new list ≡ ¬ →
+      1    0.0%  quantifier specs .now/.old/.new list ≡ ×
+      1    0.0%  quantifier specs .now/.old/.new →
+      1    0.0%  quantifier specs .now/.old/.new ≡ /%^ × →
+      1    0.0%  quantifier specs .now/.old/.new ≡ ¬ × →
+      1    0.0%  quantifier specs .now/.old/.new ≡ ×
+      1    0.0%  quantifier specs .now/.old/.new ≡ ≢ →
+      1    0.0%  quantifier specs ≡ order × →
+      1    0.0%  quantifier specs ≡ order →
+      1    0.0%  quantifier specs ≢ →
+      1    0.0%  quantifier λ record specs .field ≡ ×
+      1    0.0%  quantifier λ specs .field ¬ × →
+      1    0.0%  quantifier λ specs .field ≡ order →
+      1    0.0%  quantifier λ specs .now/.old/.new .field length ≡ order →
+      1    0.0%  quantifier λ specs .now/.old/.new .field ≡ order × →
+      1    0.0%  quantifier λ types .now/.old/.new .field ≡ application
+      1    0.0%  quantifier ≡ /%^ × →
+      1    0.0%  quantifier ≡ /%^ → application
+      1    0.0%  quantifier ≡ ¬ → application
+      1    0.0%  quantifier ≡ ⊎ → application
+      1    0.0%  record .now/.old/.new .field
+      1    0.0%  record .now/.old/.new .field ≡ ×
+      1    0.0%  record specs .field ≡
+      1    0.0%  record specs .now/.old/.new
+      1    0.0%  record specs .now/.old/.new .field length ≡
+      1    0.0%  specs .field length ≡ order × →
+      1    0.0%  specs .field list ≡ × →
+      1    0.0%  specs .field list ≡ →
+      1    0.0%  specs .field order /%^ ×
+      1    0.0%  specs .field ≡ +-*
+      1    0.0%  specs .field ≡ /%^
+      1    0.0%  specs .field ≡ order ↔
+      1    0.0%  specs .now/.old/.new .field /%^
+      1    0.0%  specs .now/.old/.new .field length order +-* /%^
+      1    0.0%  specs .now/.old/.new .field length ≡ +-* /%^
+      1    0.0%  specs .now/.old/.new .field length ≡ +-* →
+      1    0.0%  specs .now/.old/.new .field length ≡ ×
+      1    0.0%  specs .now/.old/.new .field list order +-* /%^
+      1    0.0%  specs .now/.old/.new .field order +-* /%^ ×
+      1    0.0%  specs .now/.old/.new .field order /%^
+      1    0.0%  specs .now/.old/.new .field order →
+      1    0.0%  specs .now/.old/.new length order +-* ×
+      1    0.0%  specs .now/.old/.new length order × →
+      1    0.0%  specs .now/.old/.new length order →
+      1    0.0%  specs .now/.old/.new length ≡ order × →
+      1    0.0%  specs .now/.old/.new length ≡ order →
+      1    0.0%  specs .now/.old/.new length ≡ order ⊎ →
+      1    0.0%  specs .now/.old/.new length ≡ →
+      1    0.0%  specs .now/.old/.new list order +-* /%^ ×
+      1    0.0%  specs .now/.old/.new list ≡ +-*
+      1    0.0%  specs .now/.old/.new list ≡ +-* /%^
+      1    0.0%  specs .now/.old/.new list ≡ ¬ × ⊎
+      1    0.0%  specs .now/.old/.new order +-*
+      1    0.0%  specs .now/.old/.new ≡ +-* →
+      1    0.0%  specs .now/.old/.new ≡ ¬ ×
+      1    0.0%  specs .now/.old/.new ≡ ¬ →
+      1    0.0%  specs .now/.old/.new ⊎
+      1    0.0%  specs list length ≡ +-*
+      1    0.0%  specs list length ≡ +-* ⊎
+      1    0.0%  specs list ≡ ⊎
+      1    0.0%  specs order →
+      1    0.0%  specs ℤ +-*
+      1    0.0%  specs ≡ +-* ×
+      1    0.0%  specs ≡ /%^ ×
+      1    0.0%  specs ≡ order +-* ×
+      1    0.0%  specs ≡ order +-* × →
+      1    0.0%  specs ≡ order × →
+      1    0.0%  specs ≡ ¬ ×
+      1    0.0%  specs ≡ ¬ ℤ +-* ×
+      1    0.0%  types .now/.old/.new .field length ≡ order +-* →
+      1    0.0%  types .now/.old/.new .field length ≡ order →
+      1    0.0%  types .now/.old/.new ≡ order →
+      1    0.0%  λ .field ≡ +-* /%^ application
+      1    0.0%  λ .now/.old/.new .field order +-* /%^ application
+      1    0.0%  λ .now/.old/.new .field ≡ +-* application
+      1    0.0%  λ .now/.old/.new .field ≡ /%^ → application
+      1    0.0%  λ cond .field ≡ application
+      1    0.0%  λ elim .now/.old/.new .field list ≡ application
+      1    0.0%  λ elim specs .now/.old/.new .field list length ≡ ≢ order ×
+      1    0.0%  λ elim specs .now/.old/.new .field list order
+      1    0.0%  λ let .field ≡ /%^ × application
+      1    0.0%  λ let specs .field ≡ × →
+      1    0.0%  λ let specs .now/.old/.new .field length ≡ ↔ →
+      1    0.0%  λ record specs .now/.old/.new .field length
+      1    0.0%  λ record specs .now/.old/.new .field ≡ ×
+      1    0.0%  λ specs .field /%^
+      1    0.0%  λ specs .field ≡ +-* /%^
+      1    0.0%  λ specs .now/.old/.new .field length ≡ ↔
+      1    0.0%  λ specs .now/.old/.new .field list length
+      1    0.0%  λ specs .now/.old/.new .field list length ≡
+      1    0.0%  λ specs .now/.old/.new .field list length ≡ order +-* ×
+      1    0.0%  λ specs .now/.old/.new .field order +-* /%^
+      1    0.0%  λ specs .now/.old/.new .field ≡ order +-* × ↔
+      1    0.0%  λ specs .now/.old/.new .field ≡ order +-* →
+      1    0.0%  ≡ +-* ℤ +-* application
+      1    0.0%  ≡ order +-* /%^ × →
+      1    0.0%  ≡ order /%^ ↔
+      1    0.0%  ≡ order ×
+      1    0.0%  ≡ order × →
+      1    0.0%  ≡ order ⊎ ↔
+      1    0.0%  ≡ ×
+      1    0.0%  ≡ ℤ +-* ⊎ application
+      1    0.0%  ≡ ℤ order × application
+      1    0.0%  ≡ ℤ order × ↔ application
+      1    0.0%  ≡ → application
+      1    0.0%  ≡ ≢ × application
+      1    0.0%  ≢ application
+      1    0.0%  ≢ ⊎
+  15361  total
+
+examples of: specs
+  alloc/src/alloc.rt:72: ensures: specs.fact (specs.IsSize count)
+  core/src/num/elementary/log.rt:354: ensures: specs.elementary.Near64 (specs.elementary.log2 self) result
+  core/src/num/elementary/nearest/refined/last.rt:29: ensures: specs.last_stages.PowerExceeds is_ten is_negative exponent value result
+  core/src/slice/edit.rt:123: ensures: specs.slice.Swaps items one other
+  heap/src/lent.rt:49: ensures: specs.blank_unless result page 32
+  heap/src/page.rt:142: requires: specs.living p
+  heap/src/alloc/growing.rt:58: requires: specs.growing.in_mapping prefix align block size
+  std/src/collections/btree_map.rt:220: ensures: specs.iter.LendsAll self result
+  third_party/llvm-libc/core/src/num/elementary/log.rt:348: ensures: specs.stepwise.NearLog64 self base result
+  third_party/mimalloc/heap/src/segment.rt:150: ensures: specs.segment e
+
+examples of: specs ≡
+  alloc/src/boxed.rt:80: ensures: specs.fact (result-model ≡ model)
+  core/src/char/utf16.rt:113: ensures: result ≡ specs.utf16.is_low unit
+  core/src/num/wide.rt:130: ensures: result ≡ specs.int.signed 128 (specs.bits.rotate_right 128 (specs.int.unsigned 128 self) amount)
+  core/src/num/elementary/power.rt:108: ensures: specs.f64.forget_nan_bits result ≡ specs.power_model.any_power base exponent
+  core/src/num/elementary/nearest/refined/search.rt:244: ensures: result ≡ specs.refined.has_logarithm mark
+  core/src/simd/casts.rt:290: ensures: result ≡ specs.wide_model.halves words
+  heap/src/page.rt:132: requires: specs.fact (page ≡ specs.page_at p)
+  std/src/net/ipv6.rt:185: ensures: result ≡ specs.net.of_octets octets
+  third_party/llvm-libc/core/src/num/elementary/exp.rt:114: ensures: result ≡ specs.exp_model.growth offset rough r
+  third_party/mimalloc/heap/src/page.rt:152: requires: specs.fact (page ≡ specs.page_at p)
+
+examples of: λ .field string application
+  std/src/io.rt:106: spec: λ run. limited_to (λ _ file _. call_on "write" file) this-clauses run
+  std/src/os/linux.rt:1238: spec: λ run. limited_to (λ _ _ _ _ _. call_named "mknodat") this-clauses run
+  std/src/os/linux.rt:2324: spec: λ run. limited_to (λ _ _ _ _. call_named "bind") this-clauses run
+  std/src/os/linux.rt:3414: spec: λ run. limited_to (λ _ _ _ _. call_named "setpriority") this-clauses run
+  std/src/os/linux.rt:4527: spec: λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_quickack") this-clauses run
+  std/src/os/linux.windows.rt:70: spec: λ run. limited_to (λ _ _ _ _ _ _. call_named "getxattrat") this-clauses run
+  std/src/os/linux.windows.rt:1261: spec: λ run. limited_to (λ _ _ _. call_named "truncate") this-clauses run
+  std/src/os/linux.windows.rt:2347: spec: λ run. limited_to (λ _ _ _ _. call_named "connect") this-clauses run
+  std/src/os/linux.windows.rt:3435: spec: λ run. limited_to (λ _ _ _. call_named "clock_settime") this-clauses run
+  std/src/os/linux.windows.rt:4551: spec: λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_user_timeout") this-clauses run
+
+examples of: specs .now/.old/.new ≡
+  alloc/src/vec.rt:298: ensures: self.new ≡ specs.vec.set self.old index value
+  core/src/hash/hasher.rt:51: ensures: state self.new ≡ specs.hash.unsigned 16 number (state self.old)
+  core/src/str/split.rt:26: ensures: result ≡ specs.split.searching self.now pattern
+  std/src/collections/vec_deque.rt:543: ensures: specs.vec.get_elem? queue.now index ≡ Some result.now
+  std/src/io/buf_reader.rt:138: ensures: self.new ≡ specs.buffers.consumed self.old count
+  std/src/os/linux.rt:632: requires: specs.linux.is_string string_1.now ≡ true
+  std/src/os/linux.rt:1693: requires: specs.linux.is_string string_2.now ≡ true
+  std/src/os/linux.windows.rt:1258: requires: specs.linux.is_string string_1.now ≡ true
+  std/tests/system/streams/src/lib.rt:98: ensures: result ≡ specs.through 44 input.now
+  third_party/rust/core/src/str/ends.rt:142: ensures: result ≡ specs.utf8.byte_at bytes.now index
+
+examples of: specs .field
+  alloc/src/vec.rt:784: ensures: specs.clone.AreClones (specs.clone.or_itself T-Clone.is_clone) (specs.vec.replicate len value) result
+  core/src/iter/iterator.rt:823: ensures: specs.results.Equates Self-Iterator.next_gives I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives Self-Item-PartialEq.eq self other (not result)
+  core/src/num/elementary/lanes/edges.rt:70: ensures: AreRight N (specs.one_lane.sin specs.lanes.binary32) x.lanes result.values.lanes result.sure.lanes
+  core/src/num/elementary/nearest/refined/scaled.rt:60: requires: specs.fractions.IsFull N self.fraction.limbs
+  core/src/slice/sort/stable.rt:96: ensures: specs.sorting.Stays O-Order.serving order
+  std/src/thread.rt:347: total_if: specs.thread.MayJoin self.level this-call.lock_limit
+  std/src/fs/file/permits.rt:39: requires: specs.fs.Agree AnyRead-ghosts.allows File-ghosts.allows
+  std/src/slice/sort.rt:62: ensures: specs.sort.Permutes (Self-Sort.items self)
+  third_party/rust/alloc/src/vec/buffer.rt:179: ensures: specs.resizing.roomy A-Allocator.heap A-Allocator.Extra T-name A-name alloc header models additional
+  third_party/rust/core/src/slice/sort/insertion.rt:40: ensures: specs.sorting.Stays O-Order.serving order

@@ -1,0 +1,370 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The tree of a function body in the source, and a proof that it says what the source means. Only the end of a
+-- block may be an `if`: the code that follows an `if` in the same block is outside the core.
+from Prim.Native.Nat use ℕ, suc
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Ast use Ast, Sort
+from RattleLanguage.Value use Value, bool
+use std.Bool as Bool
+from RattleValidate.Check use finish, to_result
+from RattleValidate.ExprSound use annot_sound, block_sound, expr_sound
+from RattleValidate.Normal use Fresh, Opd, Step, Temps, exec, sem_opd, then_option, then_some
+from RattleValidate.Result use Result, bind, faulted, ok, unsupported
+from RattleValidate.Source use
+    CoreType, Env, SV, annotated, bound_name, eval_block, eval_else, eval_expr, is_end, settle, typed, untyped
+from RattleValidate.SrcNorm use
+    NEnv, NSV, Normed, ntyped, nuntyped, norm_annotated, norm_block, norm_expr, norm_final
+from RattleValidate.SrcSound use Outcome, Rel, RelSV, rel_cons, rel_stable
+from RattleValidate.Tree use Tree, after, branch, leaf, pick, prepend, tres, tres_prepend
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev pub cond_opd : NSV → Option Opd
+cond_opd (ntyped o) = some o
+cond_opd (nuntyped _) = none
+
+abbrev mutual
+  pub norm_tail : CoreType → NEnv → ℕ → Ast (Sort.many Sort.statement) → Option Tree
+  norm_tail ct nenv n (Ast.cons (Ast.evaluate e has_semicolon) rest) =
+      cond (is_end rest)
+        (cond has_semicolon none (norm_tail_expr ct nenv n e))
+        (cond has_semicolon
+          (then_option (norm_expr nenv n e) λ x.
+            then_option (norm_tail ct nenv x.2 rest) λ tr. some (prepend x.0 tr))
+          none)
+  norm_tail ct nenv n
+      (Ast.cons
+        (Ast.let_statement pattern ty
+          (Ast.some (Ast.if_else test on_true (Ast.some (Ast.block on_false)))) Ast.none) rest) =
+      then_option (bound_name pattern) λ name.
+        then_option (norm_expr nenv n test) λ x.
+          then_option (cond_opd x.1) λ o.
+            then_option (norm_block nenv x.2 on_true) λ a.
+              then_option (norm_block nenv x.2 on_false) λ b.
+                then_option (norm_annotated ty a.1) λ va.
+                  then_option (norm_annotated ty b.1) λ vb.
+                    then_option (norm_tail ct ((name, va) ∷ nenv) a.2 rest) λ ra.
+                      then_option (norm_tail ct ((name, vb) ∷ nenv) b.2 rest) λ rb.
+                        some (branch x.0 o (prepend a.0 ra) (prepend b.0 rb))
+  norm_tail ct nenv n (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest) =
+      then_option (bound_name pattern) λ name.
+        then_option (norm_expr nenv n e) λ x.
+          then_option (norm_annotated ty x.1) λ v.
+            then_option (norm_tail ct ((name, v) ∷ nenv) x.2 rest) λ tr. some (prepend x.0 tr)
+  norm_tail _ _ _ _ = none
+
+  pub norm_tail_expr : CoreType → NEnv → ℕ → Ast Sort.expr → Option Tree
+  norm_tail_expr ct nenv n (Ast.if_else test on_true on_false) =
+      then_option (norm_expr nenv n test) λ x.
+        then_option (cond_opd x.1) λ o.
+          then_option (norm_tail ct nenv x.2 on_true) λ a.
+            then_option (norm_tail_else ct nenv x.2 on_false) λ b. some (branch x.0 o a b)
+  norm_tail_expr ct nenv n (Ast.block statements) = norm_tail ct nenv n statements
+  norm_tail_expr ct nenv n e =
+      then_option (norm_expr nenv n e) λ x. then_option (norm_final ct x.1) λ o. some (leaf x.0 o)
+
+  pub norm_tail_else : CoreType → NEnv → ℕ → Ast (Sort.maybe Sort.expr) → Option Tree
+  norm_tail_else ct nenv n (Ast.some e) = norm_tail_expr ct nenv n e
+  norm_tail_else _ _ _ _ = none
+
+-- What the source gives, once it is settled to the function's result type, is what the tree gives.
+abbrev pub TR : CoreType → List Value → Temps → ℕ → Tree → Result SV → Type 0
+TR ct args t n tr res = bind res (settle ct) ≡ to_result (tres args t n tr)
+
+abbrev pub TailIH : CoreType → Ast (Sort.many Sort.statement) → List Value → Type 0
+TailIH ct rest args =
+    (nenv : NEnv) (env : Env) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+    norm_tail ct nenv n rest ≡ some tr → TR ct args t n tr (eval_block env rest)
+
+abbrev pub ExprIH : CoreType → Ast Sort.expr → List Value → Type 0
+ExprIH ct e args =
+    (nenv : NEnv) (env : Env) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+    norm_tail_expr ct nenv n e ≡ some tr → TR ct args t n tr (eval_expr env e)
+
+pub tr_cast : (ct : CoreType) (args : List Value) (t : Temps) (n : ℕ) (a b : Tree) (r1 r2 : Result SV) →
+    a ≡ b → r1 ≡ r2 → TR ct args t n a r1 → TR ct args t n b r2
+tr_cast ct args t n a b r1 r2 pa pr h = rw⁻¹ pa (rw⁻¹ pr h)
+
+pub seq_go : (ct : CoreType) (args : List Value) (t : Temps) (n : ℕ) (st : List Step) (m : ℕ) (v : NSV)
+    (res : Result SV) (kont : SV → Result SV) (tr : Tree) → Outcome args t n st m v res →
+    ((t' : Temps) → exec args t n st ≡ some (t', m) → Fresh t' m → (s : SV) → RelSV args t' v s →
+      TR ct args t' m tr (kont s)) →
+    TR ct args t n (prepend st tr) (bind res kont)
+seq_go ct args t n st m v res kont tr (inl q) ih = grind (tres_prepend args st tr t n)
+seq_go ct args t n st m v res kont tr (inr q) ih =
+    grind (tres_prepend args st tr t n, ih q.0 q.1 q.2 q.3 q.4, q.5)
+
+abbrev pub choose : SV → Result SV → Result SV → Result SV
+choose test x y = elim test [
+  | typed (bool Bool.true) ↦ x
+  | typed (bool Bool.false) ↦ y
+  | _ ↦ faulted ]
+
+pub choose_go : (ct : CoreType) (args : List Value) (t' : Temps) (m : ℕ) (a b : Tree) (ft fe : Result SV) (x : Value) →
+    TR ct args t' m a ft → TR ct args t' m b fe →
+    bind (choose (typed x) ft fe) (settle ct) ≡ to_result (pick (some x) (tres args t' m a) (tres args t' m b))
+choose_go ct args t' m a b ft fe (bool Bool.true) ha hb = ha
+choose_go ct args t' m a b ft fe (bool Bool.false) ha hb = hb
+choose_go ct args t' m a b ft fe x ha hb = grind
+
+pub if_go : (ct : CoreType) (args : List Value) (t : Temps) (n : ℕ) (st : List Step) (m : ℕ) (o : Opd)
+    (res ft fe : Result SV) (a b : Tree) → Outcome args t n st m (ntyped o) res →
+    ((t' : Temps) → exec args t n st ≡ some (t', m) → Fresh t' m → TR ct args t' m a ft) →
+    ((t' : Temps) → exec args t n st ≡ some (t', m) → Fresh t' m → TR ct args t' m b fe) →
+    TR ct args t n (branch st o a b) (bind res (λ test. choose test ft fe))
+if_go ct args t n st m o res ft fe a b (inl q) ha hb = grind
+if_go ct args t n st m o res ft fe a b (inr q) ha hb =
+    grind (choose_go ct args q.0 m a b ft fe q.4.0 (ha q.0 q.1 q.2) (hb q.0 q.1 q.2), q.4.1, q.4.2, q.5)
+
+abbrev pub ElseIH : CoreType → Ast (Sort.maybe Sort.expr) → List Value → Type 0
+ElseIH ct on_false args =
+    (nenv : NEnv) (env : Env) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+    norm_tail_else ct nenv n on_false ≡ some tr → TR ct args t n tr (eval_else env on_false)
+
+pub tail_eval : (ct : CoreType) (e : Ast Sort.expr) (semi : Bool) (rest : Ast (Sort.many Sort.statement))
+    (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n →
+    (tr : Tree) → norm_tail ct nenv n (Ast.cons (Ast.evaluate e semi) rest) ≡ some tr →
+    ExprIH ct e args → TailIH ct rest args →
+    TR ct args t n tr (eval_block env (Ast.cons (Ast.evaluate e semi) rest))
+tail_eval ct e Bool.false Ast.nil nenv env args t n rel fresh tr h ihe ihr =
+    tr_cast ct args t n tr tr (eval_expr env e) _ refl (grind) (ihe nenv env t n rel fresh tr (grind (h)))
+tail_eval ct e Bool.true Ast.nil nenv env args t n rel fresh tr h ihe ihr = grind
+tail_eval ct e Bool.false (Ast.cons st rest') nenv env args t n rel fresh tr h ihe ihr = grind
+tail_eval ct e Bool.true (Ast.cons st rest') nenv env args t n rel fresh tr h ihe ihr =
+    let s1 = then_some (norm_expr nenv n e)
+      (λ x. then_option (norm_tail ct nenv x.2 (Ast.cons st rest')) λ tr'. some (prepend x.0 tr')) tr h in
+    let s2 = then_some (norm_tail ct nenv s1.0.2 (Ast.cons st rest')) (λ tr'. some (prepend s1.0.0 tr')) tr s1.2 in
+    tr_cast ct args t n (prepend s1.0.0 s2.0) tr _ _ (grind (s2.2)) refl
+      (seq_go ct args t n s1.0.0 s1.0.2 s1.0.1 (eval_expr env e) (λ _. eval_block env (Ast.cons st rest')) s2.0
+        (expr_sound e nenv env args t n rel fresh s1.0 s1.1)
+        (λ t1 hx fr1 sv rs. ihr nenv env t1 s1.0.2 (rel_stable args s1.0.0 t n t1 s1.0.2 fresh hx nenv env rel) fr1 s2.0 s2.1))
+tail_eval ct e semi Ast.malformed nenv env args t n rel fresh tr h ihe ihr = grind
+
+pub tail_let : (ct : CoreType) (pattern : Ast Sort.pat) (ty : Ast (Sort.maybe Sort.type)) (e : Ast Sort.expr)
+    (rest : Ast (Sort.many Sort.statement)) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) →
+    Rel args t nenv env → Fresh t n → (tr : Tree) →
+    (then_option (bound_name pattern) λ name.
+      then_option (norm_expr nenv n e) λ x.
+        then_option (norm_annotated ty x.1) λ v.
+          then_option (norm_tail ct ((name, v) ∷ nenv) x.2 rest) λ tr'. some (prepend x.0 tr')) ≡ some tr →
+    TailIH ct rest args →
+    TR ct args t n tr (eval_block env (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest))
+tail_let ct pattern ty e rest nenv env args t n rel fresh tr h ih =
+    let s1 = then_some (bound_name pattern)
+      (λ name. then_option (norm_expr nenv n e) λ x. then_option (norm_annotated ty x.1) λ v.
+        then_option (norm_tail ct ((name, v) ∷ nenv) x.2 rest) λ tr'. some (prepend x.0 tr')) tr h in
+    let s2 = then_some (norm_expr nenv n e)
+      (λ x. then_option (norm_annotated ty x.1) λ v.
+        then_option (norm_tail ct ((s1.0, v) ∷ nenv) x.2 rest) λ tr'. some (prepend x.0 tr')) tr s1.2 in
+    let s3 = then_some (norm_annotated ty s2.0.1)
+      (λ v. then_option (norm_tail ct ((s1.0, v) ∷ nenv) s2.0.2 rest) λ tr'. some (prepend s2.0.0 tr')) tr s2.2 in
+    let s4 = then_some (norm_tail ct ((s1.0, s3.0) ∷ nenv) s2.0.2 rest) (λ tr'. some (prepend s2.0.0 tr')) tr s3.2 in
+    tr_cast ct args t n (prepend s2.0.0 s4.0) tr _ _ (grind (s4.2)) (grind (s1.1))
+      (seq_go ct args t n s2.0.0 s2.0.2 s2.0.1 (eval_expr env e)
+        (λ value. bind (annotated ty value) λ settled. eval_block ((s1.0, settled) ∷ env) rest) s4.0
+        (expr_sound e nenv env args t n rel fresh s2.0 s2.1)
+        (λ t1 hx fr1 sv rs.
+          let an = annot_sound args t1 ty s2.0.1 s3.0 sv s3.1 rs in
+          tr_cast ct args t1 s2.0.2 s4.0 s4.0 _ _ refl (grind (an.1))
+            (ih ((s1.0, s3.0) ∷ nenv) ((s1.0, an.0) ∷ env) t1 s2.0.2
+              (rel_cons args t1 nenv env s1.0 s3.0 an.0
+                (rel_stable args s2.0.0 t n t1 s2.0.2 fresh hx nenv env rel) an.2)
+              fr1 s4.0 s4.1)))
+
+pub cond_unpack : (v : NSV) (o : Opd) → cond_opd v ≡ some o → v ≡ ntyped o
+cond_unpack (ntyped p) o h = grind
+cond_unpack (nuntyped k) o h = grind
+
+pub cast_nsv : (args : List Value) (t : Temps) (n : ℕ) (st : List Step) (m : ℕ) (v w : NSV) (res : Result SV) →
+    v ≡ w → Outcome args t n st m v res → Outcome args t n st m w res
+cast_nsv args t n st m v w res p o = rw⁻¹ p o
+
+pub tail_if : (ct : CoreType) (test : Ast Sort.expr) (on_true : Ast (Sort.many Sort.statement))
+    (on_false : Ast (Sort.maybe Sort.expr)) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) →
+    Rel args t nenv env → Fresh t n → (tr : Tree) →
+    norm_tail_expr ct nenv n (Ast.if_else test on_true on_false) ≡ some tr →
+    TailIH ct on_true args → ElseIH ct on_false args →
+    TR ct args t n tr (eval_expr env (Ast.if_else test on_true on_false))
+tail_if ct test on_true on_false nenv env args t n rel fresh tr h iht ihe =
+    let s1 = then_some (norm_expr nenv n test)
+      (λ x. then_option (cond_opd x.1) λ o. then_option (norm_tail ct nenv x.2 on_true) λ a.
+        then_option (norm_tail_else ct nenv x.2 on_false) λ b. some (branch x.0 o a b)) tr h in
+    let s2 = then_some (cond_opd s1.0.1)
+      (λ o. then_option (norm_tail ct nenv s1.0.2 on_true) λ a.
+        then_option (norm_tail_else ct nenv s1.0.2 on_false) λ b. some (branch s1.0.0 o a b)) tr s1.2 in
+    let s3 = then_some (norm_tail ct nenv s1.0.2 on_true)
+      (λ a. then_option (norm_tail_else ct nenv s1.0.2 on_false) λ b. some (branch s1.0.0 s2.0 a b)) tr s2.2 in
+    let s4 = then_some (norm_tail_else ct nenv s1.0.2 on_false) (λ b. some (branch s1.0.0 s2.0 s3.0 b)) tr s3.2 in
+    let oc = cast_nsv args t n s1.0.0 s1.0.2 s1.0.1 (ntyped s2.0) (eval_expr env test) (cond_unpack s1.0.1 s2.0 s2.1)
+      (expr_sound test nenv env args t n rel fresh s1.0 s1.1) in
+    tr_cast ct args t n (branch s1.0.0 s2.0 s3.0 s4.0) tr _ _ (grind (s4.2)) refl
+      (if_go ct args t n s1.0.0 s1.0.2 s2.0 (eval_expr env test) (eval_block env on_true) (eval_else env on_false)
+        s3.0 s4.0 oc
+        (λ t1 hx fr1. iht nenv env t1 s1.0.2 (rel_stable args s1.0.0 t n t1 s1.0.2 fresh hx nenv env rel) fr1 s3.0 s3.1)
+        (λ t1 hx fr1. ihe nenv env t1 s1.0.2 (rel_stable args s1.0.0 t n t1 s1.0.2 fresh hx nenv env rel) fr1 s4.0 s4.1))
+
+pub tail_leaf : (ct : CoreType) (e : Ast Sort.expr) (nenv : NEnv) (env : Env) (args : List Value) (t : Temps) (n : ℕ) →
+    Rel args t nenv env → Fresh t n → (tr : Tree) →
+    (then_option (norm_expr nenv n e) λ x. then_option (norm_final ct x.1) λ o. some (leaf x.0 o)) ≡ some tr →
+    TR ct args t n tr (eval_expr env e)
+tail_leaf ct e nenv env args t n rel fresh tr h =
+    let s1 = then_some (norm_expr nenv n e) (λ x. then_option (norm_final ct x.1) λ o. some (leaf x.0 o)) tr h in
+    let s2 = then_some (norm_final ct s1.0.1) (λ o. some (leaf s1.0.0 o)) tr s1.2 in
+    tr_cast ct args t n (leaf s1.0.0 s2.0) tr _ _ (grind (s2.2)) refl
+      (finish args t n s1.0.0 s1.0.2 s1.0.1 (eval_expr env e) ct s2.0 s2.1
+        (expr_sound e nenv env args t n rel fresh s1.0 s1.1)).0
+
+pub arm_go : (ct : CoreType) (ty : Ast (Sort.maybe Sort.type)) (name : Text) (rest : Ast (Sort.many Sort.statement))
+    (nenv : NEnv) (env : Env) (args : List Value) (t1 : Temps) (m : ℕ) (a : Normed) (va : NSV) (ra : Tree)
+    (bres : Result SV) → Rel args t1 nenv env → Fresh t1 m → Outcome args t1 m a.0 a.2 a.1 bres →
+    norm_annotated ty a.1 ≡ some va → norm_tail ct ((name, va) ∷ nenv) a.2 rest ≡ some ra → TailIH ct rest args →
+    TR ct args t1 m (prepend a.0 ra)
+      (bind bres (λ value. bind (annotated ty value) λ settled. eval_block ((name, settled) ∷ env) rest))
+arm_go ct ty name rest nenv env args t1 m a va ra bres rel fresh oa ha hr ih =
+    seq_go ct args t1 m a.0 a.2 a.1 bres
+      (λ value. bind (annotated ty value) λ settled. eval_block ((name, settled) ∷ env) rest) ra oa
+      (λ t2 hx fr2 sv rs.
+        let an = annot_sound args t2 ty a.1 va sv ha rs in
+        tr_cast ct args t2 a.2 ra ra _ _ refl (grind (an.1))
+          (ih ((name, va) ∷ nenv) ((name, an.0) ∷ env) t2 a.2
+            (rel_cons args t2 nenv env name va an.0
+              (rel_stable args a.0 t1 m t2 a.2 fresh hx nenv env rel) an.2)
+            fr2 ra hr))
+
+pub bind_ext : (res : Result SV) (f g : SV → Result SV) → ((s : SV) → f s ≡ g s) → bind res f ≡ bind res g
+bind_ext (ok s) f g h = h s
+bind_ext faulted f g h = refl
+bind_ext unsupported f g h = refl
+
+pub choose_bind : (test : SV) (x y : Result SV) (k : SV → Result SV) →
+    bind (choose test x y) k ≡ choose test (bind x k) (bind y k)
+choose_bind (typed (bool Bool.true)) x y k = refl
+choose_bind (typed (bool Bool.false)) x y k = refl
+choose_bind test x y k = grind
+
+pub letif_eq : (res : Result SV) (x y : Result SV) (k : SV → Result SV) →
+    bind (bind res (λ test. choose test x y)) k ≡ bind res (λ test. choose test (bind x k) (bind y k))
+letif_eq (ok s) x y k = choose_bind s x y k
+letif_eq faulted x y k = refl
+letif_eq unsupported x y k = refl
+
+pub tail_letif : (ct : CoreType) (pattern : Ast Sort.pat) (ty : Ast (Sort.maybe Sort.type)) (test : Ast Sort.expr)
+    (on_true on_false rest : Ast (Sort.many Sort.statement)) (nenv : NEnv) (env : Env) (args : List Value)
+    (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+    norm_tail ct nenv n
+      (Ast.cons
+        (Ast.let_statement pattern ty
+          (Ast.some (Ast.if_else test on_true (Ast.some (Ast.block on_false)))) Ast.none) rest) ≡ some tr →
+    TailIH ct rest args →
+    TR ct args t n tr
+      (eval_block env
+        (Ast.cons
+          (Ast.let_statement pattern ty
+            (Ast.some (Ast.if_else test on_true (Ast.some (Ast.block on_false)))) Ast.none) rest))
+tail_letif ct pattern ty test on_true on_false rest nenv env args t n rel fresh tr h ih =
+    let s1 = then_some (bound_name pattern)
+      (λ name. then_option (norm_expr nenv n test) λ x. then_option (cond_opd x.1) λ o.
+        then_option (norm_block nenv x.2 on_true) λ a. then_option (norm_block nenv x.2 on_false) λ b.
+          then_option (norm_annotated ty a.1) λ va. then_option (norm_annotated ty b.1) λ vb.
+            then_option (norm_tail ct ((name, va) ∷ nenv) a.2 rest) λ ra.
+              then_option (norm_tail ct ((name, vb) ∷ nenv) b.2 rest) λ rb.
+                some (branch x.0 o (prepend a.0 ra) (prepend b.0 rb))) tr h in
+    let s2 = then_some (norm_expr nenv n test)
+      (λ x. then_option (cond_opd x.1) λ o.
+        then_option (norm_block nenv x.2 on_true) λ a. then_option (norm_block nenv x.2 on_false) λ b.
+          then_option (norm_annotated ty a.1) λ va. then_option (norm_annotated ty b.1) λ vb.
+            then_option (norm_tail ct ((s1.0, va) ∷ nenv) a.2 rest) λ ra.
+              then_option (norm_tail ct ((s1.0, vb) ∷ nenv) b.2 rest) λ rb.
+                some (branch x.0 o (prepend a.0 ra) (prepend b.0 rb))) tr s1.2 in
+    let s3 = then_some (cond_opd s2.0.1)
+      (λ o. then_option (norm_block nenv s2.0.2 on_true) λ a. then_option (norm_block nenv s2.0.2 on_false) λ b.
+        then_option (norm_annotated ty a.1) λ va. then_option (norm_annotated ty b.1) λ vb.
+          then_option (norm_tail ct ((s1.0, va) ∷ nenv) a.2 rest) λ ra.
+            then_option (norm_tail ct ((s1.0, vb) ∷ nenv) b.2 rest) λ rb.
+              some (branch s2.0.0 o (prepend a.0 ra) (prepend b.0 rb))) tr s2.2 in
+    let s4 = then_some (norm_block nenv s2.0.2 on_true)
+      (λ a. then_option (norm_block nenv s2.0.2 on_false) λ b.
+        then_option (norm_annotated ty a.1) λ va. then_option (norm_annotated ty b.1) λ vb.
+          then_option (norm_tail ct ((s1.0, va) ∷ nenv) a.2 rest) λ ra.
+            then_option (norm_tail ct ((s1.0, vb) ∷ nenv) b.2 rest) λ rb.
+              some (branch s2.0.0 s3.0 (prepend a.0 ra) (prepend b.0 rb))) tr s3.2 in
+    let s5 = then_some (norm_block nenv s2.0.2 on_false)
+      (λ b. then_option (norm_annotated ty s4.0.1) λ va. then_option (norm_annotated ty b.1) λ vb.
+        then_option (norm_tail ct ((s1.0, va) ∷ nenv) s4.0.2 rest) λ ra.
+          then_option (norm_tail ct ((s1.0, vb) ∷ nenv) b.2 rest) λ rb.
+            some (branch s2.0.0 s3.0 (prepend s4.0.0 ra) (prepend b.0 rb))) tr s4.2 in
+    let s6 = then_some (norm_annotated ty s4.0.1)
+      (λ va. then_option (norm_annotated ty s5.0.1) λ vb.
+        then_option (norm_tail ct ((s1.0, va) ∷ nenv) s4.0.2 rest) λ ra.
+          then_option (norm_tail ct ((s1.0, vb) ∷ nenv) s5.0.2 rest) λ rb.
+            some (branch s2.0.0 s3.0 (prepend s4.0.0 ra) (prepend s5.0.0 rb))) tr s5.2 in
+    let s7 = then_some (norm_annotated ty s5.0.1)
+      (λ vb. then_option (norm_tail ct ((s1.0, s6.0) ∷ nenv) s4.0.2 rest) λ ra.
+        then_option (norm_tail ct ((s1.0, vb) ∷ nenv) s5.0.2 rest) λ rb.
+          some (branch s2.0.0 s3.0 (prepend s4.0.0 ra) (prepend s5.0.0 rb))) tr s6.2 in
+    let s8 = then_some (norm_tail ct ((s1.0, s6.0) ∷ nenv) s4.0.2 rest)
+      (λ ra. then_option (norm_tail ct ((s1.0, s7.0) ∷ nenv) s5.0.2 rest) λ rb.
+        some (branch s2.0.0 s3.0 (prepend s4.0.0 ra) (prepend s5.0.0 rb))) tr s7.2 in
+    let s9 = then_some (norm_tail ct ((s1.0, s7.0) ∷ nenv) s5.0.2 rest)
+      (λ rb. some (branch s2.0.0 s3.0 (prepend s4.0.0 s8.0) (prepend s5.0.0 rb))) tr s8.2 in
+    let oc = cast_nsv args t n s2.0.0 s2.0.2 s2.0.1 (ntyped s3.0) (eval_expr env test) (cond_unpack s2.0.1 s3.0 s3.1)
+      (expr_sound test nenv env args t n rel fresh s2.0 s2.1) in
+    let kont : SV → Result SV = (λ value. bind (annotated ty value) λ settled. eval_block ((s1.0, settled) ∷ env) rest) in
+    tr_cast ct args t n (branch s2.0.0 s3.0 (prepend s4.0.0 s8.0) (prepend s5.0.0 s9.0)) tr _ _ (grind (s9.2))
+      (grind (s1.1, letif_eq (eval_expr env test) (eval_block env on_true) (eval_block env on_false) kont))
+      (if_go ct args t n s2.0.0 s2.0.2 s3.0 (eval_expr env test)
+        (bind (eval_block env on_true) kont) (bind (eval_block env on_false) kont)
+        (prepend s4.0.0 s8.0) (prepend s5.0.0 s9.0) oc
+        (λ t1 hx fr1.
+          arm_go ct ty s1.0 rest nenv env args t1 s2.0.2 s4.0 s6.0 s8.0 (eval_block env on_true)
+            (rel_stable args s2.0.0 t n t1 s2.0.2 fresh hx nenv env rel) fr1
+            (block_sound on_true nenv env args t1 s2.0.2 (rel_stable args s2.0.0 t n t1 s2.0.2 fresh hx nenv env rel) fr1 s4.0 s4.1)
+            s6.1 s8.1 ih)
+        (λ t1 hx fr1.
+          arm_go ct ty s1.0 rest nenv env args t1 s2.0.2 s5.0 s7.0 s9.0 (eval_block env on_false)
+            (rel_stable args s2.0.0 t n t1 s2.0.2 fresh hx nenv env rel) fr1
+            (block_sound on_false nenv env args t1 s2.0.2 (rel_stable args s2.0.0 t n t1 s2.0.2 fresh hx nenv env rel) fr1 s5.0 s5.1)
+            s7.1 s9.1 ih))
+
+abbrev mutual
+  pub tail_sound : (stmts : Ast (Sort.many Sort.statement)) (ct : CoreType) (nenv : NEnv) (env : Env)
+      (args : List Value) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+      norm_tail ct nenv n stmts ≡ some tr → TR ct args t n tr (eval_block env stmts)
+  tail_sound (Ast.cons (Ast.evaluate e semi) rest) ct nenv env args t n rel fresh tr h =
+      tail_eval ct e semi rest nenv env args t n rel fresh tr h
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_expr_sound e ct nenv' env' args t1 n1 rel1 fr1 y hy)
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_sound rest ct nenv' env' args t1 n1 rel1 fr1 y hy)
+  tail_sound
+      (Ast.cons
+        (Ast.let_statement pattern ty
+          (Ast.some (Ast.if_else test on_true (Ast.some (Ast.block on_false)))) Ast.none) rest)
+      ct nenv env args t n rel fresh tr h =
+      tail_letif ct pattern ty test on_true on_false rest nenv env args t n rel fresh tr h
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_sound rest ct nenv' env' args t1 n1 rel1 fr1 y hy)
+  tail_sound (Ast.cons (Ast.let_statement pattern ty (Ast.some e) Ast.none) rest) ct nenv env args t n rel fresh tr h =
+      tail_let ct pattern ty e rest nenv env args t n rel fresh tr h
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_sound rest ct nenv' env' args t1 n1 rel1 fr1 y hy)
+  tail_sound stmts ct nenv env args t n rel fresh tr h = grind
+
+  pub tail_expr_sound : (e : Ast Sort.expr) (ct : CoreType) (nenv : NEnv) (env : Env)
+      (args : List Value) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+      norm_tail_expr ct nenv n e ≡ some tr → TR ct args t n tr (eval_expr env e)
+  tail_expr_sound (Ast.if_else test on_true on_false) ct nenv env args t n rel fresh tr h =
+      tail_if ct test on_true on_false nenv env args t n rel fresh tr h
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_sound on_true ct nenv' env' args t1 n1 rel1 fr1 y hy)
+        (λ nenv' env' t1 n1 rel1 fr1 y hy. tail_else_sound on_false ct nenv' env' args t1 n1 rel1 fr1 y hy)
+  tail_expr_sound (Ast.block statements) ct nenv env args t n rel fresh tr h =
+      tail_sound statements ct nenv env args t n rel fresh tr h
+  tail_expr_sound e ct nenv env args t n rel fresh tr h = tail_leaf ct e nenv env args t n rel fresh tr h
+
+  pub tail_else_sound : (on_false : Ast (Sort.maybe Sort.expr)) (ct : CoreType) (nenv : NEnv) (env : Env)
+      (args : List Value) (t : Temps) (n : ℕ) → Rel args t nenv env → Fresh t n → (tr : Tree) →
+      norm_tail_else ct nenv n on_false ≡ some tr → TR ct args t n tr (eval_else env on_false)
+  tail_else_sound (Ast.some e) ct nenv env args t n rel fresh tr h =
+      tail_expr_sound e ct nenv env args t n rel fresh tr h
+  tail_else_sound on_false ct nenv env args t n rel fresh tr h = grind
