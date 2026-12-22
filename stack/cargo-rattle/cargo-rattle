@@ -2701,8 +2701,7 @@ def expand_alias(argv, commands, aliases):
 def run_gh(args, stdin=None):
     """Run `gh` (the user's own login) and return its output. Only `--submit` and
     the question who you are call it."""
-    # Windows looks for a bare name in the current folder first, and that can be a cloned project.
-    program = which_on_path("gh.exe") if IS_WINDOWS else "gh"
+    program = find_program("gh")  # never the current folder: a cloned project could supply it
     if program is None:
         raise Refusal("gh-missing", "the GitHub command line, `gh`, is not on PATH; "
                       "install it and sign in with `gh auth login`")
@@ -3136,8 +3135,11 @@ def run_bazel(args, cwd, capture=False):
     Output goes to the terminal unless `capture` is set. Bazelisk installed as `bazel` is the
     way that rattle/README.md asks for."""
     program = os.environ.get("BAZEL", "bazel")
+    found = find_program(program)
     try:
-        done = subprocess.run([program] + list(args), cwd=str(cwd), check=False,
+        if found is None:
+            raise FileNotFoundError(program)
+        done = subprocess.run([str(found)] + list(args), cwd=str(cwd), check=False,
                               stdout=subprocess.PIPE if capture else None,
                               stderr=subprocess.PIPE if capture else None,
                               text=True, encoding="utf-8", errors="replace")
@@ -5415,6 +5417,25 @@ def which_on_path(name):
         candidate = Path(entry) / name
         if candidate.is_file():
             return candidate
+    return None
+
+
+def find_program(name):
+    """The program `name` as an absolute path, or None. Every program that this script starts by
+    a name is found here and started by that path: a bare name is looked for by the system in
+    the current folder first on Windows, and in a relative entry of PATH on every system, and
+    the current folder can be a project that was cloned. A name with a folder in it (`$BAZEL` set
+    to a path) is the person's own choice and is used as it is, if it is a file. Only the
+    absolute folders of PATH are searched, and on Windows with the endings of PATHEXT."""
+    if os.path.dirname(name):
+        return Path(name) if Path(name).is_file() else None
+    endings = [""]
+    if IS_WINDOWS and not Path(name).suffix:
+        endings = [e.lower() for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(";") if e]
+    for ending in endings:
+        found = which_on_path(name + ending)
+        if found is not None and (IS_WINDOWS or os.access(found, os.X_OK)):
+            return found
     return None
 
 
