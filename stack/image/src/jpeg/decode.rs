@@ -16,6 +16,10 @@ use crate::{Error, Image, check_size};
 /// the limit stops a small file from making the reader pass over a large
 /// picture again and again.
 const MAX_SCANS: usize = 1000;
+/// The most blocks all scans together may pass over: 32 times those of the
+/// largest picture. A scan of a large picture can be a few bytes (runs of
+/// empty blocks), so the number of scans alone does not bound the work.
+const MAX_SCANNED_BLOCKS: usize = crate::MAX_PIXELS as usize / 2;
 /// The most blocks one MCU of an interleaved scan may hold (B.2.3).
 const MAX_MCU_BLOCKS: usize = 10;
 
@@ -96,6 +100,8 @@ struct Decoder<'a> {
     frame: Option<Frame>,
     meta: Meta,
     scans: usize,
+    /// The blocks those scans passed over.
+    scanned: usize,
 }
 
 /// The picture in `bytes`, a JPEG file.
@@ -114,6 +120,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Image, Error> {
         frame: None,
         meta: Meta::default(),
         scans: 0,
+        scanned: 0,
     };
     while decoder.segment()? {}
     decoder.finish()
@@ -337,6 +344,10 @@ impl<'a> Decoder<'a> {
                     Some(self.tables.quant[component.table].ok_or(Error::Invalid("missing quantisation table"))?);
             }
         }
+        self.scanned = self.scanned.saturating_add(scan_blocks(frame, &scan));
+        if self.scanned > MAX_SCANNED_BLOCKS {
+            return Err(Error::Invalid("too many scans"));
+        }
         let mut bits = Bits::new(self.data, self.pos);
         decode_scan(frame, &self.tables, &scan, &mut bits)?;
         self.pos = bits.pos;
@@ -444,6 +455,11 @@ fn parse_scan(frame: &Frame, tables: &Tables, body: &[u8]) -> Result<Scan, Error
         }
     }
     Ok(Scan { components, kind, start, end, shift: low })
+}
+
+/// How many blocks a scan passes over: those of its components.
+fn scan_blocks(frame: &Frame, scan: &Scan) -> usize {
+    scan.components.iter().map(|&(index, ..)| frame.components[index].blocks_across * frame.components[index].blocks_down).sum()
 }
 
 /// What a scan carries from block to block: the last DC coefficient of
