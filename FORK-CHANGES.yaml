@@ -12,6 +12,7 @@ rules:
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
+  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
   - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links"}
@@ -25,6 +26,12 @@ files:
   - {"path": "rattle/examples/zlib/benchmark/README.md", "change": "edited", "why": "Document the warm-up for large files (#90)"}
   - {"path": "rattle/examples/zlib/benchmark/codecs.js", "change": "edited", "why": "Read /proc/cpuinfo only when the rattle-assembly builds are asked for, so a saved report can be read on another machine"}
   - {"path": "rattle/examples/zlib/benchmark/time-batch.js", "change": "edited", "why": "Warm up even when every partner file is at least 12 MiB (#90)"}
+  - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
+  - {"path": "rattle/library/alloc/src/vec/gap.rt", "change": "edited", "why": "`neighbors_mut` says which two values it lends and what writing through them changes (#87)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Slice/Lender.antt", "change": "edited", "why": "The by-hand proof of `give_back` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/proofs/Unsafe/MaybeUninit.antt", "change": "edited", "why": "The by-hand proof of `as_mut_ptr` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/src/mem/maybe_uninit.rt", "change": "edited", "why": "`MaybeUninit::as_mut_ptr` says that the pointer it returns is the address of its argument (#87)"}
+  - {"path": "rattle/library/core/src/slice/disjoint/lender.rt", "change": "edited", "why": "`give_back` says that the lender it returns has no pieces left (#87)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237)"}
   - {"path": "rattle/library/std/src/net/dns/settings.rt", "change": "edited", "why": "Read a nameserver's zone as its scope id instead of skipping the line (#148, #105)"}
   - {"path": "rattle/library/std/src/os/unix.rt", "change": "edited", "why": "`pub mod process;` for `ExitStatusExt` (#237)"}
