@@ -294,7 +294,6 @@ Such a program can get a verdict, which is about the code that runs.
 - Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. A constant that holds one under a derived `PartialEq` is accepted as a pattern, and so may not match.
 - A `repr(transparent)` struct, or an `Option` of a reference, isn't passed as its field or a pointer is, so a call through a function pointer that was transmuted between such types passes garbage.
 - If nothing decides the type of `f()?`, it is `()` and not `!`.
-- A built-in derive that is imported under a derive macro's name, as by `use std::clone::Clone as Debug`, runs that macro.
 - A path such as `<&str>::name` or `<&Path>::name` runs the target's method in place of a trait's for the reference.
 - If a dependency implements another crate's trait for another crate's type, as in `impl From<Marker> for i32`, you get that impl only if you can reach one of the dependency's own types in it. So inference can settle on another impl.
 - A name that is ambiguous among a dependency's globs isn't exported, so a glob of that module doesn't hide an outer item with that name.

@@ -172,6 +172,23 @@ fn derived_trait<'a>(
     }
 }
 
+/// For a derive that runs a macro. Whether the module imports a trait that can be derived under that name, as by
+/// `use std::default::Default as Debug`. The name of a built-in derive can't be imported again.
+fn names_another(definitions: &Definitions, entry: &Declared<'_>, path: syntax::Path<'_>) -> bool
+    requires { HasTraits definitions.now.items }
+{
+    let Some(name) = path.as_ident() else {
+        return false;
+    };
+    let target = definitions
+        .names()
+        .first(entry.home.module, name.as_str(), Namespace::Types);
+    let Ok(Target::Item(id)) = target else {
+        return false;
+    };
+    matches!(definitions.items().find(id), Some(it) if is_derivable(it.lang()))
+}
+
 /// Whether it derives this trait itself, and no macro does. An unknown name is reported later.
 fn derives_itself<'s>(
     definitions: &'s Definitions,
@@ -356,6 +373,9 @@ fn push_written<'s>(
         has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded);
     for (position, &path) in bounded.iter().chain(unbounded.iter()).enumerate() {
         if position < bounded.len() && is_macro_derive(definitions, entry, path) {
+            if names_another(definitions, entry, path) {
+                return Err((path.span(), Error::RenamedDerive));
+            }
             continue;
         }
 
