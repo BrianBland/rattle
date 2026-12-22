@@ -46,20 +46,23 @@ for the duration of the call. The joined library has no executable-level proof.
 
 This example does not require a Python extension generator, NumPy, or a GPU.
 
-## DLPack zero-copy exchange
+## DLPack tensor exchange (zero-copy out, one copy in)
 
 `src/dlpack.rs` and `rattle_dlpack.py` add DLPack v0.8 (`DLManagedTensor`)
 import and export for CPU C-contiguous `float32` tensors:
 
-- `rattle_dlpack_squared_relu_alloc`: validates the input `DLTensor` (device,
-  dtype, shape, C-contiguous strides, `byte_offset`, alignment), computes
-  `relu(x) ** 2` in a fresh buffer, and returns a `DLManagedTensor` with a
+- `rattle_dlpack_squared_relu_alloc`: **zero-copy out, one copy in** —
+  validates the input `DLTensor` (device, dtype, shape, C-contiguous strides,
+  `byte_offset` overflow, and 4-byte alignment), copies the input into a fresh
+  buffer, computes `relu(x) ** 2`, and returns a `DLManagedTensor` with a
   deleter callback that PyTorch (`torch.from_dlpack`) or NumPy
-  (`np.from_dlpack`) calls with zero extra copy.
-- `rattle_dlpack_squared_relu_inplace`: applies `rattle_squared_relu` directly
-  to the buffer described by a `DLManagedTensor` (including sliced views with
-  a nonzero `byte_offset`). Because DLPack v0.8 has no read-only flag, the
-  caller must ensure the buffer is writable.
+  (`np.from_dlpack`) consumes with no extra copy. Because DLPack v0.8 carries
+  no buffer size, ensuring `byte_offset + byte_len` stays inside the
+  underlying allocation is the caller's duty.
+- `rattle_dlpack_squared_relu_inplace`: **zero-copy** — applies
+  `rattle_squared_relu` directly to the buffer described by a `DLManagedTensor`
+  (including sliced views with a nonzero `byte_offset`). Because DLPack v0.8
+  has no read-only flag, the caller must ensure the buffer is writable.
 - `rattle_dlpack_live_allocations`: tracks live Rattle-owned
   `DLManagedTensor` allocations so tests verify zero leaks on both consumed
   and unconsumed capsules.

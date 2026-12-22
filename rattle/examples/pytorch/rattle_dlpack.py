@@ -3,6 +3,7 @@
 
 import ctypes
 from pathlib import Path
+import threading
 
 KDL_CPU = 1
 
@@ -12,6 +13,7 @@ DLPACK_ERR_DEVICE = 2
 DLPACK_ERR_DTYPE = 3
 DLPACK_ERR_LAYOUT = 4
 DLPACK_ERR_ALIGNMENT = 5
+DLPACK_ERR_ALLOC = 6
 
 _DLPACK_ERROR_MESSAGES = {
     DLPACK_ERR_NULL: "null pointer in DLPack tensor",
@@ -19,6 +21,7 @@ _DLPACK_ERROR_MESSAGES = {
     DLPACK_ERR_DTYPE: "DLPack tensor must have dtype float32 (1 lane)",
     DLPACK_ERR_LAYOUT: "DLPack tensor must be C-contiguous with valid shape and offset",
     DLPACK_ERR_ALIGNMENT: "DLPack tensor data pointer is not 4-byte aligned",
+    DLPACK_ERR_ALLOC: "failed to allocate DLPack output buffer",
 }
 
 
@@ -108,6 +111,8 @@ def _raise_for_code(code):
     msg = _DLPACK_ERROR_MESSAGES.get(code, f"DLPack error code {code}")
     if code == DLPACK_ERR_DTYPE:
         raise TypeError(msg)
+    if code == DLPACK_ERR_ALLOC:
+        raise MemoryError(msg)
     raise ValueError(msg)
 
 
@@ -139,6 +144,7 @@ class DLPackTensor:
     """Owns a Rattle-allocated DLManagedTensor until exported via __dlpack__."""
 
     def __init__(self, managed_addr):
+        self._lock = threading.Lock()
         self._managed_addr = int(managed_addr)
         managed_ptr = ctypes.cast(self._managed_addr, ctypes.POINTER(DLManagedTensor))
         self.data_ptr = managed_ptr.contents.dl_tensor.data or 0
@@ -149,10 +155,11 @@ class DLPackTensor:
     def __dlpack__(self, stream=None):
         if stream is not None:
             raise ValueError("CPU DLPack tensors do not support a stream argument")
-        if not self._managed_addr:
-            raise BufferError("DLPackTensor was already consumed")
-        managed_addr = self._managed_addr
-        self._managed_addr = 0
+        with self._lock:
+            if not self._managed_addr:
+                raise BufferError("DLPackTensor was already consumed")
+            managed_addr = self._managed_addr
+            self._managed_addr = 0
         return _PyCapsule_New(
             ctypes.c_void_p(managed_addr),
             b"dltensor",
@@ -160,9 +167,18 @@ class DLPackTensor:
         )
 
     def __del__(self):
-        managed_addr = getattr(self, "_managed_addr", 0)
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            managed_addr = getattr(self, "_managed_addr", 0)
+            if managed_addr:
+                self._managed_addr = 0
+                _call_deleter(managed_addr)
+            return
+        with lock:
+            managed_addr = getattr(self, "_managed_addr", 0)
+            if managed_addr:
+                self._managed_addr = 0
         if managed_addr:
-            self._managed_addr = 0
             _call_deleter(managed_addr)
 
 

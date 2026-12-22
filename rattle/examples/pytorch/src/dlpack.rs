@@ -17,6 +17,7 @@ pub const DLPACK_ERR_DEVICE: i32 = 2;
 pub const DLPACK_ERR_DTYPE: i32 = 3;
 pub const DLPACK_ERR_LAYOUT: i32 = 4;
 pub const DLPACK_ERR_ALIGNMENT: i32 = 5;
+pub const DLPACK_ERR_ALLOC: i32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,8 +208,12 @@ pub unsafe extern "C" fn rattle_dlpack_squared_relu_alloc(
         Err(code) => return code,
     };
 
-    let mut data: Vec<f32> = vec![0.0_f32; numel];
+    let mut data: Vec<f32> = Vec::new();
     if numel > 0 {
+        if data.try_reserve_exact(numel).is_err() {
+            return DLPACK_ERR_ALLOC;
+        }
+        data.resize(numel, 0.0_f32);
         // SAFETY: validated aligned, contiguous source buffer of `numel` elements,
         // and freshly allocated destination buffer of `numel` elements.
         unsafe {
@@ -218,9 +223,12 @@ pub unsafe extern "C" fn rattle_dlpack_squared_relu_alloc(
     }
 
     let ndim = tensor.ndim as usize;
-    let mut shape: Vec<i64> = Vec::with_capacity(ndim);
-    let mut strides: Vec<i64> = Vec::with_capacity(ndim);
+    let mut shape: Vec<i64> = Vec::new();
+    let mut strides: Vec<i64> = Vec::new();
     if ndim > 0 {
+        if shape.try_reserve_exact(ndim).is_err() || strides.try_reserve_exact(ndim).is_err() {
+            return DLPACK_ERR_ALLOC;
+        }
         // SAFETY: validate_cpu_f32_contiguous verified tensor.shape is non-null for ndim > 0.
         let src_shape = unsafe { core::slice::from_raw_parts(tensor.shape, ndim) };
         shape.extend_from_slice(src_shape);
@@ -285,6 +293,8 @@ pub unsafe extern "C" fn rattle_dlpack_squared_relu_alloc(
 mod tests {
     use super::*;
 
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn f32_dtype() -> DLDataType {
         DLDataType {
             code: KDL_FLOAT,
@@ -310,6 +320,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_inputs() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut buf = [1.0_f32, -2.0, 3.0, 4.0];
         let mut shape = [2_i64, 2];
         let mut non_contig_strides = [1_i64, 2];
@@ -388,6 +399,7 @@ mod tests {
 
     #[test]
     fn alloc_and_deleter_lifecycle_and_byte_offset() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut buf = [99.0_f32, -2.0, 0.0, 3.0, -5.0];
         let mut shape = [3_i64];
         let mut strides = [1_i64];
@@ -419,6 +431,7 @@ mod tests {
 
     #[test]
     fn zero_d_scalar_and_empty_tensor() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut scalar = 4.0_f32;
         let scalar_t = DLTensor {
             data: (&mut scalar as *mut f32) as *mut c_void,
