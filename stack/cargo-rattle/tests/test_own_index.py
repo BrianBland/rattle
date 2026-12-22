@@ -67,6 +67,25 @@ class OurOwnPlaces(unittest.TestCase):
         self.assertEqual({h for h in hosts if h not in allowed and "." in h}, set(), hosts)
 
 
+class ReleaseTexts(unittest.TestCase):
+    """What goes into the downloadable packages (the READMEs, the text of BUILD-INFO.md and the scripts that make
+    them) points to this project, not to the one it was forked from. `LICENSE` and `NOTICE` keep their lines."""
+
+    def test_no_release_text_names_the_organization_or_the_domain_of_another_project(self):
+        folder = TOOL.parents[1] / "rattle" / "bootstrap"
+        if not folder.is_dir():
+            self.skipTest("a copy of stack/cargo-rattle alone")
+        found = []
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file() or "image" in path.relative_to(folder).parts[:1]:
+                continue
+            text = path.read_bytes().decode("utf-8", "replace").lower()
+            for number, line in enumerate(text.split("\n"), 1):
+                if OLD_ORG in line or OLD_HOST in line:
+                    found.append("%s:%d" % (path.relative_to(folder).as_posix(), number))
+        self.assertEqual(found, [])
+
+
 class NoIndexYet(test_publish.Case):
     """The index repository does not exist: its config.json is a 404."""
 
