@@ -6001,7 +6001,7 @@ _LOOKS_TRUSTED = re.compile(r"^(trusted|verified|proved|proven|assume\w*|axiom\w
 _NOT_FOREIGN = ("Rattle",)  # `extern "Rattle"` is defined in Rattle, by another crate
 _TRUSTED_BASE = ("the compiler, the proof checker and the standard library's contracts "
                  "(rattle/docs/THREAT_MODEL.md)")
-_TOKEN = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\S')
+_LEXEME = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\S')
 
 
 def _blank(text):
@@ -6082,15 +6082,27 @@ class _Scan:
         self.files = 0
 
 
-def _module_file(parent, name, root_like):
-    """The file of `mod NAME;` written in PARENT, or None. A module of lib.rt, main.rt or mod.rt
-    has its children beside it, and one of foo.rt in foo/."""
-    folder = parent.parent if root_like else parent.parent / parent.stem
-    for candidate in (folder / (name + ".rt"), folder / (name + ".rs"),
-                      folder / name / "mod.rt", folder / name / "mod.rs"):
-        if candidate.is_file():
-            return candidate
-    return None
+def _module_file(folder, name):
+    """(file, why): the file of `mod NAME;` in a module whose children are in FOLDER, as the compiler
+    finds it (`children_of` in driver/src/modules/paths.rt, `file_in` in driver/src/modules.rt): the
+    children of a module are always in the folder with its name, and only the crate's root has them
+    beside it; the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. More than
+    one of them is an error of the compiler, so there is no file then, and WHY names them. A file counts
+    only if a listing of its folder has exactly its name (a disk may ignore case), and is no link."""
+    found = []
+    for rel in (name + ".rt", name + ".rs", name + "/mod.rs"):
+        place = folder / rel
+        try:
+            names = os.listdir(place.parent)
+        except OSError:
+            continue
+        if place.name in names and not place.is_symlink() and place.is_file():
+            found.append(place)
+    if len(found) > 1:
+        return None, "has two files, which the compiler refuses, so none is read: %s" % (" and ".join(
+            "`%s`" % p.relative_to(folder.parent).as_posix() if _under(p, folder.parent) else str(p)
+            for p in found))
+    return (found[0] if found else None), None
 
 
 def _impl_label(head):
@@ -6132,7 +6144,7 @@ def _impl_spelling(head):
 
 
 def _doubt_of(body):
-    """Why an attribute (its tokens) means that the compiler may not have seen the item as written,
+    """Why an attribute (its lexemes) means that the compiler may not have seen the item as written,
     or None. `cfg(test)` is not one: a test is counted apart. Rattle takes only `cfg(test)` in a `.rt`
     file, but a `.rs` file takes any condition, so a function there may be left out."""
     text = "".join(body)
@@ -6149,7 +6161,7 @@ def _scan_crate(crate, root_folder):
     scan = _Scan(crate)
     seen = set()
 
-    def read(file, path, defaults, in_test=False, trail=(), doubt=()):
+    def read(file, folder, path, defaults, in_test=False, trail=(), doubt=()):
         if file in seen:
             return
         seen.add(file)
@@ -6159,9 +6171,9 @@ def _scan_crate(crate, root_folder):
             scan.problems.append("%s: %s" % (file, e))
             return
         scan.files += 1
-        _scan_text(scan, file, text, path, defaults, root_folder, read, in_test, trail, doubt)
+        _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test, trail, doubt)
 
-    read(crate.root, [crate.name], set())
+    read(crate.root, crate.root.parent, [crate.name], set())
     count = {}
     for fn in scan.functions:
         count[fn.spelling] = count.get(fn.spelling, 0) + 1
@@ -6171,25 +6183,24 @@ def _scan_crate(crate, root_folder):
     return scan
 
 
-def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file, trail=(), doubt=()):
+def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test_file, trail=(), doubt=()):
     rel = file.relative_to(root_folder).as_posix() if _under(file, root_folder) else file.as_posix()
     blanked = _blank(text)
-    tokens, line, last = [], 1, 0
-    for match in _TOKEN.finditer(blanked):
+    lexemes, line, last = [], 1, 0
+    for match in _LEXEME.finditer(blanked):
         line += blanked.count("\n", last, match.start())
         last = match.start()
-        tokens.append((match.group(), line))
+        lexemes.append((match.group(), line))
     is_rs = file.suffix == ".rs"
-    root_like = file.stem in ("lib", "main", "mod")
-    n = len(tokens)
+    n = len(lexemes)
 
     def skip_balanced(i):
-        """Index after the group that opens at tokens[i] ({, ( or [)."""
+        """Index after the group that opens at lexemes[i] ({, ( or [)."""
         pairs = {"{": "}", "(": ")", "[": "]"}
-        stack = [pairs[tokens[i][0]]]
+        stack = [pairs[lexemes[i][0]]]
         i += 1
         while i < n and stack:
-            t = tokens[i][0]
+            t = lexemes[i][0]
             if t in pairs:
                 stack.append(pairs[t])
             elif t == stack[-1]:
@@ -6200,14 +6211,14 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
     def skip_item(i):
         """Index after an item that this scan does not look into."""
         while i < n:
-            t = tokens[i][0]
+            t = lexemes[i][0]
             if t == ";":
                 return i + 1
             if t in "([":
                 i = skip_balanced(i)
             elif t == "{":
                 i = skip_balanced(i)
-                if i < n and tokens[i][0] == ";":
+                if i < n and lexemes[i][0] == ";":
                     i += 1
                 return i
             elif t == "}":
@@ -6221,7 +6232,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
         index after the item."""
         j = i
         while j < n:
-            t = tokens[j][0]
+            t = lexemes[j][0]
             if t in ("(", "["):
                 j = skip_balanced(j)
                 continue
@@ -6229,7 +6240,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
                 fn.has_body = False
                 return j + 1
             if t == "{":
-                near = tokens[max(j - 4, 0):j]
+                near = lexemes[max(j - 4, 0):j]
                 words = [x[0] for x in near]
                 kw = None
                 for k in range(len(words) - 1, -1, -1):
@@ -6249,61 +6260,63 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
         return j
 
     def attributes(i):
-        """The outer attributes at tokens[i]: (names, inner names, index after them)."""
+        """The outer attributes at lexemes[i]: (names, inner names, index after them)."""
         outer, inner = [], []
-        while i < n and tokens[i][0] == "#":
+        while i < n and lexemes[i][0] == "#":
             j = i + 1
-            is_inner = j < n and tokens[j][0] == "!"
+            is_inner = j < n and lexemes[j][0] == "!"
             if is_inner:
                 j += 1
-            if j >= n or tokens[j][0] != "[":
+            if j >= n or lexemes[j][0] != "[":
                 break
             end = skip_balanced(j)
-            body = [x[0] for x in tokens[j + 1:end - 1]]
+            body = [x[0] for x in lexemes[j + 1:end - 1]]
             (inner if is_inner else outer).append(body)
             i = end
         return outer, inner, i
 
-    def items(i, path, flags, in_test, until_brace, trail, doubt):
+    def items(i, folder, path, flags, in_test, until_brace, trail, doubt):
         while i < n:
-            if tokens[i][0] == "}":
+            if lexemes[i][0] == "}":
                 return i + 1 if until_brace else i
             outer, inner, i = attributes(i)
             for body in inner:
+                if body[:2] == ["cfg", "("] and "test" in body and "not" not in body:
+                    in_test = True  # `#![cfg(test)]`: the whole file or module is for tests
                 if _doubt_of(body):
                     doubt = doubt + (_doubt_of(body) + " on the file or module",)
                 if body and body[0] in _MARKS and body[1:] != ["(", "derives", ")"]:
                     flags.add(body[0])
                 if body and body[0] == "partial":
                     flags.discard("total")
-            if i >= n or tokens[i][0] == "}":
+            if i >= n or lexemes[i][0] == "}":
                 continue
             names = [b[0] for b in outer if b]
             here = tuple(d for d in (_doubt_of(b) for b in outer) if d)
             cfg_test = any(b[:2] == ["cfg", "("] and "test" in b and "not" not in b for b in outer)
             marks = [m for m in _MARKS if m in names]
-            while i < n and tokens[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
+            while i < n and lexemes[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
                                              "extern", "("):
-                if tokens[i][0] == "(":  # `pub(crate)`
+                if lexemes[i][0] == "(":  # `pub(crate)`
                     i = skip_balanced(i)
                     continue
-                if tokens[i][0] == "extern":
+                if lexemes[i][0] == "extern":
                     break
                 i += 1
-            word = tokens[i][0] if i < n else ""
+            word = lexemes[i][0] if i < n else ""
             if word == "extern":
                 j = i + 1
                 abi = "C"
-                if j < n and tokens[j][0].startswith('"'):
-                    abi, j = tokens[j][0].strip('"'), j + 1
-                if j < n and tokens[j][0] == "{":
+                if j < n and lexemes[j][0].startswith('"'):
+                    abi, j = lexemes[j][0].strip('"'), j + 1
+                if j < n and lexemes[j][0] == "{":
                     # An extern block: each `fn` in it is declared here and defined elsewhere.
                     i = foreign_block(j, path, abi)
                     continue
                 i = j  # `extern "C" fn name() {..}` is defined here, so it reads as a fn
-                word = tokens[i][0] if i < n else ""
+                word = lexemes[i][0] if i < n else ""
             if word == "fn" and i + 1 < n:
-                name, line = tokens[i + 1][0], tokens[i + 1][1]
+                name, line = lexemes[i + 1][0], lexemes[i + 1][1]
                 fn = _Function(name, path + [name], rel, line)
                 fn.spelling = "-".join(list(trail) + [name])
                 fn.doubts = list(doubt + here)
@@ -6325,27 +6338,32 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
                     scan.functions.append(fn)
                 continue
             if word == "mod" and i + 1 < n:
-                name = tokens[i + 1][0]
-                if i + 2 < n and tokens[i + 2][0] == "{":
-                    i = items(i + 3, path + [name], set(flags), in_test or cfg_test, True,
+                name = lexemes[i + 1][0]
+                # a `.rs` file may move a module with `#[path]`; a `.rt` file's is ignored by the compiler
+                moved = is_rs and any(b[:1] == ["path"] for b in outer)
+                inner_folder = None if (moved or folder is None) else folder / name
+                if i + 2 < n and lexemes[i + 2][0] == "{":
+                    i = items(i + 3, inner_folder, path + [name], set(flags), in_test or cfg_test, True,
                               trail + (name,), doubt + here)
                 else:
-                    found = _module_file(file, name, root_like)
+                    found, why = (None, "has a `#[path]`, which this scan does not follow") if moved else (
+                        (None, "its folder is not known") if folder is None else _module_file(folder, name))
                     if found is None:
-                        scan.problems.append("%s:%d: no file for `mod %s;`" % (rel, tokens[i][1], name))
+                        scan.problems.append("%s:%d: %s" % (rel, lexemes[i][1], "`mod %s;` %s" % (name, why)
+                                                          if why else "no file for `mod %s;`" % name))
                     else:
-                        read(found, path + [name], set(flags), in_test or cfg_test, trail + (name,),
-                             doubt + here)
+                        read(found, inner_folder, path + [name], set(flags), in_test or cfg_test,
+                             trail + (name,), doubt + here)
                     i = skip_item(i)
                 continue
             if word in ("impl", "trait"):
                 j = i + 1
-                while j < n and tokens[j][0] not in ("{", ";"):
+                while j < n and lexemes[j][0] not in ("{", ";"):
                     j += 1
-                label = _impl_label([x[0] for x in tokens[i:j]])
-                if j < n and tokens[j][0] == "{":
-                    i = items(j + 1, path + [label], set(flags), in_test or cfg_test, True,
-                              trail + (_impl_spelling([x[0] for x in tokens[i:j]]),), doubt + here)
+                label = _impl_label([x[0] for x in lexemes[i:j]])
+                if j < n and lexemes[j][0] == "{":
+                    i = items(j + 1, folder, path + [label], set(flags), in_test or cfg_test, True,
+                              trail + (_impl_spelling([x[0] for x in lexemes[i:j]]),), doubt + here)
                 else:
                     i = j + 1
                 continue
@@ -6353,7 +6371,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
                 scan.macros += 1
                 i = skip_item(i)
                 continue
-            if i + 1 < n and tokens[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
+            if i + 1 < n and lexemes[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
                 scan.macros += 1  # a call at item level may write functions
                 i = skip_item(i)
                 continue
@@ -6361,12 +6379,12 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
         return i
 
     def foreign_block(i, path, abi):
-        """The `fn`s of the extern block that opens at tokens[i]. Returns the index after it."""
+        """The `fn`s of the extern block that opens at lexemes[i]. Returns the index after it."""
         end = skip_balanced(i)
         j = i + 1
         while j < end - 1:
-            if tokens[j][0] == "fn" and j + 1 < end:
-                name, line = tokens[j + 1][0], tokens[j + 1][1]
+            if lexemes[j][0] == "fn" and j + 1 < end:
+                name, line = lexemes[j + 1][0], lexemes[j + 1][1]
                 fn = _Function(name, path + [name], rel, line)
                 fn.kind, fn.abi, fn.has_body = "foreign", abi, False
                 if abi not in _NOT_FOREIGN:  # `extern "Rattle"` is defined in a crate below
@@ -6374,7 +6392,7 @@ def _scan_text(scan, file, text, path, defaults, root_folder, read, in_test_file
             j += 1
         return end
 
-    items(0, path, defaults, in_test_file, False, tuple(trail), tuple(doubt))
+    items(0, folder, path, defaults, in_test_file, False, tuple(trail), tuple(doubt))
 
 
 def _shown(path, folder):
@@ -6411,7 +6429,7 @@ def _proof_input_files(name, folder):
 
 
 def _manifest_files(project, names):
-    """{key: path}: the manifests that say which crates there are, what they need and how they are set,
+    """{slot: path}: the manifests that say which crates there are, what they need and how they are set,
     for the crates NAMES: the manifest of each one's package and of the project."""
     folders = [project.package.folder] + [project.crates[n].package.folder for n in names]
     found = {}
@@ -6445,9 +6463,9 @@ def _sum_of(path):
         return None
 
 
-def _wording(key):
-    """How a key of the record reads in a sentence."""
-    where, _, rel = key.partition(":")
+def _wording(slot):
+    """How a slot of the record reads in a sentence."""
+    where, _, rel = slot.partition(":")
     return "`%s`" % rel if where == "manifest" else "`%s` of the crate `%s`" % (rel, where)
 
 
@@ -6478,13 +6496,13 @@ def _load_record(target):
 
 def _differs(recorded, now):
     """The first difference between the sums in RECORDED and the files NOW, as a sentence, or None."""
-    for key in sorted(set(recorded) & set(now)):
-        if _sum_of(now[key]) != recorded[key]:
-            return "%s changed after the proof" % _wording(key)
-    for key in sorted(set(now) - set(recorded)):
-        return "%s was added after the proof" % _wording(key)
-    for key in sorted(set(recorded) - set(now)):
-        return "%s was removed after the proof" % _wording(key)
+    for slot in sorted(set(recorded) & set(now)):
+        if _sum_of(now[slot]) != recorded[slot]:
+            return "%s changed after the proof" % _wording(slot)
+    for slot in sorted(set(now) - set(recorded)):
+        return "%s was added after the proof" % _wording(slot)
+    for slot in sorted(set(recorded) - set(now)):
+        return "%s was removed after the proof" % _wording(slot)
     return None
 
 

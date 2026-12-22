@@ -576,6 +576,82 @@ class StatusTests(ProveBase):
         states = self.trap({}, ["good", "main", "ghost"])
         self.assertEqual(states, {"app::good": "proved", "app::main": "no-contract"})
 
+    # --- the file of a module is the compiler's: children in the folder of the module's name
+
+    FALSE_F = "#[total]\npub fn f() -> u8 ensures { result \u2261 9 } { 1 }\n"
+    TRUE_F = "#[total]\npub fn f() -> u8 ensures { result \u2261 1 } { 1 }\n"
+
+    def functions(self):
+        return {f["name"]: (f["state"], f["file"]) for c in self.report()["crates"] for f in c["functions"]}
+
+    def main_with(self, line):
+        return self.GOOD + line + "\n#[unconfined]\nfn main() {}\n"
+
+    def test_a_module_in_an_inline_module_is_read_from_the_folder_of_its_parent(self):
+        # real run: the compiler read src/a/b.rt, and never src/b.rt, which has the false contract
+        for names in ("scan", ["good", "main", "a-b-f"]):
+            with self.subTest(list=names):
+                found = self.trap({"src/main.rt": self.main_with("mod a { pub mod b; }"),
+                                   "src/b.rt": self.FALSE_F, "src/a/b.rt": self.TRUE_F}, names)
+                self.assertEqual(self.functions()["app::a::b::f"], ("proved", "src/a/b.rt"))
+
+    def test_a_module_with_no_file_where_the_compiler_looks_is_not_read_from_elsewhere(self):
+        self.trap({"src/main.rt": self.main_with("mod a { pub mod b; }"), "src/b.rt": self.FALSE_F},
+                  ["good", "main"])
+        self.assertNotIn("app::a::b::f", self.functions())
+        self.assertIn("no file for `mod b;`", self.status())
+
+    def test_there_is_no_mod_rt_and_a_mod_rs_is_read_alone(self):
+        self.trap({"src/main.rt": self.main_with("mod m;"), "src/m/mod.rs": "pub fn f() {}\n",
+                   "src/m/mod.rt": self.FALSE_F}, ["good", "main", "m-f"])
+        self.assertEqual(self.functions()["app::m::f"], ("no-contract", "src/m/mod.rs"))
+
+    def test_the_children_of_a_file_called_lib_are_in_its_own_folder_unless_it_is_the_root(self):
+        # real run: src/m/lib/b.rt is read, and src/m/b.rt, with the false contract, is not
+        for names in ("scan", ["good", "main", "m-lib-b-f"]):
+            with self.subTest(list=names):
+                self.trap({"src/main.rt": self.main_with("mod m;"), "src/m.rt": "pub mod lib;\n",
+                           "src/m/lib.rt": "pub mod b;\n", "src/m/b.rt": self.FALSE_F,
+                           "src/m/lib/b.rt": self.TRUE_F}, names)
+                self.assertEqual(self.functions()["app::m::lib::b::f"], ("proved", "src/m/lib/b.rt"))
+
+    def test_a_module_with_two_candidate_files_is_read_from_neither_and_both_are_named(self):
+        # real run: the compiler refuses it; here a fixture list is enough
+        self.trap({"src/main.rt": self.main_with("mod b;"), "src/b.rt": self.TRUE_F, "src/b/mod.rs": "pub fn g() {}\n"},
+                  ["good", "main"])
+        self.assertNotIn("app::b::f", self.functions())
+        text = self.status()
+        self.assertIn("`mod b;` has two files", text)
+        self.assertIn("src/b.rt", text)
+        self.assertIn("src/b/mod.rs", text)
+
+    def test_a_file_name_of_other_case_is_not_the_modules_file(self):
+        self.trap({"src/main.rt": self.main_with("mod b;"), "src/B.rt": self.FALSE_F}, ["good", "main"])
+        self.assertNotIn("app::b::f", self.functions())
+        self.assertIn("no file for `mod b;`", self.status())
+
+    def test_a_link_is_not_read_as_the_modules_file(self):
+        (self.dir).mkdir(exist_ok=True)
+        write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}},
+                      {"src/main.rt": self.main_with("mod b;"), "other.rt": self.FALSE_F})
+        try:
+            os.symlink(self.dir / "other.rt", self.dir / "src" / "b.rt")
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        self.assertNotIn("app::b::f", self.functions())
+
+    def test_a_path_attribute_on_a_module_of_a_rs_file_is_not_followed(self):
+        self.trap({"src/main.rt": self.main_with("mod m;"), "src/m.rs": '#[path = "x"]\nmod inner {\n    pub mod z;\n}\n',
+                   "src/x/z.rs": "pub fn f() {}\n", "src/inner/z.rs": "pub fn f() {}\n"}, ["good", "main"])
+        self.assertNotIn("app::m::inner::z::f", self.functions())
+        self.assertIn("`mod z;` its folder is not known", self.status())
+
+    def test_with_no_list_a_function_under_an_inner_cfg_test_is_a_test_and_never_proved(self):
+        states = self.trap({"src/main.rt": self.main_with("mod b;"), "src/b.rt": "#![cfg(test)]\n" + self.FALSE_F},
+                           None)
+        self.assertNotIn("app::b::f", states)
+        self.assertEqual(self.report()["summary"]["tests"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
