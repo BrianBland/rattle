@@ -12,7 +12,7 @@ The page has no dates, because we promise none. What works today, feature by fea
 - A first program, built, run and timed against Rust ([the note](rattle/docs/hello-world-timing.md)).
 - A preview of the compiler for Windows. Its programs run, and nothing about them is proved ([Rattle on Windows](rattle/docs/windows.md)).
 - `cargo rattle`, the command half of a package manager ([stack/cargo-rattle](stack/cargo-rattle/README.md)).
-- A web stack in [`stack/`](stack/README.md). It is tested, and proofs cover only nine parts of `crypto`, and the request-head reader and the chunked decoder of `http`.
+- A web stack in [`stack/`](stack/README.md). It is tested, and proofs cover nine parts of `crypto` and the request-head reader and the chunked decoder of `http`.
 
 ## Now: the core
 
