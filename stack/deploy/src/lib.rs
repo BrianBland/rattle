@@ -23,6 +23,7 @@ pub mod cloud_run;
 pub mod container_apps;
 pub mod ecs;
 pub mod fly;
+pub mod iac;
 pub mod kubernetes;
 pub mod oci_container;
 pub mod registry;
