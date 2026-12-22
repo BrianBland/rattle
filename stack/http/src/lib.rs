@@ -22,4 +22,6 @@ mod negotiate_tests;
 #[cfg(test)]
 mod sfv_tests;
 #[cfg(test)]
+mod framing_cases;
+#[cfg(test)]
 mod tests;

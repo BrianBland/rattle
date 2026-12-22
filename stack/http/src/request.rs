@@ -101,7 +101,8 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
     let version = (read.major, read.minor);
     let request = Request { method: head[..read.method_end].to_string(), path, query, version, headers };
     // `head::read` has proved that the head has one reading of where its body ends. `Request::framing`, which a server
-    // calls later, is the older rule, and a head is taken only when the two agree.
+    // calls later, is proved to give that reading too (`framing/proofs/Agreement.antt`). That the fields were copied right
+    // above is not proved, so a head is taken only when the two agree.
     let proved = if read.chunked {
         Framing::Chunked
     } else {
@@ -141,11 +142,6 @@ pub(crate) fn parse_by_lines(input: &[u8]) -> Result<Parsed, Refused> {
 }
 
 impl Request {
-    /// The first header named `name`, ignoring case.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
-    }
-
     /// Whether the connection ends after this request: it is HTTP/1.0 (we
     /// never keep those) or some `Connection` field lists `close`, in any
     /// case, among others (RFC 9110 section 7.6.1).
@@ -190,34 +186,112 @@ impl Request {
             _ => Err(Refused::Malformed),
         }
     }
+}
 
-    /// How the body ends (RFC 9112 section 6.3). `Transfer-Encoding` is
-    /// taken only as one `chunked` in one field line, in HTTP/1.1, with no
-    /// `Content-Length`; each way to smuggle a second reading is refused.
-    pub fn framing(&self) -> Result<Framing, Refused> {
-        let mut codings = Vec::new();
-        for (name, value) in &self.headers {
-            if name.eq_ignore_ascii_case("transfer-encoding") {
-                codings.extend(value.split(',').map(|c| c.trim_matches(|c| c == ' ' || c == '\t')));
+// ---- proved: framing/src/framing.rt has this text, with contracts, up to the mark at its end
+fn codings_of(headers: &[(String, String)]) -> Vec<&[u8]> {
+    let mut codings = Vec::new();
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            split_into(value.as_bytes(), &mut codings);
+        }
+    }
+    codings
+}
+
+fn split_into<'a>(value: &'a [u8], codings: &mut Vec<&'a [u8]>) {
+    let mut rest = value;
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == b',' {
+            codings.push(trim_item(&rest[..i]));
+            rest = &rest[i + 1..];
+            i = 0;
+        } else {
+            i += 1;
+        }
+    }
+    codings.push(trim_item(rest));
+}
+
+fn trim_item(mut item: &[u8]) -> &[u8] {
+    while let [b' ' | b'\t', rest @ ..] = item {
+        item = rest;
+    }
+    while let [rest @ .., b' ' | b'\t'] = item {
+        item = rest;
+    }
+    item
+}
+
+fn all_digits(text: &[u8]) -> bool {
+    for &b in text {
+        if !b.is_ascii_digit() {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_chunked(coding: &[u8]) -> bool {
+    coding.eq_ignore_ascii_case(b"chunked")
+}
+
+fn has_empty(codings: &[&[u8]]) -> bool {
+    for c in codings {
+        if c.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+fn first_chunked(codings: &[&[u8]]) -> Option<usize> {
+    let mut i = 0;
+    while i < codings.len() {
+        if is_chunked(codings[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Request {
+    /// The first header named `name`, ignoring case.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        for (n, v) in &self.headers {
+            if n.eq_ignore_ascii_case(name) {
+                return Some(v.as_str());
             }
         }
+        None
+    }
+
+    /// How the body ends (RFC 9112 section 6.3). `Transfer-Encoding` is
+    /// taken only as one `chunked` in one field line, outside HTTP/1.0, with no
+    /// `Content-Length`; each way to smuggle a second reading is refused.
+    pub fn framing(&self) -> Result<Framing, Refused> {
+        let codings = codings_of(&self.headers);
         if codings.is_empty() {
-            return self.content_length().map(Framing::Length);
+            return match self.content_length() {
+                Ok(n) => Ok(Framing::Length(n)),
+                Err(refused) => Err(refused),
+            };
         }
         // Not allowed in HTTP/1.0, and a length beside it is a request that a
         // proxy may read the other way (section 6.1).
         if self.version == (1, 0) || self.header("content-length").is_some() {
             return Err(Refused::Malformed);
         }
-        let chunked = |c: &str| c.eq_ignore_ascii_case("chunked");
         // An empty item, or `chunked` not last (so also `chunked` twice; section 6.3).
-        if codings.iter().any(|c| c.is_empty())
-            || codings.iter().position(|c| chunked(c)).is_some_and(|i| i + 1 != codings.len())
+        if has_empty(&codings)
+            || first_chunked(&codings).is_some_and(|i| i + 1 != codings.len())
         {
             return Err(Refused::Malformed);
         }
         match codings.as_slice() {
-            [only] if chunked(only) => Ok(Framing::Chunked),
+            [only] if is_chunked(only) => Ok(Framing::Chunked),
             _ => Err(Refused::Unsupported),
         }
     }
@@ -229,7 +303,7 @@ impl Request {
             if !name.eq_ignore_ascii_case("content-length") {
                 continue;
             }
-            if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            if value.is_empty() || !all_digits(value.as_bytes()) {
                 return Err(Refused::Malformed);
             }
             let n: usize = value.parse().map_err(|_| Refused::Malformed)?;
@@ -241,6 +315,7 @@ impl Request {
         Ok(length.unwrap_or(0))
     }
 }
+// ---- end of the proved text
 
 /// RFC 9110 `token` characters, used by methods and header names.
 pub(crate) fn is_token(s: &str) -> bool {
@@ -296,4 +371,55 @@ fn header_line(line: &str) -> Result<(String, String), Refused> {
         return Err(Refused::Malformed);
     }
     Ok((name.to_string(), value.to_string()))
+}
+
+/// The tests that tie the text above, between its two marks, and the types that it uses to the proved ones:
+/// `framing/src/framing.rt` without its contracts. Not in `mod tests`, for the reason that `head::proved` gives.
+#[cfg(test)]
+mod proved {
+    use crate::head::proved::without_clauses;
+
+    #[test]
+    fn text_is_that_of_framing_rt() {
+        // Compare the marked live lines with the proved text after removing clauses. This catches accidental drift.
+        let here = include_str!("request.rs");
+        let begin = here.lines().position(|l| l.starts_with("// ---- proved: ")).expect("the first mark");
+        let end = here.lines().position(|l| l == "// ---- end of the proved text").expect("the mark at the end");
+        let live: Vec<&str> = here.lines().skip(begin + 1).take(end - begin - 1).collect();
+        let rt = include_str!("../framing/src/framing.rt");
+        let first = rt.find("#[total]\nfn codings_of(").expect("the first function");
+        // Before it stand only the three types, which the other test compares, and an import for the contracts.
+        let (mut types, mut in_type, mut others) = (0, false, Vec::new());
+        for line in rt[..first].lines().filter(|l| !l.is_empty() && !l.starts_with("//!")) {
+            if line.starts_with("#[derive(") {
+                types += 1;
+                in_type = true;
+            }
+            if !in_type {
+                others.push(line);
+            }
+            in_type &= line != "}";
+        }
+        assert_eq!((types, others), (3, vec!["ghost { from std.List use map };"]), "code that is not compared");
+        let proved = without_clauses(&rt[first..]);
+        for (i, (a, b)) in live.iter().zip(&proved).enumerate() {
+            assert_eq!(a, b, "line {} after the first mark differs from framing/src/framing.rt", i + 1);
+        }
+        assert_eq!(live.len(), proved.len(), "request.rs and framing/src/framing.rt have different lengths");
+    }
+
+    #[test]
+    fn types_are_those_of_framing_rt() {
+        // A type, from the line before its name, which has what it derives, to the brace that ends it, without comments.
+        let item = |text: &str, name: &str| -> Vec<String> {
+            let at = text.lines().position(|l| l == format!("{name} {{")).unwrap_or_else(|| panic!("no {name:?}"));
+            let lines = text.lines().skip(at - 1).take_while(|l| *l != "}");
+            lines.filter(|l| !l.trim_start().starts_with("//")).map(String::from).collect()
+        };
+        for name in ["pub struct Request", "pub enum Refused", "pub enum Framing"] {
+            let live = item(include_str!("request.rs"), name);
+            assert!(live[0].starts_with("#[derive(") && live.len() > 2, "{name} derives and has parts");
+            assert_eq!(live, item(include_str!("../framing/src/framing.rt"), name));
+        }
+    }
 }

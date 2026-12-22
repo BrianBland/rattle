@@ -483,15 +483,16 @@ pub fn read(text: &[u8], limit: usize) -> Option<Read> {
 /// The test that ties the rustc text above to the proved one: `src/head.rt` without its contracts. It is
 /// not in `mod tests`, which `stack/controls.py` reads for the failures that a planted bug causes.
 #[cfg(test)]
-mod proved {
+pub(crate) mod proved {
     /// `rt` without what rustc can't read: its header (comments that start `//!`, and blank lines), the
     /// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, and each
     /// `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
-    /// goes back to the line before.
-    fn without_clauses(rt: &str) -> Vec<String> {
+    /// goes back to the line before, if it is not indented or a clause stood before it (as in a method).
+    pub(crate) fn without_clauses(rt: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut depth = 0i64;
         let mut after_attribute = false;
+        let mut after_clause = false;
         for line in rt.lines() {
             let text = line.trim_start();
             let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
@@ -501,6 +502,7 @@ mod proved {
             }
             if text.starts_with("requires ") || text.starts_with("ensures ") {
                 depth = braces;
+                after_clause = true;
                 continue;
             }
             if text.starts_with("#![dialect(") || text.starts_with("#![targets(") || text.starts_with("ghost {") {
@@ -516,10 +518,11 @@ mod proved {
                 continue;
             }
             after_attribute = false;
-            if line == "{" && !out.is_empty() {
+            if text == "{" && (line == text || std::mem::take(&mut after_clause)) && !out.is_empty() {
                 out.last_mut().unwrap().push_str(" {");
                 continue;
             }
+            after_clause = false;
             out.push(without_label(line));
         }
         let header = out.iter().take_while(|l| l.starts_with("//!") || l.is_empty()).count();

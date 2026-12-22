@@ -1,0 +1,152 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Splitting a field value at commas, trimming SP and HTAB, and the codings of a list of fields.
+
+from RattleGenerated.Prelude use ThisTarget, usize_bits
+mod specs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Text.Str use SameButCase
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Decimal use IsNumeral
+from native.List use get_elem?
+from std.Option use some
+from RattleGenerated.Prelude use Bool, List, cond, eqb, false, length, true, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, ◌||◌, ◌⊎◌, ◌&&◌, leb
+from std.List use map, reverse
+
+abbrev pub transfer_encoding : List ℕ
+transfer_encoding = [ 116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103 ]
+
+abbrev pub Named : (literal name : List ℕ) → Type 0
+Named literal name = SameButCase name literal
+
+abbrev pub blank : ℕ → Bool
+blank b = eqb b 32 || eqb b 9
+
+abbrev pub unled : List ℕ → List ℕ
+unled [] = []
+unled (x ∷ xs) = cond (blank x) (unled xs) (x ∷ xs)
+
+abbrev pub trim : List ℕ → List ℕ
+trim text = reverse (unled (reverse (unled text)))
+
+abbrev pub first_with : ℕ → List (List ℕ) → List (List ℕ)
+first_with x [] = [ [ x ] ]
+first_with x (p ∷ ps) = (x ∷ p) ∷ ps
+
+-- The pieces between the commas: one more than there are commas.
+abbrev pub split : List ℕ → List (List ℕ)
+split [] = [ [] ]
+split (x ∷ xs) = cond (eqb x 44) ([] ∷ split xs) (first_with x (split xs))
+
+abbrev pub items : List ℕ → List (List ℕ)
+items value = map trim (split value)
+
+-- The codings of fields: the items of each Transfer-Encoding value, in order.
+abbrev pub Codings : List (List ℕ × List ℕ) → List (List ℕ) → Type 0
+Codings [] codings = codings ≡ []
+Codings (field ∷ fields) codings =
+    ((Named transfer_encoding field.0)
+        × ((rest : List (List ℕ)) × ((codings ≡ items field.1 ++ rest) × Codings fields rest)))
+    ⊎ ((Named transfer_encoding field.0 → ⊥) × Codings fields codings)
+
+abbrev pub no_comma : List ℕ → Bool
+no_comma [] = true
+no_comma (x ∷ xs) = cond (eqb x 44) false (no_comma xs)
+
+abbrev pub content_length : List ℕ
+content_length = [ 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104 ]
+
+abbrev pub chunked : List ℕ
+chunked = [ 99, 104, 117, 110, 107, 101, 100 ]
+
+abbrev pub digits : List ℕ → Bool
+digits [] = true
+digits (x ∷ xs) = cond (leb 48 x && leb x 57) (digits xs) false
+
+-- Some field named `literal` has the value `value`.
+abbrev pub Has : (literal : List ℕ) → List (List ℕ × List ℕ) → (value : List ℕ) → Type 0
+Has literal [] _ = ⊥
+Has literal (field ∷ fields) value =
+    ((Named literal field.0) × (field.1 ≡ value)) ⊎ Has literal fields value
+
+-- The first field named `literal` has the value `value`.
+abbrev pub First : (literal : List ℕ) → List (List ℕ × List ℕ) → (value : List ℕ) → Type 0
+First literal [] _ = ⊥
+First literal (field ∷ fields) value =
+    ((Named literal field.0) × (field.1 ≡ value)) ⊎ ((Named literal field.0 → ⊥) × First literal fields value)
+
+abbrev pub Absent : (literal : List ℕ) → List (List ℕ × List ℕ) → Type 0
+Absent literal fields = (value : List ℕ) → Has literal fields value → ⊥
+
+abbrev pub most : ℕ
+most = 2 ^ usize_bits - 1
+
+-- There is a Content-Length, and every one is a numeral of n.
+abbrev pub Fixed : List (List ℕ × List ℕ) → ℕ → Type 0
+Fixed fields n =
+    ((value : List ℕ) × Has content_length fields value)
+    × (n ≤ most)
+    × ((value : List ℕ) → Has content_length fields value → IsNumeral value n)
+
+abbrev pub LengthOf : List (List ℕ × List ℕ) → ℕ → Type 0
+LengthOf fields n = (Absent content_length fields × (n ≡ 0)) ⊎ Fixed fields n
+
+-- A value that is no numeral of a usize, or two numerals that differ.
+abbrev pub BadLength : List (List ℕ × List ℕ) → Type 0
+BadLength fields =
+    ((value : List ℕ) × (Has content_length fields value × ((n : ℕ) → n ≤ most → IsNumeral value n → ⊥)))
+    ⊎ ((one : List ℕ) × (other : List ℕ) × (n : ℕ) × (m : ℕ)
+        × (Has content_length fields one × Has content_length fields other
+            × IsNumeral one n × IsNumeral other m × (n ≡ m → ⊥)))
+
+abbrev pub Http10 : (major minor : ℕ) → Type 0
+Http10 major minor = (major ≡ 1) × (minor ≡ 0)
+
+abbrev pub IsChunked : List ℕ → Type 0
+IsChunked coding = Named chunked coding
+
+abbrev pub HasEmpty : List (List ℕ) → Type 0
+HasEmpty [] = ⊥
+HasEmpty (coding ∷ codings) = (coding ≡ []) ⊎ HasEmpty codings
+
+abbrev pub NoneChunked : List (List ℕ) → Type 0
+NoneChunked codings = (i : ℕ) → (coding : List ℕ) → get_elem? codings i ≡ some coding → IsChunked coding → ⊥
+
+abbrev pub FirstChunked : List (List ℕ) → ℕ → Type 0
+FirstChunked codings i =
+    (i < length codings)
+    × ((coding : List ℕ) × (get_elem? codings i ≡ some coding × IsChunked coding))
+    × ((j : ℕ) → (coding : List ℕ) → j < i → get_elem? codings j ≡ some coding → IsChunked coding → ⊥)
+
+abbrev pub ChunkedNotLast : List (List ℕ) → Type 0
+ChunkedNotLast codings =
+    (i : ℕ) × (coding : List ℕ) × (get_elem? codings i ≡ some coding × IsChunked coding × (i + 1 < length codings))
+
+abbrev pub OneChunked : List (List ℕ) → Type 0
+OneChunked codings = (coding : List ℕ) × ((codings ≡ [ coding ]) × IsChunked coding)
+
+abbrev pub Faulty : List (List ℕ × List ℕ) → List (List ℕ) → (http10 : Type 0) → Type 0
+Faulty fields codings http10 =
+    http10
+    ⊎ ((value : List ℕ) × Has content_length fields value)
+    ⊎ HasEmpty codings
+    ⊎ ChunkedNotLast codings
+
+-- ---- the classes
+
+abbrev pub Counted : List (List ℕ × List ℕ) → ℕ → Type 0
+Counted fields n = Codings fields [] × LengthOf fields n
+
+abbrev pub ChunkedBody : List (List ℕ × List ℕ) → (http10 : Type 0) → Type 0
+ChunkedBody fields http10 =
+    (codings : List (List ℕ))
+    × (Codings fields codings × OneChunked codings × (Faulty fields codings http10 → ⊥))
+
+abbrev pub Malformed : List (List ℕ × List ℕ) → (http10 : Type 0) → Type 0
+Malformed fields http10 =
+    (Codings fields [] × BadLength fields)
+    ⊎ ((codings : List (List ℕ))
+        × (Codings fields codings × (codings ≡ [] → ⊥) × Faulty fields codings http10))
+
+abbrev pub Unsupported : List (List ℕ × List ℕ) → (http10 : Type 0) → Type 0
+Unsupported fields http10 =
+    (codings : List (List ℕ))
+    × (Codings fields codings × (codings ≡ [] → ⊥) × (OneChunked codings → ⊥) × (Faulty fields codings http10 → ⊥))

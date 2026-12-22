@@ -1,0 +1,54 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Splits ⦃this_target : ThisTarget⦄ where
+
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, cond, drop, eqb, false, length, take, true, ℕ, [], ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, refl
+from Rattle.framing.specs use blank, first_with, items, no_comma, split, trim, unled
+from std.List use map, reverse
+from std.Path use ap, sym, ◌∙◌
+
+pub no_comma_split : (p : List ℕ) → no_comma p ≡ true → split p ≡ [ p ]
+no_comma_split [] _ = refl
+no_comma_split (x ∷ xs) free = go (eqb x 44) refl free (λ k. no_comma_split xs k)
+  where
+    go : (b : Bool) → eqb x 44 ≡ b → cond b false (no_comma xs) ≡ true
+        → (no_comma xs ≡ true → split xs ≡ [ xs ])
+        → cond b ([] ∷ split xs) (first_with x (split xs)) ≡ [ x ∷ xs ]
+    go true _ bad _ = absurd (grind only (bad))
+    go false _ rest later = ap (first_with x) (later rest)
+
+pub split_at_comma : (p r : List ℕ) → no_comma p ≡ true → split (p ++ (44 ∷ r)) ≡ p ∷ split r
+split_at_comma [] r _ = refl
+split_at_comma (x ∷ xs) r free = go (eqb x 44) refl free (λ k. split_at_comma xs r k)
+  where
+    go : (b : Bool) → eqb x 44 ≡ b → cond b false (no_comma xs) ≡ true
+        → (no_comma xs ≡ true → split (xs ++ (44 ∷ r)) ≡ xs ∷ split r)
+        → cond b ([] ∷ split (xs ++ (44 ∷ r))) (first_with x (split (xs ++ (44 ∷ r)))) ≡ (x ∷ xs) ∷ split r
+    go true _ bad _ = absurd (grind only (bad))
+    go false _ rest later = ap (first_with x) (later rest)
+
+pub no_comma_snoc : (p : List ℕ) (x : ℕ) → no_comma p ≡ true → eqb x 44 ≡ false → no_comma (p ++ [ x ]) ≡ true
+no_comma_snoc [] x _ other = ap (λ b. cond b false true) other
+no_comma_snoc (y ∷ ys) x free other = go (eqb y 44) refl free (λ k. no_comma_snoc ys x k other)
+  where
+    go : (b : Bool) → eqb y 44 ≡ b → cond b false (no_comma ys) ≡ true
+        → (no_comma ys ≡ true → no_comma (ys ++ [ x ]) ≡ true) → cond b false (no_comma (ys ++ [ x ])) ≡ true
+    go true _ bad _ = absurd (grind only (bad))
+    go false _ rest later = later rest
+
+pub take_then_drop : (n : ℕ) (xs : List ℕ) → take n xs ++ drop n xs ≡ xs
+take_then_drop zero _ = refl
+take_then_drop (suc n) [] = refl
+take_then_drop (suc n) (x ∷ xs) = ap (λ r. x ∷ r) (take_then_drop n xs)
+
+pub take_all : (n : ℕ) (xs : List ℕ) → length xs ≤ n → take n xs ≡ xs
+take_all zero [] _ = refl
+take_all zero (x ∷ xs) bad = absurd (omega only bad)
+take_all (suc n) [] _ = refl
+take_all (suc n) (x ∷ xs) enough = ap (λ r. x ∷ r) (take_all n xs (omega only enough))
+
+pub map_snoc : {A : Type 0} (f : A → List ℕ) (xs : List A) (y : A) → map f (xs ++ [ y ]) ≡ map f xs ++ [ f y ]
+map_snoc f [] y = refl
+map_snoc f (x ∷ xs) y = ap (λ r. f x ∷ r) (map_snoc f xs y)
