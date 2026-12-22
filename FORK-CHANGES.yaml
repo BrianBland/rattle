@@ -964,3 +964,7 @@ files:
   - {"path": "rattle/compiler/antt-facade/tests/check.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let` and an operator without spaces"}
   - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
   - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
+  - {"path": "rattle/third_party/rust/compiler/traits/src/check/constrained.rt", "change": "edited", "why": "A named impl decides no lifetime of an associated type"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/traits/proofs/Answers/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}

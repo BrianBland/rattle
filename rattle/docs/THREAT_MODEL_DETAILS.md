@@ -349,7 +349,6 @@ No case that we tried gets a verdict, but some stop only because proofs don't su
 - A signature can lose a lifetime in an associated type whose value goes through another impl.
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.
-- A lifetime that is only in a named impl, as in `S<N<'a>>`, can decide an impl's associated type or a function's result, though nothing checks it. That can make any borrow `'static`.
 - The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable for a method that takes `Pin<&mut Self>`, which rustc refuses unless the type is `Unpin`. No part of the variable itself can be changed after that. What a `&mut` in it leads to can, as by `*node.lent = new`, and all of the variable can be replaced.
 
 We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.
