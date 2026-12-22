@@ -4,17 +4,17 @@ This project is a group of volunteers. It is not a registered foundation or any 
 
 ## Who decides
 
-The **core team** decides, by simple majority: more than half of the votes cast, one vote for each member, in the open, on the pull request or issue. The team is the GitHub team `@rattle-foundation/core`. **@AlxcBTW** is its lead: the lead calls a vote, counts it, and decides a tie. The team is small today, and while it has one member the lead's decision is the team's. Every decision is still taken in public, by pull request.
+The **core team** decides, by simple majority: more than half of the votes cast, one vote for each member, in the open, on the pull request or issue. The team is the GitHub team `@rattle-foundation/core`. **@AlxcBTW** is its lead: the lead calls a vote, counts it, and decides a tie. Its members are @AlxcBTW, @DavidNiessen and @PrivacyOnion. Every decision is taken in public, on the pull request or issue.
 
-No path in the repository can be changed by one person alone. Every owned path in [CODEOWNERS](.github/CODEOWNERS) belongs to the team, not to a person, and the lead's own changes go through pull requests and checks like anyone else's. While the team has one member that is a rule on paper that the lead keeps; with a second member it is a rule the repository keeps.
+No path in the repository can be changed by one person alone. Every owned path in [CODEOWNERS](.github/CODEOWNERS) belongs to the team, not to a person, and the lead's own changes go through pull requests and checks like anyone else's.
 
 | Question | Who decides | How |
 |---|---|---|
-| Does a pull request merge? | A member of the core team who did not write it; while the team has one member, the lead merges their own once every check is green | Review on the pull request, checks green |
-| Does a change to the trusted base merge? | The core team | A `## Soundness` section that holds up ([CONTRIBUTING.md](CONTRIBUTING.md#the-trusted-base)) |
+| Does a pull request merge? | A member of the core team | Every check green. Somebody else's pull request is read whole before the merge; a member's own needs no second person, unless it touches the next row |
+| Does a change to the trusted base, `.github/` or `tools/` merge? | The core team | Another member's approval, and a `## Soundness` section that holds up ([CONTRIBUTING.md](CONTRIBUTING.md#the-trusted-base)) |
 | Does an RFC get accepted? | The core team, after comments on the pull request | [rfcs/README.md](rfcs/README.md) |
 | Project direction and the roadmap | The core team, in the open | [ROADMAP.md](ROADMAP.md) and its issues |
-| Changing this file, `MAINTAINERS` or `CODEOWNERS` | The core team | A pull request open for at least seven days, and a majority |
+| Changing this file, `MAINTAINERS` or `CODEOWNERS` | The core team | A pull request that a majority of the team has approved, its author counted |
 
 ## Becoming a member
 
