@@ -22,15 +22,19 @@ from Rattle.kernel.specs.Fragment use AllInside, Among, InsideFile
 use Rattle.kernel.specs.Texts as texts
 from Rattle.kernel.specs.Computes use Component, Computes, applied, cubes
 from Rattle.kernel.specs.Forms use AllNormal, HasAll, Normal, argument, joined, meaning
+from Rattle.kernel.specs.Instances use
+    level_at, many_fields, many_levels, many_rows, many_sides, many_trees, read_fields, read_rows, read_sides, read_trees, under
 from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
 from Rattle.kernel.specs.Substitution use
     Put, replace, values, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees,
     free_of_fields, free_of_rows, free_of_sides, free_of_trees, loose_of_fields, loose_of_rows, loose_of_sides, loose_of_telescope, loose_of_trees
 from Rattle.kernel.specs.Trees use Tree, fields_of, rows_of, sides_of, trees_of
-from Rattle.kernel.types use cof-Atom, Symbol
+from Rattle.kernel.types use cof-Atom, Symbol, level-Level as Form
 from native.List use drop, length, take
 from std.List use List, map, reverse, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use some
+from std.Bool use false
 from std.Path use ◌≡◌
 
 abbrev pub level-plus {𝓁} : level-plus-given {𝓁, _}
@@ -208,7 +212,8 @@ term-impl-Facts-all = record {
       × (loose_of_trees (trees_of (map (λ t. t.now) now.args.ts.now))
         ≤ max now.self.old.loose (loose_of_trees (trees_of (map (λ t. t.now) now.t-iterator))))
       × (free_of_trees (trees_of (map (λ t. t.now) now.args.ts.now))
-        ≤ max now.self.old.free (free_of_trees (trees_of (map (λ t. t.now) now.t-iterator))));
+        ≤ max now.self.old.free (free_of_trees (trees_of (map (λ t. t.now) now.t-iterator))))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_trees (trees_of (map (λ t. t.now) now.args.ts.now)) ≤ many_trees (trees_of (map (λ t. t.now) now.t-iterator)));
 }
 
 abbrev pub term-impl-Facts-rows {𝓁} : term-impl-Facts-rows-given {𝓁, _}
@@ -217,12 +222,14 @@ term-impl-Facts-rows = record {
       now.args.self.old.loose ≤ now.self.old.loose × now.args.self.old.free ≤ now.self.old.free
       × (loose_of_rows now.args.outside now.args.inside (rows_of now.args.rows.now)
         ≤ max now.self.old.loose (loose_of_rows now.args.outside now.args.inside (rows_of now.row-iterator)))
-      × (free_of_rows (rows_of now.args.rows.now) ≤ max now.self.old.free (free_of_rows (rows_of now.row-iterator)));
+      × (free_of_rows (rows_of now.args.rows.now) ≤ max now.self.old.free (free_of_rows (rows_of now.row-iterator)))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_rows (rows_of now.args.rows.now) ≤ many_rows (rows_of now.row-iterator));
 }
 
 abbrev pub term-impl-Facts-levels {𝓁} : term-impl-Facts-levels-given {𝓁, _}
 term-impl-Facts-levels = record {
-  loop-l = λ now. now.self.old.loose ≡ now.args.self.old.loose × now.self.old.free ≡ now.args.self.old.free;
+  loop-l = λ now. now.self.old.loose ≡ now.args.self.old.loose × now.self.old.free ≡ now.args.self.old.free
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_levels (map (λ l. (l.constant, l.offsets)) now.args.ls.now) ≤ many_levels (map (λ l. (l.constant, l.offsets)) now.l-iterator));
 }
 
 abbrev pub term-impl-Facts-trees {𝓁} : term-impl-Facts-trees-given {𝓁, _}
@@ -230,7 +237,8 @@ term-impl-Facts-trees = record {
   loop-t = λ now.
       now.args.self.old.loose ≤ now.self.old.loose × now.args.self.old.free ≤ now.self.old.free
       × (loose_of_trees (trees_of now.args.ts.now) ≤ max now.self.old.loose (loose_of_trees (trees_of now.t-iterator)))
-      × (free_of_trees (trees_of now.args.ts.now) ≤ max now.self.old.free (free_of_trees (trees_of now.t-iterator)));
+      × (free_of_trees (trees_of now.args.ts.now) ≤ max now.self.old.free (free_of_trees (trees_of now.t-iterator)))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_trees (trees_of now.args.ts.now) ≤ many_trees (trees_of now.t-iterator));
 }
 
 abbrev pub term-impl-Facts-fields {𝓁} : term-impl-Facts-fields-given {𝓁, _}
@@ -238,7 +246,8 @@ term-impl-Facts-fields = record {
   loop-field = λ now.
       now.args.self.old.loose ≤ now.self.old.loose × now.args.self.old.free ≤ now.self.old.free
       × (loose_of_fields (fields_of now.args.fields.now) ≤ max now.self.old.loose (loose_of_fields (fields_of now.field-iterator)))
-      × (free_of_fields (fields_of now.args.fields.now) ≤ max now.self.old.free (free_of_fields (fields_of now.field-iterator)));
+      × (free_of_fields (fields_of now.args.fields.now) ≤ max now.self.old.free (free_of_fields (fields_of now.field-iterator)))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_fields (fields_of now.args.fields.now) ≤ many_fields (fields_of now.field-iterator));
 }
 
 abbrev pub term-impl-Facts-sides {𝓁} : term-impl-Facts-sides-given {𝓁, _}
@@ -246,7 +255,8 @@ term-impl-Facts-sides = record {
   loop-side = λ now.
       now.args.self.old.loose ≤ now.self.old.loose × now.args.self.old.free ≤ now.self.old.free
       × (loose_of_sides (sides_of now.args.sides.now) ≤ max now.self.old.loose (loose_of_sides (sides_of now.side-iterator)))
-      × (free_of_sides (sides_of now.args.sides.now) ≤ max now.self.old.free (free_of_sides (sides_of now.side-iterator)));
+      × (free_of_sides (sides_of now.args.sides.now) ≤ max now.self.old.free (free_of_sides (sides_of now.side-iterator)))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_sides (sides_of now.args.sides.now) ≤ many_sides (sides_of now.side-iterator));
 }
 
 abbrev pub term-impl-Facts-telescope {𝓁} : term-impl-Facts-telescope-given {𝓁, _}
@@ -255,47 +265,63 @@ term-impl-Facts-telescope = record {
       now.args.self.old.loose ≤ now.self.old.loose × now.args.self.old.free ≤ now.self.old.free
       × (loose_of_telescope 0 (fields_of now.args.fields.now)
         ≤ max now.self.old.loose (loose_of_telescope now.before (fields_of now.field-iterator)))
-      × (free_of_fields (fields_of now.args.fields.now) ≤ max now.self.old.free (free_of_fields (fields_of now.field-iterator)));
+      × (free_of_fields (fields_of now.args.fields.now) ≤ max now.self.old.free (free_of_fields (fields_of now.field-iterator)))
+      × (now.self.old.levels ≡ false → now.args.self.old.levels ≡ false × many_fields (fields_of now.args.fields.now) ≤ many_fields (fields_of now.field-iterator));
 }
 
 abbrev pub term-walk_rows {𝓁} : term-walk_rows-given {𝓁, _}
 term-walk_rows = record {
   loop-row = λ now.
-      (p : Put) → now.args.put.now ≡ some p → (rest : List (Tree × Tree)) → rows_of rest ≡ replace_rows p now.args.outside now.args.inside (rows_of now.row-iterator)
-      → rows_of (now.out ++ rest) ≡ replace_rows p now.args.outside now.args.inside (rows_of now.args.rows.now);
+      ((p : Put) → now.args.put.now ≡ inr p → (rest : List (Tree × Tree)) → rows_of rest ≡ replace_rows p now.args.outside now.args.inside (rows_of now.row-iterator)
+      → rows_of (now.out ++ rest) ≡ replace_rows p now.args.outside now.args.inside (rows_of now.args.rows.now))
+      × ((ls : List Form) → now.args.put.now ≡ inl ls → (ρ : Assignment) → (rest : List (Tree × Tree)) → read_rows ρ (rows_of rest) ≡ read_rows (under ls ρ) (rows_of now.row-iterator)
+        → read_rows ρ (rows_of (now.out ++ rest)) ≡ read_rows (under ls ρ) (rows_of now.args.rows.now));
 }
 
 abbrev pub term-walk_all {𝓁} : term-walk_all-given {𝓁, _}
 term-walk_all = record {
   loop-t = λ now.
-      (p : Put) → now.args.put.now ≡ some p → (rest : List Tree) → trees_of rest ≡ replace_trees p now.args.depth (trees_of now.t-iterator)
-      → trees_of (now.out ++ rest) ≡ replace_trees p now.args.depth (trees_of now.args.ts.now);
+      ((p : Put) → now.args.put.now ≡ inr p → (rest : List Tree) → trees_of rest ≡ replace_trees p now.args.depth (trees_of now.t-iterator)
+      → trees_of (now.out ++ rest) ≡ replace_trees p now.args.depth (trees_of now.args.ts.now))
+      × ((ls : List Form) → now.args.put.now ≡ inl ls → (ρ : Assignment) → (rest : List Tree) → read_trees ρ (trees_of rest) ≡ read_trees (under ls ρ) (trees_of now.t-iterator)
+        → read_trees ρ (trees_of (now.out ++ rest)) ≡ read_trees (under ls ρ) (trees_of now.args.ts.now));
 }
 
 abbrev pub term-walk_fields {𝓁} : term-walk_fields-given {𝓁, _}
 term-walk_fields = record {
   loop-field = λ now.
-      (p : Put) → now.args.put.now ≡ some p → (rest : List (ℕ × Tree)) → fields_of rest ≡ replace_fields p now.args.depth (fields_of now.field-iterator)
-      → fields_of (now.out ++ rest) ≡ replace_fields p now.args.depth (fields_of now.args.fields.now);
+      ((p : Put) → now.args.put.now ≡ inr p → (rest : List (ℕ × Tree)) → fields_of rest ≡ replace_fields p now.args.depth (fields_of now.field-iterator)
+      → fields_of (now.out ++ rest) ≡ replace_fields p now.args.depth (fields_of now.args.fields.now))
+      × ((ls : List Form) → now.args.put.now ≡ inl ls → (ρ : Assignment) → (rest : List (ℕ × Tree)) → read_fields ρ (fields_of rest) ≡ read_fields (under ls ρ) (fields_of now.field-iterator)
+        → read_fields ρ (fields_of (now.out ++ rest)) ≡ read_fields (under ls ρ) (fields_of now.args.fields.now));
 }
 
 abbrev pub term-walk_telescope {𝓁} : term-walk_telescope-given {𝓁, _}
 term-walk_telescope = record {
   loop-field = λ now.
-      (p : Put) → now.args.put.now ≡ some p → (rest : List (ℕ × Tree)) → fields_of rest ≡ replace_telescope p now.inside (fields_of now.field-iterator)
-      → fields_of (now.out ++ rest) ≡ replace_telescope p now.args.depth (fields_of now.args.fields.now);
+      ((p : Put) → now.args.put.now ≡ inr p → (rest : List (ℕ × Tree)) → fields_of rest ≡ replace_telescope p now.inside (fields_of now.field-iterator)
+      → fields_of (now.out ++ rest) ≡ replace_telescope p now.args.depth (fields_of now.args.fields.now))
+      × ((ls : List Form) → now.args.put.now ≡ inl ls → (ρ : Assignment) → (rest : List (ℕ × Tree)) → read_fields ρ (fields_of rest) ≡ read_fields (under ls ρ) (fields_of now.field-iterator)
+        → read_fields ρ (fields_of (now.out ++ rest)) ≡ read_fields (under ls ρ) (fields_of now.args.fields.now));
 }
 
 abbrev pub term-walk_sides {𝓁} : term-walk_sides-given {𝓁, _}
 term-walk_sides = record {
   loop-side = λ now.
-      (p : Put) → now.args.put.now ≡ some p → (rest : List (Tree × (Tree × Tree))) → sides_of rest ≡ replace_sides p now.args.depth (sides_of now.side-iterator)
-      → sides_of (now.out ++ rest) ≡ replace_sides p now.args.depth (sides_of now.args.sides.now);
+      ((p : Put) → now.args.put.now ≡ inr p → (rest : List (Tree × (Tree × Tree))) → sides_of rest ≡ replace_sides p now.args.depth (sides_of now.side-iterator)
+      → sides_of (now.out ++ rest) ≡ replace_sides p now.args.depth (sides_of now.args.sides.now))
+      × ((ls : List Form) → now.args.put.now ≡ inl ls → (ρ : Assignment) → (rest : List (Tree × (Tree × Tree))) → read_sides ρ (sides_of rest) ≡ read_sides (under ls ρ) (sides_of now.side-iterator)
+        → read_sides ρ (sides_of (now.out ++ rest)) ≡ read_sides (under ls ρ) (sides_of now.args.sides.now));
 }
 
 abbrev pub term-put_levels {𝓁} : term-put_levels-given {𝓁, _}
 term-put_levels = record {
-  loop-l = λ now. (p : Put) → now.args.put.now ≡ some p → now.out ++ now.l-iterator ≡ now.args.ls.now;
+  loop-l = λ now.
+      ((p : Put) → now.args.put.now ≡ inr p → now.out ++ now.l-iterator ≡ now.args.ls.now)
+      × ((args : List Form) → now.args.put.now ≡ inl args → (ρ : Assignment) → (rest : List Form)
+        → map (level_at ρ) (map (λ l. (l.constant, l.offsets)) rest) ≡ map (level_at (under args ρ)) (map (λ l. (l.constant, l.offsets)) now.l-iterator)
+        → map (level_at ρ) (map (λ l. (l.constant, l.offsets)) (now.out ++ rest))
+          ≡ map (level_at (under args ρ)) (map (λ l. (l.constant, l.offsets)) now.args.ls.now));
 }
 
 abbrev pub level-copy_of {𝓁} : level-copy_of-given {𝓁, _}

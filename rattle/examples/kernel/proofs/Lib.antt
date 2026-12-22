@@ -15,5 +15,6 @@ pub mod Substitution
 pub mod Numerals
 pub mod Steps
 pub mod Together
+pub mod Instances
 pub mod Truth
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

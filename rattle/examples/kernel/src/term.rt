@@ -15,7 +15,12 @@ ghost { from std.List use map };
 ghost { from Rattle.kernel.specs.Computes use applied };
 ghost { use Rattle.kernel.specs.Substitution as substitution };
 ghost { from Rattle.kernel.specs.Substitution use replace, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees };
-ghost { from std.Option use Option, none, some };
+ghost { from Rattle.kernel.specs.Forms use meaning };
+ghost { from Rattle.kernel.specs.Instances use level_at, many, many_fields, many_levels, many_rows, many_sides, many_trees, read, read_fields, read_rows, read_sides, read_trees, under };
+ghost { from Rattle.kernel.specs.Levels use Assignment, value };
+ghost { from Rattle.kernel.types use level-Level as LevelForm };
+ghost { from std.List use [] };
+ghost { from std.Logic use inl, inr, ◌⊎◌ };
 ghost { from Rattle.kernel.specs.Substitution use free_of, free_of_fields, free_of_rows, free_of_sides, free_of_trees, loose_of, loose_of_fields, loose_of_rows, loose_of_sides, loose_of_telescope, loose_of_trees };
 
 /// A field's label, by its number in the loader's table.
@@ -34,7 +39,7 @@ pub struct Node {
     pub free: u32,
     /// A number that equal texts share. Others may share it too, so whoever finds two terms by it compares them
     pub digest: u64,
-    ghost invariant: { loose_of term ≤ loose × free_of term ≤ free },
+    ghost invariant: { loose_of term ≤ loose × free_of term ≤ free × (levels ≡ false → many term ≡ 0) },
 }
 
 #[derive(Debug)]
@@ -190,6 +195,7 @@ impl Facts {
     fn child(&mut self, t: &T, binders: u32)
         ensures loose { self.old.loose ≤ self.new.loose × loose_of t.now - binders ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of t.now ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many t.now ≡ 0 }
     {
         let node: &Node = t;
         let Node { loose, levels, free, digest, .. } = node;
@@ -207,6 +213,7 @@ impl Facts {
     fn all(&mut self, ts: &[&T])
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_trees (trees.trees_of (map (λ t. t.now) ts.now)) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_trees (trees.trees_of (map (λ t. t.now) ts.now)) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_trees (trees.trees_of (map (λ t. t.now) ts.now)) ≡ 0 }
     {
         for t in ts {
             self.child(t, 0);
@@ -216,6 +223,7 @@ impl Facts {
     fn trees(&mut self, ts: &[T])
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_trees (trees.trees_of ts.now) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_trees (trees.trees_of ts.now) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_trees (trees.trees_of ts.now) ≡ 0 }
     {
         for t in ts {
             self.child(t, 0);
@@ -225,6 +233,7 @@ impl Facts {
     fn fields(&mut self, fields: &[(Label, T)])
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_fields (trees.fields_of fields.now) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_fields (trees.fields_of fields.now) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_fields (trees.fields_of fields.now) ≡ 0 }
     {
         for field in fields {
             self.child(&field.1, 0);
@@ -235,6 +244,7 @@ impl Facts {
     fn telescope(&mut self, fields: &[(Label, T)])
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_telescope 0 (trees.fields_of fields.now) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_fields (trees.fields_of fields.now) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_fields (trees.fields_of fields.now) ≡ 0 }
     {
         let mut before: u32 = 0;
         for field in fields {
@@ -247,6 +257,7 @@ impl Facts {
     fn sides(&mut self, sides: &[(T, (T, T))])
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_sides (trees.sides_of sides.now) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_sides (trees.sides_of sides.now) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_sides (trees.sides_of sides.now) ≡ 0 }
     {
         for side in sides {
             self.child(&side.0, 0);
@@ -259,6 +270,7 @@ impl Facts {
     fn rows(&mut self, rows: &[(T, T)], outside: u32, inside: u32)
         ensures loose { self.old.loose ≤ self.new.loose × loose_of_rows outside inside (trees.rows_of rows.now) ≤ self.new.loose }
         ensures free { self.old.free ≤ self.new.free × free_of_rows (trees.rows_of rows.now) ≤ self.new.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_rows (trees.rows_of rows.now) ≡ 0 }
     {
         for row in rows {
             self.child(&row.0, outside);
@@ -269,6 +281,7 @@ impl Facts {
     fn levels(&mut self, ls: &[Level])
         ensures loose { self.new.loose ≡ self.old.loose }
         ensures free { self.new.free ≡ self.old.free }
+        ensures levels { self.new.levels ≡ false → self.old.levels ≡ false × many_levels (map (λ l. (l.constant, l.offsets)) ls.now) ≡ 0 }
     {
         for l in ls {
             self.levels = self.levels || level::has_params(l);
@@ -576,17 +589,18 @@ enum Put<'a> {
     Binder(u32),
 }
 
-/// What a contract sees of it. The contracts say nothing of a walk that puts levels.
+/// What a contract sees of it.
 impl<'a> Model for Put<'a> {
-    ghost Value = { Option substitution.Put };
-    ghost Values = { λ vs. some (substitution.values vs.now) };
-    ghost Levels = { λ _. none };
-    ghost Variable = { λ x v. some (substitution.value_of x v.now) };
-    ghost Binder = { λ x. some (substitution.binder_of x) };
+    ghost Value = { List LevelForm ⊎ substitution.Put };
+    ghost Values = { λ vs. inr (substitution.values vs.now) };
+    ghost Levels = { λ ls. inl ls.now };
+    ghost Variable = { λ x v. inr (substitution.value_of x v.now) };
+    ghost Binder = { λ x. inr (substitution.binder_of x) };
 }
 
 fn unchanged(put: &Put, t: &T, depth: u32) -> bool
-    ensures { result ≡ true → (p : substitution.Put) → put.now ≡ some p → replace p depth t.now ≡ t.now }
+    ensures value { result ≡ true → (p : substitution.Put) → put.now ≡ inr p → replace p depth t.now ≡ t.now }
+    ensures instance { result ≡ true → (args : List LevelForm) → put.now ≡ inl args → many t.now ≡ 0 }
 {
     match put {
         Put::Values(_) => t.loose <= depth,
@@ -597,13 +611,18 @@ fn unchanged(put: &Put, t: &T, depth: u32) -> bool
 }
 
 fn put_level(put: &Put, l: &Level) -> Level
-    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ l.now }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → result ≡ l.now }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → value ρ (meaning result) ≡ value (under args ρ) (meaning l.now) }
 {
     if let Put::Levels(args) = put { level::instance(l, args) } else { level::copy_of(l) }
 }
 
 fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level>
-    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ ls.now }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → result ≡ ls.now }
+    ensures instance {
+        (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment)
+          → map (level_at ρ) (map (λ l. (l.constant, l.offsets)) result) ≡ map (level_at (under args ρ)) (map (λ l. (l.constant, l.offsets)) ls.now)
+    }
 {
     let mut out = Vec::new();
     for l in ls {
@@ -613,7 +632,8 @@ fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level>
 }
 
 fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T)>
-    ensures { (p : substitution.Put) → put.now ≡ some p → trees.rows_of result ≡ replace_rows p outside inside (trees.rows_of rows.now) }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → trees.rows_of result ≡ replace_rows p outside inside (trees.rows_of rows.now) }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read_rows ρ (trees.rows_of result) ≡ read_rows (under args ρ) (trees.rows_of rows.now) }
 {
     let mut out = Vec::new();
     for row in rows {
@@ -623,7 +643,8 @@ fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T
 }
 
 fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T>
-    ensures { (p : substitution.Put) → put.now ≡ some p → trees.trees_of result ≡ replace_trees p depth (trees.trees_of ts.now) }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → trees.trees_of result ≡ replace_trees p depth (trees.trees_of ts.now) }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read_trees ρ (trees.trees_of result) ≡ read_trees (under args ρ) (trees.trees_of ts.now) }
 {
     let mut out = Vec::new();
     for t in ts {
@@ -633,7 +654,8 @@ fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T>
 }
 
 fn walk_fields(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T)>
-    ensures { (p : substitution.Put) → put.now ≡ some p → trees.fields_of result ≡ replace_fields p depth (trees.fields_of fields.now) }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → trees.fields_of result ≡ replace_fields p depth (trees.fields_of fields.now) }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read_fields ρ (trees.fields_of result) ≡ read_fields (under args ρ) (trees.fields_of fields.now) }
 {
     let mut out = Vec::new();
     for field in fields {
@@ -644,7 +666,8 @@ fn walk_fields(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T)>
 
 /// Each field is under those before it.
 fn walk_telescope(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T)>
-    ensures { (p : substitution.Put) → put.now ≡ some p → trees.fields_of result ≡ replace_telescope p depth (trees.fields_of fields.now) }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → trees.fields_of result ≡ replace_telescope p depth (trees.fields_of fields.now) }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read_fields ρ (trees.fields_of result) ≡ read_fields (under args ρ) (trees.fields_of fields.now) }
 {
     let mut out = Vec::new();
     let mut inside = depth;
@@ -656,7 +679,8 @@ fn walk_telescope(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T
 }
 
 fn walk_sides(put: &Put, sides: &[(T, (T, T))], depth: u32) -> Vec<(T, (T, T))>
-    ensures { (p : substitution.Put) → put.now ≡ some p → trees.sides_of result ≡ replace_sides p depth (trees.sides_of sides.now) }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → trees.sides_of result ≡ replace_sides p depth (trees.sides_of sides.now) }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read_sides ρ (trees.sides_of result) ≡ read_sides (under args ρ) (trees.sides_of sides.now) }
 {
     let mut out = Vec::new();
     for side in sides {
@@ -667,7 +691,8 @@ fn walk_sides(put: &Put, sides: &[(T, (T, T))], depth: u32) -> Vec<(T, (T, T))>
 
 /// The values are closed but for variables of the context, so none is shifted under a binder.
 fn walk(put: &Put, t: &T, depth: u32) -> T
-    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ replace p depth t.now }
+    ensures value { (p : substitution.Put) → put.now ≡ inr p → result ≡ replace p depth t.now }
+    ensures instance { (args : List LevelForm) → put.now ≡ inl args → (ρ : Assignment) → read ρ result ≡ read (under args ρ) t.now }
 {
     if unchanged(put, t, depth) {
         return t.clone();
@@ -779,7 +804,10 @@ pub fn instantiate_all(body: &T, values: &[T]) -> T
     walk(&Put::Values(values), body, 0)
 }
 
-pub fn at_levels(t: &T, args: &[Level]) -> T {
+/// The term at these levels (T5.6): under every assignment, it is the term at the values of the levels.
+pub fn at_levels(t: &T, args: &[Level]) -> T
+    ensures { (ρ : Assignment) → read ρ result ≡ read (under args.now ρ) t.now }
+{
     walk(&Put::Levels(args), t, 0)
 }
 

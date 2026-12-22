@@ -127,7 +127,8 @@ pub fn at_most(a: &Level, b: &Level) -> bool
 }
 
 pub fn has_params(l: &Level) -> bool
-    ensures { result ≡ false → (args : ℕ → LevelExpression) → T5_5 args (meaning l.now) ≡ meaning l.now }
+    ensures value { result ≡ false → (args : ℕ → LevelExpression) → T5_5 args (meaning l.now) ≡ meaning l.now }
+    ensures none { result ≡ false → l.now.offsets ≡ [] }
 {
     l.offsets.len() > 0
 }

@@ -95,8 +95,9 @@ cover that the assumed atoms describe the context of the checker, that each symb
 In `term.rt`, `is_same_text` says yes only of equal terms. An answer that is found again by its digest rests on it, whatever the digest is. So does `Kept`, which keeps one copy of equal terms of the items.
 
 Substitution (`instantiate`, `replace_free`, `bind` and their like) gives the term that `specs/Substitution.antt` defines, form by form, binders counted. The numbers that a node keeps, how far
-its variables reach, are an invariant of the type, and `proofs/Substitution.antt` proves that a term out of reach is unchanged, which the code uses to go around it. Two things are left out: the
-substitution of levels in a term (that of a single level is proved), and whether a value has loose variables of its own, which would need renumbering and which no caller but `beta` is proved to avoid.
+its variables reach, are an invariant of the type, and `proofs/Substitution.antt` proves that a term out of reach is unchanged, which the code uses to go around it. One thing is left out: whether a value has loose
+variables of its own, which would need renumbering and which no caller but `beta` is proved to avoid. `at_levels` gives a term at the levels of an instance (T5.6): under every assignment, what it gives is
+the term at the values of those levels, as `specs/Instances.antt` reads both.
 
 `specs/Computes.antt` transcribes the β rules (P1, P3, P4, J5, J6) and those of `let` and `the` (Δ2) as a relation between terms. In `src/steps.rt`, β at any number of arguments, a field of a
 literal, a cube at dimensions, `out_s` of an `in_s`, `let` and `the` are proved to be such steps. It is a claim about terms without their types. Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
