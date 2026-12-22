@@ -6,24 +6,11 @@
 
 use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
 use crate::eval::{Kernel, LOOK, WORTH};
-use crate::level::Level;
 use crate::scope::Fault;
 use crate::steps::under_dimensions;
-use crate::term::{T, Term, app, apply, at, instantiate, is_same_text, node, opened, proj};
+use crate::term::{T, Term, app, apply, are_same_levels, at, instantiate, is_same_text, node, opened, proj};
 use crate::universe::{Composite, VType};
 use std::rc::Rc;
-
-fn same_levels(a: &[Level], b: &[Level]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for i in 0..a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-    }
-    true
-}
 
 /// The rows of an extension type at these dimensions.
 pub fn rows_at(rows: &[(T, T)], rs: &[T]) -> Vec<(T, T)> {
@@ -341,16 +328,16 @@ impl Kernel {
     fn equal_stuck(&mut self, a: &T, b: &T) -> Result<Option<T>, Fault> {
         match (&a.term, &b.term) {
             (Term::Free(x), Term::Free(y)) if x == y => Ok(Some(self.context[*x as usize].ty.clone())),
-            (Term::Def(d, ls), Term::Def(e, ks)) if d == e && same_levels(ls, ks) => {
+            (Term::Def(d, ls), Term::Def(e, ks)) if d == e && are_same_levels(ls, ks) => {
                 Ok(Some(self.instance(self.definitions[*d as usize].ty.clone(), ls)))
             }
-            (Term::Record(r, ls), Term::Record(q, ks)) if r == q && same_levels(ls, ks) => {
+            (Term::Record(r, ls), Term::Record(q, ks)) if r == q && are_same_levels(ls, ks) => {
                 Ok(Some(self.instance(self.records[*r as usize].ty.clone(), ls)))
             }
-            (Term::Sort(s, ls), Term::Sort(q, ks)) if s == q && same_levels(ls, ks) => {
+            (Term::Sort(s, ls), Term::Sort(q, ks)) if s == q && are_same_levels(ls, ks) => {
                 Ok(Some(self.instance(self.sorts[*s as usize].ty.clone(), ls)))
             }
-            (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && same_levels(ls, ks) => {
+            (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && are_same_levels(ls, ks) => {
                 Ok(Some(self.eliminator_type(*s, ls)))
             }
             (Term::Vproj(r, x, y, e, t), Term::Vproj(r1, x1, y1, e1, u)) => {
@@ -365,7 +352,7 @@ impl Kernel {
                 }
                 Ok(Some(base.clone()))
             }
-            (Term::PathCon(c, ls), Term::PathCon(d, ks)) if c == d && same_levels(ls, ks) => Ok(self.path_constructor_type(*c, ls)),
+            (Term::PathCon(c, ls), Term::PathCon(d, ks)) if c == d && are_same_levels(ls, ks) => Ok(self.path_constructor_type(*c, ls)),
             (Term::App(f, x), Term::App(g, y)) => {
                 let Some(ty) = self.equal_stuck(f, g)? else {
                     return Ok(None);

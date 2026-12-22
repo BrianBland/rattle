@@ -80,7 +80,7 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt`, `src/steps.rt` and `src/numerals.rt`. `fragment` lets a file through only if every node
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt`, `src/steps.rt`, `src/numerals.rt` and the records' fields in `src/eval.rt`. `fragment` lets a file through only if every node
 of every declaration is of a kind that `specs/Fragment.antt` lists with the row of its rule, and every axiom is one that the caller allows. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
 in order, under every assignment.
@@ -109,6 +109,12 @@ literal, a cube at dimensions, `out_s` of an `in_s`, `let` and `the` are proved 
 elements (P6.1 to P6.6, P7.3 to P7.6). `at_face` in `src/steps.rt` is the one place where the kernel uses these rules on a term, and each of its answers is proved to be by one of them, from the
 assumed atoms by the theorem on cofibrations above. (The boundary of an extension type and of a cubical subtype is not among them, since it needs the type of the term.) Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
 definitions, and has the Kan operations' and the eliminators' rules besides.
+
+`specs/Records.antt` transcribes which type a record's field has: in a literal, after the elements before it (M2), and in an element, after its projections (P3). `Fields` in `src/eval.rt` is
+proved to give those types, and to build a record from the elements for its fields.
+
+`specs/Tables.antt` says what the kernel's tables hold: the type and the body of a definition, a record's type, and the types of a sort and its eliminator are closed terms, and each field of
+a record names only the parameters and the fields before it. It is an invariant of the tables' types, so no code can break it. This is about scope only, and says nothing of typing.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only

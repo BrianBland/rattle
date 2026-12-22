@@ -4,11 +4,13 @@
 pub mod Levels
 pub mod Forms
 pub mod Terms
+pub mod Tables
 pub mod Trees
 pub mod Substitution
 pub mod Computes
 pub mod Instances
 pub mod Faces
+pub mod Records
 pub mod Texts
 pub mod Fragment
 pub mod Cofibrations

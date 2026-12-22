@@ -18,6 +18,9 @@ pub enum Fault {
     Limit(&'static str),
 }
 
+/// The kernel would put a term into its tables that is not closed. No declaration that passes the walk is one.
+pub const FREE: Fault = Fault::Unsupported("a declaration with a free variable");
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Named {
     Definition(u32),

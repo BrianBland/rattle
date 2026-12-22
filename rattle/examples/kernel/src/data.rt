@@ -11,10 +11,12 @@ use crate::conv::rows_at;
 use crate::eval::Kernel;
 use crate::kan::com;
 use crate::level::{self, Level};
-use crate::scope::Fault;
+use crate::scope::{FREE, Fault};
 use crate::signature::{Constructor, Field, Recursive, Signature, iterated};
-use crate::term::{T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, instantiate_under, node, opened, universe, unwind};
+use crate::term::{T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, instantiate_under, is_closed, node, opened, universe, unwind};
 use crate::tree::BinderSort;
+
+ghost { from Rattle.kernel.specs.Tables use IsClosed, IsClosedIfAny };
 
 pub struct DataType {
     pub levels: usize,
@@ -37,6 +39,7 @@ pub struct Sort {
     pub indices: Vec<T>,
     /// The eliminator's type, with one more level parameter. There is none while the declaration is looked at
     pub eliminator: Option<T>,
+    ghost invariant: { IsClosed ty × IsClosedIfAny eliminator },
 }
 
 /// Terms under a telescope at values, `outer` for the telescope's variables with the last first.
@@ -345,18 +348,21 @@ impl Kernel {
     }
 
     /// Puts the declaration in the tables, without its eliminators.
-    fn declare(&mut self, signature: &Signature) {
+    fn declare(&mut self, signature: &Signature) -> Result<(), Fault> {
         let data = self.data.len() as u32;
-        let mut is_closed = signature.params.len() == 0;
+        let mut is_simple = signature.params.len() == 0;
         let mut has_dimensions = false;
         let mut has_indices = false;
         for indices in &signature.sorts {
             has_indices = has_indices || indices.len() > 0;
             let formation = iterated(indices, universe(signature.level.clone()));
             let ty = iterated(&signature.params, formation);
+            if !is_closed(&ty) {
+                return Err(FREE);
+            }
             self.sorts.push(Sort { data, ty, indices: indices.clone(), eliminator: None });
         }
-        is_closed = is_closed && !has_indices;
+        is_simple = is_simple && !has_indices;
         let first_constructor = self.constructors.len() as u32;
         for c in &signature.constructors {
             has_dimensions = has_dimensions || c.dimensions > 0;
@@ -370,8 +376,9 @@ impl Kernel {
             first_constructor,
             constructors: signature.constructors.len(),
             is_plain: !has_indices && !has_dimensions,
-            is_closed,
+            is_closed: is_simple,
         });
+        Ok(())
     }
 
     pub fn add_data(&mut self, signature: Signature) -> Result<(), Fault> {
@@ -384,9 +391,12 @@ impl Kernel {
             own.push(level::param(i as u32));
         }
         let first_constructor = self.constructors.len() as u32;
-        self.declare(&signature);
+        self.declare(&signature)?;
         for k in 0..signature.sorts.len() {
             let eliminator = self.eliminator(&signature, first_constructor, k, &own)?;
+            if !is_closed(&eliminator) {
+                return Err(FREE);
+            }
             self.sorts[signature.first_sort as usize + k].eliminator = Some(eliminator);
         }
         self.walk_faces(&signature)?;

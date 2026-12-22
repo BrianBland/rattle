@@ -11,9 +11,9 @@ use crate::fragment::fragment;
 use crate::level::{self, Level};
 use crate::native::{Numbers, allows, is_operation};
 use crate::parser::parse;
-use crate::scope::{Counts, Fault, Named, Names, Scope, built_in};
+use crate::scope::{Counts, FREE, Fault, Named, Names, Scope, built_in};
 use crate::signature::{Signature, signature};
-use crate::term::{Label, T, Term, node, universe};
+use crate::term::{Label, T, Term, is_closed, is_telescope, node, universe};
 use crate::tree::{Clause, DataClause, Raw, Refusal};
 use std::collections::HashMap;
 
@@ -259,6 +259,9 @@ impl Kernel {
             k -= 1;
             ty = node(Term::Pi(new.params[k].1.clone(), ty));
         }
+        if !is_closed(&ty) || !is_telescope(new.params.len(), &new.fields) {
+            return Err(FREE);
+        }
         self.records.push(RecordType { levels: new.levels, ty, params: new.params.len(), fields: new.fields });
         Ok(())
     }
@@ -294,6 +297,20 @@ impl Kernel {
         self.note_native(x, is_sealed, natives, helpers)
     }
 
+    /// The entry of a declaration that is typed. The walk leaves only closed terms, and the table takes nothing else.
+    fn enter(&mut self, levels: usize, ty: T, body: Body) -> Result<(), Fault> {
+        let is_body_closed = match &body {
+            Body::Assumed | Body::Symbol => true,
+            Body::Term(t) => is_closed(t),
+            Body::Sealed(phi, u) => is_closed(phi) && is_closed(u),
+        };
+        if !is_closed(&ty) || !is_body_closed {
+            return Err(FREE);
+        }
+        self.definitions.push(Definition { levels, ty, body, operation: None });
+        Ok(())
+    }
+
     fn add(&mut self, item: Item) -> Result<(), Fault> {
         self.steps = STEPS;
         self.context = Vec::new();
@@ -317,8 +334,7 @@ impl Kernel {
                     Some(body) => Body::Term(body),
                     None => Body::Assumed,
                 };
-                self.definitions.push(Definition { levels, ty, body, operation: None });
-                Ok(())
+                self.enter(levels, ty, body)
             }
             Item::Sealed(levels, ty) => {
                 self.walk(&mut Vec::new(), &ty, Place::Type)?;
@@ -329,8 +345,7 @@ impl Kernel {
                 };
                 let _ = self.sort_of(&ty)?;
                 // a reference is read as `out_s` of the constant
-                self.definitions.push(Definition { levels, ty: a, body: Body::Sealed(phi, u), operation: None });
-                Ok(())
+                self.enter(levels, a, Body::Sealed(phi, u))
             }
             Item::Symbol(bound) => {
                 self.walk(&mut Vec::new(), &bound, Place::Cofibration)?;

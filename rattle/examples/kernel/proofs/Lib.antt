@@ -10,9 +10,11 @@ pub mod Examples
 pub mod Cofibrations
 pub mod Cover
 pub mod Fence
+pub mod Tables
 pub mod Text
 pub mod Substitution
 pub mod Numerals
+pub mod Records
 pub mod Steps
 pub mod Faces
 pub mod Together

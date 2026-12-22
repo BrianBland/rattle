@@ -22,6 +22,7 @@ ghost { from Rattle.kernel.types use level-Level as LevelForm };
 ghost { from std.List use [] };
 ghost { from std.Logic use inl, inr, ◌⊎◌ };
 ghost { from Rattle.kernel.specs.Substitution use free_of, free_of_fields, free_of_rows, free_of_sides, free_of_trees, loose_of, loose_of_fields, loose_of_rows, loose_of_sides, loose_of_telescope, loose_of_trees };
+ghost { from Rattle.kernel.specs.Tables use IsTelescope };
 
 /// A field's label, by its number in the loader's table.
 pub type Label = u32;
@@ -337,7 +338,27 @@ fn is_same_sort(a: BinderSort, b: BinderSort) -> bool
     }
 }
 
-fn are_same_levels(ks: &[Level], ls: &[Level]) -> bool
+/// Whether the term has no variable of a context, and none of a binder outside of it.
+pub fn is_closed(t: &T) -> bool
+    ensures { result ≡ true → (loose_of t.now ≡ 0) × (free_of t.now ≡ 0) }
+{
+    t.loose == 0 && t.free == 0
+}
+
+/// Whether each of these has only the variables of `outside` binders and of the entries before it.
+pub fn is_telescope(outside: usize, entries: &[(Label, T)]) -> bool
+    ensures { result ≡ true → IsTelescope outside entries.now }
+{
+    for k in 0..entries.len() {
+        let t = &entries[k].1;
+        if t.loose as usize > outside + k || t.free > 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn are_same_levels(ks: &[Level], ls: &[Level]) -> bool
     ensures { result ≡ true → ks.now ≡ ls.now }
 {
     if ks.len() != ls.len() {

@@ -15,6 +15,12 @@ use crate::universe::{Composite, VType};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+ghost { from Rattle.kernel.specs.Tables use IsClosed, IsClosedBody, IsTelescope };
+ghost { use Rattle.kernel.specs.Records as records };
+ghost { use Rattle.kernel.specs.Trees as trees };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
 /// What the name of an entry is equal to.
 pub enum Body {
     /// Nothing: it is an axiom
@@ -33,6 +39,7 @@ pub struct Definition {
     pub body: Body,
     /// If it is an operation of a native extension
     pub operation: Option<Operation>,
+    ghost invariant: { IsClosed ty × IsClosedBody body },
 }
 
 /// A declared record.
@@ -43,6 +50,7 @@ pub struct RecordType {
     pub params: usize,
     /// Field k is under the parameters and the k fields before it
     pub fields: Vec<(Label, T)>,
+    ghost invariant: { IsClosed ty × IsTelescope params fields },
 }
 
 pub struct Variable {
@@ -61,20 +69,21 @@ pub struct Fields {
 }
 
 impl Fields {
-    /// The type of field k, where `value` gives the fields before it.
-    pub fn at(&self, k: usize, before: &[T]) -> T {
-        let mut values = Vec::new();
+    /// The type of field k, after these in the fields before it.
+    pub fn at(&self, k: usize, before: &[T]) -> T
+        ensures { records.type_after self.now.fields self.now.outside before.now k ≡ some result }
+    {
+        let mut values = self.outside.clone();
         for i in 0..k {
-            values.push(before[k - 1 - i].clone());
-        }
-        for v in &self.outside {
-            values.push(v.clone());
+            values.insert(0, before[i].clone());
         }
         instantiate_all(&self.fields[k].1, &values)
     }
 
     /// The type of field k in a literal with these fields.
-    pub fn in_literal(&self, k: usize, literal: &[(Label, T)]) -> T {
+    pub fn in_literal(&self, k: usize, literal: &[(Label, T)]) -> T
+        ensures { records.type_after self.now.fields self.now.outside (map (λ f. f.1) literal.now) k ≡ some result }
+    {
         let mut before = Vec::new();
         for i in 0..k {
             before.push(literal[i].1.clone());
@@ -83,16 +92,20 @@ impl Fields {
     }
 
     /// The type of field k of the element t.
-    pub fn of(&self, k: usize, t: &T) -> T {
-        let mut before = Vec::new();
+    pub fn of(&self, k: usize, t: &T) -> T
+        ensures { records.type_of t.now self.now.fields self.now.outside k ≡ some result }
+    {
+        let mut values = self.outside.clone();
         for i in 0..k {
-            before.push(proj(t, self.fields[i].0));
+            values.insert(0, proj(t, self.fields[i].0));
         }
-        self.at(k, &before)
+        instantiate_all(&self.fields[k].1, &values)
     }
 
     /// The record with these fields.
-    pub fn literal(&self, values: &[T]) -> T {
+    pub fn literal(&self, values: &[T]) -> T
+        ensures { result ≡ trees.tuple (trees.fields_of (records.tuple_of self.now.fields values.now)) }
+    {
         let mut out = Vec::new();
         for k in 0..values.len() {
             out.push((self.fields[k].0, values[k].clone()));
