@@ -22,6 +22,8 @@ $pkg = (Resolve-Path $Package).Path
 $parent = New-Item -ItemType Directory -Force -Path $Work -ErrorAction Stop
 $work = (New-Item -ItemType Directory -Path $parent.FullName -Name ([IO.Path]::GetRandomFileName()) -ErrorAction Stop).FullName
 $first = 0
+# A set variable would make cmd skip the current folder, and step 7 would pass for the wrong reason.
+Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
 function Step([int]$number, [string]$name, [scriptblock]$body) {
     $detail = ''
     try { $detail = & $body } catch { $detail = "exception: $_" }
@@ -120,6 +122,45 @@ Step 7 'a program of the current folder with the name of a command is not starte
     $made = @(Get-ChildItem $folder -Filter 'planted-*.txt' | ForEach-Object { $_.Name })
     if ($made.Count -gt 0) { return 'started from the current folder: ' + ($made -join ' ') }
     if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Text.Trim())" }
+    ''
+}
+function HeldBuild([string]$folder, [string]$outName) {
+    # builds twice into $outName (in $folder, the current folder), the second time while another process holds the first
+    $null = New-Item -ItemType Directory -Path $folder
+    Copy-Item "$PSScriptRoot\src\text.rt" -Destination "$folder\text.rt"
+    Set-Location $folder
+    $first = Build 'text.rt' $outName @()
+    if ($first.Code -ne 0) { Set-Location $work; return @{ Code = $first.Code; Text = $first.Text } }
+    $job = Start-Job -ArgumentList "$folder\$outName" { param($f) $s = [IO.File]::Open($f, 'Open', 'Read', 'None'); Start-Sleep -Seconds 2; $s.Close() }
+    Start-Sleep -Milliseconds 700
+    $second = Build 'text.rt' $outName @()
+    Wait-Job $job | Out-Null; Remove-Job $job
+    Set-Location $work
+    return $second
+}
+Step 8 'a held output with & in its name does not start another command' {
+    $folder = "$work\ampersand"
+    $null = New-Item -ItemType Directory -Path $folder
+    Set-Content -Path "$folder\evil.bat" -Value ('@echo off' + "`r`n" + 'echo planted> "' + $folder + '\planted-evil.txt"') -Encoding ASCII
+    Copy-Item "$PSScriptRoot\src\text.rt" -Destination "$folder\text.rt"
+    Set-Location $folder
+    $name = 'x&evil'  # no extension: cmd would run evil.bat of the current folder
+    $a = Build 'text.rt' $name @()
+    $job = Start-Job -ArgumentList "$folder\$name" { param($f) $s = [IO.File]::Open($f, 'Open', 'Read', 'None'); Start-Sleep -Seconds 2; $s.Close() }
+    Start-Sleep -Milliseconds 700
+    $r = Build 'text.rt' $name @()
+    Wait-Job $job | Out-Null; Remove-Job $job
+    Set-Location $work
+    if (Test-Path "$folder\planted-evil.txt") { return 'evil.bat was started by the & in the name' }
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Text.Trim())" }
+    if ($r.Text -notmatch 'waiting for "x&evil"') { return "no message with the whole name: $($r.Text.Trim())" }
+    ''
+}
+Step 9 'a held output with % and ^ in its name is named as it is' {
+    $name = 'p%q%^r.exe'
+    $r = HeldBuild "$work\percent" $name
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Text.Trim())" }
+    if ($r.Text -notmatch [regex]::Escape("waiting for `"$name`"")) { return "the message does not hold the name: $($r.Text.Trim())" }
     ''
 }
 exit $first
