@@ -19,6 +19,10 @@
 
 use crate::head;
 
+/// What `server` asks before each `parse` of a buffer under `MAX_HEAD`, the first too: whether a blank line lies in
+/// the bytes from `from` on. Proved in `head.rt`.
+pub use crate::head::blank_line_from;
+
 /// The longest head we read, blank line included.
 pub const MAX_HEAD: usize = 16 * 1024;
 /// The most headers one request may carry.
@@ -72,14 +76,11 @@ pub enum Parsed {
 /// grammar reads the same way, and where its body ends (`Framing`) is the one reading that RFC 9112 section 6.3 allows. `parse_by_lines` is the older reader of the same head, line by line. It tells why a head is
 /// refused (so every refusal is the one it always was) and is the oracle of the tests; it never makes a request.
 pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
-    let end = match find_blank_line(input) {
-        Some(end) => end,
-        None if input.len() >= MAX_HEAD => return Err(Refused::TooLarge),
-        None => return Ok(Parsed::Incomplete),
+    let end = match head::cut(input, MAX_HEAD) {
+        head::Cut::End(end) => end,
+        head::Cut::TooLarge => return Err(Refused::TooLarge),
+        head::Cut::Wait => return Ok(Parsed::Incomplete),
     };
-    if end > MAX_HEAD {
-        return Err(Refused::TooLarge);
-    }
     let head = std::str::from_utf8(&input[..end - 4]).map_err(|_| Refused::Malformed)?;
     let Some(read) = head::read(&input[..end], MAX_HEADERS) else {
         return match parse_by_lines(input) {
@@ -114,14 +115,11 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
 
 /// The head read line by line: what `parse` was before `head::read`. See `parse`.
 pub(crate) fn parse_by_lines(input: &[u8]) -> Result<Parsed, Refused> {
-    let end = match find_blank_line(input) {
-        Some(end) => end,
-        None if input.len() >= MAX_HEAD => return Err(Refused::TooLarge),
-        None => return Ok(Parsed::Incomplete),
+    let end = match head::cut(input, MAX_HEAD) {
+        head::Cut::End(end) => end,
+        head::Cut::TooLarge => return Err(Refused::TooLarge),
+        head::Cut::Wait => return Ok(Parsed::Incomplete),
     };
-    if end > MAX_HEAD {
-        return Err(Refused::TooLarge);
-    }
     let head = std::str::from_utf8(&input[..end - 4]).map_err(|_| Refused::Malformed)?;
     let mut lines = head.split("\r\n");
     let (method, target, version) = request_line(lines.next().unwrap_or(""))?;
@@ -242,10 +240,6 @@ impl Request {
         }
         Ok(length.unwrap_or(0))
     }
-}
-
-fn find_blank_line(input: &[u8]) -> Option<usize> {
-    input.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 /// RFC 9110 `token` characters, used by methods and header names.

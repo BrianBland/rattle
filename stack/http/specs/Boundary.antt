@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a request head ends: after the first CR LF CR LF. This says it byte by byte, not by a search.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, length
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- CR LF CR LF is in `text`, and it ends at `k`: it is the four bytes before `k`.
+abbrev pub EndsAt : List ℕ → ℕ → Type 0
+EndsAt text k =
+    (4 ≤ k) × (k ≤ length text)
+    × (get_elem? text (k - 4) ≡ some 13) × (get_elem? text (k - 3) ≡ some 10)
+    × (get_elem? text (k - 2) ≡ some 13) × (get_elem? text (k - 1) ≡ some 10)
+
+-- `k` is the first such end.
+abbrev pub FirstEnd : List ℕ → ℕ → Type 0
+FirstEnd text k = EndsAt text k × ((j : ℕ) → EndsAt text j → k ≤ j)
+
+-- There is no such end.
+abbrev pub NoEnd : List ℕ → Type 0
+NoEnd text = (j : ℕ) → EndsAt text j → ⊥
+
+-- `k` is the first end whose four bytes all lie from `skip` on.
+abbrev pub FirstFrom : List ℕ → ℕ → ℕ → Type 0
+FirstFrom text skip k =
+    EndsAt text k × (skip + 4 ≤ k) × ((j : ℕ) → EndsAt text j → skip + 4 ≤ j → k ≤ j)
+
+-- There is no such end.
+abbrev pub NoneFrom : List ℕ → ℕ → Type 0
+NoneFrom text skip = (j : ℕ) → EndsAt text j → skip + 4 ≤ j → ⊥
+
+-- What `find_end`'s loops know: `rest` is what is left of `text`, `from` or more bytes lie before it, and an end whose
+-- four bytes lie from `from` on has them from `at` on.
+abbrev pub Searched : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Searched text from rest at =
+    (from + length rest ≤ length text)
+    × (rest ≡ drop (length text - length rest) text)
+    × ((j : ℕ) → EndsAt text j → from + 4 ≤ j → at + 4 ≤ j)
+
+-- A reader of at most `limit` bytes of head has to read more.
+abbrev pub Waits : List ℕ → ℕ → Type 0
+Waits text limit = NoEnd text × (length text < limit)
+
+-- The head is refused for its length: nothing ends it and `limit` bytes are here, or it ends after `limit`.
+abbrev pub Long : List ℕ → ℕ → Type 0
+Long text limit = (NoEnd text × (limit ≤ length text)) ⊎ ((k : ℕ) × FirstEnd text k × (limit < k))

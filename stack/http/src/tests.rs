@@ -2,7 +2,8 @@
 //! contracts.
 
 use crate::chunked::{Decoder, Error, Limits, MAX_CHUNK_LINE, MAX_EXCESS};
-use crate::request::{parse, parse_by_lines, Framing, Parsed, Refused, Request, MAX_HEAD, MAX_HEADERS};
+use crate::head::{self, Cut};
+use crate::request::{blank_line_from, parse, parse_by_lines, Framing, Parsed, Refused, Request, MAX_HEAD, MAX_HEADERS};
 use crate::response::{chunk, reason, BadHeader, Response, LAST_CHUNK};
 use crate::router::{percent_decode, Found, Router};
 
@@ -84,6 +85,66 @@ fn heads_past_the_limits_are_refused_not_cut() {
     let at_limit = |n: usize| format!("GET /a HTTP/1.1\r\nHost: a\r\n{}\r\n", "X: y\r\n".repeat(n - 1));
     assert!(matches!(parse(at_limit(MAX_HEADERS).as_bytes()), Ok(Parsed::Done(..))));
     assert_eq!(parse(at_limit(MAX_HEADERS + 1).as_bytes()), Err(Refused::TooLarge));
+}
+
+#[test]
+fn a_head_is_cut_at_its_first_blank_line_and_at_the_limit() {
+    // A head of `length` bytes, blank line included.
+    let head = |length: usize| {
+        let start = "GET / HTTP/1.1\r\nHost: a\r\nX: ";
+        format!("{start}{}\r\n\r\n", "y".repeat(length - start.len() - 4)).into_bytes()
+    };
+    for read in [parse, parse_by_lines] {
+        for length in [MAX_HEAD - 1, MAX_HEAD] {
+            // A body with a blank line of its own does not move the end.
+            let request = [head(length), b"body\r\n\r\nmore".to_vec()].concat();
+            assert!(matches!(read(&request), Ok(Parsed::Done(_, used)) if used == length), "{length}");
+        }
+        assert_eq!(read(&head(MAX_HEAD + 1)), Err(Refused::TooLarge));
+        assert_eq!(read(&vec![b'y'; MAX_HEAD - 1]), Ok(Parsed::Incomplete));
+        assert_eq!(read(&vec![b'y'; MAX_HEAD]), Err(Refused::TooLarge));
+        assert_eq!(read(&vec![b'y'; MAX_HEAD + 1]), Err(Refused::TooLarge));
+    }
+}
+
+#[test]
+fn bare_lf_does_not_end_the_head() {
+    let input = b"GET / HTTP/1.1\nHost: a\n\n";
+    assert_eq!(head::cut(input, MAX_HEAD), head::Cut::Wait);
+    assert_eq!(head::cut(input, input.len()), head::Cut::TooLarge);
+    assert_eq!(parse(input), Ok(Parsed::Incomplete));
+    assert_eq!(parse_by_lines(input), Ok(Parsed::Incomplete));
+}
+
+/// `head::cut` and `blank_line_from` against the search by `windows` that they replaced, on every text of CR, LF and
+/// another byte of up to 11 bytes, from which length the four-position loop takes a second turn.
+#[test]
+fn the_head_ends_where_a_search_of_windows_says() {
+    let end = |text: &[u8]| text.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+    for length in 0..=11 {
+        for mut number in 0..3usize.pow(length) {
+            let text: Vec<u8> = (0..length)
+                .map(|_| {
+                    let byte = b"\r\na"[number % 3];
+                    number /= 3;
+                    byte
+                })
+                .collect();
+            for limit in 0..=text.len() + 1 {
+                let want = match end(&text) {
+                    Some(end) if end > limit => Cut::TooLarge,
+                    Some(end) => Cut::End(end),
+                    None if text.len() >= limit => Cut::TooLarge,
+                    None => Cut::Wait,
+                };
+                assert_eq!(head::cut(&text, limit), want, "{text:?} with limit {limit}");
+            }
+            for from in (0..=text.len() + 1).chain([usize::MAX]) {
+                let want = text.get(from..).is_some_and(|rest| end(rest).is_some());
+                assert_eq!(blank_line_from(&text, from), want, "{text:?} from {from}");
+            }
+        }
+    }
 }
 
 #[test]
