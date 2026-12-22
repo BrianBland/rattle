@@ -11,5 +11,6 @@ pub mod Cofibrations
 pub mod Cover
 pub mod Fence
 pub mod Text
+pub mod Substitution
 pub mod Truth
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

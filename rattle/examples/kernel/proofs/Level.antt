@@ -252,3 +252,11 @@ level-instance-loop-pair-preserved known =
     added : (v p q r t w : ℕ)
         → q ≡ larger v p → p ≡ r → larger r t ≡ w → {whole : ℕ} → larger v w ≡ whole → larger q t ≡ whole
     added v p q r t w sum one left kept = grind
+
+pub level-copy_of-loop-pair-preserved {𝓁} : needs.level-copy_of-loop-pair-preserved-goal {𝓁}
+level-copy_of-loop-pair-preserved known = grind (append_assoc)
+
+pub level-copy_of-returns {𝓁} : needs.level-copy_of-returns-goal {𝓁}
+level-copy_of-returns known =
+    let all : known.loop-pair.offsets ≡ known.args.l.now.offsets = grind (append-nil) in
+    grind_qf

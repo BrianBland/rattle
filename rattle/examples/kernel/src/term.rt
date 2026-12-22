@@ -12,6 +12,10 @@ use std::rc::Rc;
 
 ghost { use Rattle.kernel.specs.Trees as trees };
 ghost { from std.List use map };
+ghost { use Rattle.kernel.specs.Substitution as substitution };
+ghost { from Rattle.kernel.specs.Substitution use replace, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees };
+ghost { from std.Option use Option, none, some };
+ghost { from Rattle.kernel.specs.Substitution use free_of, free_of_fields, free_of_rows, free_of_sides, free_of_trees, loose_of, loose_of_fields, loose_of_rows, loose_of_sides, loose_of_telescope, loose_of_trees };
 
 /// A field's label, by its number in the loader's table.
 pub type Label = u32;
@@ -29,6 +33,7 @@ pub struct Node {
     pub free: u32,
     /// A number that equal texts share. Others may share it too, so whoever finds two terms by it compares them
     pub digest: u64,
+    ghost invariant: { loose_of term ≤ loose × free_of term ≤ free },
 }
 
 #[derive(Debug)]
@@ -181,33 +186,89 @@ fn mixed(a: u64, b: u64) -> u64 {
 }
 
 impl Facts {
-    fn child(&mut self, t: &T, binders: u32) {
-        let loose = if t.loose > binders { t.loose - binders } else { 0 };
+    fn child(&mut self, t: &T, binders: u32)
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of t.now - binders ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of t.now ≤ self.new.free }
+    {
+        let node: &Node = t;
+        let Node { loose, levels, free, digest, .. } = node;
+        let loose = if *loose > binders { *loose - binders } else { 0 };
         if loose > self.loose {
             self.loose = loose;
         }
-        if t.free > self.free {
-            self.free = t.free;
+        if *free > self.free {
+            self.free = *free;
         }
-        self.levels = self.levels || t.levels;
-        self.digest = mixed(self.digest, t.digest);
+        self.levels = self.levels || *levels;
+        self.digest = mixed(self.digest, *digest);
     }
 
-    fn all(&mut self, ts: &[&T]) {
+    fn all(&mut self, ts: &[&T])
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_trees (trees.trees_of (map (λ t. t.now) ts.now)) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_trees (trees.trees_of (map (λ t. t.now) ts.now)) ≤ self.new.free }
+    {
         for t in ts {
             self.child(t, 0);
         }
     }
 
+    fn trees(&mut self, ts: &[T])
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_trees (trees.trees_of ts.now) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_trees (trees.trees_of ts.now) ≤ self.new.free }
+    {
+        for t in ts {
+            self.child(t, 0);
+        }
+    }
+
+    fn fields(&mut self, fields: &[(Label, T)])
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_fields (trees.fields_of fields.now) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_fields (trees.fields_of fields.now) ≤ self.new.free }
+    {
+        for field in fields {
+            self.child(&field.1, 0);
+        }
+    }
+
+    /// Each field is under those before it.
+    fn telescope(&mut self, fields: &[(Label, T)])
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_telescope 0 (trees.fields_of fields.now) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_fields (trees.fields_of fields.now) ≤ self.new.free }
+    {
+        let mut before: u32 = 0;
+        for field in fields {
+            self.child(&field.1, before);
+            before += 1;
+        }
+    }
+
+    /// The sides of a box: a face, a line under its dimension, and an element.
+    fn sides(&mut self, sides: &[(T, (T, T))])
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_sides (trees.sides_of sides.now) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_sides (trees.sides_of sides.now) ≤ self.new.free }
+    {
+        for side in sides {
+            self.child(&side.0, 0);
+            self.child(&side.1.0, 1);
+            self.child(&side.1.1, 0);
+        }
+    }
+
     /// Faces, and what stands under each.
-    fn rows(&mut self, rows: &[(T, T)], outside: u32, inside: u32) {
+    fn rows(&mut self, rows: &[(T, T)], outside: u32, inside: u32)
+        ensures loose { self.old.loose ≤ self.new.loose × loose_of_rows outside inside (trees.rows_of rows.now) ≤ self.new.loose }
+        ensures free { self.old.free ≤ self.new.free × free_of_rows (trees.rows_of rows.now) ≤ self.new.free }
+    {
         for row in rows {
             self.child(&row.0, outside);
             self.child(&row.1, inside);
         }
     }
 
-    fn levels(&mut self, ls: &[Level]) {
+    fn levels(&mut self, ls: &[Level])
+        ensures loose { self.new.loose ≡ self.old.loose }
+        ensures free { self.new.free ≡ self.old.free }
+    {
         for l in ls {
             self.levels = self.levels || level::has_params(l);
             self.digest = mixed(self.digest, level::digest(l));
@@ -412,16 +473,8 @@ pub fn node(term: Term) -> T
             facts.child(t, 0);
             facts.child(u, 1);
         }
-        Term::RecTy(fields) => {
-            for k in 0..fields.len() {
-                facts.child(&fields[k].1, k as u32);
-            }
-        }
-        Term::Rec(fields) => {
-            for field in fields {
-                facts.child(&field.1, 0);
-            }
-        }
+        Term::RecTy(fields) => facts.telescope(fields),
+        Term::Rec(fields) => facts.fields(fields),
         Term::Proj(t, _) | Term::Proof(t) | Term::In(t) | Term::Out(t) => facts.child(t, 0),
         Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) | Term::Number(_, _, _) => {}
         Term::LamProof(phi, b) => {
@@ -440,9 +493,7 @@ pub fn node(term: Term) -> T
         }
         Term::At(e, rs) => {
             facts.child(e, 0);
-            for r in rs {
-                facts.child(r, 0);
-            }
+            facts.trees(rs);
         }
         Term::Coe(r, s, line, t) | Term::Fcoe(r, s, line, t) => {
             facts.child(r, 0);
@@ -454,9 +505,7 @@ pub fn node(term: Term) -> T
             facts.child(r, 0);
             facts.child(s, 0);
             facts.child(line, 1);
-            for index in indices {
-                facts.child(index, 0);
-            }
+            facts.trees(indices);
             facts.child(t, 0);
         }
         Term::V(r, a, b, e) => facts.all(&[r, a, b, e]),
@@ -464,11 +513,7 @@ pub fn node(term: Term) -> T
         Term::Vproj(r, a, b, e, t) => facts.all(&[r, a, b, e, t]),
         Term::Box(r, s, a, sides, cap) => {
             facts.all(&[r, s, a, cap]);
-            for side in sides {
-                facts.child(&side.0, 0);
-                facts.child(&side.1.0, 1);
-                facts.child(&side.1.1, 0);
-            }
+            facts.sides(sides);
         }
         Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {
             facts.child(r, 0);
@@ -478,11 +523,7 @@ pub fn node(term: Term) -> T
             facts.child(cap, 0);
         }
         Term::Def(_, ls) | Term::Record(_, ls) | Term::Sort(_, ls) | Term::PathCon(_, ls) | Term::Elim(_, ls) => facts.levels(ls),
-        Term::Con(_, fields) => {
-            for field in fields {
-                facts.child(field, 0);
-            }
-        }
+        Term::Con(_, fields) => facts.trees(fields),
     }
     Rc::new(Node { term, loose: facts.loose, levels: facts.levels, free: facts.free, digest: facts.digest })
 }
@@ -532,7 +573,18 @@ enum Put<'a> {
     Binder(u32),
 }
 
-fn unchanged(put: &Put, t: &T, depth: u32) -> bool {
+/// What a contract sees of it. The contracts say nothing of a walk that puts levels.
+impl<'a> Model for Put<'a> {
+    ghost Value = { Option substitution.Put };
+    ghost Values = { λ vs. some (substitution.values vs.now) };
+    ghost Levels = { λ _. none };
+    ghost Variable = { λ x v. some (substitution.value_of x v.now) };
+    ghost Binder = { λ x. some (substitution.binder_of x) };
+}
+
+fn unchanged(put: &Put, t: &T, depth: u32) -> bool
+    ensures { result ≡ true → (p : substitution.Put) → put.now ≡ some p → replace p depth t.now ≡ t.now }
+{
     match put {
         Put::Values(_) => t.loose <= depth,
         Put::Levels(_) => !t.levels,
@@ -541,15 +593,25 @@ fn unchanged(put: &Put, t: &T, depth: u32) -> bool {
     }
 }
 
-fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level> {
+fn put_level(put: &Put, l: &Level) -> Level
+    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ l.now }
+{
+    if let Put::Levels(args) = put { level::instance(l, args) } else { level::copy_of(l) }
+}
+
+fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level>
+    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ ls.now }
+{
     let mut out = Vec::new();
     for l in ls {
-        out.push(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() });
+        out.push(put_level(put, l));
     }
     out
 }
 
-fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T)> {
+fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T)>
+    ensures { (p : substitution.Put) → put.now ≡ some p → trees.rows_of result ≡ replace_rows p outside inside (trees.rows_of rows.now) }
+{
     let mut out = Vec::new();
     for row in rows {
         out.push((walk(put, &row.0, outside), walk(put, &row.1, inside)));
@@ -557,7 +619,9 @@ fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T
     out
 }
 
-fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T> {
+fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T>
+    ensures { (p : substitution.Put) → put.now ≡ some p → trees.trees_of result ≡ replace_trees p depth (trees.trees_of ts.now) }
+{
     let mut out = Vec::new();
     for t in ts {
         out.push(walk(put, t, depth));
@@ -565,8 +629,43 @@ fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T> {
     out
 }
 
+fn walk_fields(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T)>
+    ensures { (p : substitution.Put) → put.now ≡ some p → trees.fields_of result ≡ replace_fields p depth (trees.fields_of fields.now) }
+{
+    let mut out = Vec::new();
+    for field in fields {
+        out.push((field.0, walk(put, &field.1, depth)));
+    }
+    out
+}
+
+/// Each field is under those before it.
+fn walk_telescope(put: &Put, fields: &[(Label, T)], depth: u32) -> Vec<(Label, T)>
+    ensures { (p : substitution.Put) → put.now ≡ some p → trees.fields_of result ≡ replace_telescope p depth (trees.fields_of fields.now) }
+{
+    let mut out = Vec::new();
+    let mut inside = depth;
+    for field in fields {
+        out.push((field.0, walk(put, &field.1, inside)));
+        inside += 1;
+    }
+    out
+}
+
+fn walk_sides(put: &Put, sides: &[(T, (T, T))], depth: u32) -> Vec<(T, (T, T))>
+    ensures { (p : substitution.Put) → put.now ≡ some p → trees.sides_of result ≡ replace_sides p depth (trees.sides_of sides.now) }
+{
+    let mut out = Vec::new();
+    for side in sides {
+        out.push((walk(put, &side.0, depth), (walk(put, &side.1.0, depth + 1), walk(put, &side.1.1, depth))));
+    }
+    out
+}
+
 /// The values are closed but for variables of the context, so none is shifted under a binder.
-fn walk(put: &Put, t: &T, depth: u32) -> T {
+fn walk(put: &Put, t: &T, depth: u32) -> T
+    ensures { (p : substitution.Put) → put.now ≡ some p → result ≡ replace p depth t.now }
+{
     if unchanged(put, t, depth) {
         return t.clone();
     }
@@ -589,26 +688,14 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
                 _ => Term::Free(*x),
             }
         }
-        Term::Type(l) => Term::Type(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() }),
+        Term::Type(l) => Term::Type(put_level(put, l)),
         Term::Pi(a, b) => Term::Pi(walk(put, a, depth), walk(put, b, depth + 1)),
         Term::Lam(sort, b) => Term::Lam(*sort, walk(put, b, depth + 1)),
         Term::App(f, x) => Term::App(walk(put, f, depth), walk(put, x, depth)),
         Term::The(a, t) => Term::The(walk(put, a, depth), walk(put, t, depth)),
         Term::Let(a, t, u) => Term::Let(walk(put, a, depth), walk(put, t, depth), walk(put, u, depth + 1)),
-        Term::RecTy(fields) => {
-            let mut out = Vec::new();
-            for k in 0..fields.len() {
-                out.push((fields[k].0, walk(put, &fields[k].1, depth + k as u32)));
-            }
-            Term::RecTy(out)
-        }
-        Term::Rec(fields) => {
-            let mut out = Vec::new();
-            for field in fields {
-                out.push((field.0, walk(put, &field.1, depth)));
-            }
-            Term::Rec(out)
-        }
+        Term::RecTy(fields) => Term::RecTy(walk_telescope(put, fields, depth)),
+        Term::Rec(fields) => Term::Rec(walk_fields(put, fields, depth)),
         Term::Proj(t, label) => Term::Proj(walk(put, t, depth), *label),
         Term::Def(d, ls) => Term::Def(*d, put_levels(put, ls)),
         Term::Record(r, ls) => Term::Record(*r, put_levels(put, ls)),
@@ -656,11 +743,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
             Term::Vproj(walk(put, r, depth), walk(put, a, depth), walk(put, b, depth), walk(put, e, depth), walk(put, t, depth))
         }
         Term::Box(r, s, a, sides, cap) => {
-            let mut out = Vec::new();
-            for side in sides {
-                out.push((walk(put, &side.0, depth), (walk(put, &side.1.0, depth + 1), walk(put, &side.1.1, depth))));
-            }
-            Term::Box(walk(put, r, depth), walk(put, s, depth), walk(put, a, depth), out, walk(put, cap, depth))
+            Term::Box(walk(put, r, depth), walk(put, s, depth), walk(put, a, depth), walk_sides(put, sides, depth), walk(put, cap, depth))
         }
         Term::Cap(r, s, a, tubes, t) => Term::Cap(
             walk(put, r, depth),
@@ -680,12 +763,16 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
 }
 
 /// The body of one binder at a value.
-pub fn instantiate(body: &T, value: &T) -> T {
+pub fn instantiate(body: &T, value: &T) -> T
+    ensures { result ≡ replace (substitution.values [ value.now ]) 0 body.now }
+{
     walk(&Put::Values(&[value.clone()]), body, 0)
 }
 
 /// A term under several binders, at their values: `values[0]` is the innermost's.
-pub fn instantiate_all(body: &T, values: &[T]) -> T {
+pub fn instantiate_all(body: &T, values: &[T]) -> T
+    ensures { result ≡ replace (substitution.values values.now) 0 body.now }
+{
     walk(&Put::Values(values), body, 0)
 }
 
@@ -694,22 +781,30 @@ pub fn at_levels(t: &T, args: &[Level]) -> T {
 }
 
 /// The term with a value in place of the context's last variable.
-pub fn replace_free(t: &T, x: u32, value: &T) -> T {
+pub fn replace_free(t: &T, x: u32, value: &T) -> T
+    ensures { result ≡ replace (substitution.value_of x value.now) 0 t.now }
+{
     walk(&Put::Variable(x, value), t, 0)
 }
 
 /// The body of a binder whose variable was the context's last.
-pub fn bind(t: &T, x: u32) -> T {
+pub fn bind(t: &T, x: u32) -> T
+    ensures { result ≡ replace (substitution.binder_of x) 0 t.now }
+{
     walk(&Put::Binder(x), t, 0)
 }
 
 /// The same for a term that stands under so many more binders, inside of the new one.
-pub fn bind_outside(t: &T, x: u32, binders: u32) -> T {
+pub fn bind_outside(t: &T, x: u32, binders: u32) -> T
+    ensures { result ≡ replace (substitution.binder_of x) binders t.now }
+{
     walk(&Put::Binder(x), t, binders)
 }
 
 /// `instantiate_all` for a term that keeps its innermost variables, those of so many binders.
-pub fn instantiate_under(body: &T, values: &[T], binders: usize) -> T {
+pub fn instantiate_under(body: &T, values: &[T], binders: usize) -> T
+    ensures { result ≡ replace (substitution.values values.now) (binders % 2 ^ 32) body.now }
+{
     walk(&Put::Values(values), body, binders as u32)
 }
 

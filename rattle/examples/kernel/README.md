@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof three parts exist: the fence, levels, and the procedure that decides what cofibrations entail.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof four parts exist: the fence, levels, substitution, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -92,6 +92,10 @@ in order, under every assignment.
 cover that the assumed atoms describe the context of the checker, that each symbol carries the bound it was declared with (a premise, `Fits`), nor that `for_all`'s caller names the right variable.
 
 In `term.rt`, `is_same_text` says yes only of equal terms. An answer that is found again by its digest rests on it, whatever the digest is. So does `Kept`, which keeps one copy of equal terms of the items.
+
+Substitution (`instantiate`, `replace_free`, `bind` and their like) gives the term that `specs/Substitution.antt` defines, form by form, binders counted. The numbers that a node keeps, how far
+its variables reach, are an invariant of the type, and `proofs/Substitution.antt` proves that a term out of reach is unchanged, which the code uses to go around it. Two things are left out: the
+substitution of levels in a term (that of a single level is proved), and whether a value has loose variables of its own, which would need renumbering and which no caller is proved to avoid.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only

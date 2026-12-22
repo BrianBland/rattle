@@ -25,6 +25,17 @@ pub fn digest(l: &Level) -> u64 {
     out
 }
 
+/// The same level. `clone` runs the same code, but only this has a contract.
+pub fn copy_of(l: &Level) -> Level
+    ensures { result ≡ l.now }
+{
+    let mut offsets = Vec::new();
+    for pair in &l.offsets {
+        offsets.push((pair.0, pair.1));
+    }
+    Level { constant: l.constant, offsets }
+}
+
 /// The largest numeral that AnTT writes in a level.
 const LARGEST: u64 = 16777216;
 
