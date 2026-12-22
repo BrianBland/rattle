@@ -20,3 +20,11 @@ pub mod Max2
 
 pub mod Controls
 pub mod Clauses
+pub mod T2Text
+pub mod T2Mir
+pub mod T2Mutants
+pub mod T2Tests
+pub mod T3Text
+pub mod T3Mir
+pub mod T3Mutants
+pub mod T3Tests

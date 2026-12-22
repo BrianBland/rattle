@@ -5,7 +5,8 @@
 -- the two compute the same result for every argument that the item's parameters accept.
 from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
 from Rattle.syntax.specs.Ast use Ast, Sort
-from Rattle.syntax.specs.Grammar use body
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Grammar use body, file
 from Rattle.syntax.specs.Input use Input
 from RattleLanguage.Syntax use Function
 from RattleLanguage.Value use Value
@@ -150,3 +151,16 @@ check_sound (Ast.declared a b c (Ast.function_item none name Ast.nil parameters 
       (bind (eval_block env u.0) (settle u.2)) (run f args) (to_result (outcome args cm.0.1 (exec args t0 0 cm.0.0)))
       (grind (hp, u.5, u.7)) (grind (ms)) (rw⁻¹ cm.2 (rw⁻¹ cm.3 fin))
 check_sound item f args env h hp = grind
+
+-- The `i`-th item of a parsed file.
+abbrev pub item_at : ℕ → Ast (Sort.many Sort.item) → Option (Ast Sort.item)
+item_at zero (Ast.cons x _) = some x
+item_at (suc i) (Ast.cons _ rest) = item_at i rest
+item_at _ _ = none
+
+-- The whole path that the tests run: parse the text, take the `i`-th item, check it against a MIR function.
+abbrev pub check_text : Text → ℕ → Function → Bool
+check_text text i f =
+    elim (file text) [
+      none ↦ false
+      | some items ↦ elim (item_at i items) [ none ↦ false | some item ↦ check item f ] ]

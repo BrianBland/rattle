@@ -67,16 +67,28 @@ def conv(x, top=False):
         return '(' + conv(x[0][1]) + ' ∷ ' + conv(x[1]) + ')'
     raise SystemExit('unknown form: %r' % (x,))
 
-def main():
-    src, name, out = sys.argv[1:4]
-    line = [l for l in open(src, encoding='utf-8') if l.startswith('"') and (' = (rec' in l)][0]
-    value = line.split(' = ', 1)[1]
-    tree = parse(tokens(value))
-    body = conv(tree)
-    with open(out, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('-- Copyright 2026 Open Rattle contributors\n-- SPDX-License-Identifier: Apache-2.0\n\n')
-        f.write('-- Written by tools/kernel_to_antt.py from the compiler\'s own term. `tools/check_loop.sh` compares it again.\n')
-        f.write('use RattleLanguage.Syntax as Mir\nfrom std.List use List, [], ◌∷◌\n\n')
-        f.write('abbrev pub %s : Mir.Function\n%s = %s\n' % (name, name, body))
+def term_of(src, name):
+    lines = [l for l in open(src, encoding='utf-8')
+             if l.startswith('"') and l.split('"')[1].endswith('.' + name) and ' = (rec' in l]
+    assert lines, 'no function ' + name
+    return conv(parse(tokens(lines[0].split(' = ', 1)[1])))
 
-main()
+HEAD = ('-- Copyright 2026 Open Rattle contributors\n-- SPDX-License-Identifier: Apache-2.0\n\n'
+        '-- Written by tools/kernel_to_antt.py from the compiler\'s own term. `tools/check_loop.sh` compares it again.\n'
+        'use RattleLanguage.Syntax as Mir\nfrom std.List use List, [], \u25cc\u2237\u25cc\n\n')
+
+def main():
+    # usage: kernel_to_antt.py KERNEL NAME OUT.antt   or   kernel_to_antt.py --many KERNEL OUT.antt NAME...
+    if sys.argv[1] == '--many':
+        src, out = sys.argv[2:4]
+        names = sys.argv[4:]
+    else:
+        src, name, out = sys.argv[1:4]
+        names = [name]
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(HEAD)
+        for name in names:
+            f.write('abbrev pub %s : Mir.Function\n%s = %s\n\n' % (name, name, term_of(src, name)))
+
+if __name__ == '__main__':
+    main()

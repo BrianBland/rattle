@@ -1,0 +1,32 @@
+#![targets("x86_64-linux")]
+
+pub fn callee(a: u32) -> u32
+    requires { a < 1000 }
+{
+    a + 1
+}
+
+pub fn calls(a: u32) -> u32
+    requires { a < 1000 }
+{
+    callee(a)
+}
+
+pub fn shifted(a: u32) -> u32
+{
+    a >> 1
+}
+
+pub fn casted(a: u32) -> u32
+{
+    (a as u64) as u32
+}
+
+pub fn looped(a: u32) -> u32
+{
+    let mut x = a;
+    while x > 10 {
+        x = x - 1;
+    }
+    x
+}
