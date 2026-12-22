@@ -30,6 +30,8 @@ def hides(files, module=()):
     it = crate(files)
     return it.hides_types(it.modules[module])
 
+def is_there(files, name): return name in crate(files).items
+
 F = 'pub fn f() -> u8 { 1 }\n'
 A = {'lib.rt': 'mod a;\nmod b;\n', 'a.rt': F, 'b.rt': F}
 def with_b(text): return {**A, 'b.rt': text}
@@ -66,6 +68,15 @@ CONTROLS = {
     'a-variable-that-a-macro-can-t-see': (body, {'lib.rt': 'const t: u8 = 1;\nmacro_rules! m { ($x:expr) => { $x + t }; }\nfn g(t: u8) -> u8 { m!(1) }'}, 'g', None),
     'a-method-of-a-negative-literal': (body, {'lib.rt': 'macro_rules! m { ($x:literal) => { $x.abs() }; }\nfn g() -> i8 { m!(-1) }'}, 'g', None),
     'two-macros-of-one-name': (body, {'lib.rt': 'mod a { macro_rules! m { () => { 1 }; } }\nmod b { macro_rules! m { () => { 2 }; } }\nfn g() -> u8 { m!() }'}, 'g', None),
+    'a-macro-with-an-uppercase-name': (body, {'lib.rt': 'macro_rules! M { () => { 1 }; }\nfn g() -> u8 { M!() }'}, 'g', '( 1 )'),
+    'a-macro-by-a-path': (body, {'lib.rt': 'macro_rules! m { () => { 1 }; }\nfn g() -> u8 { a::m!() }'}, 'g', None),
+    'a-not-before-a-bracket': (body, {'lib.rt': 'fn g(a: bool) -> bool { return !(a); }'}, 'g', 'return ! ( a ) ;'),
+    'a-macro-under-a-cfg': (body, {'lib.rt': '#[cfg(x)] macro_rules! m { () => { 1 }; }\nfn g() -> u8 { m!() }'}, 'g', None),
+    'a-macro-under-a-cfg-behind-a-comment': (body, {'lib.rt': '#[/* c */ cfg(x)] macro_rules! m { () => { 1 }; }\nfn g() -> u8 { m!() }'}, 'g', None),
+    'a-macro-of-a-module-under-a-cfg': (body, {'lib.rt': '#[cfg(x)] mod a { macro_rules! m { () => { 1 }; } }\nfn g() -> u8 { m!() }'}, 'g', None),
+    'another-crate-s-macro': (body, {'lib.rt': 'use other::m;\nmod a { macro_rules! m { () => { 1 }; } }\nfn g() -> u8 { m!() }'}, 'g', None),
+    'a-macro-that-a-macro-names': (body, {'lib.rt': 'macro_rules! m { () => { 1 }; }\nmacro_rules! n { ($x:ident) => { macro_rules! $x { () => { 2 }; } }; }\nn!(m);\nfn g() -> u8 { m!() }'}, 'g', None),
+    'a-macro-under-another-file-s-cfg': (is_there, {'lib.rt': 'mod a;\nm!();', 'a.rt': '#![cfg(x)]\nmacro_rules! m { () => { fn f() -> u8 { 1 } }; }'}, 'f', False),
     'an-unknown-macro': (body, {'lib.rt': 'fn g() -> u8 { m!() }'}, 'g', None),
 }
 
@@ -74,7 +85,6 @@ def other_dialect(text):
     except Unread: return True
     return False
 def two_items(files, name): return crate(files).items[name].is_unplain
-def is_there(files, name): return name in crate(files).items
 CONTROLS.update({
     'another-dialect': (other_dialect, '#![dialect(Rust)]\nfn f() -> u8 { 1 }', True),
     'the-usual-dialect': (other_dialect, '#![targets("x")]\nfn f() -> u8 { 1 }', False),

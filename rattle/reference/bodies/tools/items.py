@@ -19,6 +19,8 @@ OPEN = {'(': ')', '[': ']', '{': '}'}
 PRIMITIVES = ['u8', 'u16', 'u32', 'u64', 'u128', 'usize', 'i8', 'i16', 'i32', 'i64', 'i128', 'isize', 'bool']
 CLAUSES = {'ensures', 'requires', 'panics_only_if', 'panics_if', 'panics', 'total_if', 'total', 'decreases', 'ghost', 'spec'}
 
+BEFORE_NOT = {'return', 'if', 'in', 'else', 'match', 'while', 'break'}  # `return !(a)` calls no macro
+
 class Unread(Exception):
     pass
 
@@ -265,6 +267,8 @@ class Crate:
             # In that dialect `+` panics, and other things mean something else too.
             if any(words[k:k + 4] == ['#', '!', '[', 'dialect'] for k in range(len(words))): raise Unread('a crate in another dialect')
         for parts, toks in read: self.find_macros(toks)
+        # A `cfg` decides which macros there are, wherever it stands. Without one, a name with one `macro_rules!` is that one.
+        if any(self.has_cfg_in(toks) for _, toks in read): self.no_macros = True
         for parts, toks in read: self.read(toks, parts, defaultdict(int), False)
         self.members = defaultdict(list)
         for it in self.items.values():
@@ -277,15 +281,34 @@ class Crate:
             if path: self.module(path[:-1]).modules[path[-1]] = path
         return self.modules[path]
 
+    no_macros = False
+
+    def has_cfg_in(self, toks):
+        words = [t for _, t in toks]
+        for k, t in enumerate(words):
+            if t == '#' and k + 2 < len(words) and (words[k + 1] == '[' and words[k + 2] or words[k + 1] == '!' and words[k + 3:k + 4] and words[k + 3]) in ('cfg', 'cfg_attr'):
+                return True
+        return False
+
     def find_macros(self, toks):
+        """Every `macro_rules!`, also those in a function or a macro. Of two with one name neither is read, nor is one whose
+        name another crate's item may have here."""
+        for k, (_, t) in enumerate(toks):
+            if t == 'use' and k + 1 < len(toks):
+                end = next((j for j in range(k, len(toks)) if toks[j][1] == ';'), len(toks))
+                words = [t for _, t in toks[k + 1:end]]
+                if words and words[0] not in ('crate', 'self', 'super', '{') and len(words) > 1:
+                    for word in words: self.macros[word].append(None)
         for k in range(len(toks) - 3):
             if toks[k][1] == 'macro_rules' and toks[k + 1][1] == '!':
+                if toks[k + 2][1] == '$': self.no_macros = True  # another macro gives the name
                 try:
                     self.macros[toks[k + 2][1]].append(split_rules(toks[k + 4:close(toks, k + 3) - 1]))
                 except (Unread, IndexError):
                     self.macros[toks[k + 2][1]].append(None)
 
     def macro(self, name, own):
+        if self.no_macros: return None
         if name in own: return own[name]
         them = self.macros.get(name, [])
         return them[0] if len(them) == 1 else None
@@ -535,7 +558,8 @@ class Crate:
         """The item's text with the macros that its body calls written out, or why it can't be."""
         toks, k, out, rounds = it.toks, 0, [], 0
         while k < len(toks):
-            if k + 2 < len(toks) and toks[k + 1][1] == '!' and re.match(r'[a-z_]\w*$', toks[k][1]) and toks[k + 2][1] in OPEN:
+            if k + 2 < len(toks) and toks[k + 1][1] == '!' and re.match(r'[A-Za-z_]\w*$', toks[k][1]) and toks[k][1] not in BEFORE_NOT and toks[k + 2][1] in OPEN:
+                if k and toks[k - 1][1] == '::': return None
                 rules = self.macro(toks[k][1], {})
                 rounds += 1
                 if rules is None or rounds > 40: return None

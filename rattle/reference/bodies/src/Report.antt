@@ -3,12 +3,13 @@
 
 -- Why a function isn't validated, for a report. Nothing here is a claim: `Program.function_agrees` is the only one.
 -- Where both sides have a tree and the trees differ, both are run at some arguments. If they end in different ways the
--- function is a mismatch, and the arguments are shown.
+-- function is a mismatch, and the arguments are shown. If the trees call different functions it is one too.
 from Prim.Native.Nat use ℕ, suc
 from RattleBodies.Program use
     Entries, Functions, Stage, entry_of, function_of, is_listed, no_mir_tree, no_source_tree, other_types, run_mir,
     run_source, signature_in, stage_of, trees, unread, untyped
 from RattleBodies.Source use Members, Signature
+from RattleBodies.Steps use Tree, branch, invoke, leaf, then_do
 use RattleCalls.Report as Calls
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Syntax use FunctionId
@@ -16,19 +17,33 @@ from RattleLanguage.Target use PointerSize
 from RattleLanguage.Value use Value
 from RattleValidate.Result use Result
 from native.List use length
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 
 pub data Verdict : Type 0 where
   validated : Verdict
   mismatch : (arguments : List Value) (source mir : Result Value) → Verdict
+  calls_differ : Verdict  -- one side calls a function that the other doesn't
   same_so_far : Verdict  -- other trees, and no difference at the arguments that were tried
   not_an_item : Verdict
   types_not_covered : Verdict
   text_not_covered : Verdict
   mir_not_covered : Verdict
   types_differ : Verdict
+
+abbrev pub callees : Tree → List FunctionId
+callees (leaf _) = []
+callees (then_do (invoke f _ _) rest) = f ∷ callees rest
+callees (then_do _ rest) = callees rest
+callees (branch _ a b) = callees a ++ callees b
+
+abbrev pub all_among : (those these : List FunctionId) → Bool
+all_among those [] = true
+all_among those (f ∷ rest) = is_listed those f && all_among those rest
+
+abbrev pub same_callees : Tree → Tree → Bool
+same_callees a b = all_among (callees a) (callees b) && all_among (callees b) (callees a)
 
 mod _ (w : PointerSize) (members : Members) (constants functions : Entries) (mir : Functions) (tried : List ℤ) where
   abbrev pub compared : FunctionId → ℕ → Option Signature → Verdict
@@ -46,7 +61,11 @@ mod _ (w : PointerSize) (members : Members) (constants functions : Entries) (mir
   judged id depth no_source_tree = text_not_covered
   judged id depth no_mir_tree = mir_not_covered
   judged id depth other_types = types_differ
-  judged id depth (trees _ _) = compared id depth (signature_in w members constants functions id)
+  judged id depth (trees a b) =
+      told (compared id depth (signature_in w members constants functions id)) where
+    told : Verdict → Verdict
+    told same_so_far = cond (same_callees a b) same_so_far calls_differ
+    told verdict = verdict
 
   -- The verdict of each function that isn't among those that `keep` left. Such a function may call any that is, or itself
   -- have been left out only for what it calls: then its own trees are the same, and it is `same_so_far`.

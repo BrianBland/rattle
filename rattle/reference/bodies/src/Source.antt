@@ -149,11 +149,16 @@ right_hint op left hint = cond (is_shift op) none (elim (type_of left) [ some t 
 abbrev pub number_fits : PointerSize → CoreType → ℤ → Bool
 number_fits w t n = elim (value_type w t) as (λ _. Bool) [ Ty.int a ↦ fits a n | _ ↦ false ]
 
+-- A macro that stands as a statement may write any items.
+abbrev pub is_macro : Ast Sort.expr → Bool
+is_macro (Ast.macro _ _) = true
+is_macro _ = false
+
 -- An item of a block is there in the whole block, also before its own place and after a `return`, and it hides what has its
 -- name outside. So a block that has one isn't covered, wherever it stands.
 abbrev pub has_no_item : Ast (Sort.many Sort.statement) → Bool
 has_no_item Ast.nil = true
-has_no_item (Ast.cons (Ast.evaluate _ _) rest) = has_no_item rest
+has_no_item (Ast.cons (Ast.evaluate e _) rest) = not (is_macro e) && has_no_item rest
 has_no_item (Ast.cons (Ast.let_statement _ _ _ _) rest) = has_no_item rest
 has_no_item _ = false
 

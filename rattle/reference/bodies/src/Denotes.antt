@@ -9,7 +9,7 @@ from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
 from RattleBodies.Ends use Ends, call_faults, calls, ends_bind, ends_bind_fault, ends_fault, ends_pure, ends_reserving
 use RattleBodies.Mir as M
 from RattleBodies.Operators use Cast, convert, exactly, saturating, truncating
-from RattleBodies.Program use Entries, Functions, check_program, function_agrees, function_of, is_listed, or_unsupported, run_mir, run_source, signature_in
+from RattleBodies.Program use Entries, Functions, check_program, constant_by_mir, function_agrees, function_of, is_listed, or_unsupported, run_mir, run_source, signature_in
 from RattleBodies.Range use
     AllInRange, IfAny, InRange, binary_in_range, constant_in_range, convert_in_range, is_covered, is_covered_unary,
     unary_in_range
@@ -882,3 +882,13 @@ crate_denoted program members constants functions mir ids w wide within plain =
       λ passes id f listed is_there its signed vs h typed depth deep r e.
         text_denoted program members constants functions mir within plain id f listed vs h ids passes its is_there signed depth
           deep typed r e
+
+-- The same for constants, which MIR has as functions without parameters: the value that a constant's body comes to is what its
+-- tree ends in.
+pub constant_denoted : (program : Program) (members : Members) (mir : Functions) (w : PointerSize) →
+    program.declarations.target.pointer_size ≡ w → Within program mir → all_plain mir ≡ true →
+    (id : FunctionId) (f : Function) → function_of id mir ≡ some f → (v : Value) → constant_by_mir w members mir id ≡ ok v →
+    Ends program (enter program (call_of (record { id = id; generic_args = [] }) [] (result_type program f))) (ok v)
+constant_denoted program members mir w wide within plain id f listed v e =
+    value_denoted program members [] [] mir within plain id f listed [] tt 1 v
+      (subst (λ u. constant_by_mir u members mir id ≡ ok v) (sym wide) e)

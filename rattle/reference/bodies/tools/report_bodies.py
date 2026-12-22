@@ -114,11 +114,16 @@ def judge(work, library, functions, constants):
 TYPES = {'bool': ('Bool', 'bool {}'), 'usize': ('ℤ', 'int u64 {}'), 'isize': ('ℤ', 'int i64 {}'),
          **{f'{s}{w}': ('ℤ', f'int {s}{w} {{}}') for s in 'ui' for w in (8, 16, 32, 64, 128)}}
 
-PASSES = """from RattleBodies.Denotes use Denoted, Within, all_plain, crate_denoted
-from RattleBodies.Program use check_program
-from RattleCrate.Crate use constants, functions, members, mir
-from RattleLanguage.Syntax use FunctionId
-from RattleDenotation.Program use Program
+PASSES = """from RattleBodies.Denotes use Denoted, Within, all_plain, constant_denoted, crate_denoted, result_type
+from RattleBodies.Ends use Ends
+from RattleBodies.Program use check_program, constant_by_mir, function_of
+from RattleCrate.Crate use constant-mir, constants, functions, members, mir
+from RattleDenotation.Operations use call
+from RattleDenotation.Program use Program, enter
+from RattleLanguage.Syntax use Function, FunctionId
+from RattleLanguage.Value use Value
+from RattleValidate.Result use ok
+from std.Option use some
 from RattleLanguage.Target use bits64
 from std.Bool use true
 from std.List use List, [], ◌∷◌
@@ -186,7 +191,13 @@ def prove(work, library, functions, constants, everything, values):
           + '\n  pub plain : all_plain mir ≡ true\n  plain = refl\n'
           + '\n  pub denoted : (program : Program) → program.declarations.target.pointer_size ≡ bits64 → Within program mir →\n'
           + '      Denoted program members constants functions mir checked bits64\n'
-          + '  denoted program wide within = crate_denoted program members constants functions mir checked bits64 wide within plain\n')
+          + '  denoted program wide within = crate_denoted program members constants functions mir checked bits64 wide within plain\n'
+          # The same of the constants, as the functions without parameters that MIR has for them.
+          + '\n  pub constants-plain : all_plain constant-mir ≡ true\n  constants-plain = refl\n'
+          + '\n  pub constants-denoted : (program : Program) → program.declarations.target.pointer_size ≡ bits64 → Within program constant-mir →\n'
+          + '      (id : FunctionId) (f : Function) → function_of id constant-mir ≡ some f → (v : Value) → constant_by_mir bits64 members constant-mir id ≡ ok v →\n'
+          + '      Ends program (enter program (call (record { id = id; generic_args = [] }) [] (result_type program f))) (ok v)\n'
+          + '  constants-denoted program wide within = constant_denoted program members constant-mir bits64 wide within constants-plain\n')
     claims = [claim(n, library.number(n), library.term(n)[1], len(functions)) for n in functions]
     claims += [constant_claim(n, library.number(n), values[n][0]) for n in constants]
     modules = [f'Claims{k}' for k in range(0, len(claims), SIZE)]
@@ -199,9 +210,9 @@ def prove(work, library, functions, constants, everything, values):
     open(os.path.join(work, 'check.txt'), 'w', encoding='utf-8').write(done.stdout)
     if done.returncode: sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
     admitted = sum(int(n) for n in re.findall(r'^src/Claims\d+\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M))
-    if not re.search(r'^src/Passes\.antt: 4 declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M): sys.exit('not all of Passes was admitted')
+    if not re.search(r'^src/Passes\.antt: 6 declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M): sys.exit('not all of Passes was admitted')
     if admitted != len(claims): sys.exit(f'{admitted} claims admitted, not {len(claims)}')
-    print(f'{admitted} of {len(claims)} claims admitted by antt, from an empty cache, and one that ties them to MIR\'s own semantics')
+    print(f'{admitted} of {len(claims)} claims admitted by antt, from an empty cache, at 64 bits, and two that tie them to MIR\'s own semantics: all {len(functions)} functions, and all {len(constants)} constants')
     compare(work, library, functions + constants)
 
 def compare(work, library, names):
@@ -216,7 +227,8 @@ def compare(work, library, names):
     for name in names:
         number, term = library.term(name)
         if canon(tree(mine[held[number]])) != canon(tree(term)): sys.exit(f'{name} is not as the compiler has it')
-    print(f'{len(names)} of {len(names)} functions of MIR are the compiler\'s, by name and number')
+    own = sum(name in library.kernel.functions for name in names)
+    print(f'{own} of {own} functions of MIR are the compiler\'s, by name and number, and {len(names) - own} constants by name')
 
 def alone(name):
     """The name without the types that it has as words, and without the number of an `impl` among those of its name."""
@@ -251,6 +263,7 @@ def main():
     for name in names:
         entry, why = library.entry(name)
         verdict = outcome.get(name)
+        if verdict == 'calls_differ': verdict = 'mismatch: the text and MIR call other functions'
         if verdict == 'types_differ': verdict = 'mismatch: the text and MIR have other types'
         if verdict is None: verdict = 'unvalidated: ' + (reason_of(why) if why else 'left out')
         elif verdict == 'text_not_covered':

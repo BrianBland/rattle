@@ -24,6 +24,9 @@ UNCOVERED = [  # (name, what to replace in SIGN's text, by what)
     ('generic', 'is_negative(self)', 'is_negative<T>(self)'),
     ('another-parameter', '(self)', '(self, other: i8)'),
     ('loop', BODY, 'while self < 0 {} self < 0'),
+    ('macro-after-a-return', BODY, 'return self < 0; M! { }'),
+    ('macro-after-a-return-in-a-block', BODY, '{ return self < 0; a::M! { } }'),
+    ('macro-before', BODY, 'M! { } self < 0'),
     ('unknown-call', BODY, 'other(self) < 0'),
     ('call-of-itself', BODY, 'Self::is_negative(self)'),
     ('literal-too-large', BODY, 'self < 256'),
@@ -68,6 +71,9 @@ program = record {
   foreign = no_foreign_code;
 }
 
+abbrev program-of-constants : Program
+program-of-constants = record program { functions = λ id. function_of id constant-mir }
+
 -- SIGN's body, and in its place one that isn't covered.
 abbrev with_body : Mir.Body → Function
 with_body body = record {
@@ -96,6 +102,17 @@ ENDS = """
       denoted program refl (λ id f e. e) passes NUMBER f listed refl _ refl [ int i8 (negsuc 0) ] (refl, tt) refl (length checked) grind
         (ok (bool false)) refl
 
+  -- A constant's tree, for the one of number CONSTANT.
+  pub machine-constant : (f : Function) → function_of CONSTANT constant-mir ≡ some f →
+      Ends program-of-constants (enter program-of-constants (Operations.call (record { id = CONSTANT; generic_args = [] }) [] (result_type program-of-constants f)))
+        (ok (CONSTANT-VALUE))
+  machine-constant f listed = constants-denoted program-of-constants refl (λ id f e. e) CONSTANT f listed _ refl
+
+  pub machine-constant-other : (f : Function) → function_of CONSTANT constant-mir ≡ some f →
+      Ends program-of-constants (enter program-of-constants (Operations.call (record { id = CONSTANT; generic_args = [] }) [] (result_type program-of-constants f)))
+        (ok (CONSTANT-OTHER))
+  machine-constant-other f listed = constants-denoted program-of-constants refl (λ id f e. e) CONSTANT f listed _ refl
+
   pub machine-out-of-range : AllInRange [ int i8 (pos 200) ]
   machine-out-of-range = (refl, tt)
 
@@ -108,7 +125,7 @@ ENDS = """
 IMPORTS = """from RattleBodies.Denotes use is_plain, result_type
 from RattleBodies.Ends use Ends
 from RattleBodies.Range use AllInRange
-from RattleCrate.Passes use denoted, passes
+from RattleCrate.Passes use constants-denoted, denoted, passes
 use RattleDenotation.Operations as Operations
 from RattleDenotation.Program use Program, enter, no_foreign_code
 from RattleLanguage.Target use x86_64
@@ -158,8 +175,9 @@ def main():
     head = head.replace('\n-- The methods that', 'from std.Path use refl, ◌≡◌\n\n-- The methods that', 1)
     # MIR's own semantics, in a program of these functions on x86-64: the tree of SIGN ends in `true` at -1, and in no other value.
     out.append(MACHINE.replace('NUMBER', str(number)))
-    claims.append(ENDS.replace('NUMBER', str(number)))
-    wanted.update({'machine-ends': True, 'machine-other-value': False, 'machine-out-of-range': False, 'machine-loop': False, 'machine-memory': False})
+    claims.append(ENDS.replace('NUMBER', str(number)).replace('CONSTANT-VALUE', 'int Mir.u32 (pos 4913933)').replace('CONSTANT-OTHER', 'int Mir.u32 (pos 4913934)')
+                  .replace('CONSTANT', str(library.number('num-elementary-lanes-pairs-FIRST_TO_ONE'))))
+    wanted.update({'machine-ends': True, 'machine-constant': True, 'machine-constant-other': False, 'machine-other-value': False, 'machine-out-of-range': False, 'machine-loop': False, 'machine-memory': False})
     write(work, 'Controls', head.replace('from RattleIntegers', IMPORTS + 'from RattleIntegers', 1) + ''.join(out) + unfolded() + ''.join(claims))
     write(work, 'Lib', ''.join(f'pub mod {it}\n' for it in ['Crate', 'Passes', 'Controls']))
     done = antt(work, 'check', '--no-advice', 'src/Controls.antt').stdout
