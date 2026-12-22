@@ -18,10 +18,15 @@ pub enum DeployError {
     BadImage(String),
     /// Not a path of `A-Za-z0-9._-/` starting with `/`.
     BadPath(String),
-    /// A port of 0, or instances with `min` above `max` or `max` of 0.
+    /// A port of 0, instances with `min` above `max` or `max` of 0, or more
+    /// memory or instances than a host gives.
     BadNumber(&'static str),
     /// A region outside `a-z`, `0-9` and `-`.
     BadRegion(String),
+    /// A CI deployment field (registry, role/provider, environment, branch or
+    /// target) that is empty or holds a character that could break out of YAML
+    /// or shell quoting.
+    BadField(&'static str, String),
 }
 
 /// A container app: what every host needs to run it.

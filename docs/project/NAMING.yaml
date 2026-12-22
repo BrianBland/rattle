@@ -22,7 +22,9 @@ words:
   - {"word": "app", "meaning": "An application"}
   - {"word": "assets", "meaning": "Static files an app serves"}
   - {"word": "auth", "meaning": "Authentication"}
+  - {"word": "azure", "meaning": "Microsoft Azure, a cloud"}
   - {"word": "bindgen", "meaning": "Rust declarations from a C header, as Rust's bindgen makes"}
+  - {"word": "blob", "meaning": "A blob in Azure Blob Storage, a named piece of data"}
   - {"word": "cargo", "meaning": "Rust's package tool; ours is run through it"}
   - {"word": "cbindgen", "meaning": "A C header from a crate's exports, as Rust's cbindgen makes"}
   - {"word": "checked", "meaning": "Checked by a proof or test"}
@@ -56,6 +58,7 @@ words:
   - {"word": "metrics", "meaning": "Metrics"}
   - {"word": "middleware", "meaning": "Layers around request handlers"}
   - {"word": "migrate", "meaning": "Schema migrations (the word sqlx and Diesel use for the command)"}
+  - {"word": "monitoring", "meaning": "Cloud logs and metrics ingestion"}
   - {"word": "no", "meaning": "Not, as in `no-panic` (no panic)"}
   - {"word": "notes", "meaning": "The example notes app"}
   - {"word": "panic", "meaning": "A panic, the abort of a program"}
@@ -73,6 +76,7 @@ words:
   - {"word": "runtime", "meaning": "Async runtime, as in Rust"}
   - {"word": "rust", "meaning": "Rust"}
   - {"word": "safety", "meaning": "Safety checks"}
+  - {"word": "secrets", "meaning": "Cloud secret managers"}
   - {"word": "server", "meaning": "The side that answers requests"}
   - {"word": "serverless", "meaning": "Functions run by a cloud on demand"}
   - {"word": "session", "meaning": "User sessions and cookies"}
