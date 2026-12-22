@@ -7,12 +7,12 @@ The [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org
 | OSPS-AC-01.01 | Multi-factor sign-in for the repository | Not met | The organization does not require two-factor sign-in yet. To do: turn it on for the organization. |
 | OSPS-AC-02.01 | New collaborators get the lowest permissions | Met | Collaborators are added by hand with a role; nobody is named without their agreement ([GOVERNANCE](../../GOVERNANCE.md)). |
 | OSPS-AC-03.01 | Direct commits to `main` are blocked | Not met | No rule blocks them until the new CI is in. Then: a ruleset that requires a pull request and the `ci` check. |
-| OSPS-AC-03.02 | Deleting `main` needs confirmation | Not met | Same ruleset: block deletion. |
+| OSPS-AC-03.02 | Deleting `main` needs confirmation | Met | A ruleset blocks deleting `main` and rewriting its history, for everybody. |
 | OSPS-BR-01.01 | CI sanitizes untrusted metadata | Met | `ci.yml` passes pull request data through `env` and never into a script text. |
 | OSPS-BR-01.03 | Untrusted code gets no privileged credentials | Met | The pull request check runs on `pull_request`, with read-only `contents` and no secrets. Keep it so when workflows are added. |
 | OSPS-BR-03.01 | Official channels use encrypted URIs | Met | The listed channels are the GitHub repository and the Discord invitation, both HTTPS. |
 | OSPS-BR-03.02 | Distribution channels are authenticated | Not applicable yet | There is no release and no download. It applies when the first one is published. |
-| OSPS-BR-07.01 | No secrets in version control | Partly | `.gitignore`, the `no_secrets.py` check in the pre-commit hook and its tests. To do: run it in CI too, and switch on GitHub's push protection for secrets. |
+| OSPS-BR-07.01 | No secrets in version control | Met | GitHub's push protection for secrets is on, and `no_secrets.py` runs before a commit, with tests. |
 | OSPS-DO-01.01 | User guides for the basic functions | Not applicable yet | Applies with the first release. The [guide](../../rattle/docs/GUIDE.md) and [first proof](../../antt/docs/first-proof.md) exist. |
 | OSPS-DO-02.01 | A guide for reporting defects | Met | [CONTRIBUTING](../../CONTRIBUTING.md), the issue templates and [SECURITY](../../SECURITY.md). |
 | OSPS-GV-02.01 | A way to discuss proposed changes | Met | Issues, pull requests, RFCs and Discord. |
@@ -24,9 +24,9 @@ The [OpenSSF Open Source Project Security Baseline](https://baseline.openssf.org
 | OSPS-QA-01.01 | Repository is public at a static URL | Met | https://github.com/rattle-foundation/rattle |
 | OSPS-QA-01.02 | Public record of every change | Met | The Git history, kept whole from Open Rattle and Anthropic's Rattle. |
 | OSPS-QA-02.01 | A list of direct dependencies | Met | `Cargo.toml` and `Cargo.lock` in `antt/` and `stack/`, `Rattle.json` for Rattle crates. |
-| OSPS-QA-04.01 | Several repositories are listed | Met | There is one repository. |
+| OSPS-QA-04.01 | Several repositories are listed | Met | Two: this one, and [.github](https://github.com/rattle-foundation/.github) with the organization's front page. |
 | OSPS-QA-05.01 | No generated executables in version control | Met | `tracked_binaries.py` in the pre-commit hook, with tests. To do: also in CI. |
 | OSPS-QA-05.02 | No unreviewable binaries | Met | Same check. The few binary files are pictures that can be looked at. |
 | OSPS-VM-02.01 | Security contacts are published | Met | [SECURITY](../../SECURITY.md): GitHub's private vulnerability reporting of this repository. |
 
-16 of 24 are met, 1 partly, 3 not met and 4 are not applicable yet. Two of the three that are not met matter most: `main` is not protected from direct pushes until the new CI is in, and two-factor sign-in is not required by the organization yet. The third is the deletion of `main`, which the same ruleset covers.
+18 of 24 are met, 2 are not met and 4 are not applicable yet. The two that are open matter most: direct pushes to `main` are not blocked until the new CI is in, and the organization does not require two-factor sign-in yet (every member has it).

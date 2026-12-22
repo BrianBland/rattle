@@ -30,4 +30,4 @@ Add `Assisted-by: Claude Code (claude-opus-5-5)` (harness and exact model) to ea
 
 ## More
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the rules, [GOVERNANCE.md](GOVERNANCE.md) says who decides and how to merge, and [docs/project](docs/project) holds past mistakes (`MISTAKES.yaml`) and open work (`TODO.yaml`). `skills/optimize` and `skills/redtest` keep their specialist review step word for word: a check reads it.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules and how to merge, [GOVERNANCE.md](GOVERNANCE.md) says who decides, and [docs/project](docs/project) holds past mistakes (`MISTAKES.yaml`) and open work (`TODO.yaml`). `skills/optimize` and `skills/redtest` keep their specialist review step word for word: a check reads it.

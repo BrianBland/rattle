@@ -1,6 +1,6 @@
 # Taking changes from Open Rattle
 
-This project began as a copy of [Open Rattle](https://github.com/openrattleorg/rattle), and the history is shared. We take over their good changes from time to time, and send ours back as pull requests there. This is a working note for whoever does the merge.
+This project began as a copy of [Open Rattle](https://github.com/openrattleorg/rattle), and the history is shared. We take over their good changes from time to time. This is a working note for whoever does the merge.
 
 ## Why a plain merge does not work
 
@@ -26,7 +26,3 @@ Exit status is 0 when it merged cleanly and 1 on conflicts. In that case the bra
 ## When we move something else
 
 Add the new place to `tools/sync/moves.json` in the same pull request: `moves` for a file or folder note that changed its path, `drop_prefixes` and `drop_files` for what we removed, `ours` for a file we rewrote under another name. `.github/scripts/test_sync.py` checks that the table agrees with the tree.
-
-## What to send back
-
-A change that helps both projects goes to them as a pull request against their `main`, written against their layout. The table above runs in one direction only.
