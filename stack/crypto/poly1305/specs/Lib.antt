@@ -73,6 +73,14 @@ poly1305_mac msg key =
 abbrev pub pad16 : List ℕ → List ℕ
 pad16 x = cond (eqb (length x % 16) 0) [] (replicate (16 - length x % 16) 0)
 
+-- A tag is 16 bytes, whatever the message and the key are.
+pub le_bytes_length : (count n : ℕ) → length (le_bytes count n) ≡ count
+le_bytes_length zero n = refl
+le_bytes_length (suc count) n = omega (le_bytes_length count (n / 256))
+
+pub poly1305_mac_length : (msg key : List ℕ) → length (poly1305_mac msg key) ≡ 16
+poly1305_mac_length msg key = le_bytes_length 16 (accumulate (key_r key) 0 msg ((length msg + 15) / 16) + key_s key)
+
 -- ---- The state of `Poly1305` in src/poly1305.rt, which RFC 8439 does not have.
 
 -- A number in five limbs of 26 bits, the lowest first (the code's `Limbs`). A limb may be larger than 2^26 - 1,

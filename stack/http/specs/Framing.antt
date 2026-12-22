@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Where the body of a request ends, as RFC 9112 section 6.3 has it, for the fields of a head that the grammar has
+-- read. A request has one reading of it or none. `Framed` is the reading, and `framed_unique` says that no head has
+-- two. A `Content-Length` beside a `Transfer-Encoding`, two `Content-Length`s that differ, a `Transfer-Encoding`
+-- that is not a single `chunked`, and `chunked` in HTTP/1.0 are heads that have none, which a server must refuse
+-- (section 6.1 and section 6.3, items 3 and 4), because a proxy in front of it may read them the other way.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.head.specs.Grammar use Field, is_digit
+from Rattle.head.specs.Host use all_digits, lower
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+-- ---- names
+-- Field names are not case sensitive (RFC 9110 section 5.1): the name, in lower case, is the text.
+unfoldable pub ci_equal : (lit name : List ℕ) → Bool
+ci_equal [] [] = true
+ci_equal [] (n ∷ ns) = false
+ci_equal (l ∷ ls) [] = false
+ci_equal (l ∷ ls) (n ∷ ns) = eqb (lower n) l && ci_equal ls ns
+-- "transfer-encoding", "content-length" and "chunked"
+abbrev pub transfer_encoding : List ℕ
+transfer_encoding = [ 116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103 ]
+abbrev pub content_length : List ℕ
+content_length = [ 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104 ]
+abbrev pub chunked : List ℕ
+chunked = [ 99, 104, 117, 110, 107, 101, 100 ]
+-- the values of the fields that have a name, in order
+unfoldable pub values_of : (lit : List ℕ) (fields : List Field) → List (List ℕ)
+values_of lit [] = []
+values_of lit (field ∷ later) =
+    cond (ci_equal lit field.name) (field.value ∷ values_of lit later) (values_of lit later)
+-- ---- numbers
+-- The number that the digits write, after the number `acc` that came before them.
+unfoldable pub decimal_from : (acc : ℕ) (text : List ℕ) → ℕ
+decimal_from acc [] = acc
+decimal_from acc (x ∷ xs) = decimal_from (acc * 10 + (x - 48)) xs
+-- Content-Length = 1*DIGIT
+unfoldable pub is_number : (text : List ℕ) → Bool
+is_number [] = false
+is_number (x ∷ xs) = is_digit x && all_digits xs
+-- The text is a number, and it is n.
+abbrev pub IsNumber : (text : List ℕ) (n : ℕ) → Type 0
+IsNumber text n = (is_number text ≡ true) × (decimal_from 0 text ≡ n)
+abbrev pub AllNumber : (texts : List (List ℕ)) (n : ℕ) → Type 0
+AllNumber [] n = Unit
+AllNumber (text ∷ more) n = IsNumber text n × AllNumber more n
+-- With no `Content-Length` there is no body. With some, each is a number, and all of them are the same.
+abbrev pub LengthOf : (values : List (List ℕ)) (n : ℕ) → Type 0
+LengthOf [] n = n ≡ 0
+LengthOf (value ∷ more) n = AllNumber (value ∷ more) n
+-- The `Transfer-Encoding` fields, put together, are one `chunked`.
+unfoldable pub lone_chunked : (values : List (List ℕ)) → Bool
+lone_chunked [] = false
+lone_chunked (value ∷ []) = ci_equal chunked value
+lone_chunked (value ∷ other ∷ more) = false
+-- ---- the reading
+-- The body is `n` bytes long (not chunked), or it is chunked (then `n` is 0). A head has at most one of them.
+abbrev pub Framed : (major minor : ℕ) (fields : List Field) (is_chunked : Bool) (n : ℕ) → Type 0
+Framed major minor fields false n =
+    (values_of transfer_encoding fields ≡ []) × LengthOf (values_of content_length fields) n
+Framed major minor fields true n =
+    (major ≡ 1) × (minor ≡ 1) × (lone_chunked (values_of transfer_encoding fields) ≡ true)
+    × (values_of content_length fields ≡ []) × (n ≡ 0)
+-- Numbers that stand for one text are the same.
+pub same_length : (values : List (List ℕ)) (n m : ℕ) → LengthOf values n → LengthOf values m → n ≡ m
+same_length [] n m a b = a ∙ sym b
+same_length (value ∷ more) n m a b = sym (a.0.1) ∙ b.0.1
+pub lone_not_empty : lone_chunked [] ≡ false
+unfolding lone_chunked
+lone_not_empty = refl
+-- No head has two readings: not a length and chunked, and not two lengths, and not two chunked.
+pub framed_unique : (major minor : ℕ) (fields : List Field) (a b : Bool) (n m : ℕ)
+    → Framed major minor fields a n → Framed major minor fields b m
+    → (a ≡ b) × (n ≡ m)
+framed_unique major minor fields false false n m x y = (refl, same_length _ n m x.1 y.1)
+framed_unique major minor fields false true n m x y =
+    let e : lone_chunked [] ≡ true = rw x.0 at y.2 in absurd (cc only (e, lone_not_empty))
+framed_unique major minor fields true false n m x y =
+    let e : lone_chunked [] ≡ true = rw y.0 at x.2 in absurd (cc only (e, lone_not_empty))
+framed_unique major minor fields true true n m x y = (refl, x.4 ∙ sym y.4)
+-- ---- what the code of `src/` collects
+-- The `Content-Length` fields, as the code counts them: whether there is one, and the number that all of them are.
+abbrev pub Counted : (values : List (List ℕ)) (has : Bool) (n : ℕ) → Type 0
+Counted [] has n = (has ≡ false) × (n ≡ 0)
+Counted (value ∷ more) has n = (has ≡ true) × AllNumber (value ∷ more) n
+-- A field more, whose number is the same as that of the others.
+pub counted_more : (value : List ℕ) (more : List (List ℕ)) (has : Bool) (m n : ℕ)
+    → Counted more has m → (has ≡ true → m ≡ n) → IsNumber value n → Counted (value ∷ more) true n
+counted_more value [] has m n c same num = (refl, (num, tt))
+counted_more value (other ∷ rest) has m n c same num =
+    (refl, (num, rw (same c.0) at c.1))
+pub counted_length : (values : List (List ℕ)) (has : Bool) (n : ℕ) → Counted values has n → LengthOf values n
+counted_length [] has n c = c.1
+counted_length (value ∷ more) has n c = c.1
+pub counted_none : (values : List (List ℕ)) (has : Bool) (n : ℕ) → Counted values has n → has ≡ false → values ≡ []
+counted_none [] has n c off = refl
+counted_none (value ∷ more) has n c off = absurd (cc only (c.0, off))
+-- A text that is not empty and has digits alone is a number.
+pub is_number_of : (text : List ℕ) → 0 < length text → all_digits text ≡ true → is_number text ≡ true
+unfolding is_number all_digits
+is_number_of [] more digits = absurd (omega only more)
+is_number_of (x ∷ xs) more digits = digits
+pub values_skip : (lit : List ℕ) (field : Field) (later : List Field) → ci_equal lit field.name ≡ false
+    → values_of lit (field ∷ later) ≡ values_of lit later
+unfolding values_of
+values_skip lit field later is = rw is refl
+pub values_take : (lit : List ℕ) (field : Field) (later : List Field) → ci_equal lit field.name ≡ true
+    → values_of lit (field ∷ later) ≡ field.value ∷ values_of lit later
+unfolding values_of
+values_take lit field later is = rw is refl
+-- One byte further along a name.
+pub ci_step : (l n : ℕ) (ls ns : List ℕ) → ci_equal (l ∷ ls) (n ∷ ns) ≡ eqb (lower n) l && ci_equal ls ns
+unfolding ci_equal
+ci_step l n ls ns = refl

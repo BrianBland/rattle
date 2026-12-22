@@ -56,6 +56,8 @@ No free runner has a GPU, so none of this can be tested in CI yet beyond CPU Vul
 
 All of these are A1 at best: the GPU or accelerator compiler is trusted.
 
+PTX is the one that runs today: `emit_ptx` writes the kernels of a crate, [`stack/gpu`](../stack/gpu/README.md) launches them, and [`run_stack.sh`](../rattle/tests/ptx/run_stack.sh) compares their results with the CPU's on an NVIDIA GPU. It is run by hand, since CI has no GPU.
+
 ## How the platform work fits together
 
 1. **Processor models** (A64 [#31](https://github.com/rattle-foundation/rattle/issues/31), RV64 [#34](https://github.com/rattle-foundation/rattle/issues/34), wasm [#34](https://github.com/rattle-foundation/rattle/issues/34)) live in their own folders and can start now. They don't wait for stage S1 of #1.

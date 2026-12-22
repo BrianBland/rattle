@@ -49,3 +49,10 @@ alias(
     name = "aead",
     actual = "//aead",
 )
+
+# The key schedule and the record protection of stack/tls, proved over hkdf and aead above. Its crate is in tls/, for the
+# same reason.
+alias(
+    name = "tls",
+    actual = "//tls",
+)

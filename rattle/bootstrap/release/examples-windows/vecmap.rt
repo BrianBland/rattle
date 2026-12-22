@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+use std::collections::HashMap;
+
+fn main() {
+    let mut squares: Vec<u32> = Vec::new();
+    for i in 0..10u32 {
+        squares.push(i * i);
+    }
+    let mut named: HashMap<String, u32> = HashMap::new();
+    for (i, square) in squares.iter().enumerate() {
+        named.insert(format!("k{}", i), *square);
+    }
+    let total: u32 = named.values().sum();
+    println!("{} squares, {} entries, total {}", squares.len(), named.len(), total);
+    println!("k3 = {}", named["k3"]);
+}

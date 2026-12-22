@@ -1,0 +1,12 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux", "x86_64-windows")]
+
+// A GPU has no operating system to write to.
+#[kernel]
+pub unsafe fn writes(out: *mut u32) {
+    let mut session = std::io::stdout_session();
+    let written = session.write(b"x");
+    unsafe { *out = written.is_ok() as u32 };
+}

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The key schedule and the record protection of stack/tls, with contracts, over the proved HKDF of //hkdf and the AEAD of
+# //aead. `bazel build //:tls` in stack/crypto checks them. A crate's proofs are its package's proofs/, so it has this
+# folder of its own.
+rattle_library(
+    name = "tls",
+    srcs = glob(["src/**/*.rt"]),
+    const_eval = True,
+    deps = [
+        "//:sha256",
+        "//aead",
+        "//hkdf",
+        "//hmac",
+        "@rattle//library/std",
+    ],
+)

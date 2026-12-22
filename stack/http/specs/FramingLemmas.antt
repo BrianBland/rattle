@@ -1,0 +1,58 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- What the readers of `Framing` in `src/` need: a name compared byte by byte, and a number read digit by digit.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.head.specs.Framing use ci_equal, ci_step
+from native.Bool use eqb
+from native.List use drop, drop_of_length-le, get_elem?, length, length-drop, length-take, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.head.specs.Host use lower
+-- The text between two positions, one byte at a time.
+pub window_next : (T : List ℕ) (at end x : ℕ) → at < end → get_elem? T at ≡ some x
+    → take (end - at) (drop at T) ≡ x ∷ take (end - (at + 1)) (drop (at + 1) T)
+window_next T at end x below found =
+    let e : end - at ≡ suc (end - (at + 1)) = omega only below in
+    rw (e, drop_next T at found) refl
+pub ci_nil : (ls : List ℕ) → ci_equal ls [] ≡ eqb 0 (length ls)
+unfolding ci_equal
+ci_nil [] = refl
+ci_nil (l ∷ ls) = grind
+pub eqb_shift : (k l : ℕ) → k ≤ l → eqb k l ≡ eqb 0 (l - k)
+eqb_shift k l small = grind
+pub ci_end : (lit T : List ℕ) (k at end l : ℕ) → at ≡ end → l ≡ length lit → k ≤ l
+    → eqb k l ≡ ci_equal (drop k lit) (take (end - at) (drop at T))
+ci_end lit T k at end l same lens small =
+    let e0 : end - at ≡ 0 = omega only same in
+    let dl : length (drop k lit) ≡ l - k = rw lens (length-drop k lit) in
+    rw e0 (eqb_shift k l small ∙ ap (λ n. eqb 0 n) (sym dl) ∙ sym (ci_nil (drop k lit)))
+pub ci_nil_left : (name : List ℕ) → 0 < length name → false ≡ ci_equal [] name
+unfolding ci_equal
+ci_nil_left [] more = absurd (omega only more)
+ci_nil_left (n ∷ ns) more = refl
+pub ci_lit_done : (lit T : List ℕ) (k at end : ℕ) → length lit ≤ k → at < end → end ≤ length T
+    → false ≡ ci_equal (drop k lit) (take (end - at) (drop at T))
+ci_lit_done lit T k at end done below inside =
+    let nil : drop k lit ≡ [] = drop_of_length-le lit done in
+    let size : length (take (end - at) (drop at T)) ≡ end - at =
+        omega only (length-take (end - at) (drop at T), length-drop at T, inside) in
+    rw nil (ci_nil_left _ (omega only (size, below)))
+pub ci_differs : (lit T : List ℕ) (k at end x y : ℕ) → at < end → get_elem? T at ≡ some x → get_elem? lit k ≡ some y
+    → ¬ (lower x ≡ y) → false ≡ ci_equal (drop k lit) (take (end - at) (drop at T))
+ci_differs lit T k at end x y below gx gy ne =
+    let ew = window_next T at end x below gx in
+    let el = drop_next lit k gy in
+    let st = ci_step y x (drop (k + 1) lit) (take (end - (at + 1)) (drop (at + 1) T)) in
+    rw (ew, el, st) (grind only (ne))
+pub ci_cons : (lit T : List ℕ) (k at end x y : ℕ) → at < end → get_elem? T at ≡ some x → get_elem? lit k ≡ some y
+    → lower x ≡ y
+    → ci_equal (drop k lit) (take (end - at) (drop at T))
+      ≡ ci_equal (drop (k + 1) lit) (take (end - (at + 1)) (drop (at + 1) T))
+ci_cons lit T k at end x y below gx gy low =
+    let ew = window_next T at end x below gx in
+    let el = drop_next lit k gy in
+    let st = ci_step y x (drop (k + 1) lit) (take (end - (at + 1)) (drop (at + 1) T)) in
+    rw (ew, el, st, low) (grind)
