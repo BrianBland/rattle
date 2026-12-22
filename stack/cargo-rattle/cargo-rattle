@@ -5505,8 +5505,9 @@ class Build:
         self.project = load_project(args)
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
         if self.release and self.compiler.windows:
-            die("--release is not available for Windows yet: the Windows compiler has only its "
-                "baseline code generator, and refuses -O3")
+            if not (self.compiler.std / "core.rtb").is_file():
+                die("--release for Windows needs the optimized library, %s, and this compiler's "
+                    "folder has none: use a package that has std\\*.rtb" % (self.compiler.std / "core.rtb"))
         self.profile = "release" if self.release else "debug"
         self.target = target_dir(self.project, args)
         self.out = self.target / ("check" if mode == "check" else self.profile)
@@ -5608,7 +5609,7 @@ class Build:
         libraries = self.libraries()
         command = [str(self.compiler.exe), "build", "--unproved"]
         if self.compiler.windows:
-            command += ["--baseline"] + self.target_flags()
+            command += ["-O3" if self.release else "--baseline"] + self.target_flags()
         elif self.release:
             command += ["-O3"]
         if getattr(self.args, "jobs", None):
@@ -7422,7 +7423,7 @@ def main():
 
     def build_flags(p, programs=True):
         p.add_argument("-r", "--release", action="store_true",
-                       help="build with every optimization pass (-O3); not for Windows yet")
+                       help="build with every optimization pass (-O3); for Windows the compiler's std folder needs the .rtb files")
         if programs:
             p.add_argument("--bin", metavar="NAME", help="only this program")
             p.add_argument("--lib", action="store_true", help="only the libraries")

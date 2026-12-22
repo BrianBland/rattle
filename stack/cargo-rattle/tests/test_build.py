@@ -827,12 +827,27 @@ class Windows(Base):
         self.assertIn("target/debug/app_a.rti", second)
         self.assertEqual(second[-1], "crates/app_b/src/lib.rt")
 
-    def test_release_is_refused_there_before_anything_runs(self):
+    def test_release_is_refused_before_anything_runs_when_the_package_has_no_optimized_library(self):
         folder = self.project()
         code, _, err = self.build(folder, "--release")
         self.assertEqual(code, 1)
-        self.assertIn("not available for Windows", err)
+        self.assertIn("needs the optimized library", err)
+        self.assertIn("std", err)
+        self.assertIn("core.rtb", err)
         self.assertEqual(self.fake.calls, [])
+
+    def test_release_builds_the_program_at_O3_for_windows_when_the_package_has_the_bodies(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+        folder = self.project()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        command, = self.fake.commands("build")
+        self.assertEqual(command[1:4], ["build", "--unproved", "-O3"])
+        self.assertNotIn("--baseline", command)
+        self.assertEqual(command[command.index("--target") + 1], "x86_64-windows")
+        self.assertTrue((folder / "target/release/hello.exe").is_file())
+        self.assertIn("`release` profile [optimized]", err)
 
     def test_the_steps_for_a_library_name_the_target_and_the_baseline_generator(self):
         folder = self.project("tiny")
