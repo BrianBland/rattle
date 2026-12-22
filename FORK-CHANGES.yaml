@@ -81,9 +81,9 @@ files:
   - {"path": "antt/crates/antt-elab/build.rs", "change": "edited", "why": "Stamp the source state, so the cache can tell builds apart; on Windows as on macOS"}
   - {"path": "antt/crates/antt-elab/src/artifact.rs", "change": "edited", "why": "Use the Mach-O `LC_UUID` as the build id on macOS, and the hash of `/Brepro` on Windows (trusted base: the cache identity)"}
   - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "No `..` in the URI of a definition (#43)"}
-  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "URIs of paths with a drive letter (#289); semantic tokens reject unopened documents"}
+  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "URIs of paths with a drive letter (#289); semantic tokens reject unopened documents; hover uses the client's preferred supported format"}
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Tests for the changes to `server.rs`"}
-  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test for the URIs of paths with a drive letter (#289); test semantic tokens rejection for unopened documents"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test drive-letter URIs (#289), semantic tokens for unopened documents and hover format negotiation"}
   - {"path": "antt/crates/antt-refiner/src/call.rs", "change": "edited", "why": "Follows the rename of `con.rs` (#33)"}
   - {"path": "antt/kernels/judge/miri-checked", "change": "edited", "why": "The record of the Miri run over the changed `raw.rs` (#16)"}
   - {"path": "antt/kernels/judge/src/conv.rs", "change": "edited", "why": "Windows: a test of a heap larger than the kernel ever takes there is ignored (#16)"}
@@ -728,3 +728,5 @@ files:
   - {"path": "antt/crates/antt-elab/src/scope/layers.rs", "change": "edited", "why": "Check fixity clashes for the same global on operator names that take a fixity, not only across constructors (E172)"}
   - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Propagate unreadable path and unparseable mount-parent errors instead of treating them as absent (E291)"}
   - {"path": "antt/crates/antt-elab/src/session/tree.rs", "change": "edited", "why": "Propagate unreadable path errors and reject vanished outside links in module tree discovery (E291)"}
+  - {"path": "rattle/reference/mounts/generate.sh", "change": "edited", "why": "Keep license headers when regenerating and use portable awk and sed syntax"}
+  - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "Copy the parser's BeforeBound constructor into the reference mount"}
