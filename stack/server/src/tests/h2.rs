@@ -648,6 +648,8 @@ fn serve_stalled(client: &mut Stalled, router: &Router<Handler>, timeout: Durati
 }
 
 const SHORT: Duration = Duration::from_millis(300);
+/// A part of `/big` that a client makes room for at a time.
+const STEP: u32 = 16 * 1024;
 
 #[test]
 fn a_connection_with_no_request_in_progress_is_ended_after_the_timeout() {
@@ -747,6 +749,42 @@ impl Write for Dripping {
     }
 }
 
+/// Sends one malformed request every `every`, until `limit`.
+struct Malformed {
+    first: Cursor<Vec<u8>>,
+    stream: u32,
+    every: Duration,
+    born: Instant,
+    limit: Duration,
+}
+
+impl Read for Malformed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.first.read(buf)?;
+        if n > 0 {
+            return Ok(n);
+        }
+        if self.born.elapsed() >= self.limit {
+            return Ok(0);
+        }
+        std::thread::sleep(self.every);
+        let [a, b, c, d] = self.stream.to_be_bytes();
+        self.stream += 2;
+        let frame = [0, 0, 1, 1, 5, a, b, c, d, 0x82];
+        buf[..frame.len()].copy_from_slice(&frame);
+        Ok(frame.len())
+    }
+}
+
+impl Write for Malformed {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn a_client_that_opens_the_window_a_byte_at_a_time_ends_the_connection() {
     let (_, router) = counted();
@@ -760,6 +798,35 @@ fn a_client_that_opens_the_window_a_byte_at_a_time_ends_the_connection() {
     let start = Instant::now();
     let error = run(&mut client, &router, &life).map(drop).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < 5 * SHORT, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_client_that_reads_steadily_gets_an_answer_that_takes_longer_than_the_timeout() {
+    let (_, router) = counted();
+    // `/big` opens in steps: more than the least rate, and not all of it within `SHORT`.
+    let mut drip = Vec::new();
+    frame::encode(&Frame::WindowUpdate { stream: 0, increment: STEP }, &mut drip);
+    frame::encode(&Frame::WindowUpdate { stream: 1, increment: STEP }, &mut drip);
+    let first = Cursor::new(Client::new().get(1, "/big").sent.clone());
+    let mut client = Dripping { first, drip, every: SHORT / 4, output: Vec::new(), born: Instant::now(), limit: 100 * SHORT };
+    let never = AtomicBool::new(false);
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
+    let start = Instant::now();
+    let _ = run(&mut client, &router, &life);
+    assert!(Out::new(&client.output).on(1).ended, "cut after {:?}", start.elapsed());
+    assert!(start.elapsed() > SHORT, "{:?}", start.elapsed());
+}
+
+#[test]
+fn requests_that_are_malformed_do_not_hold_the_connection() {
+    let (_, router) = counted();
+    // One field, `:method: GET`, by its index: a request with no path. A new stream each time.
+    let mut client = Malformed { first: Cursor::new(Client::new().sent.clone()), stream: 1, every: SHORT / 4, born: Instant::now(), limit: 10 * SHORT };
+    let never = AtomicBool::new(false);
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
+    let start = Instant::now();
+    let _ = run(&mut client, &router, &life);
     assert!(start.elapsed() < 5 * SHORT, "{:?}", start.elapsed());
 }
 

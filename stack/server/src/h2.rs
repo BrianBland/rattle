@@ -39,9 +39,9 @@
 //! A connection ends with GOAWAY when the client breaks the protocol, when
 //! the server stops, and after `life.timeout` with no request in progress. A
 //! request that is not complete within `life.timeout` of its first frame is
-//! reset with CANCEL, and a client that does not open its window for all of a
-//! response (or of a piece of a streamed one) in that time ends the connection,
-//! however often it opens it a little.
+//! reset with CANCEL. A client that opens its window for less than
+//! `MIN_WINDOW_RATE` bytes a second on average, once `life.timeout` is over,
+//! ends the connection, however often it opens it a little.
 
 use crate::{before_read, pull, put, Call, Handler, Life, IDLE_TICK, MAX_BODY};
 use http::request::{Request, MAX_HEADERS};
@@ -55,7 +55,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How many streams a client may have open on one connection. Each may hold a
 /// body of up to `MAX_BODY`, so this bounds what one connection can make the
@@ -168,7 +168,9 @@ struct Session<'a, S> {
     /// The client sent GOAWAY: no new request will come.
     peer_gone: bool,
     eof: bool,
-    /// The last time a request began or an answer ended.
+    /// The last time an answer ended. (A request that is malformed or never
+    /// complete does not count: sent now and then, it would hold the
+    /// connection for ever.)
     active: Instant,
 }
 
@@ -274,25 +276,22 @@ impl<S: Read + Write> Session<'_, S> {
     /// Looks at one thing the client did.
     fn take(&mut self, event: Event) -> io::Result<()> {
         match event {
-            Event::Request { stream, headers, end_stream } => {
-                self.active = Instant::now();
-                match request_of(headers) {
-                    Err(Bad::Malformed) => self.conn.reset(stream, ErrorCode::PROTOCOL_ERROR),
-                    Err(Bad::Answer(response)) => self.todo.push_back(Task::Send { stream, response, head: false, stop_body: !end_stream }),
-                    Ok((_, declared)) if declared.is_some_and(|n| n > MAX_BODY) => {
-                        let response = Response::text(413, "body too large");
-                        self.todo.push_back(Task::Send { stream, response, head: false, stop_body: !end_stream });
-                    }
-                    Ok((request, declared)) => {
-                        let open = Open { request, declared, body: Vec::new(), since: Instant::now() };
-                        if end_stream {
-                            self.finish(stream, open);
-                        } else {
-                            self.open.insert(stream, open);
-                        }
+            Event::Request { stream, headers, end_stream } => match request_of(headers) {
+                Err(Bad::Malformed) => self.conn.reset(stream, ErrorCode::PROTOCOL_ERROR),
+                Err(Bad::Answer(response)) => self.todo.push_back(Task::Send { stream, response, head: false, stop_body: !end_stream }),
+                Ok((_, declared)) if declared.is_some_and(|n| n > MAX_BODY) => {
+                    let response = Response::text(413, "body too large");
+                    self.todo.push_back(Task::Send { stream, response, head: false, stop_body: !end_stream });
+                }
+                Ok((request, declared)) => {
+                    let open = Open { request, declared, body: Vec::new(), since: Instant::now() };
+                    if end_stream {
+                        self.finish(stream, open);
+                    } else {
+                        self.open.insert(stream, open);
                     }
                 }
-            }
+            },
             Event::Data { stream, data, end_stream } => {
                 // The bytes are taken now, so the client may send more.
                 self.conn.release(stream, data.len() as u32).map_err(broken)?;
@@ -437,12 +436,14 @@ impl<S: Read + Write> Session<'_, S> {
     }
 
     /// Sends `data` on `stream`, waiting for the client's windows as long as
-    /// they are short, but not past `life.timeout` for all of `data`, as `put`
-    /// has it for HTTP/1.1. False when the stream or the connection ended
-    /// before all of it went.
+    /// they are short, but not past `life.timeout` and the time that what the
+    /// client made room for since takes at `MIN_WINDOW_RATE`. False when the
+    /// stream or the connection ended before all of it went.
     fn send_body(&mut self, stream: u32, data: &[u8], end: bool) -> io::Result<bool> {
         let mut sent = 0;
-        let deadline = Instant::now().checked_add(self.life.timeout);
+        let began = Instant::now();
+        // What the windows had room for at the start: it says nothing of how fast the client reads.
+        let mut at_once = None;
         loop {
             if !self.live(stream) || self.conn.is_closed() {
                 return Ok(false);
@@ -453,7 +454,9 @@ impl<S: Read + Write> Session<'_, S> {
             if sent == data.len() {
                 return Ok(true);
             }
-            before_read(self.life, deadline)?;
+            let since = sent - *at_once.get_or_insert(sent);
+            let patience = self.life.timeout + Duration::from_secs_f64(since as f64 / MIN_WINDOW_RATE);
+            before_read(self.life, began.checked_add(patience))?;
             self.read()?;
             if self.eof {
                 return Err(ErrorKind::UnexpectedEof.into());
@@ -461,6 +464,11 @@ impl<S: Read + Write> Session<'_, S> {
         }
     }
 }
+
+/// The bytes a second that a client has to take of an answer, on average. A
+/// phone on a bad line is faster, and a client that opens its window a byte at
+/// a time, to hold a connection, is not.
+const MIN_WINDOW_RATE: f64 = 4096.0;
 
 /// Fields that HTTP/2 does not carry (section 8.2.2).
 const CONNECTION_FIELDS: [&str; 5] = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"];
