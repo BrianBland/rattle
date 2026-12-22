@@ -156,31 +156,6 @@ class Parts(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
 
-    def test_the_workflow_runs_every_part_through_one_key_of_a_matrix(self):
-        workflow = (STACK.parent / ".github" / "workflows" / "antt.yml").read_text()
-        job = re.search(r"^  stack:\n(.*?)^  \w", workflow, re.M | re.S).group(1)
-        # job-total counts every job of the matrix, so a second key would make parts of it.
-        keys = re.search(r"^      matrix:\n((?:        .*\n)+)", job, re.M).group(1)
-        self.assertEqual(re.findall(r"^        (\w+):", keys, re.M), ["part"], keys)
-        self.assertIn('--shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}"', job)
-        self.assertIn("fail-fast: false", job)
-
-    def test_the_matrix_has_a_part_for_every_300_controls(self):
-        # 580 controls on one runner ran out of the job's 15 minutes on three PRs
-        # (#748). After that PR's rebuild shortcut a part of 300 takes about 3
-        # minutes; past it, add a part to the matrix before the job times out.
-        # The matrix comes from stack_scope.py, which makes one part for every
-        # PER_PART controls in scope, so it grows with the list by itself.
-        workflow = (STACK.parent / ".github" / "workflows" / "antt.yml").read_text()
-        job = re.search(r"^  stack:\n(.*?)^  \w", workflow, re.M | re.S).group(1)
-        self.assertIn("part: ${{ fromJSON(needs.changes.outputs.stack_parts) }}", job)
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import stack_scope
-        self.assertLessEqual(stack_scope.PER_PART, CONTROLS_PER_PART)
-        count = len(load_controls().CONTROLS)
-        for n in (1, count, 2 * count + 7):
-            self.assertGreaterEqual(len(stack_scope.parts(n)), -(-n // CONTROLS_PER_PART), n)
-
 
 class RunPassesTheChangedFolder(unittest.TestCase):
     def test_a_control_rebuilds_from_its_changed_folder_and_the_clean_build(self):

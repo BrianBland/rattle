@@ -1,6 +1,6 @@
 #!/bin/bash
 # Local hooks for this checkout: git config core.hooksPath tools/hooks
-# Runs every MISTAKES.yaml guard that can run offline; CI runs the rest.
+# Runs every docs/project/MISTAKES.yaml guard that can run offline; CI runs the rest.
 set -uo pipefail
 top=$(git rev-parse --show-toplevel) || exit 1
 fail=0

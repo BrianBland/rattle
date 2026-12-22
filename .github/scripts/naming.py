@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from project_dir import PROJECT
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -53,7 +55,7 @@ def names_to_check(files):
 
 
 def check(root, files):
-    text = (root / "NAMING.yaml").read_text(encoding="utf-8")
+    text = (root / PROJECT / "NAMING.yaml").read_text(encoding="utf-8")
     words = {entry["word"] for entry in entries(text, "words")}
     errors = []
     for what, name in names_to_check(files):
@@ -66,7 +68,7 @@ def check(root, files):
              for entry in retired]
     matches = [[] for _ in rules]
     for path in files:
-        if path == "NAMING.yaml" or all(path in kept for _, kept in rules):
+        if path == f"{PROJECT}/NAMING.yaml" or all(path in kept for _, kept in rules):
             continue
         try:
             body = (root / path).read_text(encoding="utf-8")

@@ -1,0 +1,92 @@
+# The pull request check: this repository's scripts and their tests, links, names,
+# Windows paths, formatting and the project notes. It is the only workflow for now.
+# It builds neither AnTT nor Rattle: those gates are not run here yet, and a change
+# to them says in its description what its author ran (CONTRIBUTING.md).
+# `python3 tools/check.py` runs the same steps on your machine.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run that it made stale.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, without file contents: the fork-changes check needs the
+          # merge base with upstream, not the old blobs.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          f="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/$f"
+          echo "$SHA256  $f" | sha256sum -c -
+          tar xzf "$f" actionlint
+          ./actionlint -color
+      - name: No whitespace errors in the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git diff --check "$BASE" HEAD
+          else
+            git diff --check HEAD^ HEAD || true
+          fi
+      - name: Every tracked path can be checked out on Windows
+        run: python3 .github/scripts/windows_paths.py
+      - name: No test picks a port by dropping its listener
+        run: python3 -B .github/scripts/free_ports.py
+      - name: CODEOWNERS owners match MAINTAINERS
+        run: python3 -B .github/scripts/codeowners.py --check
+      - name: Names follow Rust, never invented ones
+        run: python3 -B .github/scripts/naming.py --check
+      - name: Every job has a time limit, every workflow a concurrency group
+        run: python3 -B .github/scripts/workflow_limits.py --check
+      - name: The project YAML templates, their samples and antt's copy agree
+        run: python3 -B .github/scripts/project_yaml.py --check
+      - name: The shipped skills keep their review step
+        run: python3 .github/scripts/skill_models.py
+      - name: The feature checklist is honest and append-only
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 -B .github/scripts/functionality_checklist.py --check --base "$BASE"
+          else
+            python3 -B .github/scripts/functionality_checklist.py --check
+          fi
+      - name: Every relative Markdown link points at a file that exists
+        run: python3 .github/scripts/md_links.py
+      - name: Every rule in the floor documents names a check that exists
+        run: python3 -B .github/scripts/floor_docs.py
+      - name: Every lesson in MISTAKES.yaml has a guard that exists
+        run: python3 -B .github/scripts/mistakes.py
+      - name: The generated redtest checklist is current
+        run: python3 -B .github/scripts/redtest_checklist.py --check || echo "::warning::docs/project/REDTEST-CHECKLIST.yaml is stale; run python3 .github/scripts/redtest_checklist.py"
+      - name: FORK-CHANGES.yaml lists every upstream file we change
+        run: |
+          git fetch --quiet --filter=blob:none https://github.com/anthropics/rattle.git main
+          python3 .github/scripts/fork_changes.py FETCH_HEAD
+      - name: Unit tests for the repository's scripts
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Each planted bug fails exactly its named tests
+        run: python3 -B .github/scripts/ci_controls.py

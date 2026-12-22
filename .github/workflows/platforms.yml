@@ -1,61 +1,27 @@
-# AnTT on more platforms, on free GitHub-hosted runners (public repo: no cost).
-# Each lane builds the release binary and checks the standard library, as the
-# macOS lane in antt.yml does. These are not required checks while the ports
-# are new: a red lane is a to-do on ROADMAP.yaml, not a broken main.
-#   Linux ARM64: #21   Windows x86-64: #16   Windows ARM64: #17
+# AnTT on more platforms, started by hand for now: each lane builds the release binary
+# and checks the standard library. A pull request runs only ci.yml (docs/project/CICD.yaml).
+# Windows is an unproved preview, so its lanes are experimental: a red one is a to-do.
 name: platforms
 
 on:
-  push:
-    branches: [main]
-    paths: ["antt/**", ".github/workflows/platforms.yml"]
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths: ["antt/**", ".github/workflows/platforms.yml", ".github/scripts/platform_lanes.py"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Adding any other label must not cancel a run, so that event gets a group of its own.
 concurrency:
-  group: platforms-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'platforms' && format('-{0}', github.run_id) || '' }}
-  # a run on main finishes, so a lane is known red or green at each commit; a PR keeps only its newest
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  gate:
-    name: does this need every platform
-    if: github.event.action != 'labeled' || github.event.label.name == 'platforms'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      build: ${{ steps.decide.outputs.build }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
-        run: |
-          # shellcheck disable=SC2086 # LABELS is split into words on purpose: one argument a label
-          python3 -B .github/scripts/platform_lanes.py "$EVENT" "$BASE" "$HEAD" $LABELS | tee -a "$GITHUB_OUTPUT"
-
   build:
     name: release build (${{ matrix.name }})
-    needs: gate
-    if: needs.gate.outputs.build == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 2   # .github/ci-budget.yaml matrix_parallel
       matrix:
         include:
           - { name: Linux arm64, os: ubuntu-24.04-arm, exe: "", experimental: false }
-          # Windows checks the tree out since #33; until a build passes there (#16, #17) a red lane is known, not a broken main.
+          - { name: macOS arm64, os: macos-latest, exe: "", experimental: false }
           - { name: Windows x86-64, os: windows-latest, exe: ".exe", experimental: true }
           - { name: Windows arm64, os: windows-11-arm, exe: ".exe", experimental: true }
     runs-on: ${{ matrix.os }}
@@ -72,6 +38,8 @@ jobs:
         working-directory: .
         run: git config --global core.symlinks true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

@@ -34,6 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from project_dir import PROJECT
+
 TODO = "TODO"
 TRAILER = re.compile(r"^Mistake:\s*([a-z0-9][a-z0-9-]*)\s*$", re.M)
 KEY = re.compile(r"^  ([a-z0-9][a-z0-9-]*):\s*$")
@@ -140,7 +142,7 @@ def add_stubs(text: str, keys: list[str]) -> str:
 
 
 def check(root: Path, rev_range: str | None, write_stubs: bool) -> list[str]:
-    path = root / "MISTAKES.yaml"
+    path = root / PROJECT / "MISTAKES.yaml"
     text = path.read_text(encoding="utf-8")
     enforcement, lessons = parse(text)
     if rev_range:

@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from project_dir import PROJECT
+
 ROOT = Path(__file__).resolve().parents[2]
 # [text](target) or [text](target "title"); not images of web URLs, not code.
 LINK = re.compile(r"(?<!\\)\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
