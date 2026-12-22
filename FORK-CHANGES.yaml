@@ -610,3 +610,5 @@ files:
   - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`absolute`"}
   - {"path": "rattle/compiler/cli/src/paths.rt", "change": "edited", "why": "`copied_roots` and `moved`"}
   - {"path": "rattle/tests/prover/recorded.sh", "change": "edited", "why": "Cases for a tree that is copied"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "In the dialect, every borrow of plain constants gets a static"}
+  - {"path": "rattle/tests/language/README.md", "change": "edited", "why": "Which borrowed constants get a static in the dialect"}
