@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use List, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, refl, inl, inr
+from native.List use elements
+from std.List use append-nil, append_assoc, map
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub mod Splits
+pub mod Loops
+pub mod Lists
+pub mod Header
+pub mod Length
+pub mod Framing
+pub mod Classes
+pub mod Names
+pub mod Readings
+pub mod Outside
+pub mod Agreement
+
+pub ruleset default_tactic = (auto)

@@ -1,0 +1,234 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Length ⦃this_target : ThisTarget⦄ where
+
+from Rattle.framing.crate.needs use
+    impl-Request-content_length-loop-name-preserved-goal, impl-Request-content_length-loop-name-preserved-2-goal,
+    impl-Request-content_length-returns-then-not-all_digits-clause-refused-goal,
+    impl-Request-content_length-returns-in_err-n-clause-refused-goal,
+    impl-Request-content_length-returns-then-is_some_and-clause-refused-goal,
+    impl-Request-content_length-returns-clause-length-goal
+from Rattle.framing.specs use Absent, BadLength, Fixed, Has, LengthOf, Named, content_length, digits, most
+from Rattle.framing.crate.proofs.Lists use has_here, has_inside, has_snoc, one_more
+from Rattle.core.specs.Numbers.Decimal use AreDigits, IsNumeral, ReadsAs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, ℕ, [], cond, false, true, ◌&&◌, leb, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, refl, inl, inr
+from std.List use append-nil, append_assoc
+from std.Option use none, some
+from RattleGenerated.Prelude use Ok, Result
+from Rattle.framing.types use Malformed
+from RattleGenerated.Prelude use usize_bits, length, ◌^◌, ◌-◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub are_digits : (text : List ℕ) → AreDigits text → digits text ≡ true
+are_digits [] _ = refl
+are_digits (x ∷ xs) here = go xs (are_digits xs here.1)
+  where
+    go : (ys : List ℕ) → digits ys ≡ true → cond (leb 48 x && leb x 57) (digits ys) false ≡ true
+    go ys rest = grind only (rest, here.0)
+
+pub read_digits : (text : List ℕ) (n : ℕ) → digits text ≡ true → ReadsAs text n → IsNumeral text n
+read_digits text n all (inl plain) = plain
+read_digits text n all (inr signed) =
+    let shape : text ≡ 43 ∷ signed.0 = signed.1 in
+    let bad : digits (43 ∷ signed.0) ≡ true = subst (λ t. digits t ≡ true) shape all in
+    absurd (grind only (bad))
+
+abbrev Seen : List (List ℕ × List ℕ) → Option ℕ → Type 0
+Seen done found = elim found [ None ↦ Absent content_length done | Some n ↦ Fixed done n ]
+
+seen_skip : (done : List (List ℕ × List ℕ)) (field : List ℕ × List ℕ) (found : Option ℕ)
+    → (Named content_length field.0 → ⊥) → Seen done found → Seen (done ++ [ field ]) found
+seen_skip done field None other seen = λ value has.
+    elim (has_snoc content_length done field value has) [
+    | inl before ↦ seen value before
+    | inr new ↦ other new.0
+    ]
+seen_skip done field (Some n) other seen =
+    let old = seen.0 in
+    ((old.0, has_in done field old.0 old.1), seen.1, λ value has.
+        elim (has_snoc content_length done field value has) [
+        | inl before ↦ seen.2 value before
+        | inr new ↦ absurd (other new.0)
+        ])
+  where
+    has_in : (ds : List (List ℕ × List ℕ)) (f : List ℕ × List ℕ) (v : List ℕ) → Has content_length ds v → Has content_length (ds ++ [ f ]) v
+    has_in ds f v has = has_inside content_length ds [ f ] v has
+
+-- What the loop knows of the length so far, when a new one differs from it, or does not.
+all_of : (done : List (List ℕ × List ℕ)) (found : Option ℕ) (n : ℕ)
+    → ((l : ℕ) → found ≡ Some l → l ≡ n) → Seen done found
+    → (value : List ℕ) → Has content_length done value → IsNumeral value n
+all_of done None n agree seen value has = absurd (seen value has)
+all_of done (Some l) n agree seen value has = subst (λ k. IsNumeral value k) (agree l refl) (seen.2 value has)
+
+clash : (headers done : List (List ℕ × List ℕ)) (found : Option ℕ) (l n : ℕ) (value : List ℕ)
+    → found ≡ Some l → (l ≡ n → ⊥) → Seen done found
+    → ((v : List ℕ) → Has content_length done v → Has content_length headers v)
+    → Has content_length headers value → IsNumeral value n → BadLength headers
+clash headers done None l n value bad _ _ _ _ _ = absurd (grind only (bad))
+clash headers done (Some k) l n value same differ seen wider has numeral =
+    let old : k ≡ l = grind only (same) in
+    let present = seen.0 in
+    let first : IsNumeral present.0 k = seen.2 present.0 present.1 in
+    inr (present.0, value, k, n, (wider present.0 present.1, has, first, numeral, λ eq. differ (sym old ∙ eq)))
+
+counted : (headers done : List (List ℕ × List ℕ)) (found : Option ℕ) (n : ℕ)
+    → headers ≡ done → n ≡ elim found [ Some v ↦ v | None ↦ 0 ] → Seen done found → LengthOf headers n
+counted headers done None n whole same seen =
+    inl (subst (λ h. Absent content_length h) (sym whole) seen, same)
+counted headers done (Some k) n whole same seen =
+    let fixed : Fixed done k = seen in
+    inr (subst (λ h. Fixed h n) (sym whole) (subst (λ m. Fixed done m) (sym same) fixed))
+
+pub impl-Request-content_length-loop-name-preserved {𝓁} : impl-Request-content_length-loop-name-preserved-goal {𝓁}
+impl-Request-content_length-loop-name-preserved known =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-name.invariant.0 in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let other : Named content_length field.0 → ⊥ = λ named.
+        let yes = known.eq_ignore_ascii_case.ensures.value.1 (subst (λ n. Named content_length n) (sym text) named) in
+        grind only (yes, known.if-not-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ (done ++ [ field ]) ++ known.borrow-next.new =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) walk ∙ one_more done field known.borrow-next.new in
+    (done ++ [ field ], (whole, seen_skip done field known.loop-name.length other known.loop-name.invariant.1.1))
+
+pub impl-Request-content_length-returns-then-not-all_digits-clause-refused {𝓁}
+    : impl-Request-content_length-returns-then-not-all_digits-clause-refused-goal {𝓁}
+impl-Request-content_length-returns-then-not-all_digits-clause-refused known e same =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-name.invariant.0 in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let named : Named content_length field.0 =
+        subst (λ n. Named content_length n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 known.if-not-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ done ++ (field ∷ known.borrow-next.new) =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) walk in
+    let has : Has content_length known.args.self.now.headers field.1 =
+        subst (λ h. Has content_length h field.1) (sym whole)
+            (has_here content_length done field known.borrow-next.new named) in
+    let refused : e ≡ Malformed = grind only (same) in
+    let bad : (n : ℕ) → n ≤ 2 ^ usize_bits - 1 → IsNumeral field.1 n → ⊥ = λ n small numeral.
+        elim known.after-if-is_empty-2.branch [
+        | inl way ↦
+            let empty : field.1 ≡ [] = grind only (way.if-is_empty.is, known.is_empty.ensures.value) in
+            numeral.0 empty
+        | inr way ↦
+            let bytes : way.as_bytes.result.now ≡ field.1 = way.as_bytes.ensures.same in
+            let yes : digits field.1 ≡ true = are_digits field.1 numeral.1 in
+            let no = way.all_digits.ensures.value ∙ ap digits bytes in
+            absurd (grind only (no, yes, way.if-not-all_digits.is))
+        ] in
+    (refused, inl (field.1, (has, bad)))
+
+pub impl-Request-content_length-returns-in_err-n-clause-refused {𝓁}
+    : impl-Request-content_length-returns-in_err-n-clause-refused-goal {𝓁}
+impl-Request-content_length-returns-in_err-n-clause-refused known e same =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-name.invariant.0 in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let named : Named content_length field.0 =
+        subst (λ n. Named content_length n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 known.if-not-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ done ++ (field ∷ known.borrow-next.new) =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) walk in
+    let has : Has content_length known.args.self.now.headers field.1 =
+        subst (λ h. Has content_length h field.1) (sym whole)
+            (has_here content_length done field known.borrow-next.new named) in
+    let bytes : known.as_bytes.result.now ≡ field.1 = known.as_bytes.ensures.same in
+    let decimal : digits field.1 ≡ true =
+        grind only (known.all_digits.ensures.value ∙ ap digits bytes, known.if-not-all_digits.is) in
+    let shown : known.deref-2.result.now ≡ field.1 = known.deref-2.ensures.value in
+    let refused : e ≡ Malformed = grind (same, known.in_err-n.is, known.map_err-n.ensures.value) in
+    let bad : (n : ℕ) → n ≤ 2 ^ usize_bits - 1 → IsNumeral field.1 n → ⊥ = λ n small numeral.
+        let read : ReadsAs known.deref-2.result.now n = subst (λ t. ReadsAs t n) (sym shown) (inl numeral) in
+        let parsed : known.parse.result ≡ Ok n = (known.parse.ensures.value n).1 (read, small) in
+        grind only (parsed, known.map_err-n.ensures.value, known.in_err-n.is) in
+    (refused, inl (field.1, (has, bad)))
+
+pub impl-Request-content_length-returns-then-is_some_and-clause-refused {𝓁}
+    : impl-Request-content_length-returns-then-is_some_and-clause-refused-goal {𝓁}
+impl-Request-content_length-returns-then-is_some_and-clause-refused known e same =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-name.invariant.0 in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let named : Named content_length field.0 =
+        subst (λ n. Named content_length n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 known.if-not-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ done ++ (field ∷ known.borrow-next.new) =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) walk in
+    let has : Has content_length known.args.self.now.headers field.1 =
+        subst (λ h. Has content_length h field.1) (sym whole)
+            (has_here content_length done field known.borrow-next.new named) in
+    let bytes : known.as_bytes.result.now ≡ field.1 = known.as_bytes.ensures.same in
+    let decimal : digits field.1 ≡ true =
+        grind only (known.all_digits.ensures.value ∙ ap digits bytes, known.if-not-all_digits.is) in
+    let shown : known.deref-2.result.now ≡ field.1 = known.deref-2.ensures.value in
+    let n = known.in_ok-n.field-0 in
+    let parsed : known.parse.result ≡ Ok n = grind (known.map_err-n.ensures.value, known.in_ok-n.is) in
+    let read = (known.parse.ensures.value n).0 parsed in
+    let small : n ≤ 2 ^ usize_bits - 1 = read.1 in
+    let numeral : IsNumeral field.1 n =
+        read_digits field.1 n decimal (subst (λ t. ReadsAs t n) shown read.0) in
+    let refused : e ≡ Malformed = grind only (same) in
+    let found : (l : ℕ) × (known.loop-name.length ≡ Some l × (l ≡ n → ⊥)) =
+        grind (known.is_some_and.ensures.value, known.if-is_some_and.is) in
+    let wider : (v : List ℕ) → Has content_length done v → Has content_length known.args.self.now.headers v =
+        λ v older. subst (λ h. Has content_length h v) (sym whole)
+            (has_inside content_length done (field ∷ known.borrow-next.new) v older) in
+    (refused, clash known.args.self.now.headers done known.loop-name.length found.0 n field.1 found.1.0 found.1.1
+        known.loop-name.invariant.1.1 wider has numeral)
+
+pub impl-Request-content_length-loop-name-preserved-2 {𝓁} : impl-Request-content_length-loop-name-preserved-2-goal {𝓁}
+impl-Request-content_length-loop-name-preserved-2 known =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-name.invariant.0 in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let named : Named content_length field.0 =
+        subst (λ n. Named content_length n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 known.if-not-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ done ++ (field ∷ known.borrow-next.new) =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) walk in
+    let has : Has content_length known.args.self.now.headers field.1 =
+        subst (λ h. Has content_length h field.1) (sym whole)
+            (has_here content_length done field known.borrow-next.new named) in
+    let bytes : known.as_bytes.result.now ≡ field.1 = known.as_bytes.ensures.same in
+    let decimal : digits field.1 ≡ true =
+        grind only (known.all_digits.ensures.value ∙ ap digits bytes, known.if-not-all_digits.is) in
+    let shown : known.deref-2.result.now ≡ field.1 = known.deref-2.ensures.value in
+    let n = known.in_ok-n.field-0 in
+    let parsed : known.parse.result ≡ Ok n = grind (known.map_err-n.ensures.value, known.in_ok-n.is) in
+    let read = (known.parse.ensures.value n).0 parsed in
+    let small : n ≤ 2 ^ usize_bits - 1 = read.1 in
+    let numeral : IsNumeral field.1 n =
+        read_digits field.1 n decimal (subst (λ t. ReadsAs t n) shown read.0) in
+    let agree : (l : ℕ) → known.loop-name.length ≡ Some l → l ≡ n = λ l here.
+        grind (known.is_some_and.ensures.value, known.if-is_some_and.is, here) in
+    let next : known.args.self.now.headers ≡ (done ++ [ field ]) ++ known.borrow-next.new =
+        whole ∙ one_more done field known.borrow-next.new in
+    let every : (value : List ℕ) → Has content_length (done ++ [ field ]) value → IsNumeral value n = λ value there.
+        elim (has_snoc content_length done field value there) [
+        | inl before ↦ all_of done known.loop-name.length n agree known.loop-name.invariant.1.1 value before
+        | inr new ↦ subst (λ v. IsNumeral v n) new.1 numeral
+        ] in
+    (done ++ [ field ], (next, ((field.1, has_here content_length done field [] named), small, every)))
+
+pub impl-Request-content_length-returns-clause-length {𝓁} : impl-Request-content_length-returns-clause-length-goal {𝓁}
+impl-Request-content_length-returns-clause-length known n same =
+    let done = known.loop-name.invariant.0 in
+    let empty : known.loop-name.name-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    let whole : known.args.self.now.headers ≡ done =
+        known.loop-name.invariant.1.0 ∙ ap (λ r. done ++ r) empty ∙ append-nil done in
+    let got : n ≡ elim known.loop-name.length [ Some v ↦ v | None ↦ 0 ] =
+        grind only (same, known.unwrap_or.ensures.chooses) in
+    counted known.args.self.now.headers done known.loop-name.length n whole got known.loop-name.invariant.1.1

@@ -1,0 +1,88 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Names ⦃this_target : ThisTarget⦄ where
+
+-- Names and numbers of `Framing.antt` in the crate `head`, and those of this crate's specs: they are the same.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Decimal use AreDigits, IsNumeral, value_after
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from Rattle.framing.specs use Named
+from Rattle.head.specs.Framing use IsNumber, ci_equal, decimal_from, is_number
+from Rattle.head.specs.Host use all_digits, lower
+from RattleGenerated.Prelude use
+    Bool, List, cond, eqb, false, length, refl, true, ℕ, [], ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌≢◌
+from native.List use get_elem?
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The text has no upper-case letter: `ci_equal` wants that of its first argument.
+abbrev pub in_lower : List ℕ → Bool
+in_lower [] = true
+in_lower (l ∷ ls) = eqb (lower l) l && in_lower ls
+
+pub lower_is : (b : ℕ) → lower b ≡ to_ascii_lowercase b
+unfolding lower
+lower_is b = grind
+
+pub named_ci : (lit name : List ℕ) → in_lower lit ≡ true → Named lit name → ci_equal lit name ≡ true
+unfolding ci_equal
+named_ci [] [] _ _ = refl
+named_ci [] (n ∷ ns) _ named = absurd (omega only (named.0))
+named_ci (l ∷ ls) [] _ named = absurd (omega only (named.0))
+named_ci (l ∷ ls) (n ∷ ns) low named =
+    let first : to_ascii_lowercase n ≡ to_ascii_lowercase l = named.1 zero n l omega refl refl in
+    let small : lower l ≡ l = grind only (low) in
+    let same : lower n ≡ l = lower_is n ∙ first ∙ sym (lower_is l) ∙ small in
+    let later : in_lower ls ≡ true = grind only (low) in
+    let rest = named_ci ls ns later (omega only (named.0), λ i x y before a b. named.1 (suc i) x y (omega only (before)) a b) in
+    grind only (same, rest)
+
+pub ci_named : (lit name : List ℕ) → in_lower lit ≡ true → ci_equal lit name ≡ true → Named lit name
+unfolding ci_equal
+ci_named [] [] _ _ = (refl, λ i x y before a b. absurd (omega only (before)))
+ci_named [] (n ∷ ns) _ bad = absurd (grind only (bad))
+ci_named (l ∷ ls) [] _ bad = absurd (grind only (bad))
+ci_named (l ∷ ls) (n ∷ ns) low is =
+    let small : lower l ≡ l = grind only (low) in
+    let first : lower n ≡ l = grind only (is) in
+    let same : to_ascii_lowercase n ≡ to_ascii_lowercase l = sym (lower_is n) ∙ first ∙ sym small ∙ lower_is l in
+    let later : in_lower ls ≡ true = grind only (low) in
+    let more : ci_equal ls ns ≡ true = grind only (is) in
+    let rest = ci_named ls ns later more in
+    (ap suc rest.0, at_each n l ns ls same rest)
+  where
+    at_each : (n l : ℕ) (ns ls : List ℕ) → to_ascii_lowercase n ≡ to_ascii_lowercase l → Named ls ns
+        → (i x y : ℕ) → i < length (n ∷ ns) → get_elem? (n ∷ ns) i ≡ some x → get_elem? (l ∷ ls) i ≡ some y
+        → to_ascii_lowercase x ≡ to_ascii_lowercase y
+    at_each n l ns ls same rest zero x y _ a b =
+        let one : n ≡ x = cc only (a) in
+        let two : l ≡ y = cc only (b) in
+        ap to_ascii_lowercase (sym one) ∙ same ∙ ap to_ascii_lowercase two
+    at_each n l ns ls same rest (suc i) x y before a b = rest.1 i x y (omega only (before)) a b
+
+pub digits_are : (text : List ℕ) → all_digits text ≡ true → AreDigits text
+unfolding all_digits
+digits_are [] _ = tt
+digits_are (x ∷ xs) is = ((grind only (is), grind only (is)), digits_are xs (grind only (is)))
+
+pub are_digits : (text : List ℕ) → AreDigits text → all_digits text ≡ true
+unfolding all_digits
+are_digits [] _ = refl
+are_digits (x ∷ xs) are = grind only (are.0.0, are.0.1, are_digits xs are.1)
+
+pub same_value : (acc : ℕ) (text : List ℕ) → decimal_from acc text ≡ value_after acc text
+unfolding decimal_from
+same_value acc [] = refl
+same_value acc (x ∷ xs) = same_value (acc * 10 + (x - 48)) xs
+
+pub number_numeral : (text : List ℕ) (n : ℕ) → IsNumber text n → IsNumeral text n
+unfolding is_number all_digits
+number_numeral [] n is = absurd (grind only (is.0))
+number_numeral (x ∷ xs) n is =
+    ((λ bad. absurd (grind only (bad))), digits_are (x ∷ xs) is.0, sym (same_value 0 (x ∷ xs)) ∙ is.1)
+
+pub numeral_number : (text : List ℕ) (n : ℕ) → IsNumeral text n → IsNumber text n
+unfolding is_number all_digits
+numeral_number [] n is = absurd (is.0 refl)
+numeral_number (x ∷ xs) n is = (are_digits (x ∷ xs) is.1, same_value 0 (x ∷ xs) ∙ is.2)

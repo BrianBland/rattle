@@ -1,0 +1,194 @@
+//! Where the body of a request ends: the text of `Request::framing` in `../src/request.rs`, with contracts. They hold for
+//! every request, also for one that no parser made. `proofs/Agreement.antt` ties them to `Framed` of the crate `head`.
+
+ghost { from std.List use map };
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    pub query: Option<String>,
+    pub version: (u8, u8),
+    pub headers: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    Malformed,
+    TooLarge,
+    Version,
+    Unsupported,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Framing {
+    Length(usize),
+    Chunked,
+}
+
+#[total]
+fn codings_of(headers: &[(String, String)]) -> Vec<&[u8]>
+    ensures { specs.Codings headers.now (map (λ c. c.now) result) }
+{
+    let mut codings = Vec::new();
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            split_into(value.as_bytes(), &mut codings);
+        }
+    }
+    codings
+}
+
+#[total]
+fn split_into<'a>(value: &'a [u8], codings: &mut Vec<&'a [u8]>)
+    ensures { map (λ c. c.now) codings.new ≡ map (λ c. c.now) codings.old ++ specs.items value.now }
+{
+    let mut rest = value;
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == b',' {
+            codings.push(trim_item(&rest[..i]));
+            rest = &rest[i + 1..];
+            i = 0;
+        } else {
+            i += 1;
+        }
+    }
+    codings.push(trim_item(rest));
+}
+
+#[total]
+fn trim_item(mut item: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.trim item.now }
+{
+    while let [b' ' | b'\t', rest @ ..] = item {
+        item = rest;
+    }
+    while let [rest @ .., b' ' | b'\t'] = item {
+        item = rest;
+    }
+    item
+}
+
+#[total]
+fn all_digits(text: &[u8]) -> bool
+    ensures { result ≡ specs.digits text.now }
+{
+    for &b in text {
+        if !b.is_ascii_digit() {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn is_chunked(coding: &[u8]) -> bool
+    ensures { result ≡ true ↔ specs.IsChunked coding.now }
+{
+    coding.eq_ignore_ascii_case(b"chunked")
+}
+
+#[total]
+fn has_empty(codings: &[&[u8]]) -> bool
+    ensures yes { result ≡ true → specs.HasEmpty (map (λ c. c.now) codings.now) }
+    ensures no { result ≡ false → specs.HasEmpty (map (λ c. c.now) codings.now) → ⊥ }
+{
+    for c in codings {
+        if c.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn first_chunked(codings: &[&[u8]]) -> Option<usize>
+    ensures found { (i : ℕ) → result ≡ Some i → specs.FirstChunked (map (λ c. c.now) codings.now) i }
+    ensures missing { result ≡ None → specs.NoneChunked (map (λ c. c.now) codings.now) }
+{
+    let mut i = 0;
+    while i < codings.len() {
+        if is_chunked(codings[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Request {
+    /// The first header named `name`, ignoring case.
+    #[total]
+    pub fn header(&self, name: &str) -> Option<&str>
+        ensures found { (v : _) → result ≡ Some v → specs.First name.now self.now.headers v.now }
+        ensures missing { result ≡ None → specs.Absent name.now self.now.headers }
+    {
+        for (n, v) in &self.headers {
+            if n.eq_ignore_ascii_case(name) {
+                return Some(v.as_str());
+            }
+        }
+        None
+    }
+
+    /// How the body ends (RFC 9112 section 6.3). `Transfer-Encoding` is
+    /// taken only as one `chunked` in one field line, in HTTP/1.1, with no
+    /// `Content-Length`; each way to smuggle a second reading is refused.
+    #[total]
+    pub fn framing(&self) -> Result<Framing, Refused>
+        ensures length { (n : ℕ) → result ≡ Ok (types.Length n) → specs.Counted self.now.headers n }
+        ensures chunked { result ≡ Ok types.Chunked → specs.ChunkedBody self.now.headers (specs.Http10 self.now.version.0 self.now.version.1) }
+        ensures refused {
+            (e : _) → result ≡ Err e
+            → ((e ≡ types.Malformed) × specs.Malformed self.now.headers (specs.Http10 self.now.version.0 self.now.version.1))
+                ⊎ ((e ≡ types.Unsupported) × specs.Unsupported self.now.headers (specs.Http10 self.now.version.0 self.now.version.1))
+        }
+    {
+        let codings = codings_of(&self.headers);
+        if codings.is_empty() {
+            return match self.content_length() {
+                Ok(n) => Ok(Framing::Length(n)),
+                Err(refused) => Err(refused),
+            };
+        }
+        // Not allowed in HTTP/1.0, and a length beside it is a request that a
+        // proxy may read the other way (section 6.1).
+        if self.version == (1, 0) || self.header("content-length").is_some() {
+            return Err(Refused::Malformed);
+        }
+        // An empty item, or `chunked` not last (so also `chunked` twice; section 6.3).
+        if has_empty(&codings)
+            || first_chunked(&codings).is_some_and(|i| i + 1 != codings.len())
+        {
+            return Err(Refused::Malformed);
+        }
+        match codings.as_slice() {
+            [only] if is_chunked(only) => Ok(Framing::Chunked),
+            _ => Err(Refused::Unsupported),
+        }
+    }
+
+    /// How many body bytes `Content-Length` promises: 0 with none.
+    #[total]
+    fn content_length(&self) -> Result<usize, Refused>
+        ensures length { (n : ℕ) → result ≡ Ok n → specs.LengthOf self.now.headers n }
+        ensures refused { (e : _) → result ≡ Err e → (e ≡ types.Malformed) × specs.BadLength self.now.headers }
+    {
+        let mut length = None;
+        for (name, value) in &self.headers {
+            if !name.eq_ignore_ascii_case("content-length") {
+                continue;
+            }
+            if value.is_empty() || !all_digits(value.as_bytes()) {
+                return Err(Refused::Malformed);
+            }
+            let n: usize = value.parse().map_err(|_| Refused::Malformed)?;
+            if length.is_some_and(|l| l != n) {
+                return Err(Refused::Malformed);
+            }
+            length = Some(n);
+        }
+        Ok(length.unwrap_or(0))
+    }
+}

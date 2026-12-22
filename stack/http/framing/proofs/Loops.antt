@@ -1,0 +1,210 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Loops ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.framing.crate.needs use codings_of-loop-name-preserved-goal, codings_of-returns-goal,
+    split_into-loop-i-preserved-goal, split_into-returns-goal,
+    trim_item-loop-item-2-preserved-goal, trim_item-returns-goal,
+    first_chunked-loop-i-preserved-goal, first_chunked-returns-then-is_chunked-clause-found-goal,
+    first_chunked-returns-clause-missing-goal
+from Rattle.framing.specs use Codings, Named, blank, items, no_comma, split, transfer_encoding, trim, unled
+from Rattle.framing.crate.proofs.Splits use map_snoc, no_comma_snoc, no_comma_split, split_at_comma, take_all, take_then_drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from RattleGenerated.Prelude use Bool, List, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, refl, inl, inr, true, false, drop, take, length, eqb, cond, ◌<◌, ◌+◌, ◌≤◌, ◌-◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc, map, reverse, reverse-append, reverse-reverse
+from Rattle.framing.specs use FirstChunked, IsChunked
+from Rattle.framing.crate.proofs.Lists use length_map, map_get
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub codings_of-loop-name-preserved {𝓁} : codings_of-loop-name-preserved-goal {𝓁}
+codings_of-loop-name-preserved known more later =
+    let field = known.in-Some.field-0.now in
+    let walk : known.loop-name.name-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    elim known.if-eq_ignore_ascii_case.branch [
+    | inl way ↦
+        let named = subst (λ n. Named transfer_encoding n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 way.if-eq_ignore_ascii_case.is) in
+        let here : Codings (field ∷ known.borrow-next.new) (items field.1 ++ more) =
+            inl (named, (more, (refl, later))) in
+        let all = known.loop-name.invariant (items field.1 ++ more)
+            (subst (λ it. Codings it (items field.1 ++ more)) (sym walk) here) in
+        let bytes : way.as_bytes.result.now ≡ field.1 = way.as_bytes.ensures.same in
+        let pushed : map (λ c. c.now) known.if-eq_ignore_ascii_case.codings
+            ≡ map (λ c. c.now) known.loop-name.codings ++ items field.1 =
+            ap (map (λ c. c.now)) way.codings-is ∙ way.split_into.ensures.value
+                ∙ ap (λ v. map (λ c. c.now) known.loop-name.codings ++ items v) bytes in
+        subst (λ x. Codings known.args.headers.now x)
+            (sym (ap (λ x. x ++ more) pushed ∙ append_assoc (map (λ c. c.now) known.loop-name.codings) (items field.1) more))
+            all
+    | inr way ↦
+        let unnamed : Named transfer_encoding field.0 → ⊥ = λ named.
+            let yes = known.eq_ignore_ascii_case.ensures.value.1 (subst (λ n. Named transfer_encoding n) (sym text) named) in
+            grind only (yes, way.if-eq_ignore_ascii_case.is) in
+        let here : Codings (field ∷ known.borrow-next.new) more = inr (unnamed, later) in
+        let all = known.loop-name.invariant more (subst (λ it. Codings it more) (sym walk) here) in
+        subst (λ x. Codings known.args.headers.now (map (λ c. c.now) x ++ more)) (sym way.codings-is) all
+    ]
+
+pub codings_of-returns {𝓁} : codings_of-returns-goal {𝓁}
+codings_of-returns known =
+    let empty : known.loop-name.name-iterator ≡ [] =
+        grind only (known.next.ensures.value, known.in-None.is) in
+    let all = known.loop-name.invariant [] (subst (λ it. Codings it []) (sym empty) refl) in
+    subst (λ x. Codings known.args.headers.now x) (append-nil (map (λ c. c.now) known.loop-name.codings)) all
+
+pub split_into-loop-i-preserved {𝓁} : split_into-loop-i-preserved-goal {𝓁}
+split_into-loop-i-preserved known =
+    let rest = known.loop-i.rest.now in
+    let i = known.loop-i.i in
+    let found = known.element-rest.is in
+    elim known.if-rest-eq44.branch [
+    | inl way ↦
+        let piece : way.index.result.now ≡ take i rest = way.index.ensures.value in
+        let after : way.index-rest.result.now ≡ drop (i + 1) rest = way.index-rest.ensures.value in
+        let comma : drop i rest ≡ 44 ∷ drop (i + 1) rest =
+            drop_next rest i found ∙ ap (λ b. b ∷ drop (i + 1) rest) way.if-rest-eq44.is in
+        let whole : rest ≡ take i rest ++ (44 ∷ drop (i + 1) rest) =
+            sym (take_then_drop i rest) ∙ ap (λ r. take i rest ++ r) comma in
+        let pieces : split rest ≡ take i rest ∷ split (drop (i + 1) rest) =
+            ap split whole ∙ split_at_comma (take i rest) (drop (i + 1) rest) known.loop-i.invariant.0 in
+        let pushed : way.borrow-push.new ≡ known.loop-i.codings ++ [ way.trim_item.result ] = way.push.ensures.value in
+        let item : way.trim_item.result.now ≡ trim (take i rest) = way.trim_item.ensures.value ∙ ap trim piece in
+        let now : map (λ c. c.now) way.borrow-push.new ≡ map (λ c. c.now) known.loop-i.codings ++ [ trim (take i rest) ] =
+            ap (map (λ c. c.now)) pushed ∙ map_snoc (λ c. c.now) known.loop-i.codings way.trim_item.result
+                ∙ ap (λ t. map (λ c. c.now) known.loop-i.codings ++ [ t ]) item in
+        let split_here : items rest ≡ trim (take i rest) ∷ items (drop (i + 1) rest) = ap (map trim) pieces in
+        let sum : map (λ c. c.now) way.borrow-push.new ++ items way.index-rest.result.now
+            ≡ map (λ c. c.now) known.args.codings.old ++ items known.args.value.now =
+            ap (λ r. map (λ c. c.now) way.borrow-push.new ++ items r) after
+                ∙ ap (λ m. m ++ items (drop (i + 1) rest)) now
+                ∙ append_assoc (map (λ c. c.now) known.loop-i.codings) [ trim (take i rest) ] (items (drop (i + 1) rest))
+                ∙ ap (λ r. map (λ c. c.now) known.loop-i.codings ++ r) (sym split_here)
+                ∙ known.loop-i.invariant.2 in
+        rw (way.codings-is, way.rest-is, way.i-is) (refl, omega, sum)
+    | inr way ↦
+        let other : eqb known.element-rest.value 44 ≡ false = grind only (way.if-rest-eq44.is) in
+        let more : no_comma (take (i + 1) rest) ≡ true =
+            ap no_comma (take_next rest i found)
+                ∙ no_comma_snoc (take i rest) known.element-rest.value known.loop-i.invariant.0 other in
+        let inside : i + 1 ≤ length rest = omega only (known.loop-i-test.is, known.len.ensures.value) in
+        let next : way.i.result ≡ i + 1 = way.i.is in
+        rw (way.codings-is, way.rest-is, way.i-is, next) (more, inside, known.loop-i.invariant.2)
+    ]
+
+pub split_into-returns {𝓁} : split_into-returns-goal {𝓁}
+split_into-returns known =
+    let rest = known.loop-i.rest.now in
+    let all : take known.loop-i.i rest ≡ rest =
+        take_all known.loop-i.i rest (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    let free : no_comma rest ≡ true = ap no_comma (sym all) ∙ known.loop-i.invariant.0 in
+    let one : items rest ≡ [ trim rest ] = ap (map trim) (no_comma_split rest free) in
+    let pushed = known.push-2.ensures.value in
+    let item : known.trim_item-2.result.now ≡ trim rest = known.trim_item-2.ensures.value in
+    let now : map (λ c. c.now) known.args.codings.new ≡ map (λ c. c.now) known.loop-i.codings ++ [ trim rest ] =
+        ap (map (λ c. c.now)) pushed ∙ map_snoc (λ c. c.now) known.loop-i.codings known.trim_item-2.result
+            ∙ ap (λ t. map (λ c. c.now) known.loop-i.codings ++ [ t ]) item in
+    now ∙ ap (λ r. map (λ c. c.now) known.loop-i.codings ++ r) (sym one) ∙ known.loop-i.invariant.2
+
+empty_of : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+empty_of [] _ = refl
+empty_of (x ∷ xs) bad = absurd (omega only bad)
+
+is_blank_of : (x : ℕ) → (x ≡ 32) ⊎ (x ≡ 9) → blank x ≡ true
+is_blank_of x (inl e) = ap blank e
+is_blank_of x (inr e) = ap blank e
+
+not_blank_of : (x : ℕ) → x ≢ 32 → x ≢ 9 → blank x ≡ false
+not_blank_of x a b = grind only (a, b)
+
+pub trim_item-loop-item-2-preserved {𝓁} : trim_item-loop-item-2-preserved-goal {𝓁}
+trim_item-loop-item-2-preserved known =
+    let old = known.loop-item-2.item.now in
+    let new = known.middle-rest-then-item-eq9.result.now in
+    let x = known.element-item.value in
+    let last : drop (length old - 1) old ≡ [ x ] = known.element-item.starts in
+    let parts : old ≡ new ++ [ x ] =
+        known.middle-rest-then-item-eq9.ensures.rest ∙ ap (λ l. new ++ l) last in
+    let is_blank : blank x ≡ true =
+        elim known.after-if-item-eq32-then-len-ge1.branch [
+        | inl way ↦ is_blank_of x (inl way.if-item-eq32-then-len-ge1.is)
+        | inr way ↦ is_blank_of x (inr way.if-item-eq9-else-item-eq32.is)
+        ] in
+    let flipped : reverse old ≡ x ∷ reverse new = ap reverse parts ∙ reverse-append new [ x ] in
+    let same : unled (reverse old) ≡ unled (reverse new) =
+        ap unled flipped ∙ ap (λ b. cond b (unled (reverse new)) (x ∷ reverse new)) is_blank in
+    ap reverse (sym same) ∙ known.loop-item-2.invariant
+
+pub trim_item-returns {𝓁} : trim_item-returns-goal {𝓁}
+trim_item-returns known =
+    let item = known.loop-item-2.item.now in
+    let unchanged : reverse (unled (reverse item)) ≡ item =
+        elim known.not-then-len-ge1-2.branch [
+        | inl way ↦
+            let empty : item ≡ [] = empty_of item (omega only way.if-len-ge1-2.is) in
+            ap (λ t. reverse (unled (reverse t))) empty ∙ sym empty
+        | inr way ↦
+            let n = length item - 1 in
+            let x = way.element-item.value in
+            let parts : item ≡ take n item ++ [ x ] =
+                sym (take_then_drop n item) ∙ ap (λ l. take n item ++ l) way.element-item.starts in
+            let flipped : reverse item ≡ x ∷ reverse (take n item) =
+                ap reverse parts ∙ reverse-append (take n item) [ x ] in
+            let kept : unled (reverse item) ≡ reverse item =
+                ap unled flipped
+                    ∙ ap (λ b. cond b (unled (reverse (take n item))) (x ∷ reverse (take n item)))
+                        (not_blank_of x way.if-item-eq32-then-len-ge1.is way.if-item-eq9-else-item-eq32.is)
+                    ∙ sym flipped in
+            ap reverse kept ∙ reverse-reverse item
+        ] in
+    sym unchanged ∙ known.loop-item-2.invariant
+
+
+pub first_chunked-loop-i-preserved {𝓁} : first_chunked-loop-i-preserved-goal {𝓁}
+first_chunked-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let codings = map (λ c. c.now) known.args.codings.now in
+    let next : known.i.result ≡ i + 1 = known.i.is in
+    let inside : i + 1 ≤ length known.args.codings.now = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    let here : get_elem? codings i ≡ some known.element-codings.value.now =
+        map_get (λ c. c.now) known.args.codings.now i known.element-codings.value known.element-codings.is in
+    let none : (j : ℕ) → (coding : List ℕ) → j < i + 1 → get_elem? codings j ≡ some coding → IsChunked coding → ⊥ =
+        λ j coding below found chunked.
+            let cases : (j < i) ⊎ (j ≡ i) = omega in
+            elim cases [
+            | inl lt ↦ known.loop-i.invariant.1 j coding lt found chunked
+            | inr eq ↦
+                let same : coding ≡ known.element-codings.value.now =
+                    grind only (here, subst (λ n. get_elem? codings n ≡ some coding) eq found) in
+                let yes = known.is_chunked.ensures.value.1 (subst (λ c. IsChunked c) same chunked) in
+                grind only (yes, known.if-is_chunked.is)
+            ] in
+    rw next (inside, none)
+
+pub first_chunked-returns-then-is_chunked-clause-found {𝓁} : first_chunked-returns-then-is_chunked-clause-found-goal {𝓁}
+first_chunked-returns-then-is_chunked-clause-found known n picked =
+    let i = known.loop-i.i in
+    let codings = map (λ c. c.now) known.args.codings.now in
+    let same : n ≡ i = grind only (picked) in
+    let inside : i < length codings =
+        omega only (known.loop-i-test.is, known.len.ensures.value, length_map (λ c. c.now) known.args.codings.now) in
+    let here : get_elem? codings i ≡ some known.element-codings.value.now =
+        map_get (λ c. c.now) known.args.codings.now i known.element-codings.value known.element-codings.is in
+    let chunked : IsChunked known.element-codings.value.now =
+        known.is_chunked.ensures.value.0 known.if-is_chunked.is in
+    let first : FirstChunked codings i =
+        (inside, (known.element-codings.value.now, (here, chunked)), known.loop-i.invariant.1) in
+    subst (λ k. FirstChunked codings k) (sym same) first
+
+pub first_chunked-returns-clause-missing {𝓁} : first_chunked-returns-clause-missing-goal {𝓁}
+first_chunked-returns-clause-missing known _ i coding found chunked =
+    let codings = map (λ c. c.now) known.args.codings.now in
+    let below : i < known.loop-i.i =
+        omega only (at_bound codings i found, length_map (λ c. c.now) known.args.codings.now,
+            known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 i coding below found chunked

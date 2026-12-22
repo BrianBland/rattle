@@ -1,0 +1,58 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Header ⦃this_target : ThisTarget⦄ where
+
+from Rattle.framing.crate.needs use
+    impl-Request-header-loop-n-preserved-goal, impl-Request-header-returns-clause-missing-goal,
+    impl-Request-header-returns-then-eq_ignore_ascii_case-clause-found-goal
+from Rattle.framing.specs use Absent, First, Named
+from Rattle.framing.crate.proofs.Lists use first_here, has_snoc, one_more
+from RattleGenerated.Prelude use Bool, List, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, refl, inl, inr, true, false
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub impl-Request-header-loop-n-preserved {𝓁} : impl-Request-header-loop-n-preserved-goal {𝓁}
+impl-Request-header-loop-n-preserved known =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-n.invariant.0 in
+    let walk : known.loop-n.n-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let unnamed : Named known.args.name.now field.0 → ⊥ = λ named.
+        let yes = known.eq_ignore_ascii_case.ensures.value.1
+            (subst (λ n. Named known.args.name.now n) (sym text) named) in
+        grind only (yes, known.if-eq_ignore_ascii_case.is) in
+    let whole : known.args.self.now.headers ≡ (done ++ [ field ]) ++ known.borrow-next.new =
+        known.loop-n.invariant.1.0 ∙ ap (λ r. done ++ r) walk ∙ one_more done field known.borrow-next.new in
+    let still : Absent known.args.name.now (done ++ [ field ]) = λ value found.
+        elim (has_snoc known.args.name.now done field value found) [
+        | inl before ↦ known.loop-n.invariant.1.1 value before
+        | inr new ↦ unnamed new.0
+        ] in
+    (done ++ [ field ], (whole, still))
+
+pub impl-Request-header-returns-then-eq_ignore_ascii_case-clause-found {𝓁}
+    : impl-Request-header-returns-then-eq_ignore_ascii_case-clause-found-goal {𝓁}
+impl-Request-header-returns-then-eq_ignore_ascii_case-clause-found known v same =
+    let field = known.in-Some.field-0.now in
+    let done = known.loop-n.invariant.0 in
+    let walk : known.loop-n.n-iterator ≡ field ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let text : known.deref.result.now ≡ field.0 = known.deref.ensures.value in
+    let named : Named known.args.name.now field.0 =
+        subst (λ n. Named known.args.name.now n) text
+            (known.eq_ignore_ascii_case.ensures.value.0 known.if-eq_ignore_ascii_case.is) in
+    let value : v.now ≡ field.1 = grind only (same, known.as_str.ensures.value) in
+    let whole : known.args.self.now.headers ≡ done ++ (field ∷ known.borrow-next.new) =
+        known.loop-n.invariant.1.0 ∙ ap (λ r. done ++ r) walk in
+    subst (λ h. First known.args.name.now h v.now) (sym whole)
+        (subst (λ x. First known.args.name.now (done ++ (field ∷ known.borrow-next.new)) x) (sym value)
+            (first_here known.args.name.now done field known.borrow-next.new known.loop-n.invariant.1.1 named))
+
+pub impl-Request-header-returns-clause-missing {𝓁} : impl-Request-header-returns-clause-missing-goal {𝓁}
+impl-Request-header-returns-clause-missing known _ =
+    let done = known.loop-n.invariant.0 in
+    let empty : known.loop-n.n-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    let whole : known.args.self.now.headers ≡ done =
+        known.loop-n.invariant.1.0 ∙ ap (λ r. done ++ r) empty ∙ append-nil done in
+    subst (λ h. Absent known.args.name.now h) (sym whole) known.loop-n.invariant.1.1
