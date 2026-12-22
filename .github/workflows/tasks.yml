@@ -1,0 +1,82 @@
+# The task bot: /claim, /release, /assign and /split on an issue, and the scheduled run that keeps
+# claims honest. How it works for people: docs/tasks.md. The code: tools/tasks/.
+#
+# Safe by construction (tools/tasks/test_tools.py checks it):
+#   - it runs the code of the default branch and never checks out a pull request;
+#   - the text of a comment reaches the program only through GitHub's API, as data, never through
+#     `${{ }}` inside a script, and bots are ignored;
+#   - the one token is the workflow's own GITHUB_TOKEN: issues write, pull requests read.
+# Every command and the scheduled run share one queue, so two commands never run at once. GitHub does
+# not promise first in, first out, so the program itself takes the oldest comment first, and the
+# scheduled run finds any command whose run was dropped.
+name: tasks
+
+on:
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  command:
+    name: command
+    # Only a command wakes the job, so the queue stays short. The program checks again.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.type != 'Bot' &&
+      (startsWith(github.event.comment.body, '/claim') ||
+       startsWith(github.event.comment.body, '/release') ||
+       startsWith(github.event.comment.body, '/unclaim') ||
+       startsWith(github.event.comment.body, '/assign') ||
+       startsWith(github.event.comment.body, '/split') ||
+       startsWith(github.event.comment.body, '@rustbot') ||
+       contains(github.event.comment.body, '/Git/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: tasks
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/tasks
+          persist-credentials: false
+      - name: Do the command
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B tools/tasks/run.py event
+
+  sweep:
+    name: sweep
+    # The default branch only: a dispatch from another branch would run that branch's code with a write token.
+    if: >-
+      github.event_name != 'issue_comment' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: tasks
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/tasks
+          persist-credentials: false
+      - name: Unanswered commands, pull requests and leases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B tools/tasks/run.py sweep
