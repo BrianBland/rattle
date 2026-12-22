@@ -202,6 +202,7 @@ SCRAM-SHA-256 as in RFC 5802 with the details of RFC 7677 and the PostgreSQL doc
 - the server's nonce begins with ours and adds to it;
 - the iteration count is at most `Options::max_iterations` (default 600,000; PostgreSQL uses 4,096), before any hashing is done, so a server cannot keep us busy;
 - the server's signature is right, compared in constant time. After SCRAM has started, `AuthenticationOk` counts only once that has happened: a server that says "ok" without proving it knows the password is an error.
+- when a password was given and there is no TLS, a server that says `AuthenticationOk` at once and never starts SCRAM is an error too (`Error::Auth`): nothing else shows that it is the server that was meant. With TLS the certificate has shown it, and with no password given a server that trusts the connection is as good as before.
 
 Not done: SASLprep (RFC 4013/7613). The password is used as its UTF-8 bytes. For an ASCII password that is identical. For one with characters that SASLprep would change (such as a no-break space or a compatibility form), the proof differs from the server's and sign-in fails with `28P01`; it never succeeds wrongly. The user name is sent empty in the SCRAM message, as libpq does: PostgreSQL takes it from the start-up message. Channel binding (`SCRAM-SHA-256-PLUS`) is not done: the client never asks for it, so it sends `n,,` as before. With TLS and a checked certificate the server is already known; binding would also tie the password proof to this TLS connection.
 
