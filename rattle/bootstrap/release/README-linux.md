@@ -40,4 +40,4 @@ You need Linux on x86-64 with AVX2, as the project's README asks, and Bash. It w
 
 ## License
 
-Apache License 2.0, as the repository: `LICENSE` and `NOTICE`. Rattle is Anthropic's work, and Open Rattle is a modified version of it that the Open Rattle contributors maintain. `licenses/` holds the other notices, at the paths that the repository keeps them at.
+Apache License 2.0, as the repository: `LICENSE` and `NOTICE`. Rattle is Anthropic's work, and this repository is a modified version of it; `NOTICE` says whose work it builds on. `licenses/` holds the other notices, at the paths that the repository keeps them at.

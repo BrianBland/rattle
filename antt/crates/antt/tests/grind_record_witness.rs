@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! Regression tests for openrattleorg/rattle#92 (anthropics/rattle#162):
+//! Regression tests for anthropics/rattle#162:
 //! `grind` constructs witnesses of record types at goals asking for one.
 
 mod common;
