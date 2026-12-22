@@ -87,7 +87,9 @@ no such permissions, so there the two keys do nothing.
 
 The app is made beside its place and moved there once it is whole and its
 signature checks, so a failure leaves the earlier app. Only an app with the same
-`id` is ever replaced. A link among the resources is refused.
+`id` is ever replaced. A link among the resources is refused, and so is a link in the place of the folder of
+them. `icon` and `resources` are places inside the folder of `app.json`: a path that starts with a slash or
+a drive, or has `..` in it, is an error (a cloned project's `app.json` is not to pull your files into an app).
 
 It does not send the app to Apple to be notarised, which others' Macs ask for
 before they open it without a warning, and it does not build the program or join two

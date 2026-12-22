@@ -5,6 +5,7 @@
 //! and variables, each with where it can be named. Nothing here knows types,
 //! and a file that does not parse still gives what can be read.
 
+use std::cell::Cell;
 use std::ops::Range;
 
 use crate::lexer::{lex, Kind, Token};
@@ -87,6 +88,7 @@ impl Source {
             decls: Vec::new(),
             owners: Vec::new(),
             binds: Vec::new(),
+            steps: Cell::new(STEPS_BASE + STEPS_PER_TOKEN * lexed.tokens.len()),
         };
         reader.items(0, lexed.tokens.len(), None, 0);
         reader.variables();
@@ -168,12 +170,29 @@ struct Reader<'a> {
     decls: Vec<Decl>,
     owners: Vec<(String, Range<usize>)>,
     binds: Vec<Bind>,
+    /// What is left to spend on looking ahead, for the whole file.
+    steps: Cell<usize>,
 }
+
+/// Looking ahead (for the end of a statement, of a pattern, of an arm) costs a step for each token it
+/// passes. Text like `let let let ...` or `=> => =>` makes each of its n words look ahead as far as the
+/// end of the file, which is n times n steps and keeps the server from answering for minutes. A file is
+/// given this much for each of its tokens, far more than any code that someone wrote needs. When it is
+/// spent, the rest of the file is read without looking ahead, and so has no variables.
+const STEPS_PER_TOKEN: usize = 100;
+const STEPS_BASE: usize = 100_000;
 
 /// The owner of the items that are being read, and whether it is a type or trait.
 type Owner<'a> = Option<(&'a str, bool)>;
 
 impl<'a> Reader<'a> {
+    /// Whether `n` more steps of looking ahead are left, and if so, spends them.
+    fn spend(&self, n: usize) -> bool {
+        let left = self.steps.get();
+        self.steps.set(left.saturating_sub(n));
+        left >= n
+    }
+
     fn word(&self, at: usize) -> Option<&'a str> {
         word(self.text, self.tokens, at)
     }
@@ -190,6 +209,9 @@ impl<'a> Reader<'a> {
     /// The first token of `at..end`, outside groups, that starts one of these.
     fn find(&self, mut at: usize, end: usize, marks: &[&str]) -> usize {
         while at < end && !marks.iter().any(|m| self.is(at, m)) {
+            if !self.spend(1) {
+                return end;
+            }
             at = self.after(at);
         }
         at.min(end)
@@ -405,7 +427,8 @@ impl<'a> Reader<'a> {
                 Some("let") => self.let_binding(at, block),
                 Some("for") => {
                     let stop = self.find(at + 1, block, &["{", ";"]);
-                    if let Some(inside) = (at + 1..stop).find(|&i| self.word(i) == Some("in"))
+                    if self.spend(stop.saturating_sub(at + 1))
+                        && let Some(inside) = (at + 1..stop).find(|&i| self.word(i) == Some("in"))
                         && self.is(stop, "{")
                     {
                         self.pattern(at + 1..inside, stop..self.pairs[stop]);
@@ -443,6 +466,10 @@ impl<'a> Reader<'a> {
     fn let_binding(&mut self, at: usize, block: usize) {
         let mut stop = at + 1;
         while stop < block && !self.is(stop, "=") && !self.is(stop, ";") {
+            if !self.spend(1) {
+                stop = block;
+                break;
+            }
             if self.is(stop, "::") {
                 stop += 2;
             } else if self.is(stop, ":") {
@@ -480,6 +507,10 @@ impl<'a> Reader<'a> {
             let stop = self.find(at, list.end, &[","]);
             let mut colon = at;
             while colon < stop && (self.is(colon, "::") || !self.is(colon, ":")) {
+                if !self.spend(1) {
+                    colon = stop;
+                    break;
+                }
                 colon = if self.is(colon, "::") { colon + 2 } else { self.after(colon) };
             }
             if colon < stop || untyped {
@@ -495,6 +526,9 @@ impl<'a> Reader<'a> {
         // The start of the last braces that were stepped over, which can be the arm before.
         let mut braces = None;
         while start > from {
+            if !self.spend(1) {
+                return;
+            }
             let before = start - 1;
             if self.is(before, ",") {
                 break;
@@ -508,6 +542,9 @@ impl<'a> Reader<'a> {
             }
             start = self.pairs[before].min(before).max(from);
         }
+        if !self.spend(arrow - start) {
+            return;
+        }
         let guard = (start..arrow).find(|&i| self.word(i) == Some("if")).unwrap_or(arrow);
         let body = arrow + 2;
         let end = if self.is(body, "{") { self.pairs[body] } else { self.find(body, block, &[","]) };
@@ -516,6 +553,9 @@ impl<'a> Reader<'a> {
 
     /// Declares each variable of a pattern, live in the tokens `live`.
     fn pattern(&mut self, tokens: Range<usize>, live: Range<usize>) {
+        if !self.spend(tokens.len()) {
+            return;
+        }
         for at in tokens.clone() {
             let Some(name) = self.word(at) else {
                 continue;
