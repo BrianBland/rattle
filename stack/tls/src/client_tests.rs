@@ -87,6 +87,9 @@ mod tests {
         alpn: Option<Vec<u8>>,
         context: Vec<u8>,
         cert_extension: bool,
+        /// The context of a `CertificateRequest`, and whether it names signature algorithms.
+        request_context: Vec<u8>,
+        request_algorithms: bool,
         empty_chain: bool,
         scheme: u16,
         bad_signature: bool,
@@ -105,6 +108,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Msg {
         Ee,
+        Request,
         Cert,
         Cv,
         Fin,
@@ -131,6 +135,8 @@ mod tests {
                 alpn: Some(b"h2".to_vec()),
                 context: Vec::new(),
                 cert_extension: false,
+                request_context: Vec::new(),
+                request_algorithms: true,
                 empty_chain: false,
                 scheme: 0x0403,
                 bad_signature: false,
@@ -215,6 +221,12 @@ mod tests {
                 Event::Alert(alert) | Event::UnprotectedAlert(alert) => self.alerts.push(alert),
                 Event::Message(message) => match self.phase {
                     Phase::Hello => self.on_hello(message.as_bytes()),
+                    Phase::WaitFinished if message.msg_type() == ht::CERTIFICATE => {
+                        assert!(self.o.order.contains(&Msg::Request), "a certificate that nobody asked for");
+                        assert_eq!(message.body(), [0, 0, 0, 0], "no context and no certificate");
+                        self.client_messages.push(message.msg_type());
+                        self.transcript.add(message.as_bytes()).unwrap();
+                    }
                     Phase::WaitFinished => {
                         self.client_messages.push(message.msg_type());
                         assert_eq!(message.msg_type(), ht::FINISHED);
@@ -328,6 +340,22 @@ mod tests {
                             list.push(Extension { kind: *kind, data });
                         }
                         server::write_encrypted_extensions(&list).unwrap()
+                    }
+                    Msg::Request => {
+                        let algorithms = [0, 2, 4, 3];
+                        // (an extension that the client does not know is passed over)
+                        let mut list = vec![Extension { kind: 0xfafa, data: &[1] }];
+                        if self.o.request_algorithms {
+                            list.push(Extension { kind: types::SIGNATURE_ALGORITHMS, data: &algorithms });
+                        }
+                        let mut w = crate::reader::Writer::new();
+                        w.vec(1, 0, |w| {
+                            w.bytes(&self.o.request_context);
+                            Ok(())
+                        })
+                        .unwrap();
+                        extension::write_extensions(&mut w, &list).unwrap();
+                        handshake::write_message(ht::CERTIFICATE_REQUEST, &w.finish()).unwrap()
                     }
                     Msg::Cert => {
                         let chain = server_harness::chain();
@@ -927,6 +955,97 @@ mod tests {
             // (a request that asks for nothing would otherwise fail later, at the ServerHello, with the same alert)
             assert!(failed.reason.contains(reason), "{failed:?}");
         }
+    }
+
+    fn asks_for_a_certificate() -> Opts {
+        let mut o = Opts::honest();
+        o.order = vec![Msg::Ee, Msg::Request, Msg::Cert, Msg::Cv, Msg::Fin];
+        o
+    }
+
+    #[test]
+    fn a_server_that_asks_for_a_certificate_gets_an_empty_one_and_the_handshake_ends() {
+        for chunk in CHUNKS {
+            let mut c = client();
+            let mut f = Fake::new(asks_for_a_certificate());
+            handshake_with(&mut c, &mut f, chunk).unwrap();
+            assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+            assert_eq!(f.client_messages, [ht::CERTIFICATE, ht::FINISHED]);
+            assert_eq!(f.client_finished, Some(true));
+            assert_eq!(c.write(b"ping"), Ok(4));
+            f.on_bytes(&c.output());
+            assert_eq!(f.data, b"ping");
+            assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+        }
+    }
+
+    #[test]
+    fn a_certificate_request_with_a_context_or_without_algorithms_is_refused() {
+        let mut o = asks_for_a_certificate();
+        o.request_context = vec![1];
+        assert_eq!(alert_of(o), A::IllegalParameter);
+        let mut o = asks_for_a_certificate();
+        o.request_algorithms = false;
+        assert_eq!(alert_of(o), A::MissingExtension);
+    }
+
+    #[test]
+    fn a_certificate_request_is_taken_once_and_only_before_the_certificate() {
+        for order in [
+            vec![Msg::Ee, Msg::Request, Msg::Request, Msg::Cert, Msg::Cv, Msg::Fin],
+            vec![Msg::Ee, Msg::Cert, Msg::Request, Msg::Cv, Msg::Fin],
+            vec![Msg::Ee, Msg::Cert, Msg::Cv, Msg::Request, Msg::Fin],
+        ] {
+            let mut o = Opts::honest();
+            o.order = order.clone();
+            assert_eq!(alert_of(o), A::UnexpectedMessage, "{order:?}");
+        }
+    }
+
+    /// A client and a fake server in AES-128-GCM, both with `left` records to go on the client's first key.
+    fn near_the_limit(left: u64) -> (ClientConnection, Fake) {
+        let mut o = Opts::honest();
+        o.suite = 0x1301;
+        let mut c = client();
+        let mut f = Fake::new(o);
+        handshake_with(&mut c, &mut f, 1 << 20).unwrap();
+        let sequence = crate::record::AES_GCM_RECORDS - left;
+        harness::skip_to(&mut c, sequence);
+        f.layer.skip_to(None, Some(sequence));
+        (c, f)
+    }
+
+    #[test]
+    fn an_aes_gcm_connection_changes_its_key_before_the_limit_and_goes_on() {
+        let (mut c, mut f) = near_the_limit(2);
+        for piece in [b"a", b"b", b"c", b"d"] {
+            assert_eq!(c.write(piece), Ok(1));
+            f.on_bytes(&c.output());
+        }
+        assert_eq!(f.data, b"abcd");
+        // One update, in the last record that the first key had room for.
+        assert_eq!(f.client_messages, [ht::FINISHED, ht::KEY_UPDATE]);
+        assert!(f.alerts.is_empty(), "{:?}", f.alerts);
+    }
+
+    #[test]
+    fn a_write_of_several_records_that_would_cross_the_limit_changes_the_key_first() {
+        let (mut c, mut f) = near_the_limit(3);
+        let data = vec![7u8; 3 * (1 << 14)];
+        assert_eq!(c.write(&data), Ok(data.len()));
+        f.on_bytes(&c.output());
+        assert_eq!(f.data, data);
+        assert_eq!(f.client_messages, [ht::FINISHED, ht::KEY_UPDATE]);
+    }
+
+    #[test]
+    fn the_close_after_the_last_write_under_a_key_still_fits() {
+        let (mut c, mut f) = near_the_limit(2);
+        assert_eq!(c.write(b"a"), Ok(1));
+        c.close();
+        f.on_bytes(&c.output());
+        assert_eq!(f.alerts.len(), 1, "{:?}", f.alerts);
+        assert_eq!(f.client_messages, [ht::FINISHED]);
     }
 
     #[test]
@@ -1544,10 +1663,9 @@ mod tests {
         harness::also_allow(&mut c, 0x001c);
         // The hello goes out as the trace has it (the record header of the trace says 3.1, ours 3.3).
         assert_eq!(c.output()[5..], hello[..]);
-        for message in [server_hello.clone()].into_iter().chain(messages(&flight)) {
-            let mut reader = MessageReader::new(1 << 20);
-            reader.feed(&message).unwrap();
-            c.on_message(reader.next_message().unwrap().unwrap()).unwrap();
+        // The server's two records as they came over the wire: the second is under AES-128-GCM.
+        for record in [items(3, "server")[0].record, items(3, "server")[1].record] {
+            feed(&mut c, &unhex(record), 1 << 20).unwrap();
         }
         assert_eq!(c.status(), Status::Connected { alpn: None });
         // The bytes that were signed: the hash is made here from the messages of the trace.

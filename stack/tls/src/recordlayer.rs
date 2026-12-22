@@ -374,6 +374,22 @@ impl RecordLayer {
         self.write = Some(Sealer::with_suite(self.suite, secret));
     }
 
+    /// How many more records the write key seals (`u64::MAX` before there is one).
+    pub(crate) fn records_left(&self) -> u64 {
+        self.write.as_ref().map_or(u64::MAX, Sealer::records_left)
+    }
+
+    /// Jumps both directions to a sequence number, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, write: Option<u64>, read: Option<u64>) {
+        if let (Some(sealer), Some(sequence)) = (&mut self.write, write) {
+            sealer.skip_to(sequence);
+        }
+        if let (Some(opener), Some(sequence)) = (&mut self.read, read) {
+            opener.skip_to(sequence);
+        }
+    }
+
     fn put(&mut self, content_type: ContentType, content: &[u8]) -> Result<()> {
         let record = match &mut self.write {
             None => plaintext::write_record(content_type, LEGACY_VERSION, content)?,

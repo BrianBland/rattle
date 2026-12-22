@@ -125,7 +125,7 @@ The reader is written so that a grammar like [`rattle/examples/http`](../../ratt
 
 - A grammar and proofs (above), and nothing in AnTT.
 - A cookie in the connection (the next pull request), and the choice of a cipher suite (there is one).
-- The client: P-256 key exchange and AES-128-GCM, RSA and P-384 signatures in `CertificateVerify` and the checking of certificate chains (`x509-verify`), resumption, client certificates. The client has no outside review and is not usable against real servers.
+- The client: P-256 key exchange and AES-128-GCM, RSA and P-384 signatures in `CertificateVerify` and the checking of certificate chains (`x509-verify`), resumption, client certificates (a `CertificateRequest` is answered with an empty `Certificate`). The client has no outside review and is not usable against real servers.
 - PSK, 0-RTT and resumption (so no binder key, no `exp master`, no `res master`), exporters, the SHA-384 suite (`TLS_AES_256_GCM_SHA384`), and AES-GCM on the server side.
 - Timing (checked by no machine) and the wiping of keys (the PEM text and its decoded bytes are ordinary memory). A Wycheproof run.
 - Reading `pre_shared_key`, `psk_key_exchange_modes` and `early_data` inside, and `signature_algorithms_cert`.

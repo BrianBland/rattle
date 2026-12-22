@@ -314,6 +314,21 @@ impl Sealer {
         self.seal_inner(LEGACY_BYTES, inner)
     }
 
+    /// How many more records this key seals.
+    pub fn records_left(&self) -> u64 {
+        match (self.next, &self.cipher) {
+            (None, _) => 0,
+            (Some(next), Cipher::ChaCha(_)) => (u64::MAX - next).saturating_add(1),
+            (Some(next), Cipher::Aes128(_)) => AES_GCM_RECORDS.saturating_sub(next),
+        }
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
+    }
+
     /// A sealer at a given sequence number, for the tests.
     #[cfg(test)]
     pub(crate) fn starting_at(secret: &TrafficSecret, sequence: u64) -> Sealer {
@@ -357,6 +372,12 @@ impl Opener {
     pub fn with_suite(suite: Suite, secret: &TrafficSecret) -> Opener {
         let (cipher, iv) = Cipher::new(suite, secret);
         Opener { cipher, iv, next: Some(0), failed: false }
+    }
+
+    /// Jumps to a sequence number with the key as it is, for the tests of the limit.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, sequence: u64) {
+        self.next = Some(sequence);
     }
 
     /// An opener at a given sequence number, for the tests.
