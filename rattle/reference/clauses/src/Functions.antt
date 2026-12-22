@@ -16,7 +16,7 @@ from RattleClauses.Expressions use Expression, Reads, read
 from RattleClauses.Ghosts use Ghosts, fill, uses_none
 from RattleClauses.Syntax use
     Binders, Clause, Contract, Limit, Named, Sort, bool, by_clause, by_mark, integer, list, nat, option, pair, parameter,
-    shared, unique, unit, unsaid
+    saturating, shared, unique, unit, unsaid, wrapping
 from RattleClauses.Words use Splits, Text, Token, same_text, split
 from RattleGenerated.Terms use string_of
 from RattleLemmas.Text use codes
@@ -153,13 +153,15 @@ sort_named generics self w =
 abbrev pub referred : Access → Sort → Option Sort
 referred access s = cond access.is_pinned none (some (cond access.is_mutable (unique s) (shared s)))
 
--- core's `Option<T>`, and `NonZero<T>` of a number, which a contract takes as that number: the compiler has
+-- core's `Option<T>`, its `Wrapping<T>` and `Saturating<T>`, which are records of one field, and `NonZero<T>` of a number, which a contract takes as that number: the compiler has
 -- `num-nonzero-NonZero-Value = λ T _. T`.
 abbrev pub wrapped_sort : Text → Option Sort → Option Sort
 wrapped_sort w none = none
 wrapped_sort w (some s) =
     cond (same_text (codes "Option") w) (some (option s))
-      (cond (same_text (codes "NonZero") w) (elim s [ nat ↦ some nat | integer ↦ some integer | _ ↦ none ]) none)
+      (cond (same_text (codes "Wrapping") w) (some (wrapping s))
+        (cond (same_text (codes "Saturating") w) (some (saturating s))
+          (cond (same_text (codes "NonZero") w) (elim s [ nat ↦ some nat | integer ↦ some integer | _ ↦ none ]) none)))
 
 -- An array and a slice are both the list of their elements. The compiler reads `&[T]` as core's `RefSlice<T>`.
 abbrev pub sort_of : Generics → Option Sort → Ast ast.Sort.type → Option Sort
@@ -330,15 +332,15 @@ abbrev pub first_text : Option Text → Option Text → Option Text
 first_text (some a) b = some a
 first_text none b = b
 
--- A ghost that this can't read, or that names another one or a parameter of the trait's method, is left out. Then a
--- clause that uses it has no meaning here.
+-- A ghost that this can't read, or that names another one or a parameter of the trait's method, is none. Then a clause
+-- that uses it has no meaning here.
 abbrev pub ghosts_of : (named : List Text) → (theirs own : Members) → List Text → Ghosts
 ghosts_of named theirs own [] = []
 ghosts_of named theirs own (name ∷ names) =
     let others = ghosts_of named theirs own names in
     elim (and_then (first_text (ghost_among name own) (ghost_among name theirs)) expression_of) [
-      | none ↦ others
-      | some e ↦ cond (uses_none named e) ((name, e) ∷ others) others ]
+      | none ↦ (name, none) ∷ others
+      | some e ↦ (name, cond (uses_none named e) (some e) none) ∷ others ]
 
 -- The function among the members. There has to be one, and beside it only types and ghosts.
 abbrev pub the_function : Members → Option (Ast ast.Sort.item)
@@ -398,6 +400,12 @@ abbrev pub is_of_trait : Text → Ast ast.Sort.path → Bool
 is_of_trait name (ast.plain_path segments) = elim (last_name segments) [ none ↦ false | some w ↦ same_text name w ]
 is_of_trait name _ = false
 
+-- The clauses that an `impl` writes itself name no ghost of the two, whose name may mean something else here.
+abbrev pub all_without : List Text → List Written → Bool
+all_without names [] = true
+all_without names (one ∷ others) =
+    elim (expression_of one.1.1) [ none ↦ false | some e ↦ uses_none names e ] && all_without names others
+
 -- `h` is the header of the `impl`'s own function.
 abbrev pub with_trait : (outer : Bound) → (theirs own : Members) → Ast ast.Sort.item → Text → Header → Option Header
 with_trait outer theirs own (ast.declared attributes seen modifiers
@@ -410,7 +418,7 @@ with_trait outer theirs own (ast.declared attributes seen modifiers
     cond (is_unmarked attributes && is_plain modifiers && same_text name own_name && has_same_length names h.bound
           && all_differ (binder (codes "result") h.result (scope_named names h.bound))
           && only [ "requires", "ensures" ] cs && only [ "total_if", "panics_only_if" ] h.clauses
-          && all_known h.marks.is_core cs)
+          && all_known h.marks.is_core cs && all_without (ghost_names theirs ++ ghost_names own) h.clauses)
       (some (record {
         bound = h.bound;
         result = h.result;

@@ -6,16 +6,90 @@
 A library of report.py. Each of the two has the one method, and all of its members that aren't a function or a constant:
 types and ghosts. The rest is as it is written, after the crate's macros are expanded by ../../bodies/tools/items.py.
 """
-import os, sys
+import collections, os, re, sys
 sys.dont_write_bytecode = True
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bodies/tools')]
 import items
 from items import OPEN, close, slug, text_of
 
+# What src/Clauses.antt gives a meaning by its name alone. An operator is a name with `◌` where it is defined.
+MEANT = ('None', 'false', 'length', 'max', 'min', 'result', 'specs', 'true', 'usize_bits', '⊤', '⊥')
+OTHER_CRATES = ('alloc', 'core', 'std')
+
+def renamed(toks):
+    """The first of these names that a file gives a meaning of its own in a `ghost { … }`, and the first that is a ghost."""
+    words, ghost = [t for _, t in toks], None
+    for k in range(len(words) - 1):
+        if words[k] != 'ghost': continue
+        if words[k + 1] in MEANT: ghost = ghost or words[k + 1]
+        if words[k + 1] == '{':
+            inner = ' '.join(words[k + 2:close(toks, k + 1) - 1])
+            for name in re.sub(r'(?<!\S)from [\w .]+ use ', '', inner).split():
+                if name in MEANT or '◌' in name: return name, ghost
+    return None, ghost
+
 class Crate(items.Crate):
     def __init__(self, root):
-        self.traits, self.impls = {}, {}
+        self.traits, self.impls, self.renaming = {}, {}, {}
         super().__init__(root)
+
+    def read(self, toks, path, counts, is_macro, own=None):
+        if any(names := renamed(toks)): self.renaming['-'.join(path)] = names
+        super().read(toks, path, counts, is_macro, own)
+
+    def renames(self, function, is_method):
+        """A name with a meaning of its own in the file of this function, or in one around it. What the ghosts of a trait and
+        its `impl` mean for a method is read in src/Functions.antt."""
+        return next((block or ghost for path, (block, ghost) in self.renaming.items()
+                     if (block or ghost and not is_method) and (not path or function.startswith(path + '-'))), None)
+
+    def trait_of(self, function):
+        """The path of the trait in the head of the function's `impl`, as words, or None if the `impl` is of no trait."""
+        found = self.impls.get(function.rpartition('-')[0])
+        if not found: return None
+        words = [t for _, t in found[0]]
+        words = words[words.index('impl') + 1:]
+        depth, path = 0, []
+        for k, word in enumerate(words):
+            if word == 'for' and not depth: return path
+            before = depth
+            depth += (word in ('<', '(', '[')) - (word in ('>', ')', ']')) - 2 * (word == '>>')
+            if not before and not depth and re.match(r'\w+$|::$', word): path.append(word)
+        return None
+
+    def doubt(self, function, method):
+        """Why the text's trait may not be the one that the compiler took, or None. Only the last name of a path is compared,
+        so there has to be one trait of this name, and no other name for a trait."""
+        path, name = self.trait_of(function), method.split('-')[-2]
+        if path is None: return "a trait or an `impl` that isn't found"
+        if path[-1] != name or sum(it.rpartition('-')[2] == name for it in self.traits) != 1:
+            return 'several traits of this name'
+        if path[0] in OTHER_CRATES: return "another crate's trait"
+        for module in self.modules.values():
+            for words in module.uses:
+                if any(a == 'as' and b == name for a, b in zip(words, words[1:])): return 'another name for a trait'
+                if words[0] in OTHER_CRATES and name in words: return "another crate's trait"
+        return None
+
+    def clauses_of_trait(self, function):
+        """The keywords of the clauses that the trait has for a method of an `impl`, and why they aren't known, or None."""
+        path = self.trait_of(function)
+        if path is None: return [], None
+        named = [it for it in self.traits if it.rpartition('-')[2] == path[-1]]
+        if len(named) != 1: return None, "a trait that isn't found" if not named else 'several traits of this name'
+        text, why = self.with_one(self.traits[named[0]], function.rpartition('-')[2])
+        if why: return None, why
+        header = re.split(r'\bfn ', re.sub(r'//.*', '', text), maxsplit=1)[1]
+        return re.findall(r'(?<![\w-])(requires\*?|ensures\*?)(?=[^\w-][^{};]*\{)', header), None
+
+    def with_clause(self, known, clauses_in):
+        """The functions of the text that have a clause and aren't known, and whether each is public."""
+        found = []
+        for name, it in self.items.items():
+            if it is None or it.kind != 'fn' or name in known: continue
+            text = text_of(it.toks)
+            if clauses_in(text): found.append((name, bool(re.search(r'^ *pub (?:[a-z]+ )*fn ', text, re.M))))
+        return sorted(found)
 
     def item(self, toks, start, path, *rest):
         end = super().item(toks, start, path, *rest)

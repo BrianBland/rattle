@@ -8,7 +8,8 @@ functions that OUTCOMES.txt calls validated, it takes one for each way that clau
 and a long number don't make another way. The checker has to refuse each changed text, and most of them for what they
 say: a text that it can no longer read is counted apart. The ways are another operator, another name of `specs` that takes
 and gives the same, another width, another number, another name of the same type, a dropped `¬`, conjunct, clause or mark, a renamed
-clause, and another keyword. A changed text that is still validated is a survivor: it is listed, and the exit status is 1.
+clause, another keyword, and `Wrapping` for `Saturating` or the other way round. A changed text that is still validated is a
+survivor: it is listed, and the exit status is 1.
 """
 import collections, os, re, sys
 sys.dont_write_bytecode = True
@@ -27,7 +28,7 @@ NEAR = {'≤': '<', '<': '≤', '≥': '>', '>': '≥', '≡': '≢', '≢': '�
 KEYWORD = re.compile(r'(?<![\w-])(requires|ensures|total_if|panics_only_if)( [\w-]+)? \{')
 # `ghost gives: { … } = {` in a trait and `ghost gives = {` in an `impl`. No type in core has a brace.
 GHOST = re.compile(r'(?<![\w-])ghost (\w+)(?:: \{[^{}]*\})? = \{')
-TOKEN = re.compile(r'0x[0-9a-f_]+|\d+|(?:specs::)[\w:]+|specs\.[\w.]+|\.\w+|\w+|[-+*<≤]ℤ|[^\w\s]')
+TOKEN = re.compile(r'0x[0-9a-f_]+|\d+|(?:specs::)[\w:]+|specs\.[\w.]+|\.\w[\w-]*|\w+|[-+*<≤]ℤ|[^\w\s]')
 
 def same_kinds():
     """Of each name of `specs` that Operations.antt lists, the next one of the same table that takes and gives the same."""
@@ -69,8 +70,9 @@ def names_of(text):
         types['self'] = head[1].split(' for ')[-1]
     if m := re.match(r' -> (.*?)\s*(?=requires|ensures|total_if|panics_only_if|where|\{)', text[end + 1:], re.S):
         types['result'] = m[1]
+    owner = head and head[1].split(' for ')[-1]
     integer = lambda ty: re.sub(r'^(?:NonZero<)?([ui])(?:\d+|size)>?$', r'\1', ty)
-    return {name: integer(ty) for name, ty in types.items()}
+    return {name: integer(owner if ty == 'Self' and owner else ty) for name, ty in types.items()}
 
 def mistakes(text, others):
     """(kind, start, end, what stands there instead)"""
@@ -95,6 +97,9 @@ def mistakes(text, others):
         yield from in_body(text, begin, end, {it: 'one' for it in bound}, others, True)
         if len(bound) > 1:
             yield 'swapped parameters', start + names.start(1), start + names.end(1), ' '.join([bound[1], bound[0], *names[1].split()[2:]])
+    if m := re.search(r'\b(Wrapping|Saturating)<', text):
+        new = {'Wrapping': 'Saturating', 'Saturating': 'Wrapping'}[m[1]]
+        yield 'another type', 0, len(text), re.sub(rf'\b{m[1]}<', f'{new}<', text)
     if m := re.search(r'\btrait (\w+)', text):
         yield 'another trait', *m.span(1), m[1] + 'Other'
 

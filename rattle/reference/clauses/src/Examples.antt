@@ -8,7 +8,7 @@ from RattleClauses.Meaning use Types, Value, Values, meaning, usize_bits, value
 from RattleClauses.Operations use Width, w128, w16, w32, w64, w8, word
 from RattleClauses.Syntax use
     Binders, Clause, Sort, always, at_bits, at_least, at_most, bool, both, differ, either, equal, fails, four, greater,
-    implies, integer, less, list, nat, never, option, pair, parameter, shared, stated, three, unique, unit, where_is
+    implies, integer, less, list, nat, never, option, pair, parameter, saturating, shared, stated, three, unique, unit, where_is, wrapping
 from RattleGenerated.Prelude use Bool, List, ⊤, ◌≡◌, ◌⊎◌
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Decide use dec_le, dec_lt, map_dec, ℕ_discrete
@@ -97,6 +97,10 @@ equal_values (list s) a b = equal_lists (equal_values s) a b
 equal_values (option s) a b = equal_options (equal_values s) a b
 equal_values (pair s t) a b =
     map_dec (λ e i. (e.0 i, e.1 i)) (λ e. ((λ i. (e i).0), λ i. (e i).1)) (equal_both (equal_values s a.0 b.0) (equal_values t a.1 b.1))
+equal_values (wrapping s) a b =
+    map_dec (λ e i. record { field-0 = e i }) (λ e i. (e i).field-0) (equal_values s a.field-0 b.field-0)
+equal_values (saturating s) a b =
+    map_dec (λ e i. record { field-0 = e i }) (λ e i. (e i).field-0) (equal_values s a.field-0 b.field-0)
 equal_values (shared s) a b =
     map_dec (λ e i. record { now = e i }) (λ e i. (e i).now) (equal_values s a.now b.now)
 equal_values (unique s) a b =
@@ -195,6 +199,8 @@ values_of numbers (parameter _) = [ 0, 1 ]
 values_of numbers (list s) = [] ∷ map (λ x. [ x ]) (values_of numbers s)
 values_of numbers (option s) = none ∷ map some (values_of numbers s)
 values_of numbers (pair s t) = flat_map (λ a. map (λ b. (a, b)) (values_of numbers t)) (values_of numbers s)
+values_of numbers (wrapping s) = map (λ x. record { field-0 = x }) (values_of numbers s)
+values_of numbers (saturating s) = map (λ x. record { field-0 = x }) (values_of numbers s)
 values_of numbers (shared s) = map (λ x. record { now = x }) (values_of numbers s)
 values_of numbers (unique s) =
     flat_map (λ a. map (λ b. record { old = a; new = b }) (values_of numbers s)) (values_of numbers s)

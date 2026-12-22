@@ -16,16 +16,23 @@ import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPECS = os.path.join(HERE, '../../../library/core/specs')
 MOUNT = os.path.join(HERE, '../mounts/core/src')
-LINKS = ('Numbers/Unsigned', 'Numbers/Bits', 'Numbers/BitOrder', 'Numbers/Int', 'Numbers/Int/Widths', 'Numbers/Int/Operators')
+LINKS = ('Numbers/Unsigned', 'Numbers/Bits', 'Numbers/BitOrder', 'Numbers/Int', 'Numbers/Int/Widths', 'Numbers/Int/Operators', 'Numbers/Wrappers')
 OF_THE_COMPILER = {
     'Rattle-core-crate-declarations.option-Option-Value': '(lam T ((def "Rattle-core-types.option-Option") T))',
     'Rattle-core-types.option-Option': '(lam T ((data "std.Option.Option" 0) T))',
     'Rattle-core-crate-declarations.num-nonzero-NonZero-Value': '(lam T (lam T-Inner T))',
+    'Rattle-core-crate-declarations.num-wrappers-Wrapping-Value': '(lam T ((record "Rattle-core-types.num-wrappers-Wrapping") T))',
+    'Rattle-core-crate-declarations.num-wrappers-Saturating-Value': '(lam T ((record "Rattle-core-types.num-wrappers-Saturating") T))',
     'Rattle-core-crate-declarations.slice-RefSlice-Value': '(lam T ((def "RattleGenerated.Logic.Types.Values.ref_slice-Value") T))',
     'Rattle-core-crate-declarations.slice-MutSlice-Value': '(lam T ((def "RattleGenerated.Logic.Types.Values.mut_slice-Value") T))',
     'Rattle-core-crate-declarations.str-RefStr-Value':
         '((record "RattleOwnership.References.RefValue") ((data "std.List.Defs.List" 0) (data "Prim.Native.Nat.ℕ")))',
 }
+# A record with this one field and no other, for the compiler, in src/Sorts.antt and in core's source.
+RECORDS = {
+    it: (f'record "Rattle-core-types.num-wrappers-{it}" (T : (Type 0)) : Type 0 where\n  field-0 : T\n\n',
+         f'pub record {it} (A : Type 0) : Type 0 where\n  pub field-0 : A\n\n', f'\npub struct {it}<T>(pub T);\n')
+    for it in ('Wrapping', 'Saturating')}
 VALUES = os.path.join(HERE, '../../../logic/generated/src/Logic/Types/Values.antt')
 OF_THE_LOGIC = ('ListOf A = List A', 'ref_slice-Value T = RefValue (List T)', 'mut_slice-Value T = MutValue (List T)')
 
@@ -91,6 +98,8 @@ def main():
         them = set(re.findall(rf'^"{re.escape(name)}"(?: \{{[^}}]*\}})? = (.*)$', kernel, re.M))
         if them != {body}:
             found.append(f'the compiler\'s {name} is {them or "not there"}')
+    places = (kernel, read(os.path.join(HERE, '../src/Sorts.antt')), read(os.path.join(SPECS, '../src/num/wrappers.rt')))
+    found += [f'{name} is another record' for name, forms in RECORDS.items() for form, place in zip(forms, places) if place.count(form) != 1]
     found += [f'the logic has no {it}' for it in OF_THE_LOGIC if it not in read(VALUES).split('\n')]
     planted = [
         ('Int.quotient v.0', 'Int.remainder v.0'), ('Int.Fits v.0 v.1.0', 'Unsigned.Fits v.0 v.1.0'),
@@ -108,7 +117,7 @@ def main():
     if found:
         sys.exit('\n'.join(found))
     print(f'{count} of {count} names mean what they say, {len(LINKS)} of {len(LINKS)} files are links, '
-          f'{len(OF_THE_COMPILER) + len(OF_THE_LOGIC)} definitions of types are as written out, {len(planted)} of {len(planted)} planted mistakes found')
+          f'{len(OF_THE_COMPILER) + len(OF_THE_LOGIC) + len(RECORDS)} definitions of types are as written out, {len(planted)} of {len(planted)} planted mistakes found')
 
 if __name__ == '__main__':
     main()

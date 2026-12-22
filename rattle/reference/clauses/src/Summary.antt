@@ -11,7 +11,7 @@ from RattleClauses.Check use
 from RattleClauses.Examples use Example, Example_of
 from RattleClauses.Functions use Marks
 from RattleClauses.Meaning use Types, Value, Values
-from RattleClauses.Syntax use Binders, Clause, Contract, Limit, Named, Sort, bool, list, nat, parameter, shared, unique, unit, integer, option, pair
+from RattleClauses.Syntax use Binders, Clause, Contract, Limit, Named, Sort, bool, list, nat, parameter, shared, unique, unit, integer, option, pair, saturating, wrapping
 from RattleClauses.Words use Text
 from RattleGenerated.Prelude use Bool, ⊤
 from RattleIntegers.Integer use negsuc, pos
@@ -48,6 +48,8 @@ show (list s) (x ∷ xs) = and_then_also (show s x) (show (list s) xs)
 show (option s) none = nothing
 show (option s) (some x) = show s x
 show (pair s t) p = and_then_also (show s p.0) (show t p.1)
+show (wrapping s) r = show s r.field-0
+show (saturating s) r = show s r.field-0
 show (shared s) r = show s r.now
 show (unique s) r = and_then_also (show s r.old) (show s r.new)
 

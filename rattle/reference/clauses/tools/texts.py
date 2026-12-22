@@ -115,19 +115,30 @@ class Crate:
             outer = [k for k in range(at) if lines[k] and indent(lines[k]) < indent(line)]
             above = outer[-1] if outer else None
             owner = lines[above].strip() if outer and lines[above].strip().startswith('impl') else ''
-            if owner and not owner.endswith('{'):
-                continue  # A head of several lines, which has a `where` and isn't covered.
             if not owner and any(re.match(r' *(pub )?(mod|trait) ', lines[k]) for k in outer[-1:]):
+                continue
+            head = owner if owner.endswith('{') else owner + ' {'
+            tys = PRIMITIVES if '$T' in head else (None,)
+            called = ['-'.join(it for it in (module, 'impl-' + slug(head.replace('$T', ty or '')) if owner else '', m[2]) if it) for ty in tys]
+            def unread():
+                """Another function may have this name, and must not be taken for the only one."""
+                for name in called:
+                    self.found.setdefault(name, []).append(None)
+            # In a function, a macro or a module, or in an `impl` whose head has several lines.
+            if owner != head and owner or outer and (not owner or len(outer) > 1 and indent(lines[above])):
+                unread()
                 continue
             start = at
             while start and re.match(r'\s*(#\[|///)', lines[start - 1]):
                 start -= 1
             # A comment or the end of a longer attribute may stand between the function and more of its attributes.
             if start and lines[start - 1].strip() and not re.search(r'[{};]$', lines[start - 1]):
+                unread()
                 continue
             end = at if re.search(r'\{.*\}$', line) else \
                 next((k for k in range(at, len(lines)) if lines[k] == m[1] + '}'), None)
             if end is None or owner and re.match(r'\s*(#\[|///)', lines[above - 1]):
+                unread()
                 continue
             text = '\n'.join(lines[start:end + 1]) + '\n'
             if owner:
@@ -140,6 +151,8 @@ class Crate:
     def text(self, name):
         """The text, or None and why. The compiler numbers the second `impl` of one head: `impl-usize-2-to_le`."""
         found = self.found.get(name) or self.found.get(re.sub(r'-\d+(-\w+)$', r'\1', name)) or []
+        if None in found:
+            return None, 'a function that is not cut out'
         if len(set(found)) != 1:
             return None, 'several functions of this name' if found else 'no function of this name'
         return found[0], None

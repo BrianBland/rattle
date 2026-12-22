@@ -5,9 +5,8 @@
 
 Compares each `Statement` of MODULE, as `antt print` shows the checked module, with the compiler's terms. Both are
 trees of the kernel, and nothing here knows what an operator means: the same constants have to stand in the same
-places. It shares only the reading of parentheses, and rewrite 8,
-with the script that wrote the module. These rewrites are made on
-the compiler's side, and no others:
+places. It shares only the reading of parentheses, and rewrite 8, with the script that wrote the module. These rewrites are
+made on the compiler's side, and no others:
 
 1. The binders `this_target`, `these-ghosts` and `this-call`, and a method's `let Self`, go away. Each has to be unused.
 2. A level variable is 0. A definition's `.@abbrev` stands for it, and the definition has to be just that one under
@@ -16,7 +15,7 @@ the compiler's side, and no others:
    `NAME-ensures-LABEL` at the same binders, and becomes the pair of the label and that definition's body.
 4. The empty list of a mark (`AllOf []`, `AnyOf []`) is the logic's in one and the library's in the other.
 5. The names that the compiler has for a list, a slice, a string's reference, an `Option` and a `NonZero` are written out.
-   tools/names_test.py compares its definitions with that.
+   `Wrapping` and `Saturating` are the records of src/Sorts.antt. tools/names_test.py compares its definitions with that.
 6. A macro's variable, `let $at = At32 in …`, is replaced by the closed definition that it stands for.
 7. The target's `usize_bits` is the statement's first argument, if it has one of that name.
 8. A trait's method in an `impl` has what tools/unfold.py makes of the trait's definitions and the members of the `impl`. That
@@ -25,6 +24,9 @@ the compiler's side, and no others:
 
 A line of the compiler's terms that no statement uses is a difference too, but for the members of an `impl` whose trait has a
 method without a clause.
+
+Bodies and the types of binders are compared. The type that the kernel gives a definition as a whole isn't: a body has one
+type up to conversion, and `antt print` shows the terms of a library that the kernel has admitted.
 
 Exit status 0 if all are the same, and otherwise 1.
 """
@@ -46,6 +48,7 @@ UNUSED = ('this_target', 'these-ghosts', 'this-call')
 THIS_TARGET = '(record "RattleSpecs.ThisTarget.ThisTarget")'
 NAT = ['data', '"Prim.Native.Nat.ℕ"']
 LIST = lambda ty: [['data', '"std.List.Defs.List"', '0'], ty]
+ONE_FIELD = {f'"Rattle-core-crate-declarations.num-wrappers-{it}-Value"': f'"RattleClauses.Sorts.{it}"' for it in ('Wrapping', 'Saturating')}
 OPTION = lambda ty: [['data', '"std.Option.Option"', '0'], ty]
 REF = lambda kind, ty: [['record', f'"RattleOwnership.References.{kind}Value"'], ty]
 
@@ -54,7 +57,8 @@ WORD = [['def', '"RattleSpecs.ThisTarget.usize_bits"'], 'this_target']
 def without_macros(x, given):
     """Rewrites 6 and 7."""
     if isinstance(x, str):
-        name = x.split('@')[0]
+        name, _, at = x.partition('@')
+        need(not name.startswith('$') or at in ('', '0'), f'{x}, which is not the nearest of its name')
         need(not name.startswith('$') or name in given, f'{x}, which nothing binds')
         return given.get(name, x)
     if x == WORD:
@@ -79,6 +83,8 @@ def plain(x):
             return REF('Mut', LIST(x[1]))
         if x[0][1] == '"Rattle-core-crate-declarations.option-Option-Value"':
             return OPTION(x[1])
+        if x[0][1] in ONE_FIELD:
+            return [['record', ONE_FIELD[x[0][1]]], x[1]]
     if len(x) == 2 and isinstance(x[0], list) and len(x[0]) == 2 and x[0][0] == ['def', '"Rattle-core-crate-declarations.num-nonzero-NonZero-Value"']:
         return x[0][1]
     if x[0] == 'def' and x[1] == '"Rattle-core-crate-declarations.str-RefStr-Value"':

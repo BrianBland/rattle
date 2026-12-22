@@ -92,7 +92,9 @@ def without_macros(x, given=()):
     """The term with the macro's variables (`let $at = At32 in …`) replaced by what they stand for, and with the target's
     word width as the variable `usize_bits`."""
     if isinstance(x, str):
-        name = x.split('@')[0]
+        name, _, at = x.partition('@')
+        if name.startswith('$') and at not in ('', '0'):
+            raise Unknown(f'{x}, which is not the nearest of its name')
         return dict(given).get(name, x) if name.startswith('$') else x
     if x == WORD:
         return 'usize_bits'
@@ -105,6 +107,7 @@ WRAPPERS = {
     'std.List.Defs.List': 'List', 'RattleGenerated.Logic.Types.Values.ListOf': 'List',
     'RattleOwnership.References.RefValue': 'RefValue', 'RattleOwnership.References.MutValue': 'MutValue',
 }
+ONE_FIELD = {'num-wrappers-Wrapping-Value': 'Wrapping', 'num-wrappers-Saturating-Value': 'Saturating'}
 SLICES = {'slice-RefSlice-Value': 'RefValue', 'slice-MutSlice-Value': 'MutValue'}
 INFIX = {
     'Prim.Native.Nat.◌+◌': '+', 'Prim.Native.Nat.◌-◌': '-', 'Prim.Native.Nat.◌*◌': '*', 'Prim.Native.Nat.◌/◌': '/',
@@ -129,6 +132,8 @@ def type_text(x, known):
     if name and (own := CRATE.match(name)):
         if len(arguments) == 1 and own[1] in SLICES:
             return f'{SLICES[own[1]]} (List ({type_text(arguments[0], known)}))'
+        if len(arguments) == 1 and own[1] in ONE_FIELD:
+            return f'{ONE_FIELD[own[1]]} ({type_text(arguments[0], known)})'
         if len(arguments) == 1 and own[1] == 'option-Option-Value':
             return f'Option ({type_text(arguments[0], known)})'
         if len(arguments) == 2 and own[1] == 'num-nonzero-NonZero-Value':
@@ -210,7 +215,7 @@ def term_text(x, known):
     if x[0] == 'let' and re.fullmatch(r'[a-z_]\w*', x[1]) and x[1] not in known:
         type_text(x[2], known)
         return f'(let {x[1]} = {term_text(x[3], known)} in {term_text(x[4], {**known, x[1]: x[1]})})'
-    if x[0] == '.' and len(x) == 3 and x[2] in ('now', 'old', 'new', '0', '1'):
+    if x[0] == '.' and len(x) == 3 and x[2] in ('now', 'old', 'new', '0', '1', 'field-0'):
         return f'({term_text(x[1], known)}).{x[2]}'
     if x[0] == 'Sg':
         if [part[0] for part in x[1:]] != [str(k) for k in range(len(x) - 1)]:
@@ -398,7 +403,7 @@ def sort_text(text, parameters):
             if len(them) != 2:
                 raise Unknown('a tuple of more than two')
             return f'pair ({them[0]}) ({them[1]})'
-        return f'{({"List": "list", "RefValue": "shared", "MutValue": "unique", "Option": "option"})[x[0]]} ({go(x[1])})'
+        return f'{({"List": "list", "RefValue": "shared", "MutValue": "unique", "Option": "option", "Wrapping": "wrapping", "Saturating": "saturating"})[x[0]]} ({go(x[1])})'
     return go(tree('(' + text + ')'))
 
 class Deep:
@@ -455,6 +460,8 @@ class Deep:
             sort = self.sort(x[2])
             return f'where_is ({sort}) {go(x[3], sort)} ({self.text(x[4], [(x[1], sort)] + env)})'
         if x[0] == '.':
+            if x[2] == 'field-0':
+                return f'in_{tree("(" + (self.sort_of(x[1], env) or "unknown") + ")")[0]} {go(x[1])}'
             return f'{({"0": "first", "1": "second"}).get(x[2], x[2])}_of {go(x[1])}'
         if x[0] == 'Sg':
             if len(x) - 1 not in PRODUCTS:

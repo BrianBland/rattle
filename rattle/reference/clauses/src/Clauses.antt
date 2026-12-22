@@ -12,10 +12,10 @@ from RattleClauses.Operations use
     Kind, Operation, Relation, Width, clause, of, operation, operations, relation, relations, widths
 from RattleClauses.Syntax use
     Arguments, Binders, Clause, Sort, Term, Terms, Variable, always, and_clause, and_term, and_value, at_bits, at_least,
-    at_most, bool, both, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, integer,
+    at_most, bool, both, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, in_saturating, in_wrapping, integer,
     least, length_of, less, list, minus, nat, never, new_of, next, no_more, no_terms, none_of, now_of, number, old_of,
-    option, over, pair, parameter, plus, power, rest, second_of, shared, stated, three, times, truth, unique, unit,
-    variable, where_is, word_bits
+    option, over, pair, parameter, plus, power, rest, saturating, second_of, shared, stated, three, times, truth, unique, unit,
+    variable, where_is, word_bits, wrapping
 from RattleClauses.Words use
     Text, above, add, add_int, arrow, at_or_above, below, below_int, decide, differs, divide, equals, multiply,
     multiply_int, raise, remainder, same_text, subtract, subtract_int, sum, up_to, up_to_int
@@ -144,6 +144,10 @@ mutual
         same_text w (codes "0") ≡ true → Denotes scope a (pair s t) x → Denotes scope (at_field a w) s (first_of x)
     a_second : {w : Text} {a : Expression} {s t : Sort} {x : Term Γ (pair s t)} →
         same_text w (codes "1") ≡ true → Denotes scope a (pair s t) x → Denotes scope (at_field a w) t (second_of x)
+    a_wrapped : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (wrapping s)} →
+        same_text w (codes "field-0") ≡ true → Denotes scope a (wrapping s) x → Denotes scope (at_field a w) s (in_wrapping x)
+    a_saturated : {w : Text} {a : Expression} {s : Sort} {x : Term Γ (saturating s)} →
+        same_text w (codes "field-0") ≡ true → Denotes scope a (saturating s) x → Denotes scope (at_field a w) s (in_saturating x)
     a_none : {w : Text} {s : Sort} →
         is_free scope w ≡ true → same_text w (codes "None") ≡ true → Denotes scope (leaf w) (option s) (none_of s)
     a_word : {w : Text} →
@@ -230,6 +234,8 @@ at_sort P (list s) (list t) p = at_sort (λ r. P (list r)) s t p
 at_sort P (option s) (option t) p = at_sort (λ r. P (option r)) s t p
 at_sort P (pair s u) (pair t v) p =
     elim (at_sort (λ r. P (pair r u)) s t p) [ none ↦ none | some q ↦ at_sort (λ r. P (pair t r)) u v q ]
+at_sort P (wrapping s) (wrapping t) p = at_sort (λ r. P (wrapping r)) s t p
+at_sort P (saturating s) (saturating t) p = at_sort (λ r. P (saturating r)) s t p
 at_sort P (shared s) (shared t) p = at_sort (λ r. P (shared r)) s t p
 at_sort P (unique s) (unique t) p = at_sort (λ r. P (unique r)) s t p
 at_sort P _ _ p = none
@@ -303,6 +309,10 @@ read_field w (some (pair s u, (t, d))) =
     elim (decide (same_text w (codes "0"))) [
       | some e ↦ some (s, (first_of t, a_first e d))
       | none ↦ elim (decide (same_text w (codes "1"))) [ none ↦ none | some e ↦ some (u, (second_of t, a_second e d)) ] ]
+read_field w (some (wrapping s, (t, d))) =
+    elim (decide (same_text w (codes "field-0"))) [ none ↦ none | some e ↦ some (s, (in_wrapping t, a_wrapped e d)) ]
+read_field w (some (saturating s, (t, d))) =
+    elim (decide (same_text w (codes "field-0"))) [ none ↦ none | some e ↦ some (s, (in_saturating t, a_saturated e d)) ]
 read_field w _ = none
 
 -- `None` has the sort that its place asks for.

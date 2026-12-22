@@ -9,7 +9,9 @@ contracts, SOURCE_ROOT is the folder of its `lib.rt`, and WORK a new folder for 
 A function counts as validated only if antt admits the claim about it in WORK/src/Claims.antt: that its text says the
 compiler's statement, for all types, results and arguments. The statement is compared with the compiler's terms by
 tools/compare_statements.py. Each other function is listed in WORK/outcomes.txt with a reason, or with how the two
-differ. The last sum is over all functions of the crate, so that a clause that the compiler lost can't go unseen.
+differ. The last sum is over all functions that the compiler shows. A clause that the compiler lost is a mismatch, also if
+the trait has it. A function that it lost altogether is in WORK/absent.txt, with those that are private to the crate, and
+the report has their number.
 Exit status 0 if every function has an outcome and none is a mismatch, and otherwise 1.
 """
 import collections, json, os, re, subprocess, sys
@@ -26,10 +28,10 @@ from texts import HERE, Crate, as_antt, indent
 
 KEYWORDS = ('requires', 'ensures', 'total_if', 'panics_only_if')
 SYNTAX = ('Arguments, Contract, Terms, always, and_clause, and_term, and_value, at_bits, at_least, at_most, bool, both, by_clause, '
-          'by_mark, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, integer, least, '
+          'by_mark, called, differ, either, equal, fails, first_of, four, greater, greatest, here, implies, in_saturating, in_wrapping, integer, least, '
           'length_of, less, list, minus, nat, never, new_of, next, no_more, no_terms, none_of, now_of, number, old_of, option, '
-          'over, pair, parameter, plus, power, rest, second_of, shared, stated, three, times, truth, unique, unit, unsaid, '
-          'variable, where_is, word_bits')
+          'over, pair, parameter, plus, power, rest, saturating, second_of, shared, stated, three, times, truth, unique, unit, unsaid, '
+          'variable, where_is, word_bits, wrapping')
 # What the statements of a whole crate may name, besides what src/Statements.antt does.
 MORE = '''use Rattle.core.specs.Numbers.BitOrder as BitOrder
 use Rattle.core.specs.Numbers.Bits as Bits
@@ -37,6 +39,8 @@ use Rattle.core.specs.Numbers.Int as Int
 use Rattle.core.specs.Numbers.Int.Operators as Operators
 use Rattle.core.specs.Numbers.Int.Widths as Widths
 use Rattle.core.specs.Numbers.Unsigned as Unsigned
+use Rattle.core.specs.Numbers.Wrappers as Wrappers
+from RattleClauses.Sorts use Saturating, Wrapping
 from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Values use TupleOf
 from RattleIntegers.Integer use ltb_ℤ, magnitude, neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
@@ -51,6 +55,7 @@ from RattleClauses.Functions use Marks
 from RattleClauses.Meaning use statement
 from RattleClauses.Operations use w128, w16, w32, w64, w8, word
 from RattleClauses.Says use Says
+from RattleClauses.Sorts use Saturating, Wrapping
 from RattleClauses.Summary use Summary, given, summarize
 from RattleClauses.Syntax use {SYNTAX}
 from RattleClauses.Words use Text
@@ -118,7 +123,11 @@ def clauses_in(text):
 
 def text_for(texts, expanded, name, method=None):
     """The function's text as it stands in the file, or as a macro of the crate writes it, or None and why."""
+    if word := expanded.renames(name, bool(method)) or method and expanded.renames(method, True):
+        return None, f'a module that gives `{word}` another meaning'
     if method:
+        if why := expanded.doubt(name, method):
+            return None, why
         text, why = expanded.text_of_method(name, method)
         return (None, 'a macro that is not read') if text and '$' in text else (text, why)
     text, why = texts.text(name)
@@ -132,10 +141,13 @@ def text_for(texts, expanded, name, method=None):
 
 def without_clause(contracts, texts, expanded, methods, name):
     """The outcome of a function for which the compiler shows no clause as it was written."""
-    text, why = text_for(texts, expanded, name, methods[name]) if name in methods else texts.text(name)
-    if text is None:
+    text, why = text_for(texts, expanded, name, methods.get(name))
+    found = [] if text is None else clauses_in(text)
+    if text is not None and name not in methods:
+        theirs, why = expanded.clauses_of_trait(name)
+        found += theirs or []
+    if why:
         return f'unvalidated: {why}, and the compiler has no clause'
-    found = clauses_in(text)
     if any(it.endswith('*') or it == 'spec' for it in found):
         return 'unvalidated: a starred clause or a `spec`'
     return f'mismatch: the compiler has no clause, and the text has: {", ".join(found)}' if found else 'without a clause'
@@ -197,7 +209,7 @@ def shown(text):
 
 def lists(entries, parts=1):
     """Definitions `all-0`, `all-1`, … that have the entries between them."""
-    return block() + ''.join(f'\n  pub all-{k} : List (String × Summary)\n  all-{k} = [\n' + ''.join(entries[k::parts]) + '  ]\n'
+    return block() + ''.join(f'\n  pub all-{k} : List (String × Summary)\n  all-{k} = ' + (''.join(['[\n', *entries[k::parts], '  ]']) if entries[k::parts] else '[]') + '\n'
                              for k in range(parts))
 
 def compute(work, asked, parts=1):
@@ -217,6 +229,38 @@ def compute(work, asked, parts=1):
 
 LIB = '-- Written by tools/report.py.\n'
 
+def verdicts(root, work, cases, chosen):
+    """What antt computes for each function, the claims that it admits, and the comparison with the compiler's terms."""
+    parts = min(8, len(chosen))
+    lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
+    texts_of = ''.join(f'\nabbrev pub {name}-text : Text\n{name}-text = {as_antt(text)}\n' for name, *_, text in chosen)
+    write(work, 'Report', LIB + IMPORTS + f'\nabbrev pub crate : Marks\ncrate = {lib_marks}\n' + texts_of
+          + ''.join(it[0] + it[1] for it in cases.values()) + '\n'
+          + lists([f'    ("{name}", {it[2]}),\n' for name, it in cases.items()], parts))
+    write(work, 'Lib', LIB + 'pub mod Statements\npub mod Report\npub mod Claims\n')
+    write(work, 'Claims', LIB)
+    found = compute(work, [it[0] for it in chosen], parts)
+    agreeing = [it for it in cases if found[it].endswith('agrees')]
+    write(work, 'Claims', LIB + IMPORTS + 'from RattleReport.Report use crate, ' + ', '.join(f'{it}-{part}' for it in agreeing for part in ('text', 'theirs', 'moved'))
+          + '\n\n' + block() + ''.join(cases[it][3] for it in agreeing))
+
+    # The claims, all of it checked again without a cache.
+    done = antt(work, 'check', '--no-cache', '-j', '8', 'src')
+    if done.returncode:
+        sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
+    admitted = re.search(r'^src/Claims\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M)
+    if not admitted or int(admitted[1]) != len(agreeing):
+        sys.exit(f'{admitted and admitted[1]} claims admitted, not {len(agreeing)}')
+    antt(work, 'check', 'src/Statements.antt')
+    printed = antt(work, 'print', os.path.join(os.path.abspath(work), 'cache', 'RattleReport.Statements.oantt'))
+    with open(os.path.join(work, 'printed.txt'), 'w', encoding='utf-8') as f:
+        f.write(printed.stdout)
+    compared = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'compare_statements.py'), os.path.join(work, 'printed.txt'),
+                               'RattleReport.Statements', os.path.join(work, 'kernel.txt')], text=True, stdout=subprocess.PIPE)
+    if compared.returncode or f"{len(chosen)} of {len(chosen)} statements are the compiler's" not in compared.stdout:
+        sys.exit(compared.stdout)
+    return found, agreeing, compared.stdout.strip()
+
 def main():
     crate, root, work, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     project(work, 'RattleReport')
@@ -233,6 +277,9 @@ def main():
         if name not in outcome and not has_clause(contracts, name):
             outcome[name] = without_clause(contracts, texts, expanded, methods, name)
     for name in names:
+        if name not in methods and (theirs := expanded.clauses_of_trait(name)[0]):
+            outcome[name] = f'mismatch: the compiler has no clause of the trait, and the text has: {", ".join(theirs)}'
+            continue
         try:
             it = statement(contracts, name)
             sorts, result, contract = deep_contract(contracts, it)
@@ -260,33 +307,7 @@ def main():
     write(work, 'Statements', STATEMENTS_HEAD + MORE + ''.join(source(it) for _, it, *_ in chosen))
     cases = {name: case(name, it, contract, f'{name}-text', sorts, result, numbers(contract, text))
              for name, it, sorts, result, contract, text in chosen}
-    lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
-    texts_of = ''.join(f'\nabbrev pub {name}-text : Text\n{name}-text = {as_antt(text)}\n' for name, *_, text in chosen)
-    write(work, 'Report', LIB + IMPORTS + f'\nabbrev pub crate : Marks\ncrate = {lib_marks}\n' + texts_of
-          + ''.join(it[0] + it[1] for it in cases.values()) + '\n'
-          + lists([f'    ("{name}", {it[2]}),\n' for name, it in cases.items()], 8))
-    write(work, 'Lib', LIB + 'pub mod Statements\npub mod Report\npub mod Claims\n')
-    write(work, 'Claims', LIB)
-    found = compute(work, [it[0] for it in chosen], 8)
-    agreeing = [it for it in cases if found[it].endswith('agrees')]
-    write(work, 'Claims', LIB + IMPORTS + 'from RattleReport.Report use crate, ' + ', '.join(f'{it}-{part}' for it in agreeing for part in ('text', 'theirs', 'moved'))
-          + '\n\n' + block() + ''.join(cases[it][3] for it in agreeing))
-
-    # The claims, all of it checked again without a cache.
-    done = antt(work, 'check', '--no-cache', '-j', '8', 'src')
-    if done.returncode:
-        sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
-    admitted = re.search(r'^src/Claims\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M)
-    if not admitted or int(admitted[1]) != len(agreeing):
-        sys.exit(f'{admitted and admitted[1]} claims admitted, not {len(agreeing)}')
-    antt(work, 'check', 'src/Statements.antt')
-    printed = antt(work, 'print', os.path.join(os.path.abspath(work), 'cache', 'RattleReport.Statements.oantt'))
-    with open(os.path.join(work, 'printed.txt'), 'w', encoding='utf-8') as f:
-        f.write(printed.stdout)
-    compared = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'compare_statements.py'), os.path.join(work, 'printed.txt'),
-                               'RattleReport.Statements', os.path.join(work, 'kernel.txt')], text=True, stdout=subprocess.PIPE)
-    if compared.returncode or f"{len(chosen)} of {len(chosen)} statements are the compiler's" not in compared.stdout:
-        sys.exit(compared.stdout)
+    found, agreeing, compared = verdicts(root, work, cases, chosen) if chosen else ({}, [], "0 of 0 statements are the compiler's")
 
     for name in cases:
         text = found[name]
@@ -298,6 +319,9 @@ def main():
             outcome[name] = 'mismatch: ' + shown(text)
     with open(os.path.join(work, 'outcomes.txt'), 'w', encoding='utf-8') as f:
         f.writelines(f'{name}: {it}\n' for name, it in outcome.items())
+    absent = expanded.with_clause(set(outcome), clauses_in)
+    with open(os.path.join(work, 'absent.txt'), 'w', encoding='utf-8') as f:
+        f.writelines(f'{name}: {"public" if is_public else "private to the crate, or an `impl`"}\n' for name, is_public in absent)
     if set(outcome) != set(contracts.functions()):
         sys.exit('not every function has an outcome')
     count = collections.Counter(outcome.values())
@@ -316,7 +340,8 @@ def main():
     if count['validated'] + len(mismatches) + unvalidated + count['without a clause'] != len(outcome):
         sys.exit('the outcomes do not add up')
     print(f'{count["validated"]} + {len(mismatches)} + {unvalidated} + {count["without a clause"]} = {len(outcome)}')
-    print(compared.stdout.strip())
+    print(f'{len(absent)} more functions have a clause in the text and are not among those of the compiler, {sum(it for _, it in absent)} of them public')
+    print(compared)
     sys.exit(1 if mismatches else 0)
 
 if __name__ == '__main__':

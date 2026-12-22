@@ -15,9 +15,10 @@ from RattleClauses.Operations use
 from RattleClauses.Syntax use
     Arguments, Binders, Clause, Contract, Limit, Named, Sort, Term, Terms, Variable, always, and_clause, and_term,
     and_value, at_bits, at_least, at_most, bool, both, by_clause, by_mark, called, differ, either, equal, fails,
-    first_of, four, greater, greatest, here, implies, integer, least, length_of, less, list, minus, nat, never, new_of,
+    first_of, four, greater, greatest, here, implies, in_saturating, in_wrapping, integer, least, length_of, less, list, minus, nat, never, new_of,
     next, no_more, no_terms, none_of, now_of, number, old_of, option, over, pair, parameter, plus, power, rest,
-    second_of, shared, stated, three, times, truth, unique, unit, unsaid, variable, where_is, word_bits
+    saturating, second_of, shared, stated, three, times, truth, unique, unit, unsaid, variable, where_is, word_bits,
+    wrapping
 from RattleGenerated.Prelude use
     List, length, max, min, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌≡◌, ◌≤◌, ◌≥◌, ◌⊎◌
 from native.Decide use ℕ_discrete
@@ -68,6 +69,14 @@ abbrev pub the_second : {T : Types} → Total T → Total T
 the_second (pair s t, p) = (t, p.1)
 the_second x = x
 
+abbrev pub the_wrapped : {T : Types} → Total T → Total T
+the_wrapped (wrapping s, r) = (s, r.field-0)
+the_wrapped x = x
+
+abbrev pub the_saturated : {T : Types} → Total T → Total T
+the_saturated (saturating s, r) = (s, r.field-0)
+the_saturated x = x
+
 abbrev pub ap_two {ℓ} : {A B : Type 0} {C : Type ℓ} (f : A → B → C) {a c : A} {b d : B} → a ≡ c → b ≡ d → f a b ≡ f c d
 ap_two f p q = λ i. f (p i) (q i)
 
@@ -99,6 +108,8 @@ at_sort-same P (pair s u) p =
     ap (λ o. elim o as (λ _. Option (P (pair s u))) [ none ↦ none | some q ↦ at_sort (λ r. P (pair s r)) u u q ])
       (at_sort-same (λ r. P (pair r u)) s p)
     ∙ at_sort-same (λ r. P (pair s r)) u p
+at_sort-same P (wrapping s) p = at_sort-same (λ r. P (wrapping r)) s p
+at_sort-same P (saturating s) p = at_sort-same (λ r. P (saturating r)) s p
 at_sort-same P (shared s) p = at_sort-same (λ r. P (shared r)) s p
 at_sort-same P (unique s) p = at_sort-same (λ r. P (unique r)) s p
 
@@ -144,6 +155,8 @@ abbrev mutual
   same_term (new_of a) (new_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_new (e T v) ]
   same_term (first_of a) (first_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_first (e T v) ]
   same_term (second_of a) (second_of b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_second (e T v) ]
+  same_term (in_wrapping a) (in_wrapping b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_wrapped (e T v) ]
+  same_term (in_saturating a) (in_saturating b) = elim (same_term a b) [ none ↦ none | some e ↦ some λ T v. ap the_saturated (e T v) ]
   same_term (none_of s) (none_of t) = at_sort (λ r. Same_terms (none_of s) (none_of r)) s t λ T v. refl
   same_term word_bits word_bits = some λ T v. refl
   same_term {Γ} (called f s xs) (called g t ys) =

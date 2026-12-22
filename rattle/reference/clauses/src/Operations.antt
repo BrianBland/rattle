@@ -14,6 +14,7 @@ use Rattle.core.specs.Numbers.Int as Int
 use Rattle.core.specs.Numbers.Int.Operators as Operators
 use Rattle.core.specs.Numbers.Int.Widths as Widths
 use Rattle.core.specs.Numbers.Unsigned as Unsigned
+use Rattle.core.specs.Numbers.Wrappers as Wrappers
 from RattleClauses.Sorts use Binders, Row, Sort, Types, Value, bool, integer, list, nat, option, unit
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use negsuc, pos, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
@@ -183,6 +184,33 @@ relations = [
   holding [ "specs::Numbers::Int::Operators::ShiftsSignedLeft", "specs.operators.ShiftsSignedLeft" ] [ of nat, of integer, of nat, of integer ] λ T v. Operators.ShiftsSignedLeft v.0 v.1.0 v.1.1.0 v.1.1.1.0,
   holding [ "specs::Numbers::Int::Operators::ShiftsRight", "specs.operators.ShiftsRight" ] [ of nat, of nat, of nat, of nat ] λ T v. Operators.ShiftsRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
   holding [ "specs::Numbers::Int::Operators::ShiftsSignedRight", "specs.operators.ShiftsSignedRight" ] [ of nat, of integer, of nat, of integer ] λ T v. Operators.ShiftsSignedRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSum" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.WrapsSum v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsDifference" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.WrapsDifference v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsProduct" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.WrapsProduct v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSum" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.StopsSum v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsDifference" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.StopsDifference v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsProduct" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.StopsProduct v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::Divides" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.Divides v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::Leaves" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.Leaves v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::Unites" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.Unites v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsLeft" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.WrapsLeft v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsRight" ] [ of nat, of nat, of nat, of nat ] λ T v. Wrappers.WrapsRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedSum" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.WrapsSignedSum v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedDifference" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.WrapsSignedDifference v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedProduct" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.WrapsSignedProduct v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedQuotient" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.WrapsSignedQuotient v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedRemainder" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.WrapsSignedRemainder v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSignedSum" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.StopsSignedSum v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSignedDifference" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.StopsSignedDifference v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSignedProduct" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.StopsSignedProduct v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSignedQuotient" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.StopsSignedQuotient v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::StopsSignedRemainder" ] [ of nat, of integer, of integer, of integer ] λ T v. Wrappers.StopsSignedRemainder v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedLeft" ] [ of nat, of integer, of nat, of integer ] λ T v. Wrappers.WrapsSignedLeft v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedRight" ] [ of nat, of integer, of nat, of integer ] λ T v. Wrappers.WrapsSignedRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsNegation" ] [ of nat, of nat, of nat ] λ T v. Wrappers.WrapsNegation v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Wrappers::WrapsSignedNegation" ] [ of nat, of integer, of integer ] λ T v. Wrappers.WrapsSignedNegation v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Wrappers::ByZero" ] [ of nat, of integer, of integer ] λ T v. Wrappers.ByZero v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Wrappers::CannotDivide" ] [ of nat, of integer, of integer ] λ T v. Wrappers.CannotDivide v.0 v.1.0 v.1.1.0,
   record {
     written = [ "specs.int.SomeIf" ];
     chosen = element_sort;

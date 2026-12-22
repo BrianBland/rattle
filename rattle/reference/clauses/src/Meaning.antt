@@ -8,7 +8,7 @@ from RattleClauses.Operations use Kind, Meanings, at_width, operation, relation
 from RattleClauses.Syntax use
     Arguments, Binders, Clause, Contract, Limit, Named, Sort, Term, Terms, Variable, always, and_clause, and_term,
     and_value, at_bits, at_least, at_most, both, by_clause, by_mark, called, differ, either, equal, fails, first_of, four,
-    greater, greatest, here, implies, least, length_of, less, minus, never, new_of, next, no_more, no_terms, none_of,
+    greater, greatest, here, implies, in_saturating, in_wrapping, least, length_of, less, minus, never, new_of, next, no_more, no_terms, none_of,
     now_of, number, old_of, over, plus, power, rest, second_of, stated, three, times, truth, unsaid, variable, where_is,
     word_bits
 from RattleGenerated.Logic.Claims use AllOf, AnyOf
@@ -46,6 +46,8 @@ abbrev mutual
   value (new_of a) v = (value a v).new
   value (first_of a) v = (value a v).0
   value (second_of a) v = (value a v).1
+  value (in_wrapping a) v = (value a v).field-0
+  value (in_saturating a) v = (value a v).field-0
   value (none_of s) v = none
   value word_bits v = usize_bits v
   value {T} (called f s xs) v = (operation f).means T s (all_values xs v)

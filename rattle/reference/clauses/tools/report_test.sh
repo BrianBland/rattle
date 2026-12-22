@@ -24,3 +24,4 @@ expect edited 'MISMATCH cmp-impl-u32-max: mismatch: the compiler has no clause, 
 expect edited ' +1  a predicate of the crate'
 echo '3 of 3 edited statements found'
 python3 -B tools/texts_test.py
+python3 -B tools/misled_test.py

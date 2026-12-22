@@ -10,7 +10,7 @@ from Prim.Native.Nat use suc, zero, ℕ
 from RattleClauses.Expressions use
     Expression, Others, abstraction, apply, at_field, binding, final, further, leaf, negation, operation, product
 from RattleClauses.Words use Text, same_text
-from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -86,13 +86,18 @@ abbrev mutual
   settle_some (suc n) (some e) = settle n e
   settle_some _ _ = none
 
--- What each ghost is.
+-- What each ghost is, or none if it can't be read. An expression that uses such a one has no meaning, whatever else its
+-- name means.
 abbrev pub Ghosts : Type 0
-Ghosts = List (Text × Expression)
+Ghosts = List (Text × Option Expression)
+
+abbrev pub put_ghost : Text → Option Expression → Expression → Option Expression
+put_ghost w (some a) e = put w a e
+put_ghost w none e = elim (uses w e) [ true ↦ none | false ↦ some e ]
 
 abbrev pub put_all : Ghosts → Expression → Option Expression
 put_all [] e = some e
-put_all (one ∷ others) e = elim (put one.0 one.1 e) [ none ↦ none | some d ↦ put_all others d ]
+put_all (one ∷ others) e = elim (put_ghost one.0 one.1 e) [ none ↦ none | some d ↦ put_all others d ]
 
 -- A function of no trait has no ghosts, and its clauses stay as they are.
 abbrev pub fill : Ghosts → Expression → Option Expression

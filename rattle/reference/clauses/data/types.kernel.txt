@@ -4,3 +4,11 @@
 "Rattle-core-crate-declarations.str-RefStr-Value" = ((record "RattleOwnership.References.RefValue") ((data "std.List.Defs.List" 0) (data "Prim.Native.Nat.ℕ")))
 "Rattle-core-crate-declarations.num-nonzero-NonZero-Value" = (lam T (lam T-Inner T))
 "Rattle-core-types.option-Option" = (lam T ((data "std.Option.Option" 0) T))
+"Rattle-core-crate-declarations.num-wrappers-Wrapping-Value" = (lam T ((record "Rattle-core-types.num-wrappers-Wrapping") T))
+"Rattle-core-crate-declarations.num-wrappers-Saturating-Value" = (lam T ((record "Rattle-core-types.num-wrappers-Saturating") T))
+record "Rattle-core-types.num-wrappers-Wrapping" (T : (Type 0)) : Type 0 where
+  field-0 : T
+
+record "Rattle-core-types.num-wrappers-Saturating" (T : (Type 0)) : Type 0 where
+  field-0 : T
+
