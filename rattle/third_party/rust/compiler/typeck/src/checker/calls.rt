@@ -507,6 +507,13 @@ impl<'src> Checker<'src> {
             self.require_unsafe(span);
         }
         let signature = self.cx.pointer_parts(ty);
+        // A pointer whose types aren't known yet, as `fn(_) -> _` is, gets no hint from the expected type.
+        let mut site = site;
+        for &part in signature.as_slice() {
+            if self.cx.has_unknown(part) {
+                site.expected = None;
+            }
+        }
         self.apply(site, Callee::Pointer(pointer), signature.as_slice(), None)
     }
 

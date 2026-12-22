@@ -34,4 +34,9 @@ fn main() {
     // A closure's body decides `U` of `map`, not the type that the `let` expects.
     let t: Option<&u8> = Some(&w).map(|x| if go { pick(x) } else { &0u8 });
     println!("{t:?}");
+
+    // A call of a pointer whose types are still open takes no hint from the expected type either.
+    let f: fn(_) -> _ = |x| pick(x);
+    let z: &u8 = f(&w);
+    println!("{z}");
 }
