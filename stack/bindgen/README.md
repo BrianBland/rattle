@@ -1,7 +1,6 @@
 # bindgen
 
-The `bindgen` command writes Rattle's declarations for a C header (issue
-#1157), as bindgen does for Rust: its functions, and the structs, enums,
+The `bindgen` command writes Rattle's declarations for a C header, as bindgen does for Rust: its functions, and the structs, enums,
 typedefs and constants that go with them.
 
 ```
