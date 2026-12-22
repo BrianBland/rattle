@@ -77,11 +77,7 @@ use crate::handshake::{Message, MessageReader};
 use crate::plaintext::{
     self, ContentType, Protection, RecordHeader, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN,
 };
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
 use crate::record::{OpenError, SealError, SuiteOpener, SuiteSealer};
-=======
-use crate::record::{OpenError, Opener, SealError, Sealer};
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
 use crate::schedule::{Suite, TrafficSecret};
 
 /// What the read side found.
@@ -110,11 +106,7 @@ pub struct RecordLayer {
     read: Option<SuiteOpener>,
     /// True once a record has opened under the current keys of `read`.
     confirmed: bool,
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
     write: Option<SuiteSealer>,
-=======
-    write: Option<Sealer>,
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
     /// The cipher of the keys that are set from now on.
     suite: Suite,
     /// Whether a plain `change_cipher_spec` may be dropped now.
@@ -367,11 +359,7 @@ impl RecordLayer {
         // From plain to the first keys: nothing has opened yet. A later change (keys of the application
         // data, a KeyUpdate) follows a record that opened, so the connection stays confirmed.
         self.confirmed = self.read.is_some();
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
         self.read = Some(SuiteOpener::new(self.suite, secret));
-=======
-        self.read = Some(Opener::with_suite(self.suite, secret));
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
         if self.input.len() >= HEADER_LEN {
             self.judged = false;
             self.judge()?;
@@ -383,20 +371,12 @@ impl RecordLayer {
 
     /// Sets the keys of the write side: every record after this call is protected.
     pub fn set_write_keys(&mut self, secret: &TrafficSecret) {
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
         self.write = Some(SuiteSealer::new(self.suite, secret));
-=======
-        self.write = Some(Sealer::with_suite(self.suite, secret));
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
     }
 
     /// How many more records the write key seals (`u64::MAX` before there is one).
     pub(crate) fn records_left(&self) -> u64 {
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
         self.write.as_ref().map_or(u64::MAX, SuiteSealer::records_left)
-=======
-        self.write.as_ref().map_or(u64::MAX, Sealer::records_left)
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
     }
 
     /// Jumps both directions to a sequence number, for the tests of the limit.

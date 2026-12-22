@@ -7577,7 +7577,6 @@ CONTROLS = [
      "self.retry_suite.is_some_and(|suite| suite != suite)",
      "the_suite_of_the_server_hello_must_be_that_of_the_retry_request"),
     ("tls", "tls/src/record.rs",
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
      "if sequence >= AES_GCM_RECORDS {", "if sequence > AES_GCM_RECORDS {",
      "an_aes_gcm_key_stops_sealing_at_its_limit_and_a_chacha_key_does_not"),
     ("tls", "tls/src/client.rs",
@@ -7585,11 +7584,6 @@ CONTROLS = [
      ("an_aes_gcm_connection_changes_its_key_before_the_limit_and_goes_on",
       "a_write_of_several_records_that_would_cross_the_limit_changes_the_key_first")),
     ("tls", "tls/src/client.rs",
-=======
-     "Cipher::Aes128(_) => sequence < AES_GCM_RECORDS,", "Cipher::Aes128(_) => sequence <= AES_GCM_RECORDS,",
-     "an_aes_gcm_key_stops_sealing_at_its_limit_and_a_chacha_key_does_not"),
-    ("tls", "tls/src/client.rs",
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
      "w.u8(0);\n        Ok(())\n    })?;\n    extension::write_extensions", "w.u8(1);\n        Ok(())\n    })?;\n    extension::write_extensions",
      "the_first_hello_has_the_extensions_and_nothing_else"),
     ("tls", "tls/src/client.rs",

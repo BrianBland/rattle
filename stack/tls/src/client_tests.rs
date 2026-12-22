@@ -1681,11 +1681,7 @@ mod tests {
         // Our Finished, opened with the client handshake traffic secret of the RFC, is the Finished of the trace.
         let secret = TrafficSecret::from_bytes(unhex(trace.client_handshake_traffic).try_into().unwrap());
         let out = c.output();
-<<<<<<< 533683e40f6258863c8ed823476d6539f81e0f61
         let mut opener = crate::record::GcmOpener::new(&secret);
-=======
-        let mut opener = crate::record::Opener::with_suite(crate::schedule::Suite::Aes128Gcm, &secret);
->>>>>>> e9f1e4aa89a0ed671e8292b4a3abc3db97e7ea38
         // The trace is one of TLS_AES_128_GCM_SHA256, so the record is that of the RFC to the byte.
         assert_eq!(out, unhex(items(3, "client")[1].record));
         let opened = opener.open(&out).unwrap();
