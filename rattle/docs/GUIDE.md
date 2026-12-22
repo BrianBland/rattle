@@ -30,7 +30,7 @@ The crate's name is defined in its Bazel file, and its root is `src/main.rt` or 
 Building a crate also verifies it, including its [`#[test]` functions](../tests/runner/README.md), and the build fails unless every proof checks, apart from any modules that its Bazel file lists as unproved. A passing build prints nothing about its proofs except for any axioms, and `o3 = True` in a binary's rule gives you an optimized executable. A build verifies the whole crate again after each edit, so we have a few ways to iterate faster.
 
 - **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to verify the whole program.
-- **Skipping proofs**: `proved = False` in a rule skips its proofs and its dependencies' proofs, and a verified crate can't depend on it. `rattle build --unproved` also skips proofs, works without Bazel, and supports `--incremental` and `--watch`. It compiles `n as u8` to keep the low 8 bits of `n`, as Rust does, where a proved build has you prove that `n` fits. Rattle makes no guarantees for these builds, even for safe code.
+- **Skipping proofs**: `proved = False` in a rule skips its proofs and its dependencies' proofs, and a verified crate can't depend on it. `rattle build --unproved` also skips proofs, works without Bazel, and supports `--incremental` and `--watch`. Both compile `n as u8` to keep the low 8 bits of `n`, as Rust does, where a proved build has you prove that `n` fits. Rattle makes no guarantees for these builds, even for safe code.
 
 ## Starting without proofs
 
@@ -281,5 +281,6 @@ See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/s
 - **Complete proof generation**: The compiler can't generate proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported), and for some valid functions it generates a proof that doesn't check. Very large functions and crates can also exceed AnTT's step limit.
 - **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program.
 - **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers.
+- **Windows**: The compiler runs on Windows, and builds programs for it, only as an unproved preview that you build yourself. [Rattle on Windows](windows.md) says how, and what does not work.
 
 [The reference](REFERENCE.md#other-rules) lists the smaller restrictions.
