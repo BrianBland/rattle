@@ -7,7 +7,7 @@
 //! --project-notes` writes each one that is missing at the root of the Git
 //! repository, never over a file that is there. No other command writes them.
 //!
-//! The text of each file is docs/templates/project-yaml in the Open Rattle repository;
+//! The text of each file is docs/templates/project-yaml in the Rattle repository;
 //! a test keeps the two the same.
 
 use std::path::{Path, PathBuf};
@@ -539,15 +539,15 @@ functions: []
 # No row into TODO.yaml. Flip No to Yes only when the whole feature works and
 # a test proves it; partial work stays No with a reason. The owner states need
 # the owner's own words in owner_decision. Keep row_count and the counts equal
-# to the rows; see .github/scripts/functionality_checklist.py in the Open
-# Rattle repository for a checker you can copy.
+# to the rows; see .github/scripts/functionality_checklist.py in the Rattle
+# repository for a checker you can copy.
 schema: functionality-checklist-v1
 document: FUNCTIONALITY-CHECKLIST
 enforced_by: "a functionality_checklist.py --check in CI keeps the counts and states honest"
 row_shapes:
-  rows: [id, area, feature, rust, openrattle]
+  rows: [id, area, feature, rust, rattle]
 meta:
-  implementation_column: openrattle
+  implementation_column: rattle
   reference_column: rust
   allowed_states:
     - "Yes"
@@ -559,7 +559,7 @@ meta:
   sole_open_state: "No"
   areas: []
   row_count: 0
-  openrattle_state_counts:
+  rattle_state_counts:
     "Yes": 0
     "No": 0
     "Owner don't need it": 0
@@ -572,7 +572,7 @@ rows: []
 #   area: one of meta.areas
 #   feature: "one behavior a user can test"
 #   rust: "what the reference has for it"
-#   openrattle: "No"          # one of meta.allowed_states
+#   rattle: "No"              # one of meta.allowed_states
 #   issue: 1                   # required for No
 #   reason: "what is missing"  # required for Others; say it for partial work
 #   origin: fork               # for Yes: fork (built here) or upstream

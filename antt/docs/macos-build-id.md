@@ -2,7 +2,7 @@
 
 AnTT's cache stores what one build of `antt` has checked. A cache entry is only sound for the build that wrote it: if a changed `antt` reads an older build's entries, it can accept something it would have refused. Stale caches are the first hole the [threat model](../../rattle/docs/THREAT_MODEL.md) lists. So the cache key must tell apart any two `antt` executables that could judge differently.
 
-This page argues that the key does this on macOS. Open Rattle added macOS support in commit 25eb98022; upstream supports Linux only.
+This page argues that the key does this on macOS. This copy added macOS support in commit 25eb98022; upstream supports Linux only.
 
 ## What the key is
 
