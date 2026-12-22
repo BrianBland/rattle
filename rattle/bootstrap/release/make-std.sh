@@ -6,7 +6,7 @@
 #
 # Builds the standard library for `rattle build`, with the `rattle` binary beside this script (or RATTLE), into OUT
 # (default: std/ beside this script). No Bazel, no network, and no proofs. SOURCES is the rattle/ folder of a
-# checkout of https://github.com/openrattleorg/rattle at the commit that the compiler was built from.
+# checkout of https://github.com/rattle-foundation/rattle at the commit that the compiler was built from.
 #
 # For each library crate it writes what the project's Bazel rules write (rattle/bazel/rules.bzl, _compile):
 #   NAME.rti  the interface          NAME.rtc  the layouts that other crates' code needs

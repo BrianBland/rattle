@@ -1,6 +1,6 @@
 # Rattle compiler for Linux x86-64
 
-The Rattle compiler of [Open Rattle](https://github.com/openrattleorg/rattle), with its standard library already compiled, so that you can try Rattle without the four to six hours that building the compiler takes. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file.
+The Rattle compiler of [Rattle](https://github.com/rattle-foundation/rattle), with its standard library already compiled, so that you can try Rattle without the four to six hours that building the compiler takes. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file.
 
 ## Try it
 

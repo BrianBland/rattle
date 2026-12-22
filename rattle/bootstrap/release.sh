@@ -95,7 +95,7 @@ write_info() {
   {
     printf '# Build information\n\n| | |\n|---|---|\n'
     printf '| Package | %s |\n' "$title"
-    printf '| Source | commit `%s` of openrattleorg/rattle (the folder `rattle/` and what it needs), with no patch |\n' "$commit"
+    printf '| Source | commit `%s` of rattle-foundation/rattle (the folder `rattle/` and what it needs), with no patch |\n' "$commit"
     printf '| Compiler that built it | `build/rattle` of that tree, sha256 `%s` (the compiler of the Linux package) |\n' "$compiler_sha"
     [ -z "$dll_sha" ] || printf '| rattle_host.dll | built on Windows with `bootstrap/image/windows/build.ps1`, sha256 `%s` |\n' "$dll_sha"
     printf '| Made by | `rattle/bootstrap/release.sh`, which made it %s time(s) from nothing and checked that the archives are the same bytes |\n\n' "$rounds"
