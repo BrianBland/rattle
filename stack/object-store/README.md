@@ -16,6 +16,8 @@ roots that the caller gives in `Store::with_options`. A bare host such as
 `localhost:9000` is `http://`: use that on a private network, never across
 the internet. Credentials with a session token are refused over `http://` unless
 the host is this machine, so that the token does not travel in clear text.
+A presigned URL made with such credentials does not carry
+`X-Amz-Security-Token` yet, so AWS refuses it.
 
 ## What is here
 

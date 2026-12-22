@@ -8165,7 +8165,8 @@ CONTROLS = [
     # aws controls begin
     ("object-store", "object-store/src/store.rs",
      'endpoint.starts_with("https://") || ', "",
-     "an_https_endpoint_stays_https_and_a_bare_host_is_http"),
+     ("an_https_endpoint_stays_https_and_a_bare_host_is_http",
+      "a_session_token_is_not_put_on_a_plain_http_request_to_another_machine")),
     ("aws", "aws/src/lib.rs",
      "if answer.is_empty() {", "if answer.is_empty() && false {",
      "a_delete_that_answers_with_no_body_is_done"),

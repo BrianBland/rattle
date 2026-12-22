@@ -194,7 +194,8 @@ fn queue_on(aws: &Aws, name: &str) -> Result<(), String> {
     said("SQS SendMessage", sqs::send(aws, &url, &body, &date()?))?;
     // A queue may not give a message at the first ask. Only the one that was sent here is deleted.
     for _ in 0..6 {
-        let messages = sqs::receive(aws, &url, 10, 10, &date()?).map_err(|error| error.to_string())?;
+        let messages = sqs::receive(aws, &url, 10, 10, &date()?)
+            .map_err(|error| format!("SQS ReceiveMessage: {error}; the message that was sent is still in the queue"))?;
         if let Some(message) = messages.iter().find(|message| message.body == body) {
             check("the message that was sent comes back", true)?;
             return said("SQS DeleteMessage", sqs::delete(aws, &url, &message.receipt, &date()?));

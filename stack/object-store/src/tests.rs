@@ -786,7 +786,9 @@ fn a_session_token_is_not_put_on_a_plain_http_request_to_another_machine() {
         assert!(matches!(presigned(endpoint, true), Err(Error::Client(_))), "{endpoint}");
         assert!(presigned(endpoint, false).is_ok(), "{endpoint}");
     }
-    for endpoint in ["localhost:9000", "http://127.0.0.1:9000", "http://[::1]:9000", "https://store.example"] {
+    // A user part is refused before that, by the URL parser.
+    assert!(presigned("http://user@localhost", true).is_err());
+    for endpoint in ["localhost:9000", "LOCALHOST:9000", "http://127.0.0.1:9000", "http://[::1]:9000", "https://store.example"] {
         assert!(presigned(endpoint, true).is_ok(), "{endpoint}");
     }
 }
