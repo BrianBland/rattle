@@ -260,6 +260,10 @@ class Crate:
             parts = [it for it in rel.split(os.sep)]
             if parts[-1] in ('lib', 'mod'): parts.pop()
             read.append((tuple(parts), tokens(open(path, encoding='utf-8').read())))
+        for parts, toks in read:
+            words = [t for _, t in toks]
+            # In that dialect `+` panics, and other things mean something else too.
+            if any(words[k:k + 4] == ['#', '!', '[', 'dialect'] for k in range(len(words))): raise Unread('a crate in another dialect')
         for parts, toks in read: self.find_macros(toks)
         for parts, toks in read: self.read(toks, parts, defaultdict(int), False)
         self.members = defaultdict(list)
@@ -299,12 +303,12 @@ class Crate:
             self.read(made, path, counts, True, them)
 
     def read_items(self, toks, path, counts, is_macro, own, waiting):
-        own = dict(own or {})
+        own, here = dict(own or {}), set()
         module, at = self.module(path), 0
         while at < len(toks):
             start = at
             try:
-                at = self.item(toks, at, path, module, counts, is_macro, own, waiting)
+                at = self.item(toks, at, path, module, counts, is_macro, own, waiting, here)
             except (Unread, IndexError) as e:
                 self.unread[str(e)] += 1
                 at = start + 1
@@ -320,12 +324,15 @@ class Crate:
             found.append(text_of(toks[k + 1:end - 1]).strip()); at = end
         return found, at
 
-    def item(self, toks, start, path, module, counts, is_macro, own, waiting):
+    def item(self, toks, start, path, module, counts, is_macro, own, waiting, here):
         attributes, at = self.attributes(toks, start)
         if at >= len(toks): return at
         if toks[at][1] == 'macro_rules':
             end = close(toks, at + 3)
-            own[toks[at + 2][1]] = split_rules(toks[at + 4:end - 1])
+            # Of two in one place the text between them decides which is meant, and a `cfg` which there is.
+            name = toks[at + 2][1]
+            own[name] = None if name in here or any(a.startswith('cfg') for a in attributes) else split_rules(toks[at + 4:end - 1])
+            here.add(name)
             return end + (end < len(toks) and toks[end][1] == ';')
         k = at
         if toks[k][1] == 'pub':

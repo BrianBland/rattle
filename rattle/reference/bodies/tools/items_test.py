@@ -8,7 +8,7 @@ for, the text that a macro leaves, or that it can't tell. items.py is trusted, s
 import os, sys, tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from items import Crate, Item, text_of
+from items import Crate, Item, Unread, text_of
 
 def crate(files):
     with tempfile.TemporaryDirectory() as root:
@@ -69,9 +69,18 @@ CONTROLS = {
     'an-unknown-macro': (body, {'lib.rt': 'fn g() -> u8 { m!() }'}, 'g', None),
 }
 
+def other_dialect(text):
+    try: crate({'lib.rt': text})
+    except Unread: return True
+    return False
 def two_items(files, name): return crate(files).items[name].is_unplain
 def is_there(files, name): return name in crate(files).items
 CONTROLS.update({
+    'another-dialect': (other_dialect, '#![dialect(Rust)]\nfn f() -> u8 { 1 }', True),
+    'the-usual-dialect': (other_dialect, '#![targets("x")]\nfn f() -> u8 { 1 }', False),
+    'two-macros-of-items-of-one-name': (is_there, {'lib.rt': 'macro_rules! m { () => { fn f() -> u8 { 1 } }; }\nm!();\nmacro_rules! m { () => { fn g() -> u8 { 2 } }; }'}, 'f', True),
+    'after-the-second-macro-of-a-name': (is_there, {'lib.rt': 'macro_rules! m { () => { fn f() -> u8 { 1 } }; }\nmacro_rules! m { () => { fn g() -> u8 { 2 } }; }\nm!();'}, 'g', False),
+    'a-macro-of-items-under-a-cfg': (is_there, {'lib.rt': '#[cfg(x)] macro_rules! m { () => { fn f() -> u8 { 1 } }; }\nm!();'}, 'f', False),
     'two-items-of-one-name': (two_items, {'lib.rt': '#[cfg(x)] fn f() -> u8 { 1 }\n#[cfg(not(x))] fn f() -> u8 { 2 }'}, 'f', True),
     'an-item-in-a-comment': (is_there, {'lib.rt': '/* fn f() -> u8 { 1 } */ // fn f() -> u8 { 2 }\n'}, 'f', False),
     'an-item-in-a-string': (is_there, {'lib.rt': 'const S: &str = "; fn f() -> u8 { 1 }";'}, 'f', False),

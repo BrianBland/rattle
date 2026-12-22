@@ -131,20 +131,6 @@ operator_of EqEq = some eq
 operator_of Ne = some ne
 operator_of _ = none
 
--- The operator of an assignment such as `+=`.
-abbrev pub updating : TokenKind → Option BinaryOp
-updating PlusEq = some (add strict)
-updating MinusEq = some (sub strict)
-updating StarEq = some (mul strict)
-updating SlashEq = some (div strict)
-updating PercentEq = some (rem strict)
-updating ShlEq = some (shl strict)
-updating ShrEq = some (shr strict)
-updating AndEq = some bit_and
-updating OrEq = some bit_or
-updating CaretEq = some bit_xor
-updating _ = none
-
 abbrev pub is_shift : BinaryOp → Bool
 is_shift op = elim (kind_of op) as (λ _. Bool) [ shifting ↦ true | _ ↦ false ]
 
@@ -162,6 +148,14 @@ right_hint op left hint = cond (is_shift op) none (elim (type_of left) [ some t 
 
 abbrev pub number_fits : PointerSize → CoreType → ℤ → Bool
 number_fits w t n = elim (value_type w t) as (λ _. Bool) [ Ty.int a ↦ fits a n | _ ↦ false ]
+
+-- An item of a block is there in the whole block, also before its own place and after a `return`, and it hides what has its
+-- name outside. So a block that has one isn't covered, wherever it stands.
+abbrev pub has_no_item : Ast (Sort.many Sort.statement) → Bool
+has_no_item Ast.nil = true
+has_no_item (Ast.cons (Ast.evaluate _ _) rest) = has_no_item rest
+has_no_item (Ast.cons (Ast.let_statement _ _ _ _) rest) = has_no_item rest
+has_no_item _ = false
 
 mod _ (s : Surroundings) where
   abbrev pub core_type : Ast Sort.type → Option CoreType
@@ -401,10 +395,13 @@ mod _ (s : Surroundings) where
             expr env (left_hint mop hint) left λ env1 a. expr env1 (right_hint mop a hint) right λ env2 b.
               binary_on (c_int i32) mop a b (k env2)
         expr env hint (Ast.if_else test on_true on_false) k =
-            expr env none test λ env1 a. branch_on a (statements env1 hint on_true λ env2 v. k (leave env1 env2) v)
+            expr env none test λ env1 a. branch_on a
+              (provided (has_no_item on_true) (statements env1 hint on_true λ env2 v. k (leave env1 env2) v))
               (otherwise env1 hint on_false k)
-        expr env hint (Ast.block body) k = statements env hint body λ env1 v. k (leave env env1) v
-        expr env hint (Ast.unsafe body) k = statements env hint body λ env1 v. k (leave env env1) v
+        expr env hint (Ast.block body) k =
+            provided (has_no_item body) (statements env hint body λ env1 v. k (leave env env1) v)
+        expr env hint (Ast.unsafe body) k =
+            provided (has_no_item body) (statements env hint body λ env1 v. k (leave env env1) v)
         expr env hint (Ast.cast e ty) k = given (core_type ty) λ t.
             expr env none e λ env1 a. cast_on exactly t a (k env1)
         expr env hint (Ast.call (Ast.named path) arguments) k = elim (callee (is_some (variable_of path env)) (resolve path)) [
@@ -443,7 +440,7 @@ mod _ (s : Surroundings) where
         otherwise env hint (Ast.some e) k = expr env hint e k
         otherwise env hint _ k = domain.refuse
 
-        -- The statements of a block, whose own variables end with it (`leave`).
+        -- The statements of a block without items (`has_no_item`), whose own variables end with it (`leave`).
         pub statements : Env → Option CoreType → Ast (Sort.many Sort.statement) → Rest → R
         statements env hint Ast.nil k = k env nothing
         statements env hint (Ast.cons (Ast.evaluate e true) rest) k = expr env none e λ env1 _. statements env1 hint rest k
@@ -463,7 +460,7 @@ mod _ (s : Surroundings) where
     ending t value = at_type t value domain.give
 
     abbrev pub of_body : CoreType → Env → Ast (Sort.many Sort.statement) → R
-    of_body t env body = statements t env (some t) body λ _ value. ending t value
+    of_body t env body = provided (has_no_item body) (statements t env (some t) body λ _ value. ending t value)
 
     abbrev pub of_value : CoreType → Ast Sort.expr → R
     of_value t e = expr t [] (some t) e λ _ value. ending t value

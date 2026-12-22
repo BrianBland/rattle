@@ -726,9 +726,9 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
     expr_good (Ast.literal token) t n fresh env env' h hint k k' g =
         literal_good t n fresh hint (literal_value token) (k env) (k' env') (in_env t k k' g env env' h)
     expr_good (Ast.block body) t n fresh env env' h hint k k' g =
-        statements_good body t n fresh env env' h hint _ _ (leaving t env env' h k k' g)
+        provided_good t n (S.has_no_item body) _ _ λ _. statements_good body t n fresh env env' h hint _ _ (leaving t env env' h k k' g)
     expr_good (Ast.unsafe body) t n fresh env env' h hint k k' g =
-        statements_good body t n fresh env env' h hint _ _ (leaving t env env' h k k' g)
+        provided_good t n (S.has_no_item body) _ _ λ _. statements_good body t n fresh env env' h hint _ _ (leaving t env env' h k k' g)
     expr_good (Ast.binary left AndAnd right) t n fresh env env' h hint k k' g =
         expr_good left t n fresh env env' h none _ _ λ t1 n1 e1 f1 env1 env1' h1 a a' ha.
           branch_on_good t1 n1 a a' ha _ _ _ _
@@ -743,7 +743,8 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
         expr_good test t n fresh env env' h none _ _ λ t1 n1 e1 f1 env1 env1' h1 a a' ha.
           let g1 = e_later t t1 e1 k k' g in
           branch_on_good t1 n1 a a' ha _ _ _ _
-            (statements_good on_true t1 n1 f1 env1 env1' h1 hint _ _ (leaving t1 env1 env1' h1 k k' g1))
+            (provided_good t1 n1 (S.has_no_item on_true) _ _ λ _.
+              statements_good on_true t1 n1 f1 env1 env1' h1 hint _ _ (leaving t1 env1 env1' h1 k k' g1))
             (otherwise_good on_false t1 n1 f1 env1 env1' h1 hint k k' g1)
     expr_good (Ast.cast e ty) t n fresh env env' h hint k k' g =
         given_good t n (S.core_type s ty) _ _ λ to _.
@@ -838,5 +839,5 @@ mod _ (s : Surroundings) (source mir : FunctionId → List Value → Result Valu
       SameEnv t env env' →
       Good t n (S.of_body s from-values result env b) (S.of_body s to-trees result env' b)
   body_good b t n fresh env env' h =
-      statements_good b t n fresh env env' h (some result) _ _ λ t1 n1 e1 f1 env1 env1' h1 a a' ha.
+      provided_good t n (S.has_no_item b) _ _ λ _. statements_good b t n fresh env env' h (some result) _ _ λ t1 n1 e1 f1 env1 env1' h1 a a' ha.
         at_type_good t1 n1 f1 result a a' ha _ _ λ t2 n2 e2 f2 v o hv. give_good t2 n2 v o hv
