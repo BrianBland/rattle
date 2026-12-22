@@ -207,7 +207,7 @@ pub from Rattle.elaborate.crate.invariants.Revealed {𝓁} use revealed-add_ment
 pub from Rattle.elaborate.crate.invariants.SelfCalls {𝓁} use self_calls-first_self_call
 pub from Rattle.elaborate.crate.invariants.Subtrees {𝓁} use
     subtrees-impl-Exprs-a-enter_bodies, subtrees-impl-Exprs-a-enter_fields,
-    subtrees-impl-Patterns-a-enter
+    subtrees-impl-Patterns-a-enter, subtrees-impl-Patterns-a-enter_elements
 pub from Rattle.elaborate.crate.invariants.Walk.Arguments {𝓁} use
     walk-arguments-impl-Walk-a-are_quiet, walk-arguments-impl-Walk-a-arguments,
     walk-arguments-impl-Walk-a-is_behind_raw_pointer, walk-arguments-impl-Walk-a-may_read

@@ -16,6 +16,7 @@ ghost { from Rattle.typeck.specs.Ids use Column, HasRun };
 use crate::draft::Depth;
 use crate::op::{Callee, Op, Rvalue, Value};
 use crate::place::{Origin, Place, Step};
+use crate::subtrees::first_gap;
 use crate::walk::slice_patterns::Margins;
 use crate::walk::task::Task;
 use crate::walk::tasks::{Tasks, then};
@@ -388,18 +389,4 @@ pub(crate) fn margins_of_rest(elements: &[(u32, Pattern)]) -> Margins {
         front,
         back: (elements.len() as u64).saturating_sub(front.saturating_add(1)),
     }
-}
-
-/// An array's `..` is where it is named, or else at the first index that has no pattern.
-fn first_gap(elements: &[(u32, Pattern)]) -> u32 {
-    let mut gap: u32 = 0;
-    for &(index, _) in elements {
-        if index == ARRAY_REST {
-            break;
-        }
-        if index == gap {
-            gap = gap.saturating_add(1);
-        }
-    }
-    gap
 }
