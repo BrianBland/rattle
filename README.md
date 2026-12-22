@@ -65,13 +65,21 @@ cd rattle-x86_64-windows
 
 The two hashes must be the same, apart from capital letters. Windows may warn that the programs are not signed: choose "More info", then "Run anyway".
 
-On a Mac with Apple silicon, use [punnerud's port](https://github.com/punnerud/rattle-macos). It is a community project of its own, made and released by its author, not by us. We tried it on a clean macOS 15: it installs, builds and runs programs. Its proofs cover a program down to MIR, the compiler's form; the ARM64 code that comes after is tested, not proved.
+On a Mac with Apple silicon, use [punnerud's port](https://github.com/punnerud/rattle-macos). It is a community project of its own, made and released by its author, not by us. We tried it on a clean macOS 15: it installs, builds and runs programs.
 
 ```sh
 brew install punnerud/rattle/rattle-macos
-echo 'fn main() -> u8 { println!("Hello from Rattle"); 0 }' > hello.rt
+cat > hello.rt <<'RT'
+#[unconfined]
+fn main() -> u8 {
+    println!("Hello from Rattle");
+    0
+}
+RT
 rattle-mac hello.rt -o hello && ./hello
 ```
+
+These commands build without a proof. With `--prove`, the port checks a project down to MIR, the compiler's form, and [its page](https://github.com/punnerud/homebrew-rattle#run-your-first-program) shows how. The first time can take an hour, because the library is proved too. The ARM64 code that comes after is tested, not proved. This repository's own compiler still needs [a Linux VM](antt/docs/building-on-macos.md) on a Mac.
 
 To try AnTT alone, unpack `antt-x86_64-linux.tar.gz` and run `./antt check lib` in it, or unpack `antt-x86_64-windows.zip` and run `.\antt.exe check lib`. Then write [your first proof in AnTT](antt/docs/first-proof.md).
 
