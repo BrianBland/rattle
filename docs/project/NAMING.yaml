@@ -46,6 +46,7 @@ words:
   - {"word": "files", "meaning": "Files served from a folder"}
   - {"word": "foreign", "meaning": "Code from another language"}
   - {"word": "gpu", "meaning": "Graphics processing unit"}
+  - {"word": "google", "meaning": "Google Cloud, a cloud"}
   - {"word": "guide", "meaning": "The step-by-step guide to building an app with the stack, and the app it builds"}
   - {"word": "http", "meaning": "HTTP"}
   - {"word": "https", "meaning": "HTTP over TLS"}

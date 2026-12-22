@@ -94,6 +94,8 @@ CRATES=(
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
   "aws:aws:client,json,object_store"
   "aws-live:aws_live:client,json,object_store,secrets,monitoring,postgres,datetime,tls,aws"
+  "google:google:client,json"
+  "google-live:google_live:client,json,tls,google"
 )
 
 # A typo must not report success without running any tests. Check the
