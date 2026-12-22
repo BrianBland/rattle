@@ -103,7 +103,7 @@ impl Composite {
     fn boxed(&self, sides: &[T], cap: &T) -> T {
         let mut all = Vec::new();
         for i in 0..sides.len() {
-            all.push((self.tubes[i].0.clone(), self.tubes[i].1.clone(), sides[i].clone()));
+            all.push((self.tubes[i].0.clone(), (self.tubes[i].1.clone(), sides[i].clone())));
         }
         node(Term::Box(self.r.clone(), self.s.clone(), self.a.clone(), all, cap.clone()))
     }
@@ -118,10 +118,10 @@ impl Composite {
     }
 }
 
-pub fn tubes_of(sides: &[(T, T, T)]) -> Vec<(T, T)> {
+pub fn tubes_of(sides: &[(T, (T, T))]) -> Vec<(T, T)> {
     let mut out = Vec::new();
     for side in sides {
-        out.push((side.0.clone(), side.1.clone()));
+        out.push((side.0.clone(), side.1.0.clone()));
     }
     out
 }
@@ -274,13 +274,13 @@ impl Kernel {
     }
 
     /// What the side of a box is where its face holds.
-    pub fn box_step(&self, r: &T, s: &T, sides: &[(T, T, T)], cap: &T) -> Option<T> {
+    pub fn box_step(&self, r: &T, s: &T, sides: &[(T, (T, T))], cap: &T) -> Option<T> {
         if same_dimension(&self.assumed, r, s) {
             return Some(cap.clone());
         }
         for side in sides {
             if crate::cof::holds(&self.assumed, &side.0) {
-                return Some(side.2.clone());
+                return Some(side.1.1.clone());
             }
         }
         None
@@ -323,7 +323,7 @@ impl Kernel {
         self.meet(&start, Some(&v.b), &app(&proj(&v.e, FIRST), u), b)
     }
 
-    pub fn check_box(&mut self, c: &Composite, sides: &[(T, T, T)], cap: &T, ty: &T) -> Result<(), Fault> {
+    pub fn check_box(&mut self, c: &Composite, sides: &[(T, (T, T))], cap: &T, ty: &T) -> Result<(), Fault> {
         let found = self.composite_formation(c)?;
         if !self.equal_types(&found, ty)? {
             let ty = self.whnf(ty)?;
@@ -336,13 +336,13 @@ impl Kernel {
         }
         self.check(cap, &c.a)?;
         for side in sides {
-            self.check_under(&side.0, &side.2, &instantiate(&side.1, &c.s))?;
-            self.meet(&side.0, Some(&c.a), &coe(&c.s, &c.r, &side.1, &side.2), cap)?;
+            self.check_under(&side.0, &side.1.1, &instantiate(&side.1.0, &c.s))?;
+            self.meet(&side.0, Some(&c.a), &coe(&c.s, &c.r, &side.1.0, &side.1.1), cap)?;
         }
         for i in 0..sides.len() {
             for j in 0..i {
                 let both = node(Term::And(sides[j].0.clone(), sides[i].0.clone()));
-                self.meet(&both, Some(&instantiate(&sides[i].1, &c.s)), &sides[i].2, &sides[j].2)?;
+                self.meet(&both, Some(&instantiate(&sides[i].1.0, &c.s)), &sides[i].1.1, &sides[j].1.1)?;
             }
         }
         Ok(())

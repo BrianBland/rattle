@@ -4,4 +4,7 @@
 pub mod Levels
 pub mod Forms
 pub mod Terms
+pub mod Trees
+pub mod Cofibrations
+pub mod Assumed
 pub mod Judgments

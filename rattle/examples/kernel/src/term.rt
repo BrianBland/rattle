@@ -6,7 +6,11 @@
 
 use crate::level::{self, Level};
 use crate::tree::BinderSort;
+use std::marker::Model;
 use std::rc::Rc;
+
+ghost { use Rattle.kernel.specs.Trees as trees };
+ghost { from std.List use map };
 
 /// A field's label, by its number in the loader's table.
 pub type Label = u32;
@@ -98,11 +102,69 @@ pub enum Term {
     /// r, A, B, e, and the element
     Vproj(T, T, T, T, T),
     /// r, s, the type, the sides, each a face, a line of types under its dimension and an element of its end, and the cap
-    Box(T, T, T, Vec<(T, T, T)>, T),
+    Box(T, T, T, Vec<(T, (T, T))>, T),
     /// r, s, the type, the tubes of types, and the element
     Cap(T, T, T, Vec<(T, T)>, T),
     /// r, s, the type, the tubes, each under its dimension, and the cap. At a universe it is a type, the composite
     Hcom(T, T, T, Vec<(T, T)>, T),
+}
+
+// What a contract sees of a term. (A type that recurs through `Rc` needs a model to be seen at all.)
+impl Model for Term {
+    ghost Value = { trees.Tree };
+    ghost Bound = { trees.bound };
+    ghost Free = { trees.free };
+    ghost Type = { λ l. trees.universe (l.constant, l.offsets) };
+    ghost Pi = { trees.pi };
+    ghost Lam = { trees.lam };
+    ghost App = { trees.app };
+    ghost Let = { trees.define };
+    ghost The = { trees.the };
+    ghost RecTy = { λ fs. trees.record_type (trees.fields_of fs) };
+    ghost Rec = { λ fs. trees.tuple (trees.fields_of fs) };
+    ghost Proj = { trees.project };
+    ghost Def = { λ d ls. trees.definition d (map (λ l. (l.constant, l.offsets)) ls) };
+    ghost Record = { λ d ls. trees.record_constant d (map (λ l. (l.constant, l.offsets)) ls) };
+    ghost Sort = { λ d ls. trees.sort d (map (λ l. (l.constant, l.offsets)) ls) };
+    ghost Con = { λ c ts. trees.constructor_of c (trees.trees_of ts) };
+    ghost Number = { trees.number };
+    ghost PathCon = { λ d ls. trees.path_constructor d (map (λ l. (l.constant, l.offsets)) ls) };
+    ghost Elim = { λ d ls. trees.eliminator d (map (λ l. (l.constant, l.offsets)) ls) };
+    ghost Zero = { trees.dimension_zero };
+    ghost One = { trees.dimension_one };
+    ghost Interval = { trees.interval };
+    ghost Cofibration = { trees.cofibration };
+    ghost Proof = { trees.proof };
+    ghost Star = { trees.star };
+    ghost LamProof = { trees.lam_proof };
+    ghost Eq = { trees.equal };
+    ghost And = { trees.both };
+    ghost Or = { trees.either };
+    ghost Top = { trees.top };
+    ghost Bot = { trees.bottom };
+    ghost Symbol = { trees.symbol };
+    ghost Sub = { trees.extent };
+    ghost In = { trees.extent_in };
+    ghost Out = { trees.extent_out };
+    ghost System = { λ rs. trees.system (trees.rows_of rs) };
+    ghost Ext = { λ n a rs. trees.extension n a (trees.rows_of rs) };
+    ghost Cube = { trees.cube };
+    ghost At = { λ e rs. trees.at_dimensions e (trees.trees_of rs) };
+    ghost Coe = { trees.coerce };
+    ghost Fcoe = { trees.coerce_formal };
+    ghost Tcoe = { λ r s a is t. trees.coerce_total r s a (trees.trees_of is) t };
+    ghost V = { trees.v_type };
+    ghost Vin = { trees.v_in };
+    ghost Vproj = { trees.v_project };
+    ghost Box = { λ r s a sides t. trees.box r s a (trees.sides_of sides) t };
+    ghost Cap = { λ r s a rs t. trees.cap r s a (trees.rows_of rs) t };
+    ghost Hcom = { λ r s a rs t. trees.compose r s a (trees.rows_of rs) t };
+}
+
+impl Model for Node {
+    ghost Value = { trees.Tree };
+    ghost Node = { λ term _ _ _ _. term };
+    ghost any = { trees.star };
 }
 
 struct Facts {
@@ -267,7 +329,9 @@ fn are_same_rows(xs: &[(T, T)], ys: &[(T, T)], left: &mut u32) -> bool {
     true
 }
 
-pub fn node(term: Term) -> T {
+pub fn node(term: Term) -> T
+    ensures { result ≡ term }
+{
     let mut facts = Facts { loose: 0, levels: false, free: 0, digest: kind(&term) };
     match &term {
         Term::Bound(i) => facts.loose = *i + 1,
@@ -341,8 +405,8 @@ pub fn node(term: Term) -> T {
             facts.all(&[r, s, a, cap]);
             for side in sides {
                 facts.child(&side.0, 0);
-                facts.child(&side.1, 1);
-                facts.child(&side.2, 0);
+                facts.child(&side.1.0, 1);
+                facts.child(&side.1.1, 0);
             }
         }
         Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {
@@ -533,7 +597,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Box(r, s, a, sides, cap) => {
             let mut out = Vec::new();
             for side in sides {
-                out.push((walk(put, &side.0, depth), walk(put, &side.1, depth + 1), walk(put, &side.2, depth)));
+                out.push((walk(put, &side.0, depth), (walk(put, &side.1.0, depth + 1), walk(put, &side.1.1, depth))));
             }
             Term::Box(walk(put, r, depth), walk(put, s, depth), walk(put, a, depth), out, walk(put, cap, depth))
         }
@@ -678,8 +742,8 @@ pub fn parts(t: &T) -> Vec<(T, u32)> {
             all_of(&[r, s, a, cap], &mut out);
             for side in sides {
                 out.push((side.0.clone(), 0));
-                out.push((side.1.clone(), 1));
-                out.push((side.2.clone(), 0));
+                out.push((side.1.0.clone(), 1));
+                out.push((side.1.1.clone(), 0));
             }
         }
         Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {

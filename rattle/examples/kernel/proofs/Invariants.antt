@@ -4,13 +4,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.kernel.crate.given use level-instance-given, level-max-given, level-plus-given
+from Rattle.kernel.crate.given use
+    cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given, cof-has-given, level-instance-given, level-max-given, level-plus-given
 from Rattle.kernel.crate.proofs.Levels use shifted
 from Rattle.kernel.crate.proofs.Normal use Ordered
+from Rattle.kernel.specs.Assumed use Covers, Fits, Meets, True, Within, atom_of, dimension_of, or_faces, read_cofibration
+from Rattle.kernel.specs.Cofibrations use Bounds, C8_bottom, Cofibration, Derives, Has, SameDimension
 from Rattle.kernel.specs.Forms use AllNormal, HasAll, Normal, argument, joined, meaning
 from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
-from native.List use drop, length
-from std.List use List, ◌++◌
+from Rattle.kernel.types use cof-Atom, Symbol
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 abbrev pub level-plus {𝓁} : level-plus-given {𝓁, _}
@@ -46,4 +50,73 @@ level-instance = record {
       × (HasAll (length now.args.args.now) now.pair-iterator
           → HasAll (length now.args.args.now) now.args.l.now.offsets)
       × (AllNormal now.args.args.now → Normal now.sum);
+}
+
+abbrev pub cof-are_same {𝓁} : cof-are_same-given {𝓁, _}
+cof-are_same = record { loop-i = λ now. take now.i now.args.xs.now ≡ take now.i now.args.ys.now; }
+
+abbrev pub cof-has {𝓁} : cof-has-given {𝓁, _}
+cof-has = record { loop-it = λ now. Within now.it-iterator now.args.assumed.now; }
+
+abbrev pub cof-class_of {𝓁} : cof-class_of-given {𝓁, _}
+cof-class_of = record {
+  loop-atom = λ now.
+      Within now.atom-iterator now.args.assumed.now
+      × ((bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ now.args.assumed.now
+          → Derives bounds Γ (SameDimension (dimension_of now.args.r) (dimension_of now.r)));
+}
+
+abbrev pub cof-add {𝓁} : cof-add-given {𝓁, _}
+cof-add = record { loop-known = λ now. Within now.known-iterator now.args.out.old; }
+
+-- Whatever has all that is built, and all that the clauses left would add, covers the cofibration.
+abbrev pub cof-clauses {𝓁} : cof-clauses-given {𝓁, _}
+cof-clauses = record {
+  loop-first = λ now.
+      (bounds : Bounds) → Fits bounds now.args.phi.now → (all : List (List cof-Atom))
+      → Within now.out all
+      → ((first : List cof-Atom) → Has first now.first-iterator → Covers bounds first (read_cofibration now.b.now) all)
+      → Covers bounds now.args.assumed.now (read_cofibration now.args.phi.now) all;
+  loop-clause = λ now.
+      (bounds : Bounds) → Fits bounds now.args.phi.now → (all : List (List cof-Atom))
+      → Within now.out all → Within now.clause-iterator all
+      → ((first : List cof-Atom) → Has first now.first-iterator → Covers bounds first (read_cofibration now.b.now) all)
+      → Covers bounds now.args.assumed.now (read_cofibration now.args.phi.now) all;
+  loop-clause-in-Or = λ now.
+      (bounds : Bounds) → Fits bounds now.args.phi.now → (all : List (List cof-Atom))
+      → Within now.out all → Within now.clause-iterator all
+      → Covers bounds now.args.assumed.now (read_cofibration now.a.now) all;
+  loop-clause-in-Or-2 = λ now.
+      (bounds : Bounds) → Fits bounds now.args.phi.now → (all : List (List cof-Atom))
+      → Within now.out all → Within now.clause-iterator all
+      → Covers bounds now.args.assumed.now (read_cofibration now.args.phi.now) all;
+  loop-clause-in-Symbol = λ now.
+      (bounds : Bounds) → Fits bounds now.args.phi.now → (all : List (List cof-Atom))
+      → Within now.out all
+      → ((clause : List cof-Atom) → Has clause now.clause-iterator → Has (clause ++ [ Symbol now.p.now ]) all)
+      → Covers bounds now.args.assumed.now (read_cofibration now.args.phi.now) all;
+}
+
+abbrev pub cof-entails {𝓁} : cof-entails-given {𝓁, _}
+cof-entails = record {
+  loop-clause = λ now.
+      (bounds : Bounds) (Γ : List Cofibration) → Fits bounds now.args.phi.now → Meets bounds Γ now.args.assumed.now
+      → True bounds Γ (read_cofibration now.args.phi.now)
+      → ((clause : List cof-Atom) → Has clause now.clause-iterator
+          → (Δ : List Cofibration) → Within Γ Δ → Meets bounds Δ clause → True bounds Δ (read_cofibration now.args.psi.now))
+      → True bounds Γ (read_cofibration now.args.psi.now);
+}
+
+abbrev pub cof-conjunction {𝓁} : cof-conjunction-given {𝓁, _}
+cof-conjunction = record {
+  loop-atom = λ now.
+      ((bounds : Bounds) (Γ : List Cofibration)
+        → True bounds Γ (read_cofibration now.phi) → Meets bounds Γ now.atom-iterator → Meets bounds Γ now.args.atoms.now)
+      × ((bounds : Bounds) (Γ : List Cofibration) → Meets bounds Γ now.args.atoms.now → True bounds Γ (read_cofibration now.phi))
+      × Within now.atom-iterator now.args.atoms.now;
+}
+
+abbrev pub cof-cover {𝓁} : cof-cover-given {𝓁, _}
+cof-cover = record {
+  loop-row = λ now. or_faces (read_cofibration now.phi) now.row-iterator ≡ or_faces C8_bottom now.args.rows.now;
 }

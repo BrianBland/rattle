@@ -250,8 +250,8 @@ impl Kernel {
                 self.walk(binders, a, Place::Term)?;
                 for side in sides {
                     self.walk(binders, &side.0, Place::Cofibration)?;
-                    self.walk_under(binders, Class::Dimension, 1, &side.1, Place::Term)?;
-                    self.walk(binders, &side.2, Place::Term)?;
+                    self.walk_under(binders, Class::Dimension, 1, &side.1.0, Place::Term)?;
+                    self.walk(binders, &side.1.1, Place::Term)?;
                 }
                 self.walk(binders, cap, Place::Term)
             }

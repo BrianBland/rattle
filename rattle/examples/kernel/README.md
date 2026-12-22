@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof only the part about levels exists.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof two parts exist: levels, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -46,7 +46,7 @@ python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
 python3 tools/library.py KERNEL       # antt/lib, against antt-core
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
-python3 tools/controls.py BUILD       # plants each of 522 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 527 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -61,7 +61,7 @@ was added), one for each file that is not accepted by all.
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 
-`controls.py` catches 510 of its 522 planted faults. The twelve survivors change no answer:
+`controls.py` catches 515 of its 527 planted faults. The twelve survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
@@ -76,9 +76,21 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/level.rt`. Each function there is proved to do
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/level.rt` and `src/cof.rt`. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
-in order, under every assignment. `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
+in order, under every assignment.
+
+`specs/Cofibrations.antt` transcribes the rules for truth of cofibrations (rows J0, C3, C4 and C6 to C10) as a relation with one constructor for each rule. Proved of `cof.rt`:
+
+- When `holds`, `entails` or `equivalent` says yes, the rules derive it from every context that the assumed atoms describe. When it says no, nothing is claimed.
+- The conjunctions of `clauses` cover the hypothesis: what is derivable under each of them is derivable under it.
+- `for_all` is the quantifier of section 16.2 of `theory.md`, and what it gives holds at every dimension.
+- `is_of_symbols` accepts only the shape that row Δ6 asks of a seal's face.
+
+`proofs/Truth.antt` gives the relation a model in two values, so it does not derive everything, and applies the theorem to an example that meets its premises. The proofs do not
+cover that the assumed atoms describe the context of the checker, that each symbol carries the bound it was declared with (a premise, `Fits`), nor that `for_all`'s caller names the right variable.
+
+`specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only
 tests say that. For the reader: on all fixtures and mutants, what the reader takes prints back to the same tree, and what it refuses `antt check`
 refuses as `Parse`.

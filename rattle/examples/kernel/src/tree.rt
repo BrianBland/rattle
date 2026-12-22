@@ -3,6 +3,8 @@
 
 //! What a core text says, before any name in it is looked up.
 
+use std::marker::Model;
+
 /// Why there is no answer of yes.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Refusal {
@@ -27,6 +29,14 @@ pub enum BinderSort {
     Term,
     Interval,
     Cof,
+}
+
+/// What a contract sees of it, which is a number: a contract's `Tree` has one for each sort.
+impl Model for BinderSort {
+    ghost Value = { ℕ };
+    ghost Term = { 0 };
+    ghost Interval = { 1 };
+    ghost Cof = { 2 };
 }
 
 /// A term with the names that the text has. `Paren` stands where parentheses change what is read: before a projection's dot, and

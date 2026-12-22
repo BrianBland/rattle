@@ -610,7 +610,7 @@ impl<'a> Scope<'a> {
                 for side in sides {
                     let phi = self.term(&side.0)?;
                     let line = self.under(&side.1, &side.2)?;
-                    out.push((phi, line, self.term(&side.3)?));
+                    out.push((phi, (line, self.term(&side.3)?)));
                 }
                 node(Term::Box(r, s, a, out, cap))
             }
