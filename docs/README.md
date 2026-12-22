@@ -10,6 +10,7 @@
 | To send a change | [CONTRIBUTING](../CONTRIBUTING.md), and [AGENTS](../AGENTS.md) for agents |
 | Who decides, and who looks after what | [GOVERNANCE](../GOVERNANCE.md), [MAINTAINERS](../MAINTAINERS) |
 | To propose a big design | [RFCs](../rfcs/README.md) |
+| To know what is on the disk after a power cut | [CRASH](CRASH.md) |
 | To report a security hole | [SECURITY](../SECURITY.md) |
 | How the project runs: rules, checks, past mistakes | [Project notes](project/README.md) |
 | How we merge from other trees | [SYNC](project/SYNC.md) |
