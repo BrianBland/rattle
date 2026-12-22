@@ -302,7 +302,9 @@ pub few : Few\nfew = both none (some 7)";
         "LIMIT", "«LIMIT»", "MAX_2", "-LIMIT", "LIMIT'", "LIMIT₂", "ÉTAT", "MAX-LEN", "u8::MAX", "types::LIMIT",
         "Color::Red",
     ];
-    let literals = ["1u8", "-1", "-1i8", "2f64", "1e5", "'a'"];
+    let literals = [
+        "1u8", "-1", "-1i8", "2f64", "1e5", "'a'", "-0x80", "-0xFF", "-0b101", "-0o17", "-b'a'", "-1_000", "0xFF", "b'a'",
+    ];
     let operations = ["n+1", "n-1", "n*2", "x∷rest"];
     for name in constants.into_iter().chain(literals).chain(operations) {
         for pattern in [
