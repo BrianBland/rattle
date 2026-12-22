@@ -128,9 +128,14 @@ _SKIP = {"build", "build.bazel", "module.bazel", "module.bazel.lock", "repo.baze
          ".git"}
 
 
+def holds_git(rel):
+    """Whether the path `rel` is `.git` or below it, in any case (some systems see no difference)."""
+    return any(part.lower() == ".git" for part in rel.parts)
+
+
 def _skip(path, folder):
     rel = path.relative_to(folder)
-    if ".git" in rel.parts:
+    if holds_git(rel):
         return True
     if path.suffix == ".bzl":
         return True
@@ -205,9 +210,12 @@ def package_manifest(folder):
     rattle-pm package can be packed today."""
     folder = Path(folder)
     bt = folder / MANIFEST
+    rt = folder / "rattle.toml"
+    for file in (bt, rt):
+        if file.exists() and not file.is_file():
+            die("%s is not a plain file" % file)
     if bt.exists():
         return read_json(bt), False
-    rt = folder / "rattle.toml"
     if not rt.exists():
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
@@ -280,6 +288,9 @@ def pack_folder(folder):
         if is_link(path) and whole not in path.resolve().parents:
             die("%s is a link that leads out of the package, to %s, and what is there would go into the "
                 "archive. Put the file itself there, or remove the link" % (path, path.resolve()))
+        if is_link(path) and holds_git(path.resolve().relative_to(whole)):
+            die("%s leads into .git, which can hold a password for the remote, and what is there would go "
+                "into the archive. Remove the link" % path)
         if path.is_dir() or path == folder / MANIFEST:
             continue  # the manifest is written first, from what we just read
         # The archive being written, and an earlier one of this package beside it,
@@ -2384,11 +2395,11 @@ def read_archive(data):
                 raise Refusal("manifest-form", "the manifest has more than %d bytes"
                               % MOST_MANIFEST)
             for it in infos:
-                if it.flag_bits & 0x41 or it.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                    raise Refusal("zip-feature", "the entry %s is encrypted, or packed in another way than "
-                                  "stored or deflate" % q(it.filename))
+                if it.flag_bits & 0x61 or it.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise Refusal("zip-feature", "the entry %s is encrypted, a patch, or packed in another way "
+                                  "than stored or deflate" % q(it.filename))
             raw = entry_bytes(z, info)
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError):
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, ValueError):
         raise Refusal("zip-bad", "the file is not a zip archive that can be read") from None
     try:
         text = raw.decode("utf-8")
@@ -5772,30 +5783,39 @@ def crate_order(project, wanted):
 
 
 def plain_sources(package, folder):
-    """The files that a compiler can read below `folder`, a folder of the package `package`, as sorted
-    pairs of the path below `folder` and the file. Links inside the package are followed, as the compiler
-    does. One that leads out of the package stops the command: a cloned project could otherwise bring
-    any file of yours into a program or a message. So does a pipe or a device, which has no end."""
+    """What a compiler can read below `folder`, a folder of the package `package`, as sorted pairs of the
+    path below `folder` and the file. Links inside the package are followed, as the compiler does. One
+    that leads out of the package stops the command: a cloned project could otherwise bring any file of
+    yours into a program or a message. So does one into `.git`, which can hold a password for the
+    remote, and a pipe or a device, which has no end.
+    A folder is entered once. At every other path that leads to it the pair has the folder itself: a few
+    folders that link to each other have more paths than anybody can walk."""
     whole = Path(package).resolve()
-
-    def visit(at, rel, above):
+    entered = {}
+    found = []
+    waiting = [(Path(folder), "")]
+    while waiting:
+        at, rel = waiting.pop(0)
         real = at.resolve()
         if real != whole and whole not in real.parents:
             die("%s leads out of the package, to %s, and a build reads only the package's own files. "
                 "Put the file itself there, or remove the link" % (at, real))
+        if holds_git(real.relative_to(whole)) and not holds_git(Path(rel)):
+            die("%s leads into .git, which holds no source. Remove the link" % at)
         try:
             mode = os.stat(at).st_mode
         except OSError:
-            return  # a link to nothing: the compiler finds no file there either
+            continue  # a link to nothing: the compiler finds no file there either
         if stat.S_ISREG(mode):
-            yield rel, at
+            found.append((rel, at))
         elif not stat.S_ISDIR(mode):
             die("%s is not a plain file, and a build reads only files and folders" % at)
-        elif real not in above:  # else a link to a folder that it is in
-            for name in os.listdir(at):
-                yield from visit(at / name, rel + "/" + name if rel else name, above | {real})
-
-    return sorted(visit(Path(folder), "", frozenset()))
+        elif real in entered:
+            found.append((rel, real))
+        else:
+            entered[real] = rel
+            waiting += [(at / name, rel + "/" + name if rel else name) for name in sorted(os.listdir(at))]
+    return sorted(found)
 
 
 def source_digest(project, order):
@@ -5807,7 +5827,11 @@ def source_digest(project, order):
         h.update(("crate %s %s\n" % (name, crate.kind)).encode("utf-8"))
         for rel, path in plain_sources(crate.package.folder, crate.folder / "src"):
             h.update(rel.encode("utf-8", "surrogateescape") + b"\0")
-            h.update(sha256_file(path).encode("ascii"))
+            if path.is_dir():  # its files are in the hash at another path
+                inside = path.relative_to(Path(crate.package.folder).resolve()).as_posix()
+                h.update(b"folder " + inside.encode("utf-8", "surrogateescape") + b"\0")
+            else:
+                h.update(sha256_file(path).encode("ascii"))
     return h.hexdigest()
 
 
@@ -8154,6 +8178,7 @@ def _write_new(folder, name, library):
     crate = crate_name_for(name)
     text = json.dumps({"name": name, "version": "0.1.0",
                        "crates": {crate: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
+    refuse_links(folder, folder / "src", "make the package in another folder")
     (folder / "src").mkdir(parents=True, exist_ok=True)
     files = [(manifest, text)]
     if not source.exists() and not source.with_suffix(".rs").exists():

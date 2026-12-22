@@ -70,6 +70,11 @@ class ProjectLinkTests(unittest.TestCase):
             code, _, err = run_cargo_rattle(*argv)
         self.assertEqual(code, 0, err)
 
+    def digest_of_sources(self):
+        project = cargo_rattle.load_project(mock.Mock(
+            manifest_path=str(self.prog / "Rattle.json"), locked=False))
+        return cargo_rattle.source_digest(project, ["app"])
+
     def test_a_source_that_leads_out_of_the_package_stops_a_build(self):
         for name, target in (("s.txt", self.victim), ("dir", self.away), ("m.rt", self.victim)):
             link = self.prog / "src" / name
@@ -99,12 +104,58 @@ class ProjectLinkTests(unittest.TestCase):
         (self.prog / "shared/again").symlink_to(self.prog / "shared")
         (self.prog / "src/gone").symlink_to(self.prog / "nothing")
         found = [rel for rel, _ in cargo_rattle.plain_sources(self.prog, self.prog / "src")]
-        self.assertEqual(found, ["dir/t.txt", "lib.rt"])
-        project = cargo_rattle.load_project(mock.Mock(
-            manifest_path=str(self.prog / "Rattle.json"), locked=False))
-        before = cargo_rattle.source_digest(project, ["app"])
+        self.assertEqual(found, ["dir/again", "dir/t.txt", "lib.rt"])  # `dir` is entered once
+        before = self.digest_of_sources()
         (self.prog / "shared/t.txt").write_text("two")  # a build after this must not pass as fresh
-        self.assertNotEqual(cargo_rattle.source_digest(project, ["app"]), before)
+        self.assertNotEqual(self.digest_of_sources(), before)
+
+    def test_folders_that_link_to_each_other_are_walked_once(self):
+        # The paths through eight folders that each link to the seven others number 109,601.
+        names = "abcdefgh"
+        for name in names:
+            (self.prog / "src" / name).mkdir()
+            (self.prog / "src" / name / "m.rt").write_text("// %s\n" % name)
+            for other in names.replace(name, ""):
+                (self.prog / "src" / name / other).symlink_to("../" + other)
+        digest = self.digest_of_sources()
+        self.assertEqual(self.digest_of_sources(), digest)
+        found = cargo_rattle.plain_sources(self.prog, self.prog / "src")
+        self.assertEqual(len(found), 1 + 8 + 56)
+        (self.prog / "src/h/m.rt").write_text("// changed\n")
+        changed = self.digest_of_sources()
+        self.assertNotEqual(changed, digest)
+        (self.prog / "src/a/b").unlink()
+        (self.prog / "src/a/b").symlink_to("../c")
+        self.assertNotEqual(self.digest_of_sources(), changed)
+
+    def test_a_link_into_git_gives_nothing_to_a_build_or_an_archive(self):
+        (self.prog / ".git").mkdir()
+        (self.prog / ".git/config").write_text("marker\n")
+        for link, to in ((self.prog / "src/s.txt", "../.git/config"), (self.prog / "src/g", "../.git")):
+            link.symlink_to(to)
+            with self.compiler() as calls:
+                self.refused("build", says=".git")
+            self.assertEqual(calls, [])
+            self.refused("pack", str(self.prog), says=".git")
+            self.assertFalse((self.prog / "app-0.1.0.zip").exists())
+            link.unlink()
+
+    def test_init_writes_nothing_through_a_link_that_is_the_source_folder(self):
+        new = self.dir / "new"
+        new.mkdir()
+        (new / "src").symlink_to(self.away)
+        with _cwd(new):
+            code, _, err = run_cargo_rattle("init", "--name", "app")
+        self.assertIn("is a link", err + str(code))
+        self.assertEqual([p.name for p in self.away.iterdir()], ["victim"])
+        self.assertFalse((new / "Rattle.json").exists())
+
+    def test_pack_does_not_wait_for_a_pipe_in_place_of_a_manifest(self):
+        (self.prog / "Rattle.json").unlink()
+        for name in ("Rattle.json", "rattle.toml"):
+            os.mkfifo(self.prog / name)
+            self.refused("pack", str(self.prog), says="plain file")
+            (self.prog / name).unlink()
 
     def test_the_manifest_and_the_lock_are_not_written_through_a_link(self):
         (self.prog / "Rattle.lock.json").symlink_to(self.victim)

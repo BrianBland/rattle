@@ -126,6 +126,16 @@ class ArchiveReadingTests(unittest.TestCase):
         struct.pack_into("<H", data, at + 10, 14)
         self.refused(bytes(data), "zip-feature")
 
+    def test_an_entry_that_python_cannot_open_is_refused_in_words(self):
+        entry = (TOP + "/aaa", b"", "x")
+        at = archive([entry]).rfind(b"PK\x01\x02")
+        patch, name = bytearray(archive([entry])), bytearray(archive([entry]))
+        patch[at + 8] |= 0x20  # "compressed patched data"
+        self.refused(bytes(patch), "zip-feature")
+        name[at + 9] |= 0x08  # "the name is UTF-8", and it is not
+        name[at + 46 + len(TOP) + 1] = 0xFF
+        self.refused(bytes(name), "zip-bad")
+
     def test_a_plain_archive_is_read_as_before(self):
         manifest, files = cargo_rattle.read_archive(archive([(TOP + "/specs/", b"", "")]))
         self.assertEqual(manifest["name"], "tiny")
