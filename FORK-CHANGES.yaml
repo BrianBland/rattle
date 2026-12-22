@@ -602,7 +602,7 @@ files:
   - {"path": "rattle/compiler/types/src/items.rt", "change": "edited", "why": "A type with const parameters can have a `clone` that copies"}
   - {"path": "rattle/compiler/elaborate/src/derived.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
   - {"path": "rattle/compiler/proving/statements/src/data/clones.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
-  - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!`'s own variable can't be read as the caller's item of that name"}
+  - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!`'s own variable has the name that it has in Rust's"}
   - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "A silent format borrows the names that its string captures"}
   - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "A proof records the path that it is written at"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "The check of a copied proof asks for the current folder"}

@@ -113,10 +113,11 @@ macro_rules! dbg {
     () => { $crate::eprintln!() };
     ($value:expr $(,)?) => {
         match $value {
-            // With `@`, a constant or a unit struct of the caller's that has this name is no pattern here.
-            __value @ _ => {
-                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &__value);
-                __value
+            // A constant or a unit struct of the caller's can have this name too. It is the one in Rust's
+            // own macro, so whoever has such an item sees the same there.
+            tmp => {
+                $crate::eprintln!("{} = {:#?}", $crate::asserted_text!($value), &tmp);
+                tmp
             }
         }
     };

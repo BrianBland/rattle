@@ -29,10 +29,14 @@ impl Drop for value {
     }
 }
 
+#[allow(non_upper_case_globals)]
+const __value: u8 = 7;
+
 fn main() {
     let kept = dbg!(value);
     println!("one value");
     drop(kept);
+    println!("{} {}", dbg!(__value), dbg!(8));
 
     let fails = std::env::args().count() > 100;
     captures::panics(D("shown by a panic"), fails);
