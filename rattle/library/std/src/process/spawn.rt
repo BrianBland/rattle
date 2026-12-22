@@ -538,7 +538,8 @@ fn run_child(plan: &Plan) -> ! {
     }
 
     // The files that `execvp` would try, in its order. It goes on after a missing file, a path that is not a
-    // folder, and a refusal (which it remembers), and stops at any other error.
+    // folder, and a refusal (which it remembers, and gives only if the list ends without a hit), and stops at any
+    // other error. The one difference is `ENOEXEC`: `execvp` then runs the file with `/bin/sh`, and this stops with it.
     let mut refused = false;
     let mut stopped = false;
     let mut last: isize = -2;
