@@ -1,5 +1,5 @@
 {
-  "about": "Partner projects that the check builds with a published compiler package. layout: 'third_party' puts the Rattle checkout at third_party/rattle of the project (Bob); 'sibling' puts it at ../rattle (ratnes). A target is a list of Bazel labels built by one command, and its product is the first label's file (ratnes: its README's `make check`). Commits are pinned: change one on purpose, in a pull request.",
+  "about": "Partner projects that the check builds with a published compiler package. layout: 'third_party' puts the Rattle checkout at third_party/rattle of the project (Bob); 'sibling' puts it at ../rattle. A target is a list of Bazel labels built by one command, and its product is the first label's file. Commits are pinned: change one on purpose, in a pull request.",
   "projects": [
     {
       "name": "bob",
@@ -9,15 +9,6 @@
       "targets": [
         ["//:bob"],
         ["//:bob_proved"]
-      ]
-    },
-    {
-      "name": "ratnes",
-      "address": "https://github.com/mikolalysenko/ratnes.git",
-      "commit": "93609ae7661242f5983f9ca642096012471169de",
-      "layout": "sibling",
-      "targets": [
-        ["//:ratnes", "//crates/lift", "//tools/cpucheck", "//tools/cartcheck", "//tools/ppucheck", "//tools/apucheck", "//tools/statecheck", "//tools/liftcheck"]
       ]
     }
   ]
