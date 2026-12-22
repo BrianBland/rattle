@@ -181,18 +181,30 @@ fn a_product_takes_only_buffers_of_its_sizes() {
     assert!(matches!(gemm_sizes((1 << 31, 0, 0), (0, 0, 0)), Err(Error::TooLarge)));
 }
 
-fn cpu_gemm(m: usize, n: usize, k: usize, alpha: f32, a: &[f32], b: &[f32], beta: f32, c: &[f32]) -> Vec<f32> {
-    let mut out = vec![0.0_f32; m * n];
+/// What a product may be off by: `rounding` for each number of `a` and `b`, and 2^-24 for each of the at most `k + 3`
+/// steps that a term goes through in `f32`. The sums that this is compared with are `f64`.
+fn assert_product(
+    what: &str,
+    (m, n, k): (usize, usize, usize),
+    (alpha, beta): (f32, f32),
+    (a, b, c): (&[f32], &[f32], &[f32]),
+    got: &[f32],
+    rounding: f64,
+) {
+    let steps = (1.0 + 2.0_f64.powi(-24)).powi(k as i32 + 3);
+    let (alpha, beta, mut worst) = (f64::from(alpha), f64::from(beta), 0.0_f64);
     for i in 0..m {
         for j in 0..n {
-            let mut acc = 0.0_f32;
-            for p in 0..k {
-                acc += a[i * k + p] * b[p * n + j];
-            }
-            out[i * n + j] = alpha * acc + beta * c[i * n + j];
+            let terms = (0..k).map(|l| f64::from(a[i * k + l]) * f64::from(b[l * n + j]));
+            let (sum, size) = terms.fold((0.0, 0.0), |(sum, size), term| (sum + term, size + term.abs()));
+            let old = beta * f64::from(c[i * n + j]);
+            let bound = alpha.abs() * size * ((1.0 + rounding).powi(2) * steps - 1.0) + old.abs() * (steps - 1.0);
+            let off = (f64::from(got[i * n + j]) - (alpha * sum + old)).abs();
+            assert!(off <= bound, "{what} {m}x{k}x{n} at {i}, {j}: off by {off:e}, and {bound:e} is allowed");
+            worst = worst.max(off / (alpha.abs() * size + old.abs()));
         }
     }
-    out
+    eprintln!("{what} {m}x{k}x{n}: off by at most {worst:.1e} of the sum of the terms' sizes");
 }
 
 #[test]
@@ -207,70 +219,30 @@ fn cublas_multiplies_and_adds_as_the_host_does() {
         Err(e) => panic!("{e}"),
     };
 
-    // Rectangular sgemm 17x23 * 23x19 with alpha and beta.
-    let (m, n, k) = (17, 19, 23);
-    let a_h: Vec<f32> = (0..m * k).map(|i| ((i % 11) as f32 - 5.0) * 0.25).collect();
-    let b_h: Vec<f32> = (0..k * n).map(|i| ((i % 7) as f32 - 3.0) * 0.5).collect();
-    let c_h: Vec<f32> = (0..m * n).map(|i| ((i % 5) as f32) * 0.1).collect();
-    let a_d = gpu.buffer_from(&a_h).unwrap();
-    let b_d = gpu.buffer_from(&b_h).unwrap();
-    let mut c_d = gpu.buffer_from(&c_h).unwrap();
-    blas.sgemm(m, n, k, 1.5, &a_d, &b_d, -0.5, &mut c_d).unwrap();
-    let mut got = vec![0.0_f32; m * n];
-    c_d.read(&mut got).unwrap();
-    let exp = cpu_gemm(m, n, k, 1.5, &a_h, &b_h, -0.5, &c_h);
-    for (i, (&g, &e)) in got.iter().zip(exp.iter()).enumerate() {
-        assert!((g - e).abs() < 1e-4, "sgemm rect mismatch at {i}: {g} vs {e}");
-    }
+    // Thirds, which neither TF32 nor binary16 holds, and no two sizes alike but in the last.
+    for (m, n, k) in [(17, 19, 23), (64, 31, 47), (256, 256, 256)] {
+        let thirds = |count: usize, step: usize, of: usize| -> Vec<f32> {
+            (0..count).map(|i| ((i * step % of) as f32 - 4.0) / 3.0).collect()
+        };
+        let (a, b, c) = (thirds(m * k, 7, 13), thirds(k * n, 5, 11), thirds(m * n, 3, 17));
+        let (on_a, on_b) = (gpu.buffer_from(&a).unwrap(), gpu.buffer_from(&b).unwrap());
+        let halves = |all: &[f32]| -> Vec<u16> { all.iter().copied().map(f32_to_f16_bits).collect() };
+        let (half_a, half_b) = (gpu.buffer_from(&halves(&a)).unwrap(), gpu.buffer_from(&halves(&b)).unwrap());
 
-    // 256x256x256 sgemm.
-    let s = 256;
-    let a2: Vec<f32> = (0..s * s).map(|i| ((i * 7) % 13) as f32 * 0.0625 - 0.3).collect();
-    let b2: Vec<f32> = (0..s * s).map(|i| ((i * 5) % 11) as f32 * 0.0625 - 0.2).collect();
-    let c2 = vec![0.0_f32; s * s];
-    let a2_d = gpu.buffer_from(&a2).unwrap();
-    let b2_d = gpu.buffer_from(&b2).unwrap();
-    let mut c2_d = gpu.buffer_from(&c2).unwrap();
-    blas.sgemm(s, s, s, 1.0, &a2_d, &b2_d, 0.0, &mut c2_d).unwrap();
-    let mut got2 = vec![0.0_f32; s * s];
-    c2_d.read(&mut got2).unwrap();
-    let exp2 = cpu_gemm(s, s, s, 1.0, &a2, &b2, 0.0, &c2);
-    for (i, (&g, &e)) in got2.iter().zip(exp2.iter()).enumerate() {
-        assert!((g - e).abs() < 1e-3, "sgemm 256 mismatch at {i}: {g} vs {e}");
-    }
-
-    // 64x64x64 TF32 GEMM.
-    let t = 64;
-    let at: Vec<f32> = (0..t * t).map(|i| ((i % 9) as f32 - 4.0) * 0.125).collect();
-    let bt: Vec<f32> = (0..t * t).map(|i| ((i % 7) as f32 - 3.0) * 0.125).collect();
-    let ct = vec![0.0_f32; t * t];
-    let at_d = gpu.buffer_from(&at).unwrap();
-    let bt_d = gpu.buffer_from(&bt).unwrap();
-    let mut ct_d = gpu.buffer_from(&ct).unwrap();
-    blas.gemm_tf32(t, t, t, 1.0, &at_d, &bt_d, 0.0, &mut ct_d).unwrap();
-    let mut gott = vec![0.0_f32; t * t];
-    ct_d.read(&mut gott).unwrap();
-    let expt = cpu_gemm(t, t, t, 1.0, &at, &bt, 0.0, &ct);
-    for (i, (&g, &e)) in gott.iter().zip(expt.iter()).enumerate() {
-        assert!((g - e).abs() < 1e-1, "tf32 mismatch at {i}: {g} vs {e}");
-    }
-
-    // 32x32x32 FP16->FP32 GEMM.
-    let h = 32;
-    let ah_f: Vec<f32> = (0..h * h).map(|i| ((i % 5) as f32 - 2.0) * 0.5).collect();
-    let bh_f: Vec<f32> = (0..h * h).map(|i| ((i % 7) as f32 - 3.0) * 0.25).collect();
-    let ah_u16: Vec<u16> = ah_f.iter().copied().map(f32_to_f16_bits).collect();
-    let bh_u16: Vec<u16> = bh_f.iter().copied().map(f32_to_f16_bits).collect();
-    let ch = vec![0.0_f32; h * h];
-    let ah_d = gpu.buffer_from(&ah_u16).unwrap();
-    let bh_d = gpu.buffer_from(&bh_u16).unwrap();
-    let mut ch_d = gpu.buffer_from(&ch).unwrap();
-    blas.gemm_f16_f32(h, h, h, 1.0, &ah_d, &bh_d, 0.0, &mut ch_d).unwrap();
-    let mut goth = vec![0.0_f32; h * h];
-    ch_d.read(&mut goth).unwrap();
-    let exph = cpu_gemm(h, h, h, 1.0, &ah_f, &bh_f, 0.0, &ch);
-    for (i, (&g, &e)) in goth.iter().zip(exph.iter()).enumerate() {
-        assert!((g - e).abs() < 1e-2, "f16->f32 mismatch at {i}: {g} vs {e}");
+        // Both formats keep 10 bits of the fraction, so rounding to the nearest is off by at most 2^-11.
+        let half = 2.0_f64.powi(-11);
+        for (what, rounding) in [("sgemm", 0.0), ("gemm_tf32", half), ("gemm_f16_f32", half)] {
+            let mut on_c = gpu.buffer_from(&c).unwrap();
+            match what {
+                "sgemm" => blas.sgemm(m, n, k, 1.5, &on_a, &on_b, -0.5, &mut on_c),
+                "gemm_tf32" => blas.gemm_tf32(m, n, k, 1.5, &on_a, &on_b, -0.5, &mut on_c),
+                _ => blas.gemm_f16_f32(m, n, k, 1.5, &half_a, &half_b, -0.5, &mut on_c),
+            }
+            .unwrap();
+            let mut got = vec![0.0_f32; m * n];
+            on_c.read(&mut got).unwrap();
+            assert_product(what, (m, n, k), (1.5, -0.5), (&a, &b, &c), &got, rounding);
+        }
     }
 
     // sdot and saxpy on 1000 elements.
@@ -315,5 +287,5 @@ fn cublas_multiplies_and_adds_as_the_host_does() {
     blas.sgemm(0, 4, 3, 1.0, &e0, &b_12, 0.0, &mut e1).unwrap();
     assert!(matches!(blas.sdot(&e0, &x_d), Err(Error::Lengths { buffer: 0, slice: 1000 })));
     assert!(matches!(blas.saxpy(1.0, &e0, &mut y_d), Err(Error::Lengths { buffer: 0, slice: 1000 })));
-    assert!(matches!(blas.sgemm(2, 2, 2, 1.0, &a_d, &b_d, 0.0, &mut c_d), Err(Error::Lengths { .. })));
+    assert!(matches!(blas.sgemm(2, 2, 2, 1.0, &x_d, &x_d, 0.0, &mut y_d), Err(Error::Lengths { .. })));
 }

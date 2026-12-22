@@ -71,7 +71,7 @@ fn open() -> Option<*mut c_void> {
 macro_rules! api {
     ($($field:ident = $symbol:literal ($($argument:ty),*);)*) => {
         struct Api {
-            $($field: unsafe extern "C" fn($($argument),*) -> c_int,)*
+            $($field: unsafe extern "system" fn($($argument),*) -> c_int,)*
         }
 
         impl Api {
@@ -86,7 +86,7 @@ macro_rules! api {
                             return Err(Error::NoCublas);
                         }
                         // SAFETY: `cublas_api.h` declares the function of this name with these types.
-                        unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($argument),*) -> c_int>(symbol) }
+                        unsafe { std::mem::transmute::<*mut c_void, unsafe extern "system" fn($($argument),*) -> c_int>(symbol) }
                     },)*
                 })
             }
