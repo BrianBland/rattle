@@ -14,7 +14,8 @@ HEAD and DELETE against Amazon S3 in `eu-north-1`; no other store has been tried
 An endpoint that starts with `https://` is reached over TLS 1.3, with the
 roots that the caller gives in `Store::with_options`. A bare host such as
 `localhost:9000` is `http://`: use that on a private network, never across
-the internet.
+the internet. Credentials with a session token are refused over `http://` unless
+the host is this machine, so that the token does not travel in clear text.
 
 ## What is here
 

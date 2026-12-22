@@ -96,13 +96,32 @@ fn check(step: &str, holds: bool) -> Result<(), String> {
     said(step, result)
 }
 
+/// Runs `remove` whatever became of `checks`, so that a failed step leaves nothing behind.
+fn then_remove(checks: Result<(), String>, remove: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    match (checks, remove()) {
+        (Ok(()), removed) => removed,
+        (Err(first), Ok(())) => Err(first),
+        (Err(first), Err(second)) => Err(format!("{first}; then {second}")),
+    }
+}
+
+/// `AWS_REGION`, refused if it could change the host that its name goes into.
+fn region() -> Result<String, String> {
+    region_of(env("AWS_REGION")?)
+}
+
+fn region_of(name: String) -> Result<String, String> {
+    Aws::new(&name, Credentials::new("", ""), Options::default()).map_err(|error| format!("AWS_REGION: {error}"))?;
+    Ok(name)
+}
+
 fn account() -> Result<Aws, String> {
     let region = env("AWS_REGION")?;
     Aws::new(&region, credentials()?, options()?).map_err(|error| error.to_string())
 }
 
 fn s3(bucket: &str) -> Result<(), String> {
-    let region = env("AWS_REGION")?;
+    let region = region()?;
     let config = object_store::Config {
         endpoint: format!("https://s3.{region}.amazonaws.com"),
         region,
@@ -110,18 +129,26 @@ fn s3(bucket: &str) -> Result<(), String> {
         credentials: credentials()?,
         service: "s3".to_string(),
     };
-    let store = object_store::Store::with_options(config, options()?);
+    s3_on(&object_store::Store::with_options(config, options()?))
+}
+
+fn s3_on(store: &object_store::Store) -> Result<(), String> {
     let (key, body) = ("rattle-live/hello world.txt", b"written by Rattle's object-store".as_slice());
-    said("S3 PUT", store.put(key, body, &date()?))?;
-    let read = said("S3 GET", store.get(key, &date()?))?;
-    check("the object reads back byte for byte", read == body)?;
-    said("S3 HEAD", store.head(key, &date()?))?;
-    said("S3 DELETE", store.delete(key, &date()?))?;
-    check("the object is gone", store.get(key, &date()?).is_err())
+    let date = date()?;
+    // The PUT is inside: one that failed here may still have been taken there.
+    let checks = (|| {
+        said("S3 PUT", store.put(key, body, &date))?;
+        let read = said("S3 GET", store.get(key, &date))?;
+        check("the object reads back byte for byte", read == body)?;
+        said("S3 HEAD", store.head(key, &date)).map(|_| ())
+    })();
+    then_remove(checks, || said("S3 DELETE", store.delete(key, &date)))?;
+    let after = store.get(key, &date);
+    check("the object is gone", matches!(after, Err(object_store::Error::Server(ref error)) if error.status == 404))
 }
 
 fn secret(id: &str) -> Result<(), String> {
-    let region = env("AWS_REGION")?;
+    let region = region()?;
     let endpoint = format!("https://secretsmanager.{region}.amazonaws.com");
     let config = secrets::AwsConfig::new(&endpoint, &region, credentials()?);
     let client = secrets::AwsClient::with_options(config, options()?);
@@ -131,7 +158,7 @@ fn secret(id: &str) -> Result<(), String> {
 }
 
 fn cloudwatch(namespace: &str, group: &str, stream: &str) -> Result<(), String> {
-    let region = env("AWS_REGION")?;
+    let region = region()?;
     let client = |host: &str| -> Result<monitoring::AwsClient, String> {
         let config = monitoring::AwsConfig {
             endpoint: format!("https://{host}.{region}.amazonaws.com"),
@@ -158,32 +185,42 @@ fn cloudwatch(namespace: &str, group: &str, stream: &str) -> Result<(), String> 
 }
 
 fn queue(name: &str) -> Result<(), String> {
-    let aws = account()?;
-    let url = said("SQS GetQueueUrl", sqs::queue_url(&aws, name, &date()?))?;
-    let body = format!("written by Rattle at {}", now()?.unix());
-    said("SQS SendMessage", sqs::send(&aws, &url, &body, &date()?))?;
-    let messages = said("SQS ReceiveMessage", sqs::receive(&aws, &url, 10, 10, &date()?))?;
-    let found = messages.iter().find(|message| message.body == body);
-    check("the message that was sent comes back", found.is_some())?;
-    for message in &messages {
-        said("SQS DeleteMessage", sqs::delete(&aws, &url, &message.receipt, &date()?))?;
+    queue_on(&account()?, name)
+}
+
+fn queue_on(aws: &Aws, name: &str) -> Result<(), String> {
+    let url = said("SQS GetQueueUrl", sqs::queue_url(aws, name, &date()?))?;
+    let body = format!("written by Rattle at {} by process {}", now()?.unix(), std::process::id());
+    said("SQS SendMessage", sqs::send(aws, &url, &body, &date()?))?;
+    // A queue may not give a message at the first ask. Only the one that was sent here is deleted.
+    for _ in 0..6 {
+        let messages = sqs::receive(aws, &url, 10, 10, &date()?).map_err(|error| error.to_string())?;
+        if let Some(message) = messages.iter().find(|message| message.body == body) {
+            check("the message that was sent comes back", true)?;
+            return said("SQS DeleteMessage", sqs::delete(aws, &url, &message.receipt, &date()?));
+        }
     }
-    Ok(())
+    Err("SQS: the message that was sent did not come back; it may still be in the queue".to_string())
 }
 
 fn table(name: &str) -> Result<(), String> {
-    let aws = account()?;
+    table_on(&account()?, name)
+}
+
+fn table_on(aws: &Aws, name: &str) -> Result<(), String> {
     let key = vec![("id".to_string(), dynamodb::Attribute::S("rattle-live".to_string()))];
     let mut item = key.clone();
     item.push(("at".to_string(), dynamodb::Attribute::N(now()?.unix().to_string())));
     item.push(("live".to_string(), dynamodb::Attribute::Bool(true)));
-    said("DynamoDB PutItem", dynamodb::put(&aws, name, &item, &date()?))?;
-    let read = said("DynamoDB GetItem", dynamodb::get(&aws, name, &key, &date()?))?;
-    let read = read.unwrap_or_default();
-    let same = read.len() == item.len() && item.iter().all(|attribute| read.contains(attribute));
-    check("the item reads back with its types", same)?;
-    said("DynamoDB DeleteItem", dynamodb::delete(&aws, name, &key, &date()?))?;
-    let gone = said("DynamoDB GetItem", dynamodb::get(&aws, name, &key, &date()?))?;
+    let checks = (|| {
+        said("DynamoDB PutItem", dynamodb::put(aws, name, &item, &date()?))?;
+        let read = said("DynamoDB GetItem", dynamodb::get(aws, name, &key, &date()?))?;
+        let read = read.unwrap_or_default();
+        let same = read.len() == item.len() && item.iter().all(|attribute| read.contains(attribute));
+        check("the item reads back with its types", same)
+    })();
+    then_remove(checks, || said("DynamoDB DeleteItem", dynamodb::delete(aws, name, &key, &date()?)))?;
+    let gone = said("DynamoDB GetItem", dynamodb::get(aws, name, &key, &date()?))?;
     check("the item is gone", gone.is_none())
 }
 
@@ -261,6 +298,134 @@ pub fn run(args: &[&str]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::Mutex;
+
+    /// One request as a stand-in server saw it: its first line, `x-amz-target` and body.
+    type Seen = (String, String, String);
+
+    fn read_request(stream: &TcpStream) -> Seen {
+        let mut reader = BufReader::new(stream);
+        let (mut first, mut target, mut length) = (String::new(), String::new(), 0);
+        reader.read_line(&mut first).unwrap();
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let Some((name, value)) = line.trim_end().split_once(':') else { break };
+            match name.to_ascii_lowercase().as_str() {
+                "content-length" => length = value.trim().parse().unwrap(),
+                "x-amz-target" => target = value.trim().to_string(),
+                _ => {}
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        (first.trim_end().to_string(), target, String::from_utf8(body).unwrap())
+    }
+
+    /// A stand-in server on this machine: `answer` gives the status and body for each request, from all so far.
+    fn serve(answer: impl Fn(&[Seen]) -> (u16, String) + Send + 'static) -> (u16, Arc<Mutex<Vec<Seen>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let request = read_request(&stream);
+                let (status, body) = {
+                    let mut log = log.lock().unwrap();
+                    log.push(request);
+                    answer(&log)
+                };
+                let head = format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(format!("{head}{body}").as_bytes());
+            }
+        });
+        (port, seen)
+    }
+
+    fn stand_in(port: u16) -> Aws {
+        Aws::new("eu-north-1", Credentials::new("id", "secret"), Options::default()).unwrap().loopback(port)
+    }
+
+    /// The actions that were asked for, such as `DeleteItem`.
+    fn actions(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
+        seen.lock().unwrap().iter().map(|r| r.1.rsplit('.').next().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn a_failed_get_still_deletes_the_object() {
+        let (port, seen) = serve(|seen| match seen.last().unwrap().0.split(' ').next().unwrap() {
+            "GET" => (500, "<Error><Code>InternalError</Code></Error>".to_string()),
+            _ => (200, String::new()),
+        });
+        let store = object_store::Store::new(object_store::Config {
+            endpoint: format!("127.0.0.1:{port}"),
+            region: "eu-north-1".to_string(),
+            bucket: "bucket".to_string(),
+            credentials: Credentials::new("id", "secret"),
+            service: "s3".to_string(),
+        });
+        let failed = s3_on(&store).unwrap_err();
+        assert!(failed.starts_with("S3 GET"), "{failed}");
+        let methods: Vec<String> =
+            seen.lock().unwrap().iter().map(|r| r.0.split(' ').next().unwrap().to_string()).collect();
+        assert_eq!(methods, ["PUT", "GET", "DELETE"]);
+    }
+
+    #[test]
+    fn a_failed_read_still_deletes_the_item() {
+        let (port, seen) = serve(|seen| match seen.last().unwrap().1.rsplit('.').next().unwrap() {
+            "GetItem" => (400, r#"{"__type":"x#ResourceNotFoundException","message":"no"}"#.to_string()),
+            _ => (200, "{}".to_string()),
+        });
+        let failed = table_on(&stand_in(port), "table").unwrap_err();
+        assert!(failed.starts_with("DynamoDB GetItem"), "{failed}");
+        assert_eq!(actions(&seen), ["PutItem", "GetItem", "DeleteItem"]);
+    }
+
+    #[test]
+    fn the_queue_check_deletes_its_own_message_and_no_other() {
+        let (port, seen) = serve(|seen| {
+            let (_, target, _) = seen.last().unwrap();
+            let other = r#"{"MessageId":"1","ReceiptHandle":"theirs","Body":"someone's work"}"#;
+            let answer = match target.rsplit('.').next().unwrap() {
+                "GetQueueUrl" => r#"{"QueueUrl":"https://sqs.eu-north-1.amazonaws.com/1/q"}"#.to_string(),
+                "SendMessage" => r#"{"MessageId":"2"}"#.to_string(),
+                // The first ask gives only another's message, the second the one that was sent too.
+                "ReceiveMessage" if seen.len() < 4 => format!(r#"{{"Messages":[{other}]}}"#),
+                "ReceiveMessage" => {
+                    let sent = &seen[1].2;
+                    let from = sent.find("written by Rattle").unwrap();
+                    let body = &sent[from..from + sent[from..].find('"').unwrap()];
+                    format!(r#"{{"Messages":[{other},{{"MessageId":"2","ReceiptHandle":"ours","Body":"{body}"}}]}}"#)
+                }
+                _ => "{}".to_string(),
+            };
+            (200, answer)
+        });
+        queue_on(&stand_in(port), "q").unwrap();
+        let expected = ["GetQueueUrl", "SendMessage", "ReceiveMessage", "ReceiveMessage", "DeleteMessage"];
+        assert_eq!(actions(&seen), expected);
+        let deleted = seen.lock().unwrap().last().unwrap().2.clone();
+        assert!(deleted.contains(r#""ours""#) && !deleted.contains("theirs"), "{deleted}");
+    }
+
+    #[test]
+    fn a_failure_to_remove_is_said_with_the_first_failure() {
+        let both = then_remove(Err("read".to_string()), || Err("delete".to_string()));
+        assert_eq!(both, Err("read; then delete".to_string()));
+        assert_eq!(then_remove(Ok(()), || Err("delete".to_string())), Err("delete".to_string()));
+    }
+
+    #[test]
+    fn a_region_that_could_change_the_host_is_refused() {
+        assert!(region_of("eu-north-1".to_string()).is_ok());
+        for name in ["a.example", "a/b", "A", ""] {
+            assert!(region_of(name.to_string()).is_err(), "{name:?}");
+        }
+    }
 
     #[test]
     fn a_request_is_signed_with_the_date_in_utc() {

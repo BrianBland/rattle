@@ -128,6 +128,23 @@ impl Store {
         Ok((url_text, url.authority()))
     }
 
+    /// A session token goes with the request as it is, so it is not sent over plain `http://` unless the
+    /// endpoint is this machine.
+    fn keep_token_private(&self, url_text: &str) -> Result<(), Error> {
+        if self.config.credentials.session_token.is_none() {
+            return Ok(());
+        }
+        let url = Url::parse(url_text).map_err(|_| Error::BadHeader("the URL could not be parsed"))?;
+        let host = url.host.trim_start_matches('[').trim_end_matches(']');
+        let this_machine = host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback());
+        if url.secure || this_machine {
+            Ok(())
+        } else {
+            Err(Error::Client("a session token is not sent over plain http://, except to this machine"))
+        }
+    }
+
     /// Signs and sends a request, returning the response or a server error.
     fn send_signed(
         &self,
@@ -138,6 +155,7 @@ impl Store {
     ) -> Result<Response, Error> {
         check_date(date)?;
         let (url_text, authority) = self.parse_url(path)?;
+        self.keep_token_private(&url_text)?;
         let signed = sigv4::sign(
             &self.config.credentials,
             method,
@@ -225,7 +243,8 @@ impl Store {
         }
         check_date(date)?;
         let path = self.object_path(key)?;
-        let (_, authority) = self.parse_url(&path)?;
+        let (url_text, authority) = self.parse_url(&path)?;
+        self.keep_token_private(&url_text)?;
         let params = sigv4::presign(
             &self.config.credentials,
             "GET",

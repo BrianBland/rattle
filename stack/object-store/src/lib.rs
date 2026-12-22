@@ -15,7 +15,8 @@
 //!
 //! An endpoint that starts with `https://` is reached over TLS, with the roots
 //! that the caller gives in [`Store::with_options`]; a bare host is `http://`,
-//! for a store on a private network.
+//! for a store on a private network. With a session token, `http://` is taken
+//! for this machine only.
 //!
 //! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
 //! them today; contracts come when a file is renamed to `.rt`.

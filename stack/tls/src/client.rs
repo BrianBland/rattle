@@ -85,9 +85,9 @@ use std::sync::Arc;
 pub use crate::connection::Failed;
 use crate::connection::{Limits, Random, Truncated};
 use crate::error::{Alert, AlertDescription, Error, Result};
-use crate::extension::{self, Extension, KeyShareEntry, types};
+use crate::extension::{self, Extension, Extensions, KeyShareEntry, types};
 use crate::handshake::{self, Message, types as handshake_types};
-use crate::reader::Writer;
+use crate::reader::{Reader, Writer};
 use crate::recordlayer::{Event, RecordLayer};
 use crate::schedule::{EarlySecret, HandshakeSecret, Suite, TrafficSecret, Transcript};
 use crate::server::{self, ServerHello, ServerKeyShare};
@@ -289,6 +289,8 @@ pub struct ClientConnection {
     flight: Option<Flight>,
     alpn: Option<Vec<u8>>,
     chain: Vec<Vec<u8>>,
+    /// The server sent a `CertificateRequest`.
+    certificate_requested: bool,
     read_secret: Option<TrafficSecret>,
     write_secret: Option<TrafficSecret>,
     updates_in_row: usize,
@@ -451,6 +453,7 @@ impl ClientConnection {
             flight: None,
             alpn: None,
             chain: Vec::new(),
+            certificate_requested: false,
             read_secret: None,
             write_secret: None,
             updates_in_row: 0,
@@ -525,7 +528,8 @@ impl ClientConnection {
         self.queue.drain(..n).collect()
     }
 
-    /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`.
+    /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`. Our key
+    /// is changed first after `rekey_after` records, or when this write would leave no room under it (AES-GCM).
     pub fn write(&mut self, data: &[u8]) -> std::result::Result<usize, Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
@@ -536,7 +540,9 @@ impl ClientConnection {
         let room = self.config.limits.write_queue.saturating_sub(self.layer.output_len());
         let n = data.len().min(room);
         if n > 0 {
-            if self.sent_records >= self.config.limits.rekey_after {
+            // The update is itself a record under the old key, so it goes while this write and it both still fit.
+            let records = n.div_ceil(MAX_RECORD) as u64;
+            if self.sent_records >= self.config.limits.rekey_after || self.layer.records_left() <= records {
                 if let Err(error) = self.send_update() {
                     return Err(self.fail(error));
                 }
@@ -636,6 +642,9 @@ impl ClientConnection {
         match (self.state, kind) {
             (State::WaitServerHello, handshake_types::SERVER_HELLO) => self.on_server_hello(&message),
             (State::WaitEncryptedExtensions, handshake_types::ENCRYPTED_EXTENSIONS) => self.on_extensions(&message),
+            (State::WaitCertificate, handshake_types::CERTIFICATE_REQUEST) if !self.certificate_requested => {
+                self.on_certificate_request(&message)
+            }
             (State::WaitCertificate, handshake_types::CERTIFICATE) => self.on_certificate(&message),
             (State::WaitCertificateVerify, handshake_types::CERTIFICATE_VERIFY) => self.on_certificate_verify(&message),
             (State::WaitFinished, handshake_types::FINISHED) => self.on_finished(&message),
@@ -782,6 +791,28 @@ impl ClientConnection {
         Ok(())
     }
 
+    /// Section 4.3.2: a server may ask for a certificate (some ask every client, such as PostgreSQL with a CA
+    /// configured). This client has none and answers with an empty `Certificate` before its `Finished`
+    /// (section 4.4.2); whether that will do is for the server to say.
+    fn on_certificate_request(&mut self, message: &Message) -> Result<()> {
+        let mut r = Reader::new(message.body());
+        let context = r.vec8()?;
+        let list = Extensions::read(&mut r)?;
+        r.finish()?;
+        if !context.is_empty() {
+            return Err(Error::illegal("a request context in a CertificateRequest of the handshake"));
+        }
+        if !list.iter().any(|e| e.kind == types::SIGNATURE_ALGORITHMS) {
+            return Err(Error::new(
+                AlertDescription::MissingExtension,
+                "a CertificateRequest with no signature_algorithms",
+            ));
+        }
+        self.add(message)?;
+        self.certificate_requested = true;
+        Ok(())
+    }
+
     fn on_certificate(&mut self, message: &Message) -> Result<()> {
         let certificate = server::Certificate::parse(message.body())?;
         if !certificate.request_context.is_empty() {
@@ -832,11 +863,22 @@ impl ClientConnection {
         let hash = self.transcript.hash();
         let main = flight.handshake.into_main();
         let (application_client, application_server) = (main.client_traffic(&hash), main.server_traffic(&hash));
-        let finished = server::write_finished(&flight.client.finished_key().verify_data(&hash))?;
+        // The application secrets end at the server's Finished; the client's Finished covers its Certificate too.
+        let mut certificate = None;
+        if self.certificate_requested {
+            // No request context, and an empty list.
+            let empty = handshake::write_message(handshake_types::CERTIFICATE, &[0, 0, 0, 0])?;
+            self.transcript.add(&empty).map_err(|_| internal("the transcript refused a message"))?;
+            certificate = Some(empty);
+        }
+        let finished = server::write_finished(&flight.client.finished_key().verify_data(&self.transcript.hash()))?;
         if !self.session_id.is_empty() {
             self.layer.write_compatibility_ccs()?;
         }
         self.layer.set_write_keys(&flight.client);
+        if let Some(certificate) = certificate {
+            self.layer.write_handshake(&certificate)?;
+        }
         self.layer.write_handshake(&finished)?;
         self.layer.set_write_keys(&application_client);
         self.write_secret = Some(application_client);
@@ -957,6 +999,10 @@ pub(crate) mod harness {
 
     pub(crate) fn first_hello(conn: &ClientConnection) -> Vec<u8> {
         conn.hello.clone()
+    }
+
+    pub(crate) fn skip_to(conn: &mut ClientConnection, write: u64) {
+        conn.layer.skip_to(Some(write), None);
     }
 
     pub(crate) fn set_write_epoch(conn: &mut ClientConnection, epoch: u64) {

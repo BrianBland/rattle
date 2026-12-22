@@ -22,4 +22,8 @@ out/aws_live sqs my-queue
 | `rds HOST USER DATABASE` | a PostgreSQL instance; `PGPASSWORD`; the RDS bundle in `AWS_CA_BUNDLE` | connects over TLS, one query |
 | `get URL TEXT` | a page | GET, for a site on CloudFront or a service on ECS |
 
+On 2026-12-22 `s3`, `secrets`, `cloudwatch`, `sqs`, `dynamodb` and `rds` (RDS for PostgreSQL 18.3, not Aurora) passed against a real account in `eu-north-1`. `redshift`, `bedrock` and `get` have not run.
+
+A check removes what it wrote also when a step fails; if the removal fails too, the named object, item or message stays. Give `sqs` a queue made for this: other messages are not deleted, but a receive hides them from their reader for the queue's visibility timeout. A Redshift serverless workgroup is billed while it runs, not by the request alone.
+
 No secret is printed. The requests themselves are billed by AWS as any request is.
