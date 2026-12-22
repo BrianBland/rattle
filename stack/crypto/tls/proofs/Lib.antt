@@ -8,10 +8,26 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.tls.crate.needs use schedule-impl-EarlySecret-without_psk-returns-goal, schedule-impl-HandshakeSecret-into_main-returns-goal
-from Rattle.tls.specs use early_secret, main_secret
+from Rattle.tls.crate.needs use schedule-impl-EarlySecret-without_psk-returns-goal, schedule-impl-HandshakeSecret-into_main-returns-goal, record-nonce-loop-i-init-goal, record-nonce-loop-i-preserved-goal, record-nonce-returns-goal, record-impl-Sealer-seal_into-returns-clause-sealed-goal, record-impl-Opener-open_body-returns-in-Err-clause-opened-goal, record-impl-Opener-open_body-returns-clause-forged-goal, record-impl-Opener-open_body-returns-clause-opened-goal
+from Rattle.tls.crate.proofs.Lists use ext_item, item_set_other, item_set_same, item_some
+from Rattle.aead.specs use item
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.tls.crate.proofs.Facts use item_xor, length_xor, padded_high, padded_low, padded_length
+from Rattle.tls.specs use early_secret, main_secret, nonce, padded, xor_bytes
+from native.Bits use bit_xor-zero
+from native.List use length-set
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.aead.specs use crypt, is_ok, mac, sealed
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends, equal_clones
+from RattleGenerated.Prelude use ◌++◌, ◌≢◌, drop, take, false, true
+from std.Path use ap, sym, subst, ◌∙◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use ◌≡◌, ◌≢◌, length
 from native.List use replicate
 from std.Path use refl
+
+pub mod Facts
+pub mod Lists
 
 pub ruleset default_tactic = (auto)
 
@@ -26,3 +42,141 @@ schedule-impl-HandshakeSecret-into_main-returns known =
     rw ( known.extract.ensures.value,
          known.derive_secret-salt.ensures.value omega omega,
          known.empty_hash.ensures.value ) refl
+
+-- Nothing is XORed yet: the nonce is the IV, and the first four bytes of the padded number are zeros.
+pub record-nonce-loop-i-init {𝓁} : record-nonce-loop-i-init-goal {𝓁}
+record-nonce-loop-i-init known =
+    ( known.ranges.iv-length, refl,
+      λ k hk.
+        ( λ lt. sym (bit_xor-zero _) ∙ sym (ap (bit_xor _) (padded_low known.args.sequence k (omega only lt))),
+          λ ge. refl ) )
+
+-- One more byte: the byte 4 + i is the XOR of the IV's and the number's, and the others stay.
+pub record-nonce-loop-i-preserved {𝓁} : record-nonce-loop-i-preserved-goal {𝓁}
+record-nonce-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let seq = known.args.sequence in
+    let be : known.to_be_bytes-number.result ≡ big_endian 8 seq = known.to_be_bytes-number.ensures.value in
+    let n8 : known.len-2.result ≡ 8 = omega only (known.len-2.ensures.value, known.to_be_bytes-number.range-length) in
+    let lt : i < 8 = omega only (known.loop-i-test.is, known.len.ensures.value, known.to_be_bytes-number.range-length) in
+    let idx : (12 - known.len-2.result) + i ≡ 4 + i = omega only n8 in
+    let wrap : (i + 1) % 2 ^ 64 ≡ i + 1 = omega only lt in
+    let four : suc (suc (suc (suc i))) ≡ 4 + i = omega in
+    let v : known.element-number.value ≡ item (padded seq) (4 + i) =
+        sym (item_some known.to_be_bytes-number.result i known.element-number.value known.element-number.is) ∙ ap (λ x. item x i) be
+        ∙ sym (padded_high seq i) ∙ ap (item (padded seq)) four in
+    let e : known.element-nonce.value ≡ item known.loop-i.nonce (4 + i) =
+        sym (item_some known.loop-i.nonce _ known.element-nonce.value known.element-nonce.is) ∙ ap (item known.loop-i.nonce) idx in
+    let X = bit_xor known.element-nonce.value known.element-number.value in
+    let L = known.loop-i.nonce in
+    let iv = known.args.iv.now in
+    rw (known.wide_words.address_space, wrap, idx)
+      ( length-set L (4 + i) X ∙ inv.0,
+        inv.1,
+        λ k hk.
+          ( λ lt.
+              let cases : (k ≡ 4 + i) ⊎ (k < 4 + i) = omega only lt in
+              elim cases [
+                | inl same ↦
+                    rw same
+                      ( item_set_same L (4 + i) X (omega only (inv.0, lt, wrap, hk, same))
+                        ∙ ap (λ x. bit_xor x known.element-number.value) (e ∙ (inv.2 (4 + i) (omega only (lt, same, hk))).1 (omega only lt))
+                        ∙ ap (bit_xor _) v )
+                | inr less ↦
+                    item_set_other L (4 + i) k X (λ q. omega only (q, less)) ∙ (inv.2 k hk).0 less
+              ],
+            λ ge. item_set_other L (4 + i) k X (λ q. omega only (q, ge)) ∙ (inv.2 k hk).1 (omega only ge) ) )
+
+-- All eight bytes are XORed in: the nonce is the IV XORed with the padded number, byte by byte.
+pub record-nonce-returns {𝓁} : record-nonce-returns-goal {𝓁}
+unfolding nonce
+record-nonce-returns known =
+    let inv = known.loop-i.invariant in
+    let seq = known.args.sequence in
+    let iv = known.args.iv.now in
+    let fin : known.loop-i.i ≡ 8 =
+        omega only (known.loop-i.is-between, known.loop-i-test.is, known.len.ensures.value, known.to_be_bytes-number.range-length) in
+    let lp : length (padded seq) ≡ length iv = padded_length seq ∙ sym known.ranges.iv-length in
+    ext_item known.loop-i.nonce (xor_bytes iv (padded seq))
+      (omega only (inv.0, known.ranges.iv-length, length_xor iv (padded seq) lp))
+      (λ j hj.
+        (inv.2 j (omega only (hj, inv.0))).0 (omega only (hj, fin, inv.0))
+        ∙ sym (item_xor iv (padded seq) j (omega only (hj, inv.0, known.ranges.iv-length)) lp))
+
+-- The record is the header and the sealed message, the number used is that of `next`, and the one after it is stored.
+pub record-impl-Sealer-seal_into-returns-clause-sealed {𝓁} : record-impl-Sealer-seal_into-returns-clause-sealed-goal {𝓁}
+record-impl-Sealer-seal_into-returns-clause-sealed known =
+    λ n hn small.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let len = known.len.ensures.value in
+    let hd = rw len at known.header-header.ensures.value (omega only (small, len)) in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let sl = known.seal_in_place.ensures.sealed (omega only (small, len)) in
+    let r1 = equal_appends known.extend_from_slice.ensures.value in
+    let r2 = equal_appends known.extend_from_slice-2.ensures.value in
+    let nw = known.end-inner in
+    let w = known.with_capacity-record.ensures.value in
+    let dv = known.deref.ensures.value in
+    let af = known.after-next.ensures.value in
+    ( rw (r2, r1, w, hd, dv, nw) refl,
+      rw (nw, sl.1, nn, hd) refl,
+      rw (known.end-self, ← seq) af,
+      rw known.end-self refl,
+      rw known.end-self refl )
+
+-- A tag that is right means the record opens: the error branch cannot be taken.
+pub record-impl-Opener-open_body-returns-in-Err-clause-opened {𝓁} : record-impl-Opener-open_body-returns-in-Err-clause-opened-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-in-Err-clause-opened known =
+    λ n hn big small same.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let same' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≡ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) same in
+    let r = known.open_in_place.ensures.opened big' small' same' in
+    absurd (cc (subst (λ x. is_ok x ≡ true) known.in-Err.is r.0))
+
+-- A tag that is wrong means the record is refused: the branch that opens it cannot be taken.
+pub record-impl-Opener-open_body-returns-clause-forged {𝓁} : record-impl-Opener-open_body-returns-clause-forged-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-clause-forged known =
+    λ n hn big small differ.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let differ' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≢ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) differ in
+    let r = known.open_in_place.ensures.forged big' small' differ' in
+    absurd (cc (subst (λ x. is_ok x ≡ false) known.in-Ok.is r.0))
+
+-- A tag that is right: the record opens to the decryption, and the number after this one is stored.
+pub record-impl-Opener-open_body-returns-clause-opened {𝓁} : record-impl-Opener-open_body-returns-clause-opened-goal {𝓁}
+unfolding is_ok
+record-impl-Opener-open_body-returns-clause-opened known =
+    λ n hn big small same.
+    let used = rw hn at known.ok_or-sequence.ensures.value in
+    let seq : known.in_ok-sequence.field-0 ≡ n = cc only (used, known.in_ok-sequence.is) in
+    let body = known.args.body.now in
+    let b0 : known.to_vec-inner.result ≡ body = equal_clones body known.to_vec-inner.result known.to_vec-inner.ensures.value in
+    let nn = rw seq at known.nonce-nonce.ensures.value in
+    let big' : 16 ≤ length known.to_vec-inner.result = rw b0 big in
+    let small' : length known.to_vec-inner.result - 16 ≤ 274877906880 = rw b0 small in
+    let same' : mac known.args.self.old.key known.nonce-nonce.result known.args.header.now (take (length known.to_vec-inner.result - 16) known.to_vec-inner.result)
+        ≡ drop (length known.to_vec-inner.result - 16) known.to_vec-inner.result = rw (nn, b0) same in
+    let r = known.open_in_place.ensures.opened big' small' same' in
+    let af = known.after-next.ensures.value in
+    ( rw (r.1, nn, b0) refl,
+      rw (known.end-self, ← seq) af,
+      rw known.end-self refl,
+      rw known.end-self refl )

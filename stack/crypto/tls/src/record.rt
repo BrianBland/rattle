@@ -1,0 +1,205 @@
+// The record protection of record.rs, with the contracts that Rattle proves: `bazel build //:tls` in stack/crypto
+// checks them against specs/Lib.antt here, which is RFC 9846 sections 5.2 and 5.3 over the AEAD that the crate `aead`
+// (aead/src/aead.rt) is proved to compute and the key schedule of schedule.rt. Below this header, the file is the text
+// that record.rs has between its marks `BEGIN tls/src/record.rt` and `END tls/src/record.rt`, once the clauses are
+// taken out; record.rs's test `proved::text_is_that_of_record_rt` checks that. Change both together.
+
+ghost { from std.List use [], ◌++◌ };
+ghost { from native.List use drop, take };
+ghost { from Rattle.aead.specs use crypt, mac, max_plaintext, sealed };
+
+use crate::plaintext::{ContentType, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN, MAX_PROTECTED_LEN};
+use crate::schedule::{Keys, TrafficSecret, IV_LEN, KEY_LEN};
+use aead::aead;
+
+/// The most the inner plaintext holds: content, the type byte and padding (section 5.4).
+pub const MAX_INNER: usize = MAX_PLAINTEXT_LEN + 1;
+/// The bytes the tag adds.
+pub const TAG_LEN: usize = aead::TAG_LEN;
+
+/// The outer type of every protected record, `application_data`.
+const OUTER_TYPE: u8 = ContentType::ApplicationData.to_u8();
+/// The version in the header of every record that is sealed: TLS 1.2 (section 5.2).
+const LEGACY_BYTES: [u8; 2] = LEGACY_VERSION.to_be_bytes();
+
+/// Why a record was not sealed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SealError {
+    /// Content, the type byte and padding are more than `MAX_INNER` bytes.
+    TooLong,
+    /// A handshake or alert record with no content (section 5.4).
+    EmptyContent,
+    /// `change_cipher_spec` is never protected.
+    NotProtectable,
+    /// All 2^64 sequence numbers have been used.
+    SequenceExhausted,
+}
+
+/// Why a record was not opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenError {
+    /// Fewer than 5 bytes, or a length field that is not the number of bytes after the header.
+    Malformed,
+    /// The outer type is not 23.
+    NotProtected,
+    /// The length field is over 2^14 + 256, or the plaintext over 2^14 + 1 bytes.
+    RecordOverflow,
+    /// The tag is wrong (or there is no room for one).
+    BadRecordMac,
+    /// Nothing but zero bytes inside: no content type.
+    NoContentType,
+    /// The byte after the content is not a type that may be protected (not a type at all, or 20).
+    UnknownContentType(u8),
+    /// A handshake or alert record with no content.
+    EmptyContent(ContentType),
+    /// All 2^64 sequence numbers have been used.
+    SequenceExhausted,
+    /// An earlier call failed. The connection has to be closed.
+    Closed,
+}
+
+/// The nonce of the record with this sequence number: the IV, with the number as 8 bytes (big-endian) at its end
+/// XORed in (section 5.3: the number "padded to the left with zeros to iv_length", then XORed).
+fn nonce(iv: &[u8; IV_LEN], sequence: u64) -> [u8; IV_LEN]
+    ensures { result ≡ specs.nonce iv.now sequence }
+{
+    let mut nonce = *iv;
+    let number = sequence.to_be_bytes();
+    for i in 0..number.len() {
+        nonce[IV_LEN - number.len() + i] ^= number[i];
+    }
+    nonce
+}
+
+/// The header of a record whose body is `body_len` bytes (at most 2^14 + 256 + 1 here, so it fits).
+fn header(version: [u8; 2], body_len: usize) -> [u8; HEADER_LEN]
+    ensures { body_len < 65536 → result ≡ specs.header version body_len }
+{
+    [OUTER_TYPE, version[0], version[1], (body_len >> 8) as u8, body_len as u8]
+}
+
+/// The sequence number after `sequence`, or `None` if that was the last.
+fn after(sequence: u64) -> Option<u64>
+    ensures { specs.After result sequence }
+{
+    sequence.checked_add(1)
+}
+
+/// The writing half of a direction.
+pub struct Sealer {
+    key: [u8; KEY_LEN],
+    iv: [u8; IV_LEN],
+    /// The sequence number of the next record, or `None` when all have been used.
+    next: Option<u64>,
+}
+
+impl Sealer {
+    /// A sealer with the keys of `secret`, at sequence number 0.
+    pub fn new(secret: &TrafficSecret) -> Sealer
+        ensures {
+            (result.key ≡ specs.write_key 32 secret.now.field-0) × (result.iv ≡ specs.write_iv secret.now.field-0)
+            × (result.next ≡ Some 0)
+        }
+    {
+        let Keys { key, iv } = secret.keys();
+        Sealer { key, iv, next: Some(0) }
+    }
+
+    /// Seals an inner plaintext that is already made, in place: `inner` ends as the ciphertext and the tag, and the
+    /// whole record is returned. The tests make odd ones with it (and a version of 3, 1). On an error `inner` is as
+    /// it was and the sequence number is not used: when all have been used, nothing is encrypted.
+    fn seal_into(&mut self, version: [u8; 2], inner: &mut Vec<u8>) -> Result<Vec<u8>, SealError>
+        ensures exhausted {
+            self.old.next ≡ None
+            → (result ≡ Err types.SequenceExhausted) × (inner.new ≡ inner.old)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv) × (self.new.next ≡ None)
+        }
+        ensures sealed {
+            (n : ℕ) → self.old.next ≡ Some n → length inner.old + 16 < 65536
+            → (result ≡ Ok (specs.header version (length inner.old + 16) ++ inner.new))
+            × (inner.new ≡ sealed self.old.key (specs.nonce self.old.iv n) (specs.header version (length inner.old + 16)) inner.old)
+            × (specs.After self.new.next n) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+        }
+    {
+        let sequence = self.next.ok_or(SealError::SequenceExhausted)?;
+        let header = header(version, inner.len() + TAG_LEN);
+        let nonce = nonce(&self.iv, sequence);
+        match aead::seal_in_place(&self.key, &nonce, &header, inner) {
+            Ok(()) => {}
+            Err(_) => return Err(SealError::TooLong),
+        }
+        self.next = after(sequence);
+        let mut record = Vec::with_capacity(HEADER_LEN + inner.len());
+        record.extend_from_slice(&header);
+        record.extend_from_slice(inner);
+        Ok(record)
+    }
+}
+
+/// The reading half of a direction.
+pub struct Opener {
+    key: [u8; KEY_LEN],
+    iv: [u8; IV_LEN],
+    /// The sequence number of the next record, or `None` when all have been used.
+    next: Option<u64>,
+    /// Set by the first error: nothing is read after it.
+    failed: bool,
+}
+
+impl Opener {
+    /// An opener with the keys of `secret`, at sequence number 0.
+    pub fn new(secret: &TrafficSecret) -> Opener
+        ensures {
+            (result.key ≡ specs.write_key 32 secret.now.field-0) × (result.iv ≡ specs.write_iv secret.now.field-0)
+            × (result.next ≡ Some 0) × (result.failed ≡ false)
+        }
+    {
+        let Keys { key, iv } = secret.keys();
+        Opener { key, iv, next: Some(0), failed: false }
+    }
+
+    /// Decrypts the body of one record whose 5 byte header is `header`: the tag is checked against the header and the
+    /// nonce of the next sequence number, and only then is anything decrypted. When all sequence numbers have been
+    /// used it fails before the tag is looked at; when the tag is wrong the sequence number is not used.
+    fn open_body(&mut self, header: &[u8], body: &[u8]) -> Result<Vec<u8>, OpenError>
+        ensures exhausted {
+            self.old.next ≡ None
+            → (result ≡ Err types.SequenceExhausted)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv) × (self.new.next ≡ None)
+        }
+        ensures short {
+            (n : ℕ) → self.old.next ≡ Some n → length body.now < 16
+            → (result ≡ Err types.BadRecordMac)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv) × (self.new.next ≡ self.old.next)
+        }
+        ensures long {
+            (n : ℕ) → self.old.next ≡ Some n → 16 ≤ length body.now → max_plaintext < length body.now - 16
+            → (result ≡ Err types.BadRecordMac)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv) × (self.new.next ≡ self.old.next)
+        }
+        ensures forged {
+            (n : ℕ) → self.old.next ≡ Some n → 16 ≤ length body.now → length body.now - 16 ≤ max_plaintext
+            → (mac self.old.key (specs.nonce self.old.iv n) header.now (take (length body.now - 16) body.now)
+                ≢ drop (length body.now - 16) body.now)
+            → (result ≡ Err types.BadRecordMac)
+            × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv) × (self.new.next ≡ self.old.next)
+        }
+        ensures opened {
+            (n : ℕ) → self.old.next ≡ Some n → 16 ≤ length body.now → length body.now - 16 ≤ max_plaintext
+            → (mac self.old.key (specs.nonce self.old.iv n) header.now (take (length body.now - 16) body.now)
+                ≡ drop (length body.now - 16) body.now)
+            → (result ≡ Ok (crypt self.old.key (specs.nonce self.old.iv n) (take (length body.now - 16) body.now)))
+            × (specs.After self.new.next n) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+        }
+    {
+        let sequence = self.next.ok_or(OpenError::SequenceExhausted)?;
+        let mut inner = body.to_vec();
+        let nonce = nonce(&self.iv, sequence);
+        match aead::open_in_place(&self.key, &nonce, header, &mut inner) {
+            Ok(()) => {}
+            Err(_) => return Err(OpenError::BadRecordMac),
+        }
+        self.next = after(sequence);
+        Ok(inner)
+    }
+}

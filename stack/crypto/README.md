@@ -5,13 +5,14 @@ random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
 
-This is plain Rust, **tested**, and only nine of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
+This is plain Rust, **tested**, and only ten of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
 HMAC-SHA-256 on top of SHA-256, HKDF-SHA-256 and PBKDF2-HMAC-SHA-256 on top of that HMAC, the ChaCha20 cipher, Poly1305, and the
 ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two (see [SHA-256 is proved](#sha-256-is-proved),
 [SHA-512 and SHA-384 are proved](#sha-512-and-sha-384-are-proved), [HMAC-SHA-256 is proved](#hmac-sha-256-is-proved),
 [HKDF-SHA-256 is proved](#hkdf-sha-256-is-proved), [PBKDF2-HMAC-SHA-256 is proved](#pbkdf2-hmac-sha-256-is-proved),
 [ChaCha20 is proved](#chacha20-is-proved), [Poly1305 is proved](#poly1305-is-proved) and
-[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved)).
+[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved)), and the tenth is the key schedule and the nonce of each
+record of TLS 1.3 in `stack/tls` (see [The TLS 1.3 key schedule is proved](#the-tls-13-key-schedule-is-proved)).
 No theorem covers anything else, and no
 AnTT specification of the rest exists yet (the plan is `rfcs/0000-https.md`). It has had
 **no outside review**. **Nothing about timing is checked by a machine**: the
@@ -447,6 +448,8 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 
 ## The TLS 1.3 key schedule is proved
 
+(And the nonce of each record: the second half of this section.)
+
 Rattle proves that the key schedule of `stack/tls` (`stack/tls/src/schedule.rs`) computes the formulas of RFC 9846
 section 7 (which replaces RFC 8446), for every input, on top of the proved HKDF-SHA-256 above. The crate is `tls/` of
 this folder, since a package's `specs/` and `proofs/` belong to its one crate and `stack/tls` has no Bazel module:
@@ -493,6 +496,41 @@ What the proof does not say, beyond what the HKDF proof leaves out:
 - **No panic is excluded.** `expand` calls `expect` on a result that the HKDF contract shows is `Ok` for these
   lengths, but the contract holds if the function returns; it does not say it returns.
 - **Constant time, and wiping** of the secrets from memory.
+
+### The nonce and the header of each record
+
+`stack/tls/src/record.rs` seals and opens the records. Rattle proves the part of it where a mistake is silent: which
+nonce a record gets, and that the counter that makes it can neither repeat nor wrap. The text between the marks
+`BEGIN tls/src/record.rt` and `END tls/src/record.rt` is tied by `proved::text_is_that_of_record_rt` as above, and
+`plaintext.rs` has the marks of `tls/src/plaintext.rt` (the constants and `ContentType`, no contracts).
+
+| Function | What Rattle proves |
+|---|---|
+| `nonce(iv, sequence)` | `specs.nonce iv sequence`: the sequence number as 8 bytes, big endian, padded on the left with 4 zero bytes to 12, XORed with the IV (RFC 9846, 5.3). Proved with a loop invariant over the eight XORs |
+| `header(version, body_len)` | For `body_len < 65536`: `specs.header version body_len`, the five bytes `23, version, length` of 5.2 (the additional data), the high byte of the length first |
+| `after(sequence)` | `specs.After`: `Some(n + 1)` while `n + 1 < 2^64`, and `None` at the last number. The counter does not wrap |
+| `Sealer::new`, `Opener::new` | The key and IV of `specs.write_key`, `specs.write_iv` of the secret, and the counter at `Some 0`: a new key starts at 0 |
+| `Sealer::seal_into` | With the counter at `None`: `Err(SequenceExhausted)`, the buffer as it was, nothing encrypted. With the counter at `Some n` and a body that fits: the record is `specs.header ++ specs.sealed key (specs.nonce iv n) header plaintext`, and the counter after it is `After n`; key and IV are unchanged |
+| `Opener::open_body` | With the counter at `None`: `Err(SequenceExhausted)` before the tag is looked at. A tag that is wrong for `specs.nonce iv n` and the header, or a body that is too short or too long: `Err(BadRecordMac)`, and the counter is as it was. A tag that is right: the plaintext of `specs.crypt`, and the counter after it is `After n` |
+
+`tls/proofs/Facts.antt` proves, about the specification, that the padded sequence number tells the number
+(`padded_inj`), that two different 64-bit numbers give two different nonces under one IV (`nonce_distinct`), that after
+a record that used `n` and left the counter at `Some k` every later number `m >= k` has a nonce that is not that of `n`
+(`never_again`), and that a counter at `None` means that `n + 1 = 2^64` (`after_none`): the counter stops, it does not
+wrap. Together with the contracts above (each record uses the number in `next` and stores `After n`), that is: no two
+records under one key get the same nonce, up to the limit where the code stops with an error.
+
+What the record proof does not say:
+
+- **`seal` and `open`** (the wrappers that add and remove the padding and the content type, check the 2^14 limit and
+  read the header of the incoming record) are not proved; `seal_into` and `open_body` are the two functions that
+  take a buffer and a counter to the AEAD, and they are proved.
+- **A new key is a new `Sealer` or `Opener`.** That a key update makes one, with the keys of `TrafficSecret::next`,
+  and that nothing keeps using the old one, is the state machine's. The proof says that every new one starts at 0
+  and that no counter of one object goes down.
+- **The handshake's order, X25519 and P-256, certificates, the transcript hash, the `Finished` check,** and that the
+  peer sends the record type that it should are not proved. **Constant time and wiping** are not checked either. **No
+  panic is excluded**, for the reason given for the schedule.
 
 ## What is here
 
