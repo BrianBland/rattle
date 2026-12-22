@@ -13,5 +13,5 @@ that has roscopeco's name. richer.py of the same folder (the instructions that
 only the AnTT backend's optimizer uses) is not ported: the Lean model has none
 of them.
 
-linux/libkern/OSCacheControl.h, Main.lean and plant.py are by the Open Rattle
-contributors, under the same license.
+linux/libkern/OSCacheControl.h, Main.lean and plant.py were written for this
+repository, under the same license.

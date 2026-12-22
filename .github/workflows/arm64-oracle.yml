@@ -40,7 +40,7 @@ jobs:
         with:
           persist-credentials: false
       # The same steps as .github/actions/lean (#185), which has the x86-64 Linux archive only. Once that
-      # is merged and has these two archives, this step and the next become `uses: ./.github/actions/lean`.
+      # is merged and has these two archives, this step and the next can use it.
       # Only GitHub's own actions are allowed here, so no `lean-action` and no elan: the release archive,
       # checked by its sha256 (the digests on the release page of leanprover/lean4 v4.33.1). macos-15 has zstd.
       - name: Install Lean, checked by its sha256
