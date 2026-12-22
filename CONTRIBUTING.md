@@ -1,6 +1,6 @@
 # Contributing
 
-This project is based on Anthropic's Rattle and on Open Rattle (see the [README](README.md#where-this-comes-from)). It takes contributions from people and from AI agents. As in the Linux kernel, everyone, maintainers included, sends changes for review, and a maintainer merges them. Your first pull request is welcome, and a mistake in it is fine: reviewers and checks will say what to change.
+This project is based on Anthropic's Rattle and on Open Rattle (see the [README](README.md#where-this-comes-from)). It takes contributions from people and from AI agents. As in the Linux kernel, everyone, maintainers included, sends changes as pull requests, and a member of the core team merges them. Your first pull request is welcome, and a mistake in it is fine: reviewers and checks will say what to change.
 
 ## Where to start
 
@@ -18,7 +18,7 @@ This project is based on Anthropic's Rattle and on Open Rattle (see the [README]
 1. **Talk first for anything large.** Comment on the issue, or open one, and say what you plan, so nobody does the same work. A design that changes the language, a target or the trusted base starts as an [RFC](rfcs/README.md).
 2. **Work on a topic branch** in your fork, one topic per branch, and open a pull request against `main`. Fill in the template.
 3. **CI runs.** GitHub holds a first-time contributor's run until a maintainer approves it. The check is `ci` ([.github/workflows/ci.yml](.github/workflows/ci.yml)); run `python3 tools/check.py` first to see what it will say.
-4. **A maintainer reviews and merges.** A change to the trusted base, `.github/`, `tools/` or a rule of the project needs a `## Soundness` section, and the core team's review (see [GOVERNANCE.md](GOVERNANCE.md)). Answer review comments by changing the code or by saying why not. You stay the author.
+4. **A member of the core team reads and merges.** Your change is read whole first. Members merge their own once every check is green. A change to [the trusted base](#the-trusted-base), a member's too, needs a `## Soundness` section and the approval of a member who did not write it (see [GOVERNANCE.md](GOVERNANCE.md)). Answer review comments by changing the code or by saying why not. You stay the author.
 
 Nobody pushes to `main` directly, maintainers included.
 
@@ -111,7 +111,7 @@ The pull request check is `ci`: the repository's scripts, their tests, links, na
 
 ## The trusted base
 
-[THREAT_MODEL.md](rattle/docs/THREAT_MODEL.md) and [AnTT's README](antt/README.md#trusted-base) say what is trusted. [CODEOWNERS](.github/CODEOWNERS) lists the paths, and it is the one list. Changes to them need the core team's approval, and the PR description needs a `## Soundness` section saying why the change is sound. The `trusted-base` check fails without it. The paths are:
+[THREAT_MODEL.md](rattle/docs/THREAT_MODEL.md) and [AnTT's README](antt/README.md#trusted-base) say what is trusted. [CODEOWNERS](.github/CODEOWNERS) lists the paths, and it is the one list. Changes to them need the approval of a core team member who did not write them, and the PR description needs a `## Soundness` section saying why the change is sound. The `trusted-base` check fails without it. The paths are:
 
 - AnTT's kernels, core, elaborator, terms, formats and native extensions, its library (`antt/lib`), its tools and `devloop.sh`, `Cargo.lock` and the Rust toolchain pin
 - Rattle's program logic, standard library contracts, compiler front end and driver, bootstrap, Bazel rules and reference
