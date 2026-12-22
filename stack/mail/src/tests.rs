@@ -688,3 +688,29 @@ fn a_connection_whose_reply_was_not_understood_is_not_used_again() {
     let received = String::from_utf8_lossy(&handle.join().unwrap()).to_string();
     assert_eq!(received.matches("MAIL FROM").count(), 1, "{received}");
 }
+
+#[test]
+fn a_header_over_the_line_limit_is_folded_not_refused() {
+    // 120 recipients are about 3,000 bytes of To, and a subject of 2,000 non-ASCII characters is as long as
+    // that in encoded words: both are legal when folded, and unfold to the same value.
+    let to: Vec<String> = (0..120).map(|i| format!("user{i:04}@example.com")).collect();
+    let message = Message {
+        from: "a@example.com".into(),
+        to: to.clone(),
+        subject: "é".repeat(2000),
+        date: "Mon, 01 Jan 2024 12:00:00 +0000".into(),
+        text: Some("hi".into()),
+        ..Default::default()
+    };
+    let bytes = message.build().unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.split("\r\n").all(|line| line.len() <= 998), "a line over 998 bytes");
+    let head = text.split("\r\n\r\n").next().unwrap().replace("\r\n ", " ");
+    let line = head.split("\r\n").find(|l| l.starts_with("To: ")).unwrap();
+    assert_eq!(line, format!("To: {}", to.join(", ")));
+    // Folded lines never start a line with anything but a space.
+    assert!(text.contains("\r\n user0"));
+    // A stretch with no space in it cannot be folded and stays refused.
+    let unfoldable = Message { subject: "s".repeat(2000), ..message };
+    assert_eq!(unfoldable.build(), Err(MessageError::LineTooLong));
+}
