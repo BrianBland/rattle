@@ -1,6 +1,6 @@
 # What every pull request and every push to main must pass, in three jobs:
 #   ci      this repository's scripts and their tests, links, names, Windows paths, notes
-#   antt    AnTT's release build, and `antt check lib`: the proofs of its standard library
+#   antt    AnTT's release build, standard library proofs, and generated compiler reference
 #   stack   `stack/test.sh`: every crate of stack/, built with rustc alone, and its tests
 # Not run here yet, so a change to them says in its description what its author ran
 # (CONTRIBUTING.md): AnTT's own tests, and the Rattle compiler, its library and their proofs.
@@ -127,6 +127,10 @@ jobs:
           status=0
           ./target/release/antt check "$RUNNER_TEMP/false/src" || status=$?
           if [ "$status" != 1 ]; then echo "2 + 2 = 5 was not refused (exit status $status, expected 1)"; exit 1; fi
+      - name: Check the reference mounts against the compiler sources
+        run: bash ../rattle/reference/mounts/generate.sh --check
+      - name: Type-check the compiler's generated parser declarations
+        run: ./target/release/antt check --no-cache ../rattle/reference/mounts/syntax_types/src
 
   stack:
     name: stack/ builds, and its tests pass

@@ -535,7 +535,7 @@ fn init(args: &[String], mut out: Out) -> ExitCode {
             written.join(", ")
         ));
         out.line(format_args!(
-            "antt: how to fill them in: https://github.com/openrattleorg/rattle/tree/main/docs/templates/project-yaml"
+            "antt: how to fill them in: https://github.com/rattle-foundation/rattle/tree/main/docs/templates/project-yaml"
         ));
     } else if failed.is_empty() {
         out.line(format_args!("antt: every project note is already at {at}"));

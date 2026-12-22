@@ -77,7 +77,7 @@ class FakeGh:
             if self.no_user:
                 raise cargo_rattle.Refusal("gh-missing", "`gh` is not signed in")
             return json.dumps({"id": self.ident, "login": self.login})
-        if line == "api -X POST repos/openrattleorg/crates-index/forks":
+        if line == "api -X POST repos/rattle-foundation/crates-index/forks":
             return json.dumps({"full_name": "%s/crates-index" % self.login,
                                "owner": {"login": self.login}})
         if args[:2] == ["api", "repos/%s/crates-index" % self.login]:
@@ -97,7 +97,7 @@ class FakeGh:
         if args[:3] == ["api", "-X", "PUT"]:
             return "{}"
         if args[:2] == ["pr", "create"]:
-            return "https://github.com/openrattleorg/crates-index/pull/3\n"
+            return "https://github.com/rattle-foundation/crates-index/pull/3\n"
         raise AssertionError("unexpected gh call: %r" % args)
 
 
@@ -655,7 +655,7 @@ class Submit(Case):
             "api -X POST", "api", "api", "api", "api -X POST", "api -X PUT", "pr create"])
         # What it will do is on the screen before the first call to gh.
         self.assertIn("--submit: now, with your own GitHub login", self.gh.snapshots[0])
-        self.assertIn("1. fork openrattleorg/crates-index", self.gh.snapshots[0])
+        self.assertIn("1. fork rattle-foundation/crates-index", self.gh.snapshots[0])
         self.assertIn("4. open a pull request", self.gh.snapshots[0])
         # The file that is written is the old one, with the new line at its end.
         put = json.loads(self.gh.stdin[5])
@@ -668,11 +668,11 @@ class Submit(Case):
         self.assertIn("repos/me/crates-index/contents/packages/ht/http.json", calls[5])
         self.assertEqual(self.gh.refs[0][-3:], ["ref=refs/heads/add-http-0-2-0", "-f", "sha=c0ffee"])
         pr = self.gh.calls[6]
-        self.assertEqual(pr[pr.index("--repo") + 1], "openrattleorg/crates-index")
+        self.assertEqual(pr[pr.index("--repo") + 1], "rattle-foundation/crates-index")
         self.assertEqual(pr[pr.index("--head") + 1], "me:add-http-0-2-0")
         self.assertEqual(pr[pr.index("--title") + 1], "Add http 0.2.0")
         self.assertIn(line, self.gh.stdin[6])
-        self.assertIn("pull request: https://github.com/openrattleorg/crates-index/pull/3", out)
+        self.assertIn("pull request: https://github.com/rattle-foundation/crates-index/pull/3", out)
 
     def test_a_new_package_is_written_without_a_sha(self):
         folder = self.package()
@@ -819,16 +819,17 @@ class Network(unittest.TestCase):
         asked = []
         old = cargo_rattle.fetch
         cargo_rattle.fetch = lambda url, most, missing_ok=False: asked.append(
-            (url, missing_ok)) or None
+            (url, missing_ok)) or (b'{"schema": 1}' if url.endswith("/config.json") else None)
         self.addCleanup(setattr, cargo_rattle, "fetch", old)
-        index = cargo_rattle.IndexSource("https://crates.openrattle.org/index")
+        index = cargo_rattle.IndexSource("https://index.example.org/index")
         self.assertIsNone(index.read("packages/ht/http.json"))
-        self.assertEqual(asked, [("https://crates.openrattle.org/index/packages/ht/http.json", True)])
+        self.assertEqual(asked, [("https://index.example.org/index/packages/ht/http.json", True),
+                                 ("https://index.example.org/index/config.json", True)])
         self.assertIsNone(index.names())
 
     def test_the_default_index_is_the_repository_main(self):
         self.assertEqual(cargo_rattle.INDEX, "https://raw.githubusercontent.com/"
-                         "openrattleorg/crates-index/main/")
+                         "rattle-foundation/crates-index/main/")
 
 
 @unittest.skipUnless((REPO / ".github/scripts/crate_index.py").exists(),

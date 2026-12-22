@@ -109,7 +109,7 @@ cargo-rattle pack /path/to/stack/json                    # json-0.1.0.zip and it
 cargo-rattle publish /path/to/stack/json --index CHECKOUT # the index's entry; nothing is sent
 ```
 
-Upload the `.zip` as an asset of the release `v0.1.0` of `openrattleorg/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`; nothing else names it.
+Upload the `.zip` as an asset of the release `v0.1.0` of `rattle-foundation/rattle` (not GitHub's archive of the tag), then run the same `publish` with `--submit`. [cargo-rattle](cargo-rattle/README.md) says what is checked. To bump a crate, change `version` in its `Rattle.json`; nothing else names it.
 
 Three limits of the first packages, each with its cause:
 

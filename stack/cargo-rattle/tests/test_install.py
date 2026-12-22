@@ -371,8 +371,24 @@ class Failures(Case):
 
 
 class FromTheIndex(Case):
+    """No test here opens a connection: `fetch` serves a config.json (an index that exists), or
+    nothing (the index repository does not exist yet)."""
+
+    def serve(self, present):
+        asked = []
+
+        def fake_fetch(url, most, missing_ok=False):
+            asked.append(url)
+            return b'{"schema": 1}' if present else None
+
+        patch = mock.patch.object(cargo_rattle, "fetch", fake_fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return asked
+
     def test_a_name_is_refused_with_the_reason_and_builds_nothing(self):
         fake = self.fake()
+        self.serve(True)
         with _cwd(self.module):
             got, out, err = run_cargo_rattle("install", "http", "--root", str(self.root))
         self.assertEqual(got, 1, out + err)
@@ -380,8 +396,20 @@ class FromTheIndex(Case):
         self.assertEqual(fake.calls, [])
         self.assertFalse(self.root.exists())
 
+    def test_without_an_index_the_name_is_refused_in_one_plain_sentence(self):
+        fake = self.fake()
+        asked = self.serve(False)
+        got, _, err = run_cargo_rattle("install", "http")
+        self.assertEqual(got, 1, err)
+        self.assertIn("there is no package index yet", err)
+        self.assertIn("add --path DIR", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(asked, [cargo_rattle.INDEX + "config.json"])
+
     def test_name_at_version_is_read_and_refused_the_same_way(self):
         fake = self.fake()
+        self.serve(True)
         got, _, err = run_cargo_rattle("install", "http@0.1.0")
         self.assertEqual(got, 1)
         self.assertIn("cannot install http from the index yet", err)

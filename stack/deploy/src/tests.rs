@@ -3,7 +3,7 @@
 use crate::{actions, cloud_run, container_apps, ecs, eventbridge, fly, iac, kubernetes, oci_container, registry, schedule, App, CiDeploy, DeployError, Registry, RegistryError, Schedule, ScheduleError, static_site, EventBridgeSchedule};
 
 fn notes() -> App {
-    App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
+    App::new("notes", "ghcr.io/rattle-foundation/notes:1.0").unwrap()
 }
 
 #[test]
@@ -11,7 +11,7 @@ fn each_file_names_the_image_port_and_health_path() {
     let app = notes().port(9000).unwrap().health("/ready").unwrap();
     let files = [fly::fly_toml(&app), cloud_run::service_yaml(&app), kubernetes::manifest_yaml(&app)];
     for file in &files {
-        assert!(file.contains("ghcr.io/openrattleorg/notes:1.0"), "{file}");
+        assert!(file.contains("ghcr.io/rattle-foundation/notes:1.0"), "{file}");
         assert!(file.contains("9000"), "{file}");
         assert!(file.contains("path: \"/ready\"") || file.contains("path = \"/ready\""), "{file}");
     }
@@ -68,7 +68,7 @@ fn values_that_could_break_out_are_refused() {
 fn the_same_app_gives_the_same_fly_toml() {
     assert_eq!(
         fly::fly_toml(&notes()),
-        "app = \"notes\"\nprimary_region = \"iad\"\n\n[build]\n  image = \"ghcr.io/openrattleorg/notes:1.0\"\n\n[env]\n  PORT = \"8080\"\n\n\
+        "app = \"notes\"\nprimary_region = \"iad\"\n\n[build]\n  image = \"ghcr.io/rattle-foundation/notes:1.0\"\n\n[env]\n  PORT = \"8080\"\n\n\
          [http_service]\n  internal_port = 8080\n  force_https = true\n  auto_stop_machines = \"off\"\n  auto_start_machines = true\n  min_machines_running = 1\n\n\
          [http_service.concurrency]\n  type = \"requests\"\n  soft_limit = 200\n\n\
          [[http_service.checks]]\n  method = \"GET\"\n  path = \"/health\"\n  interval = \"15s\"\n  timeout = \"2s\"\n  grace_period = \"5s\"\n\n\
@@ -117,7 +117,7 @@ fn an_azure_app_is_written_as_the_command_reads_it() {
   template:
     containers:
     - name: \"notes\"
-      image: \"ghcr.io/openrattleorg/notes:1.0\"
+      image: \"ghcr.io/rattle-foundation/notes:1.0\"
       env:
       - name: \"PORT\"
         value: \"9000\"

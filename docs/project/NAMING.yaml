@@ -13,8 +13,8 @@ rust_names:
   - {"ours": "crate", "rust": "crate", "what": "One unit of code that compiles alone"}
   - {"ours": "package", "rust": "package", "what": "An archive of crates with one manifest"}
   - {"ours": "`Rattle.json`", "rust": "`Cargo.toml`", "what": "A package's manifest; JSON because Bazel's Starlark has no TOML reader"}
-  - {"ours": "`crates.openrattle.org`", "rust": "`crates.io`", "what": "The package index and its website"}
-  - {"ours": "`openrattleorg/crates-index`", "rust": "`rust-lang/crates.io-index`", "what": "The index repository"}
+  - {"ours": "the package index", "rust": "`crates.io`", "what": "The packages to find by name; a repository, with no website yet"}
+  - {"ours": "`rattle-foundation/crates-index`", "rust": "`rust-lang/crates.io-index`", "what": "The index repository"}
   - {"ours": "`crates.bzl`", "rust": "(none)", "what": "The Bazel extension that fetches packages"}
   - {"ours": "`std`", "rust": "`std`", "what": "The standard library"}
 words:
@@ -98,4 +98,4 @@ words:
 retired:
   - {"name": "buzztail", "instead": "`cargo rattle`, crates, `Rattle.json`, `crates.bzl`", "kept_only_in": ["rfcs/0000-packages.md", "docs/project/MISTAKES.yaml", ".github/scripts/test_naming.py"]}
   - {"name": "rattle-pkg", "instead": "`cargo rattle`", "kept_only_in": ["rfcs/0000-packages.md"]}
-  - {"name": "packages.openrattle.org", "instead": "`crates.openrattle.org`", "kept_only_in": []}
+  - {"name": "packages.openrattle.org", "instead": "`rattle-foundation/crates-index`", "kept_only_in": []}
