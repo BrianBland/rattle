@@ -4,10 +4,10 @@
 //! The part that touches the disk and the socket: each command, done.
 //!
 //! Every decision comes from the pure modules (`args`, `template`, `page`,
-//! `watch`);
-//! what stays here is making folders, reading and writing files, and
-//! listening.
+//! `package`, `watch`); what stays here is making folders, reading and writing
+//! files, listening, and running macOS's own signing and disk image tools.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::TcpListener;
@@ -20,6 +20,7 @@ use http::response::Response;
 use http::router::Router;
 use server::{Call, Handler};
 
+use crate::package;
 use crate::page;
 use crate::template;
 use crate::watch::{self, Snapshot};
@@ -202,7 +203,7 @@ pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
     }
     let source = dir.join(page::ASSETS);
     let manifest = if source.is_dir() {
-        let options = assets::Options { minify_css: true, minify_js: true };
+        let options = assets::Options { minify_css: true, minify_js: true, ..assets::Options::default() };
         assets::build_with(&source, &out.join(page::ASSETS), options).map_err(|e| format!("{e:?}"))?
     } else {
         Manifest::default()
@@ -232,4 +233,200 @@ pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
         fs::rename(&beside, &path).map_err(|e| shown(&path, e))?;
     }
     Ok(Bundled { out, pages: names, manifest })
+}
+
+/// What `package` is asked for.
+#[derive(Clone, Copy, Debug)]
+pub struct Package<'a> {
+    /// The program, already built.
+    pub program: &'a Path,
+    /// The settings (`package::Config`).
+    pub config: &'a Path,
+    /// The folder to write into.
+    pub out: &'a Path,
+    /// The identity to sign with, as the keychain names it. `None` signs for
+    /// this Mac only (ad hoc).
+    pub sign: Option<&'a str>,
+    /// Also write a disk image.
+    pub dmg: bool,
+}
+
+/// What `package` wrote.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Packaged {
+    pub app: PathBuf,
+    pub dmg: Option<PathBuf>,
+    /// False away from macOS, which alone can sign.
+    pub signed: bool,
+}
+
+/// Writes `NAME.app` into `out`, signed, and a disk image of it if asked.
+/// The app is made whole beside its place and then moved there, so a failure
+/// leaves the app that was there before.
+pub fn package(ask: &Package) -> Result<Packaged, String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    let mac = cfg!(target_os = "macos");
+    package::tools_here(mac, ask.dmg || ask.sign.is_some())?;
+    let text = fs::read_to_string(ask.config).map_err(|e| shown(ask.config, e))?;
+    let config = package::config(&text).map_err(|e| format!("{}: {e}", ask.config.display()))?;
+    let beside_config = ask.config.parent().unwrap_or(Path::new(""));
+    if !fs::metadata(ask.program).map_err(|e| shown(ask.program, e))?.is_file() {
+        return Err(format!("{}: not a program", ask.program.display()));
+    }
+    let program = ask.program.file_name().and_then(|n| n.to_str()).filter(|n| !n.chars().any(char::is_control));
+    let program = program.ok_or_else(|| format!("{}: its name is not plain text", ask.program.display()))?;
+
+    let app = ask.out.join(format!("{}.app", config.name));
+    // Only an earlier package of this same app is ever replaced.
+    let replaces = fs::symlink_metadata(&app).is_ok();
+    if replaces {
+        let plist = fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
+        if package::plist_id(&plist) != Some(&config.id) {
+            return Err(format!("{} is there and is not {}: move it away first", app.display(), config.id));
+        }
+    }
+    fs::create_dir_all(ask.out).map_err(|e| shown(ask.out, e))?;
+    let work = Work::new(ask.out)?;
+    let new = work.0.join(format!("{}.app", config.name));
+    let contents = new.join("Contents");
+    let resources = contents.join("Resources");
+    for folder in [&contents.join("MacOS"), &resources] {
+        fs::create_dir_all(folder).map_err(|e| shown(folder, e))?;
+    }
+    let put = |path: PathBuf, bytes: &[u8]| fs::write(&path, bytes).map_err(|e| shown(&path, e));
+    put(contents.join("Info.plist"), package::info_plist(&config, program).as_bytes())?;
+    if let Some(folder) = &config.resources {
+        let folder = beside_config.join(folder);
+        let whole = |path: &Path| fs::canonicalize(path).map_err(|e| shown(path, e));
+        if whole(&work.0)?.starts_with(whole(&folder)?) {
+            return Err(format!("{} would be copied into itself: write outside it", folder.display()));
+        }
+        copy_folder(&folder, &resources)?;
+    }
+    if let Some(icon) = &config.icon {
+        let path = beside_config.join(icon);
+        let png = fs::read(&path).map_err(|e| shown(&path, e))?;
+        put(resources.join(package::ICON), &package::icns(&png).map_err(|e| format!("{}: {e}", path.display()))?)?;
+    }
+    let inside = contents.join("MacOS").join(program);
+    fs::copy(ask.program, &inside).map_err(|e| shown(ask.program, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&inside, fs::Permissions::from_mode(0o755)).map_err(|e| shown(&inside, e))?;
+    }
+    if mac {
+        sign(&new, ask.sign)?;
+        tool("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), "--deep".as_ref(), new.as_ref()])?;
+    }
+    let mut dmg = None;
+    if ask.dmg {
+        let name = format!("{}-{}.dmg", config.name, config.version);
+        let image = work.0.join(&name);
+        disk_image(&work.0, &new, &config.name, &image)?;
+        if ask.sign.is_some() {
+            sign(&image, ask.sign)?;
+        }
+        dmg = Some((image, ask.out.join(name)));
+    }
+    // Everything that can fail for a reason of the app's own has been done.
+    if replaces {
+        fs::rename(&app, work.0.join("old")).map_err(|e| shown(&app, e))?;
+    }
+    if let Err(e) = fs::rename(&new, &app) {
+        if replaces {
+            let _ = fs::rename(work.0.join("old"), &app);
+        }
+        return Err(shown(&app, e));
+    }
+    if let Some((image, place)) = &dmg {
+        fs::rename(image, place).map_err(|e| shown(place, e))?;
+    }
+    Ok(Packaged { app, dmg: dmg.map(|(_, place)| place), signed: mac })
+}
+
+/// A folder of `package`'s own, removed with all in it when it is done or fails.
+struct Work(PathBuf);
+
+impl Work {
+    fn new(out: &Path) -> Result<Self, String> {
+        let path = out.join(format!(".package-{}", std::process::id()));
+        fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Work(path))
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Copies the files and folders of `from` into `to`, which is there. A link is
+/// refused: outside this machine it would point at nothing, or at the wrong file.
+fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    for entry in fs::read_dir(from).map_err(|e| shown(from, e))? {
+        let entry = entry.map_err(|e| shown(from, e))?;
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type().map_err(|e| shown(&path, e))?;
+        if kind.is_dir() {
+            fs::create_dir(&target).map_err(|e| shown(&target, e))?;
+            copy_folder(&path, &target)?;
+        } else if kind.is_file() {
+            // Finder's own notes about a folder.
+            if entry.file_name() != ".DS_Store" {
+                fs::copy(&path, &target).map_err(|e| shown(&path, e))?;
+            }
+        } else {
+            return Err(format!("{}: only files and folders can go into an app", path.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Signs an app or a disk image. A real identity also gets what Apple asks of
+/// an app before it will notarise it: the hardened runtime and a timestamp.
+fn sign(path: &Path, identity: Option<&str>) -> Result<(), String> {
+    let mut args: Vec<&OsStr> = vec!["--force".as_ref(), "--sign".as_ref(), identity.unwrap_or("-").as_ref()];
+    if identity.is_some() {
+        args.extend(["--options", "runtime", "--timestamp"].map(OsStr::new));
+    }
+    args.push(path.as_ref());
+    tool("/usr/bin/codesign", &args)
+}
+
+/// A compressed disk image that shows the app beside a link to the user's
+/// Applications folder, to drag it there.
+fn disk_image(work: &Path, app: &Path, volume: &str, image: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        let stage = work.join("image");
+        let shown = |e: io::Error| format!("{}: {e}", stage.display());
+        fs::create_dir(&stage).map_err(shown)?;
+        std::os::unix::fs::symlink("/Applications", stage.join("Applications")).map_err(shown)?;
+        let inside = stage.join(app.file_name().unwrap_or_default());
+        // Moved in and back, not copied: a copy could lose part of the signature.
+        fs::rename(app, &inside).map_err(shown)?;
+        let mut args: Vec<&OsStr> = ["create", "-quiet", "-format", "UDZO", "-fs", "HFS+", "-volname", volume, "-srcfolder"].map(OsStr::new).into();
+        args.extend([stage.as_os_str(), image.as_os_str()]);
+        let made = tool("/usr/bin/hdiutil", &args);
+        fs::rename(&inside, app).map_err(shown)?;
+        made
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (work, app, volume, image);
+        Err("a disk image needs macOS".into())
+    }
+}
+
+/// Runs one of macOS's own tools, by its full path so that no other program
+/// of that name is taken, and gives what it says if it fails.
+fn tool(program: &str, args: &[&OsStr]) -> Result<(), String> {
+    let done = std::process::Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
+    if done.status.success() {
+        return Ok(());
+    }
+    Err(format!("{program}: {}", String::from_utf8_lossy(&done.stderr).trim()))
 }

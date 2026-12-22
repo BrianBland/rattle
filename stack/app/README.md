@@ -1,6 +1,7 @@
 # app
 
-The `app` command creates, serves and bundles a web app (issue #264). It
+The `app` command creates, serves and bundles a web app (issue #264), and
+packages a desktop program as a macOS app (issue #355). It
 uses `files` to serve, `server` for the socket and `assets` for the hashed
 names. Standard library only.
 
@@ -10,6 +11,8 @@ app serve shop              # http://127.0.0.1:8000/ while you change it
 app serve shop --port 9000
 app bundle shop             # writes shop/dist/ to put on a host
 app bundle shop --out site
+app package target/shop --dmg   # writes dist/Shop.app and dist/Shop-1.0.dmg
+app completions zsh         # the script that completes all this in a shell
 ```
 
 An app's folder has its pages at the top (`index.html` and any other
@@ -33,11 +36,56 @@ An app's folder has its pages at the top (`index.html` and any other
   page that names a missing asset stops the bundle before any page is
   written. The bundle expects the site at the root of its host, as the
   import map names `/assets/`.
+- `completions bash|zsh|fish` prints a script (issue #1161) that completes the
+  commands, their options, folders and the shells' names. For bash, add
+  `eval "$(app completions bash)"` to `~/.bashrc`. For zsh, add
+  `eval "$(app completions zsh)"` to `~/.zshrc` after `compinit`. For fish,
+  write it to `~/.config/fish/completions/app.fish`.
+
+## A macOS app
+
+`app package PROGRAM` makes a program you have built into an app that opens from
+Finder. It reads `app.json` (or `--config FILE`), whose paths are from the folder
+it is in:
+
+```json
+{
+  "name": "Shop",
+  "id": "com.example.shop",
+  "version": "1.0",
+  "icon": "icon.png",
+  "resources": "files",
+  "macos": "13.0",
+  "copyright": "Copyright 2026 Example"
+}
+```
+
+The first three are required. The icon is a square PNG of 128, 256, 512 or 1024
+pixels; the files of `resources` go into `Contents/Resources`, which the program
+finds beside its own folder (`../Resources`); `macos` is the oldest version it
+runs on, 11.0 if not given. A key it does not know is an error.
+
+| Option | What |
+|---|---|
+| `--out OUT` | The folder to write into, `dist` if not given |
+| `--dmg` | Also a compressed disk image, the app beside a link to Applications |
+| `--sign IDENTITY` | Signs with this identity of your keychain, with the hardened runtime and a timestamp. Without it the app is signed for no one (ad hoc): it runs on your Mac, and others are warned |
+
+The app is made beside its place and moved there once it is whole and its
+signature checks, so a failure leaves the earlier app. Only an app with the same
+`id` is ever replaced. A link among the resources is refused.
+
+It does not send the app to Apple to be notarised, which others' Macs ask for
+before they open it without a warning, and it does not build the program or join two
+into one for both kinds of Mac (`lipo` does). On Linux and Windows it writes the
+app unsigned and refuses `--sign` and `--dmg`. Windows, Linux, Android and iOS
+packages are still to come.
 
 ## Library API
 
 The public modules declared in [`src/lib.rs`](src/lib.rs) are
-[`args`](src/args.rs), [`page`](src/page.rs), [`run`](src/run.rs),
+[`args`](src/args.rs), [`package`](src/package.rs), [`page`](src/page.rs), [`run`](src/run.rs),
+[`args`](src/args.rs), [`complete`](src/complete.rs), [`page`](src/page.rs), [`run`](src/run.rs),
 [`template`](src/template.rs), and [`watch`](src/watch.rs). The CLI is one
 caller; these modules can also be used directly. A small pure starting point
 is `args::parse`/`Command` and `template::valid_name`:
@@ -64,3 +112,5 @@ In a real browser: `python3 -B stack/app/test.py` serves a new app to
 headless Chrome, clicks its counter, then edits the page's text (the counter
 keeps its clicks, nothing reloads), its style sheet (swapped in place) and
 its shape (the page reloads).
+On a Mac: `python3 -B stack/app/package.py` packages a program, asks `codesign`,
+`plutil` and `sips` about the app, and runs it from its mounted disk image.

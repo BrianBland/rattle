@@ -11,10 +11,10 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | `src/svg.rs` | SVG: namespaces, SVG's camelCase names, `xlink:href` and the other prefixed names |
 | `src/markup.rs` | `markup!`: write a tree like HTML, with names checked by the compiler |
 | `src/html.rs` | HTML to `markup!` source, flagging what the markup cannot carry |
-| `src/i18n.rs` | Pure translation catalogs: locale selection, fallback and message-key fallback |
+| `src/i18n.rs` | Pure translation catalogs: locale selection, fallback, message-key fallback and value interpolation |
 | `src/format.rs` | Formatter: lays out every `markup!` in a Rust file, leaving what it cannot read as written |
-| `src/lint.rs` | Hook rules: reports `use_*` calls inside conditions, loops and closures, or after an early return |
-| `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook rules) |
+| `src/lint.rs` | Hook rules and server-only references: reports unsafe hook calls and calls to server-marked functions from unmarked callers |
+| `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook and server-only rules) |
 | `src/a11y.rs` | Accessible output: the accessibility tree (roles, names, states), keyboard focus order and a check for unnamed controls |
 | `src/tests.rs` | The properties below, checked on thousands of generated trees |
 
@@ -39,6 +39,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | Translated HTML compiles and renders back to the same page | `html::translated_html_compiles_and_renders_back_to_the_same_page` |
 | A catalog selects exact, language and fallback-locale messages | `i18n::catalog_selects_exact_language_and_fallback_locales` |
 | Locale names normalize and a missing message can fall back to its key | `i18n::catalog_normalizes_locale_names_and_replaces_messages` |
+| Placeholders fill in one pass, reorder per locale, keep unknown names and unescape `{{` / `}}` | `i18n::word_order_per_locale`, `i18n::unknown_placeholders_stay`, `i18n::values_are_not_rescanned`, `i18n::braces_escape` |
 | Unknown tags, bad or repeated attributes, unknown entities, stray and unclosed tags are flagged; the rest is kept | `html::unsupported_parts_are_flagged_and_the_rest_is_kept` |
 | A messy file formats to the frozen expected layout | `format::golden_files_format_to_their_expected_layout` |
 | Formatting every example twice changes nothing more and keeps every token | `format::formatting_every_example_twice_changes_nothing_and_keeps_its_tokens` |
@@ -47,6 +48,9 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | Each hook rule reports its example at the call, `markup!`'s `if` and `for` included | `lint::each_rule_reports_its_example_at_the_call` |
 | Hooks at the top of a function, nested functions, operators and look-alike names are not reported | `lint::clean_code_is_not_reported` |
 | A report has one `path:line:column:` line per finding, with its fix | `lint::a_report_has_one_editor_line_per_finding` |
+| Server-only calls from an unmarked caller are reported; local shadows, qualified paths and server callers stay clean | `lint::server_only_calls_are_reported_at_the_call`, `lint::server_only_clean_code_is_not_reported` |
+| Turbofish, const expressions, simple associated items and expression-start parenthesized calls are handled; complex headers and argument positions stay silent | `lint::server_only_parser_regressions_are_reported`, `lint::server_only_parser_regressions_are_clean` |
+| A server-only report has the rule and a fix | `lint::a_report_has_one_editor_line_per_finding` |
 
 These are tests today, not proofs. The files are in Rattle's Rust dialect (`.rs`), so the same source builds with Rattle and with rustc. Each property becomes a contract when its file is renamed to `.rt`, which needs a built Rattle compiler.
 
@@ -288,6 +292,48 @@ it reads standard input. A hook is known by its name, so run it on UI code:
 elsewhere `use_` may mean something else. A nested `fn` starts over, so a
 component defined inside a loop is checked on its own.
 
+### Server-only references
+
+The additional `server-only-code` rule recognizes a function marked with the
+same non-wasm server cfg used by the web renderer:
+
+```rust
+#[cfg(not(target_arch = "wasm32"))]
+fn load() -> String {
+    std::fs::read_to_string("secret.txt").unwrap()
+}
+
+fn view() {
+    let text = load(); // warning[server-only-code]
+}
+```
+
+The finding is at the call, not at the function definition. Mark the caller
+with the same cfg or move the call into a server-only function. A nested
+function inherits the cfg of the body containing it, so a server-only body can
+contain nested server helpers without warnings.
+
+This is deliberately a small, name-based source check. It recognizes the exact
+function attribute above, not every `cfg` form or a module-level marker. Only
+unqualified calls are resolved, using lexical free/local function items: a local
+`fn load()` shadows an outer server `load`. Where one block has two functions of
+the called name, as when `cfg` picks one for the server and one for `wasm32`, the
+call is reported only if both are server functions. Turbofish calls such as
+`load::<fn() -> bool>()` and the simple parenthesized form `(load)()` are
+recognized only at the start of an expression; a function item without a
+following call is not reported. `ignore(load)()` and other unresolved
+parenthesized forms are ignored. Functions directly inside a simple `impl` or
+`trait` do not mask a free function for a bare call, but blocks with complex
+headers (generics, `fn()`, `for`, etc.) are ignored entirely. Qualified paths
+such as `server::load()` and method calls are ignored rather than guessed.
+Nested parentheses are not resolved. Brace-delimited const expressions are
+skipped while finding function bodies. Imports, variables, macros, types, and
+other complex module/impl scopes are not fully resolved, so another binding can
+still make an unqualified call approximate; this is not a complete Rust parser. As with the renderer,
+`not(wasm32)` does not prove that every non-wasm target is a server. The rule
+does not strip code from a client build; the marker remains the build-time
+mechanism.
+
 ## Translations
 
 `i18n::Catalog` stores messages by locale and key. Lookup tries the requested
@@ -302,17 +348,22 @@ use ui::i18n::Catalog;
 let messages = Catalog::new("en")
     .with("en", "title", "Welcome")
     .with("en", "save", "Save")
+    .with("en", "greet", "Hello, {name}")
     .with("fr", "title", "Bienvenue");
 
 assert_eq!(messages.translate("fr-CA", "title"), Some("Bienvenue"));
 assert_eq!(messages.translate("fr", "save"), Some("Save"));
 assert_eq!(messages.text("de", "missing"), "missing");
+assert_eq!(messages.format("en", "greet", &[("name", "Ada")]), "Hello, Ada");
 ```
 
 `translate` returns `None` when no locale in the chain has the key, while
 `text` returns the key itself as a last resort. An empty translated message is
-kept, not treated as missing. This slice does not negotiate browser locales,
-choose plural forms or interpolate values. `Catalog` is pure: it does not
+kept, not treated as missing. `format` looks up the message as `text` does and
+fills `{name}` placeholders in a single pass: unmatched placeholders stay as
+written, inserted values are not scanned again, and `{{` / `}}` write literal
+`{` and `}`. This slice does not negotiate browser locales or choose plural forms.
+`Catalog` is pure: it does not
 subscribe to signals or rerender components. The low-level `Translations`
 signal API and the untested `Scope::reader` → `take_woken` → `Tree::wake`
 integration are described in [ui-state's Translations section](../ui-state/README.md#translations).

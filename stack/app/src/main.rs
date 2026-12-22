@@ -1,7 +1,9 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 //! `app new NAME`, `app serve [DIR] [--port N]`, `app bundle [DIR] [--out
-//! OUT]`: creates, serves and bundles a web app (the library explains each).
+//! OUT]`: creates, serves and bundles a web app; `app package PROGRAM` makes a
+//! macOS app (the library explains each). `app completions SHELL` prints the
+//! script that completes these in a shell.
 
 use std::path::Path;
 
@@ -21,6 +23,7 @@ fn main() {
     });
     match command {
         Command::Help => println!("{}", args::USAGE),
+        Command::Completions { shell } => print!("{}", app::complete::script(shell)),
         Command::New { name } => {
             let folder = app::run::create(Path::new("."), &name).unwrap_or_else(|e| fail(format!("{name}: {e}")));
             println!("created {}; next: app serve {name}", folder.display());
@@ -28,6 +31,22 @@ fn main() {
         Command::Serve { dir, port } => {
             if let Err(e) = app::run::serve(Path::new(&dir), port) {
                 fail(format!("{dir}: {e}"));
+            }
+        }
+        Command::Package { program, config, out, sign, dmg } => {
+            let ask = app::run::Package {
+                program: Path::new(&program),
+                config: Path::new(&config),
+                out: Path::new(&out),
+                sign: sign.as_deref(),
+                dmg,
+            };
+            let made = app::run::package(&ask).unwrap_or_else(|e| fail(e));
+            for path in [Some(&made.app), made.dmg.as_ref()].into_iter().flatten() {
+                println!("wrote {}", path.display());
+            }
+            if !made.signed {
+                println!("not signed: that needs macOS, and Macs with Apple silicon run only signed programs");
             }
         }
         Command::Bundle { dir, out } => {

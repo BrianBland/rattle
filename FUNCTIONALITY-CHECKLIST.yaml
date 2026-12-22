@@ -430,7 +430,7 @@ rows:
     test_file: stack/crypto/src/hmac.rs
     test_name: hmac_known_answers
     issue: 243
-    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq, tested (PR #385 by Zdgsd); its SHA-256 and HMAC-SHA-256 are proved equal to FIPS 180-4 and FIPS 198-1, the rest is not proved (#1037)."
+    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq, all tested (PR #385 by Zdgsd). SHA-256, SHA-384, SHA-512, HMAC-SHA-256, HKDF-SHA-256, PBKDF2-HMAC-SHA-256, ChaCha20 and Poly1305 are proved equal to FIPS 180-4, FIPS 198-1, RFC 5869, RFC 8018 and RFC 8439 (#1037); the rest is not proved."
     achieved_at: 2026-12-20
 
   # ------------------------------------------------------------------
@@ -455,8 +455,8 @@ rows:
     feature: "A language server for Rattle source in editors"
     rust: "rust-analyzer"
     openrattle: "No"
-    issue: 45
-    reason: "antt-lsp serves AnTT files; Rattle source has no server yet."
+    issue: 1163
+    reason: "stack/lsp shows the compiler's errors as you type and answers hover, go to definition and completion by name and scope. It knows no types, so it does not resolve methods, and it has no rename, references or code actions. antt-lsp serves AnTT files."
   - id: tool-antt-lsp
     area: tooling
     feature: "A language server for AnTT proofs"
@@ -710,6 +710,7 @@ rows:
     rust: "Rust UI libraries: desktop renderers"
     openrattle: "No"
     issue: 261
+    reason: "macOS done: stack/ui-desktop opens a native window with the system's web view, and stack/ui-desktop/test.py drives a real one. Windows and Linux are missing."
   - id: ui-mobile-renderer
     area: frontend
     feature: "A mobile renderer for iOS and Android"
@@ -885,7 +886,7 @@ rows:
     openrattle: "Yes"
     issue: 316
     origin: fork
-    evidence: [stack/ui-state/src/events.rs, stack/ui-state/src/events/data.rs]
+    evidence: [stack/ui-state/src/events.rs, stack/ui-state/src/events/data.rs, stack/ui-state/src/gestures.rs, stack/ui-web/src/typed.rs, stack/ui-web/src/ui.js]
     test_file: stack/ui-state/src/tests/event_data.rs
     test_name: every_event_type_reaches_its_handler_with_typed_data
     achieved_at: 2026-12-20
@@ -952,7 +953,7 @@ rows:
     rust: "Rust UI libraries: compile-time asset pipelines"
     openrattle: "No"
     issue: 323
-    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and scripts, and gives an import map for modules (stack/assets/test.py loads a built site in Chrome, checks minified sheets read the same there and minified scripts parse to the same syntax trees in Node); the compile-time check waits for build scripts (#232), and images are not built yet."
+    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and scripts, and gives an import map for modules (stack/assets/test.py loads a built site in Chrome, checks minified sheets read the same there and minified scripts parse to the same syntax trees in Node); with stack/image it writes each PNG and JPEG at the widths asked for, resized in linear light, with a srcset (test.py has Chrome pick the right copy; stack/image/test.py reads random files as Pillow does); the compile-time check waits for build scripts (#232), and AVIF is not built yet."
   - id: ui-css-modules
     area: frontend
     feature: "Scoped CSS modules with typed class names"
@@ -1269,7 +1270,7 @@ rows:
     rust: "Rust UI libraries: app bundlers"
     openrattle: "No"
     issue: 355
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "app package makes a signed macOS .app and a .dmg from a built program (stack/app/src/package.rs, stack/app/package.py); .msi, .deb, .apk, .ipa and notarising are missing."
   - id: ui-formatter
     area: frontend
     feature: "Formatter for markup inside the macro"
@@ -1483,7 +1484,7 @@ rows:
     rust: "quinn, h3"
     openrattle: "No"
     issue: 273
-    reason: "stack/http3 reads, writes and protects the packets of QUIC version 1 (RFC 9000, RFC 9001), compresses header fields with QPACK (RFC 9204, checked against Appendix B), and reads and writes the frames, settings, requests and responses of HTTP/3 (RFC 9114). Still missing: the connection (TLS handshake, streams, loss recovery, congestion control) and the server's UDP socket."
+    reason: "stack/http3 reads, writes and protects the packets of QUIC version 1 (RFC 9000, RFC 9001), compresses header fields with QPACK (RFC 9204, checked against Appendix B), reads and writes the frames, settings, requests and responses of HTTP/3 (RFC 9114), and finds lost packets and controls congestion (RFC 9002). Still missing: the connection (TLS handshake, streams) and the server's UDP socket."
   - id: server-websocket
     area: backend
     feature: "WebSockets"
