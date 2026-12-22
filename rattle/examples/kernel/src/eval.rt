@@ -53,11 +53,13 @@ pub struct RecordType {
     ghost invariant: { IsClosed ty × IsTelescope params fields },
 }
 
+#[derive(Clone)]
 pub struct Variable {
     pub ty: T,
     /// Of a `let`
     pub value: Option<T>,
-    /// No other variable of the item has the number
+    /// The number of the context that ends here. Two contexts of the item share it only if they have the same variables, with the same types and
+    /// values
     pub stamp: u64,
 }
 
@@ -139,8 +141,10 @@ pub struct Kernel {
     /// The head forms that were found, of the evaluation that unfolds nothing and of the one that does
     pub known: [HeadForms; 2],
     pub compared: Comparisons,
-    /// How many variables the item has had
+    /// How many contexts the item has had
     pub stamps: u64,
+    /// The stamps of the contexts that the item has had, by the stamp of the context before the last variable and the digest of its type
+    pub contexts: HashMap<(u64, u64), Vec<Variable>>,
     /// The items' terms at the levels that this item takes them at, by their place in memory. The items keep them there
     pub instances: HashMap<usize, Vec<(Vec<Level>, T)>>,
 }
@@ -156,17 +160,64 @@ struct HeadForm {
 
 /// Head forms by the place of the term in memory, so that a term which stands in several places is evaluated once.
 pub struct HeadForms {
-    found: HashMap<u64, HeadForm>,
+    found: HashMap<u64, Vec<HeadForm>>,
 }
 
 /// More are not kept.
 const MOST: usize = 1000000;
+
+/// So many head forms of one term are kept, under different assumptions or in different contexts.
+const PLACES: usize = 8;
 
 /// From so many steps on a head form is kept.
 pub const WORTH: u64 = 4;
 
 fn larger(a: u64, b: u64) -> u64 {
     if a < b { b } else { a }
+}
+
+/// Whether the atom says something of a variable before number `free`. An assumption tells what a variable is by those before it, so for a term
+/// whose variables are all before that number the other atoms are never looked at.
+fn matters(atom: &Atom, free: u32) -> bool {
+    match atom {
+        Atom::Equal(x, _) | Atom::Holds(x) => *x < free,
+        Atom::Symbol(_) => true,
+    }
+}
+
+fn most_free(ty: Option<&T>, a: &T, b: &T) -> u32 {
+    let mut free = if a.free < b.free { b.free } else { a.free };
+    if let Some(ty) = ty {
+        if free < ty.free {
+            free = ty.free;
+        }
+    }
+    free
+}
+
+/// The atoms that matter for terms with variables before number `free`.
+fn assumed_of(assumed: &[Atom], free: u32) -> Vec<Atom> {
+    let mut out = Vec::new();
+    for atom in assumed {
+        if matters(atom, free) {
+            out.push(*atom);
+        }
+    }
+    out
+}
+
+/// Whether these are the atoms that matter for terms with variables before number `free`.
+fn is_assumed(known: &[Atom], assumed: &[Atom], free: u32) -> bool {
+    let mut k = 0;
+    for atom in assumed {
+        if matters(atom, free) {
+            if k == known.len() || known[k] != *atom {
+                return false;
+            }
+            k += 1;
+        }
+    }
+    k == known.len()
 }
 
 fn place(t: &T) -> usize {
@@ -183,17 +234,23 @@ impl HeadForms {
     }
 
     fn get(&self, t: &T, stamp: u64, assumed: &[Atom]) -> Option<T> {
-        match self.found.get(&t.digest) {
-            Some(found) if found.stamp == stamp && found.assumed[..] == *assumed && is_same_text(&found.term, t, &mut LOOK.clone()) => Some(found.value.clone()),
-            _ => None,
+        for found in self.found.get(&t.digest)? {
+            if found.stamp == stamp && is_assumed(&found.assumed, assumed, t.free) && is_same_text(&found.term, t, &mut LOOK.clone()) {
+                return Some(found.value.clone());
+            }
         }
+        None
     }
 
     fn insert(&mut self, t: &T, stamp: u64, assumed: &[Atom], value: &T) {
         if self.found.len() >= MOST {
             self.clear();
         }
-        let _ = self.found.insert(t.digest, HeadForm { term: t.clone(), assumed: assumed.to_vec(), stamp, value: value.clone() });
+        let all = self.found.entry(t.digest).or_default();
+        if all.len() >= PLACES {
+            let _ = all.remove(0);
+        }
+        all.push(HeadForm { term: t.clone(), assumed: assumed_of(assumed, t.free), stamp, value: value.clone() });
     }
 }
 
@@ -262,6 +319,7 @@ impl Kernel {
             known: [HeadForms::new(), HeadForms::new()],
             compared: Comparisons::new(),
             stamps: 0,
+            contexts: HashMap::new(),
             instances: HashMap::new(),
         }
     }
@@ -291,18 +349,40 @@ impl Kernel {
         Ok(())
     }
 
+    /// One more variable. A context that the item has had before gets its stamp again, and with it what was found there.
+    fn enter_variable(&mut self, ty: &T, value: Option<&T>) {
+        let before = match self.context.last() {
+            Some(last) => last.stamp,
+            None => 0,
+        };
+        let known = self.contexts.entry((before, ty.digest)).or_default();
+        for variable in known.iter() {
+            let is_same_value = match (&variable.value, value) {
+                (Some(a), Some(b)) => is_same_text(a, b, &mut LOOK.clone()),
+                (None, None) => true,
+                _ => false,
+            };
+            if is_same_value && is_same_text(&variable.ty, ty, &mut LOOK.clone()) {
+                self.context.push(variable.clone());
+                return;
+            }
+        }
+        self.stamps += 1;
+        let variable = Variable { ty: ty.clone(), value: value.cloned(), stamp: self.stamps };
+        known.push(variable.clone());
+        self.context.push(variable);
+    }
+
     /// One more variable of this type.
     pub fn assume(&mut self, ty: &T) -> T {
         let x = free(self.context.len());
-        self.stamps += 1;
-        self.context.push(Variable { ty: ty.clone(), value: None, stamp: self.stamps });
+        self.enter_variable(ty, None);
         x
     }
 
     pub fn define(&mut self, ty: &T, value: &T) -> T {
         let x = free(self.context.len());
-        self.stamps += 1;
-        self.context.push(Variable { ty: ty.clone(), value: Some(value.clone()), stamp: self.stamps });
+        self.enter_variable(ty, Some(value));
         x
     }
 
@@ -458,7 +538,7 @@ impl Kernel {
             _ => false,
         };
         let is_same = found.stamp == self.stamp_of(ty, a, b) && is_same_text(&found.a, a, &mut LOOK.clone()) && is_same_text(&found.b, b, &mut LOOK.clone());
-        if is_at_type && is_same && found.assumed[..] == self.assumed[..] { Some(found.answer) } else { None }
+        if is_at_type && is_same && is_assumed(&found.assumed, &self.assumed, most_free(ty, a, b)) { Some(found.answer) } else { None }
     }
 
     pub fn note_comparison(&mut self, ty: Option<&T>, a: &T, b: &T, answer: bool) {
@@ -466,7 +546,7 @@ impl Kernel {
             self.compared.clear();
         }
         let stamp = self.stamp_of(ty, a, b);
-        let found = Comparison { ty: ty.cloned(), a: a.clone(), b: b.clone(), assumed: self.assumed.clone(), stamp, answer };
+        let found = Comparison { ty: ty.cloned(), a: a.clone(), b: b.clone(), assumed: assumed_of(&self.assumed, most_free(ty, a, b)), stamp, answer };
         let _ = self.compared.found.insert((a.digest, b.digest), found);
     }
 

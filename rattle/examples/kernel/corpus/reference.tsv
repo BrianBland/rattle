@@ -2296,6 +2296,7 @@ kernels/judge/tests/rules.core.antt	a865324486dd78656369511d4461437f365388362136
 tests/accept/ABuiltInName.core.antt	8af6e9c25fe841dec7753a937e56522d473b559ec443d7364ef9ff5efe988e31	accept	accept	accept	accept	0.00,0.01,0.01
 tests/accept/ABuiltInNamePastTheItem.core.antt	0916d85d7b4e9a3540a040d9aed6a41b43355f46cdbfc2cae3e167450aa077a7	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	bc61a87e13184d257a94e88540ce38bb197441368f70d46b89a17c661c813aad	accept	accept	accept	accept	0.00,0.01,0.01
+tests/accept/ACoercionAlongACompositeIsComputedOnce.core.antt	70be190fe900abdebf7dc76e7f87f9934a17ec00bfa8ea460d4ee09f5815f09d	accept	accept	accept	accept	0.02,0.02,0.02
 tests/accept/ACompositeInTheLargestUniverse.core.antt	38fce0c0ba702440b480d500622a25db2dc1258a867d9701cfb8b1b9591ec62c	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	b7f3123176fd09c05ff9e3255155677493c435703cf1a4b0fe2167c0154575c8	accept	accept	accept	accept	0.01,0.02,0.01
 tests/accept/ADeadTubeInAFaceAtAnotherType.core.antt	4052c02ee95fd23bce980188b0b0931a8ccaf2f75b92055a9ba2b92b672a99d0	accept	accept	accept	accept	0.01,0.02,0.02
@@ -2547,6 +2548,7 @@ tests/reject/ASymbolUnderAnExtensionTypesConjunction.core.antt	794810edcdd9cccb3
 tests/reject/ASystemOfATypeAndAFunctionTypeOverTheInterval.core.antt	3a954486e385ee279bd0475e55a8818a2e903eb61bf07e5677842f2097f657e7	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject TypeMismatch t	0.01,0.02,0.02
 tests/reject/ASystemOfATypeAndAPartialType.core.antt	65f156ddebe246f37490bd7611dcb2aefd967ab5b4427131a38a78459bf6e655	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject TypeMismatch t	0.01,0.02,0.03
 tests/reject/ATextThatBeginsIndented.core.antt	d58b50cab74d0cb2552a2a1aba1db72b1ed6f31ed7bf92122e06e50e25f9ea98	reject Parse -	reject Parse	reject Parse -	reject Parse -	0.00,0.02,0.02
+tests/reject/AVariableAfterAnotherLetIsAnother.core.antt	ff5e405c0f334b5bd01381f3367b1831b998afe7c23eb32a25d4fb70bb11763a	reject BoundaryMismatch t	reject BoundaryMismatch	reject BoundaryMismatch t	reject BoundaryMismatch t	0.01,0.02,0.02
 tests/reject/AVariableIsNoConstructor.core.antt	8cba4670d6e07da81d5d5acff8b261fc4dd46eecbcf5c31deec0be93d76dcdcd	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.01,0.02,0.02
 tests/reject/AnAppliedLetsTypeIsChecked.core.antt	653df802d56521634645805327afdcd586295ee2b6d7ea0a7f9a0506da56a62d	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject ExpectedType t	0.01,0.02,0.02
 tests/reject/AnAppliedLetsVariableIsGone.core.antt	9bf6a7ee85c4917fdcfe3058b5431f87d9a9a1435b8e2f5e2dc3a2eb59635788	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.01,0.02,0.02

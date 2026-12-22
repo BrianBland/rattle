@@ -12,7 +12,7 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 |---|---|
 | `src/` | The kernel, in Rattle's Rust dialect: a fault in it aborts, and an abort is no yes |
 | `cli/` | The program, `rattle-kernel` |
-| `corpus/` | What the two Rust kernels say of each fixture, and of 25,250 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
+| `corpus/` | What the two Rust kernels say of each fixture, and of 25,637 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
 | `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one that they can read: `native/` has some over modules of its own, and `library/` some whose items are partly refused |
 | `tools/` | The harness |
 | `specs/`, `proofs/` | The rules, transcribed in AnTT, and the proofs of the contracts in `src/` |
@@ -48,7 +48,7 @@ python3 tools/library.py KERNEL       # antt/lib, against antt-core
 python3 tools/library_mutants.py KERNEL COUNT SEED FILE...   # wrong versions of a library's items
 python3 tools/closures.py KERNEL FOLDER FILE.antt...   # modules with all that they rest on, one library
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
-python3 tools/controls.py BUILD       # plants each of 539 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 547 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -58,19 +58,21 @@ was added), one for each file that is not accepted by all.
 | | Files | Agrees: yes | Agrees: no | `unsupported` | Wrong no | Wrong yes |
 |---|---:|---:|---:|---:|---:|---:|
 | AnTT's fixtures and judge tests | 2,296 | 1,115 | 1,179 | 2 | 0 | 0 |
-| `tests/` | 338 | 73 | 265 | 0 | 0 | 0 |
-| Mutants | 25,250 | 3,516 | 21,715 | 19 | 0 | 0 |
+| `tests/` | 340 | 74 | 266 | 0 | 0 | 0 |
+| Mutants | 25,637 | 3,539 | 22,079 | 19 | 0 | 0 |
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 
-`controls.py` catches 522 of its 536 planted faults. The fourteen survivors change no answer:
+`controls.py` catches 530 of its 547 planted faults. The seventeen survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
 - The same holds of four faults in the comparison of two `cap`: their argument is one neutral term, whose type gives the composite.
 - Three wrong parts of a `vin` or a `box` that a Kan rule builds are never read: at the face where such a part counts, the type is another, and `coe` or `hcom` is computed anew there.
 - A β step that also opened a cube would meet none, since a cube has no function's type. (The proof of `src/steps.rt` does see this one.)
-- Typing need not count a constructor's fields, since the walk before it does.
+- Typing need not count a constructor's fields, since the walk before it does. Machine arithmetic is asked again after an operation's head is computed. No wrong answer is known from numbers whose
+  `suc` takes something else than a number, which are not given any arithmetic.
+- An answer about two terms need not keep what is assumed of a variable that only their type has: they have that type only under the assumption, so they are not compared at it without.
 - An item that `--library` refuses could stay in the tables, since its name is taken back and nothing else leads to it.
 
 `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
@@ -115,6 +117,10 @@ proved to give those types, and to build a record from the elements for its fiel
 
 `specs/Tables.antt` says what the kernel's tables hold: the type and the body of a definition, a record's type, and the types of a sort and its eliminator are closed terms, and each field of
 a record names only the parameters and the fields before it. It is an invariant of the tables' types, so no code can break it. This is about scope only, and says nothing of typing.
+
+Head forms and answers of conversion are kept for one item, and found again under the same context. A context has a number, which another gets only if its variables have the same types and
+values. A term is kept with those assumed equations that are about variables no later than its own: each equation says what a variable is by earlier ones, so the others are never looked at. This
+has no theorem. Fourteen of the planted faults are in it.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only

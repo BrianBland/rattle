@@ -324,6 +324,7 @@ impl Kernel {
         }
         self.compared.clear();
         self.instances = HashMap::new();
+        self.contexts = HashMap::new();
         self.assumed = Vec::new();
         match item {
             Item::Definition(levels, ty, body) => {
