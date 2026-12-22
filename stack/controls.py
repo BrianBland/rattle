@@ -8100,6 +8100,9 @@ CONTROLS = [
     ("app", "app/src/doctor.rs",
      "None if stuck.is_some() =>", "None if false =>",
      "doctor_says_which_program_hangs"),
+    ("ui", "ui/src/tests/editor.rs",
+     "windows && error.kind()", "windows || error.kind()",
+     "editor::a_missing_node_is_no_failure_on_windows_only"),
 ]
 
 
