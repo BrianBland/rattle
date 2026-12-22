@@ -1,0 +1,78 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What tools/report.py reads of a verdict. A `validated` here is no claim yet: the report makes one from the verdict
+-- itself, with `validated-says`, and AnTT has to admit it.
+from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.String use String
+from RattleClauses.Check use
+    Difference, Reason, Unlike, Unlike_limit, Verdict, in_ends, in_ensures, in_panics, in_requires, extra, later,
+    mismatch, missing, other_binders, other_limit, other_name, other_states, unvalidated, validated
+from RattleClauses.Examples use Example, Example_of
+from RattleClauses.Functions use Marks
+from RattleClauses.Meaning use Types, Value, Values
+from RattleClauses.Syntax use Binders, Clause, Contract, Limit, Named, Sort, bool, list, nat, parameter, shared, unique, unit
+from RattleClauses.Words use Text
+from RattleGenerated.Prelude use Bool, ⊤
+from std.List use List, [], ◌∷◌
+
+pub data Shown : Type 0 where
+  number : ℕ → Shown
+  truth : Bool → Shown
+  nothing : Shown
+  and_then_also : Shown → Shown → Shown
+
+pub data Place : Type 0 where
+  more_clauses fewer_clauses another_name another_limit : Place
+  -- The values of the result, if the clause has it, and of the parameters in order.
+  at_values : Shown → Place
+
+pub data Summary : Type 0 where
+  agrees : Summary
+  differs : (keyword : String) → Place → Summary
+  has_other_binders : Summary
+  is_left_out : Reason → Summary
+
+abbrev pub show : (s : Sort) → Value Example s → Shown
+show nat n = number n
+show bool b = truth b
+show unit _ = nothing
+show (parameter _) n = number n
+show (list s) [] = nothing
+show (list s) (x ∷ xs) = and_then_also (show s x) (show (list s) xs)
+show (shared s) r = show s r.now
+show (unique s) r = and_then_also (show s r.old) (show s r.new)
+
+abbrev pub show_all : (Γ : Binders) → Values Example Γ → Shown
+show_all [] _ = nothing
+show_all (s ∷ Γ) v = and_then_also (show s v.0) (show_all Γ v.1)
+
+abbrev pub show_example : {Γ : Binders} {c d : Clause Γ} → Example_of c d → Place
+show_example {Γ} e = at_values (show_all Γ e.0)
+
+abbrev pub place : {Γ : Binders} {cs ds : List (Named Γ)} → Unlike cs ds → Place
+place missing = fewer_clauses
+place extra = more_clauses
+place (other_name _) = another_name
+place (other_states e) = show_example e
+place (later u) = place u
+
+abbrev pub limit_place : {Γ : Binders} {a b : Limit Γ} → Unlike_limit a b → Place
+limit_place (other_limit e) = show_example e
+limit_place _ = another_limit
+
+abbrev pub summarize : {crate : Marks} {text : Text} {Γ : Binders} {s : Sort} {theirs : Contract Γ s} →
+    Verdict crate text theirs → Summary
+summarize (validated _ _) = agrees
+summarize (mismatch _ (in_requires u)) = differs "requires" (place u)
+summarize (mismatch _ (in_ensures u)) = differs "ensures" (place u)
+summarize (mismatch _ (in_ends u)) = differs "total_if" (limit_place u)
+summarize (mismatch _ (in_panics u)) = differs "panics_only_if" (limit_place u)
+summarize (other_binders _) = has_other_binders
+summarize (unvalidated why) = is_left_out why
+
+-- The type that each type parameter stands for, where there are several.
+abbrev pub given : List {1} (Type 0) → Types
+given [] _ = ⊤
+given (T ∷ _) zero = T
+given (_ ∷ Ts) (suc n) = given Ts n

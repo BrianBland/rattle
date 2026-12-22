@@ -11,6 +11,7 @@ This checks that the contract which AnTT is given for a function is the one that
 | `src/Words.antt`, `src/Expressions.antt`, `src/Clauses.antt` | The reader of a clause: its words, how they group, and what they say. Each result comes with a derivation in a relation that states the rules (`Splits`, `Reads`, `Denotes`, `States`) |
 | `src/Functions.antt` | The reader of a function: `Item crate text Γ s c` says that the text is a function with the contract `c`. The tree comes from the language's own grammar, `Rattle.syntax.specs.Grammar.file` |
 | `src/Texts.antt`, `src/Chain.antt` | The text of each of the 25 functions, and for each that it says what the compiler stated, for all arguments |
+| `src/Compare.antt`, `src/Examples.antt`, `src/Check.antt` | The checker. `check_clauses` gives `validated` with a proof that both sides state the same, `mismatch` with values where they differ, or `unvalidated` with a reason. `validated-says` is what the first one means |
 | `controls/` | Readings with one mistake in each, which AnTT has to refuse. A few still mean the same as the text, such as `other + self` for `self + other`. They are refused because AnTT doesn't compute one to the other |
 | `crates/shapes` | Functions with shapes that are rare in the library |
 | `data/` | The compiler's kernel terms, as `antt print` shows them, and the census of the library's clauses |
@@ -24,15 +25,42 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 | `$ANTT check --no-cache src` | Every declaration is admitted |
 | `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
 | `tools/controls.sh` | `429 of 429 planted bugs refused`, and `392 of 392 wrong texts refused`. Each wrong text can still be read, which AnTT checks too. 67 harmless edits are admitted, and 186 texts of forms that are left out are not read |
+| `tools/mutate.sh core TERMS` | The counts for core below, and `2054 of 2054 mutants of 127 functions refused` |
+| `tools/report_test.sh` | `2 of 2 edited statements found` |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
 After an edit of `src/Readings.antt`, run `tools/controls.py write`. After one of a covered function's text, run `tools/texts.py src/Texts.antt`, `tools/chain.py src/Chain.antt` and `tools/text_controls.py write`.
 
-To print a crate's terms again, build its contracts alone:
+`TERMS` is a new folder that `tools/print_terms.sh core TERMS` fills. To build a crate's contracts alone:
 
     bazel build --aspects=//reference/clauses:contracts.bzl%contracts --output_groups=contracts //library/core:core
 
 Then give what `antt print` shows of each `Rattle-core-contracts*.oantt` in `core.contracts.cache` to `tools/extract.py`.
+
+## The library's core
+
+`tools/report.sh core` finds one of three outcomes for each of the 7,984 functions with a clause, where each copy that a macro makes of a function counts:
+
+| Outcome | Functions |
+|---|---|
+| validated: AnTT admits that its text says the compiler's statement | 127 |
+| mismatch | 0 |
+| unvalidated | 7,857 |
+
+So 1.6% are covered. The first thing that stands in the way is mostly a method of a trait's `impl`, which has the trait's clauses (3,685), a bound's methods (1,746), a type of the crate (903) or a signed integer (733).
+
+The mutants change the compiler's term in one place each. For 1,821 of them the checker gives values where the clauses differ, or another form. It leaves 233 undecided, most of which mean the same, such as `b ≡ a` for `a ≡ b`. None is validated.
+
+## Using the checker
+
+The compiler's driver doesn't run this. To have a verdict on a function, give `check_clauses` these:
+
+- the marks of its crate (`is_total` and `never_panics`, of `#![total]` and `#![never_panics]`)
+- the function's text in UTF-8, alone or within its `impl`, after macros are expanded
+- the statement that the compiler emits, as a `Contract`. `deep_contract` in `tools/statements.py` makes one from the kernel's term
+- numbers to try for a counterexample. They have no part in `validated`
+
+Then `validated-says` turns the verdict into the claim about the compiler's own statement, if that equals `statement` of the `Contract` by `refl`. `tools/report.py` writes all of this for a crate.
 
 ## What it means
 
@@ -57,6 +85,6 @@ A line break counts as a space. AnTT's layout would end a term at a line that is
 - The compiler binary that wrote the terms, and `antt print`.
 - `tools/compare_statements.py`. Its head lists the rewrites that it makes. One replaces a level variable by 0, and one leaves out `these-ghosts` and `this-call`, which it checks are unused. `tools/statements_to_antt.py` isn't trusted, since its result is compared.
 - That the `-requires`, `-ensures`, `-total_if` and `-panics_only_if` of a function are what its contract is built from. The record `NAME-contract` is not read.
-- `tools/texts.py`, which cuts a function out of its file and writes a macro's type for `$T`. That the compiler expands the macro so is not checked.
+- `tools/texts.py`, which finds a function by the name that the compiler gives it, cuts it out of its file and writes a macro's type for `$T`. That the compiler expands the macro so is not checked.
 - The rules of `src/Functions.antt` that no relation states apart from the reader: the sort of each type, how clauses are named, and what a mark means. `char` and the unsigned types are `nat`, and `RefSlice` and `MutSlice` are core's.
 - The logic's definitions, which both sides use.

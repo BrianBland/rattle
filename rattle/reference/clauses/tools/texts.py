@@ -61,6 +61,65 @@ def cut(name):
     text = found[0].replace('$T', ty) if ty else found[0]
     return path, text
 
+PRIMITIVES = ('u8', 'u16', 'u32', 'u64', 'u128', 'usize', 'i8', 'i16', 'i32', 'i64', 'i128', 'isize', 'f32', 'f64',
+              'bool', 'char')
+
+def slug(owner):
+    """`MutSlice-a-T` for `impl<'a, T> MutSlice<'a, T> {`, as the compiler names an `impl` of no trait."""
+    head = re.sub(r'^impl\b', '', owner.strip()).rstrip('{').split(' where')[0].strip()
+    if head.startswith('<'):
+        depth = 0
+        for k, c in enumerate(head):
+            depth += (c == '<') - (c == '>')
+            if not depth:
+                head = head[k + 1:].strip()
+                break
+    return '-'.join(re.findall(r'\w+', head))
+
+class Crate:
+    """Every function in a crate's source, by the name that the compiler gives it."""
+    def __init__(self, root):
+        self.found = {}
+        for folder, _, files in sorted(os.walk(root)):
+            for file in sorted(files):
+                if file.endswith('.rt'):
+                    path = os.path.relpath(os.path.join(folder, file), root)
+                    self.read(os.path.join(folder, file), re.sub(r'(^|/)(lib|mod)$', '', path[:-3]).replace(os.sep, '-'))
+
+    def read(self, path, module):
+        lines = open(path, encoding='utf-8').read().split('\n')
+        for at, line in enumerate(lines):
+            m = re.match(r'( *)(?:pub(?:\([^)]*\))? )?(?:const )?(?:unsafe )?fn (\w+)', line)
+            if not m:
+                continue
+            outer = [k for k in range(at) if lines[k] and indent(lines[k]) < indent(line)]
+            above = outer[-1] if outer else None
+            owner = lines[above].strip() if outer and lines[above].strip().startswith('impl') else ''
+            if owner and not owner.endswith('{'):
+                continue  # A head of several lines, which has a `where` and isn't covered.
+            if not owner and any(re.match(r' *(pub )?(mod|trait) ', lines[k]) for k in outer[-1:]):
+                continue
+            start = at
+            while start and re.match(r'\s*(#\[|///)', lines[start - 1]):
+                start -= 1
+            end = next((k for k in range(at, len(lines)) if lines[k] == m[1] + '}'), None)
+            if end is None or owner and re.match(r'\s*(#\[|///)', lines[above - 1]):
+                continue
+            text = '\n'.join(lines[start:end + 1]) + '\n'
+            if owner:
+                text = lines[above] + '\n' + text + ' ' * indent(lines[above]) + '}\n'
+            for ty in PRIMITIVES if '$T' in text else (None,):
+                own = text.replace('$T', ty) if ty else text
+                name = '-'.join(it for it in (module, 'impl-' + slug(owner.replace('$T', ty or '')) if owner else '', m[2]) if it)
+                self.found.setdefault(name, []).append(own)
+
+    def text(self, name):
+        """The text, or None and why. The compiler numbers the second `impl` of one head: `impl-usize-2-to_le`."""
+        found = self.found.get(name) or self.found.get(re.sub(r'-\d+(-\w+)$', r'\1', name)) or []
+        if len(set(found)) != 1:
+            return None, 'several functions of this name' if found else 'no function of this name'
+        return found[0], None
+
 def names():
     readings = open(os.path.join(HERE, '../src/Readings.antt'), encoding='utf-8').read()
     return re.findall(r'^(\S+) = record \{$', readings, re.M)

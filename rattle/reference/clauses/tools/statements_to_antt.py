@@ -54,4 +54,5 @@ def main():
     with open(out, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
 
-main()
+if __name__ == "__main__":
+    main()

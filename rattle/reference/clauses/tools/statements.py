@@ -247,3 +247,84 @@ def statement(contracts, function):
     return Statement(function, inputs, outputs[-1][1], requires, ensures,
                      limit(contracts, function, 'total_if', inputs),
                      limit(contracts, function, 'panics_only_if', inputs))
+
+# The same as a `Contract` of src/Syntax.antt. Not trusted: what is written here is claimed equal to the `Statement`.
+
+DEEP = {
+    'Prim.Native.Nat.◌+◌': 'plus', 'Prim.Native.Nat.◌-◌': 'minus', 'Prim.Native.Nat.◌*◌': 'times',
+    'Prim.Native.Nat.◌/◌': 'over', 'Prim.Native.Nat.◌%◌': 'rest', 'Prim.Native.Nat.◌^◌': 'power',
+    'Prim.Native.Nat.min': 'least', 'Prim.Native.Nat.max': 'greatest', 'Prim.Native.Nat.◌<◌': 'less',
+    'Prim.Native.Nat.◌≤◌': 'at_most', 'RattleGenerated.Prelude.◌>◌': 'greater',
+    'RattleGenerated.Prelude.◌≥◌': 'at_least', 'std.Logic.◌⊎◌': 'either',
+}
+PRODUCTS = {2: 'both', 3: 'three', 4: 'four'}
+
+def sort_text(text, parameters):
+    """The sort of a type that `type_text` wrote."""
+    simple = {'ℕ': 'nat', 'Bool': 'bool', '⊤': 'unit'}
+    if text in simple:
+        return simple[text]
+    if text in parameters:
+        return f'parameter {parameters.index(text)}'
+    kind, rest = text.split(' ', 1)
+    return f'{({"List": "list", "RefValue": "shared", "MutValue": "unique"})[kind]} ({sort_text(rest[1:-1] if rest[0] == "(" else rest, parameters)})'
+
+def deep_text(x, places, known, parameters):
+    """A `Term` or a `Clause` for what `term_text` can read."""
+    go = lambda it: f'({deep_text(it, places, known, parameters)})'
+    if isinstance(x, str):
+        return 'variable ' + places[x.split('@')[0]]
+    if x[0] == 'lit':
+        return f'number {numeral(x[2])}'
+    if x[0] == 'con':
+        return 'truth true' if x[3] == '"std.Bool.true"' else 'truth false'
+    if x[0] == '.':
+        return f'{x[2]}_of {go(x[1])}'
+    if x[0] == 'Sg':
+        if len(x) - 1 not in PRODUCTS:
+            raise Unknown('a product of more than four')
+        return PRODUCTS[len(x) - 1] + ''.join(f' {go(part[1])}' for part in x[1:])
+    if x[0] == 'Pi':
+        return f'implies {go(x[2])} {go(x[3])}'
+    function, arguments = spine(x)
+    name = head(function)
+    if name in DEEP and len(arguments) == 2:
+        return f'{DEEP[name]} {go(arguments[0])} {go(arguments[1])}'
+    if name == 'native.List.length':
+        return f'length_of {go(arguments[1])}'
+    if name in PATHS:
+        sort = sort_text(type_text(arguments[0], known), parameters)
+        return f'{"equal" if PATHS[name] == "◌≡◌" else "differ"} ({sort}) {go(arguments[1])} {go(arguments[2])}'
+    if name == 'RattleGenerated.Prelude.⊤':
+        return 'always'
+    if x[0] == '⊥' or name and name.endswith('.⊥'):
+        return 'never'
+    raise Unknown(f'term {name or x[0]}')
+
+def deep_clause(contracts, name):
+    binders, body = definition(contracts, name)
+    kept, known = bound(binders)
+    parameters = [it for it, text in kept if text == 'Type 0']
+    values = [it for it, text in kept if text != 'Type 0']
+    if values[-1:] == ['result']:
+        values = ['result'] + values[:-1]
+    places = {it: '(next ' * k + 'here' + ')' * k if k else 'here' for k, it in enumerate(values)}
+    return deep_text(without_self(body), places, known, parameters)
+
+def deep_contract(contracts, it):
+    """(the sorts of the binders, the sort of the result, the `Contract`) of a function that `statement` has read."""
+    parameters = [name for name, text in it.binders if text == 'Type 0']
+    sorts = [sort_text(text, parameters) for _, text in it.binders if text != 'Type 0']
+    def named(keyword, parts):
+        return '[ ' + ', '.join(
+            'record { name = "%s"; states = %s }' % (label, deep_clause(contracts, f'{it.name}-{keyword}-{label or "as-written"}'))
+            for label, _ in parts) + ' ]' if parts else '[]'
+    def marked(keyword, text):
+        if text.startswith(('Never', 'Trivial')):
+            return 'unsaid'
+        if text.endswith('Of []'):
+            return 'by_mark'
+        return f'by_clause ({deep_clause(contracts, f"{it.name}-{keyword}-as-written")})'
+    contract = (f'record {{ requires = {named("requires", it.requires)}; ensures = {named("ensures", it.ensures)}; '
+                f'ends = {marked("total_if", it.ends)}; panics = {marked("panics_only_if", it.panics)} }}')
+    return ('[ ' + ', '.join(sorts) + ' ]' if sorts else '[]'), sort_text(it.result, parameters), contract
