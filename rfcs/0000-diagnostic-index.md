@@ -45,7 +45,7 @@ One UTF-8 JSON object per completed producer call. The adapter returns it separa
 
 | Field | Meaning |
 |---|---|
-| `schema` | Exact string `openrattle.diagnostics/1` |
+| `schema` | Exact string `rattle.diagnostics/1` |
 | `tool` | `antt` or `rattle` |
 | `exit_status` | The observed nonnegative process exit code |
 | `verdict` | The producer's original verdict string, or null when it has none |

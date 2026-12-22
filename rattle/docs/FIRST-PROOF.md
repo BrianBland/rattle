@@ -2,6 +2,8 @@
 
 This page takes you from the download to a function that the compiler has proved, in about fifteen minutes. You need to know a little Rust. You do not need to have seen a proof.
 
+This page is for Rattle: you prove a Rust-like function with the compiler. To learn AnTT, the proof language, with no compiler, see [Your first proof in AnTT](../../antt/docs/first-proof.md).
+
 A normal compiler checks that your code is well formed. Rattle can also check that your code does what you say it does, for every input and not only the ones you tried. You say it in a contract, a promise written above the function. Rattle's checker reads the code and the contract, and answers yes or no.
 
 Each command and each output below was run on a clean Ubuntu 24.04 with no network. Your paths and times will differ. A line that is only `...` means that lines were left out here. Links lead to files of the repository on GitHub, and not into the download.
@@ -16,18 +18,18 @@ Windows can compile and run Rattle, but it cannot prove yet. [The last section](
 
 ## 1. Unpack the download
 
-Download `rattle-prove-x86_64-linux.tar.gz` from the [releases page](https://github.com/rattle-foundation/rattle/releases) of the project. The page lists its sha256 checksum. Compute yours and compare the two:
+Download `rattle-x86_64-linux.tar.gz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
 
 ```console
-$ sha256sum rattle-prove-x86_64-linux.tar.gz
-<sha256>  rattle-prove-x86_64-linux.tar.gz
+$ sha256sum rattle-x86_64-linux.tar.gz
+<sha256>  rattle-x86_64-linux.tar.gz
 ```
 
 If the numbers differ, stop and download again. Unpack the archive. It is 3.2 GB when unpacked, so unpacking and checking take a few minutes, and the check prints nothing until it is done. It holds the compiler, the standard library and the proof kit, which are the proofs that the compiler's own library needs. A second file inside, `SHA256SUMS`, lists the checksum of every file. Check them, then put the folder on your `PATH`:
 
 ```console
-$ tar xzf rattle-prove-x86_64-linux.tar.gz
-$ cd rattle-prove-x86_64-linux
+$ tar xzf rattle-x86_64-linux.tar.gz
+$ cd rattle-x86_64-linux
 $ sha256sum --check --quiet SHA256SUMS
 $ export PATH="$PWD:$PATH"
 $ cd ..
@@ -67,6 +69,8 @@ fn double(x: u8) -> u8
     x + x
 }
 
+// `main` prints, so it needs `#[unconfined]`: it may do output, and no contract speaks for it.
+#[unconfined]
 fn main() {
     println!("Hello, Rattle! Twice 21 is {}.", double(21));
 }
@@ -77,13 +81,34 @@ This is Rust with two additions. The contract of `double` has two clauses:
 - `requires { x < 128 }` is what a caller must make true. The function may assume it.
 - `ensures { result ≡ x + x }` is what the function promises. `result` is the return value, and `≡` means "equals". The braces hold a statement in AnTT, the language that Rattle's checker uses. It never runs.
 
-`#[total]` says that `double` never panics and always returns.
+`#[total]` says that `double` never panics and always returns. `#[unconfined]` on `main` is explained in the next section.
 
 ## 3. Prove it
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
+     Proving hello v0.1.0 (.)
+     Proving the program `hello` as a whole
+      Proved `hello` (5 steps, 4.0s)
+        Made the proved program target/prove/bin/hello
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
+$ target/prove/bin/hello
+Hello, Rattle! Twice 21 is 42.
+```
+
+`Proved` appears only when every step ran and passed. The `note` after it is important, and the section [What a yes says](#what-a-yes-says) comes back to it.
+
+`new` wrote two things for this, and `prove` needs both:
+
+- `proofs/Lib.antt` holds one line, `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`. It turns on the default tactic: a program that tries to prove every goal of your contracts. Without it, you answer each goal by hand in `proofs/`.
+- `#[unconfined]` above `main`. A function without a mark may not do input or output, and `println!` writes to the screen. `#[unconfined]` says that a function may do IO. Its contract can then say nothing about what it does, so `main` has none.
+
+To see what the checker says without them, take them away: move `proofs/Lib.antt` aside and delete the `#[unconfined]` line. `prove` then stops with two errors. Here is the first, shortened:
+
+```console
+$ cargo rattle prove
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving hello v0.1.0 (.)
 error: `double` has goals that proofs/ doesn't answer
  --> src/main.rt:4:1
@@ -114,57 +139,21 @@ error: the function around this uses `std::fmt::printing::output::impl-Arguments
     mark the function `#[unconfined]`
 
 found 2 errors
+help: make proofs/Lib.antt with the line `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`
+help: put `#[unconfined]` above the function that the error names (a package from `cargo rattle new` marks `main` so): it may then print, and no contract speaks for it
 error: the theorem of `hello` failed, so nothing is proved
 ```
 
-That is a refusal, and it is the normal first answer. It has two errors. Read the first one. The lines of symbols in it (`ThisCall`, `⟦ ⟧`, `κ` and so on) are the checker's notes of what it knows. You can skip them for now.
+That is a refusal, and the normal answer to a package that lacks something. Read the first error. The lines of symbols in it (`ThisCall`, `⟦ ⟧`, `κ` and so on) are the checker's notes of what it knows. You can skip them for now.
 
 - `double has goals that proofs/ doesn't answer` says where the checker stopped. A goal is a fact that must be true for your code to be correct. The checker finds the goals by reading the code. You or a tactic have to prove them.
 - `this-call`, `args`, `requires` and `ranges` are what the checker already knows at that point. The checker knows that `x` is below 128 because of your `requires`, and that it is below 2^8 because it is a `u8`.
 - `goal overflow_add-result` asks whether `x + x` fits in a `u8`. This is the check that a normal build skips. The `requires` is there for this goal: `x` is below 128, so `x + x` is below 256.
 - `goal returns` asks whether the result is `x + x`. That is the `ensures` clause.
-- `proofs/ doesn't answer` means that the folder `proofs/` holds no proof of these goals. There is no such folder yet.
-- The next lines tell you what to do. The easy way is a default tactic, a program that tries to prove every goal. The line to turn it on is printed, so copy it. The lines after `or answer each goal` show how to prove a goal by hand. You do not need them on this page.
+- `proofs/ doesn't answer` means that the folder `proofs/` holds no proof of these goals.
+- The next lines tell you what to do. The easy way is the default tactic, and its line is printed. The lines after `or answer each goal` show how to prove a goal by hand. You do not need them on this page.
 
-The second error is about `main`. A function without a mark may not do input or output, and `println!` writes to the screen. The compiler names the fix: `#[unconfined]` says that a function may do IO. Its contract can then say nothing about what it does.
-
-Make both changes. Use any editor, or the shell. The first is a new folder `proofs` and a file in it:
-
-```console
-$ mkdir proofs
-```
-
-<!-- file: proofs/Lib.antt -->
-```antt
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-```
-
-The second is one line in `src/main.rt`. Put `#[unconfined]` above `fn main() {`:
-
-<!-- replace: src/main.rt :: fn main() { => #[unconfined]
-fn main() { -->
-```rattle
-#[unconfined]
-fn main() {
-    println!("Hello, Rattle! Twice 21 is {}.", double(21));
-}
-```
-
-Prove again:
-
-```console
-$ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
-     Proving hello v0.1.0 (.)
-     Proving the program `hello` as a whole
-      Proved `hello` (5 steps, 4.0s)
-        Made the proved program target/prove/bin/hello
-note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.
-$ target/prove/bin/hello
-Hello, Rattle! Twice 21 is 42.
-```
-
-`Proved` appears only when every step ran and passed. The `note` after it is important, and the section [What a yes says](#what-a-yes-says) comes back to it.
+The second error is the one about `main`, and `cargo rattle` adds a `help:` line for each of the two. Put both back before you go on.
 
 ## 4. A contract that says something
 
@@ -175,10 +164,9 @@ $ cd ..
 $ cargo rattle new mid
      Created binary (application) `mid` package
 $ cd mid
-$ mkdir proofs
 ```
 
-Put this in `src/main.rt`, in place of what `new` wrote:
+Put this in `src/main.rt`, in place of what `new` wrote (`proofs/Lib.antt` stays as `new` wrote it):
 
 <!-- file: src/main.rt -->
 ```rattle
@@ -201,12 +189,7 @@ fn main() {
 }
 ```
 
-The contract says: if `a ≤ b`, the result is not below `a` and not above `b`. The names `lower` and `upper` label the two clauses, so that a goal can be named after its clause. Add the same tactic file as before, and run the program:
-
-<!-- file: proofs/Lib.antt -->
-```antt
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-```
+The contract says: if `a ≤ b`, the result is not below `a` and not above `b`. The names `lower` and `upper` label the two clauses, so that a goal can be named after its clause. Run the program:
 
 ```console
 $ cargo rattle run
@@ -224,7 +207,7 @@ Three of the four answers are right, and they are the three that you would think
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
 error: `midpoint` has goals that its tactic doesn't prove
  --> src/main.rt:3:1
@@ -270,7 +253,7 @@ The checker did not need your test. It found the numbers itself. Fix the code, s
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
       Proved `mid` (5 steps, 4.4s)
@@ -296,7 +279,7 @@ $ cd ..
 $ cargo rattle new spikes
      Created binary (application) `spikes` package
 $ cd spikes
-$ mkdir specs proofs
+$ mkdir specs
 ```
 
 <!-- file: specs/Lib.antt -->
@@ -335,16 +318,13 @@ fn main() {
 }
 ```
 
-<!-- file: proofs/Lib.antt -->
-```antt
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-```
+`proofs/Lib.antt` is the one that `new` wrote.
 
 Prove it before you write any invariant. The output is long, so only its main lines are here:
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving spikes v0.1.0 (.)
 error: `count_above` has goals that its tactic doesn't prove
  --> src/main.rt:2:1
@@ -411,7 +391,7 @@ You can copy this file as it is. In short:
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving spikes v0.1.0 (.)
      Proving the program `spikes` as a whole
       Proved `spikes` (5 steps, 6.2s)
@@ -453,7 +433,7 @@ fn main() {
 
 ```console
 $ cargo rattle prove
-    Checking the proof kit of /home/you/rattle-prove-x86_64-linux
+    Checking the proof kit of /home/you/rattle-x86_64-linux
      Proving mid v0.1.0 (.)
      Proving the program `mid` as a whole
       Proved `mid` (5 steps, 4.4s)

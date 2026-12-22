@@ -146,12 +146,12 @@ class Base(unittest.TestCase):
 
 
 class New(Base):
-    def test_a_new_program_is_three_files_and_nothing_else(self):
+    def test_a_new_program_is_four_files_and_nothing_else(self):
         code, out, err = self.run_in(self.work, "new", "hello")
         self.assertEqual(code, 0, err)
         found = sorted(p.relative_to(self.work / "hello").as_posix()
                        for p in (self.work / "hello").rglob("*") if p.is_file())
-        self.assertEqual(found, [".gitignore", "Rattle.json", "src/main.rt"])
+        self.assertEqual(found, [".gitignore", "Rattle.json", "proofs/Lib.antt", "src/main.rt"])
         self.assertEqual((self.work / "hello/.gitignore").read_text(), "/target\n")
 
     def test_the_manifest_is_the_one_that_pack_reads(self):
@@ -189,8 +189,8 @@ class New(Base):
         self.assertEqual(sorted(p.name for p in (self.work / "hello").iterdir()), ["keep.txt"])
 
     def test_a_bad_name_is_refused_with_a_name_to_try(self):
-        for given, hint in (("Hello-World", "helloworld"), ("hello_world", "helloworld"),
-                            ("2fast", None), ("std", None)):
+        for given, hint in (("Hello-World", "hello-world"), ("hello.world", "helloworld"),
+                            ("2fast", None), ("_lead", None), ("std", None)):
             code, _, err = self.run_in(self.work, "new", given)
             self.assertEqual(code, 1, given)
             self.assertIn("`%s`" % given, err)
@@ -464,7 +464,11 @@ class Build(Base):
         self.assertRegex(lines[0], r"^   Compiling hello v0\.1\.0 \(.+\)$")
         self.assertRegex(lines[1], r"^    Finished `dev` profile target\(s\) in \d+\.\d\ds$")
         self.assertEqual(lines[2], cargo_rattle.NOT_PROVED)
-        self.assertEqual(len(lines), 3)
+        # then what the functions stand on, in three lines (`status` lists them)
+        self.assertRegex(lines[3], r"^note: of \d+ functions, 0 are proved, ")
+        self.assertRegex(lines[4], r"^note: assumed and not proved: ")
+        self.assertIn("`cargo rattle status`", lines[5])
+        self.assertEqual(len(lines), 6)
         self.assertEqual(out, "")
 
     def test_the_compilers_own_note_is_not_said_twice_and_its_other_lines_stay(self):
@@ -1048,10 +1052,10 @@ class WindowsStarters(unittest.TestCase):
         system = os.environ.get("SystemRoot", "C:\\Windows")
         self.path = ";".join([system + "\\System32", system])
 
-    def start(self, program, path=None, cwd=None):
-        env = dict(os.environ, PATH=path if path is not None else self.path)
+    def start(self, program, path=None, cwd=None, argument="--version", **more):
+        env = dict(os.environ, PATH=path if path is not None else self.path, **more)
         env.pop("NoDefaultCurrentDirectoryInExePath", None)
-        return subprocess.run([str(program), "--version"], cwd=cwd or self.project, env=env,
+        return subprocess.run([str(program), argument], cwd=cwd or self.project, env=env,
                               capture_output=True, text=True, timeout=60)
 
     def refused(self, done):
@@ -1071,11 +1075,85 @@ class WindowsStarters(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                          done.stderr)
 
+    def test_the_cmd_takes_a_python_from_a_folder_of_path_in_quotes_or_with_slashes(self):
+        python = Path(sys.executable).parent
+        for entry in ('"%s"' % python, str(python).replace("\\", "/"), '"%s/"' % str(python).replace("\\", "/")):
+            for path in (self.path + ";" + entry, self.path + ';"C:\\No Such Folder";' + entry):
+                done = self.start(self.tool / "cargo-rattle.cmd", path, cwd=self.tool)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                                 entry + ": " + done.stderr)
+
+    def test_the_cmd_does_not_take_the_store_stand_in_through_slashes(self):
+        stub, real = self.store_folders()
+        self.refused(self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub).replace("\\", "/"),
+                                cwd=self.tool))
+
     def test_the_cmd_takes_the_python_beside_it_first(self):
         shutil.copytree(Path(sys.executable).parent, self.tool / "python",
                         ignore=shutil.ignore_patterns("Lib", "Scripts", "Doc", "include", "libs", "tcl", "Tools"))
-        done = self.start(self.tool / "cargo-rattle.cmd")
-        self.assertEqual(done.returncode, 0, done.stderr)
+        home = {"PYTHONHOME": str(Path(sys.executable).parent)}  # the copy has no library of its own
+        done = self.start(self.tool / "cargo-rattle.cmd", **home)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+        # and its exit code comes through: `%ERRORLEVEL%` inside a block of cmd is read before the program runs
+        done = self.start(self.tool / "cargo-rattle.cmd", argument="no-such-command", **home)
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def store_folders(self):
+        """The Microsoft Store's stand-in python.exe (a program that fails when asked to run code), and a folder
+        WindowsApps that leads to a real Python, as a Python installed from the Store does."""
+        system = os.environ.get("SystemRoot", "C:\\Windows")
+        stub = self.tmp / "stub" / "Microsoft" / "WindowsApps"
+        stub.mkdir(parents=True)
+        shutil.copy(system + "\\System32\\whoami.exe", stub / "python.exe")
+        real = self.tmp / "real" / "Microsoft" / "WindowsApps"
+        real.parent.mkdir(parents=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(real), str(Path(sys.executable).parent)],
+                       check=True, capture_output=True)
+        return stub, real
+
+    def plant_scripts(self):
+        """Programs of the project that would write a file if cmd started them: it looks in the current folder first
+        for a name with no folder."""
+        for name in ("where", "find", "ping", "py", "python", "cmd", "findstr", "timeout", "whoami"):
+            (self.project / (name + ".bat")).write_text(
+                '@echo off\r\necho planted> "%s\\planted-%s.txt"\r\n' % (self.project, name))
+
+    def planted(self):
+        return sorted(p.name for p in self.project.glob("planted-*"))
+
+    def test_the_cmd_skips_the_store_stand_in_and_takes_a_python_from_the_store(self):
+        stub, real = self.store_folders()
+        self.refused(self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub), cwd=self.tool))
+        done = self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub) + ";" + str(real), cwd=self.tool)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+
+    def test_the_cmd_starts_no_program_of_the_current_folder(self):
+        self.plant_scripts()
+        stub, real = self.store_folders()
+        folder = ";".join([str(stub), str(real), str(Path(sys.executable).parent)])
+        for path in (self.path, self.path + ";" + folder):
+            done = self.start(self.tool / "cargo-rattle.cmd", path + ";" + str(self.project / "a&b"))
+            self.assertEqual(self.planted(), [], done.stdout + done.stderr)
+
+    def test_the_cmd_finds_a_python_in_a_folder_with_percent_and_caret_in_its_name(self):
+        import _winapi
+        odd = self.tmp / "a^b%c%d"
+        _winapi.CreateJunction(str(Path(sys.executable).parent), str(odd))
+        done = self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(odd), cwd=self.tool)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+
+    def test_the_cmd_does_not_run_a_command_named_by_a_folder_of_path(self):
+        # a folder called `odd&planted`: read as a command line, it would start `planted`, which is the project's own
+        (self.project / "planted.bat").write_text(
+            '@echo off\r\necho planted> "%s\\planted-folder.txt"\r\n' % self.project)
+        odd = self.tmp / "odd&planted"
+        odd.mkdir()
+        shutil.copy(sys.executable, odd / "python.exe")
+        self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(odd))
+        self.assertEqual(self.planted(), [])
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build the launcher")
     def test_the_launcher_does_not_take_a_python_from_the_current_folder(self):
@@ -1090,6 +1168,21 @@ class WindowsStarters(unittest.TestCase):
         done = self.start(exe, self.path + ";" + str(Path(sys.executable).parent), cwd=self.tool)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                          done.stderr)
+        stub, real = self.store_folders()
+        self.refused(self.start(exe, self.path + ";" + str(stub), cwd=self.tool))
+        done = self.start(exe, self.path + ";" + str(stub) + ";" + str(real), cwd=self.tool)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+        self.plant_scripts()
+        self.start(exe, self.path + ";" + str(stub) + ";" + str(real))
+        self.assertEqual(self.planted(), [])
+        self.refused(self.start(exe, self.path + ";" + str(stub).replace("\\", "/"), cwd=self.tool))
+        # a folder with slashes, or in quotes, is taken as well
+        python = Path(sys.executable).parent
+        for entry in (str(python).replace("\\", "/"), '"%s"' % python):
+            done = self.start(exe, self.path + ";" + entry, cwd=self.tool)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                             entry + ": " + done.stderr)
 
 
 class StartingTheCompiler(unittest.TestCase):

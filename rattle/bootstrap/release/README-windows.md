@@ -52,4 +52,4 @@ On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administr
 
 ## License
 
-Apache License 2.0, as the repository: `LICENSE` and `NOTICE`. Rattle is Anthropic's work, and Open Rattle is a modified version of it that the Open Rattle contributors maintain. `licenses\` holds the license and notice files of the repository and of the Rust crates that `rattle_host.dll` links.
+Apache License 2.0, as the repository: `LICENSE` and `NOTICE`. Rattle is Anthropic's work, and this repository is a modified version of it; `NOTICE` says whose work it builds on. `licenses\` holds the license and notice files of the repository and of the Rust crates that `rattle_host.dll` links.

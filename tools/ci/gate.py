@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""The one required check: green only if everything that had to run did run and passed.
+
+    gate.py --needs "$NEEDS_JSON"          # needs: toJSON(needs) of the gate job
+
+The `plan` job says which jobs must run (plan["required"]). This script reads the
+result of every job the gate needs and fails when
+
+  * the plan is missing, or the plan job did not succeed;
+  * a required job did not succeed: skipped and cancelled count as failed, because
+    a skip that the plan did not ask for means a job was lost, not that it was fine;
+  * a required job is not among the jobs the gate waits for (a job someone removed
+    from the `needs` list would otherwise vanish quietly);
+  * any job at all failed or was cancelled, required or not;
+  * a job has a result this script does not know.
+
+A job the plan did not require may be skipped (that is how a path that no change
+touched stays out of the run). Exit status 0 only when nothing above applies.
+"""
+import argparse
+import json
+import sys
+
+PASSED = "success"
+FINE_WHEN_NOT_REQUIRED = {"success", "skipped"}
+KNOWN = {"success", "failure", "cancelled", "skipped"}
+
+
+def judge(needs):
+    """Returns the list of problems; empty means the gate passes."""
+    problems = []
+    if not isinstance(needs, dict) or not needs:
+        return ["the gate waits for no job at all"]
+    plan_job = needs.get("plan")
+    if not plan_job or plan_job.get("result") != PASSED:
+        return [f"the plan job did not succeed (result: {(plan_job or {}).get('result', 'absent')}), so what had to run is unknown"]
+    try:
+        plan = json.loads(plan_job["outputs"]["plan"])
+        required = plan["required"]
+        if not isinstance(required, list) or not all(isinstance(j, str) for j in required):
+            raise ValueError("required is not a list of names")
+    except (KeyError, TypeError, ValueError) as e:
+        return [f"the plan has no usable list of required jobs ({e})"]
+    for job in required:
+        if job not in needs:
+            problems.append(f"{job}: required by the plan, but the gate does not wait for it")
+    for job, info in sorted(needs.items()):
+        result = (info or {}).get("result")
+        if result not in KNOWN:
+            problems.append(f"{job}: unknown result {result!r}")
+        elif job in required and result != PASSED:
+            problems.append(f"{job}: had to run and its result is {result}")
+        elif job not in required and result not in FINE_WHEN_NOT_REQUIRED:
+            problems.append(f"{job}: {result}")
+    return problems
+
+
+def edits_ci(needs):
+    """True when the plan says a pull request changes the CI tools or workflows (a full run by hand does not)."""
+    try:
+        plan = json.loads(needs["plan"]["outputs"]["plan"])
+        return bool(plan["ci"]) and not plan["full"] and plan.get("event") == "pull_request"
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def render(needs, problems):
+    """A short text for the job summary."""
+    lines = ["## ci-ok", ""]
+    if problems:
+        lines += ["**Not green.**", ""] + [f"- {p}" for p in problems]
+    else:
+        lines += ["Every job that had to run ran and passed."]
+    if edits_ci(needs):
+        lines += ["", "This change edits the CI itself. The plan and this gate above ran from the base, "
+                  "so they have not judged the new version: run `ci.yml` by hand on the branch "
+                  "(Actions, ci, Run workflow) to test it."]
+    lines += ["", "| job | result |", "|---|---|"]
+    lines += [f"| {job} | {(info or {}).get('result')} |" for job, info in sorted((needs or {}).items())]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--needs", required=True, help="the JSON of toJSON(needs)")
+    ap.add_argument("--summary", help="append the report to this file ($GITHUB_STEP_SUMMARY)")
+    a = ap.parse_args(argv)
+    try:
+        needs = json.loads(a.needs)
+    except ValueError:
+        needs = None
+    problems = judge(needs)
+    text = render(needs, problems)
+    if a.summary:
+        with open(a.summary, "a", encoding="utf-8") as fh:
+            fh.write(text)
+    print(text)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -404,6 +404,23 @@ fn a_crafted_file_with_a_good_sum_is_still_checked() {
 }
 
 #[test]
+fn a_file_with_the_old_first_bytes_is_refused_with_its_reason_and_left_alone() {
+    let mut old = file::encode(&shop());
+    old.truncate(old.len() - 8);
+    old.splice(..MAGIC.len(), b"openrattle-db 1\n".iter().copied());
+    let old = resum(old);
+    let reason = file::decode(&old).unwrap_err();
+    assert!(reason.contains("openrattle-db 1") && reason.contains("renamed"), "{reason}");
+    // On the disk: opening fails, names the file and the reason, and writes nothing.
+    let path = scratch("old-bytes");
+    fs::write(&path, &old).unwrap();
+    let refused = Database::open(&path).unwrap_err();
+    assert!(refused.contains("test.db") && refused.contains("renamed"), "{refused}");
+    assert_eq!(fs::read(&path).unwrap(), old, "the old file was changed");
+    assert!(!path.with_extension("db.partial").exists());
+}
+
+#[test]
 fn a_damaged_file_on_the_disk_is_refused_on_open() {
     let path = scratch("damaged");
     let mut db = Database::open(&path).unwrap();

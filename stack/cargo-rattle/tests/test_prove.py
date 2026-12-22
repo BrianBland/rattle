@@ -228,10 +228,10 @@ class Refusals(ProveBase):
         self.prove_refused(self.lib(), "no proof kit")
         self.assertEqual(self.exec.calls, [])
 
-    def test_the_message_for_a_missing_kit_names_the_archive_and_where_to_unpack_it(self):
+    def test_the_message_for_a_missing_kit_names_the_package_that_brings_it(self):
         (self.kit / "KIT.json").unlink()
         text = self.prove_refused(self.lib(), "no proof kit")
-        for words in ("rattle-prove-x86_64-linux.tar.gz", "same release", "folder that holds `rattle`", "`prove/`"):
+        for words in ("`rattle-x86_64-linux.tar.gz`", "of a release", "`prove/`", "use the `cargo-rattle` and the `rattle` of that package"):
             self.assertIn(words, text)
 
     def test_a_file_that_differs_from_the_kit_is_refused(self):
@@ -460,6 +460,9 @@ class Hardening(ProveBase):
         self.exec.say_on = ("theorem", "note: this build checks no proof, so nothing in it is proved.\n")
         self.prove_refused(pkg, "said that it checks no proof", status=101)
 
+    # Windows has no `fcntl`, and `prove` takes no lock there. The test puts a stand-in for it in `sys.modules`,
+    # which gets as far as `os.O_NOFOLLOW`, that Windows does not have: a fault of the test, not of `prove`.
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "the lock is taken only where os.O_NOFOLLOW and fcntl are")
     def test_a_second_command_in_the_same_target_folder_is_refused(self):
         pkg = self.two_files()
         fake = mock.Mock()

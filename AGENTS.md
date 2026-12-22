@@ -16,6 +16,10 @@ They are welcome whatever their experience, and a mistake is fine: reviewers and
 | `stack/` | `stack/test.sh`, then `python3 stack/controls.py` |
 | `x86-model/` | `lake build` in the folder |
 
+## Take a task before you start
+
+`python3 tools/tasks/free.py` lists the free issues, `python3 tools/tasks/who.py PATH` says who is working on a path. Comment `/claim` on the issue, so that nobody does the same work twice ([docs/tasks.md](docs/tasks.md)).
+
 ## Never
 
 - Add an axiom, or weaken a check to make it pass. No `--unproved` build is presented as verified.

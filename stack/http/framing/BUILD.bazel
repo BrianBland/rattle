@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "framing",
+    srcs = ["src/framing.rt"],
+    root = "src/framing.rt",
+    deps = [
+        "//:head",
+        "@rattle//library/std",
+    ],
+)

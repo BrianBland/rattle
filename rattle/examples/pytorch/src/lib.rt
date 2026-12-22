@@ -5,4 +5,5 @@ use std::alloc::Heap;
 #[global_allocator]
 static HEAP: Heap = Heap;
 
+pub mod dlpack;
 pub mod kernel;

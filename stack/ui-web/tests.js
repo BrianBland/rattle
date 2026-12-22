@@ -456,7 +456,7 @@ function controlled_profile(host, wasm) {
     stop();
 }
 
-// Issue #351: an app uses a third-party custom element and its custom event,
+// An app uses a third-party custom element and its custom event,
 // and is itself exported as a custom element that plain HTML uses.
 async function custom_elements_in_and_out(wasm) {
     // A third-party element whose event neither bubbles nor leaves a shadow root.

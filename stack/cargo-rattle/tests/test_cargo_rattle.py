@@ -378,13 +378,13 @@ class AddPathTests(unittest.TestCase):
     def test_a_folder_that_a_build_could_not_use_is_refused_and_nothing_is_written(self):
         self.package("nameless", "0.1.0", name=None)
         self.package("numbered", 1)
-        self.package("dashed", "0.1.0", name="a-b")
+        self.package("dotted", "0.1.0", name="a.b")
         self.package("empty", "0.1.0", crates={})
         (self.root / "bare").mkdir()
         self.package("broken", "0.1.0")
         (self.root / "broken" / "Rattle.json").write_text("{", encoding="utf-8")
         for name, words in (("nameless", "`name`"), ("numbered", "`version`"),
-                            ("dashed", "lowercase"), ("empty", "`crates`"),
+                            ("dotted", "lowercase"), ("empty", "`crates`"),
                             ("bare", "no Rattle.json"), ("broken", "not valid JSON"),
                             ("absent", "no Rattle.json"), ("program", "the program itself")):
             with self.subTest(name=name):

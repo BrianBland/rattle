@@ -4,7 +4,7 @@
 schema: fork-changes-v1
 document: FORK-CHANGES
 title: What this fork changes in upstream's files
-purpose: "Open Rattle adds files freely, but every file it edits, renames or deletes from anthropics/rattle (https://github.com/anthropics/rattle) is listed here with the reason. Each one can conflict when we merge upstream, and Apache 2.0 section 4(b) asks that changed files say so."
+purpose: "This project adds files freely, but every file it edits, renames or deletes from anthropics/rattle (https://github.com/anthropics/rattle) is listed here with the reason. Each one can conflict when we merge upstream, and Apache 2.0 section 4(b) asks that changed files say so."
 rules:
   wrap-dont-edit: Prefer a new file to an edit of an upstream file.
   same-pr: "An edit, rename or delete of an upstream file adds or updates its entry here in the same PR."
@@ -949,3 +949,7 @@ files:
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test drive-letter URIs (#289), semantic tokens for unopened documents and hover format negotiation"}
   - {"path": "rattle/reference/mounts/generate.sh", "change": "edited", "why": "Keep license headers when regenerating and use portable awk and sed syntax"}
   - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "Copy the parser's BeforeBound constructor into the reference mount"}
+  - {"path": "antt/crates/antt/tests/small_texts/found.txt", "change": "edited", "why": "Two texts that import one operator with two fixities leave the pack: antt-elab now refuses them (E172) and a pack cannot mark a refused file"}
+  - {"path": "antt/crates/antt-elab/src/elab/call_words.rs", "change": "edited", "why": "Format tactic set remarks from borrowed names"}
+  - {"path": "antt/crates/antt-elab/src/elab/shows/call_words.rs", "change": "edited", "why": "Use the shared tactic set remark formatter without copying the names"}
+  - {"path": "antt/crates/antt-elab/src/matter.rs", "change": "edited", "why": "Replay tactic set remarks using borrowed names from the recorded data"}

@@ -1,0 +1,363 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Readings ⦃this_target : ThisTarget⦄ where
+
+-- The classes of this crate's specs, and `Framed` of `Framing.antt` in the crate `head`: a reading of `Framed` that fits
+-- in a `usize` is of the class of that length or of the chunked class. The other way round, a length is always a reading,
+-- and a chunked body is one in HTTP/1.1 if no value has blanks around it (`Trimmed`). `Agreement` says the same of
+-- `Request::framing`, and `Outside` has requests for which the two differ.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Decimal use IsNumeral
+from Rattle.framing.crate.proofs.Names use ci_named, in_lower, named_ci, number_numeral, numeral_number
+from Rattle.framing.crate.proofs.Splits use no_comma_split
+from Rattle.framing.specs use
+    Absent, ChunkedBody, Codings, Counted, Faulty, Fixed, Has, HasEmpty, Http10, IsChunked, LengthOf, Named, OneChunked,
+    blank, chunked, content_length, first_with, items, most, no_comma, split, transfer_encoding, trim, unled
+from Rattle.head.specs.Framing use AllNumber, Framed, IsNumber, ci_equal, lone_chunked, values_of
+from Rattle.head.specs.Framing use LengthOf as LengthRead, chunked as chunked_read, content_length as length_name,
+    transfer_encoding as coding_name
+from Rattle.head.specs.Grammar use Field
+from Rattle.head.specs.Host use lower
+from RattleGenerated.Prelude use
+    Bool, List, cond, eqb, false, inl, inr, length, refl, true, ℕ, [], ◌&&◌, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌||◌
+from std.List use map, reverse, reverse-cons, reverse-reverse
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A field of the request, as the grammar has it.
+abbrev pub as_field : (List ℕ × List ℕ) → Field
+as_field field = record { name = field.0; value = field.1 }
+
+abbrev pub as_fields : List (List ℕ × List ℕ) → List Field
+as_fields [] = []
+as_fields (field ∷ fields) = as_field field ∷ as_fields fields
+
+coding_low : in_lower transfer_encoding ≡ true
+unfolding lower
+coding_low = refl
+
+length_low : in_lower content_length ≡ true
+unfolding lower
+length_low = refl
+
+chunked_low : in_lower chunked ≡ true
+unfolding lower
+chunked_low = refl
+
+-- ---- the values of the fields with a name
+
+pub no_value_absent : (lit : List ℕ) (fields : List (List ℕ × List ℕ)) → in_lower lit ≡ true
+    → values_of lit (as_fields fields) ≡ [] → Absent lit fields
+unfolding values_of
+no_value_absent lit [] low none value bad = bad
+no_value_absent lit (field ∷ fields) low none value found =
+    go (ci_equal lit field.0) refl none found (λ e. no_value_absent lit fields low e value)
+  where
+    go : (b : Bool) → ci_equal lit field.0 ≡ b
+        → cond b (field.1 ∷ values_of lit (as_fields fields)) (values_of lit (as_fields fields)) ≡ []
+        → Has lit (field ∷ fields) value
+        → (values_of lit (as_fields fields) ≡ [] → Has lit fields value → ⊥) → ⊥
+    go true _ bad _ _ = absurd (cc only (bad))
+    go false off _ (inl here) _ = absurd (cc only (off, named_ci lit field.0 low here.0))
+    go false _ none (inr later) rec = rec none later
+
+pub absent_no_value : (lit : List ℕ) (fields : List (List ℕ × List ℕ)) → in_lower lit ≡ true
+    → Absent lit fields → values_of lit (as_fields fields) ≡ []
+unfolding values_of
+absent_no_value lit [] low none = refl
+absent_no_value lit (field ∷ fields) low none =
+    go (ci_equal lit field.0) refl (absent_no_value lit fields low (λ value found. none value (inr found)))
+  where
+    go : (b : Bool) → ci_equal lit field.0 ≡ b → values_of lit (as_fields fields) ≡ []
+        → cond b (field.1 ∷ values_of lit (as_fields fields)) (values_of lit (as_fields fields)) ≡ []
+    go true on _ = absurd (none field.1 (inl (ci_named lit field.0 low on, refl)))
+    go false _ rec = rec
+
+-- ---- lengths
+
+pub all_are : (fields : List (List ℕ × List ℕ)) (n : ℕ)
+    → AllNumber (values_of content_length (as_fields fields)) n
+    → (value : List ℕ) → Has content_length fields value → IsNumeral value n
+unfolding values_of
+all_are [] n all value bad = absurd bad
+all_are (field ∷ fields) n all value found =
+    go (ci_equal content_length field.0) refl all found (λ each. all_are fields n each value)
+  where
+    go : (b : Bool) → ci_equal content_length field.0 ≡ b
+        → AllNumber (cond b (field.1 ∷ values_of content_length (as_fields fields))
+            (values_of content_length (as_fields fields))) n
+        → Has content_length (field ∷ fields) value
+        → (AllNumber (values_of content_length (as_fields fields)) n → Has content_length fields value → IsNumeral value n)
+        → IsNumeral value n
+    go true _ each (inl here) _ = subst (λ v. IsNumeral v n) here.1 (number_numeral field.1 n each.0)
+    go true _ each (inr later) rec = rec each.1 later
+    go false off _ (inl here) _ = absurd (cc only (off, named_ci content_length field.0 length_low here.0))
+    go false _ each (inr later) rec = rec each later
+
+pub are_all : (fields : List (List ℕ × List ℕ)) (n : ℕ)
+    → ((value : List ℕ) → Has content_length fields value → IsNumeral value n)
+    → AllNumber (values_of content_length (as_fields fields)) n
+unfolding values_of
+are_all [] n each = tt
+are_all (field ∷ fields) n each =
+    go (ci_equal content_length field.0) refl (are_all fields n (λ value found. each value (inr found)))
+  where
+    go : (b : Bool) → ci_equal content_length field.0 ≡ b
+        → AllNumber (values_of content_length (as_fields fields)) n
+        → AllNumber (cond b (field.1 ∷ values_of content_length (as_fields fields))
+            (values_of content_length (as_fields fields))) n
+    go true on rec = (numeral_number field.1 n (each field.1 (inl (ci_named content_length field.0 length_low on, refl))), rec)
+    go false _ rec = rec
+
+-- Some field has the first value of the list.
+pub value_has : (lit : List ℕ) (fields : List (List ℕ × List ℕ)) (v : List ℕ) (vs : List (List ℕ)) → in_lower lit ≡ true
+    → values_of lit (as_fields fields) ≡ v ∷ vs → (value : List ℕ) × Has lit fields value
+unfolding values_of
+value_has lit [] v vs low bad = absurd (cc only (bad))
+value_has lit (field ∷ fields) v vs low is = go (ci_equal lit field.0) refl is (value_has lit fields v vs low)
+  where
+    go : (b : Bool) → ci_equal lit field.0 ≡ b
+        → cond b (field.1 ∷ values_of lit (as_fields fields)) (values_of lit (as_fields fields)) ≡ v ∷ vs
+        → (values_of lit (as_fields fields) ≡ v ∷ vs → (value : List ℕ) × Has lit fields value)
+        → (value : List ℕ) × Has lit (field ∷ fields) value
+    go true on _ _ = (field.1, inl (ci_named lit field.0 low on, refl))
+    go false _ later rec = let found = rec later in (found.0, inr found.1)
+
+pub read_length : (fields : List (List ℕ × List ℕ)) (n : ℕ) → n ≤ most
+    → LengthRead (values_of content_length (as_fields fields)) n → LengthOf fields n
+read_length fields n fits read = go (values_of content_length (as_fields fields)) refl read
+  where
+    go : (vs : List (List ℕ)) → values_of content_length (as_fields fields) ≡ vs → LengthRead vs n → LengthOf fields n
+    go [] is zero_is = inl (no_value_absent content_length fields length_low is, zero_is)
+    go (v ∷ vs) is each =
+        inr (value_has content_length fields v vs length_low is, fits,
+            all_are fields n (subst (λ l. AllNumber l n) (sym is) each))
+
+pub length_read : (fields : List (List ℕ × List ℕ)) (n : ℕ) → LengthOf fields n
+    → LengthRead (values_of content_length (as_fields fields)) n
+length_read fields n (inl none) =
+    subst (λ l. LengthRead l n) (sym (absent_no_value content_length fields length_low none.0)) none.1
+length_read fields n (inr some) = go (values_of content_length (as_fields fields)) refl (are_all fields n some.2)
+  where
+    go : (vs : List (List ℕ)) → values_of content_length (as_fields fields) ≡ vs → AllNumber vs n → LengthRead vs n
+    go [] is _ = absurd (no_value_absent content_length fields length_low is some.0.0 some.0.1)
+    go (v ∷ vs) _ each = each
+
+-- ---- items
+
+split_some : (value : List ℕ) → split value ≡ [] → ⊥
+split_some [] bad = absurd (cc only (bad))
+split_some (x ∷ xs) bad = go (eqb x 44) (split xs) bad
+  where
+    go : (b : Bool) (s : List (List ℕ)) → cond b ([] ∷ s) (first_with x s) ≡ [] → ⊥
+    go true s bad = absurd (cc only (bad))
+    go false [] bad = absurd (cc only (bad))
+    go false (p ∷ ps) bad = absurd (cc only (bad))
+
+-- A value has at least one item.
+items_some : (value : List ℕ) (rest : List (List ℕ)) → items value ++ rest ≡ [] → ⊥
+items_some value rest bad = go (split value) refl bad
+  where
+    go : (s : List (List ℕ)) → split value ≡ s → map trim s ++ rest ≡ [] → ⊥
+    go [] none _ = split_some value none
+    go (p ∷ ps) _ bad = absurd (cc only (bad))
+
+-- One item: there is no comma.
+split_one : (value p : List ℕ) → split value ≡ [ p ] → value ≡ p
+split_one [] p is = cc only (is)
+split_one (x ∷ xs) p is = go (eqb x 44) (split xs) refl is (split_one xs)
+  where
+    go : (b : Bool) (s : List (List ℕ)) → split xs ≡ s → cond b ([] ∷ s) (first_with x s) ≡ [ p ]
+        → ((q : List ℕ) → split xs ≡ [ q ] → xs ≡ q) → x ∷ xs ≡ p
+    go true s same is _ = absurd (split_some xs (same ∙ cc only (is)))
+    go false [] same is _ = absurd (split_some xs same)
+    go false (q ∷ []) same is rec = ap (λ r. x ∷ r) (rec q same) ∙ cc only (is)
+    go false (q ∷ r ∷ more) same is _ = absurd (cc only (is))
+
+-- Letters in lower case, and no other byte
+abbrev letters : List ℕ → Bool
+letters [] = true
+letters (l ∷ ls) = (eqb l 99 || eqb l 104 || eqb l 117 || eqb l 110 || eqb l 107 || eqb l 101 || eqb l 100) && letters ls
+
+abbrev no_blank : List ℕ → Bool
+no_blank [] = true
+no_blank (x ∷ xs) = cond (blank x) false (no_blank xs)
+
+no_blank_append : (xs ys : List ℕ) → no_blank xs ≡ true → no_blank ys ≡ true → no_blank (xs ++ ys) ≡ true
+no_blank_append [] ys _ b = b
+no_blank_append (x ∷ xs) ys a b = go (blank x) a (λ free. no_blank_append xs ys free b)
+  where
+    go : (c : Bool) → cond c false (no_blank xs) ≡ true → (no_blank xs ≡ true → no_blank (xs ++ ys) ≡ true)
+        → cond c false (no_blank (xs ++ ys)) ≡ true
+    go true bad _ = absurd (cc only (bad))
+    go false free rec = rec free
+
+no_blank_reverse : (xs : List ℕ) → no_blank xs ≡ true → no_blank (reverse xs) ≡ true
+unfolding reverse
+no_blank_reverse [] _ = refl
+no_blank_reverse (x ∷ xs) a = go (blank x) refl a (no_blank_reverse xs)
+  where
+    go : (c : Bool) → blank x ≡ c → cond c false (no_blank xs) ≡ true
+        → (no_blank xs ≡ true → no_blank (reverse xs) ≡ true) → no_blank (reverse (x ∷ xs)) ≡ true
+    go true _ bad _ = absurd (cc only (bad))
+    go false off free rec =
+        subst (λ l. no_blank l ≡ true) (sym (reverse-cons x xs))
+            (no_blank_append (reverse xs) [ x ] (rec free) (ap (λ c. cond c false true) off))
+
+unled_same : (xs : List ℕ) → no_blank xs ≡ true → unled xs ≡ xs
+unled_same [] _ = refl
+unled_same (x ∷ xs) a = go (blank x) a
+  where
+    go : (c : Bool) → cond c false (no_blank xs) ≡ true → cond c (unled xs) (x ∷ xs) ≡ x ∷ xs
+    go true bad = absurd (cc only (bad))
+    go false _ = refl
+
+trim_same : (xs : List ℕ) → no_blank xs ≡ true → trim xs ≡ xs
+trim_same xs a =
+    ap (λ l. reverse (unled (reverse l))) (unled_same xs a)
+    ∙ ap reverse (unled_same (reverse xs) (no_blank_reverse xs a))
+    ∙ reverse-reverse xs
+
+letters_plain : (lit value : List ℕ) → letters lit ≡ true → ci_equal lit value ≡ true
+    → (no_comma value ≡ true) × (no_blank value ≡ true)
+unfolding ci_equal lower
+letters_plain [] [] _ _ = (refl, refl)
+letters_plain [] (n ∷ ns) _ bad = absurd (cc only (bad))
+letters_plain (l ∷ ls) [] _ bad = absurd (cc only (bad))
+letters_plain (l ∷ ls) (n ∷ ns) low is =
+    let first : lower n ≡ l = grind only (is) in
+    let more = letters_plain ls ns (grind only (low)) (grind only (is)) in
+    let comma : eqb n 44 ≡ false = grind only (first, low) in
+    let blanks : blank n ≡ false = grind only (first, low) in
+    (rw comma more.0, rw blanks more.1)
+
+-- A value that is `chunked`, in any case, is its only item.
+chunked_item : (value : List ℕ) → ci_equal chunked value ≡ true → items value ≡ [ value ]
+chunked_item value is =
+    let plain = letters_plain chunked value refl is in
+    ap (map trim) (no_comma_split value plain.0) ∙ ap (λ v. [ v ]) (trim_same value plain.1)
+
+-- ---- codings
+
+pub absent_codings : (fields : List (List ℕ × List ℕ)) → Absent transfer_encoding fields → Codings fields []
+absent_codings [] _ = refl
+absent_codings (field ∷ fields) none =
+    inr (λ named. none field.1 (inl (named, refl)), absent_codings fields (λ value found. none value (inr found)))
+
+pub codings_absent : (fields : List (List ℕ × List ℕ)) → Codings fields [] → Absent transfer_encoding fields
+codings_absent [] _ value bad = bad
+codings_absent (field ∷ fields) (inl x) value _ = items_some field.1 x.1.0 (sym x.1.1.0)
+codings_absent (field ∷ fields) (inr x) value (inl here) = x.0 here.0
+codings_absent (field ∷ fields) (inr x) value (inr later) = codings_absent fields x.1 value later
+
+-- The one Transfer-Encoding is `chunked`.
+lone_codings : (fields : List (List ℕ × List ℕ))
+    → lone_chunked (values_of transfer_encoding (as_fields fields)) ≡ true
+    → (value : List ℕ) × (Codings fields [ value ] × (ci_equal chunked value ≡ true))
+unfolding values_of lone_chunked
+lone_codings [] bad = absurd (cc only (bad))
+lone_codings (field ∷ fields) lone =
+    go (ci_equal transfer_encoding field.0) (values_of transfer_encoding (as_fields fields)) refl refl lone (lone_codings fields)
+  where
+    go : (b : Bool) (vs : List (List ℕ)) → ci_equal transfer_encoding field.0 ≡ b
+        → values_of transfer_encoding (as_fields fields) ≡ vs
+        → lone_chunked (cond b (field.1 ∷ vs) vs) ≡ true
+        → (lone_chunked (values_of transfer_encoding (as_fields fields)) ≡ true
+            → (value : List ℕ) × (Codings fields [ value ] × (ci_equal chunked value ≡ true)))
+        → (value : List ℕ) × (Codings (field ∷ fields) [ value ] × (ci_equal chunked value ≡ true))
+    go true [] on none lone _ =
+        (field.1,
+         (inl (ci_named transfer_encoding field.0 coding_low on,
+              ([], (ap (λ l. l ++ []) (sym (chunked_item field.1 lone)),
+                    absent_codings fields (no_value_absent transfer_encoding fields coding_low none)))),
+          lone))
+    go true (v ∷ vs) _ _ bad _ = absurd (cc only (bad))
+    go false vs off same lone rec =
+        let later = rec (subst (λ l. lone_chunked l ≡ true) (sym same) lone) in
+        (later.0,
+         (inr ((λ named. absurd (cc only (off, named_ci transfer_encoding field.0 coding_low named))), later.1.0),
+          later.1.1))
+
+-- The values have no blank at either end, as a parser leaves them.
+abbrev pub Trimmed : List (List ℕ × List ℕ) → Type 0
+Trimmed [] = Unit {0}
+Trimmed (field ∷ fields) = (trim field.1 ≡ field.1) × Trimmed fields
+
+one_item : (value coding : List ℕ) (rest : List (List ℕ)) → trim value ≡ value → [ coding ] ≡ items value ++ rest
+    → (value ≡ coding) × (rest ≡ [])
+one_item value coding rest bare is = go (split value) refl is
+  where
+    go : (s : List (List ℕ)) → split value ≡ s → [ coding ] ≡ map trim s ++ rest → (value ≡ coding) × (rest ≡ [])
+    go [] none _ = absurd (split_some value none)
+    go (p ∷ []) one is =
+        let same : value ≡ p = split_one value p one in
+        let head : coding ≡ trim p = cc only (is) in
+        (sym bare ∙ ap trim same ∙ sym head, cc only (is))
+    go (p ∷ q ∷ more) _ bad = absurd (cc only (bad))
+
+codings_lone : (fields : List (List ℕ × List ℕ)) (coding : List ℕ) → Trimmed fields → Codings fields [ coding ]
+    → IsChunked coding → lone_chunked (values_of transfer_encoding (as_fields fields)) ≡ true
+unfolding values_of lone_chunked
+codings_lone [] coding _ bad _ = absurd (cc only (bad))
+codings_lone (field ∷ fields) coding bare (inl x) is =
+    let one = one_item field.1 coding x.1.0 bare.0 x.1.1.0 in
+    let none = absent_no_value transfer_encoding fields coding_low
+        (codings_absent fields (subst (λ c. Codings fields c) one.1 x.1.1.1)) in
+    let on = named_ci transfer_encoding field.0 coding_low x.0 in
+    let value : ci_equal chunked field.1 ≡ true =
+        named_ci chunked field.1 chunked_low (subst (λ v. IsChunked v) (sym one.0) is) in
+    rw (on, none) value
+codings_lone (field ∷ fields) coding bare (inr x) is =
+    go (ci_equal transfer_encoding field.0) refl (codings_lone fields coding bare.1 x.1 is)
+  where
+    go : (b : Bool) → ci_equal transfer_encoding field.0 ≡ b
+        → lone_chunked (values_of transfer_encoding (as_fields fields)) ≡ true
+        → lone_chunked (cond b (field.1 ∷ values_of transfer_encoding (as_fields fields))
+            (values_of transfer_encoding (as_fields fields))) ≡ true
+    go true on _ = absurd (x.0 (ci_named transfer_encoding field.0 coding_low on))
+    go false _ rec = rec
+
+-- ---- the two specifications
+
+pub framed_no_codings : (major minor : ℕ) (fields : List (List ℕ × List ℕ)) (n : ℕ)
+    → Framed major minor (as_fields fields) false n → Codings fields []
+framed_no_codings major minor fields n read =
+    absent_codings fields (no_value_absent transfer_encoding fields coding_low read.0)
+
+-- A reading of a length that fits is the class of that length. No premise on the version or on blanks.
+pub framed_counted : (major minor : ℕ) (fields : List (List ℕ × List ℕ)) (n : ℕ) → n ≤ most
+    → Framed major minor (as_fields fields) false n → Counted fields n
+framed_counted major minor fields n fits read =
+    (framed_no_codings major minor fields n read, read_length fields n fits read.1)
+
+pub counted_framed : (major minor : ℕ) (fields : List (List ℕ × List ℕ)) (n : ℕ)
+    → Counted fields n → Framed major minor (as_fields fields) false n
+counted_framed major minor fields n counted =
+    (absent_no_value transfer_encoding fields coding_low (codings_absent fields counted.0), length_read fields n counted.1)
+
+-- One `chunked` and no Content-Length, in a version that is not 1.0
+pub lone_body : (http10 : Type 0) (fields : List (List ℕ × List ℕ)) (coding : List ℕ) → (http10 → ⊥)
+    → Codings fields [ coding ] → IsChunked coding → Absent content_length fields → ChunkedBody fields http10
+lone_body http10 fields coding new codings is no_length =
+    ([ coding ], (codings, (coding, (refl, is)), λ faulty. elim faulty [
+     | inl old ↦ new old
+     | inr (inl some) ↦ no_length some.0 some.1
+     | inr (inr (inl (inl empty))) ↦ absurd (omega only (is.0, ap length empty))
+     | inr (inr (inl (inr bad))) ↦ bad
+     | inr (inr (inr early)) ↦ absurd (omega only (early.2.2))
+     ]))
+
+pub framed_chunked : (major minor : ℕ) (fields : List (List ℕ × List ℕ)) (n : ℕ)
+    → Framed major minor (as_fields fields) true n → ChunkedBody fields (Http10 major minor)
+framed_chunked major minor fields n read =
+    let lone = lone_codings fields read.2 in
+    lone_body (Http10 major minor) fields lone.0 (λ old. absurd (omega only (old.1, read.1)))
+        lone.1.0 (ci_named chunked lone.0 chunked_low lone.1.1) (no_value_absent content_length fields length_low read.3)
+
+pub chunked_framed : (fields : List (List ℕ × List ℕ)) → Trimmed fields
+    → ChunkedBody fields (Http10 1 1) → Framed 1 1 (as_fields fields) true 0
+chunked_framed fields bare body =
+    let one = body.1.1 in
+    let codings : Codings fields [ one.0 ] = subst (λ c. Codings fields c) one.1.0 body.1.0 in
+    (refl, refl, codings_lone fields one.0 bare codings one.1.1,
+     absent_no_value content_length fields length_low (λ value found. body.1.2 (inr (inl (value, found)))), refl)

@@ -1,0 +1,28 @@
+name: Task
+description: A piece of work that one person can take and finish.
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Take a task with `/claim` in a comment. How it works: [docs/tasks.md](https://github.com/rattle-foundation/rattle/blob/main/docs/tasks.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs doing?
+      description: What is wrong or missing, and where to begin.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A short list that a reviewer can check.
+    validations:
+      required: true
+  - type: input
+    id: files
+    attributes:
+      label: Files
+      description: The paths this will change, separated by commas, like `stack/http/, docs/http.md`. A folder ends in `/`. Write `none` if you do not know yet. It lets people see before they start that two tasks touch the same files.
+    validations:
+      required: true

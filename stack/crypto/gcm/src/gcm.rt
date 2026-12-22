@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+// The constants of AES-GCM of gcm.rs, with the specification that the proofs of this crate are about: `bazel build //:gcm`
+// in stack/crypto checks specs/Lib.antt here, which is FIPS 197 and NIST SP 800-38D, against its own examples.
+// Below this header, the file is the text that gcm.rs has between its marks `BEGIN gcm/src/gcm.rt` and
+// `END gcm/src/gcm.rt`; gcm.rs's test `proved::text_is_that_of_gcm_rt` checks that. Change both together.
+
+/// Bytes in the nonce.
+pub const NONCE_LEN: usize = 12;
+/// Bytes in the tag that `seal` appends.
+pub const TAG_LEN: usize = 16;

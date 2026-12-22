@@ -2356,5 +2356,85 @@ class Damage(unittest.TestCase):
             self.assertGreater(taken, 0)
 
 
+class PackageNames(unittest.TestCase):
+    """Dashes and underscores in package names, crate normalization, and collision checks."""
+
+    def test_dashed_and_underscored_names_are_accepted_with_normalized_crates(self):
+        for pkg, crates in (
+            ("my-app", ["my_app"]),
+            ("my_app", ["my_app"]),
+            ("serde_json", ["serde_json", "serde_json_derive"]),
+            ("tokio-util", ["tokio_util", "tokio_util_codec"]),
+            ("rand_core", ["rand_core"]),
+        ):
+            with self.subTest(pkg=pkg):
+                line = B.build_version(
+                    {"name": pkg, "version": "0.1.0", "crates": {c: {"path": "."} for c in crates}},
+                    url="https://github.com/someone/%s/releases/download/v0.1.0/%s-0.1.0.zip" % (pkg, pkg),
+                    sha256="a" * 64, size=100, license="Apache-2.0",
+                )
+                record = json.loads(line.decode("utf-8"))
+                self.assertEqual(record["crates"], sorted(crates))
+                self.assertEqual(B.package_name("packages/%s/%s.json" % (pkg[:2], pkg)), pkg)
+
+    def test_crate_name_with_dash_is_refused(self):
+        with self.assertRaises(B.Stop) as caught:
+            B.build_version(
+                {"name": "my-app", "version": "0.1.0", "crates": {"my-app": {"path": "."}}},
+                url="https://github.com/someone/my-app/releases/download/v0.1.0/my-app-0.1.0.zip",
+                sha256="a" * 64, size=100, license="Apache-2.0",
+            )
+        self.assertEqual(caught.exception.code, "crates-form")
+
+    def test_dash_and_underscore_names_collide_in_check_and_lint(self):
+        self.assertEqual(B.confusable_key("a-b"), B.confusable_key("a_b"))
+        self.assertEqual(B.confusable_key("my-app"), B.confusable_key("my_app"))
+        with self.assertRaises(B.Stop) as caught:
+            B.check_name("a_b", ["a-b"], [])
+        self.assertEqual(caught.exception.code, "name-confusable")
+        with self.assertRaises(B.Stop) as caught:
+            B.check_name("my-app", ["my_app"], [])
+        self.assertEqual(caught.exception.code, "name-confusable")
+
+    def test_requires_refuses_dash_underscore_collision_and_self_alias(self):
+        with self.assertRaises(B.Stop) as caught:
+            B.build_version(
+                {"name": "my-app", "version": "0.1.0", "crates": {"my_app": {"path": "."}},
+                 "requires": {"my_app": "0.1.0"}},
+                url="https://github.com/someone/my-app/releases/download/v0.1.0/my-app-0.1.0.zip",
+                sha256="a" * 64, size=100, license="Apache-2.0",
+            )
+        self.assertEqual(caught.exception.code, "requires-form")
+        with self.assertRaises(B.Stop) as caught:
+            B.build_version(
+                {"name": "app", "version": "0.1.0", "crates": {"app": {"path": "."}},
+                 "requires": {"a-b": "0.1.0", "a_b": "0.1.0"}},
+                url="https://github.com/someone/app/releases/download/v0.1.0/app-0.1.0.zip",
+                sha256="a" * 64, size=100, license="Apache-2.0",
+            )
+        self.assertEqual(caught.exception.code, "requires-form")
+
+    def test_invalid_package_names_are_still_refused(self):
+        for bad in ("", "ab", "_foo", "-foo", "2foo", "My-App", "foo.bar", "foo/bar", "a" * 33):
+            with self.subTest(bad=bad):
+                with self.assertRaises(B.Stop) as caught:
+                    B.check_name(bad, [], [])
+                self.assertEqual(caught.exception.code, "name-form")
+
+    def test_crates_bzl_name_rule_agrees_with_crate_index(self):
+        """rattle/bazel/crates.bzl accepts the same package-name characters as crate_index.py."""
+        repo = Path(__file__).resolve().parent.parent.parent
+        bzl = (repo / "rattle" / "bazel" / "crates.bzl").read_text(encoding="utf-8")
+        self.assertIn('_consists_of(name, _LETTERS + _DIGITS + "_-")', bzl)
+        self.assertIn('crate_prefix = manifest["name"].replace("-", "_")', bzl)
+        self.assertIn('crate_name = name.replace("-", "_")', bzl)
+
+    def test_crates_bzl_refuses_the_devices_that_crate_index_refuses(self):
+        bzl = (HERE.parents[1] / "rattle" / "bazel" / "crates.bzl").read_text(encoding="utf-8")
+        devices = re.search(r"^_DEVICES = (.+)$", bzl, re.M).group(1)
+        self.assertEqual(sorted(eval(devices)), sorted(B._WINDOWS_DEVICES))  # Starlark that is Python too
+        self.assertIn("if name in _DEVICES:", bzl)
+
+
 if __name__ == "__main__":
     unittest.main()

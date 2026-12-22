@@ -1,0 +1,233 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""workflow_rules.py: one planted fault for each rule, and the real workflows pass."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workflow_rules as W  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+GOOD = f"""name: t
+on:
+  pull_request:
+permissions: {{}}
+concurrency:
+  group: t
+  cancel-in-progress: true
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@{SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo hi
+"""
+
+
+def problems(text, name="t.yml"):
+    return W.problems(name, text)
+
+
+class Rules(unittest.TestCase):
+    def test_a_clean_workflow_passes(self):
+        self.assertEqual(problems(GOOD), [])
+
+    def test_an_action_pinned_to_a_tag_is_refused(self):
+        bad = GOOD.replace(f"@{SHA} # v7.0.1", "@v4")
+        self.assertTrue(any("not pinned" in p for p in problems(bad)))
+
+    def test_an_action_pinned_to_a_short_commit_is_refused(self):
+        self.assertTrue(any("not pinned" in p for p in problems(GOOD.replace(SHA, SHA[:7]))))
+
+    def test_a_pin_with_no_version_comment_is_refused(self):
+        self.assertTrue(any("no version comment" in p for p in problems(GOOD.replace(" # v7.0.1", ""))))
+
+    def test_a_local_action_needs_no_pin(self):
+        self.assertEqual(problems(GOOD.replace("      - run: echo hi", "      - uses: ./.github/actions/x")), [])
+
+    def test_a_missing_top_level_permissions_is_refused(self):
+        self.assertTrue(any("permissions: {}" in p for p in problems(GOOD.replace("permissions: {}\n", ""))))
+
+    def test_read_all_at_the_top_is_refused(self):
+        self.assertTrue(any("permissions: {}" in p for p in problems(GOOD.replace("permissions: {}", "permissions: read-all"))))
+
+    def test_a_write_permission_outside_the_allowed_list_is_refused(self):
+        bad = GOOD.replace("      contents: read", "      contents: write")
+        self.assertTrue(any("write permission contents" in p for p in problems(bad)))
+        ok = GOOD.replace("      contents: read", "      security-events: write").replace("pull_request:", "push:")
+        self.assertEqual([p for p in problems(ok, "codeql.yml") if "write" in p], [])
+        # a workflow that does not exist yet has no write permission to spare; it is added with the workflow
+        self.assertTrue(any("write" in p for p in problems(ok, "provenance.yml")))
+
+    def test_pull_request_target_is_refused(self):
+        self.assertTrue(any("pull_request_target" in p for p in problems(GOOD.replace("pull_request:", "pull_request_target:"))))
+
+    def test_workflow_run_is_refused(self):
+        self.assertTrue(any("workflow_run" in p for p in problems(GOOD.replace("pull_request:", "workflow_run:\n    workflows: [x]"))))
+
+    def test_a_trigger_named_in_a_flow_list_is_seen(self):
+        self.assertTrue(any("pull_request_target" in p for p in problems(GOOD.replace("on:\n  pull_request:", "on: [pull_request_target]"))))
+
+    def test_a_secret_in_a_pull_request_workflow_is_refused(self):
+        bad = GOOD.replace("      - run: echo hi", "      - run: echo\n        env:\n          K: ${{ secrets.KEY }}")
+        self.assertTrue(any("secret" in p for p in problems(bad)))
+        self.assertEqual([p for p in problems(bad.replace("pull_request:", "push:")) if "secret" in p], [])
+
+    def test_the_github_token_is_not_a_secret_for_this_rule(self):
+        self.assertEqual(problems(GOOD.replace("      - run: echo hi", "      - run: echo ${{ secrets.GITHUB_TOKEN }}")), [])
+
+    def test_a_self_hosted_runner_in_a_pull_request_workflow_is_refused(self):
+        self.assertTrue(any("self-hosted" in p for p in problems(GOOD.replace("ubuntu-latest", "self-hosted"))))
+
+    def test_a_job_without_a_time_limit_is_refused(self):
+        self.assertTrue(any("no timeout-minutes" in p for p in problems(GOOD.replace("    timeout-minutes: 5\n", ""))))
+
+    def test_a_workflow_without_a_concurrency_group_is_refused(self):
+        self.assertTrue(any("concurrency" in p for p in problems(GOOD.replace("concurrency:\n  group: t\n  cancel-in-progress: true\n", ""))))
+
+    def test_a_checkout_that_keeps_the_token_is_refused(self):
+        bad = GOOD.replace("        with:\n          persist-credentials: false\n", "")
+        self.assertTrue(any("persist-credentials" in p for p in problems(bad)))
+
+    def test_text_a_pull_request_author_chose_must_not_sit_in_a_script(self):
+        for expr in ("github.event.pull_request.title", "github.head_ref", "github.event.issue.body"):
+            bad = GOOD.replace("echo hi", "echo ${{ " + expr + " }}")
+            self.assertTrue(any("env:" in p for p in problems(bad)), expr)
+
+    def test_the_same_text_through_env_is_fine(self):
+        ok = GOOD.replace("      - run: echo hi", "      - env:\n          T: ${{ github.event.pull_request.title }}\n        run: echo \"$T\"")
+        self.assertEqual(problems(ok), [])
+
+    def test_a_multiline_script_is_read_to_its_end(self):
+        bad = GOOD.replace("      - run: echo hi", "      - run: |\n          echo a\n          echo ${{ github.head_ref }}")
+        self.assertTrue(any("env:" in p for p in problems(bad)))
+
+    def test_the_real_workflows_pass(self):
+        files = sorted((ROOT / ".github/workflows").glob("*.yml"))
+        self.assertTrue(files)
+        for f in files:
+            self.assertEqual(W.problems(f.name, f.read_text(encoding="utf-8")), [], f.name)
+
+
+ACTION = f"""name: x
+description: y
+inputs:
+  a:
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@{SHA} # v7.1.0
+    - shell: bash
+      env:
+        A: ${{{{ inputs.a }}}}
+      run: echo "$A"
+"""
+
+
+def action_problems(text):
+    return W.action_problems("actions/x", text)
+
+
+class Actions(unittest.TestCase):
+    def test_a_good_composite_action_passes(self):
+        self.assertEqual(action_problems(ACTION), [])
+
+    def test_an_action_pinned_to_a_tag_is_refused(self):
+        self.assertTrue(any("not pinned" in p for p in action_problems(ACTION.replace(f"@{SHA} # v7.1.0", "@v7"))))
+
+    def test_a_pin_without_a_version_comment_is_refused(self):
+        self.assertTrue(any("no version comment" in p for p in action_problems(ACTION.replace(" # v7.1.0", ""))))
+
+    def test_a_run_step_without_a_shell_is_refused(self):
+        self.assertTrue(any("no shell" in p for p in action_problems(ACTION.replace("    - shell: bash\n", "    - name: z\n"))))
+
+    def test_an_input_inside_a_script_is_refused(self):
+        self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo ${{ inputs.a }}"))))
+
+    def test_an_input_spelled_with_brackets_or_through_format_is_refused(self):
+        for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}"):
+            self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo " + text))), text)
+
+    def test_a_checkout_that_keeps_the_token_is_refused(self):
+        bad = ACTION.replace("    - uses: actions/setup-python", f"    - uses: actions/checkout@{SHA} # v7.0.1\n    - uses: actions/setup-python")
+        self.assertTrue(any("persist-credentials" in p for p in action_problems(bad)))
+
+    def test_a_file_that_is_not_a_composite_action_is_refused(self):
+        self.assertTrue(any("not a composite" in p for p in action_problems(ACTION.replace("composite", "node20"))))
+
+    def test_every_local_action_a_workflow_uses_exists(self):
+        used = set()
+        for f in list((ROOT / ".github/workflows").glob("*.yml")) + list((ROOT / ".github/actions").glob("*/action.yml")):
+            used |= set(__import__("re").findall(r"uses:\s*\./(\.github/actions/[\w-]+)", f.read_text(encoding="utf-8")))
+        for d in used:
+            self.assertTrue((ROOT / d / "action.yml").is_file(), d)
+
+    def test_the_real_actions_pass(self):
+        files = sorted((ROOT / ".github/actions").glob("*/action.yml"))
+        if not files:
+            self.skipTest("this tree has no composite action yet")
+        for f in files:
+            self.assertEqual(W.action_problems(f.parent.name, f.read_text(encoding="utf-8")), [], f.name)
+
+
+class WritePermission(unittest.TestCase):
+    ISSUE = GOOD.replace("      contents: read", "      issues: write").replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    if: ${{ github.event_name != 'pull_request' }}\n")
+
+    def test_a_write_job_that_a_pull_request_can_start_is_refused(self):
+        bad = self.ISSUE.replace("    if: ${{ github.event_name != 'pull_request' }}\n", "")
+        self.assertTrue(any("can run for a pull request" in p for p in problems(bad, "nightly.yml")))
+
+    def test_the_same_job_guarded_against_pull_requests_is_fine(self):
+        self.assertEqual([p for p in problems(self.ISSUE, "nightly.yml") if "pull request" in p], [])
+
+    def test_a_guard_that_only_looks_like_one_is_refused(self):
+        bad = self.ISSUE.replace("github.event_name != 'pull_request'", "github.event_name == 'pull_request'")
+        self.assertTrue(any("can run for a pull request" in p for p in problems(bad, "nightly.yml")))
+
+    def refused(self, condition):
+        bad = self.ISSUE.replace("${{ github.event_name != 'pull_request' }}", condition)
+        return any("can run for a pull request" in p for p in problems(bad, "nightly.yml"))
+
+    def test_a_guard_with_an_or_beside_it_is_refused(self):
+        self.assertTrue(self.refused("${{ github.event_name != 'pull_request' || always() }}"))
+
+    def test_a_guard_under_a_not_is_refused(self):
+        self.assertTrue(self.refused("${{ !(github.event_name != 'pull_request') }}"))
+
+    def test_a_guard_in_a_comment_is_refused(self):
+        self.assertTrue(self.refused("${{ true # github.event_name != 'pull_request' }}"))
+
+    def test_a_guard_that_is_part_of_another_term_is_refused(self):
+        self.assertTrue(self.refused("${{ (github.event_name != 'pull_request') == false }}"))
+
+    def test_a_guard_beside_other_terms_with_and_is_fine(self):
+        self.assertFalse(self.refused("${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}"))
+
+    def test_write_all_and_an_inline_map_are_refused(self):
+        for value in ("write-all", "{ issues: write }", "'write-all'"):
+            bad = GOOD.replace("    permissions:\n      contents: read\n", f"    permissions: {value}\n")
+            self.assertTrue(any("must be `{}` or a block" in p for p in problems(bad)), value)
+
+    def test_an_empty_map_and_a_block_are_fine(self):
+        self.assertEqual([p for p in problems(GOOD) if "must be" in p], [])
+        ok = GOOD.replace("    permissions:\n      contents: read\n", "    permissions: {}\n")
+        self.assertEqual([p for p in problems(ok) if "must be" in p], [])
+
+    def test_a_quoted_write_is_still_a_write(self):
+        bad = GOOD.replace("      contents: read", '      issues: "write"')
+        self.assertTrue(any("write permission issues" in p for p in problems(bad, "ci.yml")))
+
+    def test_issues_write_is_allowed_only_to_the_lanes_that_report(self):
+        self.assertTrue(any("write permission issues" in p for p in problems(self.ISSUE, "ci.yml")))
+
+
+if __name__ == "__main__":
+    unittest.main()

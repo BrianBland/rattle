@@ -1,4 +1,4 @@
-//! SVG in the element tree. See issue #315.
+//! SVG in the element tree.
 //!
 //! Owns: the namespaces, the camelCase SVG tag and attribute names, the
 //! prefixed attribute names (`xlink:href`, `xml:space`, `xmlns`), and which

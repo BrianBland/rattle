@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `docs`: API pages made from a crate's doc comments. Issue #246.
+//! `docs`: API pages made from a crate's doc comments.
 //!
 //! `docs CRATE [OUT]` reads the crate in the folder CRATE, starting at
 //! `src/lib.rs` (or `src/main.rs`) and following each `pub mod NAME;` to

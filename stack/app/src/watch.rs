@@ -86,7 +86,7 @@ pub fn inject(html: &str) -> String {
 /// "Clicked 3 times") stays when the markup around it changes. If the shape
 /// of the body changed (other elements, or another number of them), it
 /// reloads instead.
-pub const RELOAD_JS: &str = r#"// Open Rattle app serve: hot reload while developing.
+pub const RELOAD_JS: &str = r#"// Rattle app serve: hot reload while developing.
 (() => {
   const here = location.pathname.endsWith("/") ? location.pathname + "index.html" : location.pathname;
   let shown = null;

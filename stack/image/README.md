@@ -32,7 +32,7 @@ A JPEG's EXIF orientation is applied when it is read, so a picture is upright as
 
 ## What it does not do
 
-- **AVIF and WebP**: the next step of #323. An AV1 encoder is its own large piece of work.
+- **AVIF and WebP**: the next step. An AV1 encoder is its own large piece of work.
 - **GIF**, and the other frames of an animated PNG.
 - **Colour conversion** between profiles: a profile is carried, not applied.
 - **16-bit output**: 16-bit PNGs are read as 8 bits.

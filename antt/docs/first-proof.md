@@ -1,4 +1,6 @@
-# Your first proof
+# Your first proof in AnTT
+
+This page is for AnTT alone: you write a definition and prove two facts about it, and check them with `antt`. It needs no Rattle compiler. To prove that a Rust-like function does what it promises, see [Your first proof in Rattle](../../rattle/docs/FIRST-PROOF.md).
 
 This walks through one small project from nothing to a checked proof: a definition, two facts about it, and the three messages you will most likely meet on the way. Every snippet and every output below was produced by the real `antt` binary. The finished project is in [`first-proof/`](first-proof/), so you can check it yourself.
 

@@ -1,5 +1,5 @@
 //! `foreign`: the calls into other languages that the stack needs and plain Rust cannot make, each in
-//! its own module, so that the crates that use them stay free of `unsafe` (issue 850).
+//! its own module, so that the crates that use them stay free of `unsafe`.
 //!
 //! Owns: `prng` (on Windows, `ProcessPrng` of `bcryptprimitives.dll`, the system's random bytes),
 //! `webview` (on macOS, one window with the system's web view) and `platform` (on macOS, the permission

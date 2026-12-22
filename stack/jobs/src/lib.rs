@@ -1,5 +1,4 @@
-//! `jobs`: background jobs and scheduled tasks. See issue #284 (part of
-//! #69).
+//! `jobs`: background jobs and scheduled tasks.
 //!
 //! Owns: `queue` (a pool of worker threads that runs jobs, retries a
 //! failed one with growing waits and keeps the ones that ran out of

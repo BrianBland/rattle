@@ -164,7 +164,7 @@ fn base64_round_trip_and_rfc_vectors() {
 
 #[test]
 fn base64_rejects_invalid_inputs() {
-    for bad in ["abc", "Zg=", "Zm=v", "Z===", "!!!!", "Zh=="] {
+    for bad in ["abc", "Zg=", "Zm=v", "Z===", "!!!!", "Zh==", "Zm9="] {
         assert!(matches!(base64::decode(bad), Err(Error::Base64(_))), "accepted {bad:?}");
     }
 }
@@ -200,6 +200,7 @@ fn secret_value_and_configs_redact_secrets_in_debug() {
 
 #[test]
 fn secret_value_enforces_size_limit() {
+    assert_eq!(SecretValue::new(vec![b'x'; MAX_SECRET_SIZE]).unwrap().len(), MAX_SECRET_SIZE);
     let oversized = vec![b'x'; MAX_SECRET_SIZE + 1];
     assert!(matches!(SecretValue::new(oversized), Err(Error::TooLarge(_))));
 }
@@ -526,6 +527,30 @@ fn invalid_inputs_are_refused_before_sending() {
 
     let bad_tok_gcp = GcpClient::new(GcpConfig::new("http://127.0.0.1:1", "proj", "bad\r\ntoken"));
     assert!(matches!(bad_tok_gcp.access_secret_version("ok", "1"), Err(Error::BadInput(_))));
+}
+
+#[test]
+fn each_part_of_a_request_is_checked_before_anything_is_sent() {
+    let endpoint = "http://127.0.0.1:1";
+    let gcp = |project: &str, token: &str| GcpClient::new(GcpConfig::new(endpoint, project, token));
+    let azure = |token: &str| AzureClient::new(AzureConfig::new(endpoint, token));
+    let aws = |region: &str| AwsClient::new(AwsConfig::new(endpoint, region, test_aws_credentials()));
+    let d = test_date();
+
+    // In a path, most of these would name another secret or end the path early.
+    for bad in ["", "..", "a/b", "a\\b", "a?b", "a#b", "a%2fb", "a b"] {
+        assert_eq!(gcp(bad, "tok").access_secret_version("ok", "1"), Err(Error::BadInput("project")), "{bad:?}");
+        assert_eq!(gcp("proj", "tok").access_secret_version(bad, "1"), Err(Error::BadInput("secret name")), "{bad:?}");
+        assert_eq!(gcp("proj", "tok").access_secret_version("ok", bad), Err(Error::BadInput("secret version")), "{bad:?}");
+        assert_eq!(azure("tok").get_secret(bad, None), Err(Error::BadInput("secret name")), "{bad:?}");
+        assert_eq!(azure("tok").get_secret("ok", Some(bad)), Err(Error::BadInput("secret version")), "{bad:?}");
+        assert_eq!(aws(bad).get_secret_value("ok", None, &d), Err(Error::BadInput("region")), "{bad:?}");
+        assert_eq!(aws("us-east-1").get_secret_value("ok", Some(bad), &d), Err(Error::BadInput("version_id")), "{bad:?}");
+    }
+
+    let empty = Err(Error::BadInput("authorization token is empty"));
+    assert_eq!(gcp("proj", "").access_secret_version("ok", "1"), empty);
+    assert_eq!(azure("").get_secret("ok", None), empty);
 }
 
 #[test]

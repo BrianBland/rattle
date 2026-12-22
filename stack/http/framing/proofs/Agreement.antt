@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Agreement ⦃this_target : ThisTarget⦄ where
+
+-- `Request::framing` and `Framed` of the crate `head`: what the contract of the one says of the readings of the other.
+-- `impl-Request-framing-ensures-as-written` is the contract as `src/framing.rt` has it, for any request and result.
+
+from Rattle.core.crate.declarations use result-Result-Value
+from Rattle.framing.contracts use Framing-Value, Refused-Value, Request-Value, impl-Request-framing-ensures-as-written
+from Rattle.framing.crate.proofs.Classes use
+    chunked_alone, codings_one, counted_alone, length_one, malformed_not_unsupported
+from Rattle.framing.crate.proofs.Outside use wide_not_counted
+from Rattle.framing.crate.proofs.Readings use
+    Trimmed, as_fields, chunked_framed, counted_framed, framed_no_codings, framed_chunked, framed_counted
+from Rattle.framing.specs use ChunkedBody, Codings, Http10, blank, most, trim, unled
+from Rattle.framing.types use Chunked, Length, Malformed, Unsupported
+from Rattle.head.specs.Framing use Framed
+from Rattle.head.specs.Grammar use AreFieldLines, Stops, is_blank
+from RattleDescriptions.Calls use ThisCall
+from RattleGenerated.Prelude use Bool, Err, List, Ok, cond, false, inl, inr, refl, true, ℕ, [], ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from std.List use reverse, reverse-reverse
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- a head that the grammar reads has values without blanks around them
+
+unled_stopped : (text : List ℕ) → Stops is_blank text → unled text ≡ text
+unfolding is_blank
+unled_stopped [] _ = refl
+unled_stopped (x ∷ xs) stops = ap (λ c. cond c (unled xs) (x ∷ xs)) stops
+
+pub parsed_trimmed : (fields : List (List ℕ × List ℕ)) (text : List ℕ) → AreFieldLines text (as_fields fields) → Trimmed fields
+parsed_trimmed [] text _ = tt
+parsed_trimmed (field ∷ fields) text lines =
+    let value = lines.3.4 in
+    (ap (λ l. reverse (unled (reverse l))) (unled_stopped field.1 value.1)
+        ∙ ap reverse (unled_stopped (reverse field.1) value.2) ∙ reverse-reverse field.1,
+     parsed_trimmed fields lines.1 lines.4)
+
+-- ---- every reading that fits is the answer
+
+abbrev Answer : Type 0
+Answer = result-Result-Value Framing-Value Refused-Value
+
+-- The contract leaves one answer to each request.
+pub determined {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (a b : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request a
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request b → a ≡ b
+determined call request (Ok (Length n)) (Ok (Length m)) x y =
+    ap (λ l. Ok (Length l)) (length_one request.now.headers n m (x.length n refl).1 (y.length m refl).1)
+determined call request (Ok (Length n)) (Ok Chunked) x y =
+    absurd ((counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) (x.length n refl)).0 (y.chunked refl))
+determined call request (Ok Chunked) (Ok (Length n)) x y =
+    absurd ((counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) (y.length n refl)).0 (x.chunked refl))
+determined call request (Ok Chunked) (Ok Chunked) x y = refl
+determined call request (Ok (Length n)) (Err e) x y =
+    let alone = counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) (x.length n refl) in
+    elim (y.refused e refl) [ inl bad ↦ absurd (alone.1 bad.1) | inr other ↦ absurd (alone.2 other.1) ]
+determined call request (Err e) (Ok (Length n)) x y =
+    let alone = counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) (y.length n refl) in
+    elim (x.refused e refl) [ inl bad ↦ absurd (alone.1 bad.1) | inr other ↦ absurd (alone.2 other.1) ]
+determined call request (Ok Chunked) (Err e) x y =
+    let alone = chunked_alone request.now.headers (Http10 request.now.version.0 request.now.version.1) (x.chunked refl) in
+    elim (y.refused e refl) [ inl bad ↦ absurd (alone.0 bad.1) | inr other ↦ absurd (alone.1 other.1) ]
+determined call request (Err e) (Ok Chunked) x y =
+    let alone = chunked_alone request.now.headers (Http10 request.now.version.0 request.now.version.1) (y.chunked refl) in
+    elim (x.refused e refl) [ inl bad ↦ absurd (alone.0 bad.1) | inr other ↦ absurd (alone.1 other.1) ]
+determined call request (Err e) (Err f) x y =
+    elim (x.refused e refl) [
+    | inl p ↦ elim (y.refused f refl) [
+        | inl q ↦ ap Err (p.0 ∙ sym q.0)
+        | inr q ↦ absurd (malformed_not_unsupported request.now.headers (Http10 request.now.version.0 request.now.version.1) p.1 q.1) ]
+    | inr p ↦ elim (y.refused f refl) [
+        | inl q ↦ absurd (malformed_not_unsupported request.now.headers (Http10 request.now.version.0 request.now.version.1) q.1 p.1)
+        | inr q ↦ ap Err (p.0 ∙ sym q.0) ]
+    ]
+
+pub reading_of_length {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (result : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request result
+    → (n : ℕ) → n ≤ most
+    → Framed request.now.version.0 request.now.version.1 (as_fields request.now.headers) false n
+    → result ≡ Ok (Length n)
+reading_of_length call request (Ok (Length m)) says n fits read =
+    ap (λ l. Ok (Length l)) (length_one request.now.headers m n (says.length m refl).1
+        (framed_counted request.now.version.0 request.now.version.1 request.now.headers n fits read).1)
+reading_of_length call request (Ok Chunked) says n fits read =
+    let class = framed_counted request.now.version.0 request.now.version.1 request.now.headers n fits read in
+    absurd ((counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) class).0 (says.chunked refl))
+reading_of_length call request (Err e) says n fits read =
+    let class = framed_counted request.now.version.0 request.now.version.1 request.now.headers n fits read in
+    let alone = counted_alone request.now.headers n (Http10 request.now.version.0 request.now.version.1) class in
+    elim (says.refused e refl) [ inl bad ↦ absurd (alone.1 bad.1) | inr other ↦ absurd (alone.2 other.1) ]
+
+pub reading_of_chunked {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (result : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request result
+    → (n : ℕ) → Framed request.now.version.0 request.now.version.1 (as_fields request.now.headers) true n
+    → result ≡ Ok Chunked
+reading_of_chunked call request (Ok Chunked) says n read = refl
+reading_of_chunked call request (Ok (Length m)) says n read =
+    let class = framed_chunked request.now.version.0 request.now.version.1 request.now.headers n read in
+    absurd ((counted_alone request.now.headers m (Http10 request.now.version.0 request.now.version.1) (says.length m refl)).0 class)
+reading_of_chunked call request (Err e) says n read =
+    let class = framed_chunked request.now.version.0 request.now.version.1 request.now.headers n read in
+    let alone = chunked_alone request.now.headers (Http10 request.now.version.0 request.now.version.1) class in
+    elim (says.refused e refl) [ inl bad ↦ absurd (alone.0 bad.1) | inr other ↦ absurd (alone.1 other.1) ]
+
+-- ---- and every answer is a reading
+
+-- Of any request
+pub length_is_reading {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (result : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request result
+    → (n : ℕ) → result ≡ Ok (Length n)
+    → Framed request.now.version.0 request.now.version.1 (as_fields request.now.headers) false n
+length_is_reading call request result says n is =
+    counted_framed request.now.version.0 request.now.version.1 request.now.headers n (says.length n is)
+
+-- Of an HTTP/1.0 or 1.1 request whose fields are field lines of the grammar. That `parse` makes only such requests is
+-- plain Rust: it copies the parts that `head::read` found.
+pub chunked_is_reading {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (result : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request result
+    → (text : List ℕ) → AreFieldLines text (as_fields request.now.headers)
+    → request.now.version.0 ≡ 1 → (request.now.version.1 ≡ 0) ⊎ (request.now.version.1 ≡ 1)
+    → result ≡ Ok Chunked
+    → Framed request.now.version.0 request.now.version.1 (as_fields request.now.headers) true 0
+chunked_is_reading call request result says text lines major (inl old) is =
+    absurd ((says.chunked is).1.2 (inl (major, old)))
+chunked_is_reading call request result says text lines major (inr new) is =
+    let class = subst (λ m. ChunkedBody request.now.headers (Http10 1 m)) new
+        (subst (λ m. ChunkedBody request.now.headers (Http10 m request.now.version.1)) major (says.chunked is)) in
+    let read = chunked_framed request.now.headers (parsed_trimmed request.now.headers text lines) class in
+    (major, new, read.2, read.3, read.4)
+
+-- ---- a length that does not fit is refused as malformed
+
+no_codings_some : (fields : List (List ℕ × List ℕ)) → Codings fields [] → (http10 : Type 0) → ChunkedBody fields http10 → ⊥
+no_codings_some fields none http10 body =
+    absurd (cc only (codings_one fields [] body.0 none body.1.0, body.1.1.1.0))
+
+pub wide_is_malformed {𝓁} : (call : ThisCall) (request : RefValue Request-Value) (result : Answer)
+    → impl-Request-framing-ensures-as-written {𝓁} tt call request result
+    → (n : ℕ) → most < n
+    → Framed request.now.version.0 request.now.version.1 (as_fields request.now.headers) false n
+    → result ≡ Err Malformed
+wide_is_malformed call request (Ok (Length m)) says n wide read =
+    absurd (wide_not_counted request.now.version.0 request.now.version.1 request.now.headers n m wide read (says.length m refl))
+wide_is_malformed call request (Ok Chunked) says n wide read =
+    absurd (no_codings_some request.now.headers (framed_no_codings request.now.version.0 request.now.version.1 request.now.headers n read)
+        (Http10 request.now.version.0 request.now.version.1) (says.chunked refl))
+wide_is_malformed call request (Err e) says n wide read =
+    elim (says.refused e refl) [
+    | inl bad ↦ ap Err bad.0
+    | inr other ↦ absurd (other.1.1.1 (codings_one request.now.headers other.1.0 [] other.1.1.0
+        (framed_no_codings request.now.version.0 request.now.version.1 request.now.headers n read)))
+    ]

@@ -1,4 +1,4 @@
-//! Desktop windows for a `ui-state` app (issue 261): the app runs in the program itself, as native code, and
+//! Desktop windows for a `ui-state` app: the app runs in the program itself, as native code, and
 //! the system's web view shows it. macOS only for now; elsewhere `run` says `Unsupported`.
 //!
 //! Owns `Config`, `run` and `quit`, in `windows` the list of windows, in `menu` the menus, in `shortcuts` those for

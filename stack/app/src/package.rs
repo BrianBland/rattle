@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What a package is made from: its settings checked, and for a macOS app its
-//! `Info.plist` and its icon. Pure. Issue #355. `deb` makes the Linux package.
+//! `Info.plist` and its icon. Pure. `deb` makes the Linux package.
 //!
 //! An app on macOS is a folder, `NAME.app`, that the system shows as one
 //! file: `Contents/Info.plist` says what it is, `Contents/MacOS/` has the
