@@ -8,13 +8,17 @@
 //! x86 and Linux does not say what these calls do to it, so `logic/linux/calls` leaves them out on purpose
 //! (`left_out`) and the runtime has no routine for them in a build with a theorem. The compiler links a routine
 //! only for a build with `--unproved`, and this module is one of the `unproved` modules of `std`, so a program that
-//! reaches it gets no verdict, and `rattle build` without `--unproved` refuses it. No function here has a clause.
+//! reaches it gets no verdict, and `rattle build` without `--unproved` refuses it. Each function has the clause `panics_only_if { ⊥ }` and no other.
 //!
 //! Each function makes one call, with Linux's arguments, and gives its answer: -4095 to -1 is minus an error's
 //! number. A function promises only that it made that call with those arguments. It does not promise what the call
 //! did, since that is up to Linux, and for `execve` and `fork` it is outside the program: what another program
 //! does is not the theorem's business, and a child that returns from `fork` runs a copy of this program that no
 //! claim about this process covers.
+//!
+//! The buffers that Linux writes to or reads from have the sizes it uses, as array types (`wait4`'s status, the
+//! signal mask), so that safe code can't pass a shorter one. `set_signal_action` and `execve` read what addresses
+//! name, so they are `unsafe`.
 //!
 //! A string ends with its only zero. A table of addresses is a byte slice of 8-byte little-endian addresses that
 //! ends with a zero address. The caller has to keep what the addresses name alive and unmoved over the call.
@@ -61,13 +65,13 @@ pub unsafe fn execve(path: &[u8], argv: &[u8], environment: &[u8]) -> isize
 }
 
 /// Waits for a child (`pid` above 0), or for any (-1). With `options` 1 (`WNOHANG`) it gives 0 at once if no child
-/// has changed. `status` has 4 bytes, which Linux fills with the child's word when the answer is a child's number.
+/// has changed. `status` is 4 bytes, which Linux fills with the child's word when the answer is a child's number.
 #[partial]
 #[unconfined]
-pub fn wait4(pid: i32, status: &mut [u8], options: u32) -> isize
+pub fn wait4(pid: i32, status: &mut [u8; 4], options: u32) -> isize
     panics_only_if { ⊥ }
 {
-    unsafe { raw_wait4(pid, status.as_mut_ptr(), options, 0 as *mut u8) }
+    unsafe { raw_wait4(pid, status.as_mut_slice().as_mut_ptr(), options, 0 as *mut u8) }
 }
 
 /// Sends `signal` to the process `pid`. A `signal` of 0 sends nothing and only says whether it could. A pid of 0
@@ -94,9 +98,9 @@ pub unsafe fn set_signal_action(signal: u32, action: &[u8]) -> isize
 /// (`how` is 0 with `old` 8 bytes long, and `set` all zeros).
 #[partial]
 #[unconfined]
-pub fn set_signal_mask(how: u32, set: &[u8], old: Option<&mut [u8]>) -> isize
+pub fn set_signal_mask(how: u32, set: &[u8; 8], old: Option<&mut [u8; 8]>) -> isize
     panics_only_if { ⊥ }
 {
-    let old_start = match old { Some(it) => it.as_mut_ptr(), None => 0 as *mut u8 };
-    unsafe { raw_rt_sigprocmask(how, set.as_ptr(), old_start, 8) }
+    let old_start = match old { Some(it) => it.as_mut_slice().as_mut_ptr(), None => 0 as *mut u8 };
+    unsafe { raw_rt_sigprocmask(how, set.as_slice().as_ptr(), old_start, 8) }
 }

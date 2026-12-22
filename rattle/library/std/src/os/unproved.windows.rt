@@ -23,7 +23,7 @@ pub unsafe fn execve(_path: &[u8], _argv: &[u8], _environment: &[u8]) -> isize
 
 #[partial]
 #[unconfined]
-pub fn wait4(_pid: i32, _status: &mut [u8], _options: u32) -> isize
+pub fn wait4(_pid: i32, _status: &mut [u8; 4], _options: u32) -> isize
     panics_only_if { ⊥ }
 {
     -38
@@ -47,7 +47,7 @@ pub unsafe fn set_signal_action(_signal: u32, _action: &[u8]) -> isize
 
 #[partial]
 #[unconfined]
-pub fn set_signal_mask(_how: u32, _set: &[u8], _old: Option<&mut [u8]>) -> isize
+pub fn set_signal_mask(_how: u32, _set: &[u8; 8], _old: Option<&mut [u8; 8]>) -> isize
     panics_only_if { ⊥ }
 {
     -38

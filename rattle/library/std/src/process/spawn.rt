@@ -7,7 +7,9 @@
 //! No proof covers this file, and it is an `unproved` module of `std` (see `os/unproved.rt`). A program that
 //! reaches it gets no verdict, and a build with a theorem refuses it. It makes `fork`, `execve` and `wait4`.
 //!
-//! How a program starts, as Rust's `std` does it without `posix_spawn`:
+//! How a program starts, as Rust's `std` does it without `posix_spawn`, except for the descriptors: the child here
+//! marks every descriptor above 2 to close on `execve`, also one that has no `CLOEXEC` (Rust's `std` leaves those
+//! open), so a program never inherits a descriptor that the parent opened for itself:
 //!
 //! 1. Before `fork`, the parent builds everything that the child needs: the candidates for the program's file, the
 //!    arguments and the environment as the tables that `execve` takes, the descriptors for the three streams, and a
@@ -538,6 +540,7 @@ fn run_child(plan: &Plan) -> ! {
     // The files that `execvp` would try, in its order. It goes on after a missing file, a path that is not a
     // folder, and a refusal (which it remembers), and stops at any other error.
     let mut refused = false;
+    let mut stopped = false;
     let mut last: isize = -2;
     let mut at = 0;
     while at < plan.starts.len() {
@@ -546,11 +549,12 @@ fn run_child(plan: &Plan) -> ! {
         if last == -13 {
             refused = true;
         } else if last != -2 && last != -20 && last != -19 && last != -110 && last != -116 {
+            stopped = true;
             break;
         }
         at += 1;
     }
-    if refused {
+    if refused && !stopped {
         last = -13;
     }
     fail(plan, last)
