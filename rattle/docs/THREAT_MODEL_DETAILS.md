@@ -295,6 +295,7 @@ Such a program can get a verdict, which is about the code that runs.
 - Two pointers to one function can be unequal, as for a constructor, a `#[track_caller]` function, or a generic one whose bounds are met in different ways. A constant that holds one under a derived `PartialEq` is accepted as a pattern, and so may not match.
 - A `repr(transparent)` struct, or an `Option` of a reference, isn't passed as its field or a pointer is, so a call through a function pointer that was transmuted between such types passes garbage.
 - If nothing decides the type of `f()?`, it is `()` and not `!`.
+- After `use std::default::Default as Debug;`, `#[derive(Debug)]` is an error, as it is after any import of a trait that can be derived under the name of a derive that a macro writes. But it derives `Debug` itself, and not `Default` as in Rust, if a type, a trait, a module or a type parameter named `Debug` hides that import: one in the function around it, or one that the module it came from has beside a glob.
 - A path such as `<&str>::name` or `<&Path>::name` runs the target's method in place of a trait's for the reference.
 - If a dependency implements another crate's trait for another crate's type, as in `impl From<Marker> for i32`, you get that impl only if you can reach one of the dependency's own types in it. So inference can settle on another impl.
 - A name that is ambiguous among a dependency's globs isn't exported, so a glob of that module doesn't hide an outer item with that name.
@@ -349,7 +350,7 @@ No case that we tried gets a verdict, but some stop only because proofs don't su
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.
 - A lifetime that is only in a named impl, as in `S<N<'a>>`, can decide an impl's associated type or a function's result, though nothing checks it. That can make any borrow `'static`.
-- The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.
+- The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable for a method that takes `Pin<&mut Self>`, which rustc refuses unless the type is `Unpin`. No part of the variable itself can be changed after that. What a `&mut` in it leads to can, as by `*node.lent = new`, and all of the variable can be replaced.
 
 We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.
 

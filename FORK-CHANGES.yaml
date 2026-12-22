@@ -953,3 +953,4 @@ files:
   - {"path": "antt/crates/antt-elab/src/elab/call_words.rs", "change": "edited", "why": "Format tactic set remarks from borrowed names"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/call_words.rs", "change": "edited", "why": "Use the shared tactic set remark formatter without copying the names"}
   - {"path": "antt/crates/antt-elab/src/matter.rs", "change": "edited", "why": "Replay tactic set remarks using borrowed names from the recorded data"}
+
