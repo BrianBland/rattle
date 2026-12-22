@@ -970,3 +970,4 @@ files:
   - {"path": "rattle/compiler/traits/proofs/Answers/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
   - {"path": "rattle/compiler/typeck/src/checker/calls/function_names.rt", "change": "edited", "why": "A function's name takes no space in a constant either"}
   - {"path": "rattle/compiler/typeck/src/checker/operators.rt", "change": "edited", "why": "In a constant, the name in `&f as &dyn Fn()` stays a pointer"}
+  - {"path": "rattle/tests/errors/dialect/waiting_constants.rs", "change": "edited", "why": "Its constants take pointers to the function, since its name alone no longer makes a constant wait"}
