@@ -343,8 +343,9 @@ fn closing_bracket(text: &str) -> Option<usize> {
     let (mut depth, mut is_in_string, mut is_escaped) = (1usize, false, false);
     for (at, it) in text.char_indices() {
         if is_in_string {
+            let was_escaped = is_escaped;
             is_escaped = it == '\\' && !is_escaped;
-            if it == '"' && !is_escaped {
+            if it == '"' && !was_escaped {
                 is_in_string = false;
             }
             continue;
@@ -397,8 +398,9 @@ fn split_arguments(list: &str) -> Vec<&str> {
     let (mut parts, mut start, mut is_in_string, mut is_escaped) = (Vec::new(), 0usize, false, false);
     for (at, it) in list.char_indices() {
         if is_in_string {
+            let was_escaped = is_escaped;
             is_escaped = it == '\\' && !is_escaped;
-            if it == '"' && !is_escaped {
+            if it == '"' && !was_escaped {
                 is_in_string = false;
             }
         } else if it == '"' {
