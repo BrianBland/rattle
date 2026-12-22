@@ -564,8 +564,13 @@ fn the_completions_offer_just_what_the_command_line_takes() {
         for (option, value, about) in command.options {
             assert!(usage.contains(option), "{usage}");
             // A flag stands alone; the others take a value.
-            line.push_str(&format!(" {option}"));
-            if *value != complete::Value::Nothing {
+            // --deb and --dmg are two ways to package; each is tried with the rest.
+            if *option == "--deb" {
+                assert!(parsed(&format!("{} --deb", line.replace(" --dmg", "").replace(" --sign 80", ""))).is_ok(), "{line:?}");
+            } else {
+                line.push_str(&format!(" {option}"));
+            }
+            if *value != complete::Value::Nothing && *option != "--deb" {
                 line.push_str(" 80");
             }
             assert!(!about.contains(['\'', '"', ':', '[', ']']), "{about}");
@@ -611,8 +616,8 @@ fn bash_completes_commands_options_folders_and_shells() {
         ("bundle shop --", "--out|"),
         ("bundle --out show", "show room|"),
         ("package sh", "shop|show room|shot.txt|"),
-        ("package shop --", "--config|--out|--sign|--dmg|"),
-        ("package shop --dmg --", "--config|--out|--sign|--dmg|"),
+        ("package shop --", "--config|--out|--sign|--dmg|--deb|"),
+        ("package shop --dmg --", "--config|--out|--sign|--dmg|--deb|"),
         ("package --dmg sho", "shop|show room|shot.txt|"),
         ("package shop --config shot", "shot.txt|"),
         ("package shop --out show", "show room|"),
@@ -649,8 +654,8 @@ fn zsh_is_asked_for_the_right_words() {
         ("new ''", "new\n2\n1:name: \n"),
         ("serve ''", "serve\n2\n--port[the port to listen on]:port: \n1:folder:_files -/\n"),
         ("bundle --out ''", "bundle\n3\n--out[the folder to write]:folder:_files -/\n1:folder:_files -/\n"),
-        ("package ''", "package\n2\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
-        ("package --dmg ''", "package\n3\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
+        ("package ''", "package\n2\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n--deb[make a .deb for Debian and Ubuntu instead]\n1:file:_files\n"),
+        ("package --dmg ''", "package\n3\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n--deb[make a .deb for Debian and Ubuntu instead]\n1:file:_files\n"),
         ("completions ''", "completions\n2\n1:shell:(bash zsh fish)\n"),
         ("doctor ''", ""),
         ("help ''", ""),
@@ -676,8 +681,8 @@ fn fish_offers_commands_options_folders_and_shells() {
         ("serve --", "--port"),
         ("bundle --", "--out"),
         ("bundle sh", "shop/|show room/"),
-        ("package --", "--config|--out|--sign|--dmg"),
-        ("package shop --dmg --", "--config|--out|--sign|--dmg"),
+        ("package --", "--config|--out|--sign|--dmg|--deb"),
+        ("package shop --dmg --", "--config|--out|--sign|--dmg|--deb"),
         ("package sh", "shop/|show room/|shot.txt"),
         ("completions ", "bash|zsh|fish"),
         ("completions z", "zsh"),
