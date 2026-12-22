@@ -2,7 +2,7 @@
 
 **Nothing in this package is proved. In builds like these, even safe code can corrupt memory, and a program made here comes with no guarantee at all. It is for trying Rattle out and not for real use.**
 
-This is the Rattle compiler of [Rattle](https://github.com/rattle-foundation/rattle) for Windows: `rattle.exe` compiles a Rattle source file and writes a Windows `.exe` with no help from other tools. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file. The Linux compiler is a separate package, and only on Linux can the compiler prove programs.
+This is the Rattle compiler for Windows, from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle): `rattle.exe` compiles a Rattle source file and writes a Windows `.exe` with no help from other tools. `BUILD-INFO.md` names the commit it was built from, the commands, and the sha256 of every file. The Linux compiler is a separate package, and only on Linux can the compiler prove programs.
 
 ## Try it
 
