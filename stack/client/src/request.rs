@@ -10,7 +10,9 @@
 //! written by this module and never taken from the caller, while
 //! `Proxy-Authorization` comes only from a `Proxy`, whose constructor
 //! refuses the same bytes; `Content-Length` is the body's real length; every
-//! request says `Connection: close`. Through a
+//! request written by `write_to` says `Connection: close`, while
+//! `to_bytes_keep_alive` leaves the connection open (HTTP/1.1 defaults to
+//! persistent, RFC 9112 section 9.3). Through a
 //! proxy, the target is written in absolute-form (RFC 9112 section 3.2.2)
 //! and `Proxy-Authorization` is added when the proxy has one; without a
 //! proxy, no `Proxy-Authorization` is ever written.
@@ -58,6 +60,11 @@ impl Request {
         &self.method
     }
 
+    /// Whether the request carries a body.
+    pub fn has_body(&self) -> bool {
+        !self.body.is_empty()
+    }
+
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -71,6 +78,17 @@ impl Request {
     /// added when the proxy has one; without a proxy, the target is the path
     /// and no `Proxy-Authorization` is ever written.
     pub fn write_to(&self, proxy: Option<&Proxy>) -> Vec<u8> {
+        self.write(proxy, true)
+    }
+
+    /// The request bytes for a connection the pool keeps open: the same
+    /// request, but without `Connection: close` (RFC 9112 section 9.3:
+    /// HTTP/1.1 defaults to a persistent connection).
+    pub fn to_bytes_keep_alive(&self) -> Vec<u8> {
+        self.write(None, false)
+    }
+
+    fn write(&self, proxy: Option<&Proxy>, close: bool) -> Vec<u8> {
         let target = match proxy {
             Some(_) => format!("http://{}{}", self.url.authority(), self.url.target),
             None => self.url.target.clone(),
@@ -88,7 +106,10 @@ impl Request {
         if !self.body.is_empty() || self.method == "POST" || self.method == "PUT" {
             out.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
         }
-        out.push_str("Connection: close\r\n\r\n");
+        if close {
+            out.push_str("Connection: close\r\n");
+        }
+        out.push_str("\r\n");
         let mut bytes = out.into_bytes();
         bytes.extend_from_slice(&self.body);
         bytes
