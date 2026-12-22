@@ -991,3 +991,12 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/fmt.rt", "change": "edited", "why": "`append_noting` and the default `fmt_to` tell whether the impl wrote, so an empty text reaches the writer (#3)"}
   - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "A text with no hole, as `format_args!(\"\")`, is written whole even if empty (#3)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Narrow the front-end bug about an empty text from `Display`: only the join of several writes is left (test added)"}
+  - {"path": "rattle/compiler/traits/src/mixing.rt", "change": "edited", "why": "A solver question for the checker: whether an impl of `Iterator` or `DoubleEndedIterator` outside the library, or one that a library impl is built on, has its own `nth` or `nth_back` (test added)"}
+  - {"path": "rattle/compiler/typeck/src/context/solver.rt", "change": "edited", "why": "Passes that question on to the checker"}
+  - {"path": "rattle/compiler/typeck/src/checker/goals/named_impls.rt", "change": "edited", "why": "A type with its own `nth` or `nth_back` can't become a `dyn Iterator` or `dyn DoubleEndedIterator`, whose method would skip it"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "`check_dyn_tables` runs for every body, not only where a named impl is"}
+  - {"path": "rattle/compiler/typeck/src/error.rt", "change": "edited", "why": "Two errors for a `dyn` that would skip a type's own `nth` or `nth_back`"}
+  - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "The messages of those two errors"}
+  - {"path": "rattle/compiler/typeck/specs/Ids.antt", "change": "edited", "why": "The two new errors name a type"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "A type with its own `nth` can't become a `dyn Iterator`"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `nth` on a `dyn`, which the compiler refuses now (test added)"}

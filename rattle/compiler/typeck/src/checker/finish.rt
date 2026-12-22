@@ -78,6 +78,7 @@ impl Checker<'_> {
         if self.cx.has_named_impls() || self.cx.has_imports() {
             self.check_named_impls();
         }
+        self.check_dyn_tables();
 
         self.check_open_paths();
         self.check_sizes();
