@@ -337,7 +337,6 @@ Such a program can get a verdict, which is about the code that runs.
 - An imported named impl can be passed over for the default one: inside a default impl, even a derived one, for a type with the same outermost constructor, as `W<u8>` has with `W<u16>`; for `as_ref` from a `String` to `&str`; and for `==` between two different types of text or of sequences, as in `String == &str`. Call it by its name. Conversely, an imported impl that compares a `&str`, a `&[T]` or a `&Path` with its own type also runs for their other forms, as in `string == "a"`.
 - A `.rs` file that was written for an older edition gets [most of the newest one's rules](../tests/dialect/README.md#older-editions), such as what a closure captures, what an array's `into_iter()` gives and what an `$e:expr` matches, and those for when temporaries are dropped unless the build names its edition. A macro's temporaries follow its caller's edition.
 - A closure that is passed inside `Some(..)`, `Box::new(..)`, an array or a struct is only `FnOnce` if the callee's bound, or a supertrait of it, says so. If the callee gives it back, calling it drops its captures early.
-- A borrowed `const` block may compute the size of an `async` block without the function's type parameters, if only a variable that is never assigned names them.
 - A derive macro can miss its type's own doc, so another of its rules can match.
 - An ambiguous call of a macro, after a `#[macro_use] mod` that redefines it in one expansion, can run the older macro.
 - In a `.rs` file, `r#gen` matches a macro rule's `gen`, and a `$t:ty` takes `gen`, so another rule can run.
@@ -356,8 +355,6 @@ No case that we tried gets a verdict, but some stop only because proofs don't su
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.
 - A lifetime that is only in a named impl, as in `S<N<'a>>`, can decide an impl's associated type or a function's result, though nothing checks it. That can make any borrow `'static`.
-- A borrowed constant whose type names an `async` block is laid out without the function's type parameters, if only a variable that is never assigned names them. Safe code can then read past it.
-- A `const` block whose type names a closure is checked as if its function's type parameters had no size. So repeating a crafted one can give two `Vec`s one buffer.
 - The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.
 
 We know no way to misuse the other programs that it wrongly accepts. Those have an unchecked bound or lifetime. They can get a verdict.

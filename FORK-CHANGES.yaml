@@ -590,3 +590,8 @@ files:
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Subtrees.antt", "change": "edited", "why": "The invariant of `Patterns::enter_elements`"}
   - {"path": "rattle/compiler/typeck/src/checker/patterns/slices.rt", "change": "edited", "why": "A `..` that stands for no element is kept in an array's pattern where several follow it, since it changes the order of drops"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Subtrees.antt", "change": "edited", "why": "Answers the three goals of `Patterns::enter_elements` that the default tactic leaves"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants.rt", "change": "edited", "why": "A borrowed constant is refused if its type names a closure or future that depends on a type parameter, also through a variable that is never assigned"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Constants.antt", "change": "edited", "why": "The invariant of the second loop of `find_generic_closure`"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants/blocks.rt", "change": "edited", "why": "A repeated `const` block that may ask the size of a generic closure or future is refused"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Constants/Blocks.antt", "change": "edited", "why": "The invariants of `is_repeated` and `first_sized_by_closure`"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "Takes the invariants of the check of repeated `const` blocks"}
