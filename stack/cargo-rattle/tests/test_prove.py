@@ -16,6 +16,10 @@ Run: python3 -m unittest discover -s tests -v
 import hashlib
 import json
 import os
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -473,6 +477,139 @@ class Hardening(ProveBase):
         status, out, err = self.prove(pkg)
         self.assertEqual(status, 0, err)
         self.assertNotIn("library alone", err)
+
+
+PACKER = Path(__file__).resolve().parents[1] / "make-prove-kit.py"
+KEPT = ("rti", "rtc", "rtb", "contracts", "contracts.below", "contracts.layouts", "contracts.records",
+        "theorem", "typing")
+
+
+def bazel_tree(root, leave_out=None):
+    """What Bazel leaves for the packer: an execution root with sources, results, the compiler, and the
+    aquery (jsonproto) of one interface step for each crate of the library and two logic steps."""
+    root = Path(root)
+    bin_dir = root / "bazel-out/k8-fastbuild/bin"
+    write(bin_dir / "rattle", "the compiler that Bazel ran")
+    fragments, artifacts, sets, actions, targets = {}, {}, {}, [], {}
+
+    def path_id(path):
+        parent = None
+        for part in path.split("/"):
+            key = (parent, part)
+            if key not in fragments:
+                fragments[key] = len(fragments) + 1
+            parent = key
+        return fragments[parent]
+
+    def artifact(path):
+        if path not in artifacts:
+            artifacts[path] = len(artifacts) + 1
+        return artifacts[path]
+
+    rattle = "bazel-out/k8-fastbuild/bin/rattle"
+    for number, name in enumerate(LIBRARY):
+        if name == leave_out:
+            continue
+        source = "library/%s/src/lib.rt" % name
+        write(root / source, "pub fn f() {}\n")
+        for ext in KEPT:
+            write(bin_dir / "library" / name / ("%s.%s" % (name, ext)), "%s %s" % (name, ext))
+        targets[number + 1] = "//library/%s:%s" % (name, name)
+        sets[number + 1] = {"id": number + 1, "directArtifactIds": [artifact(rattle), artifact(source)]}
+        actions.append({"mnemonic": "RattleInterface", "targetId": number + 1,
+                        "arguments": [rattle, "interface", "--crate-name", name],
+                        "inputDepSetIds": [number + 1],
+                        "outputIds": [artifact("bazel-out/k8-fastbuild/bin/library/%s/%s.rti" % (name, name))]})
+    for number, name in enumerate(("checked_logic", "checked_linux_logic")):
+        write(bin_dir / "bazel" / name / "libraries", "x")
+        write(root / "antt/lib/src/Lib.antt", "-- logic\n")
+        targets[100 + number] = "//bazel:" + name
+        sets[100 + number] = {"id": 100 + number, "directArtifactIds": [artifact("antt/lib/src/Lib.antt")]}
+        actions.append({"mnemonic": "RattleLogic", "targetId": 100 + number,
+                        "arguments": ["bash", "-c", "set -e\nexec rattle \"$@\"", "-", "logic", "--logic",
+                                      "std=antt/lib/src"],
+                        "inputDepSetIds": [100 + number],
+                        "outputIds": [artifact("bazel-out/k8-fastbuild/bin/bazel/" + name)]})
+    for name in ("logic.hashes", "linux_logic.hashes"):
+        write(bin_dir / "bazel" / name, "std x\n")
+    # the path fragments, each with its parent
+    frag_list = [{"id": i, "label": key[1], **({"parentId": fragments[key[0]]} if key[0] else {})}
+                 for key, i in fragments.items()]
+    data = {"pathFragments": frag_list,
+            "artifacts": [{"id": i, "pathFragmentId": path_id(path)} for path, i in artifacts.items()],
+            "depSetOfFiles": list(sets.values()),
+            "targets": [{"id": i, "label": label} for i, label in targets.items()],
+            "actions": actions}
+    # path_id above may have added fragments after frag_list was made: write it again
+    data["pathFragments"] = [{"id": i, "label": key[1], **({"parentId": fragments[key[0]]} if key[0] else {})}
+                             for key, i in fragments.items()]
+    query = root / "aquery.json"
+    query.write_text(json.dumps(data))
+    later = time.time() + 100  # every result is newer than every source, as after a build
+    for base, dirs, names in os.walk(root / "bazel-out"):
+        for n in dirs + names:
+            os.utime(os.path.join(base, n), (later, later))
+    return query
+
+
+class Packer(unittest.TestCase):
+    """make-prove-kit.py: a kit whose results do not belong to its compiler or its texts is not made."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="prove-kit-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.root = self.tmp / "execroot"
+
+    def pack(self, *extra, compiler=None, leave_out=None, before=None):
+        query = bazel_tree(self.root, leave_out)
+        if before:
+            before()
+        compiler = compiler or (self.root / "bazel-out/k8-fastbuild/bin/rattle")
+        out = self.tmp / ("kit%d" % len(list(self.tmp.glob("kit*"))))
+        done = subprocess.run([sys.executable, str(PACKER), "--execroot", str(self.root), "--aquery", str(query),
+                               "--compiler", str(compiler), "--out", str(out)] + list(extra),
+                              capture_output=True, text=True)
+        return done, out
+
+    def test_a_kit_of_what_bazel_made_is_packed(self):
+        done, out = self.pack()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((out / "KIT.json").is_file())
+        data = json.loads((out / "KIT.json").read_text())
+        self.assertEqual(data["compiler_sha256"], sha((self.root / "bazel-out/k8-fastbuild/bin/rattle").read_bytes()))
+
+    def test_a_compiler_that_bazel_did_not_run_is_refused(self):
+        other = write(self.tmp / "other-rattle", "another compiler")
+        done, out = self.pack(compiler=other)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("is not the compiler that Bazel ran", done.stderr)
+        self.assertFalse((out / "KIT.json").exists())
+
+    def test_a_result_older_than_its_source_is_refused(self):
+        def old():  # the result is from long ago, and the source was edited since
+            os.utime(self.root / "bazel-out/k8-fastbuild/bin/library/core/core.rti", (1, 1))
+        done, out = self.pack(before=old)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("is older than a file that its step read", done.stderr)
+        self.assertFalse((out / "KIT.json").exists())
+        done, out = self.pack("--allow-newer-sources", before=old)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_step_of_a_crate_that_is_not_proved_is_refused(self):
+        def not_proved():
+            query = self.root / "aquery.json"
+            data = json.loads(query.read_text())
+            data["actions"][0]["arguments"].append("--lossy-casts")
+            query.write_text(json.dumps(data))
+        done, out = self.pack(before=not_proved)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("holds only the results of proved crates", done.stderr)
+
+    def test_a_recipe_without_a_crate_of_the_library_is_refused(self):
+        done, out = self.pack(leave_out="heap")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("the kit is for", done.stderr)
 
 
 class Controls(ProveBase):

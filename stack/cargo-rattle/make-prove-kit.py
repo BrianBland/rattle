@@ -75,6 +75,48 @@ class Query:
         return [self.paths[i] for i in action["outputIds"]]
 
 
+def check_library(steps):
+    """Every crate of the library has its interface step in the recipe, and the recipe has no other."""
+    found = sorted(s["label"].rpartition(":")[2] for s in steps
+                   if s["mnemonic"] == "RattleInterface" and s["label"].startswith("//library/")
+                   and not s["label"].endswith(".tests"))
+    if found != sorted(LIBRARY):
+        die("the steps of the aquery are for the crates %s, and the kit is for %s" % (found, sorted(LIBRARY)))
+
+
+def check_proved(steps):
+    """No step is one of a crate that is not proved: its results say nothing, and the kit would vouch for them."""
+    for step in steps:
+        for word in ("--unproved", "--lossy-casts"):
+            if word in step["args"]:
+                die("the step %s of %s has %s: a kit holds only the results of proved crates"
+                    % (step["mnemonic"], step["label"], word))
+
+
+def check_compiler(root, compiler):
+    """The compiler that goes in the kit is the one that Bazel ran, since its hash is what binds the results."""
+    ran = os.path.join(root, BIN + "rattle")
+    if not os.path.isfile(ran):
+        die("%s is missing: Bazel has not built with a compiler in %s" % (BIN + "rattle", root))
+    if sha256_of(ran) != sha256_of(compiler):
+        die("%s is not the compiler that Bazel ran (%s): the kit's results were made by another one"
+            % (compiler, ran))
+
+
+def check_fresh(root, steps, allow_newer):
+    """No result is older than a text that its step read: a source edited since Bazel built is not in them."""
+    for step in steps:
+        newest = max([os.path.getmtime(os.path.join(root, r)) for r in step["reads"]
+                      if os.path.exists(os.path.join(root, r))] or [0])
+        for out in step["writes"]:
+            path = os.path.join(root, out)
+            if out.endswith(".cache") or not os.path.exists(path):
+                continue  # a folder that Bazel empties before a step, and a result that no later step reads
+            if os.path.getmtime(path) < newest and not allow_newer:
+                die("%s is older than a file that its step read: build again with Bazel (or, if you know "
+                    "that no text changed, pass --allow-newer-sources)" % out)
+
+
 def step_of(query, action):
     """One step as a recipe entry: the compiler's arguments, with what it reads and writes."""
     args = list(action["arguments"])
@@ -158,6 +200,8 @@ def main():
     p.add_argument("--compiler", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--commit", default="")
+    p.add_argument("--allow-newer-sources", action="store_true",
+                   help="do not refuse a result that is older than a source (a checkout can touch sources)")
     args = p.parse_args()
     root, out = os.path.abspath(args.execroot), os.path.abspath(args.out)
     if os.path.exists(out):
@@ -165,6 +209,10 @@ def main():
     query = Query(args.aquery)
     steps = order([step_of(query, a) for a in query.actions])
     print("%d steps" % len(steps))
+    check_library(steps)
+    check_proved(steps)
+    check_compiler(root, args.compiler)
+    check_fresh(root, steps, args.allow_newer_sources)
 
     # The sources that the steps read, at the paths that the steps name.
     sources = sorted({p for s in steps for p in s["reads"] if not p.startswith("bazel-out/")})
