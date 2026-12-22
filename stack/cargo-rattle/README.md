@@ -10,6 +10,7 @@ author and a user run outside Bazel:
 $ cargo rattle new NAME         # start a package in a new folder (init: in this one)
 $ cargo rattle run [-- ARGS]    # build the program with its dependencies, and run it
 $ cargo rattle build            # build, with no proofs (also: check, clean)
+$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
 $ cargo rattle add NAME[@VERSION] # write the entry that the index has for a package
@@ -33,7 +34,7 @@ $ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep
 Short names for commands, and other indexes than the public one, go in
 [`.rattle/config.toml`](#settings).
 
-New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference. To go from a downloaded compiler to a running program, read [Start a program](#start-a-program).
+New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference. New to proofs? [Your first proof](../../rattle/docs/FIRST-PROOF.md) goes from the download to a proved function in fifteen minutes. To go from a downloaded compiler to a running program, read [Start a program](#start-a-program).
 
 ## Install
 
@@ -149,7 +150,18 @@ that ends has no use for it. A library is built by the compiler's steps (`interf
 `object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface` and `bodies` only,
 into `target/check`: it reads the code and checks its types, which is what a type error needs, and
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
-`target` that is a link is unlinked and what it points to is left alone.
+`target` that is a link is unlinked and what it points to is left alone. `clean --release` with a link
+for `target` or anything above `release` stops and names it. A link inside what `clean` removes is removed
+itself, never followed.
+
+A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
+refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
+`build`, `check` and `run` (`target`, the profile folder and its `.fingerprint`), `prove` (`target/prove`,
+and its `recheck`), the `packages` folder of a download, `bench` (`target/rattle-bench`) and `fuzz`
+(`target/rattle-fuzz`). A link is also looked for inside the profile folder: there it is removed
+itself, and what it leads to is left alone. These are the person's own choice and are not checked: a
+folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
+named it. `test` and `install` have no target folder.
 
 **A program that calls the C library** (an `unsafe extern "C"` block, as `getpid` or `__errno_location`)
 cannot be linked by the compiler alone: it needs an image, a program with the C library in it, which the
@@ -190,6 +202,69 @@ again; for a small program that is 0.3 seconds), and a dependency's `requires`.
 A package is a `.zip` of source files with a manifest, `Rattle.json`, at the
 root of its one top folder. Nothing in it runs when it is fetched.
 
+## Prove a package
+
+`build` and `run` prove nothing. `cargo rattle prove` does: it checks every contract and proof of the package
+and of the crates it needs, and says yes or no. It needs no Bazel and no checkout of Rattle's repository, only a
+compiler package that has a `prove/` folder, the proof kit (a package without one cannot prove, and says so).
+
+```console
+$ cd sift
+$ cargo rattle prove
+    Checking the proof kit of /home/me/rattle-x86_64-linux
+      Proving sift v0.1.0 (.)
+       Proved `sift` (5 steps, 3.5s)
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard
+library's proofs, which are taken from the proof kit, which was checked when it was made.
+```
+
+A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
+`lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
+is too weak and a hole (`?goal`) are each refused, with the compiler's own message, and the exit status is 101:
+
+```console
+$ cargo rattle prove
+      Proving sift v0.1.0 (.)
+error: `small` has goals that its tactic doesn't prove
+...
+error: the theorem of `sift` failed, so nothing is proved
+```
+
+What `prove` does, in order, for each crate (the crates it needs come first): the interface, the theorem of the
+crate's tests, its contracts, its theorem and its typing. A program (`src/main.rt`) gets its theorem and then a
+verdict over the whole program, and `target/prove/bin/NAME` is the proved executable. These are the steps and
+the arguments of `rattle/bazel/proofs.bzl` for the proofs, and the same crates give the same yes or no under `bazel build`.
+It is the proofs only: `prove` makes no object code for a library, so a crate can still fail to build after a yes.
+Before the first step, the files that `rattle_library` names (`src/`, and the `.antt` files of `specs/`, `lemmas/` and
+`proofs/`) are copied into `target/prove/in/`, and the steps read the copies: a file that you save while it runs, a file
+outside those folders and a link in them change nothing, as in Bazel's sandbox, and a link or a folder that is a link is
+refused. A step runs with the environment that Bazel gives it (nothing of yours), and one command at a time in a target folder.
+A crate named like one of the standard library, with a `src/lib.rt` and a `src/lib.rs`, with a dependency named twice or with
+a setting of the wrong type is refused, as Bazel refuses it.
+
+**What a "yes" rests on.** The compiler's own checker, which is not itself verified; the logic and the standard
+library's proofs; and the files of the kit. The kit's results were made by Bazel's steps when the package was made,
+and `prove` checks each of the kit's files against the size and sha256 in its `KIT.json` before it starts. A file
+that is missing, changed or added is an error, never a yes. That says the files are whole, and not who made them:
+compare the archive's own `SHA256SUMS` with the release page. To trust nothing of the kit, run
+`cargo rattle prove --recheck`: it checks the logic and the standard library again from their texts, which the kit
+holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
+A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
+`--check-kit` only checks the kit's files.
+
+`--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
+output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
+
+**What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
+undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
+so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
+contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
+
+**What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `const_eval`, `test_deps` or
+`unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
+Programs that call foreign code, and Windows (nothing models it), are refused too. A crate of the library other
+than `core`, `os`, `access`, `global`, `alloc`, `heap` and `std` is not in the kit.
+
 ## Add
 
 `cargo rattle add` writes one entry into the `packages` of `Rattle.json` in the current
@@ -214,8 +289,7 @@ cargo rattle: added tiny 0.1.1, from the index
 
 ## Why this crate exists first
 
-`cargo rattle add` took only a URL at first, because there was no index (issue #405's
-job). The fetch half already ships in `crates.bzl`; the command half has no
+`cargo rattle add` took only a URL at first, because there was no index. The fetch half already ships in `crates.bzl`; the command half has no
 home, and without it a package author has no way to produce the archive Bazel
 expects. Landing it under `stack/` keeps the two halves of one design together.
 
@@ -240,7 +314,7 @@ an entry unless the folder is in the repository too.
 ## Publishing to the index
 
 The package index ([rfcs/0000-package-index.md](../../rfcs/0000-package-index.md)) is a
-Git repository, `openrattleorg/crates-index`, with one JSON Lines file for each
+Git repository, `rattle-foundation/crates-index`, with one JSON Lines file for each
 package. Publishing is adding one line to one file. `publish` and `yank` make that
 line and check it, on your machine, by the rules that the index's validator
 (`.github/scripts/crate_index.py`) applies to the pull request, so that a refusal
@@ -472,12 +546,14 @@ cargo rattle: Rattle.lock.json is up to date
   not JSON or not of `format_version` 1. For a package whose archive is not on this
   machine it takes `requires` from the lock, which is safe because the sha256 fixes the
   archive, and the sha256 is compared. An archive that is here (a `file:///` url,
-  `--archives`) or a `path` folder is read, and has to agree.
-- **`--offline`** (on `lock`): no download. An archive that is not here is answered by the
-  old lock file if that has the same version and sha256, else it is an error naming the
-  package.
-- **Not done.** `update` (taking newer versions) and `audit`; `--locked` on commands other
-  than `lock` and `vendor`; reading the lock file in Bazel, which would change `crates.bzl`.
+  `--archives`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
+  `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take `--locked`
+  and `--offline`.
+- **`--offline`**: no network connection. On `lock`, an archive that is not here is answered
+  by the old lock file if that has the same version and sha256, else it is an error naming
+  the package. On `build`, `check`, `run` and `vendor`, a missing `https://` archive fails
+  instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
+- **Not done.** `audit`; reading the lock file in Bazel, which would change `crates.bzl`.
   Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
 ## Vendor
@@ -651,9 +727,12 @@ Where it follows `cargo search`: the output, `--limit` (10 by default, at most 1
 - **The index cannot be listed over HTTPS.** Its files can only be asked for by name (RFC,
   "Reading it"). For an address, `search` reads the `search.json` that the site builder
   (`.github/scripts/crate_site.py`) writes: one folder above `index/`, or beside the index
-  files when they are at the top of the site. The default is `https://crates.openrattle.org/index/`,
-  so `https://crates.openrattle.org/search.json`. When that file is not served, `search`
-  says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
+  files when they are at the top of the site. The default is the top of the index repository,
+  `https://raw.githubusercontent.com/rattle-foundation/crates-index/main/`, so
+  `.../main/search.json`. That repository does not exist yet: until it does, `add NAME`,
+  `search`, `publish` and `install NAME` say that there is no package index yet, and what
+  works instead (`add --path DIR`, `add URL`). When the index is there but that file is not
+  served, `search` says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
   package file by package file and needs no network.
 - **The search is by words in the name and the description**, done here, not by a server
   (the RFC has none). There are no keywords or categories in a record.
@@ -1173,6 +1252,6 @@ first files (see `NOTE.txt` there).
 ## Status
 
 v0.1.0. `add` is URL-only until the reader of the index lands (`add NAME`,
-`update`); `publish` and `yank` make the index's entries. The receipt format (issue #4,
-`rattle-pm`) and the index (issue #405) are the next two steps, and this crate is
+`update`); `publish` and `yank` make the index's entries. The receipt format
+(`rattle-pm`) and the index are the next two steps, and this crate is
 the surface both land on.

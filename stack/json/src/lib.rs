@@ -1,5 +1,4 @@
 //! `json`: JSON values, read and written, for the Rattle back end.
-//! See issue #69 (B3).
 //!
 //! Owns: `Value`, `decode`, `encode`, `wire` (a program's own types as
 //! JSON: `Wire`, `record!`, `to_string`, `from_str`), `pointer` (JSON Pointer,

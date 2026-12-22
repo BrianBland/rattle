@@ -1,0 +1,416 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Texts that nobody wrote: a file with a token changed, and programs made from the grammar.
+
+use crate::tree::tokens;
+
+pub struct Random(u64, pub bool);
+
+impl Random {
+    /// With `contracts` the programs have clauses, which only Rattle reads.
+    pub fn new(seed: u64, contracts: bool) -> Self {
+        Random(seed, contracts)
+    }
+
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    pub fn below(&mut self, count: usize) -> usize {
+        ((self.next() >> 11) % count as u64) as usize
+    }
+
+    fn pick<'a>(&mut self, list: &[&'a str]) -> &'a str {
+        list[self.below(list.len())]
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// Tokens to put in the place of another.
+const VOCABULARY: &[&str] = &[
+    "<", ">", ">>", "<<", "::", ",", ";", "(", ")", "{", "}", "[", "]", "&", "&&", "|", "||", "!", "?", ".", "..", "..=", "=",
+    "==", "=>", "->", "mut", "ref", "dyn", "impl", "for", "where", "as", "if", "else", "match", "let", "fn", "_", "'a", "1",
+    "x", "T", "\"s\"", "self", "Self", "pub", "unsafe", "const", "async", "move", "+", "-", "*", "@", "#", ":", "$", "r#x",
+    "0.1", "'x'", "<=",
+];
+
+/// One change to a token or two: cut, doubled, swapped, replaced or inserted.
+pub fn mutate(text: &str, random: &mut Random) -> String {
+    let found = tokens(text);
+    if found.len() < 3 {
+        return text.to_string();
+    }
+    // Each token with the space before it.
+    let mut parts: Vec<String> = Vec::new();
+    let mut at = 0;
+    for &(start, end, _) in &found {
+        parts.push(text[at..end].to_string());
+        at = end;
+        let _ = start;
+    }
+    let rest = text[at..].to_string();
+    let spaced = |word: &str| format!(" {word}");
+
+    for _ in 0..1 + random.below(2) {
+        let index = random.below(parts.len().saturating_sub(1)) + 0;
+        match random.below(7) {
+            0 => {
+                parts.remove(index);
+            }
+            1 => {
+                let copy = parts[index].trim_start().to_string();
+                parts.insert(index + 1, spaced(&copy));
+            }
+            2 => parts.swap(index, index + 1),
+            3 => parts[index] = spaced(random.pick(VOCABULARY)),
+            4 => parts.insert(index, spaced(random.pick(VOCABULARY))),
+            5 => {
+                let count = (1 + random.below(4)).min(parts.len() - index);
+                for _ in 0..count {
+                    parts.remove(index);
+                }
+            }
+            _ => {
+                let copy = parts[index].trim_start().to_string();
+                let word = random.pick(VOCABULARY);
+                parts[index] = format!("{} {word}", spaced(&copy));
+            }
+        }
+        if parts.len() < 3 {
+            break;
+        }
+    }
+    let mut out = parts.concat();
+    out.push_str(&rest);
+    out
+}
+
+// ---- Programs
+
+const NAMES: &[&str] = &["a", "b", "x", "y", "foo", "Bar", "T", "U"];
+const TYPE_NAMES: &[&str] = &["T", "U", "u8", "String", "Vec", "Option", "S", "Self"];
+const PATHS: &[&str] = &["a", "a::b", "Self::C", "crate::m::f", "self::x", "super::y"];
+const BINARY: &[&str] = &[
+    "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "+=", "-=", "<<=", ">>=",
+];
+
+pub fn program(random: &mut Random) -> String {
+    let mut out = String::new();
+    for _ in 0..1 + random.below(5) {
+        out.push_str(&item(random, 2));
+        out.push('\n');
+    }
+    out
+}
+
+fn list(random: &mut Random, least: usize, most: usize, make: &mut dyn FnMut(&mut Random) -> String, glue: &str) -> String {
+    let count = least + random.below(most - least + 1);
+    let mut parts = Vec::new();
+    for _ in 0..count {
+        parts.push(make(random));
+    }
+    parts.join(glue)
+}
+
+fn lifetime(random: &mut Random) -> &'static str {
+    random.pick(&["'a", "'b", "'static", "'_"])
+}
+
+pub fn ty(random: &mut Random, depth: usize) -> String {
+    if depth == 0 {
+        return random.pick(TYPE_NAMES).to_string();
+    }
+    let d = depth - 1;
+    match random.below(24) {
+        0 => format!("&{}", ty(random, d)),
+        1 => format!("&{} mut {}", lifetime(random), ty(random, d)),
+        2 => format!("*const {}", ty(random, d)),
+        3 => format!("*mut {}", ty(random, d)),
+        4 => format!("[{}]", ty(random, d)),
+        5 => format!("[{}; {}]", ty(random, d), random.pick(&["3", "N", "{ N + 1 }", "2 * M"])),
+        6 => format!("({})", list(random, 2, 3, &mut |r| ty(r, d), ", ")),
+        7 => format!("({},)", ty(random, d)),
+        8 => random.pick(&["()", "!", "_", "Self"]).to_string(),
+        9 | 10 => format!("{}<{}>", random.pick(&["Vec", "Option", "a::B", "Box", "Result"]), generic_arguments(random, d)),
+        11 => format!("<{} as {}>::Out", ty(random, d), path_type(random, d)),
+        12 => format!("fn({}) -> {}", list(random, 0, 2, &mut |r| ty(r, d), ", "), ty(random, d)),
+        13 => format!("unsafe extern \"C\" fn({})", list(random, 0, 2, &mut |r| ty(r, d), ", ")),
+        14 => format!("(dyn {})", bounds(random, d)),
+        15 => format!("(impl {})", bounds(random, d)),
+        16 => format!("for<'a> fn(&'a {})", ty(random, d)),
+        17 => format!("Box<dyn Fn({}) -> {} + Send>", ty(random, d), ty(random, d)),
+        18 => format!("Vec<Vec<{}>>", ty(random, d)),
+        19 => format!("{}::X::Y", random.pick(&["T", "Self"])),
+        20 => format!("&&{}", ty(random, d)),
+        21 => format!("&'a &'b {}", ty(random, d)),
+        22 => format!("Option<Option<Vec<{}>>>", ty(random, d)),
+        _ => format!("{}<Item = {}>", random.pick(&["Iterator", "Tr"]), ty(random, d)),
+    }
+}
+
+fn path_type(random: &mut Random, depth: usize) -> String {
+    match random.below(3) {
+        0 => random.pick(&["Tr", "a::Tr", "Iterator"]).to_string(),
+        1 => format!("Tr<{}>", generic_arguments(random, depth)),
+        _ => format!("Fn({}) -> {}", ty(random, depth), ty(random, depth)),
+    }
+}
+
+fn generic_arguments(random: &mut Random, depth: usize) -> String {
+    list(
+        random,
+        1,
+        3,
+        &mut |r| match r.below(8) {
+            0 => lifetime(r).to_string(),
+            1 => r.pick(&["3", "{ N }", "-1", "true"]).to_string(),
+            2 => format!("Item = {}", ty(r, depth)),
+            3 => format!("Item = {}", r.pick(&["u8", "(u8, u8)"])),
+            4 => format!("Out: {}", bounds(r, depth)),
+            _ => ty(r, depth),
+        },
+        ", ",
+    )
+}
+
+fn bounds(random: &mut Random, depth: usize) -> String {
+    list(
+        random,
+        1,
+        3,
+        &mut |r| match r.below(7) {
+            0 => lifetime(r).to_string(),
+            1 => format!("?{}", r.pick(&["Sized", "a::B"])),
+            2 => format!("for<'a> {}", path_type(r, depth)),
+            3 => format!("({})", path_type(r, depth)),
+            4 => "Tr + 'static".to_string(),
+            _ => path_type(r, depth),
+        },
+        " + ",
+    )
+}
+
+fn generics(random: &mut Random) -> String {
+    if random.chance(40) {
+        return String::new();
+    }
+    let params = list(
+        random,
+        1,
+        4,
+        &mut |r| match r.below(9) {
+            0 => lifetime(r).replace("'static", "'c").replace("'_", "'d").to_string(),
+            1 => format!("{}: {}", r.pick(&["'a", "'b"]), r.pick(&["'c", "'static"])),
+            2 => format!("T: {}", bounds(r, 1)),
+            3 => format!("U = {}", ty(r, 2)),
+            4 => format!("V: {} = {}", bounds(r, 1), ty(r, 2)),
+            5 => format!("const N: usize = {}", r.pick(&["3", "{ 1 < 2 }", "{ A >> B }", "{ (1, 2).0 }"])),
+            6 => format!("W: Into<{}>= u8", ty(r, 1)),
+            _ => r.pick(&["T", "U", "V", "W"]).to_string(),
+        },
+        ", ",
+    );
+    format!("<{params}>")
+}
+
+fn where_clause(random: &mut Random) -> String {
+    if random.chance(60) {
+        return String::new();
+    }
+    format!(
+        " where {}",
+        list(random, 1, 3, &mut |r| match r.below(4) {
+            0 => format!("{}: {}", ty(r, 1), bounds(r, 1)),
+            1 => format!("for<'a> {}: {}", ty(r, 1), bounds(r, 1)),
+            2 => format!("{}: {}", lifetime(r).replace("'static", "'c"), "'d"),
+            _ => format!("T: {}", bounds(r, 1)),
+        }, ", ")
+    )
+}
+
+fn visibility(random: &mut Random) -> &'static str {
+    random.pick(&["", "", "pub ", "pub(crate) ", "pub(super) ", "pub(in a::b) "])
+}
+
+fn attributes(random: &mut Random) -> String {
+    match random.below(8) {
+        0 => "#[derive(Debug, Clone)]\n".to_string(),
+        1 => "#[cfg(all(a, not(b)))]\n".to_string(),
+        2 => "#[doc = \"text\"]\n".to_string(),
+        3 => "#[allow(dead_code)]\n".to_string(),
+        4 => "/// A doc comment.\n".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn item(random: &mut Random, depth: usize) -> String {
+    let attributes = attributes(random);
+    let kind = random.below(14);
+    // No `pub` before an `impl` or a `macro_rules!`.
+    let visibility = if matches!(kind, 7 | 8 | 13) { "" } else { visibility(random) };
+    let name = random.pick(&["f", "g", "S", "E", "Tr", "m"]);
+    let body = match kind {
+        0 | 1 | 2 => {
+            let parameters = list(random, 0, 3, &mut |r| format!("{}{}: {}", r.pick(&["", "mut "]), r.pick(&["a", "b", "c"]), ty(r, 2)), ", ");
+            let result = if random.chance(60) { format!(" -> {}", ty(random, 2)) } else { String::new() };
+            let qualifiers = random.pick(&["", "unsafe ", "async ", "const ", "extern \"C\" "]);
+            let clauses = if random.1 && random.chance(25) { " requires { a > 0 } ensures { result ≡ a }".to_string() } else { String::new() };
+            format!("{qualifiers}fn {name}{}({parameters}){result}{}{clauses}{}", generics(random), where_clause(random), block(random, depth))
+        }
+        3 => format!("struct {name}{}{} {{ {} }}", generics(random), where_clause(random), list(random, 0, 3, &mut |r| format!("{}{}: {}", visibility_field(r), r.pick(NAMES), ty(r, 2)), ", ")),
+        4 => format!("struct {name}{}({});", generics(random), list(random, 1, 3, &mut |r| format!("{}{}", visibility_field(r), ty(r, 2)), ", ")),
+        5 => format!("enum {name}{} {{ A, B({}), C {{ x: {} }}, D = {} }}", generics(random), ty(random, 2), ty(random, 2), random.pick(&["1", "-1", "1 << 3"])),
+        6 => format!("trait {name}{}: {} {{ type Out: {} = {}; const N: usize = 3; fn m(&self) -> Self::Out; fn n(&self) {{ }} }}", generics(random), bounds(random, 1), bounds(random, 1), ty(random, 2)),
+        7 => format!("impl{} {} for {}{} {{ type Out = {}; fn m(&self) -> {} {} }}", generics(random), path_type(random, 2), ty(random, 2), where_clause(random), ty(random, 2), ty(random, 2), block(random, depth)),
+        8 => format!("impl{} {}{} {{ fn m() {} }}", generics(random), ty(random, 2), where_clause(random), block(random, depth)),
+        9 => format!("type {name}{} = {};", generics(random), ty(random, 3)),
+        10 => format!("{} {name}: {} = {};", random.pick(&["const", "static", "static mut"]), ty(random, 2), expr(random, 2)),
+        11 => format!("use {};", use_tree(random, 2)),
+        12 if depth > 0 => format!("mod {name} {{ {} }}", list(random, 0, 2, &mut |r| item(r, depth - 1), "\n")),
+        _ => format!("macro_rules! {name} {{ ($x:expr) => {{ $x + 1 }}; ($($y:tt)*) => {{ }} }}"),
+    };
+    format!("{attributes}{visibility}{body}")
+}
+
+fn visibility_field(random: &mut Random) -> &'static str {
+    random.pick(&["", "pub ", "pub(crate) "])
+}
+
+fn use_tree(random: &mut Random, depth: usize) -> String {
+    match random.below(6) {
+        0 => "a::b".to_string(),
+        1 => "a::b as c".to_string(),
+        2 => "a::*".to_string(),
+        3 if depth > 0 => format!("a::{{{}}}", list(random, 1, 3, &mut |r| use_tree(r, depth - 1), ", ")),
+        4 => "::a::{self, b}".to_string(),
+        _ => "crate::a".to_string(),
+    }
+}
+
+fn block(random: &mut Random, depth: usize) -> String {
+    let statements = list(random, 0, 4, &mut |r| statement(r, depth), "\n");
+    format!("{{ {statements} }}")
+}
+
+fn statement(random: &mut Random, depth: usize) -> String {
+    match random.below(8) {
+        0 => format!("let {}{} = {};", pattern(random, 2), if random.chance(40) { format!(": {}", ty(random, 2)) } else { String::new() }, expr(random, depth)),
+        1 => format!("let {} = {} else {{ return }};", pattern(random, 2), simple(random)),
+        2 => format!("{};", expr(random, depth)),
+        3 => expr_stmt(random, depth),
+        4 if depth > 0 => item(random, depth - 1),
+        5 => format!("let {};", random.pick(&["x", "mut y", "z: u8"])),
+        _ => format!("{};", expr(random, depth)),
+    }
+}
+
+fn expr_stmt(random: &mut Random, depth: usize) -> String {
+    match random.below(6) {
+        0 => format!("if {} {} else {}", cond(random), block(random, depth.saturating_sub(1)), block(random, depth.saturating_sub(1))),
+        1 => format!("match {} {{ {} }}", simple(random), list(random, 1, 3, &mut |r| arm(r, depth), " ")),
+        2 => format!("while {} {}", cond(random), block(random, depth.saturating_sub(1))),
+        3 => format!("for {} in {} {}", pattern(random, 1), simple(random), block(random, depth.saturating_sub(1))),
+        4 => format!("'l: loop {{ break 'l; }}"),
+        _ => format!("unsafe {}", block(random, depth.saturating_sub(1))),
+    }
+}
+
+fn arm(random: &mut Random, depth: usize) -> String {
+    let guard = if random.chance(30) { format!(" if {}", cond(random)) } else { String::new() };
+    let body = if random.chance(50) { format!("{},", expr(random, depth.saturating_sub(1))) } else { block(random, depth.saturating_sub(1)) };
+    format!("{}{guard} => {body}", pattern(random, 2))
+}
+
+/// A condition, or what a `match` looks at: no struct literal.
+fn cond(random: &mut Random) -> String {
+    match random.below(5) {
+        0 => format!("let {} = {}", pattern(random, 1), simple(random)),
+        1 => format!("{} {} {}", simple(random), random.pick(&["<", ">", "==", "<="]), simple(random)),
+        2 => format!("let {} = {} && {}", pattern(random, 1), simple(random), simple(random)),
+        _ => simple(random),
+    }
+}
+
+/// An expression with no brace outside brackets.
+fn simple(random: &mut Random) -> String {
+    match random.below(8) {
+        0 => random.pick(PATHS).to_string(),
+        1 => format!("{}({})", random.pick(PATHS), list(random, 0, 2, &mut |r| r.pick(&["1", "x", "a.b"]).to_string(), ", ")),
+        2 => format!("{}.{}()", random.pick(&["x", "y.z"]), random.pick(NAMES)),
+        3 => format!("{}.0.1", random.pick(&["x", "t"])),
+        4 => format!("!{}", random.pick(&["x", "true"])),
+        5 => format!("{}[{}]", random.pick(&["x", "v"]), random.pick(&["0", "i + 1", "..", "1..=2"])),
+        6 => format!("{} as {}", random.pick(&["x", "1"]), ty(random, 1)),
+        _ => random.pick(&["x", "1", "1.5", "b'a'", "\"s\"", "'c'", "0xff_u8", "1e3", "r#\"raw\"#"]).to_string(),
+    }
+}
+
+pub fn expr(random: &mut Random, depth: usize) -> String {
+    if depth == 0 {
+        return simple(random);
+    }
+    let d = depth - 1;
+    match random.below(30) {
+        0 | 1 => format!("{} {} {}", expr(random, d), random.pick(BINARY), expr(random, d)),
+        2 => format!("{} {} {} {} {}", simple(random), random.pick(&BINARY[..8]), simple(random), random.pick(&BINARY[..8]), simple(random)),
+        3 => format!("{}{}", random.pick(&["-", "!", "*", "&", "&mut ", "&&"]), simple(random)),
+        4 => format!("{} as {} as {}", simple(random), ty(random, 1), ty(random, 1)),
+        5 => format!("{}{}{}", random.pick(&["", "a"]), random.pick(&["..", "..="]), random.pick(&["5", "b"])),
+        6 => format!("{}.{}::<{}>({})", simple(random), random.pick(NAMES), generic_arguments(random, 1), expr(random, d)),
+        7 => format!("{}::<{}>({})", random.pick(PATHS), generic_arguments(random, 1), expr(random, d)),
+        8 => format!("{}?", simple(random)),
+        9 => format!("{}.await", simple(random)),
+        10 => format!("|{}| {}", list(random, 0, 2, &mut |r| format!("{}{}", r.pick(&["a", "mut b", "_"]), if r.chance(40) { format!(": {}", ty(r, 1)) } else { String::new() }), ", "), expr(random, d)),
+        11 => format!("move |a: {}| -> {} {}", ty(random, 1), ty(random, 1), block(random, d)),
+        12 => block(random, d),
+        13 => format!("if {} {} else if {} {} else {}", cond(random), block(random, d), cond(random), block(random, d), block(random, d)),
+        14 => format!("match {} {{ {} }}", simple(random), list(random, 1, 3, &mut |r| arm(r, d), " ")),
+        15 => format!("S {{ a: {}, b, ..{} }}", expr(random, d), simple(random)),
+        16 => format!("({})", list(random, 2, 3, &mut |r| expr(r, d), ", ")),
+        17 => format!("({},)", expr(random, d)),
+        18 => format!("[{}]", list(random, 0, 3, &mut |r| expr(r, d), ", ")),
+        19 => format!("[{}; {}]", expr(random, d), random.pick(&["3", "N"])),
+        20 => format!("{}!({})", random.pick(&["m", "a::vec", "format"]), random.pick(&["x, y", "\"{}\", x", "$a + b", "[1; 2]", "x => y; z"])),
+        21 => format!("{}!{{ {} }}", random.pick(&["m", "a::m"]), random.pick(&["x y", "{ nested }", "<a>"])),
+        22 => format!("unsafe {}", block(random, d)),
+        23 => format!("return {}", expr(random, d)),
+        24 => format!("{{ let t = {}; t }}", expr(random, d)),
+        25 => format!("'l: loop {{ break 'l {}; }}", expr(random, d)),
+        26 => format!("{} = {}", simple(random), expr(random, d)),
+        27 => format!("&raw const {}", simple(random)),
+        28 => format!("async move {}", block(random, d)),
+        _ => format!("({}) {} ({})", expr(random, d), random.pick(BINARY), expr(random, d)),
+    }
+}
+
+pub fn pattern(random: &mut Random, depth: usize) -> String {
+    if depth == 0 {
+        return random.pick(&["_", "x", "mut y", "ref z", "ref mut w", "1", "-1", "\"s\"", "'c'", "None", "a::B"]).to_string();
+    }
+    let d = depth - 1;
+    match random.below(14) {
+        0 => format!("x @ {}", pattern(random, d)),
+        1 => format!("{}..={}", random.pick(&["1", "'a'", "-3"]), random.pick(&["5", "'z'"])),
+        2 => format!("{}..", random.pick(&["1", "a::B"])),
+        3 => format!("..{}", random.pick(&["5", "=7"])),
+        4 => format!("({})", list(random, 2, 3, &mut |r| pattern(r, d), ", ")),
+        5 => format!("({},)", pattern(random, d)),
+        6 => format!("[{}, .., {}]", pattern(random, d), pattern(random, d)),
+        7 => format!("S {{ a, b: {}, .. }}", pattern(random, d)),
+        8 => format!("S({}, ..)", pattern(random, d)),
+        9 => format!("({} | {})", pattern(random, d), pattern(random, d)),
+        10 => format!("&{}", pattern(random, d)),
+        11 => format!("&mut {}", pattern(random, d)),
+        12 => format!("a::B::<{}>", ty(random, 1)),
+        _ => format!("m!({})", random.pick(&["x", "x, y"])),
+    }
+}

@@ -15,10 +15,17 @@ module() {
   local text
   text=$(printf -- '-- Written by generate.sh.\n\n'; "${@:2}")
   if [ "$mode" = --check ]; then
-    diff <(sed -n '/^-- Written by/,$p' "$1") - <<< "$text" >&2 ||
+    diff <(sed -n '/^-- Written by generate\.sh\.$/,$p' "$1") - <<< "$text" >&2 ||
       { echo "Run reference/mounts/generate.sh." >&2; exit 1; }
   else
-    echo "$text" > "$1"
+    # Read the header before truncating the destination, including its blank line.
+    text=$(
+      if [ -f "$1" ] && grep -qxF -- '-- Written by generate.sh.' "$1"; then
+        sed '/^-- Written by generate\.sh\.$/,$d' "$1"
+      fi
+      printf '%s\n' "$text"
+    )
+    printf '%s\n' "$text" > "$1"
   fi
 }
 
@@ -27,7 +34,7 @@ constants() {
   local name value
   echo 'from Prim.Native.Nat use ℕ'
   for name in "${@:3}"; do
-    value=$(sed -En "s/u32::MAX/(1 << 32) - 1/; s/^pub.* const $name: \w+ = ([0-9<* ()-]+);$/\1/p" "$1" | grep .)
+    value=$(sed -En "s/u32::MAX/(1 << 32) - 1/; s/^pub.* const $name: [[:alnum:]_]+ = ([0-9<* ()-]+);$/\1/p" "$1" | grep .)
     printf '\nabbrev pub %s : ℕ\n%s = %d\n' "$2$name" "$2$name" $((value))
   done
 }
@@ -40,7 +47,7 @@ types() {
     { sub(/^pub(\(crate\))? /, "") }
     /^(enum|struct) / && $2 ~ names {
       name = prefix $2
-      print "\npub", $1 == "enum" ? "data" : "record", name, ": Type 0 where"
+      print "\npub", ($1 == "enum" ? "data" : "record"), name, ": Type 0 where"
       next
     }
     !name || /^ *(\/\/|#|$)/ { next }

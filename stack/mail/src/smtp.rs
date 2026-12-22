@@ -219,7 +219,7 @@ impl Client {
 
     /// `EHLO` with this crate's name as the domain.
     fn ehlo(&mut self) -> Result<(), Error> {
-        self.command("EHLO openrattle.mail").map(drop)
+        self.command("EHLO rattle.mail").map(drop)
     }
 
     /// `AUTH PLAIN`: the peer must be loopback, or the caller must have

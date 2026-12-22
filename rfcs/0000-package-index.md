@@ -1,6 +1,8 @@
 - Start date: 2026-12-20
 - RFC PR: (fill in after opening)
-- Tracking issue: [#405](https://github.com/openrattleorg/rattle/issues/405)
+- Tracking issue: [#28](https://github.com/rattle-foundation/rattle/issues/28)
+
+> **Status in this project.** This RFC describes an index that does not exist here: no repository, site or bot is online, and `cargo rattle add NAME` finds nothing. The addresses, accounts and answers below belong to the project that this one began as a copy of. They are kept as history and are not ours. Where this project hosts an index is tracked in [#28](https://github.com/rattle-foundation/rattle/issues/28).
 
 # Summary
 

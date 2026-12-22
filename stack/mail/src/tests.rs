@@ -388,10 +388,12 @@ fn fake_server(greeting: &'static str, replies: Vec<&'static str>) -> (std::net:
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let thread = std::thread::spawn(move || {
+        // (a client that gave up on a reply it did not understand has closed: a write then fails, and the test
+        // reads what was received, so that is not a fault of the server)
         let (mut stream, _) = listener.accept().unwrap();
         let mut received = Vec::new();
-        stream.write_all(greeting.as_bytes()).unwrap();
-        stream.write_all(b"\r\n").unwrap();
+        stream.write_all(greeting.as_bytes()).ok();
+        stream.write_all(b"\r\n").ok();
         let mut step = 0;
         loop {
             let line = read_line(&mut stream, &mut received);
@@ -401,8 +403,8 @@ fn fake_server(greeting: &'static str, replies: Vec<&'static str>) -> (std::net:
             let text = String::from_utf8_lossy(&line).to_uppercase();
             if text.starts_with("DATA") {
                 let reply = replies.get(step).copied().unwrap_or("354 go ahead");
-                stream.write_all(reply.as_bytes()).unwrap();
-                stream.write_all(b"\r\n").unwrap();
+                stream.write_all(reply.as_bytes()).ok();
+                stream.write_all(b"\r\n").ok();
                 step += 1;
                 // A server that did not say 354 reads no message.
                 if !reply.starts_with("354") {
@@ -410,18 +412,18 @@ fn fake_server(greeting: &'static str, replies: Vec<&'static str>) -> (std::net:
                 }
                 read_data(&mut stream, &mut received);
                 let reply = replies.get(step).copied().unwrap_or("250 accepted");
-                stream.write_all(reply.as_bytes()).unwrap();
-                stream.write_all(b"\r\n").unwrap();
+                stream.write_all(reply.as_bytes()).ok();
+                stream.write_all(b"\r\n").ok();
                 step += 1;
             } else if text.starts_with("QUIT") {
                 let reply = replies.get(step).copied().unwrap_or("221 bye");
-                stream.write_all(reply.as_bytes()).unwrap();
-                stream.write_all(b"\r\n").unwrap();
+                stream.write_all(reply.as_bytes()).ok();
+                stream.write_all(b"\r\n").ok();
                 break;
             } else {
                 let reply = replies.get(step).copied().unwrap_or("250 OK");
-                stream.write_all(reply.as_bytes()).unwrap();
-                stream.write_all(b"\r\n").unwrap();
+                stream.write_all(reply.as_bytes()).ok();
+                stream.write_all(b"\r\n").ok();
                 step += 1;
             }
         }

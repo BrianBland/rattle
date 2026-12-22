@@ -62,13 +62,17 @@
 //!
 //! Status: plain Rust, tested on the key schedule of RFC 8448 (sections 3, 5, 6 and 7: the simple handshake, the
 //! HelloRetryRequest, client authentication and compatibility mode; all that has no PSK), on two sessions of
-//! OpenSSL and on an independent HKDF in Python (see the README). Not proved.
+//! OpenSSL and on an independent HKDF in Python (see the README). **The text between the marks `BEGIN
+//! tls/src/schedule.rt` and `END tls/src/schedule.rt` is proved**: each function computes the formula of RFC 9846
+//! section 7 (and 4.4.4, 7.2, 7.3) over the proved HKDF, for every input (`stack/crypto/tls/specs/Lib.antt`; see
+//! `stack/crypto/README.md`). The test `proved::text_is_that_of_schedule_rt` ties that text to the proved file; the
+//! transcript, the `Debug` impls and `FinishedKey`'s methods are outside the marks and not proved.
 
 use crypto::hkdf;
 use crypto::hmac::HmacSha256;
 use crypto::sha2::{sha256, Sha256};
 use std::fmt;
-
+// BEGIN tls/src/schedule.rt, without its clauses. The test `proved::text_is_that_of_schedule_rt` checks it.
 /// The length of the hash, of every secret and of a finished key.
 pub const HASH_LEN: usize = 32;
 /// The length of a write key of ChaCha20-Poly1305.
@@ -78,11 +82,6 @@ pub const IV_LEN: usize = 12;
 
 /// A SHA-256 hash: of a transcript, or of the empty string.
 pub type Hash = [u8; HASH_LEN];
-
-/// The `HandshakeType` of the synthetic message that stands for ClientHello1 after a HelloRetryRequest.
-const MESSAGE_HASH: u8 = 254;
-/// The length of the header of a handshake message: type and a 24 bit length.
-const MESSAGE_HEADER: usize = 4;
 
 const DERIVED: &[u8] = b"derived";
 const CLIENT_HANDSHAKE_TRAFFIC: &[u8] = b"c hs traffic";
@@ -118,89 +117,6 @@ fn extract(salt: &[u8; HASH_LEN], ikm: &[u8; HASH_LEN]) -> [u8; HASH_LEN] {
 /// The hash of the empty string, the context of the `derived` secrets.
 fn empty_hash() -> Hash {
     sha256(&[])
-}
-
-/// Why a message was not added to a transcript.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TranscriptError {
-    /// Fewer than 4 bytes, or the 24 bit length in the header is not the number of bytes after the header.
-    /// What was given is not one whole handshake message (a record, or a body without its header).
-    NotOneMessage,
-    /// The type is 254, `message_hash`: only [`Transcript::after_retry`] may make that one.
-    MessageHashType,
-}
-
-impl fmt::Display for TranscriptError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TranscriptError::NotOneMessage => write!(f, "not exactly one handshake message with its header"),
-            TranscriptError::MessageHashType => write!(f, "the message_hash message is made by the transcript itself"),
-        }
-    }
-}
-
-impl std::error::Error for TranscriptError {}
-
-/// The hash of the handshake messages so far (RFC 9846 section 4.1).
-#[derive(Clone)]
-pub struct Transcript {
-    hash: Sha256,
-}
-
-impl Transcript {
-    /// An empty transcript: the start of a handshake without a HelloRetryRequest.
-    pub fn new() -> Transcript {
-        Transcript { hash: Sha256::new() }
-    }
-
-    /// The transcript of a handshake after a HelloRetryRequest, given `Hash(ClientHello1)`: it holds the synthetic
-    /// message `message_hash || 00 00 20 || hash`. Add the HelloRetryRequest, then ClientHello2, and so on.
-    pub fn after_retry(client_hello_1_hash: &Hash) -> Transcript {
-        let mut hash = Sha256::new();
-        hash.update(&[MESSAGE_HASH, 0, 0, HASH_LEN as u8]);
-        hash.update(client_hello_1_hash);
-        Transcript { hash }
-    }
-
-    /// [`Transcript::after_retry`] for a ClientHello1 that is at hand: `message` is the whole message, with its
-    /// 4 byte header, and must be exactly one handshake message (and not a `message_hash`).
-    pub fn after_retry_of(client_hello_1: &[u8]) -> Result<Transcript, TranscriptError> {
-        check_message(client_hello_1)?;
-        Ok(Transcript::after_retry(&sha256(client_hello_1)))
-    }
-
-    /// Adds one handshake message: its type, its 24 bit length and its body, and nothing of the record around it.
-    pub fn add(&mut self, message: &[u8]) -> Result<(), TranscriptError> {
-        check_message(message)?;
-        self.hash.update(message);
-        Ok(())
-    }
-
-    /// The hash of everything added so far. The transcript is not changed and can be added to.
-    pub fn hash(&self) -> Hash {
-        self.hash.clone().finish()
-    }
-}
-
-impl Default for Transcript {
-    fn default() -> Transcript {
-        Transcript::new()
-    }
-}
-
-/// One whole handshake message, and not `message_hash`.
-fn check_message(message: &[u8]) -> Result<(), TranscriptError> {
-    let Some(body) = message.len().checked_sub(MESSAGE_HEADER) else {
-        return Err(TranscriptError::NotOneMessage);
-    };
-    let declared = (usize::from(message[1]) << 16) | (usize::from(message[2]) << 8) | usize::from(message[3]);
-    if declared != body {
-        return Err(TranscriptError::NotOneMessage);
-    }
-    if message[0] == MESSAGE_HASH {
-        return Err(TranscriptError::MessageHashType);
-    }
-    Ok(())
 }
 
 /// The secret that starts the schedule: `HKDF-Extract(0, 0)`, since there is no PSK.
@@ -291,18 +207,6 @@ impl TrafficSecret {
         expand(&self.0, TRAFFIC_UPDATE, &[], &mut next);
         TrafficSecret(next)
     }
-
-    /// A secret from 32 bytes, for the tests.
-    #[cfg(test)]
-    pub(crate) fn from_bytes(bytes: [u8; HASH_LEN]) -> TrafficSecret {
-        TrafficSecret(bytes)
-    }
-
-    /// The 32 bytes, for the tests.
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> [u8; HASH_LEN] {
-        self.0
-    }
 }
 
 /// The write key and write IV of one direction and one phase.
@@ -313,6 +217,139 @@ pub struct Keys {
 
 /// The key of a side's Finished message.
 pub struct FinishedKey([u8; HASH_LEN]);
+// END tls/src/schedule.rt
+
+// Below this mark nothing is proved: the second suite, whose keys differ from the first only in length.
+/// The length of a write key of AES-128-GCM. Its IV is as long as ChaCha20-Poly1305's.
+pub const AES_128_KEY_LEN: usize = 16;
+
+/// A cipher suite. Both hash with SHA-256, so there is one key schedule; the records differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suite {
+    /// `TLS_CHACHA20_POLY1305_SHA256`.
+    ChaCha20Poly1305,
+    /// `TLS_AES_128_GCM_SHA256`.
+    Aes128Gcm,
+}
+
+impl Suite {
+    /// The number of the suite on the wire (RFC 9846 appendix B.4).
+    pub const fn code(self) -> u16 {
+        match self {
+            Suite::ChaCha20Poly1305 => 0x1303,
+            Suite::Aes128Gcm => 0x1301,
+        }
+    }
+
+    /// The suite of a number on the wire, if it is one of these.
+    pub const fn from_code(code: u16) -> Option<Suite> {
+        match code {
+            0x1303 => Some(Suite::ChaCha20Poly1305),
+            0x1301 => Some(Suite::Aes128Gcm),
+            _ => None,
+        }
+    }
+}
+
+impl TrafficSecret {
+    /// The same for AES-128-GCM. The length of the key goes into its derivation, so it is not the
+    /// start of the key above.
+    pub(crate) fn aes_128_keys(&self) -> ([u8; AES_128_KEY_LEN], [u8; IV_LEN]) {
+        let mut short = [0u8; AES_128_KEY_LEN];
+        let mut base = [0u8; IV_LEN];
+        expand(&self.0, KEY, &[], &mut short);
+        expand(&self.0, IV, &[], &mut base);
+        (short, base)
+    }
+}
+
+/// The `HandshakeType` of the synthetic message that stands for ClientHello1 after a HelloRetryRequest.
+const MESSAGE_HASH: u8 = 254;
+/// The length of the header of a handshake message: type and a 24 bit length.
+const MESSAGE_HEADER: usize = 4;
+
+/// Why a message was not added to a transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptError {
+    /// Fewer than 4 bytes, or the 24 bit length in the header is not the number of bytes after the header.
+    /// What was given is not one whole handshake message (a record, or a body without its header).
+    NotOneMessage,
+    /// The type is 254, `message_hash`: only [`Transcript::after_retry`] may make that one.
+    MessageHashType,
+}
+
+impl fmt::Display for TranscriptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TranscriptError::NotOneMessage => write!(f, "not exactly one handshake message with its header"),
+            TranscriptError::MessageHashType => write!(f, "the message_hash message is made by the transcript itself"),
+        }
+    }
+}
+
+impl std::error::Error for TranscriptError {}
+
+/// The hash of the handshake messages so far (RFC 9846 section 4.1).
+#[derive(Clone)]
+pub struct Transcript {
+    hash: Sha256,
+}
+
+impl Transcript {
+    /// An empty transcript: the start of a handshake without a HelloRetryRequest.
+    pub fn new() -> Transcript {
+        Transcript { hash: Sha256::new() }
+    }
+
+    /// The transcript of a handshake after a HelloRetryRequest, given `Hash(ClientHello1)`: it holds the synthetic
+    /// message `message_hash || 00 00 20 || hash`. Add the HelloRetryRequest, then ClientHello2, and so on.
+    pub fn after_retry(client_hello_1_hash: &Hash) -> Transcript {
+        let mut hash = Sha256::new();
+        hash.update(&[MESSAGE_HASH, 0, 0, HASH_LEN as u8]);
+        hash.update(client_hello_1_hash);
+        Transcript { hash }
+    }
+
+    /// [`Transcript::after_retry`] for a ClientHello1 that is at hand: `message` is the whole message, with its
+    /// 4 byte header, and must be exactly one handshake message (and not a `message_hash`).
+    pub fn after_retry_of(client_hello_1: &[u8]) -> Result<Transcript, TranscriptError> {
+        check_message(client_hello_1)?;
+        Ok(Transcript::after_retry(&sha256(client_hello_1)))
+    }
+
+    /// Adds one handshake message: its type, its 24 bit length and its body, and nothing of the record around it.
+    pub fn add(&mut self, message: &[u8]) -> Result<(), TranscriptError> {
+        check_message(message)?;
+        self.hash.update(message);
+        Ok(())
+    }
+
+    /// The hash of everything added so far. The transcript is not changed and can be added to.
+    pub fn hash(&self) -> Hash {
+        self.hash.clone().finish()
+    }
+}
+
+impl Default for Transcript {
+    fn default() -> Transcript {
+        Transcript::new()
+    }
+}
+
+/// One whole handshake message, and not `message_hash`.
+fn check_message(message: &[u8]) -> Result<(), TranscriptError> {
+    let Some(body) = message.len().checked_sub(MESSAGE_HEADER) else {
+        return Err(TranscriptError::NotOneMessage);
+    };
+    let declared = (usize::from(message[1]) << 16) | (usize::from(message[2]) << 8) | usize::from(message[3]);
+    if declared != body {
+        return Err(TranscriptError::NotOneMessage);
+    }
+    if message[0] == MESSAGE_HASH {
+        return Err(TranscriptError::MessageHashType);
+    }
+    Ok(())
+}
 
 impl FinishedKey {
     /// `verify_data = HMAC(finished_key, transcript_hash)`, where `hash` is the transcript hash up to but not
@@ -329,6 +366,19 @@ impl FinishedKey {
         let mut mac = HmacSha256::new(&self.0);
         mac.update(hash);
         mac.verify(given)
+    }
+}
+
+#[cfg(test)]
+impl TrafficSecret {
+    /// A secret from 32 bytes, for the tests.
+    pub(crate) fn from_bytes(bytes: [u8; HASH_LEN]) -> TrafficSecret {
+        TrafficSecret(bytes)
+    }
+
+    /// The 32 bytes, for the tests.
+    pub(crate) fn bytes(&self) -> [u8; HASH_LEN] {
+        self.0
     }
 }
 
@@ -668,5 +718,19 @@ mod tests {
             assert!(label.len() <= 12, "{}", String::from_utf8_lossy(label));
         }
         assert_eq!((HASH_LEN, KEY_LEN, IV_LEN), (hkdf::HASH_LEN, 32, 12));
+    }
+}
+
+/// The test that ties the rustc text above to the proved one. It is not in `mod tests`, which
+/// `stack/controls.py` reads for the failures that a planted bug causes.
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_schedule_rt() {
+        crate::proved::same_text(
+            include_str!("schedule.rs"),
+            include_str!("../../crypto/tls/src/schedule.rt"),
+            "tls/src/schedule.rt",
+        );
     }
 }

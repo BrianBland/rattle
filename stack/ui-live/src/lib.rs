@@ -1,5 +1,5 @@
 //! `ui-live`: a server-driven page. The app runs on the server and drives
-//! the browser over a WebSocket. See issue #343.
+//! the browser over a WebSocket.
 //!
 //! Owns: the sessions (one `ui_state` runtime each, kept on the server), the
 //! socket loop that turns an event from the browser into patches, and

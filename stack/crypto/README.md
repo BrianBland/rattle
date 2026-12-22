@@ -5,13 +5,14 @@ random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
 
-This is plain Rust, **tested**, and only nine of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
+This is plain Rust, **tested**, and only ten of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
 HMAC-SHA-256 on top of SHA-256, HKDF-SHA-256 and PBKDF2-HMAC-SHA-256 on top of that HMAC, the ChaCha20 cipher, Poly1305, and the
 ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two (see [SHA-256 is proved](#sha-256-is-proved),
 [SHA-512 and SHA-384 are proved](#sha-512-and-sha-384-are-proved), [HMAC-SHA-256 is proved](#hmac-sha-256-is-proved),
 [HKDF-SHA-256 is proved](#hkdf-sha-256-is-proved), [PBKDF2-HMAC-SHA-256 is proved](#pbkdf2-hmac-sha-256-is-proved),
 [ChaCha20 is proved](#chacha20-is-proved), [Poly1305 is proved](#poly1305-is-proved) and
-[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved)).
+[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved)), and the tenth is the key schedule and the nonce of each
+record of TLS 1.3 in `stack/tls` (see [The TLS 1.3 key schedule is proved](#the-tls-13-key-schedule-is-proved)).
 No theorem covers anything else, and no
 AnTT specification of the rest exists yet (the plan is `rfcs/0000-https.md`). It has had
 **no outside review**. **Nothing about timing is checked by a machine**: the
@@ -42,7 +43,7 @@ refused rather than cut to fit.
 ## SHA-256 is proved
 
 Rattle proves that `sha256`, `compress256` and the streaming `Sha256` compute the SHA-256 of
-FIPS 180-4 (#1037, point 2). Three things hold the proof:
+FIPS 180-4. Three things hold the proof:
 
 - `specs/Lib.antt`: FIPS 180-4's SHA-256 in AnTT, written from the standard. Each definition names its
   section: the functions of 4.1.2, the constants of 4.2.2, the padding of 5.1.1, the blocks and words of
@@ -81,7 +82,7 @@ What the proof does not say:
 - **It is partial.** Each contract holds if the function returns. That every loop ends and that
   nothing panics (an index, the `+=` on the length) is not proved. A panic stops the program; it never
   gives a wrong digest.
-- **Nothing about time.** Constant time is out of scope (#1037).
+- **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `src/sha256.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same. That this text
   means the same thing to rustc and to Rattle is assumed, and neither compiler is verified.
@@ -92,7 +93,7 @@ What the proof does not say:
 ## SHA-512 and SHA-384 are proved
 
 Rattle proves that `sha512`, `sha384`, `compress512` and the streaming `Sha512` and `Sha384` compute the
-SHA-512 and the SHA-384 of FIPS 180-4 (#1037), the same way as SHA-256 above. The crate is a Bazel package of
+SHA-512 and the SHA-384 of FIPS 180-4, the same way as SHA-256 above. The crate is a Bazel package of
 its own, `sha512/`, since a package's `specs/` and `proofs/` belong to its one crate:
 
 - `sha512/specs/Lib.antt`: FIPS 180-4's SHA-512 and SHA-384 in AnTT, written from the standard. Each
@@ -140,7 +141,7 @@ What the proof does not say, as for SHA-256:
   (an index, the `+=` on the length, the `* 8` that turns it into bits) is not proved. A panic stops the
   program; it never gives a wrong digest. The length is a `u128`, so only a message of 2^125 bytes or more
   would make the `* 8` overflow.
-- **Nothing about time.** Constant time is out of scope (#1037).
+- **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `sha512/src/sha512.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same.
 - **`Clone`** has no contract.
@@ -150,7 +151,7 @@ What the proof does not say, as for SHA-256:
 ## HMAC-SHA-256 is proved
 
 Rattle proves that `hmac_sha256` and the streaming `HmacSha256` compute the HMAC of FIPS 198-1 and
-RFC 2104 with SHA-256 (#1037, point 2), on top of the proved SHA-256 above. It is a crate of its own,
+RFC 2104 with SHA-256, on top of the proved SHA-256 above. It is a crate of its own,
 `hmac/`, which depends on the `sha256` crate, since a crate's proofs are its folder's `proofs/`:
 
 - `hmac/specs/Lib.antt`: FIPS 198-1's HMAC in AnTT, over the SHA-256 of `specs/Lib.antt`. K0 is the key
@@ -196,7 +197,7 @@ time, and trusts both compilers):
 ## HKDF-SHA-256 is proved
 
 Rattle proves that `extract`, `expand` and `expand_label` compute the HKDF of RFC 5869 with HMAC-SHA-256
-and the `HKDF-Expand-Label` of TLS 1.3 (RFC 9846, 7.1) (#1037, point 2), on top of the proved HMAC-SHA-256
+and the `HKDF-Expand-Label` of TLS 1.3 (RFC 9846, 7.1), on top of the proved HMAC-SHA-256
 above. It is a crate of its own, `hkdf/`, which depends on the `hmac` crate:
 
 - `hkdf/specs/Lib.antt`: RFC 5869 in AnTT, over the HMAC of `hmac/specs/Lib.antt`. `extract salt IKM` is
@@ -247,7 +248,7 @@ time, and trusts both compilers):
 ## PBKDF2-HMAC-SHA-256 is proved
 
 Rattle proves that `pbkdf2_sha256` computes PBKDF2 of RFC 8018, 5.2, with HMAC-SHA-256 as the PRF
-(#1037, point 2), on top of the proved HMAC-SHA-256 above. It is a crate of its own, `pbkdf2/`, which
+on top of the proved HMAC-SHA-256 above. It is a crate of its own, `pbkdf2/`, which
 depends on the `hmac` crate:
 
 - `pbkdf2/specs/Lib.antt`: RFC 8018, 5.2, in AnTT, over the HMAC of `hmac/specs/Lib.antt`. `INT i` is `i`
@@ -290,8 +291,7 @@ time, and trusts both compilers):
 
 ## ChaCha20 is proved
 
-Rattle proves that `block` and `apply` compute the ChaCha20 of RFC 8439, sections 2.1 to 2.4 (#1037,
-point 3). It is a crate of its own, `chacha20/`, with no other dependency than `std`:
+Rattle proves that `block` and `apply` compute the ChaCha20 of RFC 8439, sections 2.1 to 2.4. It is a crate of its own, `chacha20/`, with no other dependency than `std`:
 
 - `chacha20/specs/Lib.antt`: RFC 8439's ChaCha20 in AnTT, written from the RFC. Each definition names its
   section: the quarter round on four words with `+` modulo 2^32, `^` and `<<<` (2.1), `QUARTERROUND` on the
@@ -338,8 +338,7 @@ time, and trusts both compilers):
 
 ## Poly1305 is proved
 
-Rattle proves that `mac` and the streaming `Poly1305` compute the Poly1305 of RFC 8439, section 2.5 (#1037,
-point 3), and that the arithmetic in five limbs under them is arithmetic modulo p = 2^130 − 5. It is a crate of
+Rattle proves that `mac` and the streaming `Poly1305` compute the Poly1305 of RFC 8439, section 2.5, and that the arithmetic in five limbs under them is arithmetic modulo p = 2^130 − 5. It is a crate of
 its own, `poly1305/`, which uses only Rattle's `std`:
 
 - `poly1305/specs/Lib.antt`: section 2.5 in AnTT, over natural numbers with no bound, with the names of the
@@ -348,7 +347,7 @@ its own, `poly1305/`, which uses only Rattle's `std`:
   last one maybe shorter, is read with the byte 1 after it and added to the accumulator, which is then
   multiplied by r modulo p; the tag is the accumulator plus s, written as its 16 low bytes, little-endian
   (so modulo 2^128). `pad16` is the zero padding of section 2.8. The example of 2.5.2 and the eleven test
-  vectors of appendix A.3 (#5 to #11 are the edge cases of the final reduction and of the addition of s) are
+  vectors of appendix A.3 (5 to 11 are the edge cases of the final reduction and of the addition of s) are
   computed from it and must give the published tags, or the specification does not check; all twelve take
   well under a second.
 - `poly1305/src/poly1305.rt`: the code of `src/poly1305.rs` (its constants, `limbs`, `mul`, `carry`, `freeze`,
@@ -398,7 +397,7 @@ time, and trusts both compilers):
 ## ChaCha20-Poly1305 is proved
 
 Rattle proves that `seal`, `open` and their `_in_place` variants compute the AEAD of RFC 8439, section 2.8, over
-the ChaCha20 and the Poly1305 that the two sections above prove, and that `ct::eq` is equality (#1037, point 3).
+the ChaCha20 and the Poly1305 that the two sections above prove, and that `ct::eq` is equality.
 It is a crate of its own, `aead/`, with two modules, `ct` and `aead`. It uses the crates `chacha20` and
 `poly1305`, so what it knows of them is their contracts, and `std`:
 
@@ -443,7 +442,119 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **Block counter 0 is the key's.** `seal` starts the data at block 1, as 2.8 says, and the limit of 2^38 − 64
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
-- **AES-GCM, TLS and the rest** of `crypto` are not proved.
+- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). No code is proved against it yet, and nothing here is proved about constant time.
+- **TLS and the rest** of `crypto` are not proved.
+
+## The TLS 1.3 key schedule is proved
+
+(And the nonce of each record: the second half of this section.)
+
+Rattle proves that the key schedule of `stack/tls` (`stack/tls/src/schedule.rs`) computes the formulas of RFC 9846
+section 7 (which replaces RFC 8446), for every input, on top of the proved HKDF-SHA-256 above. The crate is `tls/` of
+this folder, since a package's `specs/` and `proofs/` belong to its one crate and `stack/tls` has no Bazel module:
+
+- `tls/specs/Lib.antt`: the schedule in AnTT, written from the RFC. `derive_secret` is `HKDF-Expand-Label(Secret,
+  Label, Hash, 32)` (7.1); `early_secret`, `handshake_secret`, `main_secret` and the four traffic secrets follow
+  figure 1 of 7.1; `write_key` and `write_iv` are 7.3, `finished_key` is 4.4.4 and `next_traffic_secret` is 7.2.
+  The labels are written out as bytes. The values of RFC 8448, section 3 (the early secret, both `derived`
+  secrets, the handshake and main secrets, the four traffic secrets, three write keys and IVs, both finished keys)
+  are computed from it and must give the published bytes, or the specification does not check. RFC 8448 has no
+  key update, so the one value of `traffic upd` is from an HKDF written apart in Python.
+- `tls/src/schedule.rt`: the text of `stack/tls/src/schedule.rs` between its marks `BEGIN tls/src/schedule.rt` and
+  `END tls/src/schedule.rt`, with contracts. `schedule.rs`'s test `proved::text_is_that_of_schedule_rt` fails if
+  the two differ by anything but the contracts. Change both together. (To make one block of text, the transcript
+  moved below the END mark; nothing else of the shipped code changed.)
+- `tls/proofs/`: the proofs of the contracts.
+
+| Function | What Rattle proves |
+|---|---|
+| `expand`, `derive_secret` (private) | With a label of 1 to 249 bytes: `specs.expand_label`, and `specs.derive_secret` for a 32-byte hash |
+| `extract`, `empty_hash` (private) | `specs.extract salt ikm`, and `specs.sha256 []` |
+| `EarlySecret::without_psk()` | `specs.early_secret` |
+| `EarlySecret::into_handshake(shared)` | `specs.handshake_secret early shared` |
+| `HandshakeSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_handshake_traffic_secret`, `specs.server_handshake_traffic_secret` |
+| `HandshakeSecret::into_main()` | `specs.main_secret handshake` |
+| `MainSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_application_traffic_secret_0`, `specs.server_application_traffic_secret_0` |
+| `TrafficSecret::keys()` | key `specs.write_key 32 secret`, IV `specs.write_iv secret` |
+| `TrafficSecret::finished_key()` | `specs.finished_key secret` |
+| `TrafficSecret::next()` | `specs.next_traffic_secret secret` |
+
+Check the proof with:
+
+    cd stack/crypto && bazel build //:tls
+
+What the proof does not say, beyond what the HKDF proof leaves out:
+
+- **The order of the handshake.** That the secrets are made in the order of the figure, from the right transcript
+  hashes, is the state machine's (`connection.rs`, `client.rs`); the proof says what each step computes, given its
+  inputs. The types make a wrong order of calls hard to write; no theorem says it.
+- **The transcript hash** (`Transcript`), **X25519 and P-256**, **certificates**, **`FinishedKey::verify_data` and
+  `verify`**, and the rest of the handshake are not proved.
+- **Only `TLS_CHACHA20_POLY1305_SHA256`**: the key is 32 bytes. `specs.write_key` takes the key length, so the
+  other SHA-256 suite (AES-128-GCM, 16 bytes) is the same formula, but the code does not have it.
+- **No panic is excluded.** `expand` calls `expect` on a result that the HKDF contract shows is `Ok` for these
+  lengths, but the contract holds if the function returns; it does not say it returns.
+- **Constant time, and wiping** of the secrets from memory.
+
+### The nonce and the header of each record
+
+`stack/tls/src/record.rs` seals and opens the records. Rattle proves the part of it where a mistake is silent: which
+nonce a record gets, and that the counter that makes it can neither repeat nor wrap. The text between the marks
+`BEGIN tls/src/record.rt` and `END tls/src/record.rt` is tied by `proved::text_is_that_of_record_rt` as above, and
+`plaintext.rs` has the marks of `tls/src/plaintext.rt` (the constants and `ContentType`, whose two conversions have contracts).
+
+| Function | What Rattle proves |
+|---|---|
+| `nonce(iv, sequence)` | `specs.nonce iv sequence`: the sequence number as 8 bytes, big endian, padded on the left with 4 zero bytes to 12, XORed with the IV (RFC 9846, 5.3). Proved with a loop invariant over the eight XORs |
+| `header(version, body_len)` | For `body_len < 65536`: `specs.header version body_len`, the five bytes `23, version, length` of 5.2 (the additional data), the high byte of the length first |
+| `after(sequence)` | `specs.After`: `Some(n + 1)` while `n + 1 < 2^64`, and `None` at the last number. The counter does not wrap |
+| `Sealer::new`, `Opener::new` | The key and IV of `specs.write_key`, `specs.write_iv` of the secret, and the counter at `Some 0`: a new key starts at 0 |
+| `Sealer::seal_into` | With the counter at `None`: `Err(SequenceExhausted)`, the buffer as it was, nothing encrypted. With the counter at `Some n` and a body that fits: the record is `specs.header ++ specs.sealed key (specs.nonce iv n) header plaintext`, and the counter after it is `After n`; key and IV are unchanged |
+| `Opener::open_body` | With the counter at `None`: `Err(SequenceExhausted)` before the tag is looked at. A tag that is wrong for `specs.nonce iv n` and the header, or a body that is too short or too long: `Err(BadRecordMac)`, and the counter is as it was. A tag that is right: the plaintext of `specs.crypt`, and the counter after it is `After n` |
+| `Sealer::seal` | A change-cipher-spec type: `Err(NotProtectable)`, nothing changed. Otherwise, for a content of a type whose byte is `t` (21, 22 or 23; 23 if the content is empty) and `length content + 1 + padding <= 16385`: with the counter at `Some n`, the record is `specs.seal_record key iv [3, 3] n (specs.inner content t padding)`, that is the header, then the AEAD of the inner plaintext of 5.4 (content, type byte, `padding` zero bytes); with the counter at `None`: `Err(SequenceExhausted)`. Key and IV are unchanged. A content that makes the inner plaintext longer than `16385` bytes is refused before anything is encrypted (the call of the inner plaintext requires it) |
+| `Opener::open_one`, `Opener::open` | Taken from a whole record, five header bytes and exactly the length they say, then `open_body`, then the removal of the padding. **Round trip:** for a record that is `specs.seal_record key iv [a, b] n (specs.inner c t p)` with a counter at `Some n` and `c`, `t`, `p` that fit a record, `open` returns `Ok` with that content `c` and that padding `p` and the content type of `t`, the counter is `After n`, key and IV are unchanged, `failed` is still false. **Only what was sealed:** for every `Ok o` that `open` returns, the record is `specs.seal_record key iv [version bytes of the record] n (specs.inner o.content t' o.padding)` with `t'` the byte of `o.content_type`. Nothing comes out that the sealer with this key and this number did not put in. After an error `open` has `failed` set and answers `Closed` |
+| `split_inner` | The inner plaintext `specs.inner c t p` (with a type byte of 21, 22 or 23, and `c` not empty unless the type is 23) is taken apart into content `c`, padding `p` and type; a result `Ok o` is always of the form `specs.inner o.content t o.padding`. The scan for the last nonzero byte (`last_nonzero`) has a loop invariant |
+| `inner_plaintext` | The vector is `specs.inner content type padding` |
+| `ContentType::from_u8`, `to_u8` | 20 to 23 are the four types, anything else is `None` |
+| `Sealer::rekey`, `Opener::rekey` | After a key update (RFC 9846, 7.2) the sealer or opener is replaced whole: the key and IV are those of `specs.write_key`, `specs.write_iv` of `specs.next_traffic_secret secret`, the counter is `Some 0` (and an opener has not failed). The contract says nothing of `self.old`, so no byte of the old key, counter or failure flag survives in the object, and the old key is not used again through it. `RecordLayer` and `client.rs` do not call `rekey` yet: `set_write_keys(&secret.next())` is the same two steps, unproved |
+
+**What the opener needs of the AEAD, and where it is proved.** The round trip and "only what was sealed" use three
+facts about `crypt` and `mac`: decrypting is the same function as encrypting (`crypt key n (crypt key n x) = x`,
+RFC 8439 2.4), `crypt` keeps the length, and a tag is 16 bytes. For AEAD_CHACHA20_POLY1305 they are theorems, proved
+from the specification of ChaCha20 and Poly1305 and not assumed: `chacha20/specs` proves that the block is 64 bytes
+and that encrypting twice with one key, counter and nonce gives the message back (`encrypt_twice`, `encrypt_length`;
+the proof writes `encrypt` as the message xored with the key stream, and the xor is its own inverse),
+`poly1305/specs` that a tag is 16 bytes, and `aead/specs` states the three about `crypt` and `mac`
+(`crypt_involutive`, `crypt_length`, `mac_length`). So the contracts `roundtrip` and `accepted` of `open_one` and `open`
+have no premise. `specs.AeadAssumption` in `tls/specs` is the same three facts as a type: for another AEAD, AES-GCM for
+one, a theorem would take it as a premise, and nobody has proved those facts for AES-GCM here.
+
+`tls/proofs/Facts.antt` proves, about the specification, that the padded sequence number tells the number
+(`padded_inj`), that two different 64-bit numbers give two different nonces under one IV (`nonce_distinct`), that after
+a record that used `n` and left the counter at `Some k` every later number `m >= k` has a nonce that is not that of `n`
+(`never_again`), and that a counter at `None` means that `n + 1 = 2^64` (`after_none`): the counter stops, it does not
+wrap. Together with the contracts above (each record uses the number in `next` and stores `After n`), that is: no two
+records under one key get the same nonce, up to the limit where the code stops with an error.
+
+What the record proof does not say:
+
+- **AES-128-GCM** (`TLS_AES_128_GCM_SHA256`, added by [pull request 84](https://github.com/rattle-foundation/rattle/pull/84)) is beside the proved text, not in it: `GcmSealer` and
+  `GcmOpener` in `stack/tls/src/record.rs` repeat the checks of `seal` and `open` around `crypto::gcm`, which has no
+  specification in AnTT, and use the proved `nonce`, `header`, `after`, `inner_plaintext` and `split_inner`.
+  `SuiteSealer` and `SuiteOpener` choose between the two. When `crypto::gcm` is specified, the GCM halves move into
+  `record.rt` and `specs.AeadAssumption` is the premise to start from. The AES-GCM limit of 2^24 records per key and
+  the key update before it are tested, not proved.
+- **Secrecy and unforgeability.** That a record is secret, or cannot be forged, is a property of the cipher that no
+  proof here says: what is proved is that `open` hands out only what `seal_record` makes, by the tag check that
+  `open_body` does. **AES-GCM** is not in `stack/crypto`; for it the three facts above would be a premise.
+- **`TlsStream` and `RecordLayer`** (which choose the version bytes, read from a socket, and hold a `Sealer` and an
+  `Opener`) are plain Rust and not in the proved text.
+- **A new key is a new `Sealer` or `Opener`.** That a key update makes one, with the keys of `TrafficSecret::next`,
+  and that nothing keeps using the old one, is the state machine's. The proof says that every new one starts at 0
+  and that no counter of one object goes down.
+- **The handshake's order, X25519 and P-256, certificates, the transcript hash, the `Finished` check,** and that the
+  peer sends the record type that it should are not proved. **Constant time and wiping** are not checked either. **No
+  panic is excluded**, for the reason given for the schedule.
 
 ## What is here
 
@@ -927,7 +1038,7 @@ ChaCha20 and Poly1305, which are proved (see above).
 
 ## Random bytes
 
-Step 2 of [the HTTPS plan](../../rfcs/0000-https.md) (issue 242): `random::fill(&mut buf)` fills the buffer from
+Step 2 of [the HTTPS plan](../../rfcs/0000-https.md): `random::fill(&mut buf)` fills the buffer from
 the operating system or returns an `Error`. `random::array::<N>()` is the same for a new array. Plain Rust, `std`
 only, no `unsafe`, and no dependency but [`foreign`](../foreign/README.md) (a crate of this stack, used on Windows). The module doc has the reasoning; in short:
 

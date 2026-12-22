@@ -1,0 +1,99 @@
+# Builds AnTT on every push to main and saves the build caches that pull requests read.
+#
+# Why this exists: a cache is only useful to other runs if it was saved on the default
+# branch. ci.yml runs for pull requests and the merge queue, whose refs can write only caches
+# that nothing else reads, so ci.yml never saves one (its `save-if` is true only on main, which
+# it never runs on). Here main saves; every pull request restores read-only. A pull request,
+# a fork's too, cannot write a cache that main or another pull request reads.
+#
+# A push to main is never cancelled by a later one: the later run waits, and of several
+# waiting runs only the newest starts. The commands are those of ci.yml's jobs, with the same
+# cache keys, so that their restore hits.
+name: cache
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # GitHub drops a cache that nothing has read for 7 days.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cache-main
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  release:
+    name: antt, release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-release
+          save-if: "true"
+      - name: Build
+        working-directory: antt
+        run: cargo build --locked --release -p antt -p antt-core
+
+  tests:
+    name: antt, test programs built
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-test
+          save-if: "true"
+      - name: Build every test program
+        working-directory: antt
+        run: cargo test --locked --no-run --workspace
+
+  lints:
+    name: antt, clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: antt
+          shared-key: antt-check
+          save-if: "true"
+      - name: Check every crate
+        working-directory: antt
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings

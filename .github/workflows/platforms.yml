@@ -6,8 +6,7 @@ name: platforms
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: platforms-${{ github.ref }}
@@ -15,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: read
     name: release build (${{ matrix.name }})
     strategy:
       fail-fast: false

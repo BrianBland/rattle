@@ -1,12 +1,12 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `lsp [-- CHECK...]`: the language server, over standard input and output.
+//! `lsp [--goals GOALS...] [-- CHECK...]`: the language server, over standard input and output.
 
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-usage: lsp [-- CHECK...]
+usage: lsp [--goals GOALS...] [-- CHECK...]
 
 A language server for Rattle source. An editor starts it and speaks to it over
 standard input and output.
@@ -15,24 +15,29 @@ CHECK is the command that finds errors, such as a `rattle mir` step. It runs in
 a copy of the workspace that has the unsaved text of open files, so relative
 paths in it start at the workspace's folder. {out} in it becomes a file that is
 thrown away. Without it the server reports no errors, and still answers hover,
-go to definition and completion.";
+go to definition and completion.
+
+GOALS is the command that finds open proof goals, such as
+`cargo rattle prove --message-format json`. It runs in the workspace's folder
+when a file is saved, never while typing, one run at a time, and a new save or
+the command `rattle.goals.stop` ends the one that runs. Without it there are no
+goals. The words of GOALS end at `--` or at the end.";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let check = match words.split_first() {
-        None => Vec::new(),
-        Some((flag, [])) if flag == "-h" || flag == "--help" => {
-            println!("{USAGE}");
-            return ExitCode::SUCCESS;
-        }
-        Some((flag, command)) if flag == "--" && !command.is_empty() => command.to_vec(),
-        Some(_) => {
-            eprintln!("{USAGE}");
+    if words == ["-h"] || words == ["--help"] {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let (goals, check) = match lsp::commands(&words) {
+        Ok(both) => both,
+        Err(why) => {
+            eprintln!("lsp: {why}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
     let input = std::io::BufReader::new(std::io::stdin());
-    match lsp::run(input, std::io::stdout().lock(), lsp::Server::new(check)) {
+    match lsp::run(input, std::io::stdout().lock(), lsp::Server::new(check).with_goals(goals)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {

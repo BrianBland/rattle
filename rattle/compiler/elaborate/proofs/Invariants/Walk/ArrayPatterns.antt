@@ -7,9 +7,10 @@ from Prim.Native.Nat use ◌-◌
 from Rattle.elaborate.crate.given {𝓁} use
     walk-array_patterns-impl-Walk-a-is_in_matched_element-given,
     walk-array_patterns-impl-Walk-a-must_be_left-given,
+    walk-array_patterns-impl-Walk-a-release_in_order-given,
     walk-array_patterns-impl-Walk-a-take_apart-given,
     walk-array_patterns-impl-Walk-a-uses_up_elements-given
-from Rattle.elaborate.specs.Internal.Walking use Has, Keeps
+from Rattle.elaborate.specs.Internal.Walking use Has, HasAll, Keeps
 use Rattle.goal_lemmas.specs.Loops as loops
 
 abbrev pub walk-array_patterns-impl-Walk-a-is_in_matched_element :
@@ -30,7 +31,14 @@ walk-array_patterns-impl-Walk-a-take_apart = record {
   loop-index = λ now. loops.Counted now.index-iterator-initial now.index-iterator λ index-index.
       Keeps now.self-initial.old now.self.old
       × Has now.self.old now.it.array
-      × Has now.self.old now.it.left;
+      × Has now.self.old now.it.left
+      × HasAll now.self.old now.parts;
+}
+
+abbrev pub walk-array_patterns-impl-Walk-a-release_in_order :
+    walk-array_patterns-impl-Walk-a-release_in_order-given {0}
+walk-array_patterns-impl-Walk-a-release_in_order = record {
+  loop-index = λ now. Keeps now.self-initial.old now.self.old;
 }
 
 abbrev pub walk-array_patterns-impl-Walk-a-uses_up_elements :

@@ -51,6 +51,17 @@ class Naming(unittest.TestCase):
         root, files = tree({"rfcs/old.md": "The draft's name, Buzztail, was dropped."})
         self.assertEqual(naming.check(root, files), [])
 
+    def test_the_licence_lines_do_not_count_but_other_mentions_do(self):
+        kept = (("open rattle", "Rattle", "README.md"),)
+        root, files = tree({"a.rs": "// Copyright 2026 Open Rattle contributors\n// Modified by the Open Rattle contributors\n",
+                            "README.md": "It carries on work from Open Rattle."}, retired=kept)
+        self.assertEqual(naming.check(root, files), [])
+        root, files = tree({"docs/b.md": "A fork of Open Rattle."}, retired=kept)
+        [error] = naming.check(root, files)
+        self.assertIn("docs/b.md: uses the retired name 'open rattle'", error)
+        root, files = tree({"docs/c.md": "Copyright 2026 Open Rattle contributors, and Open Rattle again"}, retired=kept)
+        self.assertEqual(len(naming.check(root, files)), 1)
+
     def test_multiple_retired_names_keep_their_own_exceptions_and_order(self):
         root, files = tree({"docs/a.md": "DEMO-TOOL and old-tool", "docs/demo-tool.md": "old-tool"},
                            retired=(("old-tool", "new tool", "docs/a.md"),

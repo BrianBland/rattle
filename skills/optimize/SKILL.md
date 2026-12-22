@@ -1,12 +1,12 @@
 ---
 name: optimize
-description: Review Open Rattle code for structure, performance and latent races, rule on each module (keep, split or simplify), and land the justified changes with tests. Use when asked to optimize, refactor, modularize, simplify or speed up part of the repository.
+description: Review Rattle code for structure, performance and latent races, rule on each module (keep, split or simplify), and land the justified changes with tests. Use when asked to optimize, refactor, modularize, simplify or speed up part of the repository.
 license: Apache-2.0
 ---
 
 # optimize
 
-This is the structural review the Open Rattle maintainers use, published so your agent can use it too. **You do not need it to contribute.** The maintainers review every pull request; use this skill when you want to improve the structure or speed of an area yourself.
+This is the structural review the maintainers use, published so your agent can use it too. **You do not need it to contribute.** The maintainers review every pull request; use this skill when you want to improve the structure or speed of an area yourself.
 
 A review is not a promise of no lag and not a release approval. Structural improvement can justify a refactor without a speed gain, but a latency, throughput or memory claim needs a measurement.
 
@@ -18,10 +18,9 @@ Read first:
 
 | File | Why |
 |---|---|
-| `docs/project/OPTIMIZE.yaml` | Earlier rulings. A recorded ruling is settled unless you bring new evidence; open ones come before new work |
+| `docs/project/ARCHITECTURE.yaml` | Settled decisions. A decision stays unless you bring new evidence |
 | `docs/project/MISTAKES.yaml` | Past mistakes and the checks that stop them |
 | `docs/project/TODO.yaml`, `ROADMAP.md` | Planned work the structure must allow |
-| `docs/project/reviews/` | Full reports earlier rulings cite |
 | The area's README and tests | Current contracts |
 
 ## 2. Rule on cohesion, module by module
@@ -72,7 +71,7 @@ When comparing with an upstream project (Rust, Linux and others), read its curre
 
 ## 7. Record the rulings
 
-Record every finding in `docs/project/OPTIMIZE.yaml` with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
+Record every finding in the pull request that carries the review, or in an issue, with exactly one status: `implemented` (committed with its test passing), `kept` or `rejected`, each with its reason, evidence (or `unmeasured`) and a `revisit_when`. There is no deferred or partial status. Don't record a ruling as implemented until its code and test have landed.
 
 ## Specialist review (optional)
 

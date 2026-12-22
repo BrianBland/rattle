@@ -3,8 +3,9 @@
 
 //! The messages of the protocol: what each asks for, and its answer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -15,10 +16,13 @@ use json::Value;
 
 use crate::check::{Check, Ended};
 use crate::frame;
+use crate::goals::{self, Ended as Proved, Goal, Goals, Insert};
 use crate::lookup::{self, Found};
 use crate::place::{path_of, plain, units, uri_of};
 use crate::report::{self, Problem};
 use crate::source::{Source, What};
+use crate::symbols::{symbols, Symbol};
+use crate::uses;
 use crate::workspace::{Open, Workspace};
 
 /// How often a check that runs, or is about to, is looked at.
@@ -30,10 +34,18 @@ const MAX_LOGGED: usize = 2000;
 /// The most declarations that hover shows for one name.
 const MAX_HOVERS: usize = 3;
 
+/// The commands that `workspace/executeCommand` takes.
+const RUN_GOALS: &str = "rattle.goals.run";
+const STOP_GOALS: &str = "rattle.goals.stop";
+
+/// The file that an answer goes into when the compiler says only `proofs/`.
+const ANSWERS: &str = "proofs/Lib.antt";
+
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
 const UNKNOWN_METHOD: i32 = -32601;
 const NOT_INITIALIZED: i32 = -32002;
+const REQUEST_FAILED: i32 = -32803;
 
 #[derive(PartialEq)]
 enum State {
@@ -48,8 +60,29 @@ pub struct Server {
     state: State,
     workspace: Workspace,
     check: Check,
-    /// The files whose problems the editor shows now.
-    shown: HashSet<String>,
+    goals: Goals,
+    /// What the check found, and what the goals say, for each file that has some, as the editor has them.
+    checked: HashMap<String, Vec<Value>>,
+    goal_diags: HashMap<String, Vec<Value>>,
+    /// The goals that are shown, with where.
+    open_goals: Vec<Shown>,
+    /// Messages that no answer carries: they leave with the next tick.
+    outbox: Vec<Value>,
+    /// Whether the editor can make a file in a workspace edit.
+    can_create: bool,
+    /// Whether the editor can show symbols inside one another.
+    has_tree: bool,
+    /// Whether it can take changes for one version of a file.
+    has_versions: bool,
+}
+
+/// A goal that the editor shows as a problem.
+struct Shown {
+    path: PathBuf,
+    /// From 0.
+    line: usize,
+    goal: Goal,
+    diagnostic: Value,
 }
 
 /// Serves until the editor says to exit or closes the input. Gives whether it
@@ -67,7 +100,7 @@ pub fn run(mut input: impl BufRead + Send + 'static, mut output: impl Write, mut
         }
     });
     loop {
-        let message = if server.check.is_idle() {
+        let message = if server.is_idle() {
             receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             receiver.recv_timeout(TICK)
@@ -90,7 +123,31 @@ pub fn run(mut input: impl BufRead + Send + 'static, mut output: impl Write, mut
 impl Server {
     /// `check` is the command that finds errors, or empty for none.
     pub fn new(check: Vec<String>) -> Server {
-        Server { state: State::New, workspace: Workspace::default(), check: Check::new(check), shown: HashSet::new() }
+        let (workspace, check) = (Workspace::default(), Check::new(check));
+        Server {
+            state: State::New,
+            workspace,
+            check,
+            goals: Goals::new(Vec::new()),
+            checked: HashMap::new(),
+            goal_diags: HashMap::new(),
+            open_goals: Vec::new(),
+            outbox: Vec::new(),
+            can_create: false,
+            has_tree: false,
+            has_versions: false,
+        }
+    }
+
+    /// `goals` is the command that finds open proof goals, or empty for none.
+    pub fn with_goals(mut self, goals: Vec<String>) -> Server {
+        self.goals = Goals::new(goals);
+        self
+    }
+
+    /// Whether nothing runs or waits, so that the server can wait for a message.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.check.is_idle() && self.goals.is_idle() && self.outbox.is_empty()
     }
 
     /// Answers one message.
@@ -119,6 +176,16 @@ impl Server {
         match (&self.state, method) {
             (State::New, "initialize") => {
                 self.workspace.root = root(asked);
+                let can = |path: [&str; 3]| {
+                    let all = asked.get("capabilities");
+                    path.iter().try_fold(all?, |value, name| value.get(name)).map(|value| *value == Value::Bool(true))
+                };
+                self.has_tree = can(["textDocument", "documentSymbol", "hierarchicalDocumentSymbolSupport"]) == Some(true);
+                self.has_versions = can(["workspace", "workspaceEdit", "documentChanges"]) == Some(true);
+                self.can_create = asked
+                    .get("capabilities")
+                    .and_then(|c| c.get("workspace")?.get("workspaceEdit")?.get("resourceOperations"))
+                    .is_some_and(|all| matches!(all, Value::Array(all) if all.contains(&string("create"))));
                 self.state = State::Ready;
                 Ok(abilities())
             }
@@ -129,8 +196,14 @@ impl Server {
                 Ok(Value::Null)
             }
             (State::Ready, "textDocument/hover") => Ok(self.hover(asked).unwrap_or(Value::Null)),
+            (State::Ready, "textDocument/codeAction") => Ok(self.actions(asked).unwrap_or(Value::Null)),
+            (State::Ready, "workspace/executeCommand") => self.execute(asked),
             (State::Ready, "textDocument/definition") => Ok(self.definition(asked).unwrap_or(Value::Null)),
             (State::Ready, "textDocument/completion") => Ok(self.completion(asked).unwrap_or(Value::Null)),
+            (State::Ready, "textDocument/references") => Ok(self.references(asked).unwrap_or(Value::Null)),
+            (State::Ready, "textDocument/documentSymbol") => Ok(self.symbols(asked).unwrap_or(Value::Null)),
+            (State::Ready, "textDocument/prepareRename") => self.rename(asked, false),
+            (State::Ready, "textDocument/rename") => self.rename(asked, true),
             (State::Ready, _) => Err((UNKNOWN_METHOD, format!("`{method}` is not supported"))),
         }
     }
@@ -149,12 +222,13 @@ impl Server {
         let Some(path) = path_of(uri) else {
             return;
         };
+        let version = document.and_then(|d| d.get("version")).cloned().unwrap_or(Value::Null);
         match method {
             "textDocument/didOpen" => {
                 let Some(text) = document.and_then(|d| d.get("text")).and_then(Value::as_str) else {
                     return;
                 };
-                self.put(path, uri, text);
+                self.put(path, uri, version, text);
             }
             "textDocument/didChange" => {
                 // Each change holds the whole text, as `abilities` asks, so the last one counts.
@@ -164,23 +238,27 @@ impl Server {
                 let Some(text) = changes.last().and_then(|c| c.get("text")).and_then(Value::as_str) else {
                     return;
                 };
-                self.put(path, uri, text);
+                self.put(path, uri, version, text);
             }
             "textDocument/didClose" => {
                 self.workspace.open.remove(&path);
             }
-            "textDocument/didSave" => {}
+            "textDocument/didSave" => {
+                if is_proved_file(&path) {
+                    self.goals.save();
+                }
+            }
             _ => return,
         }
         self.check.change(Instant::now());
     }
 
-    fn put(&mut self, path: PathBuf, uri: &str, text: &str) {
+    fn put(&mut self, path: PathBuf, uri: &str, version: Value, text: &str) {
         let source = Rc::new(Source::new(text.to_owned()));
-        self.workspace.open.insert(path, Open { uri: uri.to_owned(), source });
+        self.workspace.open.insert(path, Open { uri: uri.to_owned(), version, source });
     }
 
-    /// Starts or ends a check if it is time, and gives what to tell the editor.
+    /// Starts or ends a check or a run for goals if it is time, and gives what to tell the editor.
     pub(crate) fn tick(&mut self, now: Instant) -> Vec<Value> {
         if self.state != State::Ready {
             return Vec::new();
@@ -190,14 +268,18 @@ impl Server {
             open.iter().map(|(path, open)| (path.clone(), open.source.text.clone())).collect()
         };
         let ended = self.check.start(now, &self.workspace.root, texts).and_then(|()| self.check.end());
+        let mut messages = std::mem::take(&mut self.outbox);
         match ended {
-            Ok(None) => Vec::new(),
-            Ok(Some(ended)) => self.publish(&ended),
-            Err(e) => vec![notification(
-                "window/showMessage",
-                object([("type", number(1)), ("message", string(&format!("The check could not run: {e}")))]),
-            )],
+            Ok(None) => {}
+            Ok(Some(ended)) => messages.extend(self.publish(&ended)),
+            Err(e) => messages.push(shown_message(1, &format!("The check could not run: {e}"))),
         }
+        match self.goals.start(&self.workspace.root).and_then(|()| self.goals.end()) {
+            Ok(None) => {}
+            Ok(Some(ended)) => messages.extend(self.publish_goals(&ended)),
+            Err(e) => messages.push(shown_message(1, &format!("The proof run could not start: {e}"))),
+        }
+        messages
     }
 
     /// The problems of each file that has some now, or had some before.
@@ -221,15 +303,185 @@ impl Server {
                 None => files.push((uri, vec![diagnostic])),
             }
         }
-        let now: HashSet<String> = files.iter().map(|(uri, _)| uri.clone()).collect();
-        let mut gone: Vec<&String> = self.shown.difference(&now).collect();
+        let mut gone: Vec<String> = self.checked.keys().filter(|uri| !files.iter().any(|(of, _)| of == *uri)).cloned().collect();
         gone.sort();
-        for (uri, list) in files.into_iter().chain(gone.into_iter().map(|uri| (uri.clone(), Vec::new()))) {
-            let what = object([("uri", Value::String(uri)), ("diagnostics", Value::Array(list))]);
-            messages.push(notification("textDocument/publishDiagnostics", what));
-        }
-        self.shown = now;
+        let uris: Vec<String> = files.iter().map(|(uri, _)| uri.clone()).chain(gone).collect();
+        self.checked = files.into_iter().collect();
+        messages.extend(uris.iter().map(|uri| self.diagnostics_of(uri)));
         messages
+    }
+
+    /// What the editor is to show for a file: the problems of the check, and then the goals.
+    fn diagnostics_of(&self, uri: &str) -> Value {
+        let list = self.checked.get(uri).into_iter().chain(self.goal_diags.get(uri)).flatten().cloned();
+        let what = object([("uri", string(uri)), ("diagnostics", Value::Array(list.collect()))]);
+        notification("textDocument/publishDiagnostics", what)
+    }
+
+    /// The goals and errors that a run of the goals' command printed, as problems.
+    fn publish_goals(&mut self, ended: &Proved) -> Vec<Value> {
+        let report = goals::read(&ended.report);
+        let secs = ended.took.as_secs_f64();
+        let log = |text: &str| notification("window/logMessage", object([("type", number(3)), ("message", string(text))]));
+        let mut messages = Vec::new();
+        let verdict = report.end.as_ref().map(|(verdict, _)| verdict.as_str());
+        if report.skipped > 0 {
+            let text = format!("{} lines of the proof run were not read: they are not of version 1 of the format, or not known.", report.skipped);
+            messages.push(log(&text));
+        }
+        let (mut now, mut shown, mut said) = (HashMap::<String, Vec<Value>>::new(), Vec::new(), Vec::new());
+        match verdict {
+            Some("proved") => messages.push(log(&format!("The proof run ended: everything is proved ({secs:.1}s)."))),
+            Some("refused") => {
+                for goal in &report.goals {
+                    match self.place_of(&goal.file, goal.line, goal.column) {
+                        Some((path, uri, range, line)) => {
+                            let words = format!("{}: the goal {} is {}\n{}", goal.declaration, goal.name, goal.status.words(), goal.message);
+                            let entries = [("range", range), ("severity", number(1)), ("source", string("rattle")), ("code", string(&goal.name)), ("message", string(&words))];
+                            let diagnostic = object(entries);
+                            now.entry(uri).or_default().push(diagnostic.clone());
+                            shown.push(Shown { path, line, goal: goal.clone(), diagnostic });
+                        }
+                        None => said.push(format!("{} in {}: the place is not in the workspace or not in the file", goal.name, goal.file)),
+                    }
+                }
+                for other in &report.others {
+                    let Some((file, line, column)) = &other.place else {
+                        said.push(other.message.clone());
+                        continue;
+                    };
+                    match self.place_of(file, *line, *column) {
+                        Some((_, uri, range, _)) => {
+                            let entries = [("range", range), ("severity", number(if other.is_error { 1 } else { 2 })), ("source", string("rattle")), ("message", string(&other.message))];
+                            now.entry(uri).or_default().push(object(entries));
+                        }
+                        None => said.push(other.message.clone()),
+                    }
+                }
+                messages.push(log(&format!("The proof run ended: {} open goals ({secs:.1}s).", report.goals.len())));
+            }
+            _ => {
+                // It did not say what is proved or not, so what was shown is gone and says nothing.
+                let why = match &report.end {
+                    Some((verdict, Some(why))) => format!("the run says {verdict}: {why}"),
+                    Some((verdict, None)) => format!("the run says {verdict}"),
+                    None => "the run ended without its last line".to_owned(),
+                };
+                let tail: String = ended.said.chars().rev().take(MAX_LOGGED).collect::<Vec<_>>().into_iter().rev().collect();
+                messages.push(shown_message(2, &format!("The proof run did not tell what is proved: {why}.")));
+                messages.push(log(&format!("{}\n{tail}", why)));
+            }
+        }
+        for text in said {
+            messages.push(log(&text));
+        }
+        let mut uris: Vec<String> = self.goal_diags.keys().chain(now.keys()).cloned().collect();
+        uris.sort();
+        uris.dedup();
+        self.goal_diags = now;
+        self.open_goals = shown;
+        messages.extend(uris.iter().map(|uri| self.diagnostics_of(uri)));
+        messages
+    }
+
+    /// The file, its URI, the range and the line from 0 of a place that a run reported, if it is in the workspace.
+    fn place_of(&mut self, file: &str, line: usize, column: usize) -> Option<(PathBuf, String, Value, usize)> {
+        let path = plain(&self.workspace.root.join(file));
+        let source = self.asked(&path)?;
+        let line = line.checked_sub(1).filter(|line| *line < source.text.split('\n').count())?;
+        let row = source.lines.line(&source.text, line);
+        // The protocol counts UTF-16 units, the run characters; the line ends where its text does.
+        let before: String = row.chars().take(column.saturating_sub(1)).collect();
+        let (start, end) = (units(&before), units(row.trim_end()));
+        let uri = self.uri(&path)?;
+        Some((path, uri, range([line, start], [line, end.max(start + 1)]), line))
+    }
+
+    /// The goals on the line of a request, as texts for hover.
+    fn goal_hovers(&mut self, asked: &Value) -> Vec<String> {
+        let Some((path, offset)) = self.place(asked) else {
+            return Vec::new();
+        };
+        let Some(source) = self.workspace.source(&path) else {
+            return Vec::new();
+        };
+        let line = source.lines.place(&source.text, offset).0;
+        self.open_goals.iter().filter(|shown| shown.path == path && shown.line == line).map(|shown| goals::hover(&shown.goal)).collect()
+    }
+
+    /// For a request for actions: one for each goal in the range that has an answer, which adds the answer to `proofs/`.
+    fn actions(&mut self, asked: &Value) -> Option<Value> {
+        let path = path_of(asked.get("textDocument")?.get("uri")?.as_str()?)?;
+        let at = |name: &str| asked.get("range")?.get(name)?.get("line")?.as_f64().map(|n| n.max(0.0) as usize);
+        let (first, last) = (at("start")?, at("end")?);
+        let wanted: Vec<usize> = (0..self.open_goals.len())
+            .filter(|&i| self.open_goals[i].path == path && (first..=last).contains(&self.open_goals[i].line))
+            .collect();
+        let mut actions = Vec::new();
+        for i in wanted {
+            let (goal, diagnostic) = (self.open_goals[i].goal.clone(), self.open_goals[i].diagnostic.clone());
+            let Some(paste) = goal.paste.iter().find(|paste| paste.purpose == "answer") else {
+                continue;
+            };
+            let Some(edit) = self.answer_edit(&path, &paste.file, &paste.text) else {
+                continue;
+            };
+            let title = format!("Add the answer of goal {} to {}", goal.name, paste.file.strip_suffix('/').map_or(paste.file.as_str(), |_| ANSWERS));
+            actions.push(object([("title", string(&title)), ("kind", string("quickfix")), ("diagnostics", Value::Array(vec![diagnostic])), ("edit", edit)]));
+        }
+        Some(Value::Array(actions))
+    }
+
+    /// The edit that adds an answer to the file of `proofs/` that the compiler named, of the crate that `path` is in.
+    fn answer_edit(&mut self, path: &Path, file: &str, text: &str) -> Option<Value> {
+        let file = if file.ends_with(".antt") { file } else { ANSWERS };
+        let target = self.workspace.proof_folder(path).join(file);
+        if !self.workspace.holds(&target) {
+            return None;
+        }
+        let existing = self.asked(&target).map(|source| source.text.clone());
+        // A file that is there and can't be read is not written over.
+        if existing.is_none() && target.symlink_metadata().is_ok() {
+            return None;
+        }
+        let uri = self.uri(&target)?;
+        let version = self.workspace.open.get(&target).map(|open| open.version.clone()).unwrap_or(Value::Null);
+        let creates = existing.is_none();
+        if creates && !(self.can_create && self.has_versions) {
+            return None;
+        }
+        let inserts = goals::answer(existing.as_deref(), text)?;
+        let edits = Value::Array(inserts.iter().map(insert).collect());
+        if !self.has_versions {
+            return Some(object([("changes", Value::Object(vec![(uri, edits)]))]));
+        }
+        let document = object([("textDocument", object([("uri", string(&uri)), ("version", version)])), ("edits", edits)]);
+        let mut changes = Vec::new();
+        if creates {
+            changes.push(object([("kind", string("create")), ("uri", string(&uri)), ("options", object([("ignoreIfExists", Value::Bool(true))]))]));
+        }
+        changes.push(document);
+        Some(object([("documentChanges", Value::Array(changes))]))
+    }
+
+    /// `workspace/executeCommand`: runs the goals' command now, or stops it.
+    fn execute(&mut self, asked: &Value) -> Result<Value, (i32, String)> {
+        match asked.get("command").and_then(Value::as_str) {
+            Some(RUN_GOALS) if self.goals.is_set() => {
+                self.goals.save();
+                Ok(Value::Null)
+            }
+            Some(STOP_GOALS) => {
+                let was_running = self.goals.stop();
+                if was_running {
+                    let text = "The proof run was stopped.";
+                    self.outbox.push(notification("window/logMessage", object([("type", number(3)), ("message", string(text))])));
+                }
+                Ok(Value::Bool(was_running))
+            }
+            Some(RUN_GOALS) => Err((REQUEST_FAILED, "there is no command for goals".to_owned())),
+            _ => Err((REQUEST_FAILED, "this command is not known".to_owned())),
+        }
     }
 
     fn diagnostic(&mut self, problem: &Problem, ended: &Ended) -> Option<(String, Value)> {
@@ -280,13 +532,20 @@ impl Server {
         }
     }
 
+    /// The file that a request names, which can be any path: only an open file or
+    /// one of the workspace is read.
+    fn asked(&mut self, path: &Path) -> Option<Rc<Source>> {
+        let is_ours = self.workspace.open.contains_key(path) || self.workspace.holds(path);
+        if is_ours { self.workspace.source(path) } else { None }
+    }
+
     /// The file and the byte that a request is about.
     fn place(&mut self, asked: &Value) -> Option<(PathBuf, usize)> {
         let path = path_of(asked.get("textDocument")?.get("uri")?.as_str()?)?;
         let position = asked.get("position")?;
         let count = |name| Some(position.get(name)?.as_f64()?.max(0.0) as usize);
         let (line, column) = (count("line")?, count("character")?);
-        let source = self.workspace.source(&path)?;
+        let source = self.asked(&path)?;
         Some((path, source.lines.offset(&source.text, line, column)))
     }
 
@@ -299,17 +558,84 @@ impl Server {
     fn definition(&mut self, asked: &Value) -> Option<Value> {
         let mut places = Vec::new();
         for found in self.found(asked)? {
-            let source = self.workspace.source(&found.path)?;
-            let place = |offset| <[usize; 2]>::from(source.lines.place(&source.text, offset));
-            let range = range(place(found.at.start), place(found.at.end));
-            places.push(object([("uri", Value::String(self.uri(&found.path)?)), ("range", range)]));
+            places.push(self.location(&found.path, &found.at)?);
         }
         Some(Value::Array(places))
     }
 
+    fn location(&mut self, path: &Path, at: &Range<usize>) -> Option<Value> {
+        let source = self.workspace.source(path)?;
+        Some(object([("uri", Value::String(self.uri(path)?)), ("range", range_of(&source, at))]))
+    }
+
+    fn references(&mut self, asked: &Value) -> Option<Value> {
+        let (path, offset) = self.place(asked)?;
+        let with_declaration = asked.get("context").and_then(|c| c.get("includeDeclaration")) != Some(&Value::Bool(false));
+        let mut places = Vec::new();
+        for one in uses::references(&mut self.workspace, &path, offset) {
+            if with_declaration || !one.is_declaration {
+                places.push(self.location(&one.path, &one.at)?);
+            }
+        }
+        Some(Value::Array(places))
+    }
+
+    fn symbols(&mut self, asked: &Value) -> Option<Value> {
+        let path = path_of(asked.get("textDocument")?.get("uri")?.as_str()?)?;
+        let source = self.asked(&path)?;
+        let tree = symbols(&source);
+        if self.has_tree {
+            return Some(Value::Array(tree.iter().map(|s| nested(&source, s)).collect()));
+        }
+        let mut list = Vec::new();
+        flat(&source, &self.uri(&path)?, &tree, None, &mut list);
+        Some(Value::Array(list))
+    }
+
+    /// The changes of a rename, or only whether there can be one.
+    fn rename(&mut self, asked: &Value, is_final: bool) -> Result<Value, (i32, String)> {
+        let failed = |why: String| (REQUEST_FAILED, why);
+        let (path, offset) = self.place(asked).ok_or_else(|| failed("there is no such place".to_owned()))?;
+        let new = asked.get("newName").and_then(Value::as_str);
+        if is_final && new.is_none() {
+            return Err(failed("there is no new name".to_owned()));
+        }
+        let new = new.filter(|_| is_final).map(|n| n.strip_prefix("r#").unwrap_or(n));
+        let edits = uses::rename(&mut self.workspace, &path, offset, new).map_err(failed)?;
+        let Some(new) = new else {
+            let source = self.workspace.source(&path);
+            let (source, touched) = source.zip(edits.iter().find(|(p, _)| *p == path)).ok_or_else(|| failed("there is no name here".to_owned()))?;
+            let here = touched.1.iter().find(|r| r.start <= offset && offset <= r.end);
+            return Ok(here.map_or(Value::Null, |at| range_of(&source, at)));
+        };
+        let mut changes = Vec::new();
+        for (path, places) in edits {
+            let (Some(source), Some(uri)) = (self.workspace.source(&path), self.uri(&path)) else {
+                return Err(failed(format!("{} can't be read", path.display())));
+            };
+            let change = |at: &Range<usize>| object([("range", range_of(&source, at)), ("newText", string(new))]);
+            // The editor refuses it if the text has changed since.
+            let version = self.workspace.open.get(&path).map_or(Value::Null, |open| open.version.clone());
+            changes.push((uri, version, Value::Array(places.iter().map(change).collect())));
+        }
+        if !self.has_versions {
+            let changes = changes.into_iter().map(|(uri, _, edits)| (uri, edits));
+            return Ok(object([("changes", Value::Object(changes.collect()))]));
+        }
+        let changes = changes.into_iter().map(|(uri, version, edits)| {
+            let document = object([("uri", Value::String(uri)), ("version", version)]);
+            object([("textDocument", document), ("edits", edits)])
+        });
+        Ok(object([("documentChanges", Value::Array(changes.collect()))]))
+    }
+
     fn hover(&mut self, asked: &Value) -> Option<Value> {
-        let found = self.found(asked)?;
-        let mut parts = Vec::new();
+        // The goals on the line come first, and the declaration of the name after them.
+        let mut parts = self.goal_hovers(asked);
+        let found = self.found(asked).unwrap_or_default();
+        if parts.is_empty() && found.is_empty() {
+            return None;
+        }
         for one in found.iter().take(MAX_HOVERS) {
             let fence = fence(&one.code);
             let mut part = format!("{fence}rust\n{}\n{fence}", one.code);
@@ -362,13 +688,33 @@ fn root(asked: &Value) -> PathBuf {
     }
 }
 
+/// Whether a saved file can change what is proved.
+fn is_proved_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "rt" || e == "rs" || e == "antt")
+}
+
+fn shown_message(kind: i32, text: &str) -> Value {
+    notification("window/showMessage", object([("type", number(kind)), ("message", string(text))]))
+}
+
+/// A text edit that puts text before a place.
+fn insert(at: &Insert) -> Value {
+    let place = object([("line", number(at.line as i32)), ("character", number(at.column as i32))]);
+    object([("range", object([("start", place.clone()), ("end", place)])), ("newText", string(&at.text))])
+}
+
 fn abilities() -> Value {
     let sync = object([("openClose", Value::Bool(true)), ("change", number(1)), ("save", Value::Bool(true))]);
     let triggers = Value::Array(vec![string("."), string(":")]);
     let abilities = object([
         ("textDocumentSync", sync),
         ("hoverProvider", Value::Bool(true)),
+        ("codeActionProvider", object([("codeActionKinds", Value::Array(vec![string("quickfix")]))])),
+        ("executeCommandProvider", object([("commands", Value::Array(vec![string(RUN_GOALS), string(STOP_GOALS)]))])),
         ("definitionProvider", Value::Bool(true)),
+        ("referencesProvider", Value::Bool(true)),
+        ("documentSymbolProvider", Value::Bool(true)),
+        ("renameProvider", object([("prepareProvider", Value::Bool(true))])),
         ("completionProvider", object([("triggerCharacters", triggers)])),
     ]);
     object([("capabilities", abilities), ("serverInfo", object([("name", string("rattle-lsp"))]))])
@@ -388,10 +734,56 @@ fn completion_kind(what: What) -> i32 {
     }
 }
 
+/// The protocol's number for each kind of symbol, which are not those of completion.
+fn symbol_kind(symbol: &Symbol) -> i32 {
+    match symbol.what {
+        None => 19,
+        Some(What::Mod) => 2,
+        Some(What::Fn) if symbol.is_method => 6,
+        Some(What::Fn | What::Macro) => 12,
+        Some(What::Field) => 8,
+        Some(What::Enum) => 10,
+        Some(What::Trait) => 11,
+        Some(What::Const | What::Static) => 14,
+        Some(What::Variant) => 22,
+        Some(What::Struct | What::Union | What::Type) => 23,
+    }
+}
+
+fn nested(source: &Source, symbol: &Symbol) -> Value {
+    object([
+        ("name", string(&symbol.name)),
+        ("kind", number(symbol_kind(symbol))),
+        ("range", range_of(source, &symbol.whole)),
+        ("selectionRange", range_of(source, &symbol.at)),
+        ("children", Value::Array(symbol.inside.iter().map(|s| nested(source, s)).collect())),
+    ])
+}
+
+/// For an editor that knows no tree: each symbol with the name of the one around it.
+fn flat(source: &Source, uri: &str, symbols: &[Symbol], around: Option<&str>, list: &mut Vec<Value>) {
+    for symbol in symbols {
+        let location = object([("uri", string(uri)), ("range", range_of(source, &symbol.whole))]);
+        let mut entries = vec![
+            ("name", string(&symbol.name)),
+            ("kind", number(symbol_kind(symbol))),
+            ("location", location),
+        ];
+        entries.extend(around.map(|name| ("containerName", string(name))));
+        list.push(object(entries));
+        flat(source, uri, &symbol.inside, Some(&symbol.name), list);
+    }
+}
+
 /// Backticks that do not occur in the code, as many as it takes.
 fn fence(code: &str) -> String {
     let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     "`".repeat(longest.max(2) + 1)
+}
+
+fn range_of(source: &Source, at: &Range<usize>) -> Value {
+    let place = |offset| <[usize; 2]>::from(source.lines.place(&source.text, offset));
+    range(place(at.start), place(at.end))
 }
 
 fn range(start: [usize; 2], end: [usize; 2]) -> Value {

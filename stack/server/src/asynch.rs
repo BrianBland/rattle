@@ -1,4 +1,4 @@
-//! The async mode of the server (issue #270): many connections on a few threads.
+//! The async mode of the server: many connections on a few threads.
 //!
 //! Owns: `serve_async` and what it runs: a few event-loop threads, each with a
 //! `runtime` executor that waits on every one of its connections with one

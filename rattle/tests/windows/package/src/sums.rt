@@ -1,0 +1,37 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::collections::HashMap;
+
+fn main() {
+    let v: Vec<u8> = (0..5_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let mut total = 0u64;
+    for b in &v {
+        total += *b as u64;
+    }
+    println!("sum {}", total);
+    let mut a: Vec<u32> = (0..200_000u32).map(|i| i.wrapping_mul(2654435761)).collect();
+    a.sort();
+    println!("sorted {} {} {}", a[0], a[a.len() / 2], a[a.len() - 1]);
+    let mut m: HashMap<u64, u64> = HashMap::new();
+    for i in 0..50_000u64 {
+        m.insert(i.wrapping_mul(0x9E3779B97F4A7C15) >> 20, i);
+    }
+    let mut hits = 0u64;
+    for i in 0..60_000u64 {
+        if m.contains_key(&(i.wrapping_mul(0x9E3779B97F4A7C15) >> 20)) {
+            hits += 1;
+        }
+    }
+    println!("map {} {}", m.len(), hits);
+    let mut x = 0.0f64;
+    let mut y = 1.0f64;
+    for i in 0..200_000u32 {
+        let f = i as f64 * 1e-6;
+        x += (f * y).sin() * 0.5 + f.sqrt();
+        y = y * 0.999999 + 0.000001;
+    }
+    println!("float {:.6} {:.6}", x, y);
+}

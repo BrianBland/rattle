@@ -1,0 +1,13 @@
+# zizmor's configuration. One finding is accepted, on purpose:
+#
+# tasks.yml listens to `issue_comment`, which zizmor calls a dangerous trigger because such a
+# workflow can run with a write token on text that a stranger wrote. This one is safe by
+# construction: it checks out only tools/tasks of the default branch, never a pull request, the
+# comment reaches the program only through the API as data (never inside `${{ }}` in a script),
+# bots are ignored, and the token is the workflow's own, with issues write and nothing else
+# (see the header of the workflow, and the test in tools/tasks that reads it). The line below
+# names the trigger itself, so a second dangerous trigger anywhere else is still a finding.
+rules:
+  dangerous-triggers:
+    ignore:
+      - tasks.yml:15

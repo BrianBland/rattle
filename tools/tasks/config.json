@@ -1,0 +1,22 @@
+{
+  "bot_login": "github-actions[bot]",
+  "claim_label": "claimed",
+  "tracking_labels": ["tracking"],
+  "skip_labels": ["question", "duplicate", "invalid", "wontfix"],
+  "core_milestone_prefix": "Core",
+  "lease_days": 7,
+  "grace_days": 3,
+  "command_window_days": 3,
+  "pr_quiet_days": 14,
+  "limits": [
+    {"merged": 0, "claims": 1},
+    {"merged": 1, "claims": 2},
+    {"merged": 5, "claims": 3},
+    {"merged": 15, "claims": 5}
+  ],
+  "member_claims": 10,
+  "split_max": 10,
+  "split_min_merged": 1,
+  "overlap_pr_limit": 100,
+  "suggestions": 3
+}

@@ -1,5 +1,4 @@
 //! Links that navigate inside the app, and the clicks the browser keeps.
-//! See issue #330.
 //!
 //! Owns: building a link to a typed route, and deciding whether a click on
 //! a link is the app's to handle (`in_app`) or the browser's.

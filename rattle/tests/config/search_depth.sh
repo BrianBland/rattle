@@ -42,7 +42,7 @@ END
 
 # refused_at DEPTH MESSAGE
 refused_at() {
-    ! mir "$1" 2> errors && grep -qF "error: $2" errors && ! grep ^error errors | grep -qvF "$2" ||
+    ! mir "$1" 2> errors && sed -i -E 's/^error\[[a-z-]+\]:/error:/' errors && grep -qF "error: $2" errors && ! grep ^error errors | grep -qvF "$2" ||
         { echo "at depth $1, this should be the only error: $2"; cut -c -200 errors app.rt; exit 1; }
 }
 

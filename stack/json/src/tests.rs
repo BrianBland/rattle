@@ -134,8 +134,18 @@ fn a_key_repeated_after_many_keys_is_still_refused() {
 
 #[test]
 fn an_object_of_many_keys_is_read_in_time_that_grows_with_its_size() {
-    // 30,000 keys are about 300 KB. Looking through all the earlier keys for each new one took many seconds.
-    let text = object_text(30_000, "");
+    // 30,000 keys of a thousand bytes each, the same but for the last digits. Looking through all the earlier keys
+    // for each new one compares about 450 million pairs of a thousand bytes, which takes many seconds on any
+    // machine; a set hashes each key once. (Short keys made the margin one of a few times, which a slow runner ate.)
+    let prefix = "k".repeat(1000);
+    let mut text = String::from("{");
+    for i in 0..30_000 {
+        if i > 0 {
+            text.push(',');
+        }
+        text.push_str(&format!("\"{prefix}{i}\":1"));
+    }
+    text.push('}');
     let start = std::time::Instant::now();
     let value = decode(&text).unwrap();
     assert!(start.elapsed() < std::time::Duration::from_secs(3), "took {:?}", start.elapsed());

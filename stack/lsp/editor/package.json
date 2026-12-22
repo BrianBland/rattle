@@ -3,12 +3,12 @@
   "displayName": "Rattle language server",
   "description": "Highlighting for Rattle source files, and a start for the language server that you built",
   "version": "0.0.1",
-  "publisher": "openrattleorg",
+  "publisher": "rattle-foundation",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openrattleorg/rattle.git",
+    "url": "https://github.com/rattle-foundation/rattle.git",
     "directory": "stack/lsp/editor"
   },
   "engines": {
@@ -54,6 +54,16 @@
         "command": "rattle-lsp.restart",
         "title": "Restart",
         "category": "Rattle language server"
+      },
+      {
+        "command": "rattle-lsp.runProof",
+        "title": "Show the open proof goals now",
+        "category": "Rattle language server"
+      },
+      {
+        "command": "rattle-lsp.stopProof",
+        "title": "Stop the proof run",
+        "category": "Rattle language server"
       }
     ],
     "configuration": {
@@ -73,6 +83,15 @@
           "default": [],
           "scope": "machine",
           "description": "The command that finds errors, one word for each entry. Empty: no errors are shown."
+        },
+        "rattle-lsp.goals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "The command that finds open proof goals, such as cargo, rattle, prove, --message-format, json. It runs in the workspace's folder when a file is saved, and shows each goal as a problem. Empty: no goals are shown."
         }
       }
     }

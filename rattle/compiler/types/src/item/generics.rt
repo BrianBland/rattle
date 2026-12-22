@@ -35,6 +35,10 @@ impl Generics {
         }
     }
 
+    pub fn has_type_parameter(&self) -> bool {
+        self.parameters().iter().any(|it| matches!(it, Parameter::Type(_)))
+    }
+
     /// The name that it or its block gives the logic's level.
     pub fn level(&self) -> Option<&Name> {
         self.levels.logic()

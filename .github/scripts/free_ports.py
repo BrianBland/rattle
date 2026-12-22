@@ -45,7 +45,8 @@ def main(argv: list[str]) -> int:
     found = []
     for path in filter(None, paths):
         try:
-            text = open(path, encoding="utf-8", errors="replace").read()
+            with open(path, encoding="utf-8", errors="replace") as source:
+                text = source.read()
         except FileNotFoundError:
             continue
         found += problems(path, text)

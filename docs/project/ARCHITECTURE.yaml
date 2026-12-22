@@ -4,7 +4,7 @@ document: ARCHITECTURE
 enforcement:
   stack-crates-are-std-only:
   - gate:stack/test.sh
-  - workflow:.github/workflows/stack-cloud.yml
+  - workflow:.github/workflows/ci.yml
   every-stack-test-has-a-control:
   - gate:stack/controls.py
   - test:.github/scripts/test_stack_controls.py::test_each_control_changes_a_crate_that_its_test_is_built_from
@@ -16,9 +16,59 @@ enforcement:
   upstream-changes-are-listed:
   - gate:.github/scripts/fork_changes.py
   - test:.github/scripts/test_fork_changes.py::test_missing_row
+  - test:.github/scripts/test_fork_changes.py::test_stale_row
+  - test:.github/scripts/test_fork_changes.py::test_change_cell_must_match_the_diff
+  every-listed-edit-says-why:
+  - test:.github/scripts/test_fork_changes.py::test_empty_reason
 body:
   stack-crates-are-std-only: Each crate under stack/ builds with rustc alone, uses only std, keeps its tests in tests.rs and treats warnings as errors.
   every-stack-test-has-a-control: Every stack test is proved able to fail by a planted bug in stack/controls.py that makes exactly that test fail.
   only-changed-crates-rebuild: A change rebuilds and retests only the crate it touches and the crates that use it.
   one-ledger-of-missing-features: FUNCTIONALITY-CHECKLIST.yaml is the only list of features still missing next to Rust.
-  upstream-changes-are-listed: Every upstream file the fork changes is listed in FORK-CHANGES.yaml, so syncing with upstream stays reviewable.
+  upstream-changes-are-listed: Every upstream file the fork edits, renames or deletes has a row in FORK-CHANGES.yaml (Apache 2.0 section 4(b)), and a row goes away when upstream takes the change, so that syncing with upstream stays reviewable.
+  every-listed-edit-says-why: Each row names its reason, so an upstream merge knows what it may drop.
+upstream:
+  repository: https://github.com/anthropics/rattle
+  license: Apache-2.0, inbound = outbound, no CLA. Code already released under it stays licensed to everyone.
+  name: Rattle is upstream's name. This project is not affiliated with or endorsed by Anthropic (README.md).
+  habit: Prefer a new file to an edit of an upstream file (wrap, do not edit), so an upstream soundness fix stays easy to cherry-pick.
+  also_based_on: a related fork with a shared history; changes from it come in as docs/project/SYNC.md says.
+  if_upstream_takes_contributions: Stay independent with our own roadmap; keep merging upstream and send good changes back.
+  if_new_releases_change_terms: Stay on the last Apache-2.0 tree and take nothing under other terms.
+  if_the_name_is_objected_to: Rename. That is a finite job, not a license problem.
+decisions:
+  - decision: The tools (the Rattle compiler and the AnTT checker) run on desktop computers only (Linux, macOS, Windows). Programs they build may target iOS, Android and the web, but no tool runs there.
+    where: FUNCTIONALITY-CHECKLIST.yaml platform-tools-* rows
+  - decision: Names follow Rust, or a plain English word; no invented names. Old names and addresses are removed, not kept beside the new ones.
+    where: NAMING.yaml, .github/scripts/naming.py
+  - decision: CI runs on GitHub's free runners only.
+    where: CICD.yaml
+  - decision: Contributions are Apache-2.0 with no CLA.
+    where: CONTRIBUTING.md, the upstream entry above
+  - decision: A contributor's pull request is never closed because the project renamed something; the maintainers fix the name.
+    where: CONTRIBUTING.md
+  - decision: CONTRIBUTING.md, SECURITY.md and MAINTAINERS stay at the root, where GitHub and the Linux kernel's convention look for them. SECURITY.md is not moved into .github/, which is the trusted base.
+    where: the repository root
+  - decision: A pull request that bumps a pinned action touches .github/ and needs a Soundness section like any other change there, because the bump changes what CI trusts. It is not exempted.
+    where: .github/scripts/trusted_base.py
+  - decision: A claim of faster or smaller names its harness, machine and sample count; a result within noise is inconclusive. Figures taken under no stated harness are unmeasured.
+    where: antt/bench/README.md
+specifications:
+  stack/http: [RFC 3986, RFC 9110, RFC 9112]
+  stack/http2: [RFC 7541, RFC 9113]
+  stack/server: [RFC 9110]
+  stack/client: [RFC 9112]
+  stack/tls: [RFC 8446, RFC 8448, RFC 9846]
+  stack/crypto: [RFC 2104, RFC 4231, RFC 5869, RFC 6979, RFC 7748, RFC 7914, RFC 8018, RFC 8439, RFC 8448, RFC 9846]
+  stack/ws: [RFC 6455, RFC 8441, RFC 9110]
+  stack/json: [RFC 8259]
+  stack/compress: [RFC 1950, RFC 1951, RFC 1952]
+  stack/datetime: [RFC 3339, RFC 9110]
+  stack/log: [RFC 3339]
+  stack/files: [RFC 8246, RFC 8615, RFC 9110]
+  stack/session: [RFC 2104, RFC 4648, RFC 6265]
+  stack/auth: [RFC 6750, RFC 7515]
+  stack/postgres: [RFC 4013, RFC 5802, RFC 7677]
+  stack/rpc: [RFC 7578, RFC 8949]
+  stack/ui, stack/ui-state, stack/ui-web, stack/ui-desktop: [rfcs/0058-front-end.md]
+  language: Rust, for names, tiers and behaviour (NAMING.yaml, ROADMAP.md, FUNCTIONALITY-CHECKLIST.yaml)

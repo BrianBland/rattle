@@ -1,4 +1,4 @@
-//! Nested layouts and outlets. See issue #328.
+//! Nested layouts and outlets.
 //!
 //! Owns: `Layout`, the `outlet` marker, `fill`, which puts a page where its
 //! layout's outlet is, and `Frames`, which keeps each layout's lifecycle

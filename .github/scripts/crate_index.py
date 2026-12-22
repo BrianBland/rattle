@@ -768,7 +768,7 @@ def changes(old, new):
 
 def confusable_key(name):
     """`0` read as `o`, `1` as `l`, `rn` as `m`, `-` as `_` (RFC, V2)."""
-    return name.replace("-", "_").replace("0", "o").replace("1", "l").replace("rn", "m")
+    return re.sub(r"[-_]+", "_", name).rstrip("_").replace("0", "o").replace("1", "l").replace("rn", "m")
 
 
 def _neighbors(name):

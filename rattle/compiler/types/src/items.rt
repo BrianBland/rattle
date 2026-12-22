@@ -698,9 +698,9 @@ impl Items {
         self.is_member(LangItem::Clone, "clone_in_bulk", method)
     }
 
-    /// Whether a derived `Clone` has this member of its own. Only that of a `Copy` type with no parameter does.
+    /// Whether a derived `Clone` has this member of its own. Only that of a `Copy` type with no type parameter does.
     fn copies_in_bulk(&self, id: ItemId, owner: ItemId) -> bool {
-        matches!(self.find(owner), Some(item) if item.generics().parameters().is_empty()
+        matches!(self.find(owner), Some(item) if !item.generics().has_type_parameter()
             && matches!(item.kind(), ItemKind::Impl(it) if it.origin() == crate::Origin::Derived && it.members().contains(&id)))
             && self.implemented_by(owner) == self.lang(LangItem::Clone)
     }

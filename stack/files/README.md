@@ -1,6 +1,6 @@
 # files
 
-Serves a folder of static files over [`server`](../server/README.md), with `ETag`, conditional requests and `Range`: the job of tower-http's `ServeDir`. Tracking: [#275](https://github.com/openrattleorg/rattle/issues/275) (part of [#69](https://github.com/openrattleorg/rattle/issues/69)).
+Serves a folder of static files over [`server`](../server/README.md), with `ETag`, conditional requests and `Range`: the job of tower-http's `ServeDir`. Tracking: [#35](https://github.com/rattle-foundation/rattle/issues/35).
 
 ```rust
 use files::Files;
@@ -90,7 +90,7 @@ By the last extension, in any case. Text types say `charset=utf-8`; the files ar
 
 ## Not here
 
-Compression and pre-compressed files, `Cache-Control` for an ordinary folder (set none: a browser may then cache for a tenth of the age that `Last-Modified` shows, and revalidates with the tag; `immutable(true)` below is for a folder whose names change with their bytes), multipart `Range` answers, and a directory listing. A middleware crate ([#276](https://github.com/openrattleorg/rattle/issues/276)) is the place for the first two.
+Compression and pre-compressed files, `Cache-Control` for an ordinary folder (set none: a browser may then cache for a tenth of the age that `Last-Modified` shows, and revalidates with the tag; `immutable(true)` below is for a folder whose names change with their bytes), multipart `Range` answers, and a directory listing. A middleware crate is the place for the first two.
 
 ## Checklist row
 

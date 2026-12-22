@@ -22,7 +22,7 @@ meta:
     - "Owner override"
     - "Others"
   row_count: {n}
-  openrattle_state_counts:
+  rattle_state_counts:
     "Yes": {yes}
     "No": {no}
     "Owner don't need it": 0
@@ -36,7 +36,7 @@ GOOD_YES = """  - id: server-serve
     area: backend
     feature: "Serve HTTP"
     rust: "hyper"
-    openrattle: "Yes"
+    rattle: "Yes"
     origin: fork
     evidence: [stack/server/src/lib.rs]
     test_file: stack/server/src/tests.rs
@@ -48,7 +48,7 @@ GOOD_NO = """  - id: server-tls
     area: backend
     feature: "HTTPS"
     rust: "rustls"
-    openrattle: "No"
+    rattle: "No"
     issue: 69
 """
 

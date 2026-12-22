@@ -49,3 +49,16 @@ alias(
     name = "aead",
     actual = "//aead",
 )
+
+# The key schedule and the record protection of stack/tls, proved over hkdf and aead above. Its crate is in tls/, for the
+# same reason.
+alias(
+    name = "tls",
+    actual = "//tls",
+)
+
+# AES-GCM (FIPS 197 and NIST SP 800-38D). Its crate is in gcm/, for the same reason.
+alias(
+    name = "gcm",
+    actual = "//gcm",
+)

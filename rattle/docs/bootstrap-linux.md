@@ -1,11 +1,10 @@
 # Linux x86-64 bootstrap at 163b03906
 
-On 20 December 2026, a full bootstrap of Open Rattle commit
+On 20 December 2026, a full bootstrap of commit
 `163b03906d4975a2dda42ca4547afa9171dc39f6` took **2 h 28 min 17 s**.
 The two final O3 builds matched byte for byte. This records one
-[roadmap S0](../../ROADMAP.md) run for
-[#233](https://github.com/openrattleorg/rattle/issues/233) and
-[#10](https://github.com/openrattleorg/rattle/issues/10).
+[roadmap](../../ROADMAP.md) step
+"the compiler builds itself on Linux x86-64".
 
 ## Build and compare
 

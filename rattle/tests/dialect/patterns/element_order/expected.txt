@@ -1,0 +1,24 @@
+w x y z | suffix
+y z x w | prefix
+z y x w | full
+x y z w | one, suffix two
+z x y w | rest named
+y z x w | rest named, suffix two
+y z w x | rest first
+y z w x | match
+w x y z | nested in enum
+w x t y z | nested in tuple
+y z w x | parameter
+y z w x | closure parameter
+y z w x | if let
+a b d c e f | tuples in suffix
+x y z w | rest is empty
+w x y z | rest is empty and first
+x y z w | named rest is empty
+z y x w | rest is empty and last
+a b d c e f | nested arrays
+b c a | refutable
+c a | or
+a c b | tuple
+y z w x | for
+w x z y | assignment

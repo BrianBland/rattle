@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Negative controls for the CI tools themselves: plant a bug, require its tests to fail.
+
+    python3 -B tools/ci/controls.py           # run every control
+    python3 -B tools/ci/controls.py --list    # name them
+
+Each control is (file, exact text, replacement, test module, the tests that must fail).
+The text must occur exactly once, so a control whose context moved is an error, never a
+silent pass. The bug is planted in a copy of the tools and workflows in a temporary folder;
+the module's tests run there, and the control is caught only when exactly the named tests fail
+and nothing errors. Any other result (no failure, another test failing, an import error)
+fails this script. Each bug is a plausible regression of the kind a hurried change makes.
+
+A gate that passes a skipped job, a plan that forgets a dependent crate, a workflow that
+loses its `!failure()`: each is here, because a check that nobody tested can go blind.
+"""
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CI = "tools/ci/"
+WF = ".github/workflows/ci.yml"
+
+CONTROLS = [
+    # --- plan.py: the mounts' source must select the AnTT proofs job
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.full),', '"lib": bool(self.antt_lib or self.full),',
+     "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
+    # --- check.py: a failing step must not fill the summary past what GitHub takes
+    ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
+     "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
+    ("tools/check.py", "rows[-lines:]]\n    cut =", "rows]\n    cut =",
+     "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
+    # --- gate.py: the one required check
+    # A required job that was skipped passes.
+    (CI + "gate.py", "        elif job in required and result != PASSED:", "        elif job in required and result == \"failure\":",
+     "test_gate", ("test_a_skipped_required_job_is_red", "test_a_cancelled_required_job_is_red",
+                   "test_the_command_line_exits_one_when_red_and_zero_when_green", "test_the_report_names_each_problem")),
+    # A job that nothing required, and that was cancelled, passes.
+    (CI + "gate.py", 'FINE_WHEN_NOT_REQUIRED = {"success", "skipped"}', 'FINE_WHEN_NOT_REQUIRED = {"success", "skipped", "cancelled"}',
+     "test_gate", "test_a_cancelled_job_that_nothing_required_is_still_red"),
+    # A required job that the gate does not wait for is not noticed.
+    (CI + "gate.py", "        if job not in needs:\n", "        if False:\n",
+     "test_gate", "test_a_required_job_the_gate_does_not_wait_for_is_red"),
+    # A plan job that was skipped or cancelled is taken for a plan.
+    # --- plan.py: what a change selects
+    # Only the crates that use a changed crate directly are selected.
+    (CI + "plan.py", "        for name, (_, deps) in graph.items():\n            if name not in reach and deps & reach:",
+     "        for name, (_, deps) in graph.items():\n            if name not in reach and deps & set(changed):",
+     "test_plan", "test_a_crate_change_reaches_the_crates_built_on_it_and_no_others"),
+    # A path that no rule knows no longer selects everything.
+    (CI + "plan.py", '        self.full.append(f"no rule for {path}")\n', "",
+     "test_plan", "test_a_path_no_rule_knows_selects_everything"),
+    # The shallowest crate folder wins, so a kernel's sub-crate is taken for its parent.
+    (CI + "plan.py", "(best is None or len(rel) > len(graph[best][0]))", "(best is None or len(rel) < len(graph[best][0]))",
+     "test_plan", "test_the_deepest_crate_folder_wins"),
+    # A draft is held to the heavy stage as well.
+    (CI + "plan.py", "if not (draft and j in HEAVY)]", "if not (False and j in HEAVY)]",
+     "test_plan", "test_a_draft_does_not_require_the_heavy_stage"),
+    # The merge queue stops requiring the landing gate.
+    (CI + "plan.py", '            jobs += ["landing", "macos"]', '            jobs += ["macos"]',
+     "test_plan", "test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests"),
+    # The merge queue runs only the controls that a pull request would.
+    (CI + "plan.py", '        return event == "merge_group" and bool(self.stack_files)', "        return False",
+     "test_plan", "test_the_merge_queue_runs_every_control_when_stack_changed"),
+    # An unreadable dependency graph no longer selects everything.
+    (CI + "plan.py", '        p.full.append("the antt dependency graph could not be read")\n', "        pass\n",
+     "test_plan", "test_an_unreadable_graph_selects_everything"),
+    # A crate that was never timed counts as free, so it always lands in the quick tier.
+    (CI + "plan.py", "shards.DEFAULT_SECONDS if measured else FAST_SECONDS + 1.0", "0.0",
+     "test_plan", ("test_crates_that_were_never_timed_are_not_free", "test_with_no_timings_at_all_nothing_is_quick")),
+    # A change to the CI no longer says where to test it.
+    (CI + "gate.py", "and plan.get(\"event\") == \"pull_request\"", "and False",
+     "test_gate", "test_a_change_to_the_ci_says_where_to_test_it"),
+    # A change to the CI tools no longer requires their controls.
+    (CI + "plan.py", "            self.ci = self.scripts = True\n", "            self.scripts = True\n",
+     "test_plan", "test_a_change_to_ci_requires_its_controls"),
+    # --- stack_scope.py
+    (CI + "stack_scope.py", "        if folder not in reach and deps & reach:", "        if folder not in reach and deps & changed:",
+     "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),
+    # controls.py is run, not read.
+    (CI + "stack_scope.py", "            return ast.literal_eval(node.value)\n",
+     "            ns = {\"__name__\": \"x\", \"__file__\": str(path)}\n            exec(Path(path).read_text(encoding=\"utf-8\"), ns)\n            return ns[\"CONTROLS\"]\n",
+     "test_stack_scope", "test_controls_are_read_as_data_and_never_run"),
+    # --- shards.py
+    # The longest program goes on the fullest shard.
+    (CI + "shards.py", "        i = min(range(n), key=lambda j: (load[j], j))", "        i = max(range(n), key=lambda j: (load[j], j))",
+     "test_shards", ("test_the_split_is_even_by_time", "test_the_commands_of_all_shards_together_run_every_program")),
+    # A program that has no time is weighed as nothing.
+    (CI + "shards.py", "return {u: max(known.get(whole(u)[0], default) / whole(u)[2], 0.1) for u in units}", "return {u: known.get(whole(u)[0], 0.0) / whole(u)[2] for u in units}",
+     "test_shards", "test_a_unit_without_a_time_gets_the_median_never_zero"),
+    # The doc tests are never run.
+    # A program of any length stays in a pull request's shards.
+    (CI + "shards.py", "if sec > HEAVY_SECONDS and pieces_of(u, timings) == 1}", "if sec > 10 ** 9}",
+     "test_shards", ("test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue",
+                     "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue")),
+    # The doc tests go on the same cargo call as the other targets, which cargo refuses.
+    (CI + "shards.py", '            lines.append(cargo + " --doc")', '            lines.append(cargo + " " + " ".join(args) + " --doc")',
+     "test_shards", ("test_the_doc_tests_never_share_a_cargo_call_with_other_targets",
+                     "test_the_commands_of_all_shards_together_run_every_program")),
+    (CI + "shards.py", 'if t.get("doctest", True) and "lib" in kind:', "if False:",
+     "test_shards", ("test_the_units_of_a_crate_are_its_programs", "test_the_commands_of_all_shards_together_run_every_program",
+                     "test_a_skipped_program_is_left_out_and_the_crate_is_then_named_by_its_programs")),
+    # A cut of a program: the first test of every piece is skipped, so the last piece runs one too few and the first is run twice.
+    (CI + "shards.py", "    return sorted(mine + [name for name in names if name not in heavy][k - 1::n])",
+     "    return sorted(mine + [name for name in names if name not in heavy][k::n])",
+     "test_shards", ("test_the_pieces_cover_every_test_name_once", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once",
+                     "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails")),
+    # The slow tests are not spread: every piece takes the ones that its names happen to give it.
+    (CI + "shards.py", "    heavy = {name: sec for name, sec in (slow or {}).items() if name in present}", "    heavy = {}",
+     "test_shards", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once"),
+    # A test that was slow is put on every piece (a name that is in the list is taken by each).
+    (CI + "shards.py", "        if j == k - 1:\n            mine.append(name)", "        if True:\n            mine.append(name)",
+     "test_shards", "test_the_slow_tests_are_spread_over_the_pieces_and_every_test_is_still_run_once"),
+    # A program with three tests is cut into five pieces, which are then empty.
+    (CI + "shards.py", "    return n if timings.get(\"tests\", {}).get(unit, 0) >= n * MIN_TESTS_PER_PIECE else 1",
+     "    return n",
+     "test_shards", ("test_a_long_program_with_many_tests_is_cut_and_nothing_else_is",
+                     "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue",
+                     "test_a_program_too_long_for_a_pull_request_is_left_to_the_merge_queue")),
+    # A program that cannot be listed passes without running a test.
+    (CI + "shards.py", "    if not names:\n        print(f\"shards.py: no test of", "    if False:\n        print(f\"shards.py: no test of",
+     "test_shards", "test_a_piece_of_a_program_that_cannot_be_listed_fails_and_never_passes_empty"),
+    # A piece runs a name as a filter, so one test also runs every test whose name contains it.
+    (CI + "shards.py", '"--", "--exact", *batch]', '"--", *batch]',
+     "test_shards", "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails"),
+    # The names that do not fill a last batch are dropped.
+    (CI + "shards.py", "    if batch:\n        yield batch", "    if False:\n        yield batch",
+     "test_shards", ("test_names_are_batched_to_fit_a_command_line_and_none_is_lost",
+                     "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails")),
+    # A failing batch of a piece is forgotten, so the piece passes.
+    (CI + "shards.py", "        bad += bool(subprocess.run(line, cwd=antt_dir).returncode)", "        subprocess.run(line, cwd=antt_dir)",
+     "test_shards", "test_a_piece_runs_its_names_with_exact_and_fails_when_a_test_fails"),
+    # A program that can be cut stays out of the pull request's shards, as before.
+    (CI + "shards.py", "if sec > HEAVY_SECONDS and pieces_of(u, timings) == 1}", "if sec > HEAVY_SECONDS}",
+     "test_shards", "test_a_program_that_can_be_cut_is_no_longer_left_to_the_merge_queue"),
+    # The pieces are weighed as the whole program, so they all land on one shard.
+    (CI + "shards.py", "known.get(whole(u)[0], default) / whole(u)[2]", "known.get(whole(u)[0], default)",
+     "test_shards", "test_the_pieces_weigh_what_the_program_weighs"),
+    # No test is ever kept as slow.
+    (CI + "timings.py", "float(m.group(2)) >= SLOW_TEST:", "float(m.group(2)) >= 10 ** 9:",
+     "test_timings", "test_the_slow_tests_of_a_program_are_kept_by_name_and_the_quick_ones_are_not"),
+    # The counts of tests are not written.
+    (CI + "timings.py", "            tests[current] = tests.get(current, 0) + int(m.group(1))", "            pass",
+     "test_timings", "test_the_tests_of_each_program_are_counted_for_the_cutting_of_long_ones"),
+    # --- workflow_rules.py
+    (CI + "workflow_rules.py", r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$"', r'r"^[\w.-]+/[\w./-]+@[0-9a-f]{7,40}$"',
+     "test_workflow_rules", "test_an_action_pinned_to_a_short_commit_is_refused"),
+    (CI + "workflow_rules.py", 'for forbidden in ("pull_request_target", "workflow_run"):', 'for forbidden in ("workflow_run",):',
+     "test_workflow_rules", ("test_pull_request_target_is_refused", "test_a_trigger_named_in_a_flow_list_is_seen")),
+    (CI + "workflow_rules.py", "        if not re.search(r\"persist-credentials:\\s*false\", step):", "        if False:",
+     "test_workflow_rules", "test_a_checkout_that_keeps_the_token_is_refused"),
+    # --- ci.yml
+    # ci-ok stops reporting when a job failed.
+    (WF, "    if: ${{ always() }}\n    needs: [plan, stage1-repo", "    needs: [plan, stage1-repo",
+     "test_plan", "test_ci_ok_runs_even_when_a_job_failed_or_was_cancelled"),
+    # ci-ok forgets a job.
+    (WF, ", landing, macos]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5", ", landing]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5",
+     "test_plan", "test_ci_ok_waits_for_every_other_job"),
+    # The shards start after a failure in stage 1.
+    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
+     "    if: ${{ !cancelled() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
+     "test_plan", "test_stage_two_does_not_start_after_a_failure_in_stage_one"),
+    # The planner is taken from the change itself.
+    (WF, "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n",
+     "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n",
+     "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
+    # The gate is taken from the change itself.
+    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+     "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+     "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
+    # The fallback is taken even when the base has the tools: the change judges itself.
+    (WF, "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=trusted\"",
+     "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
+     "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
+    (WF, "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=trusted\"",
+     "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
+     "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
+    # The long gate runs on every pull request.
+    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+     "    if: ${{ !cancelled() && !failure() && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+     "test_plan", "test_the_landing_gate_runs_only_in_the_merge_queue"),
+    # --- the repository checks that the old planted-bug list covered (they still run, and are still tested)
+    # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
+    (".github/scripts/tracked_binaries.py", "if what and size > EXECUTABLE:", "if what and size > LARGEST:",
+     "test_tracked_binaries", ("test_a_large_executable_is_refused", "test_a_staged_build_output_fails_and_is_named",
+                              "test_one_git_process_reads_every_large_file")),
+    # A rule with no check slips through: only refs that are listed get looked at.
+    (".github/scripts/floor_docs.py", "        for k in sorted(body - set(enforcement)):\n", "        for k in sorted(set()):\n",
+     "test_floor_docs", "test_a_rule_with_no_check_is_refused"),
+    # A required document that is missing passes.
+    (".github/scripts/floor_docs.py", "            problems.append(f\"{name}.yaml: missing, and every checkout holds it\")\n", "            pass\n",
+     "test_floor_docs", "test_a_missing_required_document_is_refused"),
+    # Any `document:` line passes, even one naming another document.
+    (".github/scripts/floor_docs.py", 'rf"^document: {re.escape(name)}$"', 'r"^document: "',
+     "test_floor_docs", "test_a_required_document_that_names_another_is_refused"),
+    # A ref that names a missing file is taken on trust.
+    (".github/scripts/floor_docs.py", "                p = resolve(r, root)\n", "                p = None if r else resolve(r, root)\n",
+     "test_floor_docs", "test_a_ref_that_does_not_resolve_is_refused"),
+    (".github/scripts/floor_docs.py", "for n in sorted(real - listed)]", "for n in sorted(set())]",
+     "test_floor_docs", "test_a_check_script_missing_from_the_list_is_refused"),
+    (".github/scripts/floor_docs.py", "for n in sorted(listed - real)]", "for n in sorted(set())]",
+     "test_floor_docs", "test_a_listed_script_that_is_gone_is_refused"),
+]
+
+COPY = [CI.rstrip("/"), ".github/workflows", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+
+
+def apply(base, rel, old, new):
+    path = base / rel
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
+
+
+def run(control):
+    rel, old, new, module, test = control
+    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
+        base = pathlib.Path(tmp)
+        for item in COPY:
+            src = ROOT / item
+            if not src.exists():
+                continue
+            dst = base / item
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_dir():
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                shutil.copy2(src, dst)
+        (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
+        apply(base, rel, old, new)
+        where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=where,
+                             capture_output=True, text=True, timeout=600)
+    found = RESULT.findall(out.stderr)
+    fails = {name for what, name in found if what == "FAIL"}
+    errors = {name for what, name in found if what == "ERROR"}
+    if out.returncode != 0 and not found:
+        errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
+    return fails, errors
+
+
+def names(test):
+    return "+".join(test) if isinstance(test, tuple) else test
+
+
+def main(argv):
+    if "--list" in argv:
+        for rel, _, _, module, test in CONTROLS:
+            print(f"{rel}: {module}.{names(test)}")
+        return 0
+    bad = 0
+    for control in CONTROLS:
+        rel, _, _, module, test = control
+        fails, errors = run(control)
+        want = set(test) if isinstance(test, tuple) else {test}
+        if fails == want and not errors:
+            print(f"caught  {module}.{names(test)}")
+            continue
+        bad += 1
+        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
+        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    print(f"ci-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

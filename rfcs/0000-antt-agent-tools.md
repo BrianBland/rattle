@@ -1,6 +1,6 @@
 - Start date: 2026-12-19
 - RFC PR: (fill in after opening)
-- Tracking issue: [#128](https://github.com/openrattleorg/rattle/issues/128)
+- Tracking issue: none yet
 
 # Summary
 
@@ -42,7 +42,7 @@ Use the [official SDK](https://github.com/modelcontextprotocol/python-sdk) over 
 | `diagnostics` | Snapshot, nonnegative offset and page size `limit` from 1 to 25 | Ordered entries with IDs, kinds, codes, locations and short messages, plus `next_offset` or null |
 | `detail` | Snapshot and one nonnegative entry ID | The complete native goal, error, stop or note. An error keeps its term table, including the count of omitted values |
 
-Index directly over [AnTT JSON](../antt/docs/elaborator/s7-report-and-formatter.md). The [diagnostic index proposal](https://github.com/openrattleorg/rattle/pull/184) is a possible shared representation. Adoption of that RFC is independent. A small reader can navigate the existing project document today.
+Index directly over [AnTT JSON](../antt/docs/elaborator/s7-report-and-formatter.md). The [diagnostic index proposal](0000-diagnostic-index.md) is a possible shared representation. Adoption of that RFC is independent. A small reader can navigate the existing project document today.
 
 Bind the reader to one immutable input at startup. No tool takes a path, command, environment variable, URL or option for AnTT. Keep the saved status for display. Treat every string in a report as data. A snapshot handle identifies a view. It grants no permissions. Refuse mismatched handles, invalid ranges, missing reports and contradictory statuses. Unknown verdicts never authorize a pass.
 

@@ -1,12 +1,12 @@
 ---
 name: redtest
-description: Red-test Open Rattle code. Map every production owner to a named behavioral assertion, prove each important assertion can fail with a negative control, and wire the checks into CI. Use when asked to add, audit or strengthen tests, or to prove a bug cannot come back.
+description: Red-test Rattle code. Map every production owner to a named behavioral assertion, prove each important assertion can fail with a negative control, and wire the checks into CI. Use when asked to add, audit or strengthen tests, or to prove a bug cannot come back.
 license: Apache-2.0
 ---
 
 # redtest
 
-This is the testing method the Open Rattle maintainers use, published so your agent can use it too. **You do not need it to contribute.** A plain change written with Claude Opus or a GPT model is welcome; the maintainers audit and fix every pull request before merging. Use this skill when you want to go further: add tests, find gaps, or make sure a bug never returns.
+This is the testing method the maintainers use, published so your agent can use it too. **You do not need it to contribute.** A plain change written with Claude Opus or a GPT model is welcome; the maintainers audit and fix every pull request before merging. Use this skill when you want to go further: add tests, find gaps, or make sure a bug never returns.
 
 A test runner executes the assertions someone wrote. Red testing shows that a specific failure is *detectable*. Neither proves that no bugs are left, and this skill never claims so.
 

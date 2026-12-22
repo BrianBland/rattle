@@ -63,8 +63,10 @@ CRATES=(
   "https:https:http,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
   "client:client:http,ws,server,tls,x509,crypto"
+  "load:load:http,server,client"
   "middleware:middleware:http,server,compress,no_panic"
   "object-store:object_store:crypto,client"
+  "secrets:secrets:crypto,datetime,json,client,object_store"
   "log:log:http,json,server,datetime"
   "files:files:http,server,datetime,no_panic"
   "app:app:http,json,crypto,assets,server,datetime,files,compress"
@@ -84,8 +86,16 @@ CRATES=(
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
   "deploy:deploy:"
   "cbindgen:cbindgen:"
+  "guide:guide:ui,http,json,server,crypto,session,auth,postgres"
   "serverless:serverless:http,json,server,client"
+  "gpu-core:gpu_core:"
+  "gpu:gpu:gpu_core"
   "azure-blob:azure_blob:crypto,datetime,client"
+  "monitoring:monitoring:crypto,datetime,json,client,object_store"
+  "aws:aws:client,json,object_store"
+  "aws-live:aws_live:client,json,object_store,secrets,monitoring,postgres,datetime,tls,aws"
+  "google:google:client,json"
+  "google-live:google_live:client,json,tls,google"
 )
 
 # A typo must not report success without running any tests. Check the
@@ -149,7 +159,17 @@ for spec in "${CRATES[@]}"; do
   if [ "$name" = crypto ] && [ -z "${STACK_RUSTFLAGS:-}" ]; then
     flags+=(-C opt-level=1 -C debug-assertions=on)
   fi
-  if [ -n "$stale" ]; then
+  # A control run (STACK_REUSE) that tests one crate builds its library only for what reads it: another crate it
+  # builds, the crate's own program, or a test that opens the .rlib. When none does, the library is not built: the
+  # tests are, and they decide the control. The full run, with no STACK_REUSE, builds every library.
+  unread=
+  if [ -n "$stale" ] && [ -n "${STACK_REUSE:-}" ] && [ $# -eq 1 ] && [ "$folder" = "$1" ] \
+    && [ -z "${STACK_BUILD_ONLY:-}" ] && [ ! -f "$folder/src/main.rs" ] && ! grep -rqs --include='*.rs' --include='*.py' rlib "$folder"; then
+    unread=1
+  fi
+  if [ -n "$unread" ]; then
+    :
+  elif [ -n "$stale" ]; then
     rustc "${flags[@]}" --crate-type rlib --crate-name "$name" "$folder/src/lib.rs" -o "$out/lib$name.rlib"
   else
     ln -sf "$STACK_REUSE/lib$name.rlib" "$out/lib$name.rlib"

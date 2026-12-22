@@ -827,12 +827,27 @@ class Windows(Base):
         self.assertIn("target/debug/app_a.rti", second)
         self.assertEqual(second[-1], "crates/app_b/src/lib.rt")
 
-    def test_release_is_refused_there_before_anything_runs(self):
+    def test_release_is_refused_before_anything_runs_when_the_package_has_no_optimized_library(self):
         folder = self.project()
         code, _, err = self.build(folder, "--release")
         self.assertEqual(code, 1)
-        self.assertIn("not available for Windows", err)
+        self.assertIn("needs the optimized library", err)
+        self.assertIn("std", err)
+        self.assertIn("core.rtb", err)
         self.assertEqual(self.fake.calls, [])
+
+    def test_release_builds_the_program_at_O3_for_windows_when_the_package_has_the_bodies(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+        folder = self.project()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        command, = self.fake.commands("build")
+        self.assertEqual(command[1:4], ["build", "--unproved", "-O3"])
+        self.assertNotIn("--baseline", command)
+        self.assertEqual(command[command.index("--target") + 1], "x86_64-windows")
+        self.assertTrue((folder / "target/release/hello.exe").is_file())
+        self.assertIn("`release` profile [optimized]", err)
 
     def test_the_steps_for_a_library_name_the_target_and_the_baseline_generator(self):
         folder = self.project("tiny")
@@ -846,6 +861,48 @@ class Windows(Base):
         self.assertIn("x86_64-windows", obj)
         self.assertEqual(obj[-1], "src/lib.rt")  # the baseline generator takes the source, not the bodies
         self.assertFalse([a for a in obj if a.endswith(".rtb") or a.endswith(".rtg")])
+
+    def release_library(self):
+        folder = self.project("tiny")
+        (folder / "src/main.rt").unlink()
+        write(folder / "src/lib.rt", "pub fn f() {}\n")
+        return folder
+
+    def test_a_library_for_windows_is_built_at_O3_with_release_when_std_has_the_exports(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+            (self.compiler / "std" / (lib + ".rtg")).write_bytes(b"x")
+        folder = self.release_library()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        obj, = self.fake.commands("object")
+        self.assertIn("-O3", obj)
+        self.assertNotIn("--baseline", obj)
+        self.assertEqual(obj[obj.index("--target") + 1], "x86_64-windows")
+        self.assertTrue(any(a.endswith("tiny.rtb") for a in obj), obj)
+        for lib in STD:
+            self.assertIn(str(self.compiler / "std" / (lib + ".rtg")), obj)
+
+    def test_a_library_for_windows_without_release_stays_on_the_baseline_generator(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+            (self.compiler / "std" / (lib + ".rtg")).write_bytes(b"x")
+        folder = self.release_library()
+        self.assertEqual(self.build(folder)[0], 0)
+        obj, = self.fake.commands("object")
+        self.assertIn("--baseline", obj)
+        self.assertNotIn("-O3", obj)
+
+    def test_release_of_a_library_for_windows_is_refused_when_std_has_no_exports(self):
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtb")).write_bytes(b"x")
+        for lib in STD:
+            (self.compiler / "std" / (lib + ".rtg")).unlink(missing_ok=True)
+        folder = self.release_library()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 1, err)
+        self.assertIn(".rtg", err)
+        self.assertEqual(self.fake.commands("object"), [])
 
 
 @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
@@ -1020,6 +1077,54 @@ class WindowsStarters(unittest.TestCase):
         done = self.start(self.tool / "cargo-rattle.cmd")
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def store_folders(self):
+        """The Microsoft Store's stand-in python.exe (a program that fails when asked to run code), and a folder
+        WindowsApps that leads to a real Python, as a Python installed from the Store does."""
+        system = os.environ.get("SystemRoot", "C:\\Windows")
+        stub = self.tmp / "stub" / "Microsoft" / "WindowsApps"
+        stub.mkdir(parents=True)
+        shutil.copy(system + "\\System32\\whoami.exe", stub / "python.exe")
+        real = self.tmp / "real" / "Microsoft" / "WindowsApps"
+        real.parent.mkdir(parents=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(real), str(Path(sys.executable).parent)],
+                       check=True, capture_output=True)
+        return stub, real
+
+    def plant_scripts(self):
+        """Programs of the project that would write a file if cmd started them: it looks in the current folder first
+        for a name with no folder."""
+        for name in ("where", "find", "ping", "py", "python", "cmd", "findstr", "timeout", "whoami"):
+            (self.project / (name + ".bat")).write_text(
+                '@echo off\r\necho planted> "%s\\planted-%s.txt"\r\n' % (self.project, name))
+
+    def planted(self):
+        return sorted(p.name for p in self.project.glob("planted-*"))
+
+    def test_the_cmd_skips_the_store_stand_in_and_takes_a_python_from_the_store(self):
+        stub, real = self.store_folders()
+        self.refused(self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub), cwd=self.tool))
+        done = self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub) + ";" + str(real), cwd=self.tool)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+
+    def test_the_cmd_starts_no_program_of_the_current_folder(self):
+        self.plant_scripts()
+        stub, real = self.store_folders()
+        folder = ";".join([str(stub), str(real), str(Path(sys.executable).parent)])
+        for path in (self.path, self.path + ";" + folder):
+            done = self.start(self.tool / "cargo-rattle.cmd", path + ";" + str(self.project / "a&b"))
+            self.assertEqual(self.planted(), [], done.stdout + done.stderr)
+
+    def test_the_cmd_does_not_run_a_command_named_by_a_folder_of_path(self):
+        # a folder called `odd&planted`: read as a command line, it would start `planted`, which is the project's own
+        (self.project / "planted.bat").write_text(
+            '@echo off\r\necho planted> "%s\\planted-folder.txt"\r\n' % self.project)
+        odd = self.tmp / "odd&planted"
+        odd.mkdir()
+        shutil.copy(sys.executable, odd / "python.exe")
+        self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(odd))
+        self.assertEqual(self.planted(), [])
+
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build the launcher")
     def test_the_launcher_does_not_take_a_python_from_the_current_folder(self):
         exe = self.tool / "cargo-rattle.exe"
@@ -1033,6 +1138,14 @@ class WindowsStarters(unittest.TestCase):
         done = self.start(exe, self.path + ";" + str(Path(sys.executable).parent), cwd=self.tool)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                          done.stderr)
+        stub, real = self.store_folders()
+        self.refused(self.start(exe, self.path + ";" + str(stub), cwd=self.tool))
+        done = self.start(exe, self.path + ";" + str(stub) + ";" + str(real), cwd=self.tool)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         done.stderr)
+        self.plant_scripts()
+        self.start(exe, self.path + ";" + str(stub) + ";" + str(real))
+        self.assertEqual(self.planted(), [])
 
 
 class StartingTheCompiler(unittest.TestCase):

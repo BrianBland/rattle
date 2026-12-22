@@ -27,7 +27,7 @@ use crate::{Definitions, Error, headers};
 use base::ItemId;
 use expansion::projections_in;
 use parallel::Cut;
-use syntax::ItemKind as Written;
+use syntax::{ExprKind, ItemKind as Written};
 use types::proved::Inference;
 use types::{Head, Item, ItemKind, LangItem, Origin};
 
@@ -158,6 +158,53 @@ fn built_in_trait<'a>(
     None
 }
 
+/// The trait that a derive names, also by a path or after a `use .. as ..`.
+fn derived_trait<'a>(
+    definitions: &'a Definitions,
+    module: ItemId,
+    path: syntax::Path<'a>,
+) -> Outcome<&'a Item>
+    requires { HasTraits definitions.now.items }
+{
+    match built_in_trait(definitions, module, path) {
+        Some(found) => Ok(found),
+        None => Scope::new(definitions, module).trait_named(path),
+    }
+}
+
+/// For a derive that runs a macro. Whether the module imports a trait that can be derived under that name, as by
+/// `use std::default::Default as Debug`. The name of a built-in derive can't be imported again.
+fn names_another(definitions: &Definitions, entry: &Declared<'_>, path: syntax::Path<'_>) -> bool
+    requires { HasTraits definitions.now.items }
+{
+    let Some(name) = path.as_ident() else {
+        return false;
+    };
+    let target = definitions
+        .names()
+        .first(entry.home.module, name.as_str(), Namespace::Types);
+    let Ok(Target::Item(id)) = target else {
+        return false;
+    };
+    matches!(definitions.items().find(id), Some(it) if is_derivable(it.lang()))
+}
+
+/// Whether it derives this trait itself, and no macro does. An unknown name is reported later.
+fn derives_itself<'s>(
+    definitions: &'s Definitions,
+    entry: &Declared<'_>,
+    path: syntax::Path<'s>,
+    lang: LangItem,
+) -> bool
+    requires { HasTraits definitions.now.items }
+{
+    if is_macro_derive(definitions, entry, path) {
+        return false;
+    }
+    let derived = derived_trait(definitions, entry.home.module, path);
+    matches!(derived, Ok(found) if found.lang() == Some(lang))
+}
+
 /// Derives come before fields, but have to see the type's bounds.
 fn with_early_bounds<'s>(
     definitions: &Definitions,
@@ -269,16 +316,38 @@ fn has_copy<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
     derived: &[syntax::Path<'s>],
-) -> bool {
+) -> bool
+    requires { HasTraits definitions.now.items }
+{
     for &path in derived {
-        if let Some(found) = built_in_trait(definitions, entry.home.module, path)
-            && found.lang() == Some(LangItem::Copy)
-            && !is_macro_derive(definitions, entry, path)
-        {
+        if derives_itself(definitions, entry, path, LangItem::Copy) {
             return true;
         }
     }
     false
+}
+
+/// Counts the paths of all `derive`s. This gives the first path of the first one that has this trait.
+fn first_with(definitions: &Definitions, entry: &Declared<'_>, lang: LangItem) -> Option<usize>
+    requires { HasTraits definitions.now.items }
+{
+    let (attributes, mut first) = (entry.item.attributes(), 0usize);
+    for index in 0..attributes.len() {
+        let attribute = attributes.element(index);
+        if attribute.name().as_str() != "derive" {
+            continue;
+        }
+        let arguments = attribute.arguments();
+        for position in 0..arguments.len() {
+            if let ExprKind::Path(path) = arguments.element(position).kind()
+                && derives_itself(definitions, entry, path, lang)
+            {
+                return Some(first);
+            }
+        }
+        first = first.saturating_add(arguments.len());
+    }
+    None
 }
 
 fn push_written<'s>(
@@ -297,19 +366,38 @@ fn push_written<'s>(
     // `#[derive_where(Trait)]` asks nothing of the type's parameters.
     let bounded = paths(entry.item.attributes(), "derive")?;
     let unbounded = paths(entry.item.attributes(), "derive_where")?;
-    let is_copy = item.generics().parameters().is_empty()
-        && (has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded));
+    let has_no_type = !item.generics().has_type_parameter();
+    let copies_from = first_with(definitions, entry, LangItem::Copy);
+    let orders_from = first_with(definitions, entry, LangItem::LooseOrd);
+    let copies_anywhere =
+        has_copy(definitions, entry, &bounded) || has_copy(definitions, entry, &unbounded);
     for (position, &path) in bounded.iter().chain(unbounded.iter()).enumerate() {
         if position < bounded.len() && is_macro_derive(definitions, entry, path) {
+            if names_another(definitions, entry, path) {
+                return Err((path.span(), Error::RenamedDerive));
+            }
             continue;
         }
 
-        let derived = match built_in_trait(definitions, entry.home.module, path) {
-            Some(found) => found,
-            None => Scope::new(definitions, entry.home.module).trait_named(path)?,
-        };
+        let derived = derived_trait(definitions, entry.home.module, path)?;
         if !is_derivable(derived.lang()) {
             return Err((path.span(), Error::NotDerivable));
+        }
+
+        // As in Rust, a derive knows only those of its own attribute and of earlier ones.
+        let is_bounded = position < bounded.len();
+        let is_copy = has_no_type
+            && if is_bounded {
+                matches!(copies_from, Some(first) if first <= position)
+            } else {
+                copies_anywhere
+            };
+        if is_bounded
+            && has_no_type
+            && derived.lang() == Some(LangItem::LoosePartialOrd)
+            && matches!(orders_from, Some(first) if first > position)
+        {
+            return Err((path.span(), Error::OrdDerivedLater));
         }
 
         let items = derived_impl(
@@ -319,7 +407,7 @@ fn push_written<'s>(
             item,
             derived,
             path,
-            position < bounded.len(),
+            is_bounded,
             is_copy,
         )?;
         batch.push_unwritten(entry.home.module, entry.origin, items);

@@ -83,6 +83,21 @@ fn render(app: &App, execution_role_arn: Option<&str>) -> Result<String, DeployE
         ),
         None => String::new(),
     };
+    let (mount_block, volume_block) = match &app.data {
+        Some(dir) => (
+            format!(
+                ",\n\
+                 \x20     \"mountPoints\": [\n\
+                 \x20       {{\n\
+                 \x20         \"sourceVolume\": \"data\",\n\
+                 \x20         \"containerPath\": \"{dir}\"\n\
+                 \x20       }}\n\
+                 \x20     ]"
+            ),
+            ",\n\x20 \"volumes\": [\n\x20   {\n\x20     \"name\": \"data\"\n\x20   }\n\x20 ]",
+        ),
+        None => (String::new(), ""),
+    };
     Ok(format!(
         "{{\n\
          \x20 \"family\": \"{name}\",\n\
@@ -114,9 +129,9 @@ fn render(app: &App, execution_role_arn: Option<&str>) -> Result<String, DeployE
          \x20         \"name\": \"PORT\",\n\
          \x20         \"value\": \"{port}\"\n\
          \x20       }}\n\
-         \x20     ]{log_block}\n\
+         \x20     ]{mount_block}{log_block}\n\
          \x20   }}\n\
-         \x20 ]\n\
+         \x20 ]{volume_block}\n\
          }}\n",
         name = app.name,
         role_line = role_line,

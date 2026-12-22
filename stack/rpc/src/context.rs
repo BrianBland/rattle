@@ -1,5 +1,4 @@
 //! What a server function may read of its request and set on its answer.
-//! See issue #339.
 //!
 //! Owns: `Context`, given to a body that asks for it as its first argument
 //! (`cx: &mut Context`): the request's headers, query, cookies and client

@@ -45,5 +45,27 @@ class Links(unittest.TestCase):
         self.assertEqual(M.main([]), 0)
 
 
+class OtherTracker(unittest.TestCase):
+    URL = "https://github.com/openrattleorg/rattle/issues/405"
+
+    def found(self, text, rel="stack/http/README.md"):
+        return [u for _, u in M.foreign(rel, text)]
+
+    def test_a_link_to_an_issue_or_pull_request_of_open_rattle_is_refused(self):
+        self.assertEqual(self.found(f"Tracking: [#405]({self.URL})."), ["github.com/openrattleorg/rattle/issues/405"])
+        self.assertEqual(self.found("[p](https://github.com/openrattleorg/rattle/pull/12)"), ["github.com/openrattleorg/rattle/pull/12"])
+
+    def test_our_own_tracker_and_other_pages_of_theirs_pass(self):
+        self.assertEqual(self.found("[#31](https://github.com/rattle-foundation/rattle/issues/31) [r](https://github.com/openrattleorg/rattle)"), [])
+
+    def test_the_files_that_tell_where_the_project_came_from_may_link(self):
+        for rel in M.ALLOWED_ORIGIN:
+            self.assertEqual(self.found(self.URL, rel), [])
+
+    def test_the_real_tree_has_none(self):
+        for rel in M.tracked_markdown():
+            self.assertEqual(list(M.foreign(rel, (M.ROOT / rel).read_text(encoding="utf-8"))), [], rel)
+
+
 if __name__ == "__main__":
     unittest.main()

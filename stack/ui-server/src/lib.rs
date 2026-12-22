@@ -1,5 +1,5 @@
 //! `ui-server`: serves the pages of a `ui-state` app from the server,
-//! each with its own status. See issue #332.
+//! each with its own status.
 //!
 //! Owns: turning a request's path into a whole HTML page and a status:
 //! 200 for a page, 404 with the app's not-found page for a path no route
@@ -12,9 +12,9 @@
 //! route's error page with the error's status, never 200; a method other
 //! than GET or HEAD is 405; routes of the program's own (an API) are
 //! answered before the pages; each page's own title and meta entries are
-//! in its document head (`ui::head`, issue #320); a route that redirects
+//! in its document head (`ui::head`); a route that redirects
 //! is answered 302 to where its redirects end, and a loop is 500
-//! (issue #330).
+//!.
 
 use http::response::Response;
 use server::{Call, Handler};

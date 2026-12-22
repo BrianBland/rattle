@@ -1,0 +1,105 @@
+// Modified by Anthropic, 2026-12-14
+// Modified by the Open Rattle contributors, 2026.
+
+//! Naming a thread, and parking it, on Windows (the twin of `current.rt`, chosen for the Windows target).
+//!
+//! What differs from `current.rt`: the first thread that asks for its handle without having been started by `spawn` is the
+//! main thread, and its name is `main`, as Rust's is. `current.rt` leaves it unnamed, and the panic hook then guesses the
+//! name from the thread's id. The `Thread` that a program gets from `thread::current().name()` is the one that differs.
+
+use core::sync::atomic::Ordering::AcqRel;
+use core::sync::atomic::{AtomicBool, AtomicUsize};
+use core::time::Duration;
+use crate::alloc::Global;
+use crate::fmt::{self, Debug, Formatter};
+use crate::string::String;
+use crate::sync::Arc;
+use crate::third_party::parker::token::Token;
+
+#[derive(Clone, Drop)]
+pub struct Thread(Arc<State>);
+
+#[derive(Drop)]
+struct State {
+    id: ThreadId,
+    name: Option<String>,
+    token: Token,
+}
+
+/// No two threads have the same one, even after the first has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ThreadId(usize);
+
+static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+
+/// Whether a thread that no `spawn` started has asked for its handle: the first to do so is the main thread.
+static MAIN_ASKED: AtomicBool = AtomicBool::new(false);
+
+impl Thread {
+    pub(crate) fn new(name: Option<String>) -> Thread {
+        let id = ThreadId(NEXT_ID.fetch_add(1, AcqRel));
+        Thread(Arc::new(State { id, name, token: Token::new() }))
+    }
+
+    #[inline]
+    pub fn id(&self) -> ThreadId {
+        self.0.id
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        match &self.0.name {
+            Some(name) => Some(name.as_str()),
+            None => None,
+        }
+    }
+
+    /// Ends the thread's `park`, or else its next one.
+    pub fn unpark(&self) {
+        self.0.token.unpark();
+    }
+
+    /// Makes this the current thread. A new thread does so first, so that `CURRENT` is dropped late.
+    pub(crate) fn enter(self) {
+        CURRENT.replace(Some(self));
+    }
+}
+
+impl Debug for Thread {
+    #[partial]
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Thread").field("id", &self.id()).field("name", &self.name()).finish_non_exhaustive()
+    }
+}
+
+// ---- The current thread
+
+access::thread_local! {
+    #[uses(Global)]
+    static CURRENT: Option<Thread> = None;
+}
+
+/// It reads a thread local, so another one's destructor may come too late to call it.
+pub fn current() -> Thread {
+    let thread = match CURRENT.replace(None) {
+        Some(thread) => thread,
+        None if !MAIN_ASKED.swap(true, AcqRel) => Thread::new(Some(String::from("main"))),
+        None => Thread::new(None),
+    };
+    CURRENT.replace(Some(thread.clone()));
+    thread
+}
+
+/// Waits for an `unpark`, unless there has been one since the last call.
+#[partial]
+pub fn park()
+    panics_only_if { ⊥ }
+{
+    let Thread(state) = current();
+    state.token.park();
+}
+
+/// The same, for at most this long. It may return sooner for no reason.
+pub fn park_timeout(timeout: Duration) {
+    let Thread(state) = current();
+    state.token.park_timeout(timeout);
+}

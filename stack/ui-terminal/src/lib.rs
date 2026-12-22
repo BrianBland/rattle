@@ -1,5 +1,4 @@
 //! `ui_terminal`: shows a `ui_state` app in a terminal and lets a person use it.
-//! See issue #885.
 //!
 //! Owns: turning an element tree into cells, terminal input into the app's
 //! events, and frames into bytes. Never absorbs: the app's logic, which is the

@@ -1,7 +1,7 @@
 # ptx-model/antt — The AnTT abstraction
 
 This directory contains an AnTT abstraction of the minimal Lean PTX model
-proposed in [#888](https://github.com/openrattleorg/rattle/pull/888). Each
+proposed for the PTX backend. Each
 `.antt` file has a Lean counterpart of the same name when that companion model
 is present. It is not a general semantic twin: Lean uses `UInt32` and `Float32`,
 while this model uses natural numbers. The Lean counterparts are in #888 and
@@ -112,5 +112,5 @@ This is a small executable reading of a PTX-like subset, not a complete PTX
 ISA, concurrent memory model, or general semantic twin of the Lean model. The
 vendor PTX compiler, CUDA driver and GPU remain trusted. Hardware execution of
 the companion example is tracked in
-[#883](https://github.com/openrattleorg/rattle/pull/883); this AnTT abstraction
+[#41](https://github.com/rattle-foundation/rattle/issues/41); this AnTT abstraction
 does not claim equivalence with the Lean model or with a real GPU by itself.

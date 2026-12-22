@@ -1,6 +1,6 @@
 //! Stores: one tree of state (structs of fields, keyed lists of items, and
 //! values at the leaves) where every leaf and every list has a signal of its
-//! own, so a write wakes only the readers of what changed. Issue #306.
+//! own, so a write wakes only the readers of what changed.
 //!
 //! Owns: `Store<V>`, the `Tree<V>` it is built from and given back as, and
 //! `Path`, a handle to one node. Never absorbs: rendering or scheduling; the

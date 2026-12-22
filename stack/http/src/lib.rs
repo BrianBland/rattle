@@ -1,4 +1,4 @@
-//! `http`: HTTP/1.1 for the Rattle back end. See issue #69 (B2, B4).
+//! `http`: HTTP/1.1 for the Rattle back end.
 //!
 //! Owns: reading a request head and a chunked body from bytes, writing a response to bytes,
 //! routing a method and path to a handler, and choosing what to send from

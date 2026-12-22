@@ -1,6 +1,6 @@
 # Platforms and proof levels
 
-What a proof means on each platform, what CI promises there, and how the platform work fits together. The order of the work is in the [roadmap](../ROADMAP.md), and what runs today is in the [support tables](../README.md#platform-support). Issue numbers are those of [Open Rattle's tracker](https://github.com/rattle-foundation/rattle/issues).
+What a proof means on each platform, what CI promises there, and how the platform work fits together. The order of the work is in the [roadmap](../ROADMAP.md), and what runs today is in the [support tables](../README.md#platform-support). Issue numbers are those of [this project's tracker](https://github.com/rattle-foundation/rattle/issues).
 
 A proof about a Rattle function holds on every target that its crate allows. A proof that the machine code does what the function says is written against one processor and one operating system, so each new target needs its own.
 
@@ -56,9 +56,11 @@ No free runner has a GPU, so none of this can be tested in CI yet beyond CPU Vul
 
 All of these are A1 at best: the GPU or accelerator compiler is trusted.
 
+PTX is the one that runs today: `emit_ptx` writes the kernels of a crate, [`stack/gpu`](../stack/gpu/README.md) launches them, and [`run_stack.sh`](../rattle/tests/ptx/run_stack.sh) compares their results with the CPU's on an NVIDIA GPU. It is run by hand, since CI has no GPU.
+
 ## How the platform work fits together
 
 1. **Processor models** (A64 [#31](https://github.com/rattle-foundation/rattle/issues/31), RV64 [#34](https://github.com/rattle-foundation/rattle/issues/34), wasm [#34](https://github.com/rattle-foundation/rattle/issues/34)) live in their own folders and can start now. They don't wait for stage S1 of #1.
-2. **OS models**: split Linux into a neutral core plus arch layers (#1 stage S3), then Darwin and Windows.
-3. **Relaxed memory**: ARM, RISC-V and GPUs are weaker than x86. Threads stay off on those targets until #1 stage S6 lands.
+2. **OS models**: split Linux into a neutral core plus arch layers (#31 stage S3), then Darwin and Windows.
+3. **Relaxed memory**: ARM, RISC-V and GPUs are weaker than x86. Threads stay off on those targets until #31 stage S6 lands.
 4. **Packaging**: Mach-O, PE/COFF, Android `.so` with JNI, iOS static libraries, wasm modules.

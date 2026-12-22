@@ -1,5 +1,5 @@
 //! Utility classes: the style sheet made from the classes a page uses,
-//! with no Node install. See issue #326.
+//! with no Node install.
 //!
 //! Owns: the utility vocabulary (`rule`), finding the classes a page uses
 //! (`used`), the sheet for them (`sheet`) and `Live`, which says when a

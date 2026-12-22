@@ -1,6 +1,6 @@
 # deploy
 
-Deploy files for common container hosts, written from one description of the app: Fly.io's `fly.toml`, a Cloud Run service, an Azure Container Apps app and a Kubernetes Deployment with its Service. Pair it with the image from [`cloud`](../cloud/README.md). Tracking: [#286](https://github.com/openrattleorg/rattle/issues/286).
+Deploy files for common container hosts, written from one description of the app: Fly.io's `fly.toml`, a Cloud Run service, an Azure Container Apps app and a Kubernetes Deployment with its Service. Pair it with the image from [`cloud`](../cloud/README.md). Tracking: [#37](https://github.com/rattle-foundation/rattle/issues/37).
 
 ```sh
 stack/test.sh deploy                       # builds $STACK_OUT/deploy too
@@ -10,6 +10,11 @@ $STACK_OUT/deploy kubernetes notes ghcr.io/you/notes:1.0 | kubectl apply -f -
 $STACK_OUT/deploy container-apps notes ghcr.io/you/notes:1.0 > app.yaml && az containerapp create --name notes --resource-group GROUP --environment ENVIRONMENT --yaml app.yaml
 $STACK_OUT/deploy ecs notes ghcr.io/you/notes:1.0 > task.json && aws ecs register-task-definition --cli-input-json file://task.json
 $STACK_OUT/deploy oci-container notes ghcr.io/you/notes:1.0 > instance.json && oci container-instances container-instance create --compartment-id COMPARTMENT_OCID --availability-domain AD --vnics '[{"subnetId":"SUBNET_OCID"}]' --from-json file://instance.json
+$STACK_OUT/deploy iac-gcp notes ghcr.io/you/notes:1.0 > main.tf   # also iac-aws, iac-azure, iac-oci (pass -var region=... for the target cloud)
+$STACK_OUT/deploy cloud-scheduler nightly my-gcp-project "0 2 * * *" https://example.com/run > job.json && curl -fsS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" -d @job.json "https://cloudscheduler.googleapis.com/v1/projects/my-gcp-project/locations/us-central1/jobs"
+$STACK_OUT/deploy eventbridge nightly "0 2 * * *" LAMBDA_ARN ROLE_ARN > schedule.json && aws scheduler create-schedule --cli-input-json file://schedule.json
+$STACK_OUT/deploy cloudfront docs > site.json && aws cloudformation deploy --template-file site.json --stack-name docs   # then copy the site into the BucketName output
+$STACK_OUT/deploy ecs notes IMAGE /data > task.json   # the notes image writes its database: an empty volume at /data (also iac-aws, kubernetes)
 ```
 
 On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted and health checks run on the ALB target group against the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
@@ -17,15 +22,32 @@ On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level 
 From code, set more than the defaults (port 8080, `/health`, 256 MB, one to three instances):
 
 ```rust
-use deploy::{cloud_run, fly, App};
+use deploy::{cloud_run, fly, registry, App, Registry};
 let app = App::new("notes", "ghcr.io/you/notes:1.0")?.instances(0, 5)?.region("ams")?;
 std::fs::write("fly.toml", fly::fly_toml(&app))?;
 // Each host has its own names for regions: this is Cloud Run's in the Netherlands.
 let app = app.region("europe-west4")?;
 std::fs::write("service.yaml", cloud_run::service_yaml(&app))?;
+
+let reg = Registry::new("my-project", "us-central1", "apps/notes", "1.0")?;
+let uri = registry::artifact_registry_uri(&reg);
+std::fs::write("artifact-registry.json", registry::artifact_registry_json(&reg))?;
 ```
 
-The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret.
+The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret. The `registry` module builds container image URIs and repository configs for Artifact Registry (`artifact_registry_uri`, `artifact_registry_json`), ECR (`ecr_uri`, `ecr_lifecycle_json`), ACR (`acr_uri`, `acr_json`) and OCIR (`ocir_uri`, `ocir_json`).
+
+For CI/CD from GitHub Actions without static secrets, `actions` generates OIDC deploy workflows (`permissions: contents: read`, `id-token: write`, full commit-SHA pinned actions, `concurrency` guard, `timeout-minutes: 15`) for Google Cloud (`gcp_workflow_yaml`), AWS (`aws_workflow_yaml`) and Azure (`azure_workflow_yaml`). Oracle Cloud OIDC is intentionally omitted until verified against a real tenancy.
+
+```rust
+use deploy::{actions, App, CiDeploy};
+let app = App::new("notes", "ghcr.io/you/notes:1.0")?.region("us-central1")?;
+let ci = CiDeploy::new(
+    app,
+    "us-central1-docker.pkg.dev/my-proj/apps",
+    "projects/123/locations/global/workloadIdentityPools/gh/providers/gh",
+)?;
+let workflow = actions::gcp_workflow_yaml(&ci);
+```
 
 | Each file | Why |
 |---|---|
@@ -34,6 +56,19 @@ The public `cloud_run::service_yaml(&app)` function generates the Cloud Run serv
 | Fly and Cloud Run: TLS ends in front, `min 0` lets them stop when idle | These hosts run the image's own user, which `cloud` makes non-root |
 | A name, image, path or region that could break out of its place is refused | Nothing from a caller can add a key to the file |
 | Every name, image, path and region is written in double quotes | YAML would read a bare `true`, `null` or `12345` as a boolean, null or number, and refuse a bare `-` or `x:` |
+
+## What has run on AWS
+
+On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/README.md), run from a fork's GitHub Actions with an OIDC role (no stored key):
+
+| File | What happened |
+|---|---|
+| `iac-aws notes IMAGE /data` | `tofu apply` made the ECR repository, ECS cluster, task definition and service |
+| `aws_workflow_yaml` | built the image, pushed it to ECR and moved the service to it; `/health` answered 200 |
+| `kubernetes notes IMAGE /data` | applied to a one-node EKS cluster; the rollout finished and `/health` answered 200 |
+| `eventbridge` | the schedule invoked a Lambda function every minute |
+
+The workflow ran as written, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root, which this repository does not have: what ran was a copy of [`cloud/Containerfile`](../cloud/Containerfile) there. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run.
 
 No file here ever holds a secret. Keep secrets in the host (`fly secrets`, Secret Manager, a Kubernetes Secret).
 
