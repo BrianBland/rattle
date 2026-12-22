@@ -2,8 +2,9 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Compiles the kernels of kernels/lib.rt to PTX with `emit_ptx` (the last argument), and checks that it refuses the
-# crates of refused/. CI has no GPU, so it doesn't run them: see run.py, which does.
+# Compiles the kernels of kernels/lib.rt and device/lib.rt to PTX with `emit_ptx` (the last argument), and checks that
+# the compiler or `emit_ptx` refuses the crates of refused/. CI has no GPU, so it doesn't run them: see run.py and
+# run_stack.sh, which do.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -40,10 +41,28 @@ grep -q "add\.rn\.f32" kernels.ptx
 grep -q "bar\.sync 0;" kernels.ptx
 grep -q "^\.extern \.shared \.align 16 \.b8 rattle_shared\[\];" kernels.ptx
 
+"$rattle" interface "${options[@]}" --crate-name gpu --output gpu.interface "$library/gpu/src/lib.rt"
+"$rattle" codegen-interface "${options[@]}" --crate-name gpu --output gpu.codegen-interface "$library/gpu/src/lib.rt"
+"$rattle" bodies "${options[@]}" --crate-name gpu --output gpu.bodies "$library/gpu/src/lib.rt"
+with_gpu=("${options[@]}" --interface gpu.interface --codegen-interface gpu.codegen-interface)
+"$rattle" bodies "${with_gpu[@]}" --crate-name device --output device.bodies "$here/device/lib.rt"
+"$emit_ptx" --crate-name device --output device.ptx device.bodies gpu.bodies core.bodies
+for kernel in vector_add saxpy; do
+    grep -q "^\.visible \.entry $kernel(" device.ptx || { echo "no kernel $kernel"; exit 1; }
+done
+
+# The compiler itself refuses this one, before `emit_ptx`.
+if "$rattle" bodies "${with_gpu[@]}" --crate-name host_pointer --output host_pointer.bodies \
+    "$here/refused/host_pointer.rt" 2>host_pointer.err; then
+    echo "host_pointer: a host's pointer became a DevicePtr"
+    exit 1
+fi
+grep -q "has no visible field" host_pointer.err || { echo "host_pointer:"; cat host_pointer.err; exit 1; }
+
 refused() {
     local name=$1 reason=$2
-    "$rattle" bodies "${options[@]}" --crate-name "$name" --output "$name.bodies" "$here/refused/$name.rt"
-    if "$emit_ptx" --crate-name "$name" --output "$name.ptx" "$name.bodies" core.bodies 2>"$name.err"; then
+    "$rattle" bodies "${with_gpu[@]}" --crate-name "$name" --output "$name.bodies" "$here/refused/$name.rt"
+    if "$emit_ptx" --crate-name "$name" --output "$name.ptx" "$name.bodies" gpu.bodies core.bodies 2>"$name.err"; then
         echo "$name: emit_ptx accepted it"
         exit 1
     fi
@@ -59,3 +78,7 @@ refused nothing "has no kernel"
 refused builtin "with types other than its own"
 refused win64 "extern \"win64\""
 refused twice "two kernels have this name"
+refused dynamic 'a function pointer or a `dyn`'
+refused indirect 'a function pointer or a `dyn`'
+refused host_static "uses a static"
+refused thread_local "uses a static"

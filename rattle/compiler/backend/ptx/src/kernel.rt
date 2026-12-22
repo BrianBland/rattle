@@ -254,10 +254,14 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     fn kernel_parameters(&mut self, symbol: &str, count: usize) -> Result<String, String> {
         let mut lines = Vec::new();
         for index in 0..count {
+            let name = format!("{symbol}_param_{index}");
+            if self.pointer_parameter(index as Local, &name)? {
+                lines.push(format!("\n    .param .u64 {name}"));
+                continue;
+            }
             let Some((register, class)) = self.register(index as Local)? else {
                 return Err(String::from("it takes a `()`"));
             };
-            let name = format!("{symbol}_param_{index}");
             lines.push(format!("\n    .param .{} {name}", class.memory_type()));
             self.load(".param", class, &format!("{register}"), &name);
         }

@@ -144,7 +144,6 @@ files:
   - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227); Re-export `Convention` (#886)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294); `\"system\"` is `\"win64\"` for a Windows build and `\"C\"` for any other (#886); `#[kernel]` exports a function under its own name with the C ABI"}
   - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294); Pass the build's target to `with_abi` (#886)"}
-  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); an error for a `PartialOrd` that is derived before `Ord`; an error for a derive whose name is imported for another trait"}
   - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294)"}
@@ -231,7 +230,7 @@ files:
   - {"path": "rattle/compiler/backend/refinement/x86/tests/src/lib.rt", "change": "edited", "why": "SPDX header on the refinement test crates (#479) (#479)"}
   - {"path": "antt/docs/kernel/proved.md", "change": "edited", "why": "The proved kernel runs on macOS"}
   - {"path": "antt/crates/antt-elab/src/tests/elab.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
-  - {"path": "antt/crates/antt-elab/src/tests/matches_words_of_texts.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
+  - {"path": "antt/crates/antt-elab/src/tests/matches_words_of_texts.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488); the refused `unfold … in` names a variable bound inside the form, and one over a call's result is admitted (#31)"}
   - {"path": "antt/crates/antt-elab/src/tests/matter_matches.golden.txt", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
   - {"path": "antt/crates/antt-elab/src/tests/matter_matches.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
   - {"path": "antt/crates/antt-elab/src/tests/matter_session.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488); Windows: put a file under its folders part by part (#16)"}
@@ -744,3 +743,33 @@ files:
   - {"path": "rattle/tests/library/process/BUILD.bazel", "change": "edited", "why": "const_eval = True for the programs that borrow a constant of a type that the codegen interface has to describe, since 0d50f5507"}
   - {"path": "rattle/tests/library/time/BUILD.bazel", "change": "edited", "why": "const_eval = True for the programs that borrow a constant of a type that the codegen interface has to describe, since 0d50f5507"}
   - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` compiles the crates of a `build -O3` for Windows to objects (#294)"}
+  - {"path": "antt/crates/antt/Cargo.toml", "change": "edited", "why": "Drop the direct test dependency on the memory meter; CLI integration tests exercise it through the binary"}
+  - {"path": "antt/crates/antt-elab/src/matter/not_yet_supported.rs", "change": "edited", "why": "`unfold-in-uses-a-recursive-call` now names only the calls a form cannot be lifted over (#31)"}
+  - {"path": "antt/crates/antt-refiner/src/seal.rs", "change": "edited", "why": "An `unfold … in` that uses the result of a recursive call is lifted over that result: the constant takes it as a variable and the form hands in the call, and a `let` that holds a call is taken as a variable (#31)"}
+  - {"path": "antt/crates/antt-refiner/src/task/named.rs", "change": "edited", "why": "`over_calls` is open to the crate, for the lift of a form over its recursive calls (#31)"}
+  - {"path": "antt/docs/elaborator/codes/NotYetSupported.md", "change": "edited", "why": "Regenerated for `unfold-in-uses-a-recursive-call` (#31)"}
+  - {"path": "antt/tools/nesting-floor/floor.py", "change": "edited", "why": "Self-test signal stand-ins disable core dumps (`RLIMIT_CORE` and Linux `PR_SET_DUMPABLE`) so piped crash handlers such as Apport do not delay `SIGABRT`/`SIGSEGV` past the 1-second timeout"}
+  - {"path": "antt/docs/surface-syntax.md", "change": "edited", "why": "No longer says an `unfold … in` is never lifted around a recursive call's result (#31)"}
+  - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Export a `#[kernel]` function for the host under `KERNEL_PREFIX` and its name, so that safe code can't replace a function of the C library (#297)"}
+  - {"path": "antt/crates/antt-tree/src/finding/matter.rs", "change": "edited", "why": "The same words for `UnfoldInUsesARecursiveCall` (#31)"}
+  - {"path": "antt/crates/antt-elab/src/tests/matter_small.rs", "change": "edited", "why": "The small text for `unfold-in-uses-a-recursive-call` is a call under a binder of the form (#31)"}
+  - {"path": "antt/crates/antt-elab/src/tests/unfold_in.rs", "change": "edited", "why": "Test forms lifted over a call's result, and those still refused (#31)"}
+  - {"path": "antt/docs/elaborator/s4-bidirectional-rules.md", "change": "edited", "why": "R4.15.2a: a form lifted over a recursive call's result (#31)"}
+  - {"path": "antt/crates/antt/tests/cured_by_the_new_matches.rs", "change": "edited", "why": "Calls under a binder are still refused alike; calls outside one are admitted (#31)"}
+  - {"path": "antt/crates/antt/tests/small_texts/declarations.txt", "change": "edited", "why": "Forms over a call's result are admitted; a project of such forms, with ill-typed ones refused (#31)"}
+  - {"path": "antt/crates/antt/tests/small_texts/names_and_calls.txt", "change": "edited", "why": "Two forms over a call's result are admitted (#31)"}
+  - {"path": "antt/docs/primer-language.md", "change": "edited", "why": "No longer says an `unfold … in` is never lifted around a recursive call's result (#31)"}
+  - {"path": "antt/docs/primer.md", "change": "edited", "why": "No longer says an `unfold … in` is never lifted around a recursive call's result (#31)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "R89 and E302 are shut (#1208, #1209)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Add `KERNEL_PREFIX`, which the host's symbol of a `#[kernel]` function has; `emit_ptx` takes it off (#297)"}
+  - {"path": "antt/fixtures/surface/accept/opaque.antt", "change": "edited", "why": "Lists `UnfoldInOverARecursiveCallsResult` (#31)"}
+  - {"path": "antt/fixtures/surface/reject/opaque/UnfoldInAroundARecursiveCall.antt", "change": "edited", "why": "A call under a binder of the form, which is still refused (#31)"}
+  - {"path": "rattle/README.md", "change": "edited", "why": "A line saying that the text is upstream's, the guide before the long build, and \"currently targets\" with a link to the roadmap in place of \"only supports\""}
+  - {"path": "antt/crates/antt/tests/unifier_rules/SitesMatch.antt", "change": "edited", "why": "Two functions with an `unfold … in` over a recursive call's result are admitted (#31)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A row in \"What is trusted\" for what a GPU kernel trusts"}
+  - {"path": "rattle/tests/ffi/libc/src/main.rt", "change": "edited", "why": "A `#[kernel]` named like a C library function, which the calls must still reach (#297)"}
+  - {"path": "antt/crates/antt-elab/src/scope/expr.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator lookups (E302)"}
+  - {"path": "antt/crates/antt-elab/src/scope/ops.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator keys (E302)"}
+  - {"path": "antt/crates/antt-elab/src/scope/paths.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator path keys (E302)"}
+  - {"path": "antt/crates/antt-elab/src/session/operators.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator keys (E302)"}
+  - {"path": "antt/crates/antt-elab/src/scope/decls.rs", "change": "edited", "why": "Refuse fixity lines in mutual blocks for late-brought operators not declared there (R89)"}

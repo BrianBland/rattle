@@ -58,12 +58,17 @@ impl std::error::Error for LaunchError {}
 
 impl Launch {
     /// One thread for each of `count` items, in blocks of `threads`. The last block has threads past the end, which
-    /// the kernel has to leave idle. `None` when there is nothing to do, or `threads` is 0 or too many for a block.
+    /// the kernel has to leave idle. `None` when there is nothing to do, `threads` is 0 or too many for a block, or
+    /// the whole blocks have more than 2^32 threads: a kernel that numbers them in 32 bits would do some items twice.
     pub fn over(count: u32, threads: u32) -> Option<Launch> {
         if count == 0 || threads == 0 || threads > MAX_BLOCK_THREADS {
             return None;
         }
-        Some(Launch { grid: Dim3::line(count.div_ceil(threads)), block: Dim3::line(threads), shared_bytes: 0 })
+        let blocks = count.div_ceil(threads);
+        if u64::from(blocks) * u64::from(threads) > 1 << 32 {
+            return None;
+        }
+        Some(Launch { grid: Dim3::line(blocks), block: Dim3::line(threads), shared_bytes: 0 })
     }
 
     /// Refuses the shapes that every driver refuses. A GPU may refuse more, such as too much shared memory.

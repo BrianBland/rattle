@@ -6,6 +6,8 @@ fn a_launch_over_items_rounds_up_to_whole_blocks() {
     assert_eq!((launch.grid, launch.block, launch.shared_bytes), (Dim3::line(4), Dim3::line(256), 0));
     assert_eq!(Launch::over(256, 256).unwrap().grid, Dim3::line(1));
     assert_eq!(Launch::over(u32::MAX, 1024).unwrap().grid, Dim3::line(4_194_304));
+    // 4_294_968 blocks of 1000 threads are 704 threads more than 32 bits can number.
+    assert_eq!(Launch::over(u32::MAX, 1000), None);
     assert_eq!(Launch::over(0, 256), None);
     assert_eq!(Launch::over(10, 0), None);
     assert_eq!(Launch::over(10, 1025), None);
