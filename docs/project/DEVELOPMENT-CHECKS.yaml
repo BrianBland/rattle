@@ -3,7 +3,7 @@ document: DEVELOPMENT-CHECKS
 # Every check script in .github/scripts and what it does. floor_docs.py fails when a
 # script there is missing from this list, or this list names one that is gone.
 run_all: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
-stack: stack/test.sh (crates), python3 stack/controls.py (negative controls)
+stack: stack/test.sh (crates), python3 stack/controls.py (negative controls: a planted bug names the one test that must fail; a control that only crashes the code proves nothing)
 controls: python3 -B .github/scripts/ci_controls.py plants a bug per rule and needs its one test to fail.
 scripts:
   ci_controls.py: Negative controls for the CI scripts.
