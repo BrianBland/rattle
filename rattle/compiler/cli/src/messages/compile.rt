@@ -332,6 +332,8 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
         Error::StoreAcquires => "a store can't acquire; use `Release` or `SeqCst`, or call `swap`",
         Error::LoadReleases => "this orders a load, which can't release; use `Acquire` or `SeqCst`",
         Error::RelaxedFence => "a fence can't be `Relaxed`",
+        Error::TransmutesSignature =>
+            "this changes how a call passes a struct, a tuple or an enum; transmute the arguments, not the function pointer",
         Error::LibraryLacksDialect => "`core` lacks an item that the Rust dialect needs for this",
         Error::EmptyRange => "this range is empty",
         Error::Refutable => "this pattern may not match",
