@@ -2,7 +2,7 @@
 //!
 //! Owns `Menu`, `Item`, `Tray` and the calls that show them. Pure: `windows` numbers the items and knows whose
 //! they are, and `macos` hands them to the system. Never absorbs a shortcut that works while another program is in
-//! front.
+//! front, which is `shortcuts`.
 //!
 //! A menu is a value, made again whenever what it shows changes: from a handler, or from a `ui_state::reactive`
 //! effect that reads the signals. Setting the menu that is there already does nothing.
@@ -136,7 +136,7 @@ impl Item {
 }
 
 /// The character AppKit knows a key by.
-fn character(key: &str) -> Option<char> {
+pub(crate) fn character(key: &str) -> Option<char> {
     let mut chars = key.chars();
     if let (Some(only), None) = (chars.next(), chars.next()) {
         // A capital would mean Shift as well, which is in the modifiers.

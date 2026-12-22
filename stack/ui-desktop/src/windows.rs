@@ -1,14 +1,16 @@
 //! The program's windows: which are open, which opened which, and what an app asks of them.
 //!
-//! Owns `Window`, `WindowEvent`, the list of open windows, each with its own app (`host`), and whose the menus are.
-//! Pure apart from the apps: what is to be done to a real window is an `Act`, which `crate::run` hands to the
-//! system. Never absorbs what a window loads, which is `host`, or what a menu holds, which is `menu`.
+//! Owns `Window`, `WindowEvent`, the list of open windows, each with its own app (`host`), and whose the menus
+//! and shortcuts are. Pure apart from the apps: what is to be done to a real window is an `Act`, which `crate::run`
+//! hands to the system. Never absorbs what a window loads, which is `host`, what a menu holds, which is `menu`, or
+//! what keys a shortcut has, which is `shortcuts`.
 //!
 //! What happens to a window reaches its app as an event on the app's root element, like the answer of a script:
 //! `data-on-window-resize` names the handler, and `WindowEvent::read` reads what it gets.
 
 use crate::host::{Answer, Host, PAGE};
 use crate::menu::{Menu, Tray};
+use crate::shortcuts::{Keys, Refusal};
 use crate::{Config, Error, points};
 use json::Value;
 use std::cell::{Cell, RefCell};
@@ -25,6 +27,9 @@ pub(crate) enum Want {
     Tray { window: u64, tray: Option<Tray> },
     Popup { window: u64, menu: Menu },
     Choose(String),
+    Hold { window: u64, name: String, keys: Keys },
+    LetGo { window: u64, name: String },
+    Press { window: u64, name: String },
 }
 
 thread_local! {
@@ -150,6 +155,10 @@ pub enum WindowEvent {
     Message { from: Window, text: String },
     /// `data-on-menu`: the user chose the item with this name, in a menu this app set or showed.
     Menu { item: String },
+    /// `data-on-shortcut`: the user pressed the keys this app registered under this name.
+    Shortcut { name: String },
+    /// `data-on-shortcut-refused`: they do not work, and the app holds nothing under this name.
+    ShortcutRefused { name: String, why: Refusal },
 }
 
 impl WindowEvent {
@@ -169,6 +178,15 @@ impl WindowEvent {
             "window-closed" => Self::Closed { window: window("window")? },
             "window-message" => Self::Message { from: window("from")?, text: text("text")? },
             "menu" => Self::Menu { item: text("item")? },
+            "shortcut" => Self::Shortcut { name: text("name")? },
+            "shortcut-refused" => {
+                let why = match text("why")?.as_str() {
+                    "taken" => Refusal::Taken,
+                    "no-key" => Refusal::NoKey,
+                    _ => Refusal::Failed,
+                };
+                Self::ShortcutRefused { name: text("name")?, why }
+            }
             _ => return None,
         })
     }
@@ -193,11 +211,16 @@ pub enum Act {
     AskToClose,
     Close,
     Popup(Menu),
-    /// This and the two below are the program's, whatever the window.
+    /// This and those below are the program's, whatever the window.
     Bar(Vec<Menu>),
     Tray(Option<Tray>),
     /// Choose the item with this number, as the user would.
     Choose(u64),
+    /// Have these keys come back as `Windows::pressed` with this number, whatever program is in front.
+    Hold(u64, Keys),
+    LetGo(u64),
+    /// Do what a press of the keys with this number does.
+    Press(u64),
 }
 
 /// What the system says about a real window.
@@ -241,6 +264,14 @@ struct Shown {
     name: String,
 }
 
+/// A shortcut that an app holds, or asked for.
+struct Held {
+    number: u64,
+    window: u64,
+    name: String,
+    keys: Keys,
+}
+
 /// The windows that are open, and what is still to be done to them.
 pub struct Windows {
     open: Vec<Opened>,
@@ -248,13 +279,15 @@ pub struct Windows {
     bar: Option<(u64, Vec<Menu>)>,
     tray: Option<(u64, Tray)>,
     shown: Vec<Shown>,
+    held: Vec<Held>,
     acts: VecDeque<(u64, Act)>,
 }
 
 impl Windows {
     /// The first window.
     pub fn new(config: &Config, host: Host) -> Self {
-        let mut windows = Self { open: Vec::new(), bar: None, tray: None, shown: Vec::new(), acts: VecDeque::new() };
+        let (open, shown, held, acts) = Default::default();
+        let mut windows = Self { open, bar: None, tray: None, shown, held, acts };
         let first = number();
         windows.acts.push_back((first, Act::Bar(vec![Menu::edit(), Menu::window()])));
         windows.add(first, None, Box::new(config.clone()), host);
@@ -324,6 +357,20 @@ impl Windows {
                         self.acts.push_back((shown.window, Act::Choose(shown.number)));
                     }
                 }
+                Want::Hold { window, name, keys } => {
+                    if self.held(window, &name).is_none_or(|held| held.keys != keys) {
+                        self.let_go(|held| held.window == window && held.name == name);
+                        let number = number();
+                        self.held.push(Held { number, window, name, keys });
+                        self.acts.push_back((window, Act::Hold(number, keys)));
+                    }
+                }
+                Want::LetGo { window, name } => self.let_go(|held| held.window == window && held.name == name),
+                Want::Press { window, name } => {
+                    if let Some(held) = self.held(window, &name) {
+                        self.acts.push_back((window, Act::Press(held.number)));
+                    }
+                }
                 Want::Tell { window, from, text } => {
                     let from = Value::Number(from as f64);
                     self.tell(window, "window-message", vec![("from", from), ("text", Value::String(text))], false);
@@ -367,6 +414,38 @@ impl Windows {
         if let Some(shown) = self.shown.iter().find(|shown| shown.number == number) {
             let (window, item) = (shown.window, Value::String(shown.name.clone()));
             self.tell(window, "menu", vec![("item", item)], false);
+        }
+    }
+
+    fn held(&self, window: u64, name: &str) -> Option<&Held> {
+        self.held.iter().find(|held| held.window == window && held.name == name)
+    }
+
+    fn let_go(&mut self, which: impl Fn(&Held) -> bool) {
+        for held in self.held.extract_if(.., |held| which(held)) {
+            self.acts.push_back((held.window, Act::LetGo(held.number)));
+        }
+    }
+
+    /// The user pressed the keys with this number.
+    pub fn pressed(&mut self, number: u64) {
+        if let Some(held) = self.held.iter().find(|held| held.number == number) {
+            let (window, name) = (held.window, Value::String(held.name.clone()));
+            self.tell(window, "shortcut", vec![("name", name)], false);
+        }
+    }
+
+    /// The system did not do `Act::Hold` for the keys with this number.
+    pub fn refused(&mut self, number: u64, why: Refusal) {
+        if let Some(at) = self.held.iter().position(|held| held.number == number) {
+            let Held { window, name, .. } = self.held.remove(at);
+            let why = match why {
+                Refusal::Taken => "taken",
+                Refusal::NoKey => "no-key",
+                Refusal::Failed => "failed",
+            };
+            let detail = vec![("name", Value::String(name)), ("why", Value::String(why.to_owned()))];
+            self.tell(window, "shortcut-refused", detail, false);
         }
     }
 
@@ -417,6 +496,7 @@ impl Windows {
                     self.set_tray(window, None);
                 }
                 self.shown.retain(|shown| shown.window != window);
+                self.let_go(|held| held.window == window);
                 if let Some(opener) = opener {
                     self.tell(opener, "window-closed", vec![("window", number(window as f64))], false);
                 }

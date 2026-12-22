@@ -1,14 +1,15 @@
 //! Desktop windows for a `ui-state` app (issue 261): the app runs in the program itself, as native code, and
 //! the system's web view shows it. macOS only for now; elsewhere `run` says `Unsupported`.
 //!
-//! Owns `Config`, `run` and `quit`, in `windows` the list of windows, in `menu` the menus and in `host` what
-//! each window is answered. The page is drawn by `ui-web`'s own `ui.js`, so events, forms, focus and scripts behave
-//! as in a browser. Never absorbs a call to the system, which `foreign::webview` makes; this crate has no `unsafe`.
+//! Owns `Config`, `run` and `quit`, in `windows` the list of windows, in `menu` the menus, in `shortcuts` those for
+//! the whole system and in `host` what each window is answered. The page is drawn by `ui-web`'s own `ui.js`, so
+//! events, forms, focus and scripts behave as in a browser. Never absorbs a call to the system, which `foreign::webview` makes; this crate has no `unsafe`.
 
 pub mod host;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod menu;
+pub mod shortcuts;
 pub mod windows;
 
 use ui_state::runtime::App;
@@ -121,7 +122,7 @@ pub enum Error {
     AlreadyRunning,
     /// `open` was called outside of a window's app. The first window is for `run`.
     NotRunning,
-    /// The key of a menu item's shortcut has no name that a `keydown` event uses, or no place in a menu.
+    /// The key of a shortcut has no name that a `keydown` event uses, or cannot be part of a shortcut.
     NoSuchKey,
     /// The system's web view could not be loaded.
     NoWebView,
@@ -134,7 +135,7 @@ impl std::fmt::Display for Error {
             Self::NotMainThread => "a window can only be opened from the main thread",
             Self::AlreadyRunning => "the program's first window is already open",
             Self::NotRunning => "a second window can only be opened by an app in the first",
-            Self::NoSuchKey => "a menu item cannot have this key",
+            Self::NoSuchKey => "a shortcut cannot have this key",
             Self::NoWebView => "the system's web view could not be loaded",
         })
     }

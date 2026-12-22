@@ -196,6 +196,7 @@ fn a_place_that_is_not_a_number_is_no_place() {
 mod several {
     use super::*;
     use crate::menu::Menu;
+    use crate::shortcuts::Refusal;
     use crate::windows::{Act, Happened, Windows};
 
     /// Opens windows and says what it hears. `count` is its number of clicks.
@@ -424,8 +425,16 @@ mod several {
         let read_text = format!("{:?}", read("window-message", r#"{"from":4,"text":"a"}"#));
         assert_eq!(read_text, r#"Some(Message { from: Window(4), text: "a" })"#);
         assert_eq!(read("menu", r#"{"item":"save"}"#), Some(WindowEvent::Menu { item: "save".to_owned() }));
+        assert_eq!(read("shortcut", r#"{"name":"find"}"#), Some(WindowEvent::Shortcut { name: "find".to_owned() }));
+        for (detail, why) in [
+            (r#"{"name":"find","why":"taken"}"#, Refusal::Taken), (r#"{"name":"find","why":"no-key"}"#, Refusal::NoKey),
+            (r#"{"name":"find","why":"failed"}"#, Refusal::Failed),
+        ] {
+            let refused = WindowEvent::ShortcutRefused { name: "find".to_owned(), why };
+            assert_eq!(read("shortcut-refused", detail), Some(refused));
+        }
         assert_eq!(format!("{:?}", read("window-closed", r#"{"window":2}"#)), "Some(Closed { window: Window(2) })");
-        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("menu", "{}"), ("other", "{}")] {
+        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("menu", "{}"), ("shortcut", "{}"), ("other", "{}")] {
             assert_eq!(read(name, detail), None, "{name}");
         }
         assert_eq!(WindowEvent::read(&Event::Input { value: "{}" }), None);
@@ -667,5 +676,139 @@ mod menus {
         for menu in [Menu::edit(), Menu::window()] {
             assert!(menu.entries.iter().all(|entry| matches!(entry, Entry::System(_) | Entry::Separator)));
         }
+    }
+}
+
+mod keys {
+    use super::several::{acts, ask, scripts};
+    use super::*;
+    use crate::shortcuts::{Keys, Refusal, press, register, unregister};
+    use crate::windows::{Act, Happened, Windows};
+    use ui_state::events::data::Modifiers;
+    use ui_state::shortcuts::Shortcut;
+
+    const OPTION: Modifiers = Modifiers { shift: false, ctrl: false, alt: true, meta: false };
+
+    /// An app that holds Option-F as "find", and shows what it hears. A typed word is what to do.
+    struct Finder;
+
+    impl App for Finder {
+        type State = Vec<WindowEvent>;
+        type Msg = ();
+        fn update(_: &mut Self::State, _: (), _: &mut Outbox<()>) {}
+        fn on_event(heard: &mut Self::State, _: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+            heard.extend(WindowEvent::read(&event));
+            let Event::Input { value } = event else { return };
+            match value {
+                "press" => press("find"),
+                "end" => unregister("find"),
+                "open" => _ = open::<Finder>(&Config::new("Other"), start).unwrap(),
+                key => register("find", &Shortcut::new(key, OPTION)).unwrap(),
+            }
+        }
+        fn view(heard: &Self::State) -> Element {
+            let main = Node::new("main").unwrap().attr("data-on-input", "do").unwrap();
+            let main = main.attr("data-on-shortcut", "keys").unwrap();
+            Element::node(main.child(Element::text(&format!("{heard:?}"))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    fn start() -> Vec<WindowEvent> {
+        register("find", &Shortcut::new("F", OPTION)).unwrap();
+        Vec::new()
+    }
+
+    /// A finder in window 1, and the number of its shortcut.
+    fn finder() -> (Windows, u64) {
+        let config = Config::new("Finder");
+        let mut windows = Windows::new(&config, Host::new::<Finder>(&config, start));
+        acts(&mut windows);
+        ask(&mut windows, 1, "start", b"");
+        let first = acts(&mut windows);
+        let [(1, Act::Hold(number, Keys { key: 'f', held: OPTION }))] = first[..] else { panic!("{first:?}") };
+        (windows, number)
+    }
+
+    /// Types `word` in the window and says what it asked for.
+    fn say(windows: &mut Windows, window: u64, word: &str) -> Vec<(u64, Act)> {
+        let body = [[1, 0].map(u32::to_le_bytes).as_flattened(), word.as_bytes()].concat();
+        assert_eq!(ask(windows, window, "event", &body).0, 200, "{word}");
+        acts(windows)
+    }
+
+    #[test]
+    fn a_registered_shortcut_is_triggered_and_unregistered() {
+        let (mut windows, find) = finder();
+        assert_eq!(say(&mut windows, 1, "press"), [(1, Act::Press(find))]);
+        windows.pressed(find);
+        assert_eq!(scripts(&mut windows), [(1, r#"("shortcut", {"name":"find"}, false)"#.to_owned())]);
+        // What the page then sends.
+        let words = [4, 0, "shortcut".len() as u32].map(u32::to_le_bytes);
+        let body = [words.as_flattened(), b"shortcut", br#"{"name":"find"}"#].concat();
+        let (_, answer) = ask(&mut windows, 1, "event", &body);
+        assert!(answer.contains("Shortcut { name:"), "the handler ran, and the page shows it: {answer}");
+        assert_eq!(say(&mut windows, 1, "end"), [(1, Act::LetGo(find))]);
+        assert_eq!(say(&mut windows, 1, "end"), []);
+        assert_eq!(say(&mut windows, 1, "press"), []);
+        windows.pressed(find);
+        assert_eq!(acts(&mut windows), [], "a press from before it was given back");
+    }
+
+    #[test]
+    fn a_shortcut_that_is_taken_is_reported_and_can_be_asked_for_again() {
+        let (mut windows, find) = finder();
+        windows.refused(find + 1, Refusal::Failed);
+        assert_eq!(acts(&mut windows), []);
+        let mut number = find;
+        for (why, word) in [(Refusal::Taken, "taken"), (Refusal::NoKey, "no-key"), (Refusal::Failed, "failed")] {
+            windows.refused(number, why);
+            let expected = format!(r#"("shortcut-refused", {{"name":"find","why":"{word}"}}, false)"#);
+            assert_eq!(scripts(&mut windows), [(1, expected)]);
+            assert_eq!(say(&mut windows, 1, "end"), [], "there is nothing to give back");
+            let again = say(&mut windows, 1, "f");
+            let [(1, Act::Hold(new, _))] = again[..] else { panic!("{again:?}") };
+            number = new;
+        }
+    }
+
+    #[test]
+    fn a_name_has_one_shortcut_and_the_same_one_again_changes_nothing() {
+        let (mut windows, find) = finder();
+        assert_eq!(say(&mut windows, 1, "f"), []);
+        let changed = say(&mut windows, 1, "F2");
+        let [(1, Act::LetGo(old)), (1, Act::Hold(new, keys))] = changed[..] else { panic!("{changed:?}") };
+        assert_eq!((old, keys), (find, Keys { key: '\u{f705}', held: OPTION }));
+        windows.pressed(new);
+        assert_eq!(scripts(&mut windows).len(), 1);
+    }
+
+    #[test]
+    fn a_closed_window_gives_back_its_own_shortcuts() {
+        let (mut windows, find) = finder();
+        let other = say(&mut windows, 1, "open")[0].0;
+        ask(&mut windows, other, "start", b"");
+        let asked = acts(&mut windows);
+        let [(_, Act::Hold(second, _))] = asked[..] else { panic!("{asked:?}") };
+        assert_eq!(say(&mut windows, other, "press"), [(other, Act::Press(second))], "each app has its own names");
+        windows.pressed(second);
+        assert_eq!(scripts(&mut windows)[0].0, other);
+        windows.happened(other, Happened::Closed);
+        assert_eq!(acts(&mut windows)[0], (other, Act::LetGo(second)));
+        windows.pressed(find);
+        assert_eq!(scripts(&mut windows).len(), 1, "the other window's still works");
+    }
+
+    #[test]
+    fn a_shortcut_needs_a_key_and_an_app() {
+        assert_eq!(register("find", &Shortcut::new("Shift", OPTION)), Err(Error::NoSuchKey));
+        let (mut windows, _) = finder();
+        register("lost", &Shortcut::new("l", OPTION)).unwrap();
+        unregister("find");
+        press("find");
+        windows.happened(1, Happened::Focused);
+        assert_eq!(say(&mut windows, 1, "f").len(), 1, "only the window's own event");
     }
 }

@@ -1,8 +1,10 @@
-//! `windows` and `menu` in the words of `foreign::webview`. Nothing is decided here.
+//! `windows`, `menu` and `shortcuts` in the words of `foreign::webview`. Nothing is decided here.
 
 use crate::menu::{Entry, Item, Menu, System};
+use crate::shortcuts::Refusal;
 use crate::windows::{Act, Happened, Windows};
 use foreign::webview;
+use ui_state::events::data::Modifiers;
 
 /// `windows` in the words of `foreign::webview`.
 pub struct Program(pub Windows);
@@ -28,6 +30,20 @@ impl webview::Program for Program {
 
     fn chosen(&mut self, item: u64) {
         self.0.chosen(item);
+    }
+
+    fn pressed(&mut self, hotkey: u64) {
+        self.0.pressed(hotkey);
+    }
+
+    fn refused(&mut self, hotkey: u64, why: webview::hotkey::Refusal) {
+        use Refusal as To;
+        use webview::hotkey::Refusal as From;
+        self.0.refused(hotkey, match why {
+            From::Taken => To::Taken,
+            From::NoKey => To::NoKey,
+            From::Failed => To::Failed,
+        });
     }
 
     fn next(&mut self) -> Option<(u64, webview::Act)> {
@@ -63,6 +79,11 @@ impl webview::Program for Program {
                 menu: menu(tray.menu),
             })),
             From::Choose(item) => To::Choose(item),
+            From::Hold(number, keys) => {
+                To::Hold(webview::hotkey::Hotkey { number, key: keys.key, held: held(keys.held) })
+            }
+            From::LetGo(number) => To::LetGo(number),
+            From::Press(number) => To::Press(number),
         }))
     }
 }
@@ -93,13 +114,16 @@ fn entry(entry: Entry) -> webview::menu::Entry {
     }
 }
 
+fn held(held: Modifiers) -> webview::menu::Held {
+    webview::menu::Held { shift: held.shift, control: held.ctrl, option: held.alt, command: held.meta }
+}
+
 fn item(item: Item) -> webview::menu::Item {
-    let held = item.held;
     webview::menu::Item {
         number: item.number,
         label: item.label,
         key: item.key,
-        held: webview::menu::Held { shift: held.shift, control: held.ctrl, option: held.alt, command: held.meta },
+        held: held(item.held),
         enabled: item.enabled,
         checked: item.checked,
     }

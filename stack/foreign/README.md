@@ -8,7 +8,7 @@ in `test.sh`, uses no other crate, and has no dependency.
 | Module | What | Notes |
 |---|---|---|
 | `prng` (Windows only) | `process_prng(buf) -> bool` | `ProcessPrng` of `bcryptprimitives.dll`: one call fills the whole buffer; `true` unless the system says 0. An empty buffer is `true` with no call. Windows 8 or later, by the page |
-| `webview` (macOS only) | `run(app, program) -> Result<(), Error>`, `quit()` | Windows with the system's web view (AppKit and WebKit, through the Objective-C runtime). `program` answers every request of their pages, hears what happens to them and which item of a menu was chosen, and says what to do with them and with the menus (`Act`, `webview::menu`); `app.follow` says which links they may follow. The main thread only; any other gets an error |
+| `webview` (macOS only) | `run(app, program) -> Result<(), Error>`, `quit()` | Windows with the system's web view (AppKit and WebKit, through the Objective-C runtime). `program` answers every request of their pages, hears what happens to them, which item of a menu was chosen and which shortcut of the whole system was pressed (`webview::hotkey`, through Carbon, which is loaded when the first is asked for), and says what to do with them and with the menus (`Act`, `webview::menu`); `app.follow` says which links they may follow. The main thread only; any other gets an error |
 
 On any other system the crate is empty.
 

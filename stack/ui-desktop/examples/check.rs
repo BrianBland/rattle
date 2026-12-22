@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use ui::element::{Element, Node};
 use ui_desktop::menu::{self, Item, Menu, Tray};
-use ui_desktop::{Config, Window, WindowEvent};
+use ui_desktop::{Config, Window, WindowEvent, shortcuts};
 use ui_state::events::data::Modifiers;
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
@@ -23,6 +23,7 @@ struct State {
     panel: Option<Window>,
     heard: Vec<String>,
     chosen: Vec<String>,
+    pressed: Vec<String>,
     _owned: Option<Owned>,
 }
 
@@ -79,6 +80,25 @@ impl App for Check {
                 menu::set_tray(Some(Tray::new("Check", tray).image(b"not an image")));
             }
             ("choose", Event::Input { value }) => menu::choose(value),
+            ("keys", Event::Input { value: "register" }) => {
+                shortcuts::register("go", &rare("F19")).unwrap();
+                shortcuts::register("twice", &rare("F19")).unwrap();
+                shortcuts::register("letter", &rare("k")).unwrap();
+                shortcuts::register("absent", &rare("字")).unwrap();
+                shortcuts::register("held", &rare("F18")).unwrap();
+            }
+            ("keys", Event::Input { value: "press" }) => ["go", "twice", "letter", "held"].into_iter().for_each(shortcuts::press),
+            ("keys", Event::Input { .. }) => {
+                shortcuts::unregister("go");
+                shortcuts::press("go");
+                shortcuts::register("twice", &rare("F19")).unwrap();
+                shortcuts::press("twice");
+            }
+            ("shortcut", event) => state.pressed.push(match WindowEvent::read(&event) {
+                Some(WindowEvent::Shortcut { name }) => name,
+                Some(WindowEvent::ShortcutRefused { name, why }) => format!("{name}:{why:?}"),
+                other => panic!("{other:?}"),
+            }),
             ("menu", event) => match WindowEvent::read(&event) {
                 Some(WindowEvent::Menu { item }) => state.chosen.push(item),
                 other => panic!("{other:?}"),
@@ -118,7 +138,7 @@ impl App for Check {
         let shown = format!("{} {} {} {}{}", state.clicks, state.name, state.saved, state.script, state.second);
         let heard = [
             ("data-on-window-message", "window"), ("data-on-window-closed", "window"), ("data-on-menu", "menu"),
-            ("data-on-sum", "sum"),
+            ("data-on-sum", "sum"), ("data-on-shortcut", "shortcut"), ("data-on-shortcut-refused", "shortcut"),
         ];
         node("main", &heard, vec![
             node("button", &[("id", "add"), ("data-on-click", "add")], vec![Element::text("Add")]),
@@ -128,6 +148,8 @@ impl App for Check {
             node("p", &[("id", "heard")], vec![Element::text(&state.heard.join(" "))]),
             node("input", &[("id", "choose"), ("data-on-input", "choose")], vec![]),
             node("p", &[("id", "chosen")], vec![Element::text(&state.chosen.join(" "))]),
+            node("input", &[("id", "keys"), ("data-on-input", "keys")], vec![]),
+            node("p", &[("id", "pressed")], vec![Element::text(&state.pressed.join(" "))]),
             node("form", &[("data-on-submit", "save"), ("action", "/gone")], vec![
                 node("input", &[("id", "name"), ("data-on-input", "name")], vec![]),
                 node("button", &[("id", "save")], vec![Element::text("Save")]),
@@ -135,6 +157,33 @@ impl App for Check {
             node("input", &[("id", "report"), ("data-on-input", "report")], vec![]),
             node("output", &[], vec![Element::text(&shown)]),
         ])
+    }
+
+    fn message(_: &str) -> Option<()> {
+        None
+    }
+}
+
+/// Keys that nobody has a use for.
+fn rare(key: &str) -> Shortcut {
+    Shortcut::new(key, Modifiers { shift: true, ctrl: true, alt: true, meta: true })
+}
+
+/// Another program, which holds one of the shortcuts that `Check` wants. It says so once it has it.
+struct Holder;
+
+impl App for Holder {
+    type State = ();
+    type Msg = ();
+
+    fn update(_: &mut (), _: (), _: &mut Outbox<()>) {}
+
+    fn on_event(_: &mut (), _: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+        println!("{:?}", WindowEvent::read(&event).unwrap());
+    }
+
+    fn view(_: &()) -> Element {
+        node("main", &[("data-on-shortcut", "shortcut"), ("data-on-shortcut-refused", "shortcut")], vec![])
     }
 
     fn message(_: &str) -> Option<()> {
@@ -262,6 +311,16 @@ async function first() {
     check(chosen(), "grow deep", "an item that is not enabled does nothing");
     type("choose", "tray");
     await until(() => chosen() === "grow deep tray", "an item of the tray icon's menu");
+    // Shortcuts for the whole system. This program is not in front, and another one holds the last of them.
+    const pressed = () => $("pressed").textContent;
+    type("keys", "register");
+    await until(() => pressed().includes("held"), "a shortcut that cannot be had is reported");
+    check(pressed(), "twice:Taken absent:NoKey held:Taken", "which shortcuts were refused");
+    type("keys", "press");
+    await until(() => pressed().endsWith("letter"), "a pressed shortcut reaches its handler");
+    type("keys", "give one back");
+    await until(() => pressed().endsWith("twice"), "a shortcut that was given back can be had again");
+    check(pressed(), "twice:Taken absent:NoKey held:Taken go letter twice", "what was pressed");
     $("open").click();
     await until(() => $("heard").textContent.includes("closed"), "the second window opens and closes");
     check($("heard").textContent, "up kept closed", "what the first window heard of the second");
@@ -313,6 +372,13 @@ if (window === window.top) try {
 "#;
 
 fn main() {
+    if std::env::args().any(|word| word == "--hold") {
+        let start = || {
+            shortcuts::register("held", &rare("F18")).unwrap();
+            shortcuts::press("held");
+        };
+        return ui_desktop::run::<Holder>(&Config::new("Holder").visible(false), start).unwrap();
+    }
     let show = std::env::args().any(|word| word == "--show");
     let config = Config::new("Check")
         .visible(show)

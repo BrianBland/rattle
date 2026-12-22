@@ -12,6 +12,7 @@
 //! Every Objective-C object here is used on the main thread only: `run` refuses any other thread, and AppKit
 //! and WebKit call the methods below on the main thread.
 
+pub mod hotkey;
 pub mod menu;
 
 use std::cell::{Cell, RefCell};
@@ -76,6 +77,12 @@ pub enum Act {
     Icon(Option<menu::Icon>),
     /// Choose the item with this number, as a click on it would.
     Choose(u64),
+    /// Have a shortcut work while another program is in front. This and the two below are the program's too.
+    Hold(hotkey::Hotkey),
+    /// End the shortcut with this number.
+    LetGo(u64),
+    /// Do what a press of the shortcut with this number does.
+    Press(u64),
 }
 
 /// What happened to a window.
@@ -100,6 +107,10 @@ pub trait Program {
     fn happened(&mut self, window: u64, what: Happened);
     /// The user chose the menu item with this number.
     fn chosen(&mut self, item: u64);
+    /// The user pressed the shortcut with this number, in whatever program.
+    fn pressed(&mut self, hotkey: u64);
+    /// `Act::Hold` did nothing for the shortcut with this number.
+    fn refused(&mut self, hotkey: u64, why: hotkey::Refusal);
     /// The next thing to do, until there is nothing left. Asked after every call above, once the window has
     /// its answer.
     fn next(&mut self) -> Option<(u64, Act)>;
@@ -608,6 +619,14 @@ fn perform(window: u64, act: Act) {
             Act::Open(new) => return open(window, new),
             Act::Icon(icon) => return menu::icon(icon.as_ref(), shared.visible, shared.delegate),
             Act::Choose(item) => return menu::choose(*item),
+            Act::Hold(new) => {
+                if let Err(why) = hotkey::hold(new) {
+                    program(|program| program.refused(new.number, why));
+                }
+                return;
+            }
+            Act::LetGo(old) => return hotkey::let_go(|number| number == *old),
+            Act::Press(number) => return hotkey::press(*number),
             _ => {}
         }
     }
@@ -623,7 +642,7 @@ fn perform(window: u64, act: Act) {
     // given back there lasts until the pool is popped, so `shown` is live until this returns.
     unsafe {
         match act {
-            Act::Open(_) | Act::Bar(_) | Act::Icon(_) | Act::Choose(_) => {}
+            Act::Open(_) | Act::Bar(_) | Act::Icon(_) | Act::Choose(_) | Act::Hold(_) | Act::LetGo(_) | Act::Press(_) => {}
             Act::Title(title) => _ = send_id(shown, sel(c"setTitle:"), string(&title)),
             Act::Size(x, y) => _ = send_point(shown, sel(c"setContentSize:"), Point { x, y }),
             Act::Position(x, y) => {
@@ -702,6 +721,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
             send(open.shown, sel(c"release"));
         }
         menu::icon(None, false, null_mut());
+        hotkey::let_go(|_| true);
         send_id(shared, sel(c"setDelegate:"), null_mut());
         objc_autoreleasePoolPop(pool);
     }

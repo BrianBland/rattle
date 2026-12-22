@@ -3,7 +3,7 @@
 
 #[cfg(target_os = "macos")]
 mod webview {
-    use crate::webview::{Act, App, Error, Follow, Happened, Program, Request, Response, quit, run};
+    use crate::webview::{Act, App, Error, Follow, Happened, Program, Request, Response, hotkey, quit, run};
 
     struct Owner(#[allow(dead_code)] std::sync::Arc<()>);
 
@@ -13,6 +13,8 @@ mod webview {
         }
         fn happened(&mut self, _: u64, _: Happened) {}
         fn chosen(&mut self, _: u64) {}
+        fn pressed(&mut self, _: u64) {}
+        fn refused(&mut self, _: u64, _: hotkey::Refusal) {}
         fn next(&mut self) -> Option<(u64, Act)> {
             None
         }
