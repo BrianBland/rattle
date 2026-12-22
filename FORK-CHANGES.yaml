@@ -125,7 +125,7 @@ files:
   - {"path": "antt/docs/images/example-dark.svg", "change": "edited", "why": "The `Bag` example in the form `antt fmt` writes (#135)"}
   - {"path": "antt/docs/images/example-light.svg", "change": "edited", "why": "The `Bag` example in the form `antt fmt` writes (#135)"}
   - {"path": "antt/docs/primer/src/Snippets.antt", "change": "edited", "why": "Drop three unused imports (#132)"}
-  - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122)"}
+  - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122); a proof that was copied along with its sources is checked against the copy too"}
   - {"path": "rattle/logic/floats/antt-project.json", "change": "edited", "why": "Enable the `char` and `string` extensions its mounted libraries use (#131)"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
   - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227); an error for a `PartialOrd` that is derived before `Ord`"}
@@ -604,3 +604,9 @@ files:
   - {"path": "rattle/compiler/proving/statements/src/data/clones.rt", "change": "edited", "why": "Whether a derived `clone` copies is read from its impl"}
   - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "`dbg!`'s own variable can't be read as the caller's item of that name"}
   - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "A silent format borrows the names that its string captures"}
+  - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "A proof records the path that it is written at"}
+  - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "The check of a copied proof asks for the current folder"}
+  - {"path": "rattle/compiler/cli/specs/Allows.antt", "change": "edited", "why": "`disk::absolute` asks for the current folder"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`absolute`"}
+  - {"path": "rattle/compiler/cli/src/paths.rt", "change": "edited", "why": "`copied_roots` and `moved`"}
+  - {"path": "rattle/tests/prover/recorded.sh", "change": "edited", "why": "Cases for a tree that is copied"}
