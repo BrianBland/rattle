@@ -48,7 +48,7 @@ python3 tools/library.py KERNEL       # antt/lib, against antt-core
 python3 tools/library_mutants.py KERNEL COUNT SEED FILE...   # wrong versions of a library's items
 python3 tools/closures.py KERNEL FOLDER FILE.antt...   # modules with all that they rest on, one library
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
-python3 tools/controls.py BUILD       # plants each of 530 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 536 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -58,18 +58,19 @@ was added), one for each file that is not accepted by all.
 | | Files | Agrees: yes | Agrees: no | `unsupported` | Wrong no | Wrong yes |
 |---|---:|---:|---:|---:|---:|---:|
 | AnTT's fixtures and judge tests | 2,296 | 1,115 | 1,179 | 2 | 0 | 0 |
-| `tests/` | 326 | 70 | 256 | 0 | 0 | 0 |
+| `tests/` | 337 | 72 | 265 | 0 | 0 | 0 |
 | Mutants | 25,247 | 3,513 | 21,715 | 19 | 0 | 0 |
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 
-`controls.py` catches 517 of its 530 planted faults. The thirteen survivors change no answer:
+`controls.py` catches 522 of its 536 planted faults. The fourteen survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
 - The same holds of four faults in the comparison of two `cap`: their argument is one neutral term, whose type gives the composite.
 - Three wrong parts of a `vin` or a `box` that a Kan rule builds are never read: at the face where such a part counts, the type is another, and `coe` or `hcom` is computed anew there.
 - A β step that also opened a cube would meet none, since a cube has no function's type. (The proof of `src/steps.rt` does see this one.)
+- Typing need not count a constructor's fields, since the walk before it does.
 - An item that `--library` refuses could stay in the tables, since its name is taken back and nothing else leads to it.
 
 `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
@@ -126,6 +127,10 @@ each of these operations, in any type with a zero and a successor, and `src/nume
 27 tests of `tests/native` one equation of a module is wrong; there the module's value is taken and not the machine's.
 
 A number of more than 64 bits is `unsupported`.
+
+This part had a wrong yes, which no fixture showed. A literal took its constructors by name, and only the reader counted a constructor's fields. So over a module of one's own whose `suc` also
+has a dimension, `\nat 1` left that dimension out, and a closed proof of the empty type followed. The walk over each term now counts the fields, as `raw-terms.md` asks
+(`ConstructorArity`), and `tests/native/reject/AProofOfTheEmptyTypeFromANumeral` is that proof.
 
 ## A library
 

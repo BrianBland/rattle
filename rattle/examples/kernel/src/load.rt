@@ -209,7 +209,8 @@ impl Kernel {
             let suc = self.constructors.len() - 1;
             let sort = self.constructors[suc].sort;
             // by position, as the literals are by name: a sort of another shape has no equations
-            if self.constructors[suc].fields.len() == 1 && self.constructors[suc - 1].fields.len() == 0 && self.constructors[suc - 1].sort == sort {
+            let is_simple = self.is_simple(&node(Term::Sort(sort, Vec::new())));
+            if is_simple && self.at_fields(suc as u32, 1).is_ok() && self.at_fields(suc as u32 - 1, 0).is_ok() && self.constructors[suc - 1].sort == sort {
                 self.numbers = Some(Numbers { sort, zero: suc as u32 - 1, suc: suc as u32 });
             }
         }

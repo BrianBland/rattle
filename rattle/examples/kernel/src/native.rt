@@ -320,10 +320,10 @@ impl Kernel {
             return Ok(());
         };
         let mut arithmetic = None;
-        if let (Some(numbers), 2, true) = (self.numbers, arity, self.is_over_numbers(last)) {
+        if let (Some(numbers), 2, true) = (self.numbers, arity, self.takes_numbers(last, 2, name != "compare")) {
             let helper = match helper {
-                Some(d) => Some(node(Term::Def(d, Vec::new()))),
-                None => None,
+                Some(d) if self.takes_numbers(d as usize, if name == "◌/◌" || name == "◌%◌" { 4 } else { 2 }, true) => Some(node(Term::Def(d, Vec::new()))),
+                _ => None,
             };
             for clause in clauses(&[], &phi) {
                 self.assumed = clause;
@@ -335,14 +335,29 @@ impl Kernel {
         Ok(())
     }
 
-    /// Whether the definition's type begins `ℕ → ℕ →`.
-    fn is_over_numbers(&self, d: usize) -> bool {
+    /// Whether the definition has no level and takes n numbers, and then is a number or, if it need not be, an element of another simple sort.
+    fn takes_numbers(&self, d: usize, n: usize, is_number: bool) -> bool {
         let Some(numbers) = self.numbers else {
             return false;
         };
         let is_nat = |a: &T| matches!(&a.term, Term::Sort(s, _) if *s == numbers.sort);
-        match &self.definitions[d].ty.term {
-            Term::Pi(a, rest) if is_nat(a) => matches!(&rest.term, Term::Pi(b, _) if is_nat(b)),
+        let mut ty = self.definitions[d].ty.clone();
+        for _ in 0..n {
+            ty = match &ty.term {
+                Term::Pi(a, rest) if is_nat(a) => rest.clone(),
+                _ => return false,
+            };
+        }
+        self.definitions[d].levels == 0 && if is_number { is_nat(&ty) } else { self.is_simple(&ty) }
+    }
+
+    /// Whether the term is a sort of a declaration that has no level, no parameter and no index.
+    pub fn is_simple(&self, ty: &T) -> bool {
+        match &ty.term {
+            Term::Sort(s, _) => {
+                let data = self.data_of(*s);
+                data.levels == 0 && data.params == 0 && self.sorts[*s as usize].indices.len() == 0
+            }
             _ => false,
         }
     }
@@ -362,8 +377,8 @@ impl Kernel {
         let mut ty = ty.clone();
         loop {
             ty = match &ty.clone().term {
-                Term::Pi(a, b) if matches!(&a.term, Term::Sort(_, _)) => b.clone(),
-                Term::Sort(_, _) if n > 0 => return Some(n),
+                Term::Pi(a, b) if self.is_simple(a) => b.clone(),
+                _ if n > 0 && self.is_simple(&ty) => return Some(n),
                 _ => return None,
             };
             n += 1;

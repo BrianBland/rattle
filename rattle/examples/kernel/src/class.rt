@@ -70,6 +70,16 @@ impl Kernel {
         if levels.len() == wanted { Ok(()) } else { Err(Fault::No("LevelArity")) }
     }
 
+    /// Whether the constructor makes a term of n fields. One with dimensions makes none: it is a constant, which is applied (raw-terms.md).
+    pub fn at_fields(&self, c: u32, n: usize) -> Result<(), Fault> {
+        // a constructor of the declaration that is being checked is not there yet, nor is a sort
+        if c as usize >= self.constructors.len() {
+            return Err(Fault::No("UnknownData"));
+        }
+        let constructor = &self.constructors[c as usize];
+        if constructor.dimensions == 0 && constructor.fields.len() == n { Ok(()) } else { Err(Fault::No("ConstructorArity")) }
+    }
+
     fn walk_under(&self, binders: &mut Vec<Class>, class: Class, n: usize, t: &T, place: Place) -> Result<(), Fault> {
         for _ in 0..n {
             binders.push(class);
@@ -187,20 +197,15 @@ impl Kernel {
             }
             Term::Proj(t, _) | Term::In(t) | Term::Out(t) => self.walk(binders, t, Place::Term),
             Term::Con(c, fields) => {
-                // a constructor of the declaration that is being checked is not there yet, nor is a sort
-                if *c as usize >= self.constructors.len() {
-                    return Err(Fault::No("UnknownData"));
-                }
+                self.at_fields(*c, fields.len())?;
                 for field in fields {
                     self.walk(binders, field, Place::Term)?;
                 }
                 Ok(())
             }
             Term::Number(zero, suc, _) => {
-                if *zero as usize >= self.constructors.len() || *suc as usize >= self.constructors.len() {
-                    return Err(Fault::No("UnknownData"));
-                }
-                Ok(())
+                self.at_fields(*zero, 0)?;
+                self.at_fields(*suc, 1)
             }
             Term::Ext(n, a, rows) => {
                 let n = *n as usize;
@@ -276,6 +281,9 @@ impl Kernel {
             Term::PathCon(c, levels) => {
                 if *c as usize >= self.constructors.len() {
                     return Err(Fault::No("UnknownData"));
+                }
+                if self.constructors[*c as usize].dimensions == 0 {
+                    return Err(Fault::No("ConstructorArity"));
                 }
                 self.at_arity(self.data_of(self.constructors[*c as usize].sort).levels, levels)
             }

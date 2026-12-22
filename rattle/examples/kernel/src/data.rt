@@ -473,6 +473,7 @@ impl Kernel {
 
     /// N2: `c x̄` against a type in head form.
     pub fn check_constructor_term(&mut self, constructor: u32, fields: &[T], ty: &T) -> Result<(), Fault> {
+        self.at_fields(constructor, fields.len())?;
         let Some((s, levels, arguments)) = self.sort_instance(ty) else {
             return Err(Fault::No("ExpectedDataType"));
         };
