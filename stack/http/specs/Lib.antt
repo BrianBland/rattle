@@ -15,3 +15,7 @@ pub mod FieldLines
 pub mod HostLemmas
 pub mod HostRule
 pub mod HeadReads
+pub mod Framing
+pub mod Clean
+pub mod Examples
+pub mod FramingLemmas

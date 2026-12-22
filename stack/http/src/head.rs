@@ -12,7 +12,8 @@ pub struct Line {
 }
 
 /// What `read` finds: the method is `0..method_end`, the target `target_start..target_end`, then the version and the
-/// field lines. `used` is the length of the head, its blank line included.
+/// field lines. The body is chunked, or `length` bytes long (0 when it is chunked). `used` is the length of the head,
+/// its blank line included.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
     pub method_end: usize,
@@ -21,6 +22,8 @@ pub struct Read {
     pub major: u8,
     pub minor: u8,
     pub fields: Vec<Line>,
+    pub chunked: bool,
+    pub length: u64,
     pub used: usize,
 }
 
@@ -285,8 +288,109 @@ fn host_rule(text: &[u8], major: u8, minor: u8, fields: &[Line]) -> bool {
     host_rule(text, major, minor, &fields[1..])
 }
 
+/// Whether `text[at..end]` is `lit[k..]` when its letters are in lower case.
+fn ci_eq(text: &[u8], at: usize, end: usize, lit: &[u8], k: usize) -> bool {
+    if at == end {
+        return k == lit.len();
+    }
+    if k == lit.len() {
+        return false;
+    }
+    if lower_byte(text[at]) != lit[k] {
+        return false;
+    }
+    ci_eq(text, at + 1, end, lit, k + 1)
+}
+
+/// Whether a field is named `Transfer-Encoding`, in any case.
+fn is_coding_name(text: &[u8], line: &Line) -> bool {
+    ci_eq(text, line.start, line.name_end, b"transfer-encoding", 0)
+}
+
+/// Whether a field is named `Content-Length`, in any case.
+fn is_length_name(text: &[u8], line: &Line) -> bool {
+    ci_eq(text, line.start, line.name_end, b"content-length", 0)
+}
+
+/// Whether the value of a field is `chunked`, in any case.
+fn is_chunked_value(text: &[u8], line: &Line) -> bool {
+    ci_eq(text, line.value_start, line.value_end, b"chunked", 0)
+}
+
+/// The number that the digits of `text[at..end]` write after `acc`, if they are digits and it fits in 64 bits.
+fn number_from(text: &[u8], at: usize, end: usize, acc: u64) -> Option<u64> {
+    if at == end {
+        return Some(acc);
+    }
+    let b = text[at];
+    if !is_digit(b) {
+        return None;
+    }
+    let d = (b - b'0') as u64;
+    if acc > (18446744073709551615 - d) / 10 {
+        return None;
+    }
+    number_from(text, at + 1, end, acc * 10 + d)
+}
+
+/// The value of a field as a number: one digit or more, and it fits in 64 bits.
+fn field_number(text: &[u8], line: &Line) -> Option<u64> {
+    if line.value_start == line.value_end {
+        return None;
+    }
+    number_from(text, line.value_start, line.value_end, 0)
+}
+
+/// What the `Content-Length` fields say: whether there is one, and the length that all of them give. `None` if one is
+/// not a number, or two give different lengths.
+fn content_length(text: &[u8], fields: &[Line]) -> Option<(bool, u64)> {
+    if fields.is_empty() {
+        return Some((false, 0));
+    }
+    let line = fields[0];
+    let Some(rest) = content_length(text, &fields[1..]) else { return None };
+    if !is_length_name(text, &line) {
+        return Some(rest);
+    }
+    let Some(n) = field_number(text, &line) else { return None };
+    if rest.0 && rest.1 != n {
+        return None;
+    }
+    Some((true, n))
+}
+
+/// What the `Transfer-Encoding` fields say: 0 for none, 1 for exactly one that is `chunked`, 2 for anything else.
+fn coding_state(text: &[u8], fields: &[Line]) -> u8 {
+    if fields.is_empty() {
+        return 0;
+    }
+    let line = fields[0];
+    let rest = coding_state(text, &fields[1..]);
+    if !is_coding_name(text, &line) {
+        return rest;
+    }
+    if rest != 0 {
+        return 2;
+    }
+    if is_chunked_value(text, &line) { 1 } else { 2 }
+}
+
+/// Where the body ends (RFC 9112 section 6.3): chunked, or this many bytes. A request that has two readings of it, or
+/// a `Transfer-Encoding` that is not a lone `chunked` of HTTP/1.1, or a `Content-Length` with it, has none.
+fn framing(text: &[u8], major: u8, minor: u8, fields: &[Line]) -> Option<(bool, u64)> {
+    let Some(counted) = content_length(text, fields) else { return None };
+    let state = coding_state(text, fields);
+    if state == 0 {
+        return Some((false, counted.1));
+    }
+    if state == 1 && !counted.0 && major == 1 && minor == 1 {
+        return Some((true, 0));
+    }
+    None
+}
+
 /// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a
-/// target that starts with `/`, at most `limit` field lines).
+/// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
 pub fn read(text: &[u8], limit: usize) -> Option<Read> {
     let method_end = tchar_end(text, 0);
     if method_end == 0 || !byte_at(text, method_end, SPACE) {
@@ -307,7 +411,8 @@ pub fn read(text: &[u8], limit: usize) -> Option<Read> {
     if text[target_start] != b'/' || major != 1 || minor > 1 || !host_rule(text, major, minor, &fields) {
         return None;
     }
-    Some(Read { method_end, target_start, target_end, major, minor, fields, used })
+    let Some((chunked, length)) = framing(text, major, minor, &fields) else { return None };
+    Some(Read { method_end, target_start, target_end, major, minor, fields, chunked, length, used })
 }
 // END src/head.rt
 

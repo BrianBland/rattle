@@ -1,0 +1,230 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Framings ⦃this_target : ThisTarget⦄ where
+
+from Rattle.head.crate.needs use
+    ci_eq-returns-goal, ci_eq-returns-then-at-end-goal, ci_eq-returns-then-k-len-goal,
+    ci_eq-returns-then-lower_byte-lit-goal, coding_state-coding_state-rest-requires-goal,
+    coding_state-is_chunked_value-requires-goal, coding_state-is_coding_name-requires-goal,
+    coding_state-returns-clause-unnamed-2-goal, coding_state-returns-then-is_empty-goal,
+    coding_state-returns-then-not-is_coding_name-clause-unnamed-2-goal,
+    coding_state-returns-then-not-is_coding_name-goal, content_length-content_length-rest-requires-goal,
+    content_length-field_number-n-requires-goal, content_length-is_length_name-requires-goal,
+    content_length-returns-goal, content_length-returns-then-is_empty-goal,
+    content_length-returns-then-not-is_length_name-goal, field_number-returns-goal,
+    number_from-returns-clause-unnamed-2-goal, number_from-returns-goal,
+    number_from-returns-then-at-end-clause-unnamed-2-goal, number_from-returns-then-at-end-goal,
+    read-framing-chunked-requires-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.head.specs.FieldLine use field_of
+from Rattle.head.specs.FieldLines use fields_of
+from Rattle.head.specs.Framing use
+    Counted, IsNumber, ci_equal, chunked, content_length as length_name, counted_more, decimal_from, is_number_of,
+    lone_chunked, transfer_encoding as coding_name, values_of, values_skip, values_take
+from Rattle.head.specs.FramingLemmas use ci_cons, ci_differs, ci_end, ci_lit_done, window_next
+from Rattle.head.specs.Grammar use Field, is_digit
+from Rattle.head.specs.Host use all_digits, lower
+from Rattle.head.specs.HostRule use all_ok, head_tail, line_ok, line_ok_facts
+from Rattle.head.types use Line
+from native.List use drop, get_elem?, length, length-drop, length-eq-zero_iff, length-take, take
+from std.Path use ap, subst, sym, ◌∙◌
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Option use none, some
+-- the imports above
+
+abbrev decode : (T : List ℕ) (l : Line) → Field
+decode T l = field_of T l.start l.name_end l.value_start l.value_end
+abbrev okline : (T : List ℕ) (l : Line) → Bool
+okline T l = line_ok T l.start l.name_end l.value_start l.value_end
+
+-- ---- ci_eq
+pub ci_eq-returns-then-at-end {𝓁} : ci_eq-returns-then-at-end-goal {𝓁}
+ci_eq-returns-then-at-end known =
+    ci_end known.args.lit.now known.args.text.now known.args.k known.args.at known.args.end known.len.result
+      known.if-at-end.is known.len.ensures.value
+      (omega only (known.requires.unnamed-3, known.len.ensures.value))
+pub ci_eq-returns-then-k-len {𝓁} : ci_eq-returns-then-k-len-goal {𝓁}
+ci_eq-returns-then-k-len known =
+    ci_lit_done known.args.lit.now known.args.text.now known.args.k known.args.at known.args.end
+      (omega only (known.if-k-len.is, known.len-2.ensures.value))
+      (omega only (known.requires.unnamed-1, known.if-at-end.is)) known.requires.unnamed-2
+pub ci_eq-returns-then-lower_byte-lit {𝓁} : ci_eq-returns-then-lower_byte-lit-goal {𝓁}
+ci_eq-returns-then-lower_byte-lit known =
+    ci_differs known.args.lit.now known.args.text.now known.args.k known.args.at known.args.end
+      known.element-text.value known.element-lit.value
+      (omega only (known.requires.unnamed-1, known.if-at-end.is)) known.element-text.is known.element-lit.is
+      (λ same. known.if-lower_byte-lit.is (known.lower_byte.ensures.value ∙ same))
+pub ci_eq-returns {𝓁} : ci_eq-returns-goal {𝓁}
+ci_eq-returns known =
+    known.ci_eq.ensures.value
+      ∙ sym (ci_cons known.args.lit.now known.args.text.now known.args.k known.args.at known.args.end
+          known.element-text.value known.element-lit.value
+          (omega only (known.requires.unnamed-1, known.if-at-end.is)) known.element-text.is known.element-lit.is
+          (sym known.lower_byte.ensures.value ∙ known.if-lower_byte-lit.is))
+
+-- ---- number_from
+pub number_from-returns-then-at-end {𝓁} : number_from-returns-then-at-end-goal {𝓁}
+unfolding decimal_from all_digits
+number_from-returns-then-at-end known n r =
+    let e0 : known.args.end - known.args.at ≡ 0 = omega only known.if-at-end.is in
+    rw e0 (cc only r)
+pub number_from-returns-then-at-end-clause-unnamed-2 {𝓁} : number_from-returns-then-at-end-clause-unnamed-2-goal {𝓁}
+unfolding decimal_from all_digits
+number_from-returns-then-at-end-clause-unnamed-2 known n r =
+    let e0 : known.args.end - known.args.at ≡ 0 = omega only known.if-at-end.is in
+    rw e0 refl
+pub number_from-returns {𝓁} : number_from-returns-goal {𝓁}
+unfolding decimal_from
+number_from-returns known n r =
+    let w = window_next known.args.text.now known.args.at known.args.end known.element-text.value
+        (omega only (known.requires.unnamed-1, known.if-at-end.is)) known.element-text.is in
+    rw w (rw known.d.is at (known.number_from.ensures.value n r))
+pub number_from-returns-clause-unnamed-2 {𝓁} : number_from-returns-clause-unnamed-2-goal {𝓁}
+unfolding all_digits
+number_from-returns-clause-unnamed-2 known n r =
+    let w = window_next known.args.text.now known.args.at known.args.end known.element-text.value
+        (omega only (known.requires.unnamed-1, known.if-at-end.is)) known.element-text.is in
+    let isd : is_digit known.element-text.value ≡ true = sym (rw known.if-not-is_digit.is at known.is_digit.ensures.value) in
+    let rest = known.number_from.ensures.unnamed-2 n r in
+    rw w (grind only (isd, rest))
+pub field_number-returns {𝓁} : field_number-returns-goal {𝓁}
+field_number-returns known n r =
+    let T = known.args.text.now in
+    let l = known.args.line.now in
+    let len : length (take (l.value_end - l.value_start) (drop l.value_start T)) ≡ l.value_end - l.value_start =
+        omega only (length-take (l.value_end - l.value_start) (drop l.value_start T), length-drop l.value_start T,
+            known.requires.unnamed-1, known.requires.unnamed-2) in
+    let more : 0 < length (take (l.value_end - l.value_start) (drop l.value_start T)) =
+        omega only (len, known.if-value_start-value_end.is, known.requires.unnamed-1) in
+    (is_number_of _ more (known.number_from.ensures.unnamed-2 n r), known.number_from.ensures.value n r)
+
+-- ---- content_length
+pub content_length-returns-then-is_empty {𝓁} : content_length-returns-then-is_empty-goal {𝓁}
+unfolding fields_of values_of
+content_length-returns-then-is_empty known p r =
+    let empty : known.args.fields.now ≡ [] =
+        (length-eq-zero_iff known.args.fields.now).0 (grind only (known.is_empty.ensures.value, known.if-is_empty.is)) in
+    let e0 : p.0 ≡ false = cc only r in
+    let e1 : p.1 ≡ 0 = cc only r in
+    rw empty (e0, e1)
+pub content_length-content_length-rest-requires {𝓁} : content_length-content_length-rest-requires-goal {𝓁}
+content_length-content_length-rest-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    rw known.checked_subslice.ensures.picks ht.2
+pub content_length-is_length_name-requires {𝓁} : content_length-is_length_name-requires-goal {𝓁}
+content_length-is_length_name-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    let facts = line_ok_facts known.args.text.now _ _ _ _ ht.1 in
+    record { unnamed-1 = facts.0; unnamed-2 = facts.1 }
+pub content_length-field_number-n-requires {𝓁} : content_length-field_number-n-requires-goal {𝓁}
+content_length-field_number-n-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    let facts = line_ok_facts known.args.text.now _ _ _ _ ht.1 in
+    record { unnamed-1 = facts.2; unnamed-2 = facts.3 }
+pub content_length-returns-then-not-is_length_name {𝓁} : content_length-returns-then-not-is_length_name-goal {𝓁}
+unfolding fields_of
+content_length-returns-then-not-is_length_name known p r =
+    let T = known.args.text.now in
+    let x = known.element-fields.value in
+    let ht = head_tail known.args.fields.now x (okline T) known.element-fields.is known.requires in
+    let skip : ci_equal length_name (take (x.name_end - x.start) (drop x.start T)) ≡ false =
+        sym (rw known.if-not-is_length_name.is at known.is_length_name.ensures.value) in
+    let same : known.in-Some.field-0 ≡ p = cc only r in
+    let rest = rw same at (rw known.checked_subslice.ensures.picks at
+        (known.content_length-rest.ensures.value known.in-Some.field-0 known.in-Some.is)) in
+    subst (λ L. Counted (values_of length_name (fields_of L (decode T))) p.0 p.1) (sym ht.0)
+      (rw (values_skip length_name (decode T x) (fields_of (drop 1 known.args.fields.now) (decode T)) skip) rest)
+pub content_length-returns {𝓁} : content_length-returns-goal {𝓁}
+unfolding fields_of
+content_length-returns known p r =
+    let T = known.args.text.now in
+    let x = known.element-fields.value in
+    let ht = head_tail known.args.fields.now x (okline T) known.element-fields.is known.requires in
+    let named : ci_equal length_name (take (x.name_end - x.start) (drop x.start T)) ≡ true =
+        sym (rw known.if-not-is_length_name.is at known.is_length_name.ensures.value) in
+    let rest = rw known.checked_subslice.ensures.picks at
+        (known.content_length-rest.ensures.value known.in-Some.field-0 known.in-Some.is) in
+    let num = known.field_number-n.ensures.value known.in-Some-field_number.field-0 known.in-Some-field_number.is in
+    let e0 : p.0 ≡ true = cc only r in
+    let e1 : p.1 ≡ known.in-Some-field_number.field-0 = cc only r in
+    let agree : (known.in-Some.field-0.0 ≡ true → known.in-Some.field-0.1 ≡ known.in-Some-field_number.field-0) =
+        elim known.not-then-rest.branch [
+        | inl way ↦ λ h. absurd (cc only (h, way.if-rest.is))
+        | inr way ↦ λ h. way.if-rest-n.is
+        ] in
+    let more = counted_more (decode T x).value (values_of length_name (fields_of (drop 1 known.args.fields.now) (decode T)))
+        known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some-field_number.field-0 rest agree num in
+    subst (λ L. Counted (values_of length_name (fields_of L (decode T))) p.0 p.1) (sym ht.0)
+      (rw (values_take length_name (decode T x) (fields_of (drop 1 known.args.fields.now) (decode T)) named, e0, e1) more)
+
+-- ---- coding_state
+pub coding_state-returns-then-is_empty {𝓁} : coding_state-returns-then-is_empty-goal {𝓁}
+unfolding fields_of values_of
+coding_state-returns-then-is_empty known r =
+    let empty : known.args.fields.now ≡ [] =
+        (length-eq-zero_iff known.args.fields.now).0 (grind only (known.is_empty.ensures.value, known.if-is_empty.is)) in
+    rw empty refl
+pub coding_state-coding_state-rest-requires {𝓁} : coding_state-coding_state-rest-requires-goal {𝓁}
+coding_state-coding_state-rest-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    rw known.checked_subslice.ensures.picks ht.2
+pub coding_state-is_coding_name-requires {𝓁} : coding_state-is_coding_name-requires-goal {𝓁}
+coding_state-is_coding_name-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    let facts = line_ok_facts known.args.text.now _ _ _ _ ht.1 in
+    record { unnamed-1 = facts.0; unnamed-2 = facts.1 }
+pub coding_state-is_chunked_value-requires {𝓁} : coding_state-is_chunked_value-requires-goal {𝓁}
+coding_state-is_chunked_value-requires known =
+    let ht = head_tail known.args.fields.now known.element-fields.value (okline known.args.text.now) known.element-fields.is known.requires in
+    let facts = line_ok_facts known.args.text.now _ _ _ _ ht.1 in
+    record { unnamed-1 = facts.2; unnamed-2 = facts.3 }
+pub coding_state-returns-then-not-is_coding_name {𝓁} : coding_state-returns-then-not-is_coding_name-goal {𝓁}
+unfolding fields_of
+coding_state-returns-then-not-is_coding_name known r =
+    let T = known.args.text.now in
+    let x = known.element-fields.value in
+    let ht = head_tail known.args.fields.now x (okline T) known.element-fields.is known.requires in
+    let skip : ci_equal coding_name (take (x.name_end - x.start) (drop x.start T)) ≡ false =
+        sym (rw known.if-not-is_coding_name.is at known.is_coding_name.ensures.value) in
+    let rest = rw known.checked_subslice.ensures.picks at (known.coding_state-rest.ensures.value r) in
+    subst (λ L. values_of coding_name (fields_of L (decode T)) ≡ []) (sym ht.0)
+      (rw (values_skip coding_name (decode T x) (fields_of (drop 1 known.args.fields.now) (decode T)) skip) rest)
+pub coding_state-returns-then-not-is_coding_name-clause-unnamed-2 {𝓁} : coding_state-returns-then-not-is_coding_name-clause-unnamed-2-goal {𝓁}
+unfolding fields_of lone_chunked
+coding_state-returns-then-not-is_coding_name-clause-unnamed-2 known r =
+    let T = known.args.text.now in
+    let x = known.element-fields.value in
+    let ht = head_tail known.args.fields.now x (okline T) known.element-fields.is known.requires in
+    let skip : ci_equal coding_name (take (x.name_end - x.start) (drop x.start T)) ≡ false =
+        sym (rw known.if-not-is_coding_name.is at known.is_coding_name.ensures.value) in
+    let rest = rw known.checked_subslice.ensures.picks at (known.coding_state-rest.ensures.unnamed-2 r) in
+    subst (λ L. lone_chunked (values_of coding_name (fields_of L (decode T))) ≡ true) (sym ht.0)
+      (rw (values_skip coding_name (decode T x) (fields_of (drop 1 known.args.fields.now) (decode T)) skip) rest)
+pub coding_state-returns-clause-unnamed-2 {𝓁} : coding_state-returns-clause-unnamed-2-goal {𝓁}
+unfolding fields_of lone_chunked
+coding_state-returns-clause-unnamed-2 known r =
+    let T = known.args.text.now in
+    let x = known.element-fields.value in
+    let ht = head_tail known.args.fields.now x (okline T) known.element-fields.is known.requires in
+    let named : ci_equal coding_name (take (x.name_end - x.start) (drop x.start T)) ≡ true =
+        sym (rw known.if-not-is_coding_name.is at known.is_coding_name.ensures.value) in
+    elim known.if-is_chunked_value.branch [
+    | inl way ↦
+        let rest = rw known.checked_subslice.ensures.picks at (known.coding_state-rest.ensures.value known.if-rest-ne0.is) in
+        let chunk : ci_equal chunked (take (x.value_end - x.value_start) (drop x.value_start T)) ≡ true =
+            sym (rw way.if-is_chunked_value.is at known.is_chunked_value.ensures.value) in
+        subst (λ L. lone_chunked (values_of coding_name (fields_of L (decode T))) ≡ true) (sym ht.0)
+          (rw (values_take coding_name (decode T x) (fields_of (drop 1 known.args.fields.now) (decode T)) named, rest) chunk)
+    | inr way ↦ absurd (omega only (r, way.value-is))
+    ]
+
+-- ---- read
+pub read-framing-chunked-requires {𝓁} : read-framing-chunked-requires-goal {𝓁}
+unfolding all_ok
+read-framing-chunked-requires known =
+    let fresh : all_ok known.new-fields.result (okline known.args.text.now) ≡ true = rw known.new-fields.ensures.value refl in
+    let allnew = known.field_lines-used.ensures.unnamed-2 known.in-Some-field_lines.field-0 known.in-Some-field_lines.is fresh in
+    rw known.deref-2.ensures.value allnew
