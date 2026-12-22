@@ -4,6 +4,10 @@
 //! Never absorbs: writing, which is `encode.rs`.
 
 use crate::Value;
+use std::collections::HashSet;
+
+/// How many keys an object has before its keys are kept in a set.
+const KEYS_BEFORE_SET: usize = 16;
 
 /// The deepest nesting of arrays and objects `decode` reads.
 pub const MAX_DEPTH: usize = 128;
@@ -92,6 +96,10 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> Result<Value, Refused> {
         self.at += 1;
         let mut entries: Vec<(String, Value)> = Vec::new();
+        // Past a few keys, a set tells a repeated key at once: looking through
+        // all the keys before it makes the time grow with the square of their
+        // number, and a megabyte of short keys then takes many seconds.
+        let mut seen: Option<HashSet<String>> = None;
         self.space();
         if self.eat(b"}") {
             return Ok(Value::Object(entries));
@@ -103,7 +111,11 @@ impl Reader<'_> {
             }
             let key_at = self.at;
             let key = self.string()?;
-            if entries.iter().any(|(k, _)| *k == key) {
+            let repeated = match &mut seen {
+                Some(set) => !set.insert(key.clone()),
+                None => entries.iter().any(|(k, _)| *k == key),
+            };
+            if repeated {
                 return Err(Refused { at: key_at, why: "repeated key" });
             }
             self.space();
@@ -112,6 +124,9 @@ impl Reader<'_> {
             }
             let value = self.value(depth)?;
             entries.push((key, value));
+            if seen.is_none() && entries.len() >= KEYS_BEFORE_SET {
+                seen = Some(entries.iter().map(|(k, _)| k.clone()).collect());
+            }
             self.space();
             if self.eat(b"}") {
                 return Ok(Value::Object(entries));
