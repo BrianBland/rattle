@@ -377,8 +377,12 @@ def mutants_of(path):
     return out
 
 
+def has_a_reference(text):
+    return f.HEADER.match(text.split("\n", 1)[0]) and f.natives_of(text) != "own" and not f.PRINTS.search(text)
+
+
 def mutated_files():
-    return [p for p in f.fixture_files() if "reject" not in p.parts and f.HEADER.match(p.read_text(encoding="utf-8").split("\n", 1)[0])]
+    return [p for p in f.fixture_files() if "reject" not in p.parts and has_a_reference(p.read_text(encoding="utf-8"))]
 
 
 def path_of(name, kind, number):

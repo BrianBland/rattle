@@ -25,9 +25,25 @@ STATUS = {"accept": 0, "reject": 1, "limit": 3, "unsupported": 4}
 
 
 def run_kernel(kernel, path):
-    axioms = f.axioms_flag(path.read_text(encoding="utf-8"))
-    status, out, _ = f.run([kernel, *axioms, str(path)], {"PATH": "/usr/bin:/bin"})
+    text = path.read_text(encoding="utf-8")
+    natives = f.natives_of(text)
+    flags = [*f.axioms_flag(text), *(["--allow-native-ext", "nat,char,string"] if natives else [])]
+    if natives == "over":
+        flags += ["--library", str(f.PRIM)]
+    prints = f.PRINTS.findall(text)
+    if prints:
+        flags += ["--library"]
+    status, out, _ = f.run([kernel, *flags, str(path)], {"PATH": "/usr/bin:/bin"})
     lines = out.splitlines()
+    if prints:
+        found = [line.strip() for line in lines[1:-1]]
+        return "accept" if found == prints and status == 1 else f"reject Lines {found}"
+    if natives == "over" and len(lines) > 2 and status in (0, 1):
+        # a line for each of the two files, one for each item that is refused, and the sum
+        assert lines[0].startswith("accept "), lines[0]
+        refused = [line.strip() for line in lines[2:-1]]
+        lines = [refused[0] if refused else "accept"]
+        status = STATUS.get(lines[0].split(" ")[0]) if refused or status == 0 else status
     first = lines[0].split(" ")[0] if lines else ""
     if len(lines) != 1 or STATUS.get(first) != status or (first == "accept" and lines[0] != "accept"):
         return f"fault status {status}, {len(lines)} lines"
@@ -41,7 +57,7 @@ def outcome_of(row, answer):
     if answer.startswith(("unsupported", "limit")):
         return "UNSUPPORTED"
     # one yes is enough to look at it: the kernels differ by themselves on few files
-    if f.yes(row["antt"]) or f.yes(row["new"]):
+    if f.yes(row["antt"]) or f.yes(row["new"]) or f.yes(row.get("header", "none")):
         return "FALSE_NO"
     if answer.startswith("fault"):
         return "FAULT"

@@ -245,28 +245,28 @@ impl Kernel {
     }
 
     /// The next step of `vproj`, or its argument in head form.
-    pub fn vproj_step(&mut self, v: &VType, t: &T) -> Result<Result<T, T>, Fault> {
+    pub fn vproj_step(&mut self, v: &VType, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
         if same_dimension(&self.assumed, &v.r, &zero()) {
             return Ok(Ok(app(&proj(&v.e, FIRST), t)));
         }
         if same_dimension(&self.assumed, &v.r, &one()) {
             return Ok(Ok(t.clone()));
         }
-        let t = self.whnf_core(t)?;
+        let t = self.head_form(t, unfolds)?;
         if let Term::Vin(_, _, _, _, _, b) = &t.term {
             return Ok(Ok(b.clone()));
         }
         Ok(Err(t))
     }
 
-    pub fn cap_step(&mut self, c: &Composite, t: &T) -> Result<Result<T, T>, Fault> {
+    pub fn cap_step(&mut self, c: &Composite, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
         if same_dimension(&self.assumed, &c.r, &c.s) {
             return Ok(Ok(t.clone()));
         }
         if let Some(line) = self.live(&c.tubes) {
             return Ok(Ok(coe(&c.s, &c.r, &line, t)));
         }
-        let t = self.whnf_core(t)?;
+        let t = self.head_form(t, unfolds)?;
         if let Term::Box(_, _, _, _, cap) = &t.term {
             return Ok(Ok(cap.clone()));
         }

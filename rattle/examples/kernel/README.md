@@ -4,7 +4,7 @@ The aim is a program that decides whether the declarations of a core text are we
 proof that it accepts only what a written transcription of the rules derives. **Of that proof only the part about levels exists.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
-V types and composites of types; and proposition symbols and sealed constants. A file with a native literal is `unsupported`.
+V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
 
 It stays a separate program. Neither `antt check` nor `antt-core` calls it, and nothing trusts its answers.
 
@@ -12,8 +12,8 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 |---|---|
 | `src/` | The kernel, in Rattle's Rust dialect: a fault in it aborts, and an abort is no yes |
 | `cli/` | The program, `rattle-kernel` |
-| `corpus/` | What the two Rust kernels say of each fixture, and of 25,111 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
-| `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one |
+| `corpus/` | What the two Rust kernels say of each fixture, and of 25,247 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
+| `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one that they can read: `native/` has some over modules of its own, and `library/` some whose items are partly refused |
 | `tools/` | The harness |
 | `specs/`, `proofs/` | The rules, transcribed in AnTT, and the proofs of the contracts in `src/` |
 
@@ -30,12 +30,13 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 | `boundary` | The faces of a constructor: their equations, the grammar of the terms on them, and the dependent reading that types the eliminator's methods |
 | `eval`, `conv`, `check` | Evaluation by substitution, conversion directed by the type, typing |
 | `signature`, `data` | Data declarations: their shape with strict positivity; their typing, the eliminators and how these compute |
-| `load` | The declarations of a file, one after another |
+| `native` | Literals as constructor terms, and the operations of the extensions |
+| `load` | The declarations of a file, one after another, and files that build on each other |
 
 ## The comparison
 
 A kernel reads one file and prints one line: `accept` (exit status 0), `reject KIND ITEM` (1), `limit WHAT` (3), or `unsupported WHY ITEM` (4), which is
-a refusal too. As with `antt-core`, `--allow-axioms NAME,...` lets the axioms of these names through, and without it a file with an axiom is refused. Run these from this folder. `ANTT_TOOLS` names the folder of `antt` and `antt-core`.
+a refusal too. As with `antt-core`, `--allow-axioms NAME,...` lets the axioms of these names through, and without it a file with an axiom is refused. `--allow-native-ext nat,char,string` reads native literals, and `--library FILE...` checks files that build on each other. Run these from this folder. `ANTT_TOOLS` names the folder of `antt` and `antt-core`.
 
 ```sh
 python3 tools/reference.py            # asks the Rust kernels about each fixture whose hash is new
@@ -43,7 +44,8 @@ python3 tools/reference.py --summary
 python3 tools/mutate.py               # the same, about each mutant
 python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
-python3 tools/controls.py BUILD       # plants each of 445 faults in a copy of the kernel
+python3 tools/library.py KERNEL       # antt/lib, against antt-core
+python3 tools/controls.py BUILD       # plants each of 503 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -53,17 +55,20 @@ was added), one for each file that is not accepted by all.
 | | Files | Agrees: yes | Agrees: no | `unsupported` | Wrong no | Wrong yes |
 |---|---:|---:|---:|---:|---:|---:|
 | AnTT's fixtures and judge tests | 2,296 | 1,115 | 1,179 | 2 | 0 | 0 |
-| `tests/` | 226 | 30 | 196 | 0 | 0 | 0 |
-| Mutants | 25,111 | 3,442 | 21,647 | 22 | 0 | 0 |
+| `tests/` | 326 | 70 | 256 | 0 | 0 | 0 |
+| Mutants | 25,247 | 3,512 | 21,713 | 22 | 0 | 0 |
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Nine mutants meet the step limit.
 
-`controls.py` catches 434 of its 445 planted faults. The eleven survivors change no answer:
+`controls.py` catches 487 of its 503 planted faults. The sixteen survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
 - The same holds of four faults in the comparison of two `cap`: their argument is one neutral term, whose type gives the composite.
 - Three wrong parts of a `vin` or a `box` that a Kan rule builds are never read: at the face where such a part counts, the type is another, and `coe` or `hcom` is computed anew there.
+- Four loosen what an answer is found again under. The place of a term in memory is the key, and it already fixes the context and the type: a term with a variable is made
+  anew for each. The hypotheses are not fixed by it, and the two faults that ignore those are caught.
+- An item that `--library` refuses could stay in the tables, since its name is taken back and nothing else leads to it.
 
 `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
 
@@ -79,12 +84,31 @@ derivations in `proofs/Examples.antt`. **No theorem connects the typing code to 
 tests say that. For the reader: on all fixtures and mutants, what the reader takes prints back to the same tree, and what it refuses `antt check`
 refuses as `Parse`.
 
-## Core text of a library
+## Native literals
 
-`antt print --standalone FILE.antt`, with `"Prim.` written as another prefix, is one file that holds all that it needs, and `antt-core` takes it:
+`\nat 5` is read as `suc (suc (suc (suc (suc zero))))` over the declarations of the extension's own module, and a text as the list of its characters. The file, or one before
+it, holds that module as core text, and it is checked like any other. An operation of the module is a sealed constant. At literals it is what its own checked term computes to
+under its seal, which is the reading that `sealed.md` gives for a checker that does not trust the extension.
 
-```sh
-antt print --standalone antt/lib/src/Sorted.antt | sed 's/"Prim\./"Own./g' > Sorted.core.antt
-```
+For `+ * - / % ^ min max compare` that would take a step for each unit. Machine arithmetic answers instead, but only after conversion has found that the checked term has the equations
+of the operation at `zero` and at `suc m`, with variables for the numbers. By induction the two then agree at all numerals. That induction is an argument on paper so far, not a proof in this folder. In
+27 tests of `tests/native` one equation of a module is wrong; there the module's value is taken and not the machine's.
 
-A module that uses native literals (`solver/src/Order.antt`, `native/src/Bits.antt`) prints a text that `antt-core` refuses, since core text has none of them.
+A number of more than 64 bits is `unsupported`.
+
+## A library
+
+`tools/library.py` prints each module of `antt/lib` as core text and gives all of them to one run of each kernel, the ones that others rest on first. `antt-core` has the names under `Prim` built in; this
+kernel gets them as one more file.
+
+| `antt/lib` | |
+|---|---:|
+| Modules | 293 |
+| Items that `antt-core --kernel new` accepts | 21,653, all |
+| Items accepted here, with 432 under `Prim` | 22,049 of 22,085 |
+| Items that are ill typed by this kernel and not by `antt-core` | 0 |
+| Modules accepted here whole | 285 |
+| `unsupported wide-numeral`, or resting on such an item | 36 items |
+| Time, one thread | 381 seconds, on a busy machine |
+
+The slowest are in `reals/`. `antt-core` takes 3 seconds.

@@ -260,7 +260,7 @@ fn hex(b: u8) -> Option<u32> {
 }
 
 /// The code that an escape's digits spell, `\u{H}`: one to six, with no zero before them.
-fn escape_code(digits: &[u8]) -> Option<u32> {
+pub fn escape_code(digits: &[u8]) -> Option<u32> {
     if digits.len() == 0 || digits.len() > 6 || (digits.len() > 1 && digits[0] == b'0') {
         return None;
     }

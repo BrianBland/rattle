@@ -18,6 +18,7 @@ mod kan;
 mod level;
 pub mod lexer;
 pub mod load;
+pub mod native;
 pub mod parser;
 pub mod print;
 mod scope;

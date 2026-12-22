@@ -47,6 +47,8 @@ pub enum Term {
     Sort(u32, Vec<Level>),
     /// A constructor with all of its fields. Its type gives the levels and the parameters
     Con(u32, Vec<T>),
+    /// `sucⁿ zero` for an n above 0: the two constructors and n
+    Number(u32, u32, u64),
     /// A constructor with dimensions, a constant that is applied to the parameters, the fields and the dimensions
     PathCon(u32, Vec<Level>),
     /// A sort's eliminator, with the motives' level as its last level
@@ -171,7 +173,7 @@ pub fn node(term: Term) -> T {
             }
         }
         Term::Proj(t, _) | Term::Proof(t) | Term::In(t) | Term::Out(t) => facts.child(t, 0),
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => {}
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) | Term::Number(_, _, _) => {}
         Term::LamProof(phi, b) => {
             facts.child(phi, 0);
             facts.child(b, 1);
@@ -233,6 +235,19 @@ pub fn node(term: Term) -> T {
         }
     }
     Rc::new(Node { term, loose: facts.loose, levels: facts.levels, free: facts.free })
+}
+
+/// `sucⁿ zero`
+pub fn number(zero: u32, suc: u32, n: u64) -> T {
+    node(if n == 0 { Term::Con(zero, Vec::new()) } else { Term::Number(zero, suc, n) })
+}
+
+/// The term with the outermost constructor of a number written out.
+pub fn opened(t: &T) -> T {
+    match &t.term {
+        Term::Number(zero, suc, n) => node(Term::Con(*suc, vec![number(*zero, *suc, *n - 1)])),
+        _ => t.clone(),
+    }
 }
 
 pub fn app(f: &T, x: &T) -> T {
@@ -352,7 +367,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Elim(s, ls) => Term::Elim(*s, put_levels(put, ls)),
         Term::Con(c, fields) => Term::Con(*c, walk_all(put, fields, depth)),
         // these have no variable and no level, so they are unchanged
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => return t.clone(),
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) | Term::Number(_, _, _) => return t.clone(),
         Term::Proof(phi) => Term::Proof(walk(put, phi, depth)),
         Term::LamProof(phi, b) => Term::LamProof(walk(put, phi, depth), walk(put, b, depth + 1)),
         Term::Eq(a, b) => Term::Eq(walk(put, a, depth), walk(put, b, depth)),
@@ -490,7 +505,7 @@ pub fn parts(t: &T) -> Vec<(T, u32)> {
     match &t.term {
         Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) => {}
         Term::PathCon(_, _) | Term::Elim(_, _) => {}
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => {}
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) | Term::Number(_, _, _) => {}
         Term::Pi(a, b) => {
             out.push((a.clone(), 0));
             out.push((b.clone(), 1));

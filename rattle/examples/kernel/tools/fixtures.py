@@ -16,6 +16,7 @@ CORPUS = HERE.parent / "corpus"
 ANTT_ROOT = HERE.parents[3] / "antt"
 FIXTURES = ANTT_ROOT / "fixtures"
 OWN = HERE.parent / "tests"
+PRIM = OWN / "native" / "Prim.core.antt"
 JUDGE_TESTS = ANTT_ROOT / "kernels" / "judge" / "tests"
 TOOLS = Path(os.environ.get("ANTT_TOOLS", "/opt/missions"))
 # Files that a run makes and nobody keeps. In memory where the system has it: on a busy disk, making a folder takes longer
@@ -25,6 +26,11 @@ JOBS = int(os.environ.get("JOBS", "8"))
 SECONDS = 120
 
 HEADER = re.compile(r"-- expect: (?:(accept)|reject \[(\w+)\] ?(.*))$")
+# A test of the native extensions says of which module its operations are: `over` that of the extensions, which antt-core has built in and this
+# kernel reads from PRIM, or its `own`, which nothing but this kernel reads
+NATIVES = re.compile(r"^-- natives: (over|own)$", re.M)
+# What the kernel prints of the items that it refuses, as it goes through the file with `--library`
+PRINTS = re.compile(r"^-- prints: (.*)$", re.M)
 AXIOM = re.compile(r'^axiom +("[^"\n]*"|[^\s{:]+)', re.M)
 
 
@@ -34,6 +40,8 @@ def fixture_files():
     for tree in ("accept", "reject"):
         files += (FIXTURES / tree).rglob("*.core.antt")
         files += (OWN / tree).glob("*.core.antt")
+        files += (OWN / "native" / tree).glob("*.core.antt")
+    files += (OWN / "library").glob("*.core.antt")
     files += JUDGE_TESTS.glob("*.core.antt")
     return sorted(files)
 
@@ -50,6 +58,8 @@ def path_of(name):
 
 def area_of(name):
     parts = name.split("/")
+    if parts[1] in ("native", "library"):
+        return parts[1]
     return {"fixtures": parts[2], "tests": "own"}.get(parts[0], "judge-tests")
 
 
@@ -101,9 +111,15 @@ def antt_verdict(path, text):
 CORE_LINE = re.compile(r'^antt-core: "[^\n]*?\.core\.antt": (?:(.*?): )?\d+:\d+: (\w+):', re.M)
 
 
+def natives_of(text):
+    found = NATIVES.search(text)
+    return found[1] if found else None
+
+
 def core_verdict(kernel, path, text):
     """What `antt-core` with this kernel alone says."""
-    command = [str(TOOLS / "antt-core"), "--kernel", kernel, *axioms_flag(text), str(path)]
+    natives = ["--allow-native-ext", "nat,list,char,string"] if natives_of(text) else []
+    command = [str(TOOLS / "antt-core"), "--kernel", kernel, *axioms_flag(text), *natives, str(path)]
     status, out, seconds = run(command, {"PATH": "/usr/bin:/bin"})
     if status == 0:
         return ("accept" if out.rstrip().endswith("passed") else "fault 0"), seconds, out
@@ -115,6 +131,13 @@ def core_verdict(kernel, path, text):
 
 def verdicts(path, text):
     """The three reference verdicts of one file, in the order antt, new, proved, and the seconds they took."""
+    natives = natives_of(text)
+    if PRINTS.search(text):
+        return ["none"] * 3, [0] * 3, [""] * 3
+    if natives:
+        # `antt check` enables no extension in a core file
+        two = [core_verdict(kernel, path, text) if natives == "over" else ("none", 0, "") for kernel in ("new", "proved")]
+        return ["none"] + [v for v, _, _ in two], [0] + [s for _, s, _ in two], [""] + [o for _, _, o in two]
     three = [antt_verdict(path, text), core_verdict("new", path, text), core_verdict("proved", path, text)]
     return [v for v, _, _ in three], [s for _, s, _ in three], [o for _, _, o in three]
 
@@ -125,7 +148,7 @@ def yes(verdict):
 
 def disagree(three):
     """Whether the three verdicts differ in what matters: one says yes and another does not."""
-    return len({yes(v) for v in three}) > 1
+    return len({yes(v) for v in three if v != "none"}) > 1
 
 
 def in_parallel(function, items, jobs=JOBS):

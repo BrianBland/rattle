@@ -6,128 +6,128 @@
 
 use crate::tree::{Clause, DataClause, Raw};
 
-fn faces(rows: &[(Raw, Raw)]) -> Result<(), &'static str> {
+fn faces(literals: bool, rows: &[(Raw, Raw)]) -> Result<(), &'static str> {
     for row in rows {
-        term(&row.0)?;
-        term(&row.1)?;
+        term(literals, &row.0)?;
+        term(literals, &row.1)?;
     }
     Ok(())
 }
 
-/// Why the text is outside of the fragment, if it is.
-fn term(t: &Raw) -> Result<(), &'static str> {
+/// Why the text is outside of the fragment, if it is. Native literals are let through if the caller allows the extensions.
+fn term(literals: bool, t: &Raw) -> Result<(), &'static str> {
     match t {
         Raw::Var(_, _) | Raw::Inst(_, _, _) | Raw::Type(_) | Raw::Hole | Raw::Elim(_, _) => Ok(()),
         Raw::Pi(_, a, b) | Raw::Pis(_, a, b) | Raw::App(a, b) | Raw::The(a, b) => {
-            term(a)?;
-            term(b)
+            term(literals, a)?;
+            term(literals, b)
         }
-        Raw::Lam(_, _, b) => term(b),
+        Raw::Lam(_, _, b) => term(literals, b),
         Raw::Let(_, a, t, u) => {
-            term(a)?;
-            term(t)?;
-            term(u)
+            term(literals, a)?;
+            term(literals, t)?;
+            term(literals, u)
         }
         Raw::RecTy(fields) | Raw::Sigma(fields) | Raw::Rec(fields) => {
             for field in fields {
-                term(&field.1)?;
+                term(literals, &field.1)?;
             }
             Ok(())
         }
-        Raw::Proj(t, _, _) | Raw::Paren(t) => term(t),
+        Raw::Proj(t, _, _) | Raw::Paren(t) => term(literals, t),
         Raw::I | Raw::I0 | Raw::I1 | Raw::CofTy | Raw::CofTop | Raw::CofBot | Raw::CofSym(_) | Raw::Star => Ok(()),
-        Raw::PrfTy(a) | Raw::PLam(_, a) | Raw::InS(a) | Raw::OutS(a) => term(a),
+        Raw::PrfTy(a) | Raw::PLam(_, a) | Raw::InS(a) | Raw::OutS(a) => term(literals, a),
         Raw::CofEq(a, b) | Raw::CofAnd(a, b) | Raw::CofOr(a, b) | Raw::LamP(a, b) => {
-            term(a)?;
-            term(b)
+            term(literals, a)?;
+            term(literals, b)
         }
         Raw::SubTy(a, b, c) | Raw::Path(a, b, c) | Raw::PathP(_, a, b, c) => {
-            term(a)?;
-            term(b)?;
-            term(c)
+            term(literals, a)?;
+            term(literals, b)?;
+            term(literals, c)
         }
-        Raw::Sys(rows) => faces(rows),
+        Raw::Sys(rows) => faces(literals, rows),
         Raw::Ext(_, a, rows) => {
-            term(a)?;
-            faces(rows)
+            term(literals, a)?;
+            faces(literals, rows)
         }
         Raw::ExtApp(e, rs) => {
-            term(e)?;
+            term(literals, e)?;
             for r in rs {
-                term(r)?;
+                term(literals, r)?;
             }
             Ok(())
         }
         Raw::Coe(r, s, _, line, t) | Raw::FCoe(r, s, _, line, t) => {
-            term(r)?;
-            term(s)?;
-            term(line)?;
-            term(t)
+            term(literals, r)?;
+            term(literals, s)?;
+            term(literals, line)?;
+            term(literals, t)
         }
         Raw::TCoe(r, s, _, line, indices, t) => {
-            term(r)?;
-            term(s)?;
-            term(line)?;
+            term(literals, r)?;
+            term(literals, s)?;
+            term(literals, line)?;
             for index in indices {
-                term(index)?;
+                term(literals, index)?;
             }
-            term(t)
+            term(literals, t)
         }
         Raw::HCom(r, s, a, tubes, cap) | Raw::Cap(r, s, a, tubes, cap) => {
-            term(r)?;
-            term(s)?;
-            term(a)?;
+            term(literals, r)?;
+            term(literals, s)?;
+            term(literals, a)?;
             for tube in tubes {
-                term(&tube.0)?;
-                term(&tube.2)?;
+                term(literals, &tube.0)?;
+                term(literals, &tube.2)?;
             }
-            term(cap)
+            term(literals, cap)
         }
         Raw::V(ts) | Raw::VIn(ts) | Raw::VProj(ts) => {
             for t in ts {
-                term(t)?;
+                term(literals, t)?;
             }
             Ok(())
         }
         Raw::Box(r, s, a, sides, cap) => {
-            term(r)?;
-            term(s)?;
-            term(a)?;
+            term(literals, r)?;
+            term(literals, s)?;
+            term(literals, a)?;
             for side in sides {
-                term(&side.0)?;
-                term(&side.2)?;
-                term(&side.3)?;
+                term(literals, &side.0)?;
+                term(literals, &side.2)?;
+                term(literals, &side.3)?;
             }
-            term(cap)
+            term(literals, cap)
         }
-        Raw::Lit(_) => Err("native-literal"),
+        Raw::Lit(_) => if literals { Ok(()) } else { Err("native-literal") },
     }
 }
 
-fn declaration(d: &DataClause) -> Result<(), &'static str> {
+fn declaration(literals: bool, d: &DataClause) -> Result<(), &'static str> {
     for param in &d.params {
-        term(&param.1)?;
+        term(literals, &param.1)?;
     }
     for ty in &d.sort_types {
-        term(ty)?;
+        term(literals, ty)?;
     }
     for constructor in &d.constructors {
-        term(&constructor.1)?;
+        term(literals, &constructor.1)?;
     }
     Ok(())
 }
 
 /// An axiom is let through if it is among those that the caller allows by name.
-fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
+fn clause(literals: bool, c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
     match c {
-        Clause::Sig(_, _, t) | Clause::Def(_, t) | Clause::Sealed(_, _, t) => term(t),
-        Clause::Record(d) | Clause::Data(d) => declaration(d),
+        Clause::Sig(_, _, t) | Clause::Def(_, t) | Clause::Sealed(_, _, t) => term(literals, t),
+        Clause::Record(d) | Clause::Data(d) => declaration(literals, d),
         Clause::Symbol(_, None) => Ok(()),
-        Clause::Symbol(_, Some(bound)) => term(bound),
+        Clause::Symbol(_, Some(bound)) => term(literals, bound),
         Clause::Axiom(x, _, t) => {
             for allowed in axioms {
                 if allowed == x {
-                    return term(t);
+                    return term(literals, t);
                 }
             }
             Err("axiom")
@@ -136,9 +136,9 @@ fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
 }
 
 /// Where a file leaves the fragment, by the number of the declaration, and why.
-pub fn fragment(clauses: &[Clause], axioms: &[String]) -> Result<(), (usize, &'static str)> {
+pub fn fragment(clauses: &[Clause], axioms: &[String], literals: bool) -> Result<(), (usize, &'static str)> {
     for i in 0..clauses.len() {
-        if let Err(why) = clause(&clauses[i], axioms) {
+        if let Err(why) = clause(literals, &clauses[i], axioms) {
             return Err((i, why));
         }
     }

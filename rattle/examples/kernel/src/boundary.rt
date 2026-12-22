@@ -91,6 +91,7 @@ impl<'a> Reading<'a> {
             },
             Term::Sort(s, _) | Term::Elim(s, _) if *s >= self.signature.first_sort => false,
             Term::Con(c, _) | Term::PathCon(c, _) if *c >= self.first_constructor => false,
+            Term::Number(zero, suc, _) if *zero >= self.first_constructor || *suc >= self.first_constructor => false,
             _ => {
                 for part in parts(t) {
                     if !self.keeps_off(&part.0) {

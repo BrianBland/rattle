@@ -6,10 +6,12 @@
 use crate::cof::{Atom, holds, same_dimension};
 use crate::data::{DataType, Sort};
 use crate::level::Level;
+use crate::native::{Numbers, Operation};
 use crate::scope::Fault;
 use crate::signature::Constructor;
 use crate::term::{Label, T, Term, apply, at, at_levels, free, instantiate, instantiate_all, node, proj, unwind};
 use crate::universe::{Composite, VType};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What the name of an entry is equal to.
@@ -28,6 +30,8 @@ pub struct Definition {
     pub levels: usize,
     pub ty: T,
     pub body: Body,
+    /// If it is an operation of a native extension
+    pub operation: Option<Operation>,
 }
 
 /// A declared record.
@@ -44,6 +48,8 @@ pub struct Variable {
     pub ty: T,
     /// Of a `let`
     pub value: Option<T>,
+    /// No other variable of the item has the number
+    pub stamp: u64,
 }
 
 /// A record type at its parameters.
@@ -112,8 +118,137 @@ pub struct Kernel {
     pub context: Vec<Variable>,
     /// The cofibrations that are assumed
     pub assumed: Vec<Atom>,
+    /// The numbers of the extension `nat`, if the file has them
+    pub numbers: Option<Numbers>,
     /// How many steps are left for this item
     pub steps: u64,
+    /// The head forms that were found, of the evaluation that unfolds nothing and of the one that does
+    pub known: [HeadForms; 2],
+    pub compared: Comparisons,
+    /// How many variables the item has had
+    pub stamps: u64,
+}
+
+/// The head form of a term, and what it was found under.
+struct HeadForm {
+    /// It keeps the place in memory that is the key
+    term: T,
+    assumed: Vec<Atom>,
+    stamp: u64,
+    value: T,
+}
+
+/// Head forms by the place of the term in memory, so that a term which stands in several places is evaluated once.
+pub struct HeadForms {
+    found: HashMap<usize, HeadForm>,
+}
+
+/// More are not kept.
+const MOST: usize = 1000000;
+
+/// From so many steps on a head form is kept.
+pub const WORTH: u64 = 4;
+
+fn larger(a: u64, b: u64) -> u64 {
+    if a < b { b } else { a }
+}
+
+fn place(t: &T) -> usize {
+    Rc::as_ptr(t).addr()
+}
+
+impl HeadForms {
+    fn new() -> HeadForms {
+        HeadForms { found: HashMap::new() }
+    }
+
+    pub fn clear(&mut self) {
+        self.found = HashMap::new();
+    }
+
+    fn get(&self, t: &T, stamp: u64, assumed: &[Atom]) -> Option<T> {
+        match self.found.get(&place(t)) {
+            Some(found) if Rc::ptr_eq(&found.term, t) && found.stamp == stamp && found.assumed[..] == *assumed => Some(found.value.clone()),
+            _ => None,
+        }
+    }
+
+    fn insert(&mut self, t: &T, stamp: u64, assumed: &[Atom], value: &T) {
+        if self.found.len() >= MOST {
+            self.clear();
+        }
+        let _ = self.found.insert(place(t), HeadForm { term: t.clone(), assumed: assumed.to_vec(), stamp, value: value.clone() });
+    }
+}
+
+/// The answer for two terms at a type, or for two types, and what it was found under.
+struct Comparison {
+    ty: Option<T>,
+    a: T,
+    b: T,
+    assumed: Vec<Atom>,
+    stamp: u64,
+    answer: bool,
+}
+
+/// The answers of conversion by the places of the two terms in memory: what is one term in many places is compared once.
+pub struct Comparisons {
+    found: HashMap<(usize, usize), Comparison>,
+}
+
+/// How much of two types is looked at to see that they are one text.
+const LOOK: u32 = 64;
+
+/// Whether the two are one text. It says no also where that would take long to see.
+fn is_same_text(a: &T, b: &T, left: &mut u32) -> bool {
+    if Rc::ptr_eq(a, b) {
+        return true;
+    }
+    if *left == 0 {
+        return false;
+    }
+    *left -= 1;
+    match (&a.term, &b.term) {
+        (Term::App(f, x), Term::App(g, y)) => is_same_text(f, g, left) && is_same_text(x, y, left),
+        (Term::Pi(x, y), Term::Pi(z, w)) => is_same_text(x, z, left) && is_same_text(y, w, left),
+        (Term::Proj(x, k), Term::Proj(y, l)) => k == l && is_same_text(x, y, left),
+        (Term::Free(x), Term::Free(y)) | (Term::Bound(x), Term::Bound(y)) => x == y,
+        (Term::Def(x, k), Term::Def(y, l)) | (Term::Sort(x, k), Term::Sort(y, l)) | (Term::Record(x, k), Term::Record(y, l)) => x == y && k[..] == l[..],
+        (Term::Type(k), Term::Type(l)) => k == l,
+        (Term::Con(c, xs), Term::Con(d, ys)) => {
+            if c != d || xs.len() != ys.len() {
+                return false;
+            }
+            for i in 0..xs.len() {
+                if !is_same_text(&xs[i], &ys[i], left) {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+impl Comparisons {
+    fn new() -> Comparisons {
+        Comparisons { found: HashMap::new() }
+    }
+
+    pub fn clear(&mut self) {
+        self.found = HashMap::new();
+    }
+}
+
+/// Whether evaluation leaves every term of this form as it is.
+fn is_head_form(t: &T) -> bool {
+    match &t.term {
+        Term::App(_, _) | Term::Let(_, _, _) | Term::The(_, _) | Term::Proj(_, _) | Term::Def(_, _) | Term::Free(_) => false,
+        Term::System(_) | Term::At(_, _) | Term::Out(_) | Term::Coe(_, _, _, _) | Term::Fcoe(_, _, _, _) | Term::Tcoe(_, _, _, _, _) => false,
+        Term::Hcom(_, _, _, _, _) | Term::V(_, _, _, _) | Term::Vin(_, _, _, _, _, _) | Term::Vproj(_, _, _, _, _) => false,
+        Term::Box(_, _, _, _, _) | Term::Cap(_, _, _, _, _) => false,
+        _ => true,
+    }
 }
 
 pub const STEPS: u64 = 20000000;
@@ -158,7 +293,11 @@ impl Kernel {
             constructors: Vec::new(),
             context: Vec::new(),
             assumed: Vec::new(),
+            numbers: None,
             steps: STEPS,
+            known: [HeadForms::new(), HeadForms::new()],
+            compared: Comparisons::new(),
+            stamps: 0,
         }
     }
 
@@ -173,13 +312,15 @@ impl Kernel {
     /// One more variable of this type.
     pub fn assume(&mut self, ty: &T) -> T {
         let x = free(self.context.len());
-        self.context.push(Variable { ty: ty.clone(), value: None });
+        self.stamps += 1;
+        self.context.push(Variable { ty: ty.clone(), value: None, stamp: self.stamps });
         x
     }
 
     pub fn define(&mut self, ty: &T, value: &T) -> T {
         let x = free(self.context.len());
-        self.context.push(Variable { ty: ty.clone(), value: Some(value.clone()) });
+        self.stamps += 1;
+        self.context.push(Variable { ty: ty.clone(), value: Some(value.clone()), stamp: self.stamps });
         x
     }
 
@@ -202,9 +343,9 @@ impl Kernel {
     }
 
     /// An application's next step, or None if there is none. `Err` holds what it is then: its head and the eliminated argument are computed.
-    fn application(&mut self, t: &T) -> Result<Result<T, T>, Fault> {
+    fn application(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
         let (first, mut arguments) = unwind(t);
-        let head = self.whnf_core(&first)?;
+        let head = self.head_form(&first, unfolds)?;
         match &head.term {
             Term::Lam(_, _) | Term::LamProof(_, _) => return Ok(Ok(self.beta(&head, &arguments))),
             // the head was no application, but computes to one
@@ -212,7 +353,7 @@ impl Kernel {
             Term::Elim(sort, levels) => {
                 let n = self.eliminator_arguments(*sort);
                 if arguments.len() >= n {
-                    let last = self.whnf_core(&arguments[n - 1])?;
+                    let last = self.head_form(&arguments[n - 1], unfolds)?;
                     if let Some(value) = self.eliminate(*sort, levels, &arguments[0..n], &last)? {
                         return Ok(Ok(apply(&value, &arguments[n..arguments.len()])));
                     }
@@ -220,6 +361,11 @@ impl Kernel {
                         arguments[n - 1] = last;
                         return Ok(Err(apply(&head, &arguments)));
                     }
+                }
+            }
+            Term::Def(d, _) if self.definitions[*d as usize].operation.is_some() => {
+                if let Some(value) = self.operation_step(*d, &head, &arguments)? {
+                    return Ok(Ok(value));
                 }
             }
             Term::PathCon(_, _) => {
@@ -306,116 +452,221 @@ impl Kernel {
     /// Computes until a former, a constructor, a variable or a definition's name is at the head: β, a record's β, an eliminator at a constructor, and
     /// what a `let` binds.
     pub fn whnf_core(&mut self, t: &T) -> Result<T, Fault> {
+        self.head_form(t, false)
+    }
+
+    /// The same, but that a definition is unfolded too.
+    pub fn whnf(&mut self, t: &T) -> Result<T, Fault> {
+        self.head_form(t, true)
+    }
+
+    /// What tells the context of a term from every other: a variable's stamp fixes those before it as well.
+    fn stamp(&self, t: &T) -> u64 {
+        if t.free == 0 { 0 } else { self.context[t.free as usize - 1].stamp }
+    }
+
+    fn stamp_of(&self, ty: Option<&T>, a: &T, b: &T) -> u64 {
+        let mut stamp = larger(self.stamp(a), self.stamp(b));
+        if let Some(ty) = ty {
+            stamp = larger(stamp, self.stamp(ty));
+        }
+        stamp
+    }
+
+    /// The answer that was found for the two, if they are still what they were.
+    pub fn compared(&self, ty: Option<&T>, a: &T, b: &T) -> Option<bool> {
+        if Rc::strong_count(a) < 2 || Rc::strong_count(b) < 2 {
+            return None;
+        }
+        let found = self.compared.found.get(&(place(a), place(b)))?;
+        let is_at_type = match (&found.ty, ty) {
+            (Some(known), Some(ty)) => is_same_text(known, ty, &mut LOOK.clone()),
+            (None, None) => true,
+            _ => false,
+        };
+        let is_same = Rc::ptr_eq(&found.a, a) && Rc::ptr_eq(&found.b, b) && found.stamp == self.stamp_of(ty, a, b);
+        if is_at_type && is_same && found.assumed[..] == self.assumed[..] { Some(found.answer) } else { None }
+    }
+
+    pub fn note_comparison(&mut self, ty: Option<&T>, a: &T, b: &T, answer: bool) {
+        if self.compared.found.len() >= MOST {
+            self.compared.clear();
+        }
+        let stamp = self.stamp_of(ty, a, b);
+        let found = Comparison { ty: ty.cloned(), a: a.clone(), b: b.clone(), assumed: self.assumed.clone(), stamp, answer };
+        let _ = self.compared.found.insert((place(a), place(b)), found);
+    }
+
+    pub fn head_form(&mut self, t: &T, unfolds: bool) -> Result<T, Fault> {
+        if is_head_form(t) {
+            return Ok(t.clone());
+        }
+        let known = unfolds as usize;
+        let before = self.steps;
+        // of the terms that all have this one head form, those that something else holds: no other is met again
+        let mut met = Vec::new();
+        let mut is_shared = Rc::strong_count(t) > 1;
         let mut t = t.clone();
-        loop {
-            self.step()?;
-            let next = match &t.term {
-                Term::App(_, _) => match self.application(&t)? {
-                    Ok(next) => next,
-                    Err(stuck) => return Ok(stuck),
-                },
-                Term::Proj(r, label) => {
-                    let head = self.whnf_core(r)?;
-                    match &head.term {
-                        Term::Rec(fields) => {
-                            let mut found = None;
-                            for field in fields {
-                                if field.0 == *label {
-                                    found = Some(field.1.clone());
-                                }
-                            }
-                            match found {
-                                Some(value) => value,
-                                None => return Err(Fault::No("UnknownField")),
+        let value = loop {
+            if is_shared {
+                if let Some(value) = self.known[known].get(&t, self.stamp(&t), &self.assumed) {
+                    break value;
+                }
+                met.push(t.clone());
+            }
+            match self.head_step(&t, unfolds)? {
+                Ok(next) => {
+                    if is_head_form(&next) {
+                        break next;
+                    }
+                    is_shared = Rc::strong_count(&next) > 1;
+                    t = next;
+                }
+                Err(last) => break last,
+            }
+        };
+        // what took a few steps is not worth its place
+        if before - self.steps >= WORTH {
+            for t in &met {
+                let stamp = self.stamp(t);
+                self.known[known].insert(t, stamp, &self.assumed, &value);
+            }
+        }
+        Ok(value)
+    }
+
+    /// The next step to the head form, or in `Err` the head form.
+    fn head_step(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
+        self.step()?;
+        let stuck = match self.core_step(t, unfolds)? {
+            Ok(next) => return Ok(Ok(next)),
+            Err(stuck) => stuck,
+        };
+        Ok(if unfolds && self.stuck_on(&stuck).is_some() { Ok(self.unfolded_head(&stuck)) } else { Err(stuck) })
+    }
+
+    fn core_step(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
+        let next = match &t.term {
+            Term::App(_, _) => match self.application(t, unfolds)? {
+                Ok(next) => next,
+                Err(stuck) => return Ok(Err(stuck)),
+            },
+            Term::Proj(r, label) => {
+                let head = self.head_form(r, unfolds)?;
+                match &head.term {
+                    Term::Rec(fields) => {
+                        let mut found = None;
+                        for field in fields {
+                            if field.0 == *label {
+                                found = Some(field.1.clone());
                             }
                         }
-                        _ if Rc::ptr_eq(&head, r) => return Ok(t.clone()),
-                        _ => return Ok(proj(&head, *label)),
+                        match found {
+                            Some(value) => value,
+                            None => return Err(Fault::No("UnknownField")),
+                        }
                     }
+                    _ if Rc::ptr_eq(&head, r) => return Ok(Err(t.clone())),
+                    _ => return Ok(Err(proj(&head, *label))),
                 }
-                Term::Let(_, value, body) => instantiate(body, value),
-                Term::The(_, value) => value.clone(),
-                Term::System(rows) => match self.live(rows) {
-                    Some(value) => value,
-                    None => panic!("a system none of whose faces holds"),
-                },
-                Term::At(e, rs) => {
-                    let head = self.whnf_core(e)?;
-                    if let Term::Cube(_) = &head.term {
-                        cube_at(&head, rs)
-                    } else if let Some(u) = self.on_boundary(&head, rs)? {
-                        u
-                    } else {
-                        return Ok(if Rc::ptr_eq(&head, e) { t.clone() } else { at(&head, rs) });
-                    }
+            }
+            Term::Let(_, value, body) => instantiate(body, value),
+            Term::The(_, value) => value.clone(),
+            Term::System(rows) => match self.live(rows) {
+                Some(value) => value,
+                None => panic!("a system none of whose faces holds"),
+            },
+            Term::At(e, rs) => {
+                // the boundary is asked before anything is unfolded, which could take long
+                let mut head = self.head_form(e, false)?;
+                if let Term::Cube(_) = &head.term {
+                    return Ok(Ok(cube_at(&head, rs)));
                 }
-                Term::Out(e) => {
-                    let head = self.whnf_core(e)?;
-                    if let Term::In(value) = &head.term {
-                        value.clone()
-                    } else if let Some(u) = self.on_face(&head)? {
-                        u
-                    } else {
-                        return Ok(if Rc::ptr_eq(&head, e) { t.clone() } else { node(Term::Out(head)) });
-                    }
+                if let Some(u) = self.on_boundary(&head, rs)? {
+                    return Ok(Ok(u));
                 }
-                Term::Coe(r, s, line, u) => match self.coe_step(r, s, line, u)? {
-                    Some(next) => next,
-                    None => return Ok(t.clone()),
-                },
-                Term::Fcoe(r, s, _, u) if same_dimension(&self.assumed, r, s) => u.clone(),
-                Term::Tcoe(r, s, line, indices, u) => match self.tcoe_step(r, s, line, indices, u)? {
-                    Some(next) => next,
-                    None => return Ok(t.clone()),
-                },
-                Term::V(r, a, b, _) => {
-                    if same_dimension(&self.assumed, r, &node(Term::Zero)) {
-                        a.clone()
-                    } else if same_dimension(&self.assumed, r, &node(Term::One)) {
-                        b.clone()
-                    } else {
-                        return Ok(t.clone());
-                    }
+                if unfolds {
+                    head = self.head_form(&head, true)?;
                 }
-                Term::Vin(r, _, _, _, u, v) => {
-                    if same_dimension(&self.assumed, r, &node(Term::Zero)) {
-                        u.clone()
-                    } else if same_dimension(&self.assumed, r, &node(Term::One)) {
-                        v.clone()
-                    } else {
-                        return Ok(t.clone());
-                    }
+                if let Term::Cube(_) = &head.term {
+                    cube_at(&head, rs)
+                } else {
+                    return Ok(Err(if Rc::ptr_eq(&head, e) { t.clone() } else { at(&head, rs) }));
                 }
-                Term::Vproj(r, a, b, e, u) => {
-                    let v = VType::new(r, a, b, e);
-                    match self.vproj_step(&v, u)? {
-                        Ok(next) => next,
-                        Err(stuck) => return Ok(if Rc::ptr_eq(&stuck, u) { t.clone() } else { v.vproj(&stuck) }),
-                    }
+            }
+            Term::Out(e) => {
+                let mut head = self.head_form(e, false)?;
+                if let Term::In(value) = &head.term {
+                    return Ok(Ok(value.clone()));
                 }
-                Term::Box(r, s, _, sides, cap) => match self.box_step(r, s, sides, cap) {
-                    Some(next) => next,
-                    None => return Ok(t.clone()),
-                },
-                Term::Cap(r, s, a, tubes, u) => {
-                    let c = Composite::new(r, s, a, tubes);
-                    match self.cap_step(&c, u)? {
-                        Ok(next) => next,
-                        Err(stuck) => return Ok(if Rc::ptr_eq(&stuck, u) { t.clone() } else { c.cap(&stuck) }),
-                    }
+                if let Some(u) = self.on_face(&head)? {
+                    return Ok(Ok(u));
                 }
-                Term::Hcom(r, s, a, tubes, cap) => match self.hcom_step(r, s, a, tubes, cap)? {
-                    Some(next) => next,
-                    None => return Ok(t.clone()),
-                },
-                Term::Free(x) => match &self.context[*x as usize].value {
-                    Some(value) => value.clone(),
-                    None => return Ok(t.clone()),
-                },
-                _ => return Ok(t.clone()),
-            };
-            t = next;
-        }
+                if unfolds {
+                    head = self.head_form(&head, true)?;
+                }
+                if let Term::In(value) = &head.term {
+                    value.clone()
+                } else {
+                    return Ok(Err(if Rc::ptr_eq(&head, e) { t.clone() } else { node(Term::Out(head)) }));
+                }
+            }
+            Term::Coe(r, s, line, u) => match self.coe_step(r, s, line, u)? {
+                Some(next) => next,
+                None => return Ok(Err(t.clone())),
+            },
+            Term::Fcoe(r, s, _, u) if same_dimension(&self.assumed, r, s) => u.clone(),
+            Term::Tcoe(r, s, line, indices, u) => match self.tcoe_step(r, s, line, indices, u)? {
+                Some(next) => next,
+                None => return Ok(Err(t.clone())),
+            },
+            Term::V(r, a, b, _) => {
+                if same_dimension(&self.assumed, r, &node(Term::Zero)) {
+                    a.clone()
+                } else if same_dimension(&self.assumed, r, &node(Term::One)) {
+                    b.clone()
+                } else {
+                    return Ok(Err(t.clone()));
+                }
+            }
+            Term::Vin(r, _, _, _, u, v) => {
+                if same_dimension(&self.assumed, r, &node(Term::Zero)) {
+                    u.clone()
+                } else if same_dimension(&self.assumed, r, &node(Term::One)) {
+                    v.clone()
+                } else {
+                    return Ok(Err(t.clone()));
+                }
+            }
+            Term::Vproj(r, a, b, e, u) => {
+                let v = VType::new(r, a, b, e);
+                match self.vproj_step(&v, u, unfolds)? {
+                    Ok(next) => next,
+                    Err(stuck) => return Ok(Err(if Rc::ptr_eq(&stuck, u) { t.clone() } else { v.vproj(&stuck) })),
+                }
+            }
+            Term::Box(r, s, _, sides, cap) => match self.box_step(r, s, sides, cap) {
+                Some(next) => next,
+                None => return Ok(Err(t.clone())),
+            },
+            Term::Cap(r, s, a, tubes, u) => {
+                let c = Composite::new(r, s, a, tubes);
+                match self.cap_step(&c, u, unfolds)? {
+                    Ok(next) => next,
+                    Err(stuck) => return Ok(Err(if Rc::ptr_eq(&stuck, u) { t.clone() } else { c.cap(&stuck) })),
+                }
+            }
+            Term::Hcom(r, s, a, tubes, cap) => match self.hcom_step(r, s, a, tubes, cap)? {
+                Some(next) => next,
+                None => return Ok(Err(t.clone())),
+            },
+            Term::Free(x) => match &self.context[*x as usize].value {
+                Some(value) => value.clone(),
+                None => return Ok(Err(t.clone())),
+            },
+            _ => return Ok(Err(t.clone())),
+        };
+        Ok(Ok(next))
     }
 
     /// The definition, in head position or under the eliminators and projections there, that keeps a term from computing, if one does.
@@ -471,14 +722,6 @@ impl Kernel {
     pub fn unfold(&mut self, t: &T) -> Result<T, Fault> {
         let t = self.unfolded_head(t);
         self.whnf_core(&t)
-    }
-
-    pub fn whnf(&mut self, t: &T) -> Result<T, Fault> {
-        let mut t = self.whnf_core(t)?;
-        while self.stuck_on(&t).is_some() {
-            t = self.unfold(&t)?;
-        }
-        Ok(t)
     }
 
     /// The fields of a type in head form, if it is a record type.

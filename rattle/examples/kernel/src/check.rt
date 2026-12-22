@@ -8,7 +8,7 @@ use crate::conv::{rows_at, tubes_at};
 use crate::eval::{Fields, Kernel, under_dimensions};
 use crate::level::{self, Level};
 use crate::scope::Fault;
-use crate::term::{Label, T, Term, apply, at_levels, instantiate, instantiate_all, node, replace_free, universe, unwind};
+use crate::term::{T, Label, Term, apply, at_levels, instantiate, instantiate_all, node, number, replace_free, universe, unwind};
 use crate::tree::BinderSort;
 use crate::universe::{Composite, VType, tubes_of};
 
@@ -498,6 +498,11 @@ impl Kernel {
             Term::Con(c, fields) => {
                 let ty = self.whnf(ty)?;
                 self.check_constructor_term(*c, fields, &ty)
+            }
+            // `suc zero` is of the type, and `zero` of the type of its field. Both are constructors of one sort without arguments, so the two types are one
+            Term::Number(zero, suc, _) => {
+                let ty = self.whnf(ty)?;
+                self.check_constructor_term(*suc, &[number(*zero, *suc, 0)], &ty)
             }
             Term::Let(a, value, body) => {
                 let x = self.binding(a, value)?;

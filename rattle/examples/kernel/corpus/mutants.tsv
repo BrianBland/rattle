@@ -25110,3 +25110,139 @@ tests/accept/UnitAndEta.core.antt	another-item	36	60175ca309cd823e	reject TypeMi
 tests/accept/UnitAndEta.core.antt	another-item	37	d54176045ccfe3fa	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested
 tests/accept/UnitAndEta.core.antt	another-item	38	c0c0f5debeabbd2f	reject ExpectedType	reject ExpectedType projected	reject ExpectedType projected
 tests/accept/UnitAndEta.core.antt	another-item	39	202660a4622a0590	reject ExpectedType	reject ExpectedType nested	reject ExpectedType nested
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	names	0	8d7cf73bec368241	none	reject IllSorted t	reject IllSorted t
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	names	1	ae6d84c65008b029	none	reject IllSorted t	reject IllSorted t
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	face-dropped	0	ca0bd944eedbe469	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	face-added	0	2416618246750b56	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	face-added	1	523de7ac9d1ae29d	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	endpoint	0	3256d57c75e9b211	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	endpoint	1	facb6a32b8dc22e0	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	endpoint	2	83f35291beecbd70	none	accept	accept
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	0	ef1bd2e86411a980	none	reject Parse -	reject Parse -
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	1	5a2a795f420843e3	none	reject IllSorted t	reject IllSorted t
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	argument	2	8413951e5ac85e4a	none	reject Parse -	reject Parse -
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	0	e186be1f9cbc9ea1	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	1	1e6d0e53e79e0beb	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	2	83bd4d9fa05d980c	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	3	795182ccba7b698b	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	4	80dd6a8dc447c4b9	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	5	b8f4c7f2f9530c92	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	6	b6c5fb9a58af5868	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	7	4493dec17259ce11	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	level	8	7be1ef1347c83011	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	names	0	eb2ed08fe35dfc7f	none	accept	accept
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	0	c69c4261ef87bff3	none	reject ExpectedFunction isZero	reject ExpectedFunction isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	1	35351a921923b8d9	none	accept	accept
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	2	9ec3e9ed420fe6ed	none	accept	accept
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	3	504e8fb5c9c56146	none	accept	accept
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	4	16482e4be589b612	none	reject Parse -	reject Parse -
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	argument	5	0378c45714643331	none	reject TypeMismatch isZero	reject TypeMismatch isZero
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	0	e34db26c2bf7f347	none	reject ExpectedFunction atALiteral	reject ExpectedFunction atALiteral
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	1	6c0bc7a6155d5f60	none	reject ExpectedFunction atALargeOne	reject ExpectedFunction atALargeOne
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	2	05e10b1d665e860f	none	reject ExpectedType atALiteral	reject ExpectedType atALiteral
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	3	2b4c3b3bc3847a6c	none	reject ExpectedFunction atALiteral	reject ExpectedFunction atALiteral
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	4	ba0308392353f2e0	none	reject ExpectedFunction atALargeOne	reject ExpectedFunction atALargeOne
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	5	fb733a07026de041	none	reject ExpectedFunction atALiteral	reject ExpectedFunction atALiteral
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	6	d05722ae9cb6d82c	none	reject ExpectedFunction atALargeOne	reject ExpectedFunction atALargeOne
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	7	16e4df7fc21ca3ca	none	reject ExpectedFunction atALargeOne	reject ExpectedFunction atALargeOne
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	another-item	8	deff67354477fcd3	none	reject ExpectedType atALargeOne	reject ExpectedType atALargeOne
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	0	644e668bd691d098	none	accept	accept
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	1	6a6997fd8eaf28cb	none	reject BoundaryMismatch opened	reject BoundaryMismatch opened
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	2	a9c8ac608feed3be	none	reject BoundaryMismatch opened	reject BoundaryMismatch opened
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	3	4fd27bf88c24026d	none	accept	accept
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	4	227596cffc21b79f	none	reject BoundaryMismatch opened	reject BoundaryMismatch opened
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	argument	5	1cdac9a472f3767a	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	endpoint	0	967fa667f30bcae9	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	endpoint	1	8d3de11158da6069	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	endpoint	2	aae01e970cedb4d9	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	endpoint	3	53ec0acf55918f89	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	0	e648107e36c9cb5f	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	1	3999d6b7b7fb65cd	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	2	c240b4a27530a433	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	3	54c3c80c296ddade	none	reject IllSorted composed	reject IllSorted composed
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	4	12e820395c2038d1	none	reject BoundaryMismatch stuck	reject BoundaryMismatch stuck
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	5	b2016296930cb119	none	reject Parse -	reject Parse -
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	6	caf7ad0dd60edd43	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	7	a7c3a942b2f4ecf8	none	reject BoundaryMismatch alone	reject BoundaryMismatch alone
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	8	3ed431355e0f558f	none	reject BoundaryMismatch stuck	reject BoundaryMismatch stuck
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	9	14f53620e3f492f2	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	10	4a47387ded8b7f34	none	reject BoundaryMismatch stuck	reject BoundaryMismatch stuck
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	11	8a5aa5d5944c81cc	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	12	5df9fe35f067043c	none	reject Parse -	reject Parse -
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	13	96e750f08f6eac9a	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	14	6437443c81e38a9a	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	15	ceaa737d9fa03625	none	reject Parse -	reject Parse -
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	16	d40555a9b77316b5	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	17	90d8654c585c0f5f	none	accept	accept
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	argument	18	2ad2219b0056025e	none	reject Parse -	reject Parse -
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	let-dropped	0	2f0678e5c285eb6e	none	reject UnboundName throughALet	reject UnboundName throughALet
+tests/native/accept/OperationsAtNumerals.core.antt	argument	0	e8d650029f536958	none	reject BoundaryMismatch c2	reject BoundaryMismatch c2
+tests/native/accept/OperationsAtNumerals.core.antt	argument	1	df5264b1fb54f29a	none	reject BoundaryMismatch t13	reject BoundaryMismatch t13
+tests/native/accept/OperationsAtNumerals.core.antt	argument	2	195e1c16a85adf0c	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	3	219271a3ae63ad5a	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	4	acdcd0d80230d123	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	5	6a6c2415f16e08d3	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	6	1ce0fb2dbfdb0c58	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	7	fca93542ccc1d1d8	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	8	75b4fa14ffc73cd2	none	reject BoundaryMismatch t22	reject BoundaryMismatch t22
+tests/native/accept/OperationsAtNumerals.core.antt	argument	9	346a5aeecda94324	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	10	aadd426329ff42f2	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	11	662272a734478fc1	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	12	5c6138bb1de8a3a5	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	13	309b87aa122a7397	none	reject BoundaryMismatch t9	reject BoundaryMismatch t9
+tests/native/accept/OperationsAtNumerals.core.antt	argument	14	db6bc2ce058bd4b7	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	15	be388019a41bd476	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	16	c7bf5ef8cfbbba37	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	17	af609c0b9439ae13	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	18	3ebcf3d9ccf12e25	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	19	07fcce491f77f2ec	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	20	147417be1de21b2d	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	21	e5d33603f9a75acc	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	22	581259e519ca5cc2	none	reject BoundaryMismatch t12	reject BoundaryMismatch t12
+tests/native/accept/OperationsAtNumerals.core.antt	argument	23	d65d0730c27a60f5	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	24	64c1864ee38b8955	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	25	30ea5b84c914f0c1	none	reject BoundaryMismatch t4	reject BoundaryMismatch t4
+tests/native/accept/OperationsAtNumerals.core.antt	argument	26	7bc91b4b57812f77	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	27	1e99742b911db5c5	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	28	44a752421895619d	none	reject BoundaryMismatch t5	reject BoundaryMismatch t5
+tests/native/accept/OperationsAtNumerals.core.antt	argument	29	9eb3808c8c658f4f	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	30	052f57afb1ecfebb	none	reject BoundaryMismatch t6	reject BoundaryMismatch t6
+tests/native/accept/OperationsAtNumerals.core.antt	argument	31	3c5b3b26cec4a78a	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	32	8f007e44e40680c4	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	33	ad5633d20e33bcc3	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	34	6686964eb3f9d1c4	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	35	57c83db16f74aaf5	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	36	fc939103ecf44277	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	37	52e516bca74ae059	none	reject BoundaryMismatch t8	reject BoundaryMismatch t8
+tests/native/accept/OperationsAtNumerals.core.antt	argument	38	d72d60e34782ede7	none	accept	accept
+tests/native/accept/OperationsAtNumerals.core.antt	argument	39	0af78a282fe57b6f	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	level	0	55798bb9f0d61b01	none	reject BoundaryMismatch escapes	reject BoundaryMismatch escapes
+tests/native/accept/TextsAndCharacters.core.antt	level	1	754f64933441eaef	none	reject BoundaryMismatch escapes	reject BoundaryMismatch escapes
+tests/native/accept/TextsAndCharacters.core.antt	level	2	c8e0fc67a6064f02	none	reject BoundaryMismatch escapes	reject BoundaryMismatch escapes
+tests/native/accept/TextsAndCharacters.core.antt	level	3	c9f770d80637ff57	none	reject BoundaryMismatch escapes	reject BoundaryMismatch escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	0	20201e0c28d90bce	none	reject BoundaryMismatch find	reject BoundaryMismatch find
+tests/native/accept/TextsAndCharacters.core.antt	argument	1	ffa1365c1e0a20eb	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	2	f199c758d2459a78	none	reject BoundaryMismatch slice	reject BoundaryMismatch slice
+tests/native/accept/TextsAndCharacters.core.antt	argument	3	3ef195f783caffea	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	4	25deb964a23e2397	none	reject TypeMismatch cons	reject TypeMismatch cons
+tests/native/accept/TextsAndCharacters.core.antt	argument	5	09ccf0bace842faf	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	6	65b5398f116c4855	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	7	f185269afc891402	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	8	d18b83739051a632	none	reject ExpectedDataType escapes	reject ExpectedDataType escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	9	b787d0edf28183e2	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	10	59c29be08bfda6f4	none	reject BoundaryMismatch cmp	reject BoundaryMismatch cmp
+tests/native/accept/TextsAndCharacters.core.antt	argument	11	f3dca3b50b3da3ab	none	reject TypeMismatch chr	reject TypeMismatch chr
+tests/native/accept/TextsAndCharacters.core.antt	argument	12	e488b2a7fb53fe9a	none	reject ExpectedDataType escapes	reject ExpectedDataType escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	13	2c9c5bad032ce69c	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	14	c106e154d0de2911	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	15	12c1b6eb2f433479	none	reject BoundaryMismatch app	reject BoundaryMismatch app
+tests/native/accept/TextsAndCharacters.core.antt	argument	16	ecde3827e0643fa0	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	17	0aa89dac6e3edc9b	none	reject TypeMismatch slice	reject TypeMismatch slice
+tests/native/accept/TextsAndCharacters.core.antt	argument	18	659e049231160009	none	reject BoundaryMismatch cmp2	reject BoundaryMismatch cmp2
+tests/native/accept/TextsAndCharacters.core.antt	argument	19	bfe208ee552d833f	none	reject ExpectedRecord escapes	reject ExpectedRecord escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	20	ca8789516b03052d	none	reject ExpectedRecord escapes	reject ExpectedRecord escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	21	5f46ad66e87c23bb	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	22	6bcddbed8fcdd08b	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	23	01eaa2e5c930b5a0	none	reject ExpectedRecord escapes	reject ExpectedRecord escapes
+tests/native/accept/TextsAndCharacters.core.antt	argument	24	95a5c54cbfa41f5b	none	accept	accept
+tests/native/accept/TextsAndCharacters.core.antt	argument	25	a2678ba3064c12ed	none	reject ExpectedDataType escapes	reject ExpectedDataType escapes

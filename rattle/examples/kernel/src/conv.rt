@@ -5,10 +5,10 @@
 //! field among them. Each `Ok(true)` is by a rule of theory.md, J8 and J9 with the β and η of P1 and P3; a no may come too early only at a limit.
 
 use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
-use crate::eval::{Kernel, under_dimensions};
+use crate::eval::{Kernel, WORTH, under_dimensions};
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{T, Term, app, apply, at, at_levels, instantiate, node, proj};
+use crate::term::{T, Term, app, apply, at, at_levels, instantiate, node, opened, proj};
 use crate::universe::{Composite, VType};
 use std::rc::Rc;
 
@@ -51,13 +51,22 @@ enum Left {
 impl Kernel {
     /// Two terms of the type `ty`.
     pub fn equal(&mut self, ty: &T, a: &T, b: &T) -> Result<bool, Fault> {
+        if let Some(answer) = self.compared(Some(ty), a, b) {
+            return Ok(answer);
+        }
+        let before = self.steps;
+        let is_shared = Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1;
         let mut next = (ty.clone(), a.clone(), b.clone());
-        loop {
+        let answer = loop {
             next = match self.equal_step(&next.0, &next.1, &next.2)? {
-                Left::Answer(answer) => return Ok(answer),
+                Left::Answer(answer) => break answer,
                 Left::Pair(ty, a, b) => (ty, a, b),
             };
+        };
+        if is_shared && before - self.steps >= WORTH {
+            self.note_comparison(Some(ty), a, b, answer);
         }
+        Ok(answer)
     }
 
     fn equal_step(&mut self, ty: &T, a: &T, b: &T) -> Result<Left, Fault> {
@@ -189,9 +198,32 @@ impl Kernel {
         if Rc::ptr_eq(a, b) {
             return Ok(true);
         }
-        match self.equal_heads(None, a, b)? {
-            Left::Answer(answer) => Ok(answer),
-            Left::Pair(ty, a, b) => self.equal(&ty, &a, &b),
+        if let Some(answer) = self.compared(None, a, b) {
+            return Ok(answer);
+        }
+        let before = self.steps;
+        let is_shared = Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1;
+        let answer = match self.equal_heads(None, a, b)? {
+            Left::Answer(answer) => answer,
+            Left::Pair(ty, a, b) => self.equal(&ty, &a, &b)?,
+        };
+        if is_shared && before - self.steps >= WORTH {
+            self.note_comparison(None, a, b, answer);
+        }
+        Ok(answer)
+    }
+
+    /// Whether the last of these forms that was stuck on the same definition as t is equal to it.
+    fn is_passed(&mut self, t: &T, d: u32, passed: &[(u32, T)]) -> Result<bool, Fault> {
+        let mut last = None;
+        for form in passed {
+            if form.0 == d {
+                last = Some(form.1.clone());
+            }
+        }
+        match last {
+            Some(other) => Ok(self.equal_stuck(t, &other)?.is_some()),
+            None => Ok(false),
         }
     }
 
@@ -199,6 +231,9 @@ impl Kernel {
     fn equal_heads(&mut self, ty: Option<&T>, a: &T, b: &T) -> Result<Left, Fault> {
         let mut a = self.whnf_core(a)?;
         let mut b = self.whnf_core(b)?;
+        // what each side was before it was unfolded, with the definition that was
+        let mut passed_a: Vec<(u32, T)> = Vec::new();
+        let mut passed_b: Vec<(u32, T)> = Vec::new();
         loop {
             self.step()?;
             if Rc::ptr_eq(&a, &b) {
@@ -206,21 +241,32 @@ impl Kernel {
             }
             match (self.stuck_on(&a), self.stuck_on(&b)) {
                 (None, None) => {
+                    if let (Term::Number(z, c, n), Term::Number(y, d, m)) = (&a.term, &b.term) {
+                        return Ok(Left::Answer(z == y && c == d && n == m));
+                    }
+                    a = opened(&a);
+                    b = opened(&b);
                     if let (Some(ty), Term::Con(c, fields), Term::Con(e, others)) = (ty, &a.term, &b.term) {
                         return if c == e { self.equal_constructors(ty, *c, fields, others) } else { Ok(Left::Answer(false)) };
                     }
                     return Ok(Left::Answer(self.equal_forms(&a, &b)?));
                 }
-                (Some(d), Some(e)) if d == e => {
-                    if self.equal_stuck(&a, &b)?.is_some() {
+                (Some(d), Some(e)) => {
+                    // one side may have gone past the form that the other has now
+                    if d == e && self.equal_stuck(&a, &b)?.is_some() || d != e && (self.is_passed(&a, d, &passed_b)? || self.is_passed(&b, e, &passed_a)?) {
                         return Ok(Left::Answer(true));
                     }
-                    a = self.unfold(&a)?;
-                    b = self.unfold(&b)?;
+                    if d >= e {
+                        passed_a.push((d, a.clone()));
+                        a = self.unfold(&a)?;
+                    }
+                    if d <= e {
+                        passed_b.push((e, b.clone()));
+                        b = self.unfold(&b)?;
+                    }
                 }
-                (Some(d), Some(e)) if d < e => b = self.unfold(&b)?,
-                (None, Some(_)) => b = self.unfold(&b)?,
-                _ => a = self.unfold(&a)?,
+                (None, Some(_)) => b = self.whnf(&b)?,
+                (Some(_), None) => a = self.whnf(&a)?,
             }
         }
     }

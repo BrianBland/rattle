@@ -196,6 +196,12 @@ impl Kernel {
                 }
                 Ok(())
             }
+            Term::Number(zero, suc, _) => {
+                if *zero as usize >= self.constructors.len() || *suc as usize >= self.constructors.len() {
+                    return Err(Fault::No("UnknownData"));
+                }
+                Ok(())
+            }
             Term::Ext(n, a, rows) => {
                 let n = *n as usize;
                 self.walk_under(binders, Class::Dimension, n, a, Place::Term)?;

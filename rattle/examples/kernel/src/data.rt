@@ -13,7 +13,7 @@ use crate::kan::com;
 use crate::level::{self, Level};
 use crate::scope::Fault;
 use crate::signature::{Constructor, Field, Recursive, Signature, iterated};
-use crate::term::{T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, instantiate_under, node, unwind, universe};
+use crate::term::{T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, instantiate_under, node, opened, universe, unwind};
 use crate::tree::BinderSort;
 
 pub struct DataType {
@@ -522,7 +522,7 @@ impl Kernel {
 
     /// What the eliminator with these arguments is, where the last of them is an element x in head form.
     pub fn eliminate(&mut self, sort: u32, levels: &[Level], arguments: &[T], x: &T) -> Result<Option<T>, Fault> {
-        if let Term::Con(c, fields) = &x.term {
+        if let Term::Con(c, fields) = &opened(x).term {
             return Ok(Some(self.eliminate_constructor(sort, levels, arguments, *c, fields)));
         }
         let d = self.data_of(sort);

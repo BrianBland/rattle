@@ -4,6 +4,7 @@
 //! Finds what each name means: a variable, a definition or a record that stands above. The answer is a term with no names.
 
 use crate::level::{self, Level};
+use crate::native::literal;
 use crate::term::{Label, T, Term, node};
 use crate::tree::{Raw, RawLevel};
 use std::collections::HashMap;
@@ -40,6 +41,15 @@ pub struct Own {
     pub sorts: usize,
 }
 
+/// How many items of each kind there are, which are the numbers of the next.
+#[derive(Clone, Copy)]
+pub struct Counts {
+    pub definitions: u32,
+    pub records: u32,
+    pub sorts: u32,
+    pub constructors: u32,
+}
+
 /// The names of the file so far, and the numbers of its labels.
 pub struct Names {
     pub items: HashMap<String, Named>,
@@ -50,19 +60,53 @@ pub struct Names {
     labels: HashMap<String, Label>,
     /// A declaration has taken a name under `Prim`, as antt-core lets none do
     pub under_prim: bool,
+    /// The native extensions that are allowed
+    pub natives: Vec<String>,
+    /// The names of the items that were refused, where the reading went on past them
+    refused: HashMap<String, ()>,
 }
 
 impl Names {
-    pub fn new() -> Names {
+    pub fn new(natives: &[String]) -> Names {
         let mut labels = HashMap::new();
         labels.insert("0".to_string(), FIRST);
         labels.insert("1".to_string(), SECOND);
-        Names { items: HashMap::new(), constructors: HashMap::new(), bounds: HashMap::new(), labels, under_prim: false }
+        Names { items: HashMap::new(), constructors: HashMap::new(), bounds: HashMap::new(), labels, under_prim: false, natives: natives.to_vec(), refused: HashMap::new() }
     }
 
     /// Whether an item or a constructor has the name.
     pub fn is_taken(&self, x: &str) -> bool {
         self.items.get(x).is_some() || self.constructors.get(x).is_some()
+    }
+
+    /// Takes back the names of a clause that was refused, as far as they mean items from these numbers on.
+    pub fn refuse(&mut self, all: &[&str], first: &Counts) {
+        for x in all {
+            let is_new = match self.items.get(*x) {
+                Some(Named::Definition(d)) => *d >= first.definitions,
+                Some(Named::Record(r)) => *r >= first.records,
+                Some(Named::Sort(s)) => *s >= first.sorts,
+                None => false,
+            };
+            if is_new {
+                let _ = self.items.remove(*x);
+            }
+            let mut left = Vec::new();
+            for constructor in self.constructors.get(*x).map(|all| all.clone()).unwrap_or_default() {
+                if constructor.id < first.constructors {
+                    left.push(constructor);
+                }
+            }
+            let _ = if left.len() > 0 { self.constructors.insert(x.to_string(), left) } else { self.constructors.remove(*x) };
+            if !self.is_taken(x) {
+                self.refused.insert(x.to_string(), ());
+            }
+        }
+    }
+
+    /// Why a name that means nothing is refused.
+    fn unbound(&self, x: &str) -> Fault {
+        if self.refused.get(x).is_some() { Fault::Unsupported("rests-on-a-refused-item") } else { Fault::No("UnboundName") }
     }
 
     pub fn note_prim(&mut self, x: &str) {
@@ -93,7 +137,7 @@ pub const FIRST: Label = 0;
 pub const SECOND: Label = 1;
 
 /// The definition that is there before the file, if the name is one's: `Prim.X` for the X given here.
-fn built_in(name: &str) -> Option<u32> {
+pub fn built_in(name: &str) -> Option<u32> {
     match name {
         "Fiber" => Some(0),
         "IsContr" => Some(1),
@@ -238,7 +282,7 @@ impl<'a> Scope<'a> {
             Some(Named::Sort(s)) => Ok(node(Term::Sort(*s, levels))),
             None => match built_in(x).or(built_in(x.strip_prefix("Prim.").unwrap_or(""))) {
                 Some(d) => Ok(node(Term::Def(d, levels))),
-                None => Err(Fault::No("UnboundName")),
+                None => Err(self.names.unbound(x)),
             },
         }
     }
@@ -461,6 +505,7 @@ impl<'a> Scope<'a> {
             Raw::CofTop => node(Term::Top),
             Raw::CofBot => node(Term::Bot),
             Raw::Star => node(Term::Star),
+            Raw::Lit(text) => literal(&*self.names, &self.names.natives, text)?,
             Raw::CofSym(x) => {
                 let d = match self.names.items.get(x) {
                     Some(Named::Definition(d)) => Some(*d),
@@ -583,8 +628,8 @@ impl<'a> Scope<'a> {
                 node(Term::Vproj(t[0].clone(), t[1].clone(), t[2].clone(), t[3].clone(), t[4].clone()))
             }
             Raw::Hole => return Err(Fault::No("MetaInKernel")),
-            // the fence has refused every other form
-            _ => return Err(Fault::Unsupported("form")),
+            // (the caller goes down an application)
+            Raw::App(_, _) => return Err(Fault::No("Parse")),
         })
     }
 }

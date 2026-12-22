@@ -2323,6 +2323,106 @@ tests/accept/ShadowedNames.core.antt	9a3118fa80ad009938659e7589ef0261e1a3e26e4c7
 tests/accept/TheFirstLevelArgumentAlone.core.antt	643ec3f04d8ea60eaaf40d65acddf44f794a3d8d74e8b20248c44829f9116f29	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/TreesOfManyKinds.core.antt	6f820225b73dd0a0fbbd382db4f9f1930733f77e1ddc5aa47988e3490bc5b4d3	accept	accept	accept	accept	0.01,0.02,0.02
 tests/accept/UnitAndEta.core.antt	94fb82900ab11ff683c69c7b3caa1d3a5a8cc769d042832de52b0368b2fdbcee	accept	accept	accept	accept	0.01,0.01,0.01
+tests/library/ANumberPastTheWordOfAMachine.core.antt	0b92db53313f9c55715387f5ca11129ad9252bd0f15db4a5f2663210d4f9ae84	accept	none	none	none	0.00,0.00,0.00
+tests/library/ARefusedDeclarationTakesItsConstructors.core.antt	0baac9c8b8f40859b85180599c8a349c00156a99519a0394671483d57d60d5ca	accept	none	none	none	0.00,0.00,0.00
+tests/library/AWrongItemIsLeftOut.core.antt	ff8e210e0a839f7c636404fc1a0576e88a82af8114f8a6548fbad5bfb699a11f	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ACompositeWithATubeIsItself.core.antt	203d09c42e0e1f7d29a50efb97ec7c8817bda9e4b95b94c7a983413c89d9ca47	accept	none	accept	accept	0.00,0.06,0.07
+tests/native/accept/ADifferenceFromZeroIsTheModules.core.antt	13ede5f211117c35ef5d9c5eae65a7f66202f8f79c54f478b737ebd40f684b2e	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ADifferenceOfSuccessorsIsTheModules.core.antt	5a17772d30d791ce9027bc821ba2f2523586418b6795f8f6c407023ce146ade0	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ADifferenceWithZeroIsTheModules.core.antt	0a05c1d0bf2758968b297374b7668479fca6edb9bda55e591c4693d301f7d76d	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AGreatestOfSuccessorsIsTheModules.core.antt	1478e39c5656c5fbea40429203d24f027d1378cc309b9334a82d877803ba0ab9	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AGreatestWithZeroAfterIsTheModules.core.antt	6b974ce4b103b5d503daf933c95afaf1c6d6050b4e94e14e26da2fc8af6d05e4	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AGreatestWithZeroBeforeIsTheModules.core.antt	605b06096869f55e321151e53c22ffb173e6e1b3b9e7dfcf2352a733512c61cd	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ALeastOfSuccessorsIsTheModules.core.antt	cf24bcf1a5761bc816d0b63ba9839ddbead3606e2c6cb3fd5316970f8463fcf5	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ALeastWithZeroAfterIsTheModules.core.antt	868902b0f1ebed58aa81e4b0b9678f41632b46eda9919e343ab462a048dc3e61	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ALeastWithZeroBeforeIsTheModules.core.antt	46c39eaf244ae345ff091ca28b22bd56cac8869804e0e2acdf7fa89ef1a3a852	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ANumberFromAnotherZeroIsThatOne.core.antt	34c921e33c61806f230f0c75646ba86e50e9bcccb5245b6447e0cd66356c12e4	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ANumeralIsAConstructorTerm.core.antt	d3748b3e9e39357c812702e9e217a556b9c82e972e77caffcf24f749b781f9d5	accept	none	accept	accept	0.00,0.07,0.05
+tests/native/accept/APowerAtASuccessorIsTheModules.core.antt	d5bb8cf10782b155c5bc3648f8d0c7aad0687c708d81e4fd6c8929448591c8fd	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/APowerOverAnotherProductIsTheModules.core.antt	e3a2ed06539e6c5bc89d27542b419ada876dc80a1ef68bf8b15b084fe9838b5f	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/APowerToZeroIsTheModules.core.antt	fa1e37f3177462bc691a88629f4878a2dec4f565916f3e6301fd1c18031f0129	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AProductAtASuccessorIsTheModules.core.antt	5bbe71ccec37d839cfd4ea1bc15c9d294f306a297f2a529752d382c3f09bf092	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AProductAtZeroIsTheModules.core.antt	1b94a0b51ded99f504c5b5d776659ba68bf4a6e8cdbd962545572cc4600f56a9	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AProductOverAnotherSumIsTheModules.core.antt	196be02bbe52b7a8da362c141fa53d08e0dad55639217a62080c0a8f6124da53	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AQuotientByZeroIsTheModules.core.antt	348e7272ddb268f366bee913dababac93701bf93d70e70866b1722adea15d155	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AQuotientThatBeginsAtOneIsTheModules.core.antt	946f8e50f5c76dd5a3fb8d72266cf8ea916f847b7adfe25543e53995ad31bd2d	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AQuotientsHelperAtZeroIsTheModules.core.antt	d267697b8bb7fe0182726e0906bfadf42b9ca260bb63c7738118c7b490e2eaba	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AQuotientsHelperCarriesNothingIsTheModules.core.antt	ea9c7ce07e4e4bf1082b750e17c8f25bca1bf2d20d6ecc54c419d01668aebd3a	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AQuotientsHelperCountsEachStepIsTheModules.core.antt	d1af2ea52db21c038e9c8e06a18a2a45d781296b0600e9af7e9fc673d1cc17a6	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ARemainderByZeroIsTheModules.core.antt	6b4e33796dbbf6a17ea569d0a610177b894e64b666f0f4ffad7d338db7d670cc	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ARemainderThatBeginsAtOneIsTheModules.core.antt	21e12a43c8adb76caaf846b45418d25bb7da64e7df84847299ceb5c40dd70106	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ARemaindersHelperAtZeroIsTheModules.core.antt	065cd3b2d28093fbed5dacf1e65e9abdef62c60e85b2a34b29631137eaa1dff0	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ARemaindersHelperCountsNoStepIsTheModules.core.antt	7bc0f4c32089ba8f45873471c09bdfd39e952641a9d98374d673cf84ba9d632f	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ARemaindersHelperKeepsWhatItHasIsTheModules.core.antt	7f0956d8794925803c0435fbae3f04839bf9981e6a639b1c63d7910a8004654e	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ASealOpensWhatItsBoundOpens.core.antt	214252c87aeddf9e73a4324fa55dd2b60eb520c1580f57630dca5e1efbc4f847	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ASumAtASuccessorIsTheModules.core.antt	de9a0d9b803101eebc1b10c2464527e20583e0a2204cca12a9f59106fdc96462	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/ASumAtZeroIsTheModules.core.antt	bc07f1a00b66dafdadf3542e6932b2f6b702c3c447c0b98b9afb9f40574f95e0	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/AnOperationUnfoldsUnderItsSymbol.core.antt	0a4bc59ed228da66b926197f97fdf6f40bf90452a3abe5942150bebd3e6acd28	accept	none	accept	accept	0.00,0.07,0.05
+tests/native/accept/ArgumentsAreComputedFirst.core.antt	4e884d29836cfaf01c8c75ccd7c002d5922781f34fb5a45e82a98db414e40fde	accept	none	accept	accept	0.00,0.06,0.06
+tests/native/accept/EqualNumbersMayBeCalledLess.core.antt	5cbe4deb62a0e02d90763d27314e4954b0f0eec602ec6ffe686910479770c418	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/EquationsOfOtherConstructorsTwin.core.antt	b79cfbba9d9ea3fce8b132867652f74b589b71486a20821ea8a2416b4d23f29d	accept	none	none	none	0.00,0.00,0.00
+tests/native/accept/OperationsAtNumerals.core.antt	a228b169226ab5325be1a4a20cfba11ef13b1f34d74b34109f422181fb189235	accept	none	accept	accept	0.00,0.05,0.07
+tests/native/accept/TextsAndCharacters.core.antt	c1eecb900ea2dcfe222819615da2a586c1be005436b1ef0067666af935dad297	accept	none	accept	accept	0.00,0.06,0.05
+tests/native/reject/ACharacterHasOneSpelling.core.antt	256f9c5dda0fdb526b8dbaef4b5b0968c340f6978dab0064c2952da4962d7063	reject Parse t	none	reject Parse t	reject Parse t	0.00,0.08,0.08
+tests/native/reject/ACharacterIsOne.core.antt	8bdd33ff4ef97f1e37324c4a3c8f78efe3885a3694511b4c215c65a467d14bfa	reject Parse t	none	reject Parse t	reject Parse t	0.00,0.10,0.09
+tests/native/reject/ACompositeWithATubeIsStuckOnIt.core.antt	bd0fd87abd80dcbe504e694559d76f3672cefc19d6f87c806bea92fbee447cb9	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.11,0.12
+tests/native/reject/ADifferenceBelowZeroIsZero.core.antt	d9f827d38175ed18a1d10ea6ffe4fe8adeb392378b05419d47df26b707b701d2	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.10
+tests/native/reject/ADifferenceFromZeroIsNotTheMachines.core.antt	f6d39d17df7dee9012dc3b111064f126fcaa592f13cb52ff47ffde80a415a38b	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ADifferenceOfSuccessorsIsNotTheMachines.core.antt	c1095a2ba1d8f21cfefc2dc3276f3797c916d1bc0123f20035924aacc4cf9ec7	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ADifferenceWithZeroIsNotTheMachines.core.antt	93b5ec316e3d746cf48509ebfe6096000e1d2c57f69f4766ea92b50e33e93ae5	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AGreatestIsNoLeast.core.antt	d7ffa9437589edf25db452a6fc574a65312b43de3a9dc53c87bc1649ae02e7dd	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.10,0.10
+tests/native/reject/AGreatestOfSuccessorsIsNotTheMachines.core.antt	84e287d00e688d2beb79bfd9d4fca152430cf394c9c192ee647d6f445d537b5d	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AGreatestWithZeroAfterIsNotTheMachines.core.antt	128e73658c7f4ff37d850d71f625f809b4e6ac35c4d859b99980cccd06a9ab60	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AGreatestWithZeroBeforeIsNotTheMachines.core.antt	fad234d4fe4fd035b476300b35999bc18ef4acb42305ba93b525be829de644cf	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ALargeNumeralIsNotTheNext.core.antt	a6d3ce84c043b85a09569e1df01fef92da58c6931fab316fa9b7f2f0ea5e49c5	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.08,0.09
+tests/native/reject/ALeastIsNoGreatest.core.antt	900a5a61363bdf36496f588944f1afcd209038f45fa5ce650d9ab987543ecbd5	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.10
+tests/native/reject/ALeastOfSuccessorsIsNotTheMachines.core.antt	1dfc61c0d4c191dd61d51f451a1e25f4376a404eb7132332ea71820323832e8d	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ALeastWithZeroAfterIsNotTheMachines.core.antt	659686b0ed6dc5633e2ac5f31951b7b06d4abb6627f881d14ca08b9d11d37003	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ALeastWithZeroBeforeIsNotTheMachines.core.antt	171c8740b93b362fc5a3e1c635feb98a554f05cee143959e6349ef7d28239232	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ALogarithmIsRoundedDown.core.antt	e5a9f5fd08e1528e6a2668d589911ff91f579b5bbaf67604287b9ca8c90e9df9	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.08,0.09
+tests/native/reject/ANumberFromAnotherZero.core.antt	7c3260cb60e56d7a31f5d8c7be16b67c17750e6e19d8f824585f8313d6028319	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ANumeralHasNoLeadingZero.core.antt	226646076ca50af1da6efcd8f7ccae5aac405f059e6b898d7e22075735dd5bc1	reject Parse t	none	reject Parse t	reject Parse t	0.00,0.08,0.08
+tests/native/reject/ANumeralIsNoText.core.antt	d7ce5fdfa72b1d0d07d85a816e591f682e624f3bb69f635865457c7c1375e2fd	reject TypeMismatch t	none	reject TypeMismatch t	reject TypeMismatch t	0.00,0.08,0.09
+tests/native/reject/ANumeralIsOverItsOwnSuccessor.core.antt	68bbd31062b4f8720dc64bb26fd093515122c5aa5c74493b82a647e3c8904bf1	reject ExpectedDataType t	none	none	none	0.00,0.00,0.00
+tests/native/reject/APowerAtASuccessorIsNotTheMachines.core.antt	7163794431984a6c3471c3f775e131587e5af0ec9e035d06d02f10a66c849831	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/APowerOverAnotherProductIsNotTheMachines.core.antt	6f0c7c801bbc2234d83ca8de9ef18a13634f1c7baedf481cd0cd87bafe0a90a0	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/APowerToZeroIsNotTheMachines.core.antt	671133921252b16cfac997cf52114614a02b007d10e0c59ecc9973ca256980cd	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AProductAtASuccessorIsNotTheMachines.core.antt	55f075951d65a08e7223254d8d3aba9134e0866d038210148d322d6972a29e38	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AProductAtZeroIsNotTheMachines.core.antt	4872397f43b0bed9b73b34733ef12f4a5ec70dd2c3f9153167bec4d11218ba54	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AProductOverAnotherSumIsNotTheMachines.core.antt	0d3bc09388bcdeb45d4aa87ec8223a87bfbee64982974044613201835a0643d3	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AQuotientByZeroIsNotTheMachines.core.antt	4753ee6b48633a66da5ab6b8de8568ea19455da901485adb9a07e9f75baedf3d	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AQuotientByZeroIsZero.core.antt	56ea001653d723564b1033a8eafc2b39d9e08415fe3ec638ba8cfd68a3609cbb	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.08
+tests/native/reject/AQuotientThatBeginsAtOneIsNotTheMachines.core.antt	e4da05fa238de6001dde0a84b2eaedf8afab42336ef1ab756b453eec3a6ccccb	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AQuotientsHelperAtZeroIsNotTheMachines.core.antt	f75ded00c945e1d385b9a8a8d1d149e3f8e4c62cd8cd093b4fc823f412eeea71	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AQuotientsHelperCarriesNothingIsNotTheMachines.core.antt	e40b5bbd2ec33d1a10626baebc1fb614ad8d046a4bf7a4b2aa0a9361c4abf335	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/AQuotientsHelperCountsEachStepIsNotTheMachines.core.antt	d715636aceb015f1badeb1b62421ce6eed4d14d62f47a36402034c864e8f76d0	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARecordWithATextsOperationsName.core.antt	c305d42801ae12827e8d636558b98f78ab5668a8aff8c7af1b8801417b0c0b6c	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARecordWithAnOperationsName.core.antt	795d797efa77e38e6f2611f02383a13f2bd43dc2e8c5da52e0920b0922c6b8ab	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARemainderByZeroIsNotTheMachines.core.antt	3719f8b13a3eeeb5422f45b20f7b18d2ccddd1152e55f0658e951bb87f943bb9	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARemainderByZeroIsTheNumber.core.antt	04038cb66ee9029e4fa5d28cdf5d91be8c161dfc8837707fabfa33e03af464cd	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.08
+tests/native/reject/ARemainderThatBeginsAtOneIsNotTheMachines.core.antt	2cd88e6a010f7cad1cfc9cfa339fe01a0491fe37b290c622ce1746dd5dd83bd2	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARemaindersHelperAtZeroIsNotTheMachines.core.antt	1fc6df7e9939cd327475e5cd91dbca43e6b8ea0687a7d5202846664f16e379bc	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARemaindersHelperCountsNoStepIsNotTheMachines.core.antt	2ffe64d37d2b056072aa626857e5f9569dfdb9eac0529f4eaf0ec38808726d14	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ARemaindersHelperKeepsWhatItHasIsNotTheMachines.core.antt	a055061b1a065d6f24bcec795b39fdc1283eff5bf30c0a51c0b4be295773f9e1	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ASealOpensNothingElse.core.antt	91f7957a63cfc1c44e555b34bb2770760d0041a6fbf0b2a883aff69da4e5e74a	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ASealShutsAfterItsOperation.core.antt	42d9f02b691f6f995e470658a154579d628519082b4125ee8b1dbbc1765e6ad0	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.10,0.10
+tests/native/reject/AShiftIsNoSum.core.antt	13b4fae82bb5d9a3b8d9c1776a9f9eca721be9ffeffae67b5401369bc68157c4	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.09
+tests/native/reject/AStuckSumIsNoSuccessor.core.antt	37b189596ddc425f20cfbbe1d4c49bf6491cb88dbe4d751de00c6acc08e8f1d4	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.08
+tests/native/reject/ASumAtASuccessorIsNotTheMachines.core.antt	0ad60d9602360ed0b75ecac1a1a6bce78eadc8b54da12c1a6df2d9d2e1b079dd	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ASumAtZeroIsNotTheMachines.core.antt	dd772f7b9285206dd235e14c9638d45d6bd3681d406f4f779ce0054ce6597370	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ASumIsNotOneMore.core.antt	e6a800ba0385e3eeed3ef50ecbbcae27836a010f5a7e86ba1c01d8ed41573bfd	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.09
+tests/native/reject/ASurrogateHasNoProof.core.antt	7ee280a41bc03f7ef017a809408c4914ada192255f4e52459924786c4cc7bbf3	reject ExpectedRecord t	none	reject ExpectedRecord t	reject ExpectedRecord t	0.00,0.14,0.16
+tests/native/reject/ASurrogateIsNoCharacter.core.antt	70149cdffc71901735a51181bfa1ae1553bf0b584afb5e4fcf559d793aab984b	reject Parse t	none	reject Parse t	reject Parse t	0.00,0.08,0.09
+tests/native/reject/ATextIsNoNumeral.core.antt	b1696209bdd795752234944d0d4e44a990f38353c82c140ce7b14ac858101131	reject TypeMismatch t	none	reject TypeMismatch t	reject TypeMismatch t	0.00,0.08,0.08
+tests/native/reject/ATextsLettersCount.core.antt	914bf149d43dbef74062bedb34c8231665e5fb57ed08e58d9bb76db5610f12a9	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.08,0.10
+tests/native/reject/AnOperationAtAVariableIsStuck.core.antt	ffd18025f572a6e63e200f5d1c7c0a0c4d282f7941e8a059c63c41cdd22a1eba	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.11,0.08
+tests/native/reject/AnOrderAtEqualNumbers.core.antt	7a16ded1b81cc021b84472732c63cdfa2674a708ef80a3e0a65c1dc2b3e5cbbf	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.08,0.08
+tests/native/reject/AnOrderOfSuccessorsIsNotTheMachines.core.antt	cb582c6bc64c6c0386b805fe995baeba98133795c3a9867cd0b72b2bd86e553c	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/BytesAreNotCharacters.core.antt	f2644da26706dc19c077e871848efbb6b0319e423dec5756cd475a70e4335e95	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.09
+tests/native/reject/EqualNumbersAreCalledWhatTheModuleSays.core.antt	6802954f2a52adfa61a54aa09823906e62040f599b8f70c34b953e8ae7c32a12	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/EquationsOfOtherConstructors.core.antt	a078f6a5784fd306e32dd7ca5146cfc74b1e1c6d710cae429d26a4f03d345203	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/OnlyAnOperationsSealIsOpenedAtLiterals.core.antt	e3bd79a68d6c73cdebde5b5c6be87e7e7a403361b190fae0249003ed1119d4b8	reject BoundaryMismatch t	none	none	none	0.00,0.00,0.00
+tests/native/reject/ThePowerToZeroIsOne.core.antt	e287a142622451fcfac01f3e6bd1e3a80a539eece8e7ec915bbf6f0e98442375	reject BoundaryMismatch t	none	reject BoundaryMismatch t	reject BoundaryMismatch t	0.00,0.09,0.09
 tests/reject/ABareBuiltInNameHasNoSymbol.core.antt	96b599243219b78fdd00d59e5530f853a9be05c7f52f33f56e83a0857ac2df8a	reject UnboundName bad	reject UnboundName	reject UnboundName bad	reject UnboundName bad	0.00,0.02,0.02
 tests/reject/ABoundIsFalseOnTheRight.core.antt	dd0a1887f7a6e73217c78d743ab413c426a3778b6f48b04cb4ddaaf708d16f90	reject InvalidSeal q	reject InvalidSeal	reject InvalidSeal q	reject InvalidSeal q	0.00,0.02,0.02
 tests/reject/ABoundThatIsATerm.core.antt	b56cbecef59ba1d3d83ac1965f8c91f16e7d43055bef52e1999a52299091bc70	reject IllSorted p	reject IllSorted	reject IllSorted p	reject IllSorted p	0.00,0.02,0.03

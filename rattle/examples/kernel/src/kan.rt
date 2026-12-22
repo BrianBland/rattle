@@ -9,9 +9,7 @@ use crate::eval::{Fields, Kernel};
 use crate::level::Level;
 use crate::scope::Fault;
 use crate::signature::mentions;
-use crate::term::{
-    Label, T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, node, proj, replace_free, unwind,
-};
+use crate::term::{T, Label, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, node, opened, proj, replace_free, unwind};
 use crate::tree::BinderSort;
 use crate::universe::{Composite, VType};
 
@@ -396,7 +394,7 @@ impl Kernel {
 
     /// G6, G7 and G8: `tcoe` at what is composed or coerced formally, and at a constructor. At a sort without indices it is `coe`.
     fn coe_total(&mut self, line: &Line, r: &T, s: &T, indices: &[T], t: &T) -> Result<Option<T>, Fault> {
-        let t = self.whnf(t)?;
+        let t = opened(&self.whnf(t)?);
         match &t.term {
             Term::Hcom(u, v, _, tubes, cap) if !self.data_of(line.sort).is_plain => {
                 let ty = line.sort_at(s, &self.coe_indices(line, r, s, indices));
@@ -491,6 +489,11 @@ impl Kernel {
             return Ok(None);
         }
         let cap = self.whnf(cap)?;
+        // with no tube, by as many steps as the number is great, it is the number
+        if matches!(&cap.term, Term::Number(_, _, _)) && tubes.len() == 0 {
+            return Ok(Some(cap));
+        }
+        let cap = opened(&cap);
         let Term::Con(c, caps) = &cap.term else {
             return Ok(None);
         };
@@ -508,7 +511,7 @@ impl Kernel {
                     // the tube's fields are known under the clause alone, so that is their face
                     let face = conjunction(&clause[outer.len()..clause.len()]);
                     self.assumed = clause;
-                    let side = self.whnf(&instantiate(&tube.1, &z))?;
+                    let side = opened(&self.whnf(&instantiate(&tube.1, &z))?);
                     match &side.term {
                         Term::Con(d, fields) if d == c => {
                             for k in 0..fields.len() {
