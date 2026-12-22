@@ -69,7 +69,7 @@ pub enum Parsed {
 /// Reads the head at the start of `input`.
 ///
 /// The head is read by `head::read`, which is proved against the grammar of `rattle/examples/http`: what it takes, the
-/// grammar reads the same way. `parse_by_lines` is the older reader of the same head, line by line. It tells why a head is
+/// grammar reads the same way, and where its body ends (`Framing`) is the one reading that RFC 9112 section 6.3 allows. `parse_by_lines` is the older reader of the same head, line by line. It tells why a head is
 /// refused (so every refusal is the one it always was) and is the oracle of the tests; it never makes a request.
 pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
     let end = match find_blank_line(input) {
@@ -99,7 +99,16 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
         .collect();
     let version = (read.major, read.minor);
     let request = Request { method: head[..read.method_end].to_string(), path, query, version, headers };
-    request.framing()?;
+    // `head::read` has proved that the head has one reading of where its body ends. `Request::framing`, which a server
+    // calls later, is the older rule, and a head is taken only when the two agree.
+    let proved = if read.chunked {
+        Framing::Chunked
+    } else {
+        Framing::Length(usize::try_from(read.length).map_err(|_| Refused::Malformed)?)
+    };
+    if request.framing()? != proved {
+        return Err(Refused::Malformed);
+    }
     Ok(Parsed::Done(request, read.used))
 }
 

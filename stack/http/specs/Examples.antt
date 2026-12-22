@@ -1,0 +1,88 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- What `Framing` means, on heads that are written out. A definition that a mistake had made weaker would still let the
+-- proofs of `src/` go through, since they prove less then; these examples are what a weaker one fails: they show that the
+-- readings that smuggling needs are not there, and that the plain ones are.
+from Prim.Native.Nat use ℕ
+from Rattle.head.specs.Framing use
+    Framed, LengthOf, ci_equal, chunked, content_length, decimal_from, is_number, lone_chunked, transfer_encoding, values_of
+from Rattle.head.specs.Grammar use Field, is_between, is_digit
+from Rattle.head.specs.Host use all_digits, lower
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+-- ---- names and numbers
+-- "ChUNKED" is `chunked`, "chunke" and "chunkedd" are not
+pub case_is_ignored : ci_equal chunked [ 67, 104, 85, 78, 75, 69, 68 ] ≡ true
+unfolding ci_equal lower
+case_is_ignored = refl
+pub prefix_is_not_enough : ci_equal chunked [ 99, 104, 117, 110, 107, 101 ] ≡ false
+unfolding ci_equal lower
+prefix_is_not_enough = refl
+pub more_is_not_enough : ci_equal chunked [ 99, 104, 117, 110, 107, 101, 100, 100 ] ≡ false
+unfolding ci_equal lower
+more_is_not_enough = refl
+-- "0012" is twelve; "", "+1", "1 1" and "1,1" are no numbers
+pub leading_zeros : decimal_from 0 [ 48, 48, 49, 50 ] ≡ 12
+unfolding decimal_from
+leading_zeros = refl
+pub empty_is_no_number : is_number [] ≡ false
+unfolding is_number
+empty_is_no_number = refl
+pub sign_is_no_number : is_number [ 43, 49 ] ≡ false
+unfolding is_number
+sign_is_no_number = refl
+pub blank_is_no_number : is_number [ 49, 32, 49 ] ≡ false
+unfolding is_number all_digits is_digit is_between
+blank_is_no_number = refl
+pub list_is_no_number : is_number [ 49, 44, 49 ] ≡ false
+unfolding is_number all_digits is_digit is_between
+list_is_no_number = refl
+-- ---- heads
+-- A field of the head, from the bytes of its name and its value
+abbrev field : (name value : List ℕ) → Field
+field name value = record { name = name; value = value }
+-- "Transfer-Encoding", "Content-Length"
+abbrev te : List ℕ
+te = [ 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105, 110, 103 ]
+abbrev cl : List ℕ
+cl = [ 67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104 ]
+abbrev five : List ℕ
+five = [ 53 ]
+abbrev six : List ℕ
+six = [ 54 ]
+-- Content-Length: 5 and nothing else: five bytes
+pub one_length : Framed 1 1 [ field cl five ] false 5
+unfolding values_of ci_equal lower is_number all_digits decimal_from
+one_length = (refl, ((refl, refl), tt))
+-- Nothing at all: no body
+pub no_length : Framed 1 1 [] false 0
+unfolding values_of
+no_length = (refl, refl)
+-- Content-Length: 5 twice: five
+pub same_length_twice : Framed 1 1 [ field cl five, field cl five ] false 5
+unfolding values_of ci_equal lower is_number all_digits decimal_from
+same_length_twice = (refl, (((refl, refl)), ((refl, refl), tt)))
+-- Transfer-Encoding: chunked, in HTTP/1.1
+pub chunked_body : Framed 1 1 [ field te chunked ] true 0
+unfolding values_of ci_equal lower lone_chunked
+chunked_body = (refl, refl, refl, refl, refl)
+-- Content-Length: 5 and Content-Length: 6: no reading
+pub two_lengths : (is_chunked : Bool) (n : ℕ) → Framed 1 1 [ field cl five, field cl six ] is_chunked n → ⊥
+unfolding values_of ci_equal lower is_number all_digits decimal_from
+two_lengths false n x = absurd (omega only (x.1.0.1, x.1.1.0.1))
+two_lengths true n x = absurd (cc only x.3)
+-- Transfer-Encoding: chunked and Content-Length: 5: no reading, which is what request smuggling feeds on
+pub both_fields : (is_chunked : Bool) (n : ℕ) → Framed 1 1 [ field te chunked, field cl five ] is_chunked n → ⊥
+unfolding values_of ci_equal lower
+both_fields false n x = absurd (cc only x.0)
+both_fields true n x = absurd (cc only x.3)
+-- chunked in HTTP/1.0: none
+pub old_version : (is_chunked : Bool) (n : ℕ) → Framed 1 0 [ field te chunked ] is_chunked n → ⊥
+unfolding values_of ci_equal lower
+old_version false n x = absurd (cc only x.0)
+old_version true n x = absurd (omega only x.1)
+-- chunked twice: none
+pub chunked_twice : (is_chunked : Bool) (n : ℕ) → Framed 1 1 [ field te chunked, field te chunked ] is_chunked n → ⊥
+unfolding values_of ci_equal lower lone_chunked
+chunked_twice false n x = absurd (cc only x.0)
+chunked_twice true n x = absurd (cc only x.2)
