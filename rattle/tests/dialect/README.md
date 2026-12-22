@@ -30,7 +30,7 @@ There are no lints, so in any file `allow`, `deny`, `forbid` and the like are er
 
 ## Older editions
 
-A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_edition` names 2015, 2018 or 2021. Then the temporaries of a block's last expression are dropped after the block's variables, and an `if let`'s after its `else`, also in what any macro writes there. A `.rt` file in the dialect keeps the rules of 2024. **Name an older crate's edition,** or a lock whose guard is such a temporary is silently released earlier.
+A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_edition` names 2015, 2018 or 2021. Then the temporaries of a block's last expression are dropped after the block's variables, and an `if let`'s after its `else`, also in what any macro writes there. A `.rt` file in the dialect keeps the rules of 2024. **Name an older crate's edition,** or a lock whose guard is such a temporary is released earlier. `rattle build` prints a note for a `.rs` crate that names none, and Bazel's rules print nothing.
 
 Nothing else changes with it, not even the paths of 2015, and some of the rest differs silently. A closure still captures only the fields that it uses, so the others are dropped at another time than it is. An array's or a boxed slice's `into_iter()` gives its values, an `$e:expr` matches `_` and `const { .. }`, and `panic!` always takes a format string. A closure that only panics returns `!`. `$e:expr_2021` is refused. An `async` block captures as a closure does, a `$p:pat` takes a `|`, and `c"a"` is one token. All of 2024's prelude is in scope, such as `TryInto` and `IntoFuture`, so their methods can run in place of your trait's.
 

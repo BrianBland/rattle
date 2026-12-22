@@ -953,4 +953,9 @@ files:
   - {"path": "antt/crates/antt-elab/src/elab/call_words.rs", "change": "edited", "why": "Format tactic set remarks from borrowed names"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/call_words.rs", "change": "edited", "why": "Use the shared tactic set remark formatter without copying the names"}
   - {"path": "antt/crates/antt-elab/src/matter.rs", "change": "edited", "why": "Replay tactic set remarks using borrowed names from the recorded data"}
-
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`rattle build` notes a `.rs` crate that names no edition"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/incremental.rt", "change": "edited", "why": "The same note in a kept session"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say where the edition note is printed"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "The test of the edition note"}
+  - {"path": "rattle/compiler/cli/rattle/proofs/Invariants.antt", "change": "edited", "why": "The loop over the crates with no edition"}
+  - {"path": "rattle/compiler/cli/rattle/proofs/Invariants/Build.antt", "change": "edited", "why": "The loop over the crates with no edition"}
