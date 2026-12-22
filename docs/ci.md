@@ -24,6 +24,23 @@ When a run fails, its summary page lists each failed step with the one command t
 
 A draft pull request runs stage 1 only. Marking it ready starts stage 2.
 
+### Measured
+
+A pull request that touches AnTT and `stack/` (run 51127236268, standard runners with 4 CPUs, cold cache; 32 jobs, none red):
+
+| Part | Minutes |
+|---|---|
+| plan | under 1 |
+| stage 1, the longest job (the quick AnTT crates, 130 s of it building) | 9 |
+| stage 1, everything else | 1 to 3 |
+| release build and `antt check lib` | 13 |
+| AnTT test shards, 4 of them | 14 to 19 |
+| stack planted bugs, 13 parts | 9 to 11 |
+| `ci-ok` | under 1 |
+| whole run | 29 |
+
+Stage 1 answers in about 9 minutes with a cold cache (6 to 7 when the quick crates are warm in the cache that `main` writes); the whole run is 29. The planted bugs are cut into parts of about 420 seconds, so a change that reaches more `stack/` crates gets more parts and not a longer run. A crate that is new to `stack/` is picked up from `test.sh`, with its controls counted at the mean time per control (`tools/ci/stack_scope.py`).
+
 ## The merge queue
 
 A pull request that passed is put in the merge queue. The queue builds it merged into the newest `main`, together
