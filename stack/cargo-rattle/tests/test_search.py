@@ -44,7 +44,7 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(got, code, out + err)
         return out, err
 
-    def run_site(self, body, *argv, code=0, index="https://crates.openrattle.org/index/"):
+    def run_site(self, body, *argv, code=0, index="https://index.example.org/index/"):
         asked = []
 
         def fake(url, most, missing_ok=False):
@@ -163,7 +163,7 @@ class SearchTests(unittest.TestCase):
         body = json.dumps([listing("http", "0.1.1", "A parser")]).encode()
         out, _, asked = self.run_site(body, "parser")
         self.assertEqual(out, 'http = "0.1.1"    # A parser\n')
-        self.assertEqual(asked, [("https://crates.openrattle.org/search.json",
+        self.assertEqual(asked, [("https://index.example.org/search.json",
                                   cargo_rattle.MOST_SEARCH, True)])
 
     def test_names_of_one_rank_are_in_name_order_whatever_the_file_says(self):
@@ -176,9 +176,21 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(asked[0][0], "https://example.org/crates/search.json")
 
     def test_a_site_without_search_json_is_refused_with_the_way_out(self):
-        _, err, _ = self.run_site(None, code=1)
+        body = {"https://index.example.org/search.json": None}
+
+        def fake(url, most, missing_ok=False):  # the index exists (config.json), search.json not
+            return body.get(url, b'{"schema": 1}')
+
+        with mock.patch.object(cargo_rattle, "fetch", fake):
+            _, err = self.run_search(code=1, index="https://index.example.org/index/")
         self.assertIn("search-missing", err)
         self.assertIn("--index FOLDER", err)
+
+    def test_an_address_that_serves_no_index_is_told_so_not_as_a_missing_search_json(self):
+        _, err, asked = self.run_site(None, code=1)
+        self.assertIn("index-absent", err)
+        self.assertIn("serves no package index", err)
+        self.assertEqual(asked[-1][0], "https://index.example.org/index/config.json")
 
     def test_a_search_json_that_is_not_a_list_or_not_json_is_refused(self):
         for body in (b"{}", b"nope", b"\xff"):
@@ -211,8 +223,8 @@ class SearchTests(unittest.TestCase):
 
     def test_search_address(self):
         f = cargo_rattle.search_address
-        self.assertEqual(f("https://crates.openrattle.org/index/"),
-                         "https://crates.openrattle.org/search.json")
+        self.assertEqual(f("https://index.example.org/index/"),
+                         "https://index.example.org/search.json")
         self.assertEqual(f("https://o.github.io/crates-index/index"),
                          "https://o.github.io/crates-index/search.json")
         self.assertEqual(f("https://example.org/"), "https://example.org/search.json")
@@ -221,8 +233,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(cargo_rattle._printable("caf\u00e9", "ascii"), "caf?")
         self.assertEqual(cargo_rattle._printable("caf\u00e9", None), "caf\u00e9")
 
-    def test_the_default_index_is_the_sites(self):
-        self.assertEqual(cargo_rattle.SEARCH_INDEX, "https://crates.openrattle.org/index/")
+    def test_the_default_index_is_the_index_repository(self):
+        self.assertEqual(cargo_rattle.SEARCH_INDEX, cargo_rattle.INDEX)
 
 
 if __name__ == "__main__":
