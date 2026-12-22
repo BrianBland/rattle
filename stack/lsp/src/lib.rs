@@ -14,11 +14,17 @@
 //! finds references and renames, and refuses a rename that it is not sure of;
 //! `symbols` lists what a file declares.
 //!
-//! No text in a workspace chooses what is run: the check command comes from the
-//! editor's own settings only.
+//! Open proof goals come from a second command, `goals`, which runs when a
+//! file is saved and prints the lines of `stack/cargo-rattle/PROVE-JSON.md`:
+//! they become diagnostics, hover and an action that adds the answer to `proofs/`.
+//!
+//! No text in a workspace chooses what is run: the check command and the goals
+//! command come from the editor's own settings only.
 
+mod args;
 mod check;
 mod frame;
+mod goals;
 mod lexer;
 mod lookup;
 mod place;
@@ -30,6 +36,7 @@ mod symbols;
 mod uses;
 mod workspace;
 
+pub use args::commands;
 pub use server::{run, Server};
 
 #[cfg(test)]

@@ -22,6 +22,13 @@ pub struct Shadow {
 impl Shadow {
     /// Copies the workspace at `root`, given the text of its open files.
     pub fn new(root: &Path, texts: &HashMap<PathBuf, String>) -> io::Result<Shadow> {
+        let shadow = Shadow::bare()?;
+        fill(root, &shadow.root(), texts)?;
+        Ok(shadow)
+    }
+
+    /// A folder of our own with nothing in it, for what a command writes.
+    pub fn bare() -> io::Result<Shadow> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         // The clock can give two copies the same time.
         static COUNT: AtomicU32 = AtomicU32::new(0);
@@ -30,9 +37,7 @@ impl Shadow {
         let folder = env::temp_dir().join(format!("rattle-lsp-{}-{}-{count}", process::id(), time.as_nanos()));
         create(&folder)?;
         // From here on, a failure drops it, which deletes the folder.
-        let shadow = Shadow { folder: folder.canonicalize()? };
-        fill(root, &shadow.root(), texts)?;
-        Ok(shadow)
+        Ok(Shadow { folder: folder.canonicalize()? })
     }
 
     /// The copy of the workspace's folder.
