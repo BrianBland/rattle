@@ -133,7 +133,7 @@ CODES = {
     "not-append": ("V1", "refuse", "the file after the change does not begin with the exact bytes of the file before"),
     "lines-combo": ("V1", "refuse", "the added lines are not one allowed set of records"),
     # The name (V2).
-    "name-form": ("V2", "refuse", "a name is not 3 to 32 lowercase letters and digits starting with a letter"),
+    "name-form": ("V2", "refuse", "a name is not 3 to 32 lowercase letters, digits, underscores and dashes starting with a letter"),
     "name-reserved": ("V2", "refuse", "a name in reserved.txt, or a device name of Windows"),
     "name-confusable": ("V2", "refuse", "a name whose confusable key is another name's"),
     "name-near": ("V2", "hold", "a name one edit away from another name"),
@@ -171,7 +171,7 @@ UNYANK_KEYS = ["t", "vers"]
 _NUMBER = r"(?:0|[1-9][0-9]{0,8})"
 _VERS = re.compile(r"%s(?:\.%s){2}" % (_NUMBER, _NUMBER))
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_NAME = re.compile(r"[a-z][a-z0-9]*")
+_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _CRATE_TAIL = re.compile(r"[a-z0-9_]*")
@@ -194,7 +194,7 @@ _BAD_TEXT = re.compile(
 )
 # Names that Windows cannot have as a file name, with or without an extension.
 _WINDOWS_DEVICES = frozenset(["con", "prn", "aux", "nul"] + ["com%d" % n for n in range(10)] + ["lpt%d" % n for n in range(10)])
-_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789_-"
 # The names that Windows opens as a device in any folder, with or without an extension (`con.txt`, and `con .txt`, since a
 # space before the dot is dropped). `conin$` and `conout$` are the console's input and output.
 _WINDOWS_FILE_DEVICES = _WINDOWS_DEVICES | frozenset(["conin$", "conout$"])
@@ -492,17 +492,20 @@ def _owners_list(value, where):
 
 
 def _crate_ok(crate, name):
-    """crates.bzl: a crate is named `NAME`, or `NAME_` and more lowercase letters, digits and underscores."""
-    return crate == name or (crate.startswith(name + "_") and _CRATE_TAIL.fullmatch(crate[len(name) + 1:]) is not None)
+    """crates.bzl: a crate is named `CRATE`, or `CRATE_` and more lowercase letters, digits and underscores,
+    where `CRATE` is the package name with dashes turned into underscores."""
+    prefix = name.replace("-", "_")
+    return crate == prefix or (crate.startswith(prefix + "_") and _CRATE_TAIL.fullmatch(crate[len(prefix) + 1:]) is not None)
 
 
 def _crates(value, name, where):
     if type(value) is not list or not value or any(type(it) is not str for it in value):
         raise refuse("crates-form", "%s: `crates` has to be a list of one or more crate names" % where)
+    prefix = name.replace("-", "_")
     for crate in value:
         if len(crate) > 64 or not _crate_ok(crate, name):
             raise refuse("crates-form", "%s: the crate %s has to be named %s, or %s and more lowercase letters, digits and underscores" % (
-                where, q(crate), q(name), q(name + "_")))
+                where, q(crate), q(prefix), q(prefix + "_")))
     if value != sorted(set(value)):
         raise refuse("crates-form", "%s: `crates` has to be sorted, with no name twice" % where)
     return value
@@ -513,9 +516,16 @@ def _requires(value, name, where):
         raise refuse("requires-form", "%s: `requires` has to be an object" % where)
     if len(value) > MOST_REQUIRES:
         raise refuse("requires-form", "%s: `requires` names %d packages, and the most is %d" % (where, len(value), MOST_REQUIRES))
+    seen = {}
+    self_crate = name.replace("-", "_")
     for key, version in value.items():
-        if not _NAME.fullmatch(key) or len(key) > LONGEST_NAME or key == name:
+        if not _NAME.fullmatch(key) or len(key) > LONGEST_NAME or key.replace("-", "_") == self_crate:
             raise refuse("requires-form", "%s: `requires` has the name %s, and has to name other packages" % (where, q(key)))
+        crate_key = key.replace("-", "_")
+        if crate_key in seen:
+            raise refuse("requires-form", "%s: `requires` names both %s and %s, which share the crate name %s" % (
+                where, q(seen[crate_key]), q(key), q(crate_key)))
+        seen[crate_key] = key
         if type(version) is not str or not _VERS.fullmatch(version):
             raise refuse("requires-form", "%s: `requires` asks for %s of %s, and has to ask for a version like \"0.1.0\"" % (where, q(version), q(key)))
     if list(value) != sorted(value):
@@ -757,8 +767,8 @@ def changes(old, new):
 
 
 def confusable_key(name):
-    """`0` read as `o`, `1` as `l`, `rn` as `m` (RFC, V2)."""
-    return name.replace("0", "o").replace("1", "l").replace("rn", "m")
+    """`0` read as `o`, `1` as `l`, `rn` as `m`, `-` as `_` (RFC, V2)."""
+    return name.replace("-", "_").replace("0", "o").replace("1", "l").replace("rn", "m")
 
 
 def _neighbors(name):
@@ -859,7 +869,7 @@ def _all_names(tree):
 def check_name(name, others, reserved):
     """V2 for a new `name`, given the names that exist and the reserved ones. Returns nothing, or raises."""
     if not _NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
-        raise refuse("name-form", "the name %s is not %d to %d lowercase letters and digits, starting with a letter" % (
+        raise refuse("name-form", "the name %s is not %d to %d lowercase letters, digits, underscores and dashes, starting with a letter" % (
             q(name), SHORTEST_NAME, LONGEST_NAME))
     if name in reserved or name in _WINDOWS_DEVICES:
         raise refuse("name-reserved", "the name %s is reserved" % q(name))
@@ -955,7 +965,7 @@ def _check(old, new, author, approved, recent_new_names, author_login, logins):
         raise refuse("path-form", "the changed file %s is not packages/XX/NAME.json" % q(path, 80))
     name = shape.group(2)[:-5]
     if not _NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
-        raise refuse("name-form", "the name %s in the path is not %d to %d lowercase letters and digits, starting with a letter" % (
+        raise refuse("name-form", "the name %s in the path is not %d to %d lowercase letters, digits, underscores and dashes, starting with a letter" % (
             q(name), SHORTEST_NAME, LONGEST_NAME))
     if shape.group(1) != name[:2]:
         raise refuse("path-form", "the changed file %s is in the folder %s, and it has to be %s, the first two letters of the name" % (
@@ -1077,7 +1087,7 @@ def build_version(manifest, *, url, sha256, size, license, description=None, rep
             raise refuse("manifest-form", "the manifest has no `%s`" % key)
     name = manifest["name"]
     if type(name) is not str or not _NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
-        raise refuse("manifest-name", "the manifest's name %s is not %d to %d lowercase letters and digits, starting with a letter" % (
+        raise refuse("manifest-name", "the manifest's name %s is not %d to %d lowercase letters, digits, underscores and dashes, starting with a letter" % (
             q(name), SHORTEST_NAME, LONGEST_NAME))
     crates = manifest["crates"]
     if type(crates) is not dict or not crates:

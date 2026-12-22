@@ -189,8 +189,8 @@ class New(Base):
         self.assertEqual(sorted(p.name for p in (self.work / "hello").iterdir()), ["keep.txt"])
 
     def test_a_bad_name_is_refused_with_a_name_to_try(self):
-        for given, hint in (("Hello-World", "helloworld"), ("hello_world", "helloworld"),
-                            ("2fast", None), ("std", None)):
+        for given, hint in (("Hello-World", "hello-world"), ("hello.world", "helloworld"),
+                            ("2fast", None), ("_lead", None), ("std", None)):
             code, _, err = self.run_in(self.work, "new", given)
             self.assertEqual(code, 1, given)
             self.assertIn("`%s`" % given, err)
