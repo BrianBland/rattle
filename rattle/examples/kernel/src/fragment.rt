@@ -35,7 +35,7 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             Ok(())
         }
         Raw::Proj(t, _, _) | Raw::Paren(t) => term(t),
-        Raw::I | Raw::I0 | Raw::I1 | Raw::CofTy | Raw::CofTop | Raw::CofBot | Raw::Star => Ok(()),
+        Raw::I | Raw::I0 | Raw::I1 | Raw::CofTy | Raw::CofTop | Raw::CofBot | Raw::CofSym(_) | Raw::Star => Ok(()),
         Raw::PrfTy(a) | Raw::PLam(_, a) | Raw::InS(a) | Raw::OutS(a) => term(a),
         Raw::CofEq(a, b) | Raw::CofAnd(a, b) | Raw::CofOr(a, b) | Raw::LamP(a, b) => {
             term(a)?;
@@ -73,7 +73,7 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             }
             term(t)
         }
-        Raw::HCom(r, s, a, tubes, cap) => {
+        Raw::HCom(r, s, a, tubes, cap) | Raw::Cap(r, s, a, tubes, cap) => {
             term(r)?;
             term(s)?;
             term(a)?;
@@ -83,9 +83,23 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             }
             term(cap)
         }
-        Raw::CofSym(_) => Err("symbol"),
-        Raw::V(_) | Raw::VIn(_) | Raw::VProj(_) => Err("V-type"),
-        Raw::Box(_, _, _, _, _) | Raw::Cap(_, _, _, _, _) => Err("composite"),
+        Raw::V(ts) | Raw::VIn(ts) | Raw::VProj(ts) => {
+            for t in ts {
+                term(t)?;
+            }
+            Ok(())
+        }
+        Raw::Box(r, s, a, sides, cap) => {
+            term(r)?;
+            term(s)?;
+            term(a)?;
+            for side in sides {
+                term(&side.0)?;
+                term(&side.2)?;
+                term(&side.3)?;
+            }
+            term(cap)
+        }
         Raw::Lit(_) => Err("native-literal"),
     }
 }
@@ -106,10 +120,10 @@ fn declaration(d: &DataClause) -> Result<(), &'static str> {
 /// An axiom is let through if it is among those that the caller allows by name.
 fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
     match c {
-        Clause::Sig(_, _, t) | Clause::Def(_, t) => term(t),
+        Clause::Sig(_, _, t) | Clause::Def(_, t) | Clause::Sealed(_, _, t) => term(t),
         Clause::Record(d) | Clause::Data(d) => declaration(d),
-        Clause::Sealed(_, _, _) => Err("sealed"),
-        Clause::Symbol(_, _) => Err("symbol"),
+        Clause::Symbol(_, None) => Ok(()),
+        Clause::Symbol(_, Some(bound)) => term(bound),
         Clause::Axiom(x, _, t) => {
             for allowed in axioms {
                 if allowed == x {

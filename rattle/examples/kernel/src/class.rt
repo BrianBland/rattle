@@ -4,7 +4,7 @@
 //! The walk of raw-terms.md. Before an item is typed, all of its text is held to the grammar, that under a face which cannot hold too: each place
 //! asks for text of one class. Nothing else ever looks at text that no rule types.
 
-use crate::eval::Kernel;
+use crate::eval::{Body, Kernel};
 use crate::level::Level;
 use crate::scope::Fault;
 use crate::term::{T, Term, unwind};
@@ -62,6 +62,10 @@ fn within(place: Place) -> Place {
 }
 
 impl Kernel {
+    fn is_symbol(&self, d: u32) -> bool {
+        matches!(&self.definitions[d as usize].body, Body::Symbol)
+    }
+
     fn at_arity(&self, wanted: usize, levels: &[Level]) -> Result<(), Fault> {
         if levels.len() == wanted { Ok(()) } else { Err(Fault::No("LevelArity")) }
     }
@@ -81,6 +85,10 @@ impl Kernel {
     pub fn walk(&self, binders: &mut Vec<Class>, t: &T, place: Place) -> Result<(), Fault> {
         match &t.term {
             Term::Bound(i) => wants(place, binders[binders.len() - 1 - *i as usize]),
+            // a symbol's name is no term, and only a symbol's stands after `Υ`
+            Term::Def(d, _) if self.is_symbol(*d) => Err(Fault::No("ExpectedCofibration")),
+            Term::Symbol(d, _) if !self.is_symbol(*d) => Err(Fault::No("ExpectedCofibration")),
+            Term::Symbol(_, _) => wants(place, Class::Cofibration),
             Term::Zero | Term::One => wants(place, Class::Dimension),
             Term::Top | Term::Bot => wants(place, Class::Cofibration),
             Term::Eq(a, b) => {
@@ -120,6 +128,14 @@ impl Kernel {
                 self.walk_term(binders, t, within(place))
             }
         }
+    }
+
+    fn walk_parts(&self, binders: &mut Vec<Class>, r: &T, ts: &[&T]) -> Result<(), Fault> {
+        self.walk(binders, r, Place::Dimension)?;
+        for t in ts {
+            self.walk(binders, t, Place::Term)?;
+        }
+        Ok(())
     }
 
     fn walk_term(&self, binders: &mut Vec<Class>, t: &T, part: Place) -> Result<(), Fault> {
@@ -219,7 +235,21 @@ impl Kernel {
                 }
                 self.walk(binders, t, Place::Term)
             }
-            Term::Hcom(r, s, a, tubes, cap) => {
+            Term::V(r, a, b, e) => self.walk_parts(binders, r, &[a, b, e]),
+            Term::Vin(r, a, b, e, t, u) => self.walk_parts(binders, r, &[a, b, e, t, u]),
+            Term::Vproj(r, a, b, e, t) => self.walk_parts(binders, r, &[a, b, e, t]),
+            Term::Box(r, s, a, sides, cap) => {
+                self.walk(binders, r, Place::Dimension)?;
+                self.walk(binders, s, Place::Dimension)?;
+                self.walk(binders, a, Place::Term)?;
+                for side in sides {
+                    self.walk(binders, &side.0, Place::Cofibration)?;
+                    self.walk_under(binders, Class::Dimension, 1, &side.1, Place::Term)?;
+                    self.walk(binders, &side.2, Place::Term)?;
+                }
+                self.walk(binders, cap, Place::Term)
+            }
+            Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {
                 self.walk(binders, r, Place::Dimension)?;
                 self.walk(binders, s, Place::Dimension)?;
                 self.walk(binders, a, Place::Term)?;

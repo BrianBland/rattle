@@ -2296,6 +2296,7 @@ kernels/judge/tests/rules.core.antt	a865324486dd78656369511d4461437f365388362136
 tests/accept/ABuiltInName.core.antt	8af6e9c25fe841dec7753a937e56522d473b559ec443d7364ef9ff5efe988e31	accept	accept	accept	accept	0.00,0.01,0.01
 tests/accept/ABuiltInNamePastTheItem.core.antt	0916d85d7b4e9a3540a040d9aed6a41b43355f46cdbfc2cae3e167450aa077a7	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	bc61a87e13184d257a94e88540ce38bb197441368f70d46b89a17c661c813aad	accept	accept	accept	accept	0.00,0.01,0.01
+tests/accept/ACompositeInTheLargestUniverse.core.antt	38fce0c0ba702440b480d500622a25db2dc1258a867d9701cfb8b1b9591ec62c	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	b7f3123176fd09c05ff9e3255155677493c435703cf1a4b0fe2167c0154575c8	accept	accept	accept	accept	0.01,0.02,0.01
 tests/accept/ADeadTubeInAFaceAtAnotherType.core.antt	4052c02ee95fd23bce980188b0b0931a8ccaf2f75b92055a9ba2b92b672a99d0	accept	accept	accept	accept	0.01,0.02,0.02
 tests/accept/ADeclaredFieldNamedUnderscoreBinds.core.antt	44f62b76e9d335cec369211f404cdbf214a0d17c8d453eb885eeb576db35ba94	accept	accept	accept	accept	0.00,0.01,0.01
@@ -2303,6 +2304,8 @@ tests/accept/ADefinitionOfADefinition.core.antt	d1e8c9e7861a3ae45efafcea78ea9461
 tests/accept/AMonoid.core.antt	c9ee453e4fdbea0f19e3ecc2673dd63cf9986ee55c96863a37ec8adb33e28d81	accept	accept	accept	accept	0.08,0.01,0.02
 tests/accept/ANameLikeAKanRules.core.antt	4fdd9c4627d7669f945091deca9aa426f557ba4dce603096af357f8a34f2cb85	accept	accept	accept	accept	0.01,0.01,0.01
 tests/accept/ASuspensionAlongALineOfTypes.core.antt	6eef32ea4fc363e8d8e77ba2f4c3dcb3dd4e8be06b06035656f11f8d47c97795	accept	accept	accept	accept	0.01,0.01,0.02
+tests/accept/ASymbolEntailsWhatItsBoundsEntail.core.antt	84906e7483ed7be43acea1a0221f8294da7e1ae30105dc98d32a880def7db222	accept	accept	accept	accept	0.01,0.01,0.01
+tests/accept/ATubeOfAnEquationThatAlwaysHoldsStays.core.antt	25b3bdc36fb6177d6284a52d7827faf954a794b11a27abf8b7c90e58acc3817c	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/AUniverseByName.core.antt	0d4884ea7cdfa1e8c264183346ef2d9f48cb8250f324a83ac5ae956aa69c467f	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/AnAppliedLetIsTransparent.core.antt	3a2d8a332aa2e0edfe03ba7ab848d6bb8e8fc135030970d77eca0077cab253d2	accept	accept	accept	accept	0.00,0.01,0.01
 tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	a09f220a6b28be7fc6eb8106f804cf1030f532e09de57483d9dcc09d399f947c	accept	accept	accept	accept	0.00,0.01,0.01
@@ -2320,7 +2323,13 @@ tests/accept/ShadowedNames.core.antt	9a3118fa80ad009938659e7589ef0261e1a3e26e4c7
 tests/accept/TheFirstLevelArgumentAlone.core.antt	643ec3f04d8ea60eaaf40d65acddf44f794a3d8d74e8b20248c44829f9116f29	accept	accept	accept	accept	0.00,0.02,0.01
 tests/accept/TreesOfManyKinds.core.antt	6f820225b73dd0a0fbbd382db4f9f1930733f77e1ddc5aa47988e3490bc5b4d3	accept	accept	accept	accept	0.01,0.02,0.02
 tests/accept/UnitAndEta.core.antt	94fb82900ab11ff683c69c7b3caa1d3a5a8cc769d042832de52b0368b2fdbcee	accept	accept	accept	accept	0.01,0.01,0.01
+tests/reject/ABareBuiltInNameHasNoSymbol.core.antt	96b599243219b78fdd00d59e5530f853a9be05c7f52f33f56e83a0857ac2df8a	reject UnboundName bad	reject UnboundName	reject UnboundName bad	reject UnboundName bad	0.00,0.02,0.02
+tests/reject/ABoundIsFalseOnTheRight.core.antt	dd0a1887f7a6e73217c78d743ab413c426a3778b6f48b04cb4ddaaf708d16f90	reject InvalidSeal q	reject InvalidSeal	reject InvalidSeal q	reject InvalidSeal q	0.00,0.02,0.02
+tests/reject/ABoundThatIsATerm.core.antt	b56cbecef59ba1d3d83ac1965f8c91f16e7d43055bef52e1999a52299091bc70	reject IllSorted p	reject IllSorted	reject IllSorted p	reject IllSorted p	0.00,0.02,0.03
+tests/reject/ABuiltInNameHasNoSymbol.core.antt	92b058e55564cc32b959a3819e7ab1a29f61a4575452b4eb1beb71dae146b88c	reject ExpectedCofibration bad	reject ExpectedCofibration	reject ExpectedCofibration bad	reject ExpectedCofibration bad	0.00,0.02,0.02
+tests/reject/ABuiltInNameWithoutAnItemPastIt.core.antt	43756e6f098d909188c9419263a20ade260183ef8129c76359fe8de9e3b73ea3	reject UnboundName bad	reject UnboundName	reject UnboundName bad	reject UnboundName bad	0.01,0.02,0.02
 tests/reject/ACompositeInATerm.core.antt	8230b4f0ef7c184660a9079192844eafe4744cda1b8d3fe93721ef713aede09b	reject NotKan bad	reject NotKan	reject NotKan bad	reject ExpectedType bad	0.00,0.02,0.02
+tests/reject/ACompositeInAUniverseThatIsTooLarge.core.antt	8ce92f360e9a8802eb9158aa461ecc4b931c7d3c7eab04a6762a60a5b77e089a	reject LevelTooLarge bad	reject LevelTooLarge	reject LevelTooLarge bad	reject LevelTooLarge bad	0.00,0.02,0.02
 tests/reject/ACompositeWithNoTubeIsNotItsCap.core.antt	97875411b9abf68b3208b4494b36733a91fe723c1d1d4e0e9ec783e93208bce0	reject BoundaryMismatch bad	reject BoundaryMismatch	reject BoundaryMismatch bad	reject BoundaryMismatch bad	0.01,0.02,0.02
 tests/reject/AConstantUnderAParameter.core.antt	62a84f18de1cec3fed836274d1081cae2d65d785d872fcbc283289c5138ea53c	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.01,0.02,0.05
 tests/reject/AConstructorAtAFunctionType.core.antt	d84f1ba0ce615200d14a3f890a2e95bd9f4f315be3530e25c2f95b4713f37eb2	reject ExpectedDataType t	reject ExpectedDataType	reject ExpectedDataType t	reject ExpectedDataType t	0.01,0.02,0.02
@@ -2400,6 +2409,12 @@ tests/reject/ARecordTypesFirstFieldsLevel.core.antt	31d0977089c67587538c6e9af531
 tests/reject/ARecordTypesLevelIsTheJoin.core.antt	c0c3c2856d4c0531e7e8a3148c84af12b655567d36ac7b50795d0231346f7f8e	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.01,0.02,0.03
 tests/reject/ARecordsTypeIsNotGuessed.core.antt	c9e8ad5056d42d286914850d66445946a14b7eda5c06c48a27aa3609c376e5a4	reject CannotInfer t	reject CannotInfer	reject CannotInfer t	reject CannotInfer t	0.01,0.02,0.02
 tests/reject/ARecursiveFieldsIndexOfAnotherType.core.antt	edd9d797029c914a9614b0e9722d02d0296706d52c89b14f851de050b44a39a1	reject TypeMismatch D	reject TypeMismatch	reject TypeMismatch D	reject TypeMismatch D	0.01,0.02,0.02
+tests/reject/ASealOpensUnderAnotherConjunct.core.antt	fcf0749edaf0427710b9b75dd5c6ee0cf3af6ee1be2390ee71762f24233f4c56	reject TypeMismatch bad	reject TypeMismatch	reject TypeMismatch bad	reject TypeMismatch bad	0.01,0.02,0.02
+tests/reject/ASealedConstantAtOtherLevels.core.antt	8f1747b5c7ce5fa504e7e5071db5c41b9cb2f1a477532f3daa787767308a0145	reject TypeMismatch bad	reject TypeMismatch	reject TypeMismatch bad	reject TypeMismatch bad	0.01,0.02,0.02
+tests/reject/ASealedConstantsLevelsAreCounted.core.antt	f5ace6515b4156b54fc8f7db4312c5be4e8f5dc69213af06c38848bb99747e63	reject LevelArity bad	reject LevelArity	reject LevelArity bad	reject LevelArity bad	0.00,0.02,0.02
+tests/reject/ASealsFaceHasAnEquationOnTheRight.core.antt	52cfed68f94f510e89338da97cdce7e1fd2f7d4aeef1ed8f827b44087851ab2d	reject InvalidSeal f	reject InvalidSeal	reject InvalidSeal f	reject InvalidSeal f	0.01,0.02,0.02
+tests/reject/ASealsFaceHoldsInItsTermAlone.core.antt	94187686fa20738ec0558cd4fb4076c4bd23164ad76de6b1632170ae92ec3f56	reject TypeMismatch bad	reject TypeMismatch	reject TypeMismatch bad	reject TypeMismatch bad	0.01,0.02,0.02
+tests/reject/ASealsTermDisagreesUnderItsSymbol.core.antt	ecd2a3cea07dba6813f08789f6b93907881eea34fb9a90e58ea44f66588b7a76	reject TypeMismatch f	reject TypeMismatch	reject TypeMismatch f	reject TypeMismatch f	0.01,0.02,0.02
 tests/reject/AShadowedParameterIsNoParameter.core.antt	111e71b0ac02087a7b756b389124d716c2ee078946747ae7b509efc7b0b3e5f1	reject Parse D	reject Parse	reject Parse D	reject Parse D	0.00,0.02,0.02
 tests/reject/ASignatureAndAnotherDefinition.core.antt	b08040d4017b18d3bd5ff3c0d48326921f73722234e5da3e92027efe33cc87cb	reject Parse -	reject Parse	reject Parse -	reject Parse -	0.00,0.03,0.02
 tests/reject/ASortInARecordField.core.antt	f91bee0685e9ec884347e46152cecb3684e495099ae38836575446ed152a1713	reject NotStrictlyPositive D	reject NotStrictlyPositive	reject NotStrictlyPositive D	reject NotStrictlyPositive D	0.00,0.02,0.02
@@ -2413,6 +2428,10 @@ tests/reject/ASortUnderTwoArrowsToTheLeft.core.antt	f6747095b89bf5765421ef56cf0c
 tests/reject/ASortWithoutItsIndex.core.antt	bf56ca3c2695786c662c06baf29a5fafb0997bd9e9f44015b91e1584b1aeada9	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject ExpectedType t	0.01,0.02,0.02
 tests/reject/ASortsLevelArity.core.antt	ecc89289c80b793ae5fa6362477acf447ca074399ef6133b03ef4e4df4475cb1	reject LevelArity t	reject LevelArity	reject LevelArity t	reject LevelArity t	0.00,0.02,0.02
 tests/reject/ASuspensionAlongALineOfTypesUncorrected.core.antt	783501f66d9e3751a5f7c1d913858f6924b584356bf55e0848463a584deac65d	reject BoundaryMismatch meridian	reject BoundaryMismatch	reject BoundaryMismatch meridian	reject BoundaryMismatch meridian	0.01,0.02,0.02
+tests/reject/ASymbolDeepOnATubeInAConstructorsFace.core.antt	6cd03ea2dee0da0af3537f44df6779d20dd1532ab4d28e5773bb3bb2898fac9a	reject InvalidSignature S	reject InvalidSignature	reject InvalidSignature S	reject InvalidSignature S	0.00,0.02,0.02
+tests/reject/ASymbolIsNoArgument.core.antt	68acf727d334cf70ba689e6a9e5fc8244f78f5e2caa7b5defe9234c421413d36	reject ExpectedCofibration bad	reject ExpectedCofibration	reject ExpectedCofibration bad	reject ExpectedCofibration bad	0.00,0.02,0.02
+tests/reject/ASymbolIsNoType.core.antt	9335c66f670ab8a1e0186fd19d47a079074534be398c4e837de7db10cc0666f2	reject ExpectedCofibration bad	reject ExpectedCofibration	reject ExpectedCofibration bad	reject ExpectedCofibration bad	0.00,0.02,0.02
+tests/reject/ASymbolUnderAnExtensionTypesConjunction.core.antt	794810edcdd9cccb3bd72a2149b1bca2896ab1363328c8ed277acce0728fad0d	reject ExtBoundaryScope bad	reject ExtBoundaryScope	reject ExtBoundaryScope bad	reject ExtBoundaryScope bad	0.00,0.02,0.02
 tests/reject/ASystemOfATypeAndAFunctionTypeOverTheInterval.core.antt	3a954486e385ee279bd0475e55a8818a2e903eb61bf07e5677842f2097f657e7	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject TypeMismatch t	0.01,0.02,0.02
 tests/reject/ASystemOfATypeAndAPartialType.core.antt	65f156ddebe246f37490bd7611dcb2aefd967ab5b4427131a38a78459bf6e655	reject ExpectedType t	reject ExpectedType	reject ExpectedType t	reject TypeMismatch t	0.01,0.02,0.03
 tests/reject/ATextThatBeginsIndented.core.antt	d58b50cab74d0cb2552a2a1aba1db72b1ed6f31ed7bf92122e06e50e25f9ea98	reject Parse -	reject Parse	reject Parse -	reject Parse -	0.00,0.02,0.02
@@ -2424,6 +2443,7 @@ tests/reject/AnIndexIsTooLarge.core.antt	877251f2766a33d237b105ee2e9d38eb6ae4938
 tests/reject/AnIndexOfAnotherType.core.antt	ca15c1ce4a0edb7a683904b62072527fbd82b286dd043efde68eef74798e1cfe	reject TypeMismatch D	reject TypeMismatch	reject TypeMismatch D	reject TypeMismatch D	0.01,0.02,0.02
 tests/reject/AnIndexThatMentionsARecursiveField.core.antt	301e9324d89641e054a22c00d456001374c8b98df06e073af1520d29c14f73de	reject NotStrictlyPositive D	reject NotStrictlyPositive	reject NotStrictlyPositive D	reject NotStrictlyPositive D	0.00,0.02,0.02
 tests/reject/AnInfinitaryDomainIsTooLarge.core.antt	b8afd82d35a552ee19187b2fbcd41c45feb1d7a536ef1c9153abf809c92abb0f	reject InvalidSignature D	reject InvalidSignature	reject InvalidSignature D	reject InvalidSignature D	0.01,0.03,0.02
+tests/reject/AnItemPastItselfTwice.core.antt	c5a2c13d0f7fc30f27f7022084c26ed10f6e91c277459a18978fdc3a451891c8	reject UnboundName bad	reject UnboundName	reject UnboundName bad	reject UnboundName bad	0.01,0.02,0.02
 tests/reject/AnotherVariable.core.antt	4b47aac412dd6f4f94c62571d28edef4c4fb7369e8e3158278d7ea7047efa263	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.01,0.02,0.02
 tests/reject/AnotherVariablesType.core.antt	bd105ac68250183b0e3cb94f0a48b4e91cc05a932e87a8e9805ae66330de4177	reject TypeMismatch t	reject TypeMismatch	reject TypeMismatch t	reject TypeMismatch t	0.00,0.03,0.02
 tests/reject/ApplyingARecord.core.antt	5057fd3ec37e522c01988cf9006173ac26c70d7419e221a4432642e844e7908a	reject ExpectedFunction t	reject ExpectedFunction	reject ExpectedFunction t	reject ExpectedFunction t	0.00,0.02,0.02

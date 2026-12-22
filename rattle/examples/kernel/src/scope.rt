@@ -45,6 +45,8 @@ pub struct Names {
     pub items: HashMap<String, Named>,
     /// Those of several declarations may share a name
     pub constructors: HashMap<String, Vec<KnownConstructor>>,
+    /// What each proposition symbol entails
+    pub bounds: HashMap<u32, T>,
     labels: HashMap<String, Label>,
     /// A declaration has taken a name under `Prim`, as antt-core lets none do
     pub under_prim: bool,
@@ -52,7 +54,10 @@ pub struct Names {
 
 impl Names {
     pub fn new() -> Names {
-        Names { items: HashMap::new(), constructors: HashMap::new(), labels: HashMap::new(), under_prim: false }
+        let mut labels = HashMap::new();
+        labels.insert("0".to_string(), FIRST);
+        labels.insert("1".to_string(), SECOND);
+        Names { items: HashMap::new(), constructors: HashMap::new(), bounds: HashMap::new(), labels, under_prim: false }
     }
 
     /// Whether an item or a constructor has the name.
@@ -83,8 +88,18 @@ impl Names {
     }
 }
 
-fn is_built_in(name: &str) -> bool {
-    name == "Fiber" || name == "IsContr" || name == "Equiv"
+/// The labels `0` and `1`, those of a pair.
+pub const FIRST: Label = 0;
+pub const SECOND: Label = 1;
+
+/// The definition that is there before the file, if the name is one's: `Prim.X` for the X given here.
+fn built_in(name: &str) -> Option<u32> {
+    match name {
+        "Fiber" => Some(0),
+        "IsContr" => Some(1),
+        "Equiv" => Some(2),
+        _ => None,
+    }
 }
 
 pub struct Scope<'a> {
@@ -204,23 +219,27 @@ impl<'a> Scope<'a> {
 
     /// A name that is no constructor's.
     fn named(&self, x: &str, past: u32, levels: Option<&[RawLevel]>) -> Result<T, Fault> {
+        let mut past_the_item = false;
         match self.local(x, past) {
             Ok(i) => return self.variable(i, levels),
             Err(0) => {}
             // past the item of the name stands the built-in one
-            Err(1) if self.names.is_taken(x) && is_built_in(x) => return Err(Fault::Unsupported("built-in-definition")),
+            Err(1) if self.names.is_taken(x) => past_the_item = true,
             Err(_) => return Err(Fault::No("UnboundName")),
         }
         let levels = match levels {
             Some(ls) => self.levels(ls)?,
             None => Vec::new(),
         };
-        match self.names.items.get(x) {
+        let item = if past_the_item { None } else { self.names.items.get(x) };
+        match item {
             Some(Named::Definition(d)) => Ok(node(Term::Def(*d, levels))),
             Some(Named::Record(r)) => Ok(node(Term::Record(*r, levels))),
             Some(Named::Sort(s)) => Ok(node(Term::Sort(*s, levels))),
-            None if is_built_in(x) || is_built_in(x.strip_prefix("Prim.").unwrap_or("")) => Err(Fault::Unsupported("built-in-definition")),
-            None => Err(Fault::No("UnboundName")),
+            None => match built_in(x).or(built_in(x.strip_prefix("Prim.").unwrap_or(""))) {
+                Some(d) => Ok(node(Term::Def(d, levels))),
+                None => Err(Fault::No("UnboundName")),
+            },
         }
     }
 
@@ -297,6 +316,23 @@ impl<'a> Scope<'a> {
         let body = self.term(body)?;
         self.forget(1);
         Ok(body)
+    }
+
+    fn all(&mut self, ts: &[Raw]) -> Result<Vec<T>, Fault> {
+        let mut out = Vec::new();
+        for t in ts {
+            out.push(self.term(t)?);
+        }
+        Ok(out)
+    }
+
+    fn tubes(&mut self, tubes: &[(Raw, String, Raw)]) -> Result<Vec<(T, T)>, Fault> {
+        let mut out = Vec::new();
+        for tube in tubes {
+            let phi = self.term(&tube.0)?;
+            out.push((phi, self.under(&tube.1, &tube.2)?));
+        }
+        Ok(out)
     }
 
     fn rows(&mut self, rows: &[(Raw, Raw)]) -> Result<Vec<(T, T)>, Fault> {
@@ -405,7 +441,10 @@ impl<'a> Scope<'a> {
                 if let Raw::Var(x, 0) = &**t {
                     // `Prim.X` is a definition of the kernel's own
                     if x.as_str() == "Prim" && self.local(x, 0).is_err() && !self.names.is_taken(x) {
-                        return Err(if is_built_in(f) { Fault::Unsupported("built-in-definition") } else { Fault::No("UnboundName") });
+                        return match built_in(f) {
+                            Some(d) => Ok(node(Term::Def(d, self.levels(ls)?))),
+                            None => Err(Fault::No("UnboundName")),
+                        };
                     }
                 }
                 if ls.len() > 0 {
@@ -422,6 +461,18 @@ impl<'a> Scope<'a> {
             Raw::CofTop => node(Term::Top),
             Raw::CofBot => node(Term::Bot),
             Raw::Star => node(Term::Star),
+            Raw::CofSym(x) => {
+                let d = match self.names.items.get(x) {
+                    Some(Named::Definition(d)) => Some(*d),
+                    Some(_) => None,
+                    None => built_in(x.strip_prefix("Prim.").unwrap_or("")),
+                };
+                match d {
+                    // the walk refuses a definition that is no symbol
+                    Some(d) => node(Term::Symbol(d, self.names.bounds.get(&d).cloned().unwrap_or(node(Term::Top)))),
+                    None => return Err(Fault::No("UnboundName")),
+                }
+            }
             Raw::PrfTy(phi) => node(Term::Proof(self.term(phi)?)),
             Raw::CofEq(a, b) => {
                 let a = self.term(a)?;
@@ -495,12 +546,41 @@ impl<'a> Scope<'a> {
                 let r = self.term(r)?;
                 let s = self.term(s)?;
                 let a = self.term(a)?;
+                let tubes = self.tubes(tubes)?;
+                node(Term::Hcom(r, s, a, tubes, self.term(cap)?))
+            }
+            Raw::Cap(r, s, a, tubes, t) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let a = self.term(a)?;
+                let t = self.term(t)?;
+                node(Term::Cap(r, s, a, self.tubes(tubes)?, t))
+            }
+            Raw::Box(r, s, a, sides, cap) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let a = self.term(a)?;
+                let cap = self.term(cap)?;
                 let mut out = Vec::new();
-                for tube in tubes {
-                    let phi = self.term(&tube.0)?;
-                    out.push((phi, self.under(&tube.1, &tube.2)?));
+                for side in sides {
+                    let phi = self.term(&side.0)?;
+                    let line = self.under(&side.1, &side.2)?;
+                    out.push((phi, line, self.term(&side.3)?));
                 }
-                node(Term::Hcom(r, s, a, out, self.term(cap)?))
+                node(Term::Box(r, s, a, out, cap))
+            }
+            // (the reader has counted the parts of these three)
+            Raw::V(ts) => {
+                let t = self.all(ts)?;
+                node(Term::V(t[0].clone(), t[1].clone(), t[2].clone(), t[3].clone()))
+            }
+            Raw::VIn(ts) => {
+                let t = self.all(ts)?;
+                node(Term::Vin(t[0].clone(), t[1].clone(), t[2].clone(), t[3].clone(), t[4].clone(), t[5].clone()))
+            }
+            Raw::VProj(ts) => {
+                let t = self.all(ts)?;
+                node(Term::Vproj(t[0].clone(), t[1].clone(), t[2].clone(), t[3].clone(), t[4].clone()))
             }
             Raw::Hole => return Err(Fault::No("MetaInKernel")),
             // the fence has refused every other form

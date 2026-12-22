@@ -9,14 +9,25 @@ use crate::level::Level;
 use crate::scope::Fault;
 use crate::signature::Constructor;
 use crate::term::{Label, T, Term, apply, at, at_levels, free, instantiate, instantiate_all, node, proj, unwind};
+use crate::universe::{Composite, VType};
 use std::rc::Rc;
+
+/// What the name of an entry is equal to.
+pub enum Body {
+    /// Nothing: it is an axiom
+    Assumed,
+    Term(T),
+    /// Of a sealed constant: the term where the face holds, and nothing elsewhere
+    Sealed(T, T),
+    /// It is a proposition symbol and no term
+    Symbol,
+}
 
 pub struct Definition {
     /// How many level parameters it has
     pub levels: usize,
     pub ty: T,
-    /// An axiom has none
-    pub body: Option<T>,
+    pub body: Body,
 }
 
 /// A declared record.
@@ -129,6 +140,15 @@ fn cube_at(cube: &T, rs: &[T]) -> T {
 }
 
 impl Kernel {
+    /// What the definition unfolds to, if it does where the kernel stands.
+    fn body(&self, d: u32) -> Option<&T> {
+        match &self.definitions[d as usize].body {
+            Body::Term(t) => Some(t),
+            Body::Sealed(phi, t) if holds(&self.assumed, phi) => Some(t),
+            _ => None,
+        }
+    }
+
     pub fn new() -> Kernel {
         Kernel {
             definitions: Vec::new(),
@@ -223,7 +243,8 @@ impl Kernel {
             Term::PathCon(c, ls) => self.path_constructor_type(*c, ls),
             Term::Tcoe(r, s, line, indices, _) => Some(self.tcoe_type(r, s, line, indices)),
             Term::Coe(_, s, line, _) | Term::Fcoe(_, s, line, _) => Some(instantiate(line, s)),
-            Term::Hcom(_, _, a, _, _) => Some(a.clone()),
+            Term::Hcom(_, _, a, _, _) | Term::Cap(_, _, a, _, _) => Some(a.clone()),
+            Term::Vproj(_, _, b, _, _) => Some(b.clone()),
             Term::App(f, _) | Term::Proj(f, _) | Term::At(f, _) | Term::Out(f) => {
                 let Some(ty) = self.type_of(f)? else {
                     return Ok(None);
@@ -347,6 +368,42 @@ impl Kernel {
                     Some(next) => next,
                     None => return Ok(t.clone()),
                 },
+                Term::V(r, a, b, _) => {
+                    if same_dimension(&self.assumed, r, &node(Term::Zero)) {
+                        a.clone()
+                    } else if same_dimension(&self.assumed, r, &node(Term::One)) {
+                        b.clone()
+                    } else {
+                        return Ok(t.clone());
+                    }
+                }
+                Term::Vin(r, _, _, _, u, v) => {
+                    if same_dimension(&self.assumed, r, &node(Term::Zero)) {
+                        u.clone()
+                    } else if same_dimension(&self.assumed, r, &node(Term::One)) {
+                        v.clone()
+                    } else {
+                        return Ok(t.clone());
+                    }
+                }
+                Term::Vproj(r, a, b, e, u) => {
+                    let v = VType::new(r, a, b, e);
+                    match self.vproj_step(&v, u)? {
+                        Ok(next) => next,
+                        Err(stuck) => return Ok(if Rc::ptr_eq(&stuck, u) { t.clone() } else { v.vproj(&stuck) }),
+                    }
+                }
+                Term::Box(r, s, _, sides, cap) => match self.box_step(r, s, sides, cap) {
+                    Some(next) => next,
+                    None => return Ok(t.clone()),
+                },
+                Term::Cap(r, s, a, tubes, u) => {
+                    let c = Composite::new(r, s, a, tubes);
+                    match self.cap_step(&c, u)? {
+                        Ok(next) => next,
+                        Err(stuck) => return Ok(if Rc::ptr_eq(&stuck, u) { t.clone() } else { c.cap(&stuck) }),
+                    }
+                }
                 Term::Hcom(r, s, a, tubes, cap) => match self.hcom_step(r, s, a, tubes, cap)? {
                     Some(next) => next,
                     None => return Ok(t.clone()),
@@ -375,7 +432,8 @@ impl Kernel {
                 }
             }
             Term::Proj(r, _) | Term::At(r, _) | Term::Out(r) => self.stuck_on(r),
-            Term::Def(d, _) if self.definitions[*d as usize].body.is_some() => Some(*d),
+            Term::Vproj(_, _, _, _, r) | Term::Cap(_, _, _, _, r) => self.stuck_on(r),
+            Term::Def(d, _) if self.body(*d).is_some() => Some(*d),
             _ => None,
         }
     }
@@ -399,7 +457,9 @@ impl Kernel {
             Term::Proj(r, label) => proj(&self.unfolded_head(r), *label),
             Term::At(e, rs) => at(&self.unfolded_head(e), rs),
             Term::Out(e) => node(Term::Out(self.unfolded_head(e))),
-            Term::Def(d, levels) => match &self.definitions[*d as usize].body {
+            Term::Vproj(r, a, b, e, u) => VType::new(r, a, b, e).vproj(&self.unfolded_head(u)),
+            Term::Cap(r, s, a, tubes, u) => Composite::new(r, s, a, tubes).cap(&self.unfolded_head(u)),
+            Term::Def(d, levels) => match self.body(*d) {
                 Some(body) => at_levels(body, levels),
                 None => t.clone(),
             },

@@ -68,6 +68,8 @@ pub enum Term {
     Or(T, T),
     Top,
     Bot,
+    /// `Υ p`, for the declaration p, and p's bound, which it entails (theory.md, C9 and C10)
+    Symbol(u32, T),
     /// `A [φ ↦ u]`
     Sub(T, T, T),
     In(T),
@@ -85,7 +87,17 @@ pub enum Term {
     Fcoe(T, T, T, T),
     /// `tcoe`: r, s, a sort at the parameters under the dimension, the indices at r, and the term
     Tcoe(T, T, T, Vec<T>, T),
-    /// r, s, the type, the tubes, each under its dimension, and the cap
+    /// `V r A B e`
+    V(T, T, T, T),
+    /// r, A, B, e, and the two elements
+    Vin(T, T, T, T, T, T),
+    /// r, A, B, e, and the element
+    Vproj(T, T, T, T, T),
+    /// r, s, the type, the sides, each a face, a line of types under its dimension and an element of its end, and the cap
+    Box(T, T, T, Vec<(T, T, T)>, T),
+    /// r, s, the type, the tubes of types, and the element
+    Cap(T, T, T, Vec<(T, T)>, T),
+    /// r, s, the type, the tubes, each under its dimension, and the cap. At a universe it is a type, the composite
     Hcom(T, T, T, Vec<(T, T)>, T),
 }
 
@@ -105,6 +117,12 @@ impl Facts {
             self.free = t.free;
         }
         self.levels = self.levels || t.levels;
+    }
+
+    fn all(&mut self, ts: &[&T]) {
+        for t in ts {
+            self.child(t, 0);
+        }
     }
 
     /// Faces, and what stands under each.
@@ -153,7 +171,7 @@ pub fn node(term: Term) -> T {
             }
         }
         Term::Proj(t, _) | Term::Proof(t) | Term::In(t) | Term::Out(t) => facts.child(t, 0),
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => {}
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => {}
         Term::LamProof(phi, b) => {
             facts.child(phi, 0);
             facts.child(b, 1);
@@ -189,7 +207,18 @@ pub fn node(term: Term) -> T {
             }
             facts.child(t, 0);
         }
-        Term::Hcom(r, s, a, tubes, cap) => {
+        Term::V(r, a, b, e) => facts.all(&[r, a, b, e]),
+        Term::Vin(r, a, b, e, t, u) => facts.all(&[r, a, b, e, t, u]),
+        Term::Vproj(r, a, b, e, t) => facts.all(&[r, a, b, e, t]),
+        Term::Box(r, s, a, sides, cap) => {
+            facts.all(&[r, s, a, cap]);
+            for side in sides {
+                facts.child(&side.0, 0);
+                facts.child(&side.1, 1);
+                facts.child(&side.2, 0);
+            }
+        }
+        Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {
             facts.child(r, 0);
             facts.child(s, 0);
             facts.child(a, 0);
@@ -323,7 +352,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Elim(s, ls) => Term::Elim(*s, put_levels(put, ls)),
         Term::Con(c, fields) => Term::Con(*c, walk_all(put, fields, depth)),
         // these have no variable and no level, so they are unchanged
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => return t.clone(),
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => return t.clone(),
         Term::Proof(phi) => Term::Proof(walk(put, phi, depth)),
         Term::LamProof(phi, b) => Term::LamProof(walk(put, phi, depth), walk(put, b, depth + 1)),
         Term::Eq(a, b) => Term::Eq(walk(put, a, depth), walk(put, b, depth)),
@@ -347,6 +376,32 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
             walk(put, s, depth),
             walk(put, line, depth + 1),
             walk_all(put, indices, depth),
+            walk(put, t, depth),
+        ),
+        Term::V(r, a, b, e) => Term::V(walk(put, r, depth), walk(put, a, depth), walk(put, b, depth), walk(put, e, depth)),
+        Term::Vin(r, a, b, e, t, u) => Term::Vin(
+            walk(put, r, depth),
+            walk(put, a, depth),
+            walk(put, b, depth),
+            walk(put, e, depth),
+            walk(put, t, depth),
+            walk(put, u, depth),
+        ),
+        Term::Vproj(r, a, b, e, t) => {
+            Term::Vproj(walk(put, r, depth), walk(put, a, depth), walk(put, b, depth), walk(put, e, depth), walk(put, t, depth))
+        }
+        Term::Box(r, s, a, sides, cap) => {
+            let mut out = Vec::new();
+            for side in sides {
+                out.push((walk(put, &side.0, depth), walk(put, &side.1, depth + 1), walk(put, &side.2, depth)));
+            }
+            Term::Box(walk(put, r, depth), walk(put, s, depth), walk(put, a, depth), out, walk(put, cap, depth))
+        }
+        Term::Cap(r, s, a, tubes, t) => Term::Cap(
+            walk(put, r, depth),
+            walk(put, s, depth),
+            walk(put, a, depth),
+            walk_rows(put, tubes, depth, depth + 1),
             walk(put, t, depth),
         ),
         Term::Hcom(r, s, a, tubes, cap) => Term::Hcom(
@@ -423,13 +478,19 @@ fn rows_of(rows: &[(T, T)], outside: u32, inside: u32, out: &mut Vec<(T, u32)>) 
     }
 }
 
+fn all_of(ts: &[&T], out: &mut Vec<(T, u32)>) {
+    for t in ts {
+        out.push(((*t).clone(), 0));
+    }
+}
+
 /// The parts of a term, each with the number of binders that stand round it.
 pub fn parts(t: &T) -> Vec<(T, u32)> {
     let mut out = Vec::new();
     match &t.term {
         Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) => {}
         Term::PathCon(_, _) | Term::Elim(_, _) => {}
-        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => {}
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => {}
         Term::Pi(a, b) => {
             out.push((a.clone(), 0));
             out.push((b.clone(), 1));
@@ -470,7 +531,18 @@ pub fn parts(t: &T) -> Vec<(T, u32)> {
             }
             out.push((t.clone(), 0));
         }
-        Term::Hcom(r, s, a, tubes, cap) => {
+        Term::V(r, a, b, e) => all_of(&[r, a, b, e], &mut out),
+        Term::Vin(r, a, b, e, t, u) => all_of(&[r, a, b, e, t, u], &mut out),
+        Term::Vproj(r, a, b, e, t) => all_of(&[r, a, b, e, t], &mut out),
+        Term::Box(r, s, a, sides, cap) => {
+            all_of(&[r, s, a, cap], &mut out);
+            for side in sides {
+                out.push((side.0.clone(), 0));
+                out.push((side.1.clone(), 1));
+                out.push((side.2.clone(), 0));
+            }
+        }
+        Term::Hcom(r, s, a, tubes, cap) | Term::Cap(r, s, a, tubes, cap) => {
             out.push((r.clone(), 0));
             out.push((s.clone(), 0));
             out.push((a.clone(), 0));

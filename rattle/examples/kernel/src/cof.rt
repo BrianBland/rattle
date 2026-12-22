@@ -19,6 +19,8 @@ pub enum Atom {
     Equal(u32, Dimension),
     /// The variable of 𝔽 holds
     Holds(u32),
+    /// The symbol holds. Those that it entails stand before it
+    Symbol(u32),
 }
 
 /// A term of the class of dimensions, which the walk of class.rt has made sure of. It aborts at any other.
@@ -57,6 +59,7 @@ pub fn holds(assumed: &[Atom], phi: &T) -> bool {
         Term::Top => true,
         Term::Bot => false,
         Term::Free(x) => assumed.contains(&Atom::Holds(*x)),
+        Term::Symbol(p, _) => assumed.contains(&Atom::Symbol(*p)),
         _ => panic!("no cofibration"),
     }
 }
@@ -114,6 +117,11 @@ pub fn clauses(assumed: &[Atom], phi: &T) -> Vec<Vec<Atom>> {
             }
         }
         Term::Free(x) => out.push(with(assumed, Atom::Holds(*x))),
+        Term::Symbol(p, bound) => {
+            for clause in clauses(assumed, bound) {
+                add(&mut out, with(&clause, Atom::Symbol(*p)));
+            }
+        }
         _ => {}
     }
     out
@@ -133,6 +141,36 @@ fn entails(assumed: &[Atom], phi: &T, psi: &T) -> bool {
     true
 }
 
+/// `∀x. φ`, which has no x (theory-universe.md, 16.2).
+pub fn for_all(phi: &T, x: u32) -> T {
+    let is_x = |r: &T| dimension(r) == Dimension::Variable(x);
+    match &phi.term {
+        Term::Eq(r, s) if is_x(r) && is_x(s) => node(Term::Top),
+        Term::Eq(r, s) if is_x(r) || is_x(s) => node(Term::Bot),
+        Term::And(a, b) => node(Term::And(for_all(a, x), for_all(b, x))),
+        Term::Or(a, b) => node(Term::Or(for_all(a, x), for_all(b, x))),
+        _ => phi.clone(),
+    }
+}
+
+/// Whether a proposition symbol stands in the cofibration.
+pub fn has_symbol(phi: &T) -> bool {
+    match &phi.term {
+        Term::Symbol(_, _) => true,
+        Term::And(a, b) | Term::Or(a, b) => has_symbol(a) || has_symbol(b),
+        _ => false,
+    }
+}
+
+/// The shape rule of theory.md, Δ6 and Δ7: a conjunction of symbols.
+pub fn is_of_symbols(phi: &T) -> bool {
+    match &phi.term {
+        Term::Symbol(_, _) | Term::Top => true,
+        Term::And(a, b) => is_of_symbols(a) && is_of_symbols(b),
+        _ => false,
+    }
+}
+
 pub fn equation(r: &T, s: &T) -> T {
     node(Term::Eq(r.clone(), s.clone()))
 }
@@ -143,6 +181,8 @@ pub fn conjunction(atoms: &[Atom]) -> T {
     for atom in atoms {
         let one = match atom {
             Atom::Holds(x) => node(Term::Free(*x)),
+            // (what it entails is among the atoms)
+            Atom::Symbol(p) => node(Term::Symbol(*p, node(Term::Top))),
             Atom::Equal(x, r) => {
                 let r = match r {
                     Dimension::Zero => node(Term::Zero),

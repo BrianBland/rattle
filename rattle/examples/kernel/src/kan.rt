@@ -13,12 +13,13 @@ use crate::term::{
     Label, T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, node, proj, replace_free, unwind,
 };
 use crate::tree::BinderSort;
+use crate::universe::{Composite, VType};
 
-fn coe(r: &T, s: &T, line: &T, t: &T) -> T {
+pub fn coe(r: &T, s: &T, line: &T, t: &T) -> T {
     node(Term::Coe(r.clone(), s.clone(), line.clone(), t.clone()))
 }
 
-fn hcom(r: &T, s: &T, a: &T, tubes: &[(T, T)], cap: &T) -> T {
+pub fn hcom(r: &T, s: &T, a: &T, tubes: &[(T, T)], cap: &T) -> T {
     node(Term::Hcom(r.clone(), s.clone(), a.clone(), tubes.to_vec(), cap.clone()))
 }
 
@@ -102,6 +103,14 @@ impl Kernel {
         self.assume(&node(Term::Interval))
     }
 
+    /// Whether a term in head form is a composite of types.
+    pub fn is_composite(&mut self, ty: &T) -> Result<bool, Fault> {
+        match &ty.term {
+            Term::Hcom(_, _, a, _, _) => Ok(matches!(&self.whnf(a)?.term, Term::Type(_))),
+            _ => Ok(false),
+        }
+    }
+
     /// The first component whose face holds.
     pub fn live(&self, rows: &[(T, T)]) -> Option<T> {
         for row in rows {
@@ -125,6 +134,14 @@ impl Kernel {
             Term::Type(_) => {
                 self.forget();
                 return Ok(Some(t.clone()));
+            }
+            Term::V(x, a, b, e) => {
+                self.forget();
+                return Ok(Some(self.coe_v(mark, r, s, &VType::new(x, a, b, e), t)));
+            }
+            Term::Hcom(r1, s1, _, lines, a) if self.is_composite(&ty)? => {
+                self.forget();
+                return Ok(Some(self.coe_composite(mark, r, s, &Composite::new(r1, s1, a, lines), t)));
             }
             Term::Pi(a, b) => {
                 self.forget();
@@ -224,8 +241,12 @@ impl Kernel {
         let ty = self.whnf(a)?;
         let ty_ref: &T = &ty;
         match &ty_ref.term {
-            // P7: a composite type
-            Term::Type(_) => return Err(Fault::Unsupported("composite")),
+            // P7: it is a type, the composite
+            Term::Type(_) => return Ok(None),
+            Term::V(x, a, b, e) => return Ok(Some(self.hcom_v(r, s, &VType::new(x, a, b, e), tubes, cap))),
+            Term::Hcom(r1, s1, _, lines, a) if self.is_composite(&ty)? => {
+                return Ok(Some(self.hcom_composite(r, s, &Composite::new(r1, s1, a, lines), tubes, cap)));
+            }
             Term::Pi(domain, codomain) => {
                 let mark = self.context.len() as u32;
                 let x = self.assume(domain);

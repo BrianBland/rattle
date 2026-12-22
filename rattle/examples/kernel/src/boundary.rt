@@ -4,6 +4,7 @@
 //! The faces of a constructor: their equations (S6), the grammar of what stands on them (S7, 17.3 of theory-data.md), and in the same pass its dependent
 //! reading (19.2), which the eliminator's methods are typed by. Each term is held to the grammar where it is read, so none is read that is outside of it.
 
+use crate::cof::has_symbol;
 use crate::eval::Kernel;
 use crate::kan::com;
 use crate::level::Level;
@@ -134,7 +135,8 @@ impl<'a> Reading<'a> {
     fn external(&self, kernel: &Kernel, t: &T) -> Result<(), Fault> {
         let is_term = match &t.term {
             Term::Free(_) => !kernel.is_dimension(t),
-            Term::Zero | Term::One | Term::Star | Term::Top | Term::Bot | Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) => false,
+            Term::Zero | Term::One | Term::Star | Term::Top | Term::Bot | Term::Symbol(_, _) => false,
+            Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) => false,
             _ => true,
         };
         if is_term && self.keeps_off(t) { Ok(()) } else { Err(SHAPE) }
@@ -231,7 +233,7 @@ impl<'a> Reading<'a> {
                 let line = bind(&self.motive(kernel, a, &filler)?, z);
                 let mut read = Vec::new();
                 for tube in tubes {
-                    if !self.keeps_off(&tube.0) {
+                    if !self.keeps_off(&tube.0) || has_symbol(&tube.0) {
                         return Err(SHAPE);
                     }
                     let side = self.read(kernel, &instantiate(&tube.1, &w), 0)?;

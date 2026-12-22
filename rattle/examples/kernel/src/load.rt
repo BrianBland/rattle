@@ -5,7 +5,8 @@
 
 use crate::check::distinct;
 use crate::class::{Class, Place};
-use crate::eval::{Definition, Kernel, RecordType, STEPS};
+use crate::cof::is_of_symbols;
+use crate::eval::{Body, Definition, Kernel, RecordType, STEPS};
 use crate::fragment::fragment;
 use crate::level::{self, Level};
 use crate::parser::parse;
@@ -13,6 +14,20 @@ use crate::scope::{Fault, Named, Names, Scope};
 use crate::signature::{Signature, signature};
 use crate::term::{Label, T, Term, node, universe};
 use crate::tree::{Clause, DataClause, Raw, Refusal};
+
+/// How many definitions stand before the file's.
+const BUILT_IN: u32 = 3;
+
+/// They are EQ1 to EQ3 of theory-universe.md, which AnTT has under `Prim`. They are read and checked like a file's.
+const PRELUDE: &str = "Fiber {l} : (A : Type l) (B : Type l) (f : A → B) (b : B) → Type l
+Fiber = λ A B f b. (a : A) × Path B (f a) b
+
+IsContr {l} : (C : Type l) → Type l
+IsContr = λ C. (c : C) × ((d : C) → Path C d c)
+
+Equiv {l} : (A : Type l) (B : Type l) → Type l
+Equiv = λ A B. (f : A → B) × ((b : B) → IsContr {l} (Fiber {l} A B f b))
+";
 
 struct NewRecord {
     levels: usize,
@@ -24,6 +39,10 @@ struct NewRecord {
 enum Item {
     /// Levels, type and body. An axiom has no body
     Definition(usize, T, Option<T>),
+    /// Levels and type
+    Sealed(usize, T),
+    /// Its bound
+    Symbol(T),
     Data(Signature),
     Record(NewRecord),
 }
@@ -84,11 +103,11 @@ fn record(names: &mut Names, d: &DataClause) -> Result<NewRecord, Fault> {
 }
 
 /// The names of the whole file are found before anything is checked, as AnTT does.
-fn items(clauses: &[Clause]) -> Result<Vec<(String, Item)>, Refusal> {
+fn items(clauses: &[Clause], first: u32) -> Result<Vec<(String, Item)>, Refusal> {
     let mut names = Names::new();
     let mut out = Vec::new();
     let mut prim_item = None;
-    let mut definitions = 0;
+    let mut definitions = first;
     let mut records = 0;
     let mut sorts = 0;
     let mut constructors = 0;
@@ -107,12 +126,16 @@ fn items(clauses: &[Clause]) -> Result<Vec<(String, Item)>, Refusal> {
                 Ok(new) => new_name(&mut names, x, Named::Record(records)).map(|_| Item::Record(new)),
                 Err(fault) => Err(fault),
             },
-            _ => Err(Fault::Unsupported("declaration")),
+            Clause::Sealed(_, levels, ty) => match definition(&mut names, x, levels, ty, None, definitions) {
+                Ok(Item::Definition(levels, ty, _)) => Ok(Item::Sealed(levels, ty)),
+                other => other,
+            },
+            Clause::Symbol(_, bound) => symbol(&mut names, x, bound, definitions),
         };
         match read {
             Ok(item) => {
                 match &item {
-                    Item::Definition(_, _, _) => definitions += 1,
+                    Item::Definition(_, _, _) | Item::Sealed(_, _) | Item::Symbol(_) => definitions += 1,
                     Item::Record(_) => records += 1,
                     Item::Data(new) => {
                         sorts += new.sorts.len() as u32;
@@ -143,6 +166,16 @@ fn definition(names: &mut Names, x: &str, levels: &[String], ty: &Raw, body: Opt
     };
     new_name(names, x, Named::Definition(id))?;
     Ok(Item::Definition(levels.len(), ty, body))
+}
+
+fn symbol(names: &mut Names, x: &str, bound: &Option<Raw>, id: u32) -> Result<Item, Fault> {
+    let bound = match bound {
+        Some(bound) => Scope::new(names, &[]).term(bound)?,
+        None => node(Term::Top),
+    };
+    new_name(names, x, Named::Definition(id))?;
+    names.bounds.insert(id, bound.clone());
+    Ok(Item::Symbol(bound))
 }
 
 impl Kernel {
@@ -190,7 +223,31 @@ impl Kernel {
                 if let Some(body) = &body {
                     self.check(body, &ty)?;
                 }
+                let body = match body {
+                    Some(body) => Body::Term(body),
+                    None => Body::Assumed,
+                };
                 self.definitions.push(Definition { levels, ty, body });
+                Ok(())
+            }
+            Item::Sealed(levels, ty) => {
+                self.walk(&mut Vec::new(), &ty, Place::Type)?;
+                // theory.md, Δ6: the text of the type is a subtype's, and its face a conjunction of symbols
+                let (a, phi, u) = match &ty.term {
+                    Term::Sub(a, phi, u) if is_of_symbols(phi) => (a.clone(), phi.clone(), u.clone()),
+                    _ => return Err(Fault::No("InvalidSeal")),
+                };
+                let _ = self.sort_of(&ty)?;
+                // a reference is read as `out_s` of the constant
+                self.definitions.push(Definition { levels, ty: a, body: Body::Sealed(phi, u) });
+                Ok(())
+            }
+            Item::Symbol(bound) => {
+                self.walk(&mut Vec::new(), &bound, Place::Cofibration)?;
+                if !is_of_symbols(&bound) {
+                    return Err(Fault::No("InvalidSeal"));
+                }
+                self.definitions.push(Definition { levels: 0, ty: node(Term::Cofibration), body: Body::Symbol });
                 Ok(())
             }
             Item::Record(new) => self.add_record(new),
@@ -206,7 +263,12 @@ pub fn decide(text: &str, axioms: &[String]) -> Result<(), Refusal> {
         return Err(Refusal::Unsupported(why.to_string(), name_of(&clauses[i]).to_string()));
     }
     let mut kernel = Kernel::new();
-    for item in items(&clauses)? {
+    for item in items(&parse(PRELUDE)?, 0)? {
+        if let Err(fault) = kernel.add(item.1) {
+            return Err(refusal(fault, &item.0));
+        }
+    }
+    for item in items(&clauses, BUILT_IN)? {
         if let Err(fault) = kernel.add(item.1) {
             return Err(refusal(fault, &item.0));
         }

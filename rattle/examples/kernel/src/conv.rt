@@ -4,11 +4,12 @@
 //! Conversion: whether two terms of one type are equal. It is directed by the type, so that η holds for functions and for records, a record with no
 //! field among them. Each `Ok(true)` is by a rule of theory.md, J8 and J9 with the β and η of P1 and P3; a no may come too early only at a limit.
 
-use crate::cof::{clauses, cover, equivalent, same_dimension};
+use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
 use crate::eval::{Kernel, under_dimensions};
 use crate::level::Level;
 use crate::scope::Fault;
 use crate::term::{T, Term, app, apply, at, at_levels, instantiate, node, proj};
+use crate::universe::{Composite, VType};
 use std::rc::Rc;
 
 fn same_levels(a: &[Level], b: &[Level]) -> bool {
@@ -81,6 +82,17 @@ impl Kernel {
                 self.forget_dimensions(*n);
                 return Ok(Left::Answer(answer));
             }
+            Term::V(r, x, y, e) => {
+                let v = VType::new(r, x, y, e);
+                let start = equation(r, &node(Term::Zero));
+                let same = self.equal(y, &v.vproj(a), &v.vproj(b))? && self.equal_under(&start, Some(x), a, b)?;
+                return Ok(Left::Answer(same));
+            }
+            Term::Hcom(r, s, _, tubes, base) if self.is_composite(&ty)? => {
+                let c = Composite::new(r, s, base, tubes);
+                let same = self.equal(base, &c.cap(a), &c.cap(b))? && self.equal_under(&cover(tubes), Some(&ty), a, b)?;
+                return Ok(Left::Answer(same));
+            }
             Term::Sub(base, _, _) => {
                 return Ok(Left::Pair(base.clone(), node(Term::Out(a.clone())), node(Term::Out(b.clone()))));
             }
@@ -133,7 +145,7 @@ impl Kernel {
     }
 
     /// Two systems in a type, as partial elements: what covers one covers the other, and there they agree.
-    fn equal_systems(&mut self, ty: &T, rows: &[(T, T)], others: &[(T, T)]) -> Result<bool, Fault> {
+    pub fn equal_systems(&mut self, ty: &T, rows: &[(T, T)], others: &[(T, T)]) -> Result<bool, Fault> {
         let phi = cover(rows);
         if !equivalent(&self.assumed, &phi, &cover(others)) {
             return Ok(false);
@@ -217,6 +229,7 @@ impl Kernel {
         match (&a.term, &b.term) {
             (Term::Type(l), Term::Type(k)) => Ok(l == k),
             (Term::Pi(a1, a2), Term::Pi(b1, b2)) => self.equal_functions(a1, a2, b1, b2),
+            (Term::V(r, x, y, e), Term::V(r1, x1, y1, e1)) => self.equal_v(&VType::new(r, x, y, e), &VType::new(r1, x1, y1, e1)),
             (Term::Sub(base, phi, u), Term::Sub(other, psi, v)) => {
                 if !equivalent(&self.assumed, phi, psi) || !self.equal_types(base, other)? {
                     return Ok(false);
@@ -291,6 +304,18 @@ impl Kernel {
             }
             (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && same_levels(ls, ks) => {
                 Ok(Some(self.eliminator_type(*s, ls)))
+            }
+            (Term::Vproj(r, x, y, e, t), Term::Vproj(r1, x1, y1, e1, u)) => {
+                if self.equal_stuck(t, u)?.is_none() || !self.equal_v(&VType::new(r, x, y, e), &VType::new(r1, x1, y1, e1))? {
+                    return Ok(None);
+                }
+                Ok(Some(y.clone()))
+            }
+            (Term::Cap(r, s, base, tubes, t), Term::Cap(r1, s1, base1, tubes1, u)) => {
+                if self.equal_stuck(t, u)?.is_none() || !self.equal_composites(&Composite::new(r, s, base, tubes), &Composite::new(r1, s1, base1, tubes1))? {
+                    return Ok(None);
+                }
+                Ok(Some(base.clone()))
             }
             (Term::PathCon(c, ls), Term::PathCon(d, ks)) if c == d && same_levels(ls, ks) => Ok(self.path_constructor_type(*c, ls)),
             (Term::App(f, x), Term::App(g, y)) => {

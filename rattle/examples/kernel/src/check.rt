@@ -3,13 +3,14 @@
 
 //! The typing rules. Introductions are checked and eliminations inferred, as in theory.md, R4.
 
-use crate::cof::{clauses, equivalent, holds};
+use crate::cof::{clauses, equivalent, has_symbol, holds};
 use crate::conv::{rows_at, tubes_at};
 use crate::eval::{Fields, Kernel, under_dimensions};
 use crate::level::{self, Level};
 use crate::scope::Fault;
 use crate::term::{Label, T, Term, apply, at_levels, instantiate, instantiate_all, node, replace_free, universe, unwind};
 use crate::tree::BinderSort;
+use crate::universe::{Composite, VType, tubes_of};
 
 pub fn distinct(labels: &[(Label, T)]) -> bool {
     for i in 0..labels.len() {
@@ -131,7 +132,7 @@ impl Kernel {
         Ok(self.define(a, value))
     }
 
-    fn check_under(&mut self, phi: &T, t: &T, ty: &T) -> Result<(), Fault> {
+    pub fn check_under(&mut self, phi: &T, t: &T, ty: &T) -> Result<(), Fault> {
         let outer = self.assumed.clone();
         for clause in clauses(&outer, phi) {
             self.assumed = clause;
@@ -142,7 +143,7 @@ impl Kernel {
     }
 
     /// Two terms, or two types, are equal where the cofibration holds.
-    fn meet(&mut self, phi: &T, ty: Option<&T>, a: &T, b: &T) -> Result<(), Fault> {
+    pub fn meet(&mut self, phi: &T, ty: Option<&T>, a: &T, b: &T) -> Result<(), Fault> {
         if self.equal_under(phi, ty, a, b)? { Ok(()) } else { Err(Fault::No("BoundaryMismatch")) }
     }
 
@@ -183,7 +184,7 @@ impl Kernel {
                 _ => Err(Fault::No("ExpectedDimension")),
             },
             Term::Cofibration => match &x.term {
-                Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) | Term::Top | Term::Bot => Ok(()),
+                Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) | Term::Top | Term::Bot | Term::Symbol(_, _) => Ok(()),
                 Term::Free(i) if matches!(&self.context[*i as usize].ty.term, Term::Cofibration) => Ok(()),
                 _ => Err(Fault::No("ExpectedCofibration")),
             },
@@ -300,6 +301,18 @@ impl Kernel {
                 self.check(t, &instantiate(line, r))?;
                 Ok(instantiate(line, s))
             }
+            Term::V(r, a, b, e) => Ok(universe(self.v_formation(&VType::new(r, a, b, e))?)),
+            Term::Vproj(r, a, b, e, t) => {
+                let v = VType::new(r, a, b, e);
+                let _ = self.v_formation(&v)?;
+                self.check(t, &v.ty())?;
+                Ok(b.clone())
+            }
+            Term::Cap(r, s, a, tubes, t) => {
+                let ty = self.composite_formation(&Composite::new(r, s, a, tubes))?;
+                self.check(t, &ty)?;
+                Ok(a.clone())
+            }
             Term::Hcom(r, _, a, tubes, cap) => {
                 self.is_kan(a)?;
                 self.check(cap, a)?;
@@ -307,7 +320,7 @@ impl Kernel {
                 Ok(a.clone())
             }
             Term::Zero | Term::One => Err(Fault::No("ExpectedDimension")),
-            Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) | Term::Top | Term::Bot => Err(Fault::No("ExpectedCofibration")),
+            Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) | Term::Top | Term::Bot | Term::Symbol(_, _) => Err(Fault::No("ExpectedCofibration")),
             _ => Err(Fault::No("CannotInfer")),
         }
     }
@@ -370,7 +383,7 @@ impl Kernel {
     fn infer_ext(&mut self, n: u32, family: &T, rows: &[(T, T)]) -> Result<T, Fault> {
         for row in rows {
             // (a variable that is bound outside of the type is one of the context by now)
-            if row.0.free > 0 {
+            if row.0.free > 0 || has_symbol(&row.0) {
                 return Err(Fault::No("ExtBoundaryScope"));
             }
         }
@@ -389,7 +402,7 @@ impl Kernel {
     }
 
     /// The tubes of a composite from r in the type: each meets the cap at r, and they agree.
-    fn check_tubes(&mut self, r: &T, ty: &T, tubes: &[(T, T)], cap: &T) -> Result<(), Fault> {
+    pub fn check_tubes(&mut self, r: &T, ty: &T, tubes: &[(T, T)], cap: &T) -> Result<(), Fault> {
         for tube in tubes {
             let z = self.assume_dimension();
             self.check_under(&tube.0, &instantiate(&tube.1, &z), ty)?;
@@ -473,6 +486,8 @@ impl Kernel {
                 self.forget_dimensions(*n);
                 Ok(())
             }
+            Term::Vin(r, a, b, e, u, v) => self.check_vin(&VType::new(r, a, b, e), u, v, ty),
+            Term::Box(r, s, a, sides, cap) => self.check_box(&Composite::new(r, s, a, &tubes_of(sides)), sides, cap, ty),
             Term::Rec(literal) => {
                 let ty = self.whnf(ty)?;
                 match self.fields(&ty) {
