@@ -12,6 +12,7 @@ Run: python3 -m unittest discover -s tests -v
 """
 
 import os
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -116,6 +117,96 @@ class Links(test_prove.ProveBase):
 
     def test_a_link_above_the_project_is_the_users_own_and_is_not_refused(self):
         cargo_rattle.refuse_links(self.folder, self.folder / "target")
+
+
+class Depths(test_prove.ProveBase):
+    """A link at any depth of `target`: `build`, `check`, `run`, `prove` refuse; `clean` never deletes through one."""
+
+    FOLDERS = ("debug", "release", "check", "prove", "debug/.fingerprint")
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.package(self.work / "p", {"p": ("bin", ["std"], {})}, name="p")
+        self.victim = self.tmp / "victim"
+        for name in ("debug", "release", "check", "prove", "debug/.fingerprint", "packages"):
+            write(self.victim / name / "keep.txt", "mine")
+
+    def untouched(self, err=""):
+        for name in ("debug", "release", "check", "prove", "debug/.fingerprint", "packages"):
+            self.assertEqual((self.victim / name / "keep.txt").read_text(), "mine", "%s was deleted: %s" % (name, err))
+
+    def link_at(self, *parts):
+        place = self.folder.joinpath("target", *parts)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        if not make_link(place, self.victim):
+            self.skipTest("this system does not allow a link here")
+        return place
+
+    def test_each_command_that_writes_refuses_a_link_where_it_writes(self):
+        cases = (("build", "debug"), ("build", "debug/.fingerprint"), ("build --release", "release"),
+                 ("check", "check"), ("prove", "prove"), ("run", "debug"))
+        for command, where in cases:
+            with self.subTest(command=command, link=where):
+                place = self.link_at(*where.split("/"))
+                status, out, err = self.run_in(self.folder, *command.split(), "--compiler", str(self.compiler))
+                self.assertEqual(status, 1, out + err)
+                self.assertIn("is a link", err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.fake.calls, [])
+                self.untouched(err)
+                cargo_rattle.remove_link(place)
+                shutil.rmtree(self.folder / "target")
+
+    def test_clean_with_a_link_for_target_is_refused_for_release_and_removes_the_link_otherwise(self):
+        """`target` leads to a folder that has a `release`: only the link may go."""
+        place = self.link_at()
+        status, out, err = self.run_in(self.folder, "clean", "--release")
+        self.assertEqual(status, 1, out + err)
+        self.assertIn("is a link", err)
+        self.untouched(err)
+        self.assertTrue(cargo_rattle.is_link(place))
+        status, _, err = self.run_in(self.folder, "clean")
+        self.assertEqual(status, 0, err)
+        self.assertFalse(os.path.lexists(place))
+        self.untouched(err)
+
+    def test_clean_removes_a_link_below_target_and_never_what_it_leads_to(self):
+        for where in (("debug",), ("release",), ("debug", "deeper"), ("packages", "x-1.0.0")):
+            with self.subTest(link=where):
+                place = self.link_at(*where)
+                self.assertEqual(self.run_in(self.folder, "clean")[0], 0)
+                self.assertFalse((self.folder / "target").exists())
+                self.untouched()
+                self.assertTrue(self.victim.is_dir())
+
+    def test_clean_release_removes_a_link_inside_release_and_not_what_it_leads_to(self):
+        for where in (("release",), ("release", "a"), ("release", "a", "b")):
+            with self.subTest(link=where):
+                self.link_at(*where)
+                status, _, err = self.run_in(self.folder, "clean", "--release")
+                self.assertEqual(status, 0, err)
+                self.assertFalse((self.folder / "target/release").exists())
+                self.untouched(err)
+                shutil.rmtree(self.folder / "target", ignore_errors=True)
+
+    def test_clean_with_target_dir_removes_what_is_named_and_the_links_inside_it(self):
+        own = self.tmp / "own"
+        write(own / "release/keep.txt", "x")
+        if not make_link(own / "release" / "inner", self.victim):
+            self.skipTest("this system does not allow a link here")
+        status, _, err = self.run_in(self.folder, "clean", "--release", "--target-dir", str(own))
+        self.assertEqual(status, 0, err)
+        self.assertFalse((own / "release").exists())
+        self.untouched(err)
+
+    def test_guard_names_each_part_of_a_path_and_leaves_a_folder_outside_the_project_alone(self):
+        project = mock.Mock(folder=self.folder)
+        place = self.link_at("packages")
+        with self.assertRaises(SystemExit):
+            cargo_rattle.guard(project, self.folder / "target/packages/x-1.0.0")
+        cargo_rattle.remove_link(place)
+        cargo_rattle.guard(project, self.folder / "target/packages/x-1.0.0")
+        cargo_rattle.guard(project, self.tmp / "elsewhere" / "target")
 
 
 class _Written:
