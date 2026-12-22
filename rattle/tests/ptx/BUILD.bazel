@@ -12,8 +12,14 @@ logic_test(
     compiler = "//bazel:rattle",
     data = glob(["device/**", "kernels/**", "operations/**", "refused/**"]) + [
         "//compiler/cli/emit_ptx",
+        "//library/access:access_files",
+        "//library/alloc:alloc_files",
         "//library/core:core_files",
+        "//library/global:global_files",
         "//library/gpu:gpu_files",
+        "//library/heap:heap_files",
+        "//library/os:os_files",
+        "//library/std:std_files",
     ],
     program = "build_check.sh",
 )

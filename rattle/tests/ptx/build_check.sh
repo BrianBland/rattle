@@ -86,3 +86,29 @@ refused assert "it may panic"
 refused panic_in_call "it may panic"
 refused unwrap "it may panic"
 refused overflow "it may panic"
+
+# The heap and the operating system are in `std` and the crates under it.
+libraries=core,os,access,heap,global,alloc,std
+with_std=(--library-crates "$libraries" --interface core.interface --codegen-interface core.codegen-interface)
+linked=(core.bodies)
+for crate in os access heap global alloc std; do
+    for step in interface codegen-interface bodies; do
+        "$rattle" "$step" "${with_std[@]}" --crate-name "$crate" --output "$crate.$step" "$library/$crate/src/lib.rt"
+    done
+    with_std+=(--interface "$crate.interface" --codegen-interface "$crate.codegen-interface")
+    linked=("$crate.bodies" "${linked[@]}")
+done
+
+refused_with_std() {
+    local name=$1 reason=$2
+    "$rattle" bodies "${with_std[@]}" --crate-name "$name" --output "$name.bodies" "$here/refused/$name.rt"
+    if "$emit_ptx" --crate-name "$name" --output "$name.ptx" "$name.bodies" "${linked[@]}" 2>"$name.err"; then
+        echo "$name: emit_ptx accepted it"
+        exit 1
+    fi
+    grep -q "$reason" "$name.err" || { echo "$name:"; cat "$name.err"; exit 1; }
+    [[ ! -e $name.ptx ]]
+}
+
+refused_with_std allocation "has no body for a GPU"
+refused_with_std output "uses a static"
