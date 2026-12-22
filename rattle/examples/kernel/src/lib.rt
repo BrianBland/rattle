@@ -19,6 +19,7 @@ mod level;
 pub mod lexer;
 pub mod load;
 pub mod native;
+mod numerals;
 pub mod parser;
 pub mod print;
 mod scope;

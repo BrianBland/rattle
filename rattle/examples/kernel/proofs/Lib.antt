@@ -12,6 +12,7 @@ pub mod Cover
 pub mod Fence
 pub mod Text
 pub mod Substitution
+pub mod Numerals
 pub mod Steps
 pub mod Together
 pub mod Truth

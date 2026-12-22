@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof five parts exist: the fence, levels, substitution, the plain steps of evaluation, and the procedure that decides what cofibrations entail.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof six parts exist: the fence, levels, substitution, the plain steps of evaluation, the arithmetic of numerals, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -77,7 +77,7 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt` and `src/steps.rt`. `fragment` lets a file through only if every node
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt`, `src/steps.rt` and `src/numerals.rt`. `fragment` lets a file through only if every node
 of every declaration is of a kind that `specs/Fragment.antt` lists with the row of its rule, and every axiom is one that the caller allows. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
 in order, under every assignment.
@@ -114,7 +114,8 @@ it, holds that module as core text, and it is checked like any other. An operati
 under its seal, which is the reading that `sealed.md` gives for a checker that does not trust the extension.
 
 For `+ * - / % ^ min max compare` that would take a step for each unit. Machine arithmetic answers instead, but only after conversion has found that the checked term has the equations
-of the operation at `zero` and at `suc m`, with variables for the numbers. By induction the two then agree at all numerals. That induction is an argument on paper so far, not a proof in this folder. In
+of the operation at `zero` and at `suc m`, with variables for the numbers. By induction the two then agree at all numerals: `proofs/Numerals.antt` proves it for
+each of these operations, in any type with a zero and a successor, and `src/numerals.rt` is proved to give the numbers that `specs/Numerals.antt` names. That conversion is right about the equations is not proved. In
 27 tests of `tests/native` one equation of a module is wrong; there the module's value is taken and not the machine's.
 
 A number of more than 64 bits is `unsupported`.

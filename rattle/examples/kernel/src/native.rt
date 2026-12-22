@@ -14,6 +14,7 @@ use crate::characters::is_forbidden;
 use crate::cof::{clauses, holds};
 use crate::eval::{Body, Kernel};
 use crate::lexer::{all_digits, escape_code};
+use crate::numerals::{Arithmetic, compute, ordered};
 use crate::scope::{Fault, Names, Named};
 use crate::term::{T, Term, apply, at_levels, node, number};
 
@@ -187,58 +188,11 @@ pub struct Numbers {
     pub suc: u32,
 }
 
-/// What a checked term was seen to compute, by its equations.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Arithmetic {
-    Add,
-    Multiply,
-    /// Down to 0
-    Subtract,
-    /// By 0 it is 0
-    Divide,
-    /// By 0 it is the number
-    Remainder,
-    Power,
-    Least,
-    Greatest,
-    /// The constructors for less, equal and greater
-    Compare(u32, u32, u32),
-}
-
 #[derive(Clone, Copy)]
 pub struct Operation {
     /// How many literals it takes
     pub arity: usize,
     pub arithmetic: Option<Arithmetic>,
-}
-
-/// The value at two numbers. None: it has more than 64 bits.
-fn compute(arithmetic: Arithmetic, m: u64, n: u64) -> Option<u64> {
-    match arithmetic {
-        Arithmetic::Add => m.checked_add(n),
-        Arithmetic::Multiply => m.checked_mul(n),
-        Arithmetic::Subtract => Some(if m < n { 0 } else { m - n }),
-        Arithmetic::Divide => Some(if n == 0 { 0 } else { m / n }),
-        Arithmetic::Remainder => Some(if n == 0 { m } else { m % n }),
-        Arithmetic::Power => power(m, n),
-        Arithmetic::Least => Some(if m < n { m } else { n }),
-        Arithmetic::Greatest => Some(if m < n { n } else { m }),
-        Arithmetic::Compare(_, _, _) => None,
-    }
-}
-
-fn power(m: u64, n: u64) -> Option<u64> {
-    if m < 2 {
-        return Some(if n == 0 { 1 } else { m });
-    }
-    // more than 64 factors of 2 or more do not fit
-    let mut out: u64 = 1;
-    let mut left = n;
-    while left > 0 {
-        out = out.checked_mul(m)?;
-        left -= 1;
-    }
-    Some(out)
 }
 
 impl Kernel {
@@ -481,8 +435,7 @@ impl Kernel {
         if let (Some(arithmetic), Some(numbers)) = (operation.arithmetic, self.numbers) {
             if let (Some(m), Some(n)) = (self.as_u64(&values[0], numbers), self.as_u64(&values[1], numbers)) {
                 if let Arithmetic::Compare(less, equal, greater) = arithmetic {
-                    let c = if m < n { less } else if m == n { equal } else { greater };
-                    return Ok(Some(node(Term::Con(c, Vec::new()))));
+                    return Ok(Some(node(Term::Con(ordered(less, equal, greater, m, n), Vec::new()))));
                 }
                 return match compute(arithmetic, m, n) {
                     Some(value) => Ok(Some(number(numbers.zero, numbers.suc, value))),

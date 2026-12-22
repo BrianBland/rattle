@@ -3,13 +3,13 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use max, ℕ, ◌≤◌
+from Prim.Native.Nat use max, ℕ, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.kernel.crate.given use
     cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given,
     cof-has-given, fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given,
     fragment-is_name-given, fragment-sides-given, fragment-tubes-given, level-copy_of-given, level-instance-given, level-max-given, level-plus-given,
     steps-beta-given, steps-component-given, steps-cube_at-given, steps-under_dimensions-given, term-apply-given,
-    term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
+    numerals-power-given, term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
     term-impl-Facts-fields-given, term-impl-Facts-levels-given, term-impl-Facts-rows-given, term-impl-Facts-sides-given,
     term-impl-Facts-telescope-given, term-impl-Facts-trees-given, term-put_levels-given, term-walk_all-given, term-walk_fields-given,
     term-unwind-given, term-walk_rows-given, term-walk_sides-given, term-walk_telescope-given
@@ -328,3 +328,6 @@ steps-under_dimensions = record { loop-r = λ now. reverse now.r-iterator ++ now
 
 abbrev pub steps-cube_at {𝓁} : steps-cube_at-given {𝓁, _}
 steps-cube_at = record { loop-k = λ now. cubes now.k now.body ≡ now.args.cube.now × now.k ≤ length now.args.rs.now; }
+
+abbrev pub numerals-power {𝓁} : numerals-power-given {𝓁, _}
+numerals-power = record { loop-left = λ now. now.left ≤ now.args.n × now.out ≡ now.args.m ^ (now.args.n - now.left); }
