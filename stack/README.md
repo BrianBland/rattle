@@ -74,6 +74,7 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`x509`](x509/README.md) | X.509 certificates (RFC 5280): a strict DER reader, a certificate parser, and a check of the chain a server sends (paths, signatures, names, times, CA rules, name constraints), and `RootVerifier`, the certificate check that `tls::client` takes: that chain check and the server's `CertificateVerify` signature, for the roots the caller gives. No I/O; tested against recorded chains, OpenSSL and x509-limbo, not proved | `crypto`, `tls` | [#35](https://github.com/rattle-foundation/rattle/issues/35) |
 | [`migrate`](migrate/README.md) | Schema migrations for `db` and `postgres`: a list of numbered SQL scripts, applied once each in a transaction of its own, checked by checksum, one process at a time | `crypto`, `postgres`, `db` | [#281](https://github.com/openrattleorg/rattle/issues/281) |
 | [`cargo-rattle`](cargo-rattle/README.md) | The package manager's command half: `pack`, `add`, `lock`, `vendor`, `publish`, `search`, `update`, `test`, `bench`, `install` and more, with [a guide](cargo-rattle/GUIDE.md) (a Python script for now; tests in `tests/`) | | [#513](https://github.com/openrattleorg/rattle/pull/513) |
+| [`monitoring`](monitoring/README.md) | Cloud logs and metrics ingestion for Google Cloud Monitoring, AWS CloudWatch and Azure Monitor | `crypto`, `datetime`, `json`, `client`, `object-store` | [#37](https://github.com/rattle-foundation/rattle/issues/37) |
 
 `cloud` is build files, not a Rust crate, so `test.sh` doesn't list it.
 
