@@ -7095,7 +7095,8 @@ _PROVE_KIT_TEXT = 64 << 20  # the most that KIT.json or recipe.json may be: a ki
 def _kit_path_ok(rel):
     """Whether `rel`, a path that a kit names, stays inside the folder that it is read from."""
     return (type(rel) is str and rel != "" and "\\" not in rel and "\0" not in rel
-            and not rel.startswith("/") and ".." not in rel.split("/"))
+            and not rel.startswith("/") and ".." not in rel.split("/")
+            and not _WINDOWS_CHARACTERS.search(rel) and not os.path.splitdrive(rel)[0])
 _PROVE_TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
 
 
@@ -8428,9 +8429,22 @@ def _toolchain_download(url, file):
 
 
 def _toolchain_path_ok(name):
-    return (name and len(name) <= 1024 and not _WINDOWS_CHARACTERS.search(name)
-            and "\\" not in name and name.isprintable()
-            and all(part not in ("", ".", "..") for part in name.split("/")))
+    return bool(name and len(name) <= 1024 and name.isprintable()
+                and not name.startswith("/")
+                and all(_toolchain_part_ok(part) for part in name.split("/")))
+
+
+def _toolchain_part_ok(part):
+    """A part of an entry's path that every system writes as one plain entry: not empty, `.` or
+    `..`; no drive, stream, backslash or character that Windows refuses; and on Windows no dot or
+    space at its end and no device name, which that system would write as another entry or not at
+    all. A toolchain has Unicode names, so the zip's rule of ASCII does not apply."""
+    if part in ("", ".", "..") or "\\" in part or _WINDOWS_CHARACTERS.search(part):
+        return False
+    if os.name == "nt" and (part[-1] in ". " or part[0] == " "
+                            or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
+        return False
+    return True
 
 
 def unpack_toolchain(archive, stage):
