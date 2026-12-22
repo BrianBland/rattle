@@ -543,3 +543,34 @@ fn the_server_ends_as_the_editor_asks() {
         assert_eq!(output.contains("-32002"), answers == 3);
     }
 }
+
+#[test]
+fn zz_probe() {
+    use crate::source::Source;
+    let n = 40_000;
+    let mut report = String::new();
+    for (name, text) in [
+        ("fn", "fn ".repeat(n)),
+        ("let", "let ".repeat(n)),
+        ("for", "for ".repeat(n)),
+        ("arrow", "=> ".repeat(n)),
+        ("bar", ",|".repeat(n)),
+        ("fn(", "fn f( ".repeat(n)),
+        ("a=>", "a => ".repeat(n)),
+        ("struct", "struct A { ".repeat(n)),
+        ("impl", "impl X ".repeat(n)),
+        ("pub struct fields", format!("struct A {{ {} }}", "a: B<C, ".repeat(n))),
+        ("rawstr", format!("r{}\"{}", "#".repeat(5000), "\"".repeat(n * 5))),
+        ("lifetimes", "'a ".repeat(n)),
+        ("where", "fn f() where ".repeat(n)),
+        ("if let", "if let ".repeat(n)),
+        ("mod", "mod a { ".repeat(n)),
+        ("fn{", "fn f() { ".repeat(n)),
+        ("let=", "let a = (".repeat(n)),
+    ] {
+        let start = std::time::Instant::now();
+        let source = Source::new(text);
+        report.push_str(&format!("{name}: {:?} ({} tokens)\n", start.elapsed(), source.tokens.len()));
+    }
+    panic!("{report}");
+}
