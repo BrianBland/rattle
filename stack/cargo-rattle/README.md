@@ -34,7 +34,7 @@ $ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep
 Short names for commands, and other indexes than the public one, go in
 [`.rattle/config.toml`](#settings).
 
-New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference. To go from a downloaded compiler to a running program, read [Start a program](#start-a-program).
+New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference. New to proofs? [Your first proof](../../rattle/docs/FIRST-PROOF.md) goes from the download to a proved function in fifteen minutes. To go from a downloaded compiler to a running program, read [Start a program](#start-a-program).
 
 ## Install
 
