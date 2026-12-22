@@ -9,6 +9,7 @@ use crate::level::Level;
 use crate::native::{Numbers, Operation};
 use crate::scope::Fault;
 use crate::signature::Constructor;
+use crate::steps::{beta, component, cube_at, under_dimensions};
 use crate::term::{apply, at, at_levels, free, instantiate, instantiate_all, is_same_text, Label, node, proj, T, Term, unwind};
 use crate::universe::{Composite, VType};
 use std::collections::HashMap;
@@ -224,27 +225,6 @@ fn is_head_form(t: &T) -> bool {
 
 pub const STEPS: u64 = 20000000;
 
-/// A term under the dimensions of a cube, at these.
-pub fn under_dimensions(t: &T, rs: &[T]) -> T {
-    let mut values = Vec::new();
-    for i in 0..rs.len() {
-        values.push(rs[rs.len() - 1 - i].clone());
-    }
-    instantiate_all(t, &values)
-}
-
-/// `⟨ī⟩ t` at as many dimensions. It aborts if there are more, which the type rules out.
-fn cube_at(cube: &T, rs: &[T]) -> T {
-    let mut body = cube.clone();
-    for _ in 0..rs.len() {
-        body = match &body.clone().term {
-            Term::Cube(b) => b.clone(),
-            _ => panic!("a cube of fewer dimensions"),
-        };
-    }
-    under_dimensions(&body, rs)
-}
-
 impl Kernel {
     /// What the definition unfolds to, if it does where the kernel stands.
     fn body(&self, d: u32) -> Option<&T> {
@@ -317,26 +297,12 @@ impl Kernel {
         let _ = self.context.pop();
     }
 
-    /// The body of as many λ as there are arguments, with these for the variables, and the arguments that are left.
-    fn beta(&self, head: &T, arguments: &[T]) -> T {
-        let mut values: Vec<T> = Vec::new();
-        let mut body = head.clone();
-        while values.len() < arguments.len() {
-            body = match &body.clone().term {
-                Term::Lam(_, b) | Term::LamProof(_, b) => b.clone(),
-                _ => break,
-            };
-            values.insert(0, arguments[values.len()].clone());
-        }
-        apply(&instantiate_all(&body, &values), &arguments[values.len()..arguments.len()])
-    }
-
     /// An application's next step, or None if there is none. `Err` holds what it is then: its head and the eliminated argument are computed.
     fn application(&mut self, t: &T, unfolds: bool) -> Result<Result<T, T>, Fault> {
         let (first, mut arguments) = unwind(t);
         let head = self.head_form(&first, unfolds)?;
         match &head.term {
-            Term::Lam(_, _) | Term::LamProof(_, _) => return Ok(Ok(self.beta(&head, &arguments))),
+            Term::Lam(_, _) | Term::LamProof(_, _) => return Ok(Ok(beta(&head, &arguments))),
             // the head was no application, but computes to one
             Term::App(_, _) => return Ok(Ok(apply(&head, &arguments))),
             Term::Elim(sort, levels) => {
@@ -540,18 +506,10 @@ impl Kernel {
             Term::Proj(r, label) => {
                 let head = self.head_form(r, unfolds)?;
                 match &head.term {
-                    Term::Rec(fields) => {
-                        let mut found = None;
-                        for field in fields {
-                            if field.0 == *label {
-                                found = Some(field.1.clone());
-                            }
-                        }
-                        match found {
-                            Some(value) => value,
-                            None => return Err(Fault::No("UnknownField")),
-                        }
-                    }
+                    Term::Rec(fields) => match component(fields, *label) {
+                        Some(value) => value,
+                        None => return Err(Fault::No("UnknownField")),
+                    },
                     _ if Rc::ptr_eq(&head, r) => return Ok(Err(t.clone())),
                     _ => return Ok(Err(proj(&head, *label))),
                 }

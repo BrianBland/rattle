@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof four parts exist: the fence, levels, substitution, and the procedure that decides what cofibrations entail.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof five parts exist: the fence, levels, substitution, the plain steps of evaluation, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -46,7 +46,7 @@ python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
 python3 tools/library.py KERNEL       # antt/lib, against antt-core
 python3 tools/bench.py KERNEL          # time and memory of the three kernels
-python3 tools/controls.py BUILD       # plants each of 527 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 530 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -61,12 +61,13 @@ was added), one for each file that is not accepted by all.
 
 What is `unsupported`: a declaration that takes a name under `Prim`, which `antt-core` refuses and no rule does (2 files and 13 mutants). Six mutants meet the step limit.
 
-`controls.py` catches 515 of its 527 planted faults. The twelve survivors change no answer:
+`controls.py` catches 517 of its 530 planted faults. The thirteen survivors change no answer:
 
 - Others stand before four of the checks. No rule asks for the fields of a declared record that lacks a parameter, which is no type. The walk refuses a pretype before
   `hcom` does. A later constructor in a face is out of scope. And two `tcoe` of one line and one argument have the same indices, since the argument's type has them.
 - The same holds of four faults in the comparison of two `cap`: their argument is one neutral term, whose type gives the composite.
 - Three wrong parts of a `vin` or a `box` that a Kan rule builds are never read: at the face where such a part counts, the type is another, and `coe` or `hcom` is computed anew there.
+- A β step that also opened a cube would meet none, since a cube has no function's type. (The proof of `src/steps.rt` does see this one.)
 - An item that `--library` refuses could stay in the tables, since its name is taken back and nothing else leads to it.
 
 `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
@@ -76,7 +77,7 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt` and `src/cof.rt`. `fragment` lets a file through only if every node
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt`, `src/cof.rt`, `src/term.rt` and `src/steps.rt`. `fragment` lets a file through only if every node
 of every declaration is of a kind that `specs/Fragment.antt` lists with the row of its rule, and every axiom is one that the caller allows. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
 in order, under every assignment.
@@ -95,7 +96,11 @@ In `term.rt`, `is_same_text` says yes only of equal terms. An answer that is fou
 
 Substitution (`instantiate`, `replace_free`, `bind` and their like) gives the term that `specs/Substitution.antt` defines, form by form, binders counted. The numbers that a node keeps, how far
 its variables reach, are an invariant of the type, and `proofs/Substitution.antt` proves that a term out of reach is unchanged, which the code uses to go around it. Two things are left out: the
-substitution of levels in a term (that of a single level is proved), and whether a value has loose variables of its own, which would need renumbering and which no caller is proved to avoid.
+substitution of levels in a term (that of a single level is proved), and whether a value has loose variables of its own, which would need renumbering and which no caller but `beta` is proved to avoid.
+
+`specs/Computes.antt` transcribes the β rules (P1, P3, P4, J5, J6) and those of `let` and `the` (Δ2) as a relation between terms. In `src/steps.rt`, β at any number of arguments, a field of a
+literal and a cube at dimensions are proved to be such steps. It is a claim about terms without their types. Not proved: evaluation as a whole, which puts these steps together, finds head forms again in a table, unfolds
+definitions, and has the Kan operations' and the eliminators' rules besides.
 
 `specs/Judgments.antt` transcribes the typing rules for universes, functions, records and definitions, with checked example
 derivations in `proofs/Examples.antt`. **No theorem connects the typing code to those rules yet**, so nothing proved says that an accepted file is well typed. Only

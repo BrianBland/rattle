@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 ghost { use Rattle.kernel.specs.Trees as trees };
 ghost { from std.List use map };
+ghost { from Rattle.kernel.specs.Computes use applied };
 ghost { use Rattle.kernel.specs.Substitution as substitution };
 ghost { from Rattle.kernel.specs.Substitution use replace, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees };
 ghost { from std.Option use Option, none, some };
@@ -541,7 +542,9 @@ pub fn opened(t: &T) -> T {
     }
 }
 
-pub fn app(f: &T, x: &T) -> T {
+pub fn app(f: &T, x: &T) -> T
+    ensures { result ≡ trees.app f.now x.now }
+{
     node(Term::App(f.clone(), x.clone()))
 }
 
@@ -808,7 +811,9 @@ pub fn instantiate_under(body: &T, values: &[T], binders: usize) -> T
     walk(&Put::Values(values), body, binders as u32)
 }
 
-pub fn apply(f: &T, xs: &[T]) -> T {
+pub fn apply(f: &T, xs: &[T]) -> T
+    ensures { result ≡ applied f.now xs.now }
+{
     let mut t = f.clone();
     for x in xs {
         t = app(&t, x);
@@ -817,7 +822,9 @@ pub fn apply(f: &T, xs: &[T]) -> T {
 }
 
 /// The head of an application, and its arguments in order.
-pub fn unwind(t: &T) -> (T, Vec<T>) {
+pub fn unwind(t: &T) -> (T, Vec<T>)
+    ensures { applied result.0 result.1 ≡ t.now }
+{
     let mut backward = Vec::new();
     let mut head = t.clone();
     while let Term::App(f, x) = &head.clone().term {

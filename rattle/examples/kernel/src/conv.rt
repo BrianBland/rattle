@@ -5,9 +5,10 @@
 //! field among them. Each `Ok(true)` is by a rule of theory.md, J8 and J9 with the β and η of P1 and P3; a no may come too early only at a limit.
 
 use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
-use crate::eval::{Kernel, LOOK, WORTH, under_dimensions};
+use crate::eval::{Kernel, LOOK, WORTH};
 use crate::level::Level;
 use crate::scope::Fault;
+use crate::steps::under_dimensions;
 use crate::term::{T, Term, app, apply, at, instantiate, is_same_text, node, opened, proj};
 use crate::universe::{Composite, VType};
 use std::rc::Rc;

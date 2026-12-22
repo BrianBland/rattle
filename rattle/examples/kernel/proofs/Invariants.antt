@@ -8,25 +8,28 @@ from Rattle.kernel.crate.given use
     cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given,
     cof-has-given, fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given,
     fragment-is_name-given, fragment-sides-given, fragment-tubes-given, level-copy_of-given, level-instance-given, level-max-given, level-plus-given,
+    steps-beta-given, steps-component-given, steps-cube_at-given, steps-under_dimensions-given, term-apply-given,
     term-are_same_fields-given, term-are_same_levels-given, term-are_same_rows-given, term-are_same_texts-given, term-impl-Facts-all-given,
     term-impl-Facts-fields-given, term-impl-Facts-levels-given, term-impl-Facts-rows-given, term-impl-Facts-sides-given,
     term-impl-Facts-telescope-given, term-impl-Facts-trees-given, term-put_levels-given, term-walk_all-given, term-walk_fields-given,
-    term-walk_rows-given, term-walk_sides-given, term-walk_telescope-given
+    term-unwind-given, term-walk_rows-given, term-walk_sides-given, term-walk_telescope-given
 from Rattle.kernel.crate.proofs.Levels use shifted
 from Rattle.kernel.crate.proofs.Normal use Ordered
+from Rattle.kernel.crate.proofs.Together use Closed
 from Rattle.kernel.specs.Assumed use Covers, Fits, Meets, True, Within, atom_of, dimension_of, or_faces, read_cofibration
 from Rattle.kernel.specs.Cofibrations use Bounds, C8_bottom, Cofibration, Derives, Has, SameDimension
 from Rattle.kernel.specs.Fragment use AllInside, Among, InsideFile
 use Rattle.kernel.specs.Texts as texts
+from Rattle.kernel.specs.Computes use Component, Computes, applied, cubes
 from Rattle.kernel.specs.Forms use AllNormal, HasAll, Normal, argument, joined, meaning
 from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
 from Rattle.kernel.specs.Substitution use
-    Put, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees,
+    Put, replace, values, replace_fields, replace_rows, replace_sides, replace_telescope, replace_trees,
     free_of_fields, free_of_rows, free_of_sides, free_of_trees, loose_of_fields, loose_of_rows, loose_of_sides, loose_of_telescope, loose_of_trees
 from Rattle.kernel.specs.Trees use Tree, fields_of, rows_of, sides_of, trees_of
 from Rattle.kernel.types use cof-Atom, Symbol
 from native.List use drop, length, take
-from std.List use List, map, [], ◌++◌, ◌∷◌
+from std.List use List, map, reverse, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -297,3 +300,31 @@ term-put_levels = record {
 
 abbrev pub level-copy_of {𝓁} : level-copy_of-given {𝓁, _}
 level-copy_of = record { loop-pair = λ now. now.offsets ++ now.pair-iterator ≡ now.args.l.now.offsets; }
+
+abbrev pub term-apply {𝓁} : term-apply-given {𝓁, _}
+term-apply = record { loop-x = λ now. applied now.t now.x-iterator ≡ applied now.args.f.now now.args.xs.now; }
+
+abbrev pub term-unwind {𝓁} : term-unwind-given {𝓁, _}
+term-unwind = record {
+  loop-head = λ now. applied now.head (reverse now.backward) ≡ now.args.t.now;
+  loop-backward = λ now. applied now.head (now.arguments ++ reverse now.backward) ≡ now.args.t.now;
+}
+
+abbrev pub steps-beta {𝓁} : steps-beta-given {𝓁, _}
+steps-beta = record {
+  loop-k = λ now.
+      Computes (applied now.args.head.now now.args.arguments.now)
+        (applied (replace (values now.values) 0 now.body) (drop now.k now.args.arguments.now))
+      × Closed now.values × now.k ≤ length now.args.arguments.now;
+}
+
+abbrev pub steps-component {𝓁} : steps-component-given {𝓁, _}
+steps-component = record {
+  loop-field = λ now. (t : Tree) → Component now.args.label t (fields_of now.field-iterator) → Component now.args.label t (fields_of now.args.fields.now);
+}
+
+abbrev pub steps-under_dimensions {𝓁} : steps-under_dimensions-given {𝓁, _}
+steps-under_dimensions = record { loop-r = λ now. reverse now.r-iterator ++ now.values ≡ reverse now.args.rs.now; }
+
+abbrev pub steps-cube_at {𝓁} : steps-cube_at-given {𝓁, _}
+steps-cube_at = record { loop-k = λ now. cubes now.k now.body ≡ now.args.cube.now × now.k ≤ length now.args.rs.now; }

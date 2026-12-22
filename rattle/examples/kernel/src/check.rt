@@ -5,9 +5,10 @@
 
 use crate::cof::{clauses, equivalent, has_symbol, holds};
 use crate::conv::{rows_at, tubes_at};
-use crate::eval::{Fields, Kernel, under_dimensions};
+use crate::eval::{Fields, Kernel};
 use crate::level::{self, Level};
 use crate::scope::Fault;
+use crate::steps::under_dimensions;
 use crate::term::{T, Label, Term, apply, at_levels, instantiate, instantiate_all, node, number, replace_free, universe, unwind};
 use crate::tree::BinderSort;
 use crate::universe::{Composite, VType, tubes_of};

@@ -6,6 +6,7 @@ pub mod Forms
 pub mod Terms
 pub mod Trees
 pub mod Substitution
+pub mod Computes
 pub mod Texts
 pub mod Fragment
 pub mod Cofibrations

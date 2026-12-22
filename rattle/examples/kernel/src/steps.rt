@@ -1,0 +1,77 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The steps of evaluation that ask nothing of the context: β, a field of a literal, and a cube at dimensions. Each is proved to be a step of
+//! `specs/Computes.antt`.
+
+use crate::term::{apply, instantiate_all, Label, T, Term};
+
+ghost { use Rattle.kernel.specs.Trees as trees };
+ghost { from Rattle.kernel.specs.Substitution use replace, values };
+ghost { from Rattle.kernel.specs.Computes use Component, Computes, applied };
+ghost { from std.List use reverse };
+ghost { from std.Option use some };
+
+/// The body of as many λ as there are arguments, with these for the variables, and the arguments that are left. It aborts at a term with a loose
+/// variable, which evaluation never meets.
+pub fn beta(head: &T, arguments: &[T]) -> T
+    ensures { Computes (applied head.now arguments.now) result }
+{
+    if head.loose != 0 {
+        panic!("a function with a loose variable");
+    }
+    let mut values: Vec<T> = Vec::new();
+    let mut body = head.clone();
+    let mut k = 0;
+    while k < arguments.len() {
+        body = match &body.clone().term {
+            Term::Lam(_, b) | Term::LamProof(_, b) => b.clone(),
+            _ => break,
+        };
+        if arguments[k].loose != 0 {
+            panic!("an argument with a loose variable");
+        }
+        values.insert(0, arguments[k].clone());
+        k += 1;
+    }
+    apply(&instantiate_all(&body, &values), &arguments[k..])
+}
+
+/// What stands at the label, if anything does.
+pub fn component(fields: &[(Label, T)], label: Label) -> Option<T>
+    ensures { (t : trees.Tree) → result ≡ some t → Component label t (trees.fields_of fields.now) }
+{
+    for field in fields {
+        if field.0 == label {
+            return Some(field.1.clone());
+        }
+    }
+    None
+}
+
+/// A term under the dimensions of a cube, at these.
+pub fn under_dimensions(t: &T, rs: &[T]) -> T
+    ensures { result ≡ replace (values (reverse rs.now)) 0 t.now }
+{
+    let mut values = Vec::new();
+    for r in rs {
+        values.insert(0, r.clone());
+    }
+    instantiate_all(t, &values)
+}
+
+/// `⟨ī⟩ t` at as many dimensions. It aborts if there are more, which the type rules out.
+pub fn cube_at(cube: &T, rs: &[T]) -> T
+    ensures { Computes (trees.at_dimensions cube.now (trees.trees_of rs.now)) result }
+{
+    let mut body = cube.clone();
+    let mut k = 0;
+    while k < rs.len() {
+        k += 1;
+        body = match &body.clone().term {
+            Term::Cube(b) => b.clone(),
+            _ => panic!("a cube of fewer dimensions"),
+        };
+    }
+    under_dimensions(&body, rs)
+}

@@ -23,6 +23,7 @@ pub mod parser;
 pub mod print;
 mod scope;
 mod signature;
+mod steps;
 mod term;
 pub mod tree;
 mod universe;
