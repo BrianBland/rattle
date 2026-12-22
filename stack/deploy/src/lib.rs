@@ -21,8 +21,10 @@
 mod app;
 pub mod cloud_run;
 pub mod container_apps;
+pub mod ecs;
 pub mod fly;
 pub mod kubernetes;
+pub mod oci_container;
 
 pub use app::{App, DeployError};
 

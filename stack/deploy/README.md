@@ -8,7 +8,11 @@ $STACK_OUT/deploy fly notes ghcr.io/you/notes:1.0 > fly.toml && fly deploy
 $STACK_OUT/deploy cloud-run notes ghcr.io/you/notes:1.0 > service.yaml && gcloud run services replace service.yaml
 $STACK_OUT/deploy kubernetes notes ghcr.io/you/notes:1.0 | kubectl apply -f -
 $STACK_OUT/deploy container-apps notes ghcr.io/you/notes:1.0 > app.yaml && az containerapp create --name notes --resource-group GROUP --environment ENVIRONMENT --yaml app.yaml
+$STACK_OUT/deploy ecs notes ghcr.io/you/notes:1.0 > task.json && aws ecs register-task-definition --cli-input-json file://task.json
+$STACK_OUT/deploy oci-container notes ghcr.io/you/notes:1.0 > instance.json && oci container-instances container-instance create --compartment-id COMPARTMENT_OCID --availability-domain AD --vnics '[{"subnetId":"SUBNET_OCID"}]' --from-json file://instance.json
 ```
+
+On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted and health checks run on the ALB target group against the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
 
 From code, set more than the defaults (port 8080, `/health`, 256 MB, one to three instances):
 
