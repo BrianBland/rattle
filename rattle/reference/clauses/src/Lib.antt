@@ -8,3 +8,8 @@ pub mod Statements
 pub mod Readings
 pub mod Words
 pub mod Expressions
+pub mod Clauses
+pub mod Functions
+pub mod Texts
+pub mod Says
+pub mod Chain

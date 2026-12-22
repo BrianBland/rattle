@@ -8,6 +8,9 @@ This checks that the contract which AnTT is given for a function is the one that
 | `src/Meaning.antt` | `statement`: what a `Contract` says of a call, with the operators that a clause's text gets from `RattleGenerated.Prelude` |
 | `src/Statements.antt` | The compiler's statements for 25 functions, moved by a script |
 | `src/Readings.antt` | The same contracts, read by hand from the source, and `NAME-same`: both are equal for all arguments |
+| `src/Words.antt`, `src/Expressions.antt`, `src/Clauses.antt` | The reader of a clause: its words, how they group, and what they say. Each result comes with a derivation in a relation that states the rules (`Splits`, `Reads`, `Denotes`, `States`) |
+| `src/Functions.antt` | The reader of a function: `Item crate text Γ s c` says that the text is a function with the contract `c`. The tree comes from the language's own grammar, `Rattle.syntax.specs.Grammar.file` |
+| `src/Texts.antt`, `src/Chain.antt` | The text of each of the 25 functions, and for each that it says what the compiler stated, for all arguments |
 | `controls/` | Readings with one mistake in each, which AnTT has to refuse. A few still mean the same as the text, such as `other + self` for `self + other`. They are refused because AnTT doesn't compute one to the other |
 | `crates/shapes` | Functions with shapes that are rare in the library |
 | `data/` | The compiler's kernel terms, as `antt print` shows them, and the census of the library's clauses |
@@ -20,10 +23,10 @@ Run `bootstrap/mounts/generate.sh` first. With `ANTT` set to the `antt` binary:
 |---|---|
 | `$ANTT check --no-cache src` | Every declaration is admitted |
 | `tools/check_statements.sh` | `25 of 25 statements are the compiler's`, and `7 of 7 edited terms refused` |
-| `tools/controls.sh` | `429 of 429 planted bugs refused` |
+| `tools/controls.sh` | `429 of 429 planted bugs refused`, and `364 of 364 wrong texts refused`. Each wrong text can still be read, which AnTT checks too, and 67 harmless edits are admitted |
 | `tools/census_test.sh` | `census.txt: same`, and both planted clauses are counted |
 
-After an edit of `src/Readings.antt`, run `tools/controls.py write`.
+After an edit of `src/Readings.antt`, run `tools/controls.py write`. After one of a covered function's text, run `tools/texts.py src/Texts.antt`, `tools/chain.py src/Chain.antt` and `tools/text_controls.py write`.
 
 To print a crate's terms again, build its contracts alone:
 
@@ -43,9 +46,17 @@ It doesn't say that the reading is right. A person compares it with the text. No
 - the effects a function is allowed, which are in the compiler's `NAME-allows`. The terms in `data/` leave it out.
 - the function's body.
 
+## What the reader leaves out
+
+It gives nothing for a text with something that it has no rule for: a word that is no binder, number or operator of the table, `¬`, `↔`, `λ`, a type ascription, a signed or a floating type, a bound on a type parameter, a trait's `impl`, a starred clause, a `spec`, a ghost parameter, an attribute that it doesn't know. So a function is left out rather than read wrongly.
+
+A line break counts as a space. AnTT's layout would end a term at a line that is too far to the left, so the compiler refuses such a text and has no statement for it.
+
 ## What is trusted
 
 - The compiler binary that wrote the terms, and `antt print`.
 - `tools/compare_statements.py`. Its head lists the rewrites that it makes. One replaces a level variable by 0, and one leaves out `these-ghosts` and `this-call`, which it checks are unused. `tools/statements_to_antt.py` isn't trusted, since its result is compared.
 - That the `-requires`, `-ensures`, `-total_if` and `-panics_only_if` of a function are what its contract is built from. The record `NAME-contract` is not read.
+- `tools/texts.py`, which cuts a function out of its file and writes a macro's type for `$T`. That the compiler expands the macro so is not checked.
+- The rules of `src/Functions.antt` that no relation states apart from the reader: the sort of each type, how clauses are named, and what a mark means. `char` and the unsigned types are `nat`, and `RefSlice` and `MutSlice` are core's.
 - The logic's definitions, which both sides use.

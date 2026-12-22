@@ -8,5 +8,8 @@ cd "$(dirname "$0")/../controls"
 export ANTT_NO_PROJECT_YAML=1
 ANTT_CACHE_DIR=$(mktemp -d); export ANTT_CACHE_DIR
 trap 'rm -rf "$ANTT_CACHE_DIR"' EXIT
-"${ANTT:-antt}" check -j 8 src/Readings.antt &> "$ANTT_CACHE_DIR/report.txt" && { echo "antt refused nothing" >&2; exit 1; }
-python3 -B ../tools/controls.py judge "$ANTT_CACHE_DIR/report.txt"
+for file in Readings Chain; do
+    "${ANTT:-antt}" check -j 8 "src/$file.antt" &> "$ANTT_CACHE_DIR/$file.txt" && { echo "antt refused nothing" >&2; exit 1; }
+done
+python3 -B ../tools/controls.py judge "$ANTT_CACHE_DIR/Readings.txt"
+python3 -B ../tools/text_controls.py judge "$ANTT_CACHE_DIR/Chain.txt"
