@@ -1,5 +1,32 @@
-//! Tests of `foreign`. The only code in it is the Windows call, so these tests run only on Windows
-//! (`stack\test.ps1 foreign`); on any other system the crate is empty and there is nothing to test.
+//! Tests of `foreign`. Each module is for one system, so its tests run only there: `prng` on Windows
+//! (`stack\test.ps1 foreign`), `webview` on macOS. On any other system the crate is empty.
+
+#[cfg(target_os = "macos")]
+mod webview {
+    use crate::webview::{Error, Follow, Request, Response, Window, quit, run};
+
+    /// The window itself needs the main thread, which the test runner keeps: `stack/ui-desktop/test.py`
+    /// opens a real one.
+    #[test]
+    fn a_window_off_the_main_thread_is_refused_and_its_answers_are_dropped() {
+        let owned = std::sync::Arc::new(());
+        let kept = owned.clone();
+        let result = std::thread::spawn(move || {
+            quit(); // with no window, nothing
+            let window = Window {
+                title: "t", size: (1.0, 1.0), min_size: (0.0, 0.0), resizable: true, visible: false, scheme: "app",
+                url: "app://localhost/", follow: |_, _| Follow::Refuse,
+            };
+            let serve = move |_: &Request<'_>| {
+                let _ = &kept;
+                Response { status: 200, content_type: String::new(), body: Vec::new() }
+            };
+            run(&window, Box::new(serve))
+        });
+        assert_eq!(result.join().unwrap(), Err(Error::NotMainThread));
+        assert_eq!(std::sync::Arc::strong_count(&owned), 1);
+    }
+}
 
 #[cfg(windows)]
 mod prng {
