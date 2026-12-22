@@ -7,7 +7,7 @@ Changes the statement that the compiler gave for each function that OUTCOMES.txt
 and has the checker judge the function's unchanged text against it. The eight ways: a dropped conjunct,
 swapped operands, another comparison, connective, width or definition of `specs` of the same type, another number, another
 variable of the same type, a dropped `¬`, a clause that is lost whole, and a lost mark. A label's name isn't changed, since no statement has it, and `×` isn't turned into `⊎`. The
-change is made in the kernel's term, before anything of this folder reads it. A mutant that is still validated is a
+change is made in the kernel's term, before anything of this folder reads it but tools/unfold.py, for a trait's method. A mutant that is still validated is a
 survivor: it is listed, and the exit status is 1.
 """
 import collections, copy, itertools, os, re, sys
@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(100000)
 from chain import marks
-from report import IMPORTS, KEYWORDS, block, compute, items, numbers, project, shown, text_for, write
+from report import IMPORTS, KEYWORDS, compute, lists, numbers, project, shown, text_for, traits, write
 from statements import AT, INTEGERS, OPERATIONS, RELATIONS, Contracts, Unknown, deep_contract, head, short, spine, statement, tree
 from texts import HERE, Crate, as_antt
 
@@ -46,7 +46,7 @@ def same_kind(name):
                     return f'RattleIntegers.Integer.{new}'
                 if '.' not in new:
                     return f'native.Bool.{new}'
-                return 'Rattle-core-specs.Numbers.' + new.replace('Widths.', 'Int.Widths.')
+                return 'Rattle-core-specs.Numbers.' + new.replace('Widths.', 'Int.Widths.').replace('Operators.', 'Int.Operators.')
     return None
 
 def text_of(x):
@@ -201,9 +201,8 @@ def judge(work, lib_marks, cases):
               + f'\nabbrev pub crate : Marks\ncrate = {lib_marks}\n'
               + ''.join(f'\nabbrev pub {it} : Text\n{it} = {as_antt(text)}\n' for text, it in texts.items())
               + ''.join(f'\nabbrev pub {it} : Contract {deep[0]} ({deep[1]})\n{it} = {deep[2]}\n' for deep, it in contracts.items())
-              + '\n' + block() + '\n  pub all : List (String × Summary)\n  all = [\n'
-              + ''.join(f'    ("{own}", summarize (check_clauses crate {texts[text]} {contracts[deep]} {numbers(deep[2], text)})),\n'
-                        for own, text, deep in mine) + '  ]\n')
+              + '\n' + lists([f'    ("{own}", summarize (check_clauses crate {texts[text]} {contracts[deep]} {numbers(deep[2], text)})),\n'
+                              for own, text, deep in mine]))
         return compute(folder, [it[0] for it in mine])
     found = {}
     with ThreadPoolExecutor(8) as pool:
@@ -214,8 +213,10 @@ def judge(work, lib_marks, cases):
 def main():
     root, work, outcomes, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     wanted = [line.split(':')[0] for line in open(outcomes, encoding='utf-8') if line.rstrip().endswith(': validated')]
-    contracts, plain, expanded = Contracts(kernels), Crate(root), items.Crate(root)
-    texts = {name: text_for(plain, expanded, name)[0] for name in wanted}
+    contracts, plain, expanded = Contracts(kernels), Crate(root), traits.Crate(root)
+    for name in wanted:
+        contracts.adopt(name)
+    texts = {name: text_for(plain, expanded, name, contracts.of_traits.get(name))[0] for name in wanted}
     index(contracts, wanted)
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
     made, unread, seen, same = [], [], set(), 0

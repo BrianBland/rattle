@@ -11,6 +11,7 @@ from Prim.Native.String use String
 use Rattle.core.specs.Numbers.BitOrder as BitOrder
 use Rattle.core.specs.Numbers.Bits as Bits
 use Rattle.core.specs.Numbers.Int as Int
+use Rattle.core.specs.Numbers.Int.Operators as Operators
 use Rattle.core.specs.Numbers.Int.Widths as Widths
 use Rattle.core.specs.Numbers.Unsigned as Unsigned
 from RattleClauses.Sorts use Binders, Row, Sort, Types, Value, bool, integer, list, nat, option, unit
@@ -115,6 +116,8 @@ operations = [
   fixed [ "leb" ] [ nat, nat ] bool λ T v. leb v.0 v.1.0,
   fixed [ "ltb" ] [ nat, nat ] bool λ T v. ltb v.0 v.1.0,
   fixed [ "eqb" ] [ nat, nat ] bool λ T v. eqb v.0 v.1.0,
+  fixed [ "specs::Numbers::Int::Operators::unsigned_amount", "specs.operators.unsigned_amount" ] [ nat ] nat λ T v. Operators.unsigned_amount v.0,
+  fixed [ "specs::Numbers::Int::Operators::signed_amount", "specs.operators.signed_amount" ] [ integer ] nat λ T v. Operators.signed_amount v.0,
   record {
     written = [ "Some" ];
     chosen = first_sort;
@@ -149,6 +152,37 @@ relations = [
   holding [ "specs.bits.IsWidth" ] [ of nat, of nat ] λ T v. Bits.IsWidth v.0 v.1.0,
   holding [ "specs.bit_order.SwapsBytes" ] [ of nat, of nat, of nat ] λ T v. BitOrder.SwapsBytes v.0 v.1.0 v.1.1.0,
   holding [ "specs.bit_order.ReversesBits" ] [ of nat, of nat, of nat ] λ T v. BitOrder.ReversesBits v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSum", "specs.operators.IsSum" ] [ of nat, of nat, of nat ] λ T v. Operators.IsSum v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsDifference", "specs.operators.IsDifference" ] [ of nat, of nat, of nat ] λ T v. Operators.IsDifference v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsProduct", "specs.operators.IsProduct" ] [ of nat, of nat, of nat ] λ T v. Operators.IsProduct v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsQuotient", "specs.operators.IsQuotient" ] [ of nat, of nat, of nat ] λ T v. Operators.IsQuotient v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsRemainder", "specs.operators.IsRemainder" ] [ of nat, of nat, of nat ] λ T v. Operators.IsRemainder v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedSum", "specs.operators.IsSignedSum" ] [ of integer, of integer, of integer ] λ T v. Operators.IsSignedSum v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedDifference", "specs.operators.IsSignedDifference" ] [ of integer, of integer, of integer ] λ T v. Operators.IsSignedDifference v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedProduct", "specs.operators.IsSignedProduct" ] [ of integer, of integer, of integer ] λ T v. Operators.IsSignedProduct v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedQuotient", "specs.operators.IsSignedQuotient" ] [ of integer, of integer, of integer ] λ T v. Operators.IsSignedQuotient v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedRemainder", "specs.operators.IsSignedRemainder" ] [ of integer, of integer, of integer ] λ T v. Operators.IsSignedRemainder v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsAnd", "specs.operators.IsAnd" ] [ of nat, of nat, of nat ] λ T v. Operators.IsAnd v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsOr", "specs.operators.IsOr" ] [ of nat, of nat, of nat ] λ T v. Operators.IsOr v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsXor", "specs.operators.IsXor" ] [ of nat, of nat, of nat ] λ T v. Operators.IsXor v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedAnd", "specs.operators.IsSignedAnd" ] [ of nat, of integer, of integer, of integer ] λ T v. Operators.IsSignedAnd v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedOr", "specs.operators.IsSignedOr" ] [ of nat, of integer, of integer, of integer ] λ T v. Operators.IsSignedOr v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsSignedXor", "specs.operators.IsSignedXor" ] [ of nat, of integer, of integer, of integer ] λ T v. Operators.IsSignedXor v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsBoth", "specs.operators.IsBoth" ] [ of bool, of bool, of bool ] λ T v. Operators.IsBoth v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsEither", "specs.operators.IsEither" ] [ of bool, of bool, of bool ] λ T v. Operators.IsEither v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::IsJustOne", "specs.operators.IsJustOne" ] [ of bool, of bool, of bool ] λ T v. Operators.IsJustOne v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::SumPanics", "specs.operators.SumPanics" ] [ of nat, of nat, of nat ] λ T v. Operators.SumPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::DifferencePanics", "specs.operators.DifferencePanics" ] [ of nat, of nat, of nat ] λ T v. Operators.DifferencePanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::ProductPanics", "specs.operators.ProductPanics" ] [ of nat, of nat, of nat ] λ T v. Operators.ProductPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::QuotientPanics", "specs.operators.QuotientPanics" ] [ of nat, of nat, of nat ] λ T v. Operators.QuotientPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::SignedSumPanics", "specs.operators.SignedSumPanics" ] [ of nat, of integer, of integer ] λ T v. Operators.SignedSumPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::SignedDifferencePanics", "specs.operators.SignedDifferencePanics" ] [ of nat, of integer, of integer ] λ T v. Operators.SignedDifferencePanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::SignedProductPanics", "specs.operators.SignedProductPanics" ] [ of nat, of integer, of integer ] λ T v. Operators.SignedProductPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::SignedQuotientPanics", "specs.operators.SignedQuotientPanics" ] [ of nat, of integer, of integer ] λ T v. Operators.SignedQuotientPanics v.0 v.1.0 v.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::ShiftsLeft", "specs.operators.ShiftsLeft" ] [ of nat, of nat, of nat, of nat ] λ T v. Operators.ShiftsLeft v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::ShiftsSignedLeft", "specs.operators.ShiftsSignedLeft" ] [ of nat, of integer, of nat, of integer ] λ T v. Operators.ShiftsSignedLeft v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::ShiftsRight", "specs.operators.ShiftsRight" ] [ of nat, of nat, of nat, of nat ] λ T v. Operators.ShiftsRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
+  holding [ "specs::Numbers::Int::Operators::ShiftsSignedRight", "specs.operators.ShiftsSignedRight" ] [ of nat, of integer, of nat, of integer ] λ T v. Operators.ShiftsSignedRight v.0 v.1.0 v.1.1.0 v.1.1.1.0,
   record {
     written = [ "specs.int.SomeIf" ];
     chosen = element_sort;

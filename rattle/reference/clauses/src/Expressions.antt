@@ -16,7 +16,7 @@
 -- | 7 | `^` | native: infixr 75 | to the right |
 -- | 8 | application, then `.field` | built in | to the left |
 --
--- `let x = a in b` stands at the level 0, and `λ x. b` as a last argument. Both go on as far as they can: to a `)`, an
+-- `let x = a in b` and `λ x y. b` stand at the level 0, and a `λ` as a last argument too. Both go on as far as they can: to a `)`, an
 -- `in` or the end.
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleClauses.Words use
@@ -113,6 +113,10 @@ mutual
     bound : {x : Text} {ts middle later : List Token} {a b : Expression} →
         Reads 0 ts a (in_word ∷ middle) → Reads 0 middle b later → ends_here later ≡ true →
         Reads 0 (let_word ∷ word x ∷ is_word ∷ ts) (binding x a b) later
+    of_one : {x : Text} {ts later : List Token} {b : Expression} →
+        Reads 0 ts b later → ends_here later ≡ true → Reads 0 (lambda ∷ word x ∷ dot ∷ ts) (abstraction x b) later
+    of_more : {x y : Text} {ts later : List Token} {b : Expression} →
+        Reads 0 (lambda ∷ word y ∷ ts) b later → Reads 0 (lambda ∷ word x ∷ word y ∷ ts) (abstraction x b) later
 
   -- What follows the first `×` of a product.
   pub data Parts : List Token → Others → List Token → Type 0 where
@@ -124,9 +128,8 @@ mutual
     one : {ts later : List Token} {e : Expression} → Atom ts e later → Applies ts e later
     to : {ts middle later : List Token} {f a : Expression} →
         Applies ts f middle → Atom middle a later → Applies ts (apply f a) later
-    to_function : {x : Text} {ts middle later : List Token} {f b : Expression} →
-        Applies ts f (lambda ∷ word x ∷ dot ∷ middle) → Reads 0 middle b later → ends_here later ≡ true →
-        Applies ts (apply f (abstraction x b)) later
+    to_function : {ts middle later : List Token} {f b : Expression} →
+        Applies ts f (lambda ∷ middle) → Reads 0 (lambda ∷ middle) b later → Applies ts (apply f b) later
 
   pub data Atom : List Token → Expression → List Token → Type 0 where
     name : {w : Text} {later : List Token} → Atom (word w ∷ later) (leaf w) later
@@ -156,12 +159,8 @@ read_atom inner (left_paren ∷ ts) = read_group ts (inner ts)
 read_atom inner _ = none
 
 abbrev pub read_function : Reader 0 → (ts later : List Token) (f : Expression) → Applies ts f later → Found (Applies ts)
-read_function inner ts (lambda ∷ word x ∷ dot ∷ middle) f found =
-    elim (inner middle) [
-      | none ↦ none
-      | some b ↦ elim (decide (ends_here b.1)) [
-        | none ↦ none
-        | some e ↦ some (apply f (abstraction x b.0), b.1, to_function found b.2 e) ] ]
+read_function inner ts (lambda ∷ middle) f found =
+    elim (inner (lambda ∷ middle)) [ none ↦ none | some b ↦ some (apply f b.0, b.1, to_function found b.2) ]
 read_function inner ts later f found = some (f, later, found)
 
 -- The fuel bounds the number of arguments.
@@ -273,8 +272,21 @@ abbrev pub read_bound : (inner : Reader 0) (x : Text) (ts : List Token) → Foun
 read_bound inner x ts (some (a, in_word ∷ middle, found)) = read_body x ts middle a found (inner middle)
 read_bound inner x ts _ = none
 
+-- After a `λ`: names, a `.` and the rest.
+abbrev pub read_lambda : (inner : Reader 0) (ts : List Token) → Found (Reads 0 (lambda ∷ ts))
+read_lambda inner (word x ∷ dot ∷ ts) =
+    elim (inner ts) [
+      | none ↦ none
+      | some b ↦ elim (decide (ends_here b.1)) [
+        | none ↦ none
+        | some e ↦ some (abstraction x b.0, b.1, of_one b.2 e) ] ]
+read_lambda inner (word x ∷ word y ∷ ts) =
+    elim (read_lambda inner (word y ∷ ts)) [ none ↦ none | some b ↦ some (abstraction x b.0, b.1, of_more b.2) ]
+read_lambda inner _ = none
+
 abbrev pub read_let : (inner next : Reader 0) → Reader 0
 read_let inner next (let_word ∷ word x ∷ is_word ∷ ts) = read_bound inner x ts (inner ts)
+read_let inner next (lambda ∷ ts) = read_lambda inner ts
 read_let inner next ts = next ts
 
 -- An expression whose parentheses nest at most `n` deep. The tokens' number is enough fuel for all.

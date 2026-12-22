@@ -8,6 +8,7 @@ which names it. So a statement is taken over whole, or not at all.
 """
 import os, re
 from collections import namedtuple
+from unfold import Stuck, Unfolding, text_of
 
 class Unknown(Exception):
     pass
@@ -33,7 +34,7 @@ PIECE = re.compile(r"^(Rattle-\w+-contracts)(?:-'\.piece'[\d_]+)?\.(.*)$")
 class Contracts:
     """The contract definitions of one crate, by short name: `max2-ensures-as-written`."""
     def __init__(self, paths):
-        self.types, self.bodies = {}, {}
+        self.types, self.bodies, self.of_traits = {}, {}, {}  # and the trait's method of each that `adopt` has changed
         for path in paths:
             for line in open(path, encoding='utf-8'):
                 m = re.match(r'"([^"]*)"(?: \{[^}]*\})? ([:=]) (.*)$', line)
@@ -41,6 +42,28 @@ class Contracts:
                     into = self.types if m[2] == ':' else self.bodies
                     if into.setdefault(name[2], m[3]) != m[3]:
                         raise Unknown(f'two definitions of {name[2]}')
+
+    def adopt(self, function):
+        """Gives a trait's method in an `impl` the trait's clauses, as tools/unfold.py works them out. True if it is one."""
+        if not hasattr(self, 'starts'):
+            self.starts = {}
+            for name in self.bodies:
+                if m := re.match(r'(.*-(?:requires|ensures|total_if|panics_only_if)-)[\w-]+(?:\.@abbrev)?$', name):
+                    for k in re.finditer(r'-(?:requires|ensures|total_if|panics_only_if)-', name):
+                        self.starts.setdefault(name[:k.end()], set()).add(name.removesuffix('.@abbrev'))
+        short = lambda name: (m := PIECE.match(name)) and m[2]
+        unfolding = Unfolding(lambda it: tree(self.bodies[it]), lambda it: tree(self.types[it]), short)
+        try:
+            if not unfolding.of_trait(function):
+                return False
+            found = unfolding.unfolded(function, lambda start: sorted(self.starts.get(start, ())))
+        except (Stuck, KeyError) as stuck:
+            raise Unknown(f'a trait\'s clause that stays as it is: {stuck}')
+        self.of_traits[function] = unfolding.of_trait(function)
+        for name, (body, ty) in found.items():
+            self.bodies.pop(name + '.@abbrev', None)
+            self.bodies[name], self.types[name] = text_of(body), text_of(ty)
+        return True
 
     def functions(self):
         return sorted(name[:-len('-total_if')] for name in self.bodies
@@ -155,7 +178,7 @@ SPECS = re.compile(r'^Rattle-core-specs\.Numbers\.(.*)$')
 def short(name):
     """How the tables name a constant of the kernel, or None."""
     if m := SPECS.match(name or ''):
-        return m[1].replace('Int.Widths.', 'Widths.')
+        return m[1].replace('Int.Widths.', 'Widths.').replace('Int.Operators.', 'Operators.')
     if m := re.match(r'^(?:RattleIntegers\.Integer|native\.Bool)\.(.*)$', name or ''):
         return m[1]
     return None

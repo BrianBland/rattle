@@ -13,13 +13,14 @@ differ. The last sum is over all functions of the crate, so that a clause that t
 Exit status 0 if every function has an outcome and none is a mismatch, and otherwise 1.
 """
 import collections, json, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(100000)
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bodies/tools'))
-import items
+import items, traits
 from chain import marks, unfolding
-from statements import OPERATIONS, Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
+from statements import OPERATIONS, PIECE, Contracts, Unknown, bound, deep_contract, definition, head, spine, statement
 from statements_to_antt import HEAD as STATEMENTS_HEAD, source
 from texts import HERE, Crate, as_antt, indent
 
@@ -33,6 +34,7 @@ SYNTAX = ('Arguments, Contract, Terms, always, and_clause, and_term, and_value, 
 MORE = '''use Rattle.core.specs.Numbers.BitOrder as BitOrder
 use Rattle.core.specs.Numbers.Bits as Bits
 use Rattle.core.specs.Numbers.Int as Int
+use Rattle.core.specs.Numbers.Int.Operators as Operators
 use Rattle.core.specs.Numbers.Int.Widths as Widths
 use Rattle.core.specs.Numbers.Unsigned as Unsigned
 from RattleGenerated.Logic use cons, nil
@@ -114,8 +116,11 @@ def clauses_in(text):
     header = '\n'.join(re.sub(r'//.*', '', line) for line in lines[at:end + 1])
     return re.findall(r'(?<![\w-])(requires\*?|ensures\*?|total_if|panics_only_if|spec)(?=[^\w-][^{};]*\{)', header)
 
-def text_for(texts, expanded, name):
+def text_for(texts, expanded, name, method=None):
     """The function's text as it stands in the file, or as a macro of the crate writes it, or None and why."""
+    if method:
+        text, why = expanded.text_of_method(name, method)
+        return (None, 'a macro that is not read') if text and '$' in text else (text, why)
     text, why = texts.text(name)
     if text is not None and '$' not in text:
         return text, None
@@ -125,11 +130,9 @@ def text_for(texts, expanded, name):
     text = it.render(it.toks)
     return (None, 'a macro that is not read') if '$' in text else (text, None)
 
-def without_clause(contracts, texts, name):
+def without_clause(contracts, texts, expanded, methods, name):
     """The outcome of a function for which the compiler shows no clause as it was written."""
-    if (head(spine(definition(contracts, f'{name}-requires')[1])[0]) or '').endswith(('-requires', '-requires.@abbrev')):
-        return "unvalidated: a trait's method, which has the trait's clauses"
-    text, why = texts.text(name)
+    text, why = text_for(texts, expanded, name, methods[name]) if name in methods else texts.text(name)
     if text is None:
         return f'unvalidated: {why}, and the compiler has no clause'
     found = clauses_in(text)
@@ -141,8 +144,7 @@ def why_not(contracts, name, unknown):
     """A few words for what the statement has that isn't covered."""
     text = str(unknown)
     if 'that is not its clauses, raised' in text:
-        own = head(spine(definition(contracts, f'{name}-requires')[1])[0]) or ''
-        return "a trait's method, which has the trait's clauses" if own.endswith('-requires') else 'clauses in another form'
+        return 'clauses in another form'
     for part, reason in (('Integer.ℤ', 'a signed integer'), ('Float', 'a floating number'), ('-Members', "a bound's methods"),
                          ('crate-declarations', 'a type of the crate'), ('-specs.', 'a predicate of the crate'),
                          ('term let', 'a `let`'), ('Value.Pointer', 'a pointer'), ('TupleOf', 'a tuple')):
@@ -193,14 +195,24 @@ def shown(text):
         return f'{m[1]}: {m[2].replace("_", " ")}'
     return text
 
-def compute(work, asked):
-    """{name: summary} for the verdicts, as antt computes them."""
-    done = antt(work, 'nf', '--step-limit', '4000000000', 'src/Report.antt', 'all')
-    text = re.sub(r'\s+', ' ', done.stdout)
-    # `("NAME", summary) ∷ ("NAME", summary) ∷ … ∷ []`
-    found = dict(re.findall(r'\("([^"]+)", ((?:(?! ∷ (?:\("|\[\])).)*)\)(?= ∷ )', text))
+def lists(entries, parts=1):
+    """Definitions `all-0`, `all-1`, … that have the entries between them."""
+    return block() + ''.join(f'\n  pub all-{k} : List (String × Summary)\n  all-{k} = [\n' + ''.join(entries[k::parts]) + '  ]\n'
+                             for k in range(parts))
+
+def compute(work, asked, parts=1):
+    """{name: summary} for the verdicts in `lists`, as antt computes them, some at a time."""
+    if parts > 1:
+        antt(work, 'check', '-j', '8', 'src/Report.antt')  # Fills the cache for the rest.
+    found = {}
+    def part(k):
+        return antt(work, 'nf', '--step-limit', '4000000000', 'src/Report.antt', f'all-{k}').stdout
+    with ThreadPoolExecutor(parts) as pool:
+        for shown in pool.map(part, range(parts)):
+            # `("NAME", summary) ∷ ("NAME", summary) ∷ … ∷ []`
+            found.update(re.findall(r'\("([^"]+)", ((?:(?! ∷ (?:\("|\[\])).)*)\)(?= ∷ )', re.sub(r'\s+', ' ', shown)))
     if set(found) != set(asked):
-        sys.exit(f'antt gave {len(found)} of {len(asked)} verdicts:\n' + done.stdout[:3000])
+        sys.exit(f'antt gave {len(found)} of {len(asked)} verdicts:\n' + shown[:3000])
     return found
 
 LIB = '-- Written by tools/report.py.\n'
@@ -208,9 +220,18 @@ LIB = '-- Written by tools/report.py.\n'
 def main():
     crate, root, work, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     project(work, 'RattleReport')
-    contracts, texts, expanded = Contracts(kernels), Crate(root), items.Crate(root)
-    names = [it for it in contracts.functions() if has_clause(contracts, it)]
-    outcome, chosen = {it: without_clause(contracts, texts, it) for it in contracts.functions() if it not in set(names)}, []
+    contracts, texts, expanded = Contracts(kernels), Crate(root), traits.Crate(root)
+    every, outcome, chosen, methods = contracts.functions(), {}, [], {}
+    for name in every:
+        try:
+            if contracts.adopt(name):
+                methods[name] = contracts.of_traits[name]
+        except Unknown as unknown:
+            outcome[name] = "unvalidated: a trait's clause: " + re.sub(r'^.*?: |\S+-(?=(?:requires|ensures))|\.@abbrev', '', str(unknown)[:300])
+    names = [it for it in every if it not in outcome and has_clause(contracts, it)]
+    for name in every:
+        if name not in outcome and not has_clause(contracts, name):
+            outcome[name] = without_clause(contracts, texts, expanded, methods, name)
     for name in names:
         try:
             it = statement(contracts, name)
@@ -218,19 +239,23 @@ def main():
         except Unknown as unknown:
             outcome[name] = 'unvalidated: ' + why_not(contracts, name, unknown)
             continue
-        text, why = text_for(texts, expanded, name)
+        text, why = text_for(texts, expanded, name, methods.get(name))
         if text is None:
             outcome[name] = f'unvalidated: {why}'
         else:
             chosen.append((name, it, sorts, result, contract, text))
 
-    # The compiler's terms for these, which compare_statements.py takes whole.
+    # The compiler's terms for these, which compare_statements.py takes whole. What a trait says of its own body for a
+    # method, `NAME-ensures-by-default`, is no part of an `impl`.
     kept = {it[0] for it in chosen}
+    cited = {methods[it] for it in kept if it in methods}  # Of these only the `requires` and `ensures`, and of an `impl` its members.
+    own = {f"{it.rpartition('-')[0]}-members" for it in kept if it in methods}
     line = re.compile(r"^\"Rattle-\w+-contracts(?:-'\.piece'[\d_]+)?\.([^\"]*?)-(?:requires|ensures|total_if|panics_only_if)(?:-[\w-]+)?(?:\.@abbrev)?\"")
     with open(os.path.join(work, 'kernel.txt'), 'w', encoding='utf-8') as out:
         for path in kernels:
             for it in open(path, encoding='utf-8'):
-                if (m := line.match(it)) and m[1] in kept:
+                m, short = line.match(it), PIECE.match(it[1:].split('"')[0])
+                if m and (m[1] in kept or m[1] in cited and it[m.end(1):].startswith(('-requires', '-ensures')) and '-by-default' not in it[:m.end()]) or short and short[2] in own:
                     out.write(it)
     write(work, 'Statements', STATEMENTS_HEAD + MORE + ''.join(source(it) for _, it, *_ in chosen))
     cases = {name: case(name, it, contract, f'{name}-text', sorts, result, numbers(contract, text))
@@ -238,11 +263,11 @@ def main():
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
     texts_of = ''.join(f'\nabbrev pub {name}-text : Text\n{name}-text = {as_antt(text)}\n' for name, *_, text in chosen)
     write(work, 'Report', LIB + IMPORTS + f'\nabbrev pub crate : Marks\ncrate = {lib_marks}\n' + texts_of
-          + ''.join(it[0] + it[1] for it in cases.values()) + '\n' + block() + '\n  pub all : List (String × Summary)\n  all = [\n'
-          + ''.join(f'    ("{name}", {it[2]}),\n' for name, it in cases.items()) + '  ]\n')
+          + ''.join(it[0] + it[1] for it in cases.values()) + '\n'
+          + lists([f'    ("{name}", {it[2]}),\n' for name, it in cases.items()], 8))
     write(work, 'Lib', LIB + 'pub mod Statements\npub mod Report\npub mod Claims\n')
     write(work, 'Claims', LIB)
-    found = compute(work, [it[0] for it in chosen])
+    found = compute(work, [it[0] for it in chosen], 8)
     agreeing = [it for it in cases if found[it].endswith('agrees')]
     write(work, 'Claims', LIB + IMPORTS + 'from RattleReport.Report use crate, ' + ', '.join(f'{it}-{part}' for it in agreeing for part in ('text', 'theirs', 'moved'))
           + '\n\n' + block() + ''.join(cases[it][3] for it in agreeing))

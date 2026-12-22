@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(100000)
 from chain import marks
 from mutate import judge
-from report import items, shown, text_for
+from report import shown, text_for, traits
 from statements import Contracts, deep_contract, statement
 from texts import HERE, Crate
 
@@ -25,6 +25,8 @@ NEAR = {'≤': '<', '<': '≤', '≥': '>', '>': '≥', '≡': '≢', '≢': '�
         'true': 'false', 'false': 'true', 'pos': 'negsuc', '.old': '.new', '.new': '.old', '.0': '.1', '.1': '.0',
         'leb': 'ltb', 'ltb': 'eqb', 'eqb': 'leb'}
 KEYWORD = re.compile(r'(?<![\w-])(requires|ensures|total_if|panics_only_if)( [\w-]+)? \{')
+# `ghost gives: { … } = {` in a trait and `ghost gives = {` in an `impl`. No type in core has a brace.
+GHOST = re.compile(r'(?<![\w-])ghost (\w+)(?:: \{[^{}]*\})? = \{')
 TOKEN = re.compile(r'0x[0-9a-f_]+|\d+|(?:specs::)[\w:]+|specs\.[\w.]+|\.\w+|\w+|[-+*<≤]ℤ|[^\w\s]')
 
 def same_kinds():
@@ -45,6 +47,15 @@ def closing(text, start):
         if depth == 0:
             return k
     raise ValueError(text[start:start + 80])
+
+def ghosts(text):
+    """Of each ghost that a clause of a trait's method names, where it is given: by the `impl`, or else by the trait."""
+    said = ' '.join(text[m.end():closing(text, m.end() - 1)] for m in KEYWORD.finditer(text))
+    found = {}
+    for m in GHOST.finditer(text):
+        if re.search(rf'(?<![\w.]){m[1]}\b', said):
+            found[m[1]] = m
+    return found.values()
 
 def names_of(text):
     """The types of the parameters and of the result, as they are written."""
@@ -73,41 +84,58 @@ def mistakes(text, others):
             yield 'a renamed clause', *(m.span(2) if m[2] else (m.end(1), m.end(1))), ' other_name'
             if m[1] == 'requires':
                 yield 'another keyword', *m.span(1), 'ensures'
-        body, depth, cuts = text[start:end], 0, []
-        for it in re.finditer(r'[()×→⊎λ]', body):
-            depth += {'(': 1, ')': -1}.get(it[0], 0)
-            if depth == 0 and it[0] not in '()':
-                cuts.append((it[0], it.start()))
-        if cuts and all(kind == '×' for kind, _ in cuts):
-            at = [0] + [k for _, k in cuts] + [len(body)]
-            for k in range(len(at) - 1):
-                here = (0, at[1] + len('×')) if k == 0 else (at[k], at[k + 1])
-                yield 'a dropped conjunct', start + here[0], start + here[1], ' '
-        for it in TOKEN.finditer(body):
-            here = (start + it.start(), start + it.end())
-            if it[0] in NEAR:
-                yield 'another operator', *here, NEAR[it[0]]
-            elif it[0] in others:
-                yield 'another width' if '::At' in it[0] else 'another name of `specs`', *here, others[it[0]]
-            elif it[0] == '¬':
-                yield 'a dropped negation', *here, ''
-            elif it[0][0].isdigit():
-                yield 'another number', *here, str(int(it[0].replace('_', ''), 0) + 1)
-            for name, ty in types.items():
-                if types.get(it[0]) == ty and name != it[0] and (name != 'result' or m[1] == 'ensures'):
-                    yield 'another name', *here, name
+        yield from in_body(text, start, end, types, others, m[1] == 'ensures')
+    for m in ghosts(text):
+        start, end = m.end(), closing(text, m.end() - 1)
+        yield 'a dropped ghost', m.start(), end + 2, ''
+        names = re.match(r'\s*λ ([^.]*)\.', text[start:end])
+        # The type of each isn't written here. Where two differ, the changed text can't be read.
+        bound = [it for it in names[1].split() if it != '_'] if names else []
+        begin = start + names.end() if names else start
+        yield from in_body(text, begin, end, {it: 'one' for it in bound}, others, True)
+        if len(bound) > 1:
+            yield 'swapped parameters', start + names.start(1), start + names.end(1), ' '.join([bound[1], bound[0], *names[1].split()[2:]])
+    if m := re.search(r'\btrait (\w+)', text):
+        yield 'another trait', *m.span(1), m[1] + 'Other'
+
+def in_body(text, start, end, types, others, has_result):
+    """The mistakes between two braces."""
+    body, depth, cuts = text[start:end], 0, []
+    for it in re.finditer(r'[()×→⊎λ]', body):
+        depth += {'(': 1, ')': -1}.get(it[0], 0)
+        if depth == 0 and it[0] not in '()':
+            cuts.append((it[0], it.start()))
+    if cuts and all(kind == '×' for kind, _ in cuts):
+        at = [0] + [k for _, k in cuts] + [len(body)]
+        for k in range(len(at) - 1):
+            here = (0, at[1] + len('×')) if k == 0 else (at[k], at[k + 1])
+            yield 'a dropped conjunct', start + here[0], start + here[1], ' '
+    for it in TOKEN.finditer(body):
+        here = (start + it.start(), start + it.end())
+        if it[0] in NEAR:
+            yield 'another operator', *here, NEAR[it[0]]
+        elif it[0] in others:
+            yield 'another width' if '::At' in it[0] else 'another name of `specs`', *here, others[it[0]]
+        elif it[0] == '¬':
+            yield 'a dropped negation', *here, ''
+        elif it[0][0].isdigit():
+            yield 'another number', *here, str(int(it[0].replace('_', ''), 0) + 1)
+        for name, ty in types.items():
+            if types.get(it[0]) == ty and name != it[0] and (name != 'result' or has_result):
+                yield 'another name', *here, name
 
 def main():
     root, work, outcomes, kernels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-    contracts, plain, expanded, others = Contracts(kernels), Crate(root), items.Crate(root), same_kinds()
+    contracts, plain, expanded, others = Contracts(kernels), Crate(root), traits.Crate(root), same_kinds()
     lib_marks = marks(os.path.relpath(os.path.join(root, 'lib.rt'), os.path.join(HERE, '..', '..', '..')))
     chosen = {}
     for line in open(outcomes, encoding='utf-8'):
         if line.rstrip().endswith(': validated'):
-            text = text_for(plain, expanded, line.split(':')[0])[0]
-            said = ' '.join(text[m.start():closing(text, m.end() - 1) + 1] for m in KEYWORD.finditer(text))
+            name = line.split(':')[0]
+            text = text_for(plain, expanded, name, contracts.adopt(name) and contracts.of_traits[name])[0]
+            said = ' '.join(text[m.start():closing(text, m.end() - 1) + 1] for m in [*KEYWORD.finditer(text), *ghosts(text)])
             shape = re.sub(r'\s+', ' ', re.sub(r'::At(\d+|Word)\b|(?<!\w)(0x\w+|\d{2,})', 'N', said))
-            chosen.setdefault(shape, (line.split(':')[0], text))
+            chosen.setdefault(shape, (name, text))
     made = []
     for name, text in chosen.values():
         deep, seen = deep_contract(contracts, statement(contracts, name)), {text}

@@ -13,6 +13,7 @@ use Rattle.syntax.specs.Ast as ast
 from Rattle.syntax.specs.Grammar use file
 from RattleClauses.Clauses use Scope, States, binder, is_free, nobody, read_clause, see
 from RattleClauses.Expressions use Expression, Reads, read
+from RattleClauses.Ghosts use Ghosts, fill, uses_none
 from RattleClauses.Syntax use
     Binders, Clause, Contract, Limit, Named, Sort, bool, by_clause, by_mark, integer, list, nat, option, pair, parameter,
     shared, unique, unit, unsaid
@@ -45,27 +46,30 @@ abbrev pub inside : Text → Option Text
 inside [] = none
 inside (byte ∷ text) = cond (eqb byte 123) (until_brace text) none
 
--- Everything between a clause's text and what it says, with the reason for each step.
-pub data Means {Γ : Binders} (scope : Scope Γ) : Text → Clause Γ → Type 0 where
-  means : {text inner : Text} {tokens : List Token} {e : Expression} {c : Clause Γ} →
-      inside text ≡ some inner → Splits false inner tokens → Reads 0 tokens e [] → States scope e c → Means scope text c
+-- Everything between a clause's text and what it says, with the reason for each step. A trait's clause names ghosts.
+pub data Means (ghosts : Ghosts) {Γ : Binders} (scope : Scope Γ) : Text → Clause Γ → Type 0 where
+  means : {text inner : Text} {tokens : List Token} {e full : Expression} {c : Clause Γ} →
+      inside text ≡ some inner → Splits false inner tokens → Reads 0 tokens e [] → fill ghosts e ≡ some full →
+      States scope full c → Means ghosts scope text c
 
-abbrev pub Meant : {Γ : Binders} → Scope Γ → Text → Type 0
-Meant {Γ} scope text = Option ((c : Clause Γ) × Means scope text c)
+abbrev pub Meant : Ghosts → {Γ : Binders} → Scope Γ → Text → Type 0
+Meant ghosts {Γ} scope text = Option ((c : Clause Γ) × Means ghosts scope text c)
 
-abbrev pub mean : {Γ : Binders} (scope : Scope Γ) (text : Text) → Meant scope text
-mean scope text = go (inside text) refl
+abbrev pub mean : (ghosts : Ghosts) {Γ : Binders} (scope : Scope Γ) (text : Text) → Meant ghosts scope text
+mean ghosts scope text = go (inside text) refl
   where
-    go : (i : Option Text) → inside text ≡ i → Meant scope text
+    go : (i : Option Text) → inside text ≡ i → Meant ghosts scope text
     go none e = none
     go (some inner) e =
         elim (split inner) [
           | none ↦ none
           | some ts ↦ elim (read ts.0) [
             | none ↦ none
-            | some tree ↦ elim (read_clause scope tree.0) [
+            | some tree ↦ elim (see (fill ghosts tree.0)) [
               | none ↦ none
-              | some c ↦ some (c.0, means e ts.1 tree.1 c.1) ] ] ]
+              | some full ↦ elim (read_clause scope full.0) [
+                | none ↦ none
+                | some c ↦ some (c.0, means e ts.1 tree.1 full.1 c.1) ] ] ] ]
 
 -- A clause as it is written: a keyword, maybe a name, and the text.
 abbrev pub Written : Type 0
@@ -225,6 +229,12 @@ abbrev pub scope_of : (bound : Bound) → Scope (sorts bound)
 scope_of [] = nobody
 scope_of (one ∷ others) = binder one.0 one.1 (scope_of others)
 
+-- The same binders by the names that a trait has for them. An `impl` may give its parameters others.
+abbrev pub scope_named : List Text → (bound : Bound) → Scope (sorts bound)
+scope_named _ [] = nobody
+scope_named [] (one ∷ others) = binder one.0 one.1 (scope_named [] others)
+scope_named (name ∷ names) (one ∷ others) = binder name one.1 (scope_named names others)
+
 -- Two binders of one name are refused, so their order means nothing.
 abbrev pub all_differ : {Γ : Binders} → Scope Γ → Bool
 all_differ nobody = true
@@ -268,6 +278,9 @@ pub record Header : Type 0 where
   pub result : Sort
   pub clauses : List Written
   pub marks : Marks
+  -- Of a trait's method: the names that the trait's clauses have for the binders, and the ghosts in them.
+  pub names : List Text
+  pub ghosts : Ghosts
 
 abbrev pub function_header :
     Marks → Generics × Bound → Option Sort → Ast ast.Sort.declaration → Option Header
@@ -279,7 +292,7 @@ function_header marks outer self (ast.function_item none name generics parameter
     and_then (written clauses) λ cs.
     let every = outer.1 ++ (own.1 ++ bound) in
     cond (all_differ (scope_of ((codes "result", s) ∷ every)) && not (same_text (codes "main") name) && all_known marks.is_core cs)
-      (some (record { bound = every; result = s; clauses = cs; marks = marks }))
+      (some (record { bound = every; result = s; clauses = cs; marks = marks; names = []; ghosts = [] }))
       none
 function_header marks outer self _ = none
 
@@ -291,8 +304,146 @@ member_header marks outer self (ast.declared attributes seen modifiers declarati
     cond (is_plain modifiers) (and_then (marks_of marks attributes) λ own. function_header own outer self declaration) none
 member_header marks outer self _ = none
 
--- One function, or an `impl` of no trait with one function. A trait's `impl` takes clauses from the trait.
+-- What an `impl` says of a trait's method. The text is the trait and then the `impl`, each with this method alone and
+-- with all that isn't a function or a constant. The `requires` and `ensures` are the trait's, and its ghosts mean
+-- what the `impl` says, or else what the trait says. The marks, `total_if` and `panics_only_if` are the `impl`'s own.
+
+abbrev pub Members : Type 0
+Members = Ast (ast.Sort.many ast.Sort.item)
+
+abbrev pub expression_of : Text → Option Expression
+expression_of text =
+    and_then (inside text) λ inner. and_then (split inner) λ ts. and_then (read ts.0) λ tree. some tree.0
+
+abbrev pub ghost_among : Text → Members → Option Text
+ghost_among w (ast.cons (ast.declared _ _ _ (ast.ghost_item name _ (some value))) later) =
+    cond (same_text name w) (some value) (ghost_among w later)
+ghost_among w (ast.cons _ later) = ghost_among w later
+ghost_among w _ = none
+
+abbrev pub ghost_names : Members → List Text
+ghost_names (ast.cons (ast.declared _ _ _ (ast.ghost_item name _ _)) later) = name ∷ ghost_names later
+ghost_names (ast.cons _ later) = ghost_names later
+ghost_names _ = []
+
+abbrev pub first_text : Option Text → Option Text → Option Text
+first_text (some a) b = some a
+first_text none b = b
+
+-- A ghost that this can't read, or that names another one or a parameter of the trait's method, is left out. Then a
+-- clause that uses it has no meaning here.
+abbrev pub ghosts_of : (named : List Text) → (theirs own : Members) → List Text → Ghosts
+ghosts_of named theirs own [] = []
+ghosts_of named theirs own (name ∷ names) =
+    let others = ghosts_of named theirs own names in
+    elim (and_then (first_text (ghost_among name own) (ghost_among name theirs)) expression_of) [
+      | none ↦ others
+      | some e ↦ cond (uses_none named e) ((name, e) ∷ others) others ]
+
+-- The function among the members. There has to be one, and beside it only types and ghosts.
+abbrev pub the_function : Members → Option (Ast ast.Sort.item)
+the_function (ast.cons (ast.declared attributes seen modifiers
+      (ast.function_item abi name generics parameters result predicates clauses body)) later) =
+    cond (has_function later) none
+      (some (ast.declared attributes seen modifiers (ast.function_item abi name generics parameters result predicates clauses body)))
+  where
+    has_function : Members → Bool
+    has_function (ast.cons (ast.declared _ _ _ (ast.function_item _ _ _ _ _ _ _ _)) _) = true
+    has_function (ast.cons _ others) = has_function others
+    has_function _ = false
+the_function (ast.cons (ast.declared _ _ _ (ast.ghost_item _ _ _)) later) = the_function later
+the_function (ast.cons (ast.declared _ _ _ (ast.type_alias _ _ _ _ _ _)) later) = the_function later
+the_function _ = none
+
+abbrev pub texts_of : Bound → List Text
+texts_of [] = []
+texts_of (one ∷ others) = one.0 ∷ texts_of others
+
+-- A trait's own type parameters are types of the `impl`, which has each sort from its own function. A constant is left out.
+abbrev pub has_constant : Ast (ast.Sort.many ast.Sort.generic) → Bool
+has_constant (ast.cons (ast.const_parameter _ _ _ _) _) = true
+has_constant (ast.cons _ later) = has_constant later
+has_constant _ = false
+
+abbrev pub parameter_names : Ast (ast.Sort.many ast.Sort.parameter) → Option (List Text)
+parameter_names ast.nil = some []
+parameter_names (ast.cons (ast.receiver _ access name) later) =
+    and_then (parameter_names later) λ others. some (name ∷ others)
+parameter_names (ast.cons (ast.pattern_parameter pattern _) later) =
+    and_then (parameter_name pattern) λ name. and_then (parameter_names later) λ others. some (name ∷ others)
+parameter_names _ = none
+
+abbrev pub has_same_length : List Text → Bound → Bool
+has_same_length [] [] = true
+has_same_length (_ ∷ names) (_ ∷ bound) = has_same_length names bound
+has_same_length _ _ = false
+
+-- A trait's method may have no mark, `total_if` or `panics_only_if` here, and an `impl`'s no `requires` or `ensures`.
+abbrev pub only : List String → List Written → Bool
+only keywords [] = true
+only keywords (one ∷ others) = is_any keywords one.0 && only keywords others
+
+abbrev pub is_unmarked : Ast (ast.Sort.many ast.Sort.attribute) → Bool
+is_unmarked attributes =
+    elim (marks_of (record { is_total = false; never_panics = false; is_core = true }) attributes) [
+      | none ↦ false
+      | some marks ↦ not marks.is_total && not marks.never_panics ]
+
+abbrev pub last_name : Ast (ast.Sort.many ast.Sort.segment) → Option Text
+last_name (ast.cons (ast.plain_segment w _) ast.nil) = some w
+last_name (ast.cons _ later) = last_name later
+last_name _ = none
+
+abbrev pub is_of_trait : Text → Ast ast.Sort.path → Bool
+is_of_trait name (ast.plain_path segments) = elim (last_name segments) [ none ↦ false | some w ↦ same_text name w ]
+is_of_trait name _ = false
+
+-- `h` is the header of the `impl`'s own function.
+abbrev pub with_trait : (outer : Bound) → (theirs own : Members) → Ast ast.Sort.item → Text → Header → Option Header
+with_trait outer theirs own (ast.declared attributes seen modifiers
+      (ast.function_item none name generics parameters result ast.nil clauses body)) own_name h =
+    and_then (generics_of generics) λ g.
+    and_then (parameter_names parameters) λ ps.
+    and_then (written clauses) λ cs.
+    let names = texts_of outer ++ (texts_of g.1 ++ ps) in
+    let named = codes "result" ∷ texts_of g.1 ++ (ps ++ ghost_names theirs) in
+    cond (is_unmarked attributes && is_plain modifiers && same_text name own_name && has_same_length names h.bound
+          && all_differ (binder (codes "result") h.result (scope_named names h.bound))
+          && only [ "requires", "ensures" ] cs && only [ "total_if", "panics_only_if" ] h.clauses
+          && all_known h.marks.is_core cs)
+      (some (record {
+        bound = h.bound;
+        result = h.result;
+        clauses = cs ++ h.clauses;
+        marks = h.marks;
+        names = names;
+        ghosts = ghosts_of named theirs own (ghost_names theirs);
+      }))
+      none
+with_trait outer theirs own _ own_name h = none
+
+abbrev pub function_name : Ast ast.Sort.item → Text
+function_name (ast.declared _ _ _ (ast.function_item _ name _ _ _ _ _ _)) = name
+function_name _ = []
+
+abbrev pub is_among_attributes : Ast (ast.Sort.many ast.Sort.attribute) → Bool
+is_among_attributes ast.nil = true
+is_among_attributes (ast.cons (ast.attribute_named false name _ _) later) =
+    is_any [ "lang", "default_in_dyn", "must_use", "doc" ] name && is_among_attributes later
+is_among_attributes _ = false
+
+-- One function, an `impl` of no trait with one function, or a trait and an `impl` of it.
 abbrev pub header : Marks → Ast (ast.Sort.many ast.Sort.item) → Option Header
+header marks (ast.cons (ast.declared attributes _ _ (ast.trait_item trait generics supertraits predicates theirs))
+      (ast.cons (ast.declared ast.nil _ modifiers (ast.impl_item own_generics none (ast.some path) type none ast.nil own)) ast.nil)) =
+    cond (is_among_attributes attributes && not (has_constant generics) && is_of_trait trait path && is_plain modifiers)
+      (and_then (generics_of own_generics) λ outer.
+       and_then (sort_of outer.0 none type) λ self.
+       and_then (the_function own) λ f.
+       and_then (the_function theirs) λ method.
+       and_then (member_header marks outer (some self) f) λ h.
+       with_trait outer.1 theirs own method (function_name f) h)
+      none
 header marks (ast.cons (ast.declared ast.nil seen modifiers
       (ast.impl_item generics none ast.none type none ast.nil (ast.cons member ast.nil))) ast.nil) =
     and_then (generics_of generics) λ outer.
@@ -302,17 +453,17 @@ header marks _ = none
 
 -- The contract of a header
 
-pub data Each_means {Γ : Binders} (scope : Scope Γ) : List (String × Text) → List (Named Γ) → Type 0 where
-  no_more : Each_means scope [] []
+pub data Each_means (ghosts : Ghosts) {Γ : Binders} (scope : Scope Γ) : List (String × Text) → List (Named Γ) → Type 0 where
+  no_more : Each_means ghosts scope [] []
   and_then_this : {name : String} {text : Text} {c : Clause Γ} {texts : List (String × Text)} {cs : List (Named Γ)} →
-      Means scope text c → Each_means scope texts cs →
-      Each_means scope ((name, text) ∷ texts) (record { name = name; states = c } ∷ cs)
+      Means ghosts scope text c → Each_means ghosts scope texts cs →
+      Each_means ghosts scope ((name, text) ∷ texts) (record { name = name; states = c } ∷ cs)
 
 -- A `total_if` or a `panics_only_if` stands in place of the mark.
 pub data Limits {Γ : Binders} (scope : Scope Γ) (is_marked : Bool) : List (Option Text × Text) → Limit Γ → Type 0 where
   not_said : is_marked ≡ false → Limits scope is_marked [] unsaid
   marked : is_marked ≡ true → Limits scope is_marked [] by_mark
-  said : {text : Text} {c : Clause Γ} → Means scope text c → Limits scope is_marked [ (none, text) ] (by_clause c)
+  said : {text : Text} {c : Clause Γ} → Means [] scope text c → Limits scope is_marked [ (none, text) ] (by_clause c)
 
 -- `Item crate text Γ s c`: the text is one function, in a crate with these marks, and `c` is its contract. The binders
 -- have the sorts `Γ`, and the result has the sort `s`.
@@ -322,9 +473,9 @@ pub data Item (crate : Marks) (text : Text) : (Γ : Binders) (s : Sort) → Cont
       {ends panics : Limit (sorts h.bound)} →
       file text ≡ some items → header crate items ≡ some h →
       name_all false (with_keyword "requires" h.clauses) ≡ some before →
-      Each_means (scope_of h.bound) before requires →
+      Each_means h.ghosts (scope_named h.names h.bound) before requires →
       name_all true (with_keyword "ensures" h.clauses) ≡ some after →
-      Each_means (binder (codes "result") h.result (scope_of h.bound)) after ensures →
+      Each_means h.ghosts (binder (codes "result") h.result (scope_named h.names h.bound)) after ensures →
       Limits (scope_of h.bound) h.marks.is_total (with_keyword "total_if" h.clauses) ends →
       Limits (scope_of h.bound) h.marks.never_panics (with_keyword "panics_only_if" h.clauses) panics →
       Item crate text (sorts h.bound) h.result
@@ -332,13 +483,13 @@ pub data Item (crate : Marks) (text : Text) : (Γ : Binders) (s : Sort) → Cont
 
 -- Reading
 
-abbrev pub each_mean : {Γ : Binders} (scope : Scope Γ) (texts : List (String × Text)) →
-    Option ((cs : List (Named Γ)) × Each_means scope texts cs)
-each_mean scope [] = some ([], no_more)
-each_mean scope ((name, text) ∷ others) =
-    elim (mean scope text) [
+abbrev pub each_mean : (ghosts : Ghosts) {Γ : Binders} (scope : Scope Γ) (texts : List (String × Text)) →
+    Option ((cs : List (Named Γ)) × Each_means ghosts scope texts cs)
+each_mean ghosts scope [] = some ([], no_more)
+each_mean ghosts scope ((name, text) ∷ others) =
+    elim (mean ghosts scope text) [
       | none ↦ none
-      | some c ↦ elim (each_mean scope others) [
+      | some c ↦ elim (each_mean ghosts scope others) [
         | none ↦ none
         | some cs ↦ some (record { name = name; states = c.0 } ∷ cs.0, and_then_this c.1 cs.1) ] ]
 
@@ -347,7 +498,7 @@ abbrev pub limit : {Γ : Binders} (scope : Scope Γ) (is_marked : Bool) (clauses
 limit scope false [] = some (unsaid, not_said refl)
 limit scope true [] = some (by_mark, marked refl)
 limit scope is_marked ((none, text) ∷ []) =
-    elim (mean scope text) [ none ↦ none | some c ↦ some (by_clause c.0, said c.1) ]
+    elim (mean [] scope text) [ none ↦ none | some c ↦ some (by_clause c.0, said c.1) ]
 limit scope is_marked _ = none
 
 pub record Function (crate : Marks) (text : Text) : Type 0 where
@@ -361,8 +512,8 @@ abbrev pub read_header : (crate : Marks) (text : Text) {items : Ast (ast.Sort.ma
 read_header crate text h parsed headed =
     elim (see (name_all false (with_keyword "requires" h.clauses))) [ none ↦ none | some before ↦
     elim (see (name_all true (with_keyword "ensures" h.clauses))) [ none ↦ none | some after ↦
-    elim (each_mean (scope_of h.bound) before.0) [ none ↦ none | some requires ↦
-    elim (each_mean (binder (codes "result") h.result (scope_of h.bound)) after.0) [ none ↦ none | some ensures ↦
+    elim (each_mean h.ghosts (scope_named h.names h.bound) before.0) [ none ↦ none | some requires ↦
+    elim (each_mean h.ghosts (binder (codes "result") h.result (scope_named h.names h.bound)) after.0) [ none ↦ none | some ensures ↦
     elim (limit (scope_of h.bound) h.marks.is_total (with_keyword "total_if" h.clauses)) [ none ↦ none | some ends ↦
     elim (limit (scope_of h.bound) h.marks.never_panics (with_keyword "panics_only_if" h.clauses)) [ none ↦ none | some panics ↦
       some (record {

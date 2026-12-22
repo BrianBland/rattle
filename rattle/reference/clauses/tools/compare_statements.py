@@ -5,7 +5,8 @@
 
 Compares each `Statement` of MODULE, as `antt print` shows the checked module, with the compiler's terms. Both are
 trees of the kernel, and nothing here knows what an operator means: the same constants have to stand in the same
-places. It shares only the reading of parentheses with the script that wrote the module. These rewrites are made on
+places. It shares only the reading of parentheses, and rewrite 8,
+with the script that wrote the module. These rewrites are made on
 the compiler's side, and no others:
 
 1. The binders `this_target`, `these-ghosts` and `this-call`, and a method's `let Self`, go away. Each has to be unused.
@@ -18,9 +19,12 @@ the compiler's side, and no others:
    tools/names_test.py compares its definitions with that.
 6. A macro's variable, `let $at = At32 in …`, is replaced by the closed definition that it stands for.
 7. The target's `usize_bits` is the statement's first argument, if it has one of that name.
-8. Core's own `specs` have the name of the library here that is made of links to its files, `ClausesCore`.
+8. A trait's method in an `impl` has what tools/unfold.py makes of the trait's definitions and the members of the `impl`. That
+   is trusted too. What the compiler has for the `impl` itself has to be the trait's definitions at one list of arguments.
+9. Core's own `specs` have the name of the library here that is made of links to its files, `ClausesCore`.
 
-A line of the compiler's terms that no statement uses is a difference too.
+A line of the compiler's terms that no statement uses is a difference too, but for the members of an `impl` whose trait has a
+method without a clause.
 
 Exit status 0 if all are the same, and otherwise 1.
 """
@@ -29,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(10000)
 from statements import tree
+from unfold import Stuck, Unfolding, text_of as shown
 
 class Different(Exception):
     pass
@@ -61,7 +66,7 @@ def without_macros(x, given):
     return [without_macros(it, given) for it in x]
 
 def plain(x):
-    """Rewrites 2, 5 and 8."""
+    """Rewrites 2, 5 and 9."""
     if isinstance(x, str):
         return x.replace('"Rattle-core-specs.', '"ClausesCore.', 1)
     x = [plain(it) for it in x]
@@ -81,16 +86,23 @@ def plain(x):
     if x == ['def', '"RattleGenerated.Logic.nil"', '𝓁', '+', '1']:
         return x
     if x[0] in ('def', 'data', 'record') and '𝓁' in x[2:]:
-        need(x[2:] in (['𝓁'], ['0', '𝓁']), f'levels {x[2:]}')
+        need(x[2:] in (['𝓁'], ['0', '𝓁'], ['𝓁', '𝓁']), f'levels {x[2:]}')
         return x[:2] + ['0' if it == '𝓁' else it for it in x[2:]]
     return x
 
 def uses(x, name):
     return x == name or x.startswith(name + '@') if isinstance(x, str) else any(uses(it, name) for it in x)
 
+def without_unused(ty):
+    """A function type without the binders that go away, of which each has its own check. The type of one may name another."""
+    if ty[0] != 'Pi':
+        return ty
+    later = without_unused(ty[3])
+    return later if ty[1] in UNUSED and not uses(later, ty[1]) else [*ty[:3], later]
+
 class Theirs:
     def __init__(self, paths):
-        self.lines, self.full, self.used = {}, {}, set()
+        self.lines, self.full, self.used, self.starts = {}, {}, set(), {}
         for path in paths:
             for line in open(path, encoding='utf-8'):
                 m = re.match(r'"(Rattle-\w+-contracts(?:-\'\.piece\'[\d_]+)?)\.([^"]*)"(?: \{[^}]*\})? ([:=]) (.*)$', line)
@@ -98,6 +110,32 @@ class Theirs:
                 key = (m[2], m[3])
                 need(self.lines.setdefault(key, m[4]) == m[4], f'two of {key}')
                 need(self.full.setdefault(m[2], m[1]) == m[1], f'two modules with {m[2]}')
+
+    def adopt(self, function):
+        """Rewrite 8. Each definition of the trait and of the `impl` that it looks at counts as used."""
+        def look(sign):
+            def go(name):
+                need((name, sign) in self.lines, f'the compiler has no {name}')
+                self.used.add(name)
+                return tree(self.lines[name, sign])
+            return go
+        def short(name):
+            m = re.match(r"Rattle-\w+-contracts(?:-'\.piece'[\d_]+)?\.(.*)$", name)
+            return m and m[1] if m and f'{self.full.get(m[1])}.{m[1]}' == name else None
+        unfolding = Unfolding(look('='), look(':'), short)
+        method = unfolding.of_trait(function)
+        if not method:
+            return
+        if not self.starts:
+            for name, sign in self.lines:
+                for m in re.finditer(r'-(?:requires|ensures|total_if|panics_only_if)-', name):
+                    self.starts.setdefault(name[:m.end()], set()).add(name.removesuffix('.@abbrev'))
+        found = unfolding.unfolded(function, lambda start: sorted(self.starts.get(start, ())))
+        for name, (body, ty) in found.items():
+            of = method + name[len(function):]
+            self.full[name] = self.full[of] if of in self.full else self.full[name]
+            self.lines.pop((name + '.@abbrev', '='), None), self.lines.pop((name + '.@abbrev', ':'), None)
+            self.lines[name, '='], self.lines[name, ':'] = shown(body), shown(ty)
 
     def body(self, name):
         """[(binder, type)] and the body, with rewrites 1, 2 and 5."""
@@ -115,7 +153,7 @@ class Theirs:
         while body[0] == 'lam':
             need(ty[0] == 'Pi', f'the type of {name}')
             if body[1] in UNUSED:
-                need(not uses(ty[3], body[1]) and (not uses(body[2], body[1]) or self.cited(body[2])), f'{body[1]} in {name}')
+                need(not uses(without_unused(ty[3]), body[1]) and (not uses(body[2], body[1]) or self.cited(body[2])), f'{body[1]} in {name}')
             need(body[1] != 'usize_bits', f'a binder usize_bits in {name}')
             binders.append((body[1], ty[2]))
             body, ty = body[2], ty[3]
@@ -224,14 +262,15 @@ def main():
             seen.add(function)
             try:
                 need((function, '=') in lines, 'it is not in the module')
+                theirs.adopt(function)
                 left, right = theirs.statement(function), mine(lines[function, ':'], lines[function, '='])
                 need(left[0] == right[0], f'binders: {left[0]} and {right[0]}')
                 for field in left[1]:
                     need(left[1][field] == right[1][field], f'{field}: {left[1][field]} and {right[1][field]}')
-            except Different as difference:
+            except (Different, Stuck) as difference:
                 failed += 1
                 print(f'DIFFERENT {function}: {difference}')
-        for unused in sorted({name for name, _ in theirs.lines} - theirs.used):
+        for unused in sorted(name for name in {name for name, _ in theirs.lines} - theirs.used if not name.endswith('-members')):
             failed += 1
             print(f'DIFFERENT {unused}: no statement uses it')
     for extra in sorted({name for name, _ in lines} - seen):

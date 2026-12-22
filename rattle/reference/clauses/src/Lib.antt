@@ -10,6 +10,7 @@ pub mod Statements
 pub mod Readings
 pub mod Words
 pub mod Expressions
+pub mod Ghosts
 pub mod Clauses
 pub mod Functions
 pub mod Texts
