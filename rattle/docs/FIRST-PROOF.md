@@ -16,7 +16,7 @@ Windows can compile and run Rattle, but it cannot prove yet. [The last section](
 
 ## 1. Unpack the download
 
-Download `rattle-prove-x86_64-linux.tar.gz` from the [releases page](https://github.com/openrattleorg/rattle/releases) of the project. The page lists its sha256 checksum. Compute yours and compare the two:
+Download `rattle-prove-x86_64-linux.tar.gz` from the [releases page](https://github.com/rattle-foundation/rattle/releases) of the project. The page lists its sha256 checksum. Compute yours and compare the two:
 
 ```console
 $ sha256sum rattle-prove-x86_64-linux.tar.gz
