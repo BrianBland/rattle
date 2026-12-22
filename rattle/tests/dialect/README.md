@@ -309,6 +309,13 @@ It also accepts these:
 - **`$s;` for a `$s:stmt` of any type.** It drops the value.
 - **A `$s:stmt` where an expression stands,** if it is an expression, as in `$s.f()` on a block. It may also be a module's item or a guard's `let`, and a matcher may have a `$b:tt` right after it.
 - **A vector's `extract`, or a `simd_swizzle!`, that names lanes past the end.** It panics when it runs.
+- **`let _ = t.0;` in a closure, after `t.0` was moved.** It reads nothing.
+- **A `let`'s `A | B` with no parentheses.**
+- **An open range in a slice pattern with no parentheses,** as in `[3.., _]`.
+- **`$a == $b` where a passed `$a:expr` is a comparison itself.** Each fragment stays whole.
+- **A matcher with any token after a fragment,** as in `$a:expr ~`.
+- **A `macro_rules!` that is used above its definition.**
+- **A lifetime argument after a type argument,** as in `S<u8, 'static>`.
 - **What the borrow checker is [lenient about](../../compiler/borrowck/README.md#corner-cases).**
 - **An impl's method that elides a lifetime which its body needs tied to the trait's,** if it returns an `impl Trait` or implements an operator. An example is `y: &str` for the trait's `y: &'a str`, with `y` returned for `'a`. A caller is held to the trait's signature.
 - **A generic associated type at an argument that borrows,** in a signature, where only a trait such as `Any` asks that it be `'static`.
