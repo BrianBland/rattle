@@ -267,9 +267,9 @@ impl Kernel {
                 }
             }
             // (the walk of class.rt has counted the levels)
-            Term::Def(d, levels) => Ok(at_levels(&self.definitions[*d as usize].ty, levels)),
-            Term::Record(r, levels) => Ok(at_levels(&self.records[*r as usize].ty, levels)),
-            Term::Sort(s, levels) => Ok(at_levels(&self.sorts[*s as usize].ty, levels)),
+            Term::Def(d, levels) => Ok(self.instance(self.definitions[*d as usize].ty.clone(), levels)),
+            Term::Record(r, levels) => Ok(self.instance(self.records[*r as usize].ty.clone(), levels)),
+            Term::Sort(s, levels) => Ok(self.instance(self.sorts[*s as usize].ty.clone(), levels)),
             Term::Elim(s, levels) => Ok(self.eliminator_type(*s, levels)),
             Term::PathCon(c, levels) => match self.path_constructor_type(*c, levels) {
                 Some(ty) => Ok(ty),

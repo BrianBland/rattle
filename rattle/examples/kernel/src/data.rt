@@ -394,9 +394,9 @@ impl Kernel {
         self.check_faces(&signature)
     }
 
-    pub fn eliminator_type(&self, sort: u32, levels: &[Level]) -> T {
-        match &self.sorts[sort as usize].eliminator {
-            Some(ty) => at_levels(ty, levels),
+    pub fn eliminator_type(&mut self, sort: u32, levels: &[Level]) -> T {
+        match self.sorts[sort as usize].eliminator.clone() {
+            Some(ty) => self.instance(ty, levels),
             None => panic!("an eliminator of the declaration that is being checked"),
         }
     }
@@ -454,12 +454,13 @@ impl Kernel {
     }
 
     /// The types of a constructor's fields where its type has these levels and arguments, and the fields these values.
-    pub fn field_types(&self, constructor: u32, levels: &[Level], arguments: &[T], fields: &[T]) -> Vec<T> {
-        let c = &self.constructors[constructor as usize];
-        let mut values = reversed(&arguments[0..self.data_of(c.sort).params]);
+    pub fn field_types(&mut self, constructor: u32, levels: &[Level], arguments: &[T], fields: &[T]) -> Vec<T> {
+        let sort = self.constructors[constructor as usize].sort;
+        let mut values = reversed(&arguments[0..self.data_of(sort).params]);
         let mut out = Vec::new();
-        for k in 0..c.fields.len() {
-            out.push(instantiate_all(&at_levels(&c.fields[k].ty, levels), &values));
+        for k in 0..self.constructors[constructor as usize].fields.len() {
+            let ty = self.instance(self.constructors[constructor as usize].fields[k].ty.clone(), levels);
+            out.push(instantiate_all(&ty, &values));
             values.insert(0, fields[k].clone());
         }
         out

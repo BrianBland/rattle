@@ -127,6 +127,8 @@ pub struct Kernel {
     pub compared: Comparisons,
     /// How many variables the item has had
     pub stamps: u64,
+    /// The items' terms at the levels that this item takes them at, by their place in memory. The items keep them there
+    pub instances: HashMap<usize, Vec<(Vec<Level>, T)>>,
 }
 
 /// The head form of a term, and what it was found under.
@@ -298,7 +300,25 @@ impl Kernel {
             known: [HeadForms::new(), HeadForms::new()],
             compared: Comparisons::new(),
             stamps: 0,
+            instances: HashMap::new(),
         }
+    }
+
+    /// The type or the body of an item, one of the kernel's own terms, at these levels. It is made once for each list of levels.
+    pub fn instance(&mut self, t: T, levels: &[Level]) -> T {
+        if !t.levels {
+            return t;
+        }
+        if let Some(all) = self.instances.get(&place(&t)) {
+            for known in all {
+                if known.0[..] == *levels {
+                    return known.1.clone();
+                }
+            }
+        }
+        let value = at_levels(&t, levels);
+        self.instances.entry(place(&t)).or_default().push((levels.to_vec(), value.clone()));
+        value
     }
 
     pub fn step(&mut self) -> Result<(), Fault> {
@@ -382,9 +402,9 @@ impl Kernel {
     pub fn type_of(&mut self, t: &T) -> Result<Option<T>, Fault> {
         Ok(match &t.term {
             Term::Free(x) => Some(self.context[*x as usize].ty.clone()),
-            Term::Def(d, ls) => Some(at_levels(&self.definitions[*d as usize].ty, ls)),
-            Term::Record(r, ls) => Some(at_levels(&self.records[*r as usize].ty, ls)),
-            Term::Sort(s, ls) => Some(at_levels(&self.sorts[*s as usize].ty, ls)),
+            Term::Def(d, ls) => Some(self.instance(self.definitions[*d as usize].ty.clone(), ls)),
+            Term::Record(r, ls) => Some(self.instance(self.records[*r as usize].ty.clone(), ls)),
+            Term::Sort(s, ls) => Some(self.instance(self.sorts[*s as usize].ty.clone(), ls)),
             Term::Elim(s, ls) => Some(self.eliminator_type(*s, ls)),
             Term::PathCon(c, ls) => self.path_constructor_type(*c, ls),
             Term::Tcoe(r, s, line, indices, _) => Some(self.tcoe_type(r, s, line, indices)),
@@ -403,7 +423,7 @@ impl Kernel {
     }
 
     /// The type of an elimination, where `ty` is the head form of its principal's.
-    pub fn type_of_elimination(&self, t: &T, ty: &T) -> Option<T> {
+    pub fn type_of_elimination(&mut self, t: &T, ty: &T) -> Option<T> {
         match (&t.term, &ty.term) {
             (Term::App(_, x), Term::Pi(_, codomain)) => Some(instantiate(codomain, x)),
             (Term::At(_, rs), Term::Ext(n, family, _)) if rs.len() == *n as usize => Some(under_dimensions(family, rs)),
@@ -690,7 +710,7 @@ impl Kernel {
     }
 
     /// The term with that definition's body in its place.
-    fn unfolded_head(&self, t: &T) -> T {
+    fn unfolded_head(&mut self, t: &T) -> T {
         match &t.term {
             Term::App(_, _) => {
                 let (head, mut arguments) = unwind(t);
@@ -711,7 +731,7 @@ impl Kernel {
             Term::Vproj(r, a, b, e, u) => VType::new(r, a, b, e).vproj(&self.unfolded_head(u)),
             Term::Cap(r, s, a, tubes, u) => Composite::new(r, s, a, tubes).cap(&self.unfolded_head(u)),
             Term::Def(d, levels) => match self.body(*d) {
-                Some(body) => at_levels(body, levels),
+                Some(body) => self.instance(body.clone(), levels),
                 None => t.clone(),
             },
             _ => t.clone(),
@@ -725,7 +745,7 @@ impl Kernel {
     }
 
     /// The fields of a type in head form, if it is a record type.
-    pub fn fields(&self, ty: &T) -> Option<Fields> {
+    pub fn fields(&mut self, ty: &T) -> Option<Fields> {
         let mut arguments = Vec::new();
         let mut head = ty.clone();
         loop {
@@ -744,14 +764,14 @@ impl Kernel {
         }
     }
 
-    fn record_fields(&self, r: u32, levels: &[Level], outside: Vec<T>) -> Option<Fields> {
-        let record = &self.records[r as usize];
-        if outside.len() != record.params {
+    fn record_fields(&mut self, r: u32, levels: &[Level], outside: Vec<T>) -> Option<Fields> {
+        if outside.len() != self.records[r as usize].params {
             return None;
         }
         let mut fields = Vec::new();
-        for field in &record.fields {
-            fields.push((field.0, at_levels(&field.1, levels)));
+        for k in 0..self.records[r as usize].fields.len() {
+            let (label, ty) = self.records[r as usize].fields[k].clone();
+            fields.push((label, self.instance(ty, levels)));
         }
         Some(Fields { fields, outside })
     }

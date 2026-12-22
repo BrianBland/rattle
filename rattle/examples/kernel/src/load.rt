@@ -300,6 +300,7 @@ impl Kernel {
             known.clear();
         }
         self.compared.clear();
+        self.instances = HashMap::new();
         self.assumed = Vec::new();
         match item {
             Item::Definition(levels, ty, body) => {

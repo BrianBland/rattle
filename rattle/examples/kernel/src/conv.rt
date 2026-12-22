@@ -8,7 +8,7 @@ use crate::cof::{clauses, cover, equation, equivalent, same_dimension};
 use crate::eval::{Kernel, WORTH, under_dimensions};
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{T, Term, app, apply, at, at_levels, instantiate, node, opened, proj};
+use crate::term::{T, Term, app, apply, at, instantiate, node, opened, proj};
 use crate::universe::{Composite, VType};
 use std::rc::Rc;
 
@@ -340,13 +340,13 @@ impl Kernel {
         match (&a.term, &b.term) {
             (Term::Free(x), Term::Free(y)) if x == y => Ok(Some(self.context[*x as usize].ty.clone())),
             (Term::Def(d, ls), Term::Def(e, ks)) if d == e && same_levels(ls, ks) => {
-                Ok(Some(at_levels(&self.definitions[*d as usize].ty, ls)))
+                Ok(Some(self.instance(self.definitions[*d as usize].ty.clone(), ls)))
             }
             (Term::Record(r, ls), Term::Record(q, ks)) if r == q && same_levels(ls, ks) => {
-                Ok(Some(at_levels(&self.records[*r as usize].ty, ls)))
+                Ok(Some(self.instance(self.records[*r as usize].ty.clone(), ls)))
             }
             (Term::Sort(s, ls), Term::Sort(q, ks)) if s == q && same_levels(ls, ks) => {
-                Ok(Some(at_levels(&self.sorts[*s as usize].ty, ls)))
+                Ok(Some(self.instance(self.sorts[*s as usize].ty.clone(), ls)))
             }
             (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && same_levels(ls, ks) => {
                 Ok(Some(self.eliminator_type(*s, ls)))
