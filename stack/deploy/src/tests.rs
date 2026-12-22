@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{actions, cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, registry, schedule, App, CiDeploy, DeployError, Registry, RegistryError, Schedule, ScheduleError};
+use crate::{actions, cloud_run, container_apps, ecs, eventbridge, fly, iac, kubernetes, oci_container, registry, schedule, App, CiDeploy, DeployError, Registry, RegistryError, Schedule, ScheduleError, static_site, EventBridgeSchedule};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -722,4 +722,68 @@ fn actions_workflows_are_deterministic_and_customizable() {
     assert!(gcp.contains("environment: \"staging\"\n"), "{gcp}");
     assert!(gcp.contains("group: \"deploy-gcp-notes-staging\"\n"), "{gcp}");
     assert!(!gcp.contains("service_account:"), "{gcp}");
+}
+
+const LAMBDA: &str = "arn:aws:lambda:eu-north-1:123456789012:function:report";
+const ROLE: &str = "arn:aws:iam::123456789012:role/scheduler";
+
+#[test]
+fn a_unix_cron_line_is_written_as_aws_reads_it() {
+    for (unix, aws) in [
+        ("0 3 * * *", "cron(0 3 * * ? *)"),
+        ("*/15 * * * *", "cron(0/15 * * * ? *)"),
+        ("30 8 * * 1-5", "cron(30 8 ? * MON-FRI *)"),
+        ("0 0 * * 0,6", "cron(0 0 ? * SUN,SAT *)"),
+        ("0 0 1 */3 *", "cron(0 0 1 1/3 ? *)"),
+    ] {
+        assert_eq!(eventbridge::aws_cron(unix).as_deref(), Some(aws), "{unix}");
+    }
+}
+
+#[test]
+fn a_cron_line_that_aws_cannot_say_is_refused() {
+    // Both days restricted, a day of the week that is not 0 to 6, a step of days of the week.
+    for cron in ["0 0 1 * 1", "0 0 * * 7", "0 0 * * */2", "0 0 * *", "0 0 * * MON", "a b c d e"] {
+        assert_eq!(eventbridge::aws_cron(cron), None, "{cron}");
+    }
+}
+
+#[test]
+fn the_schedule_of_eventbridge_has_only_the_keys_of_create_schedule() {
+    let schedule = EventBridgeSchedule::new("report", "0 3 * * *", LAMBDA, ROLE).unwrap().retries(0).unwrap();
+    let json = eventbridge::schedule_json(&schedule);
+    let keys: Vec<&str> = json
+        .lines()
+        .filter_map(|line| line.trim().split_once("\": ").map(|(key, _)| key.trim_start_matches('"')))
+        .collect();
+    let allowed = [
+        "Name", "ScheduleExpression", "ScheduleExpressionTimezone", "FlexibleTimeWindow", "Mode", "Target", "Arn",
+        "RoleArn", "RetryPolicy", "MaximumRetryAttempts",
+    ];
+    assert_eq!(keys, allowed, "{json}");
+    assert!(json.contains("\"MaximumRetryAttempts\": 0"), "{json}");
+}
+
+#[test]
+fn a_value_that_would_leave_its_string_is_refused_by_eventbridge() {
+    let quoted = "arn:aws:lambda:\"x";
+    assert!(EventBridgeSchedule::new("a b", "0 3 * * *", LAMBDA, ROLE).is_err());
+    assert!(EventBridgeSchedule::new("a", "0 3 * * *", quoted, ROLE).is_err());
+    assert!(EventBridgeSchedule::new("a", "0 3 * * *", LAMBDA, "role/x").is_err());
+    let good = EventBridgeSchedule::new("a", "0 3 * * *", LAMBDA, ROLE).unwrap();
+    assert!(good.clone().timezone("Europe/Paris\"").is_err());
+    assert!(good.retries(186).is_err());
+}
+
+#[test]
+fn a_static_site_keeps_its_bucket_private() {
+    let template = static_site::cloudfront_template("docs").unwrap();
+    for closed in ["BlockPublicAcls", "BlockPublicPolicy", "IgnorePublicAcls", "RestrictPublicBuckets"] {
+        assert!(template.contains(&format!("\"{closed}\": true")), "{closed}");
+    }
+    assert!(template.contains("\"AWS:SourceArn\""), "only this distribution may read");
+    assert!(template.contains("\"ViewerProtocolPolicy\": \"redirect-to-https\""));
+    for name in ["", "Docs", "a\"b", "a b"] {
+        assert_eq!(static_site::cloudfront_template(name), None, "{name:?}");
+    }
 }

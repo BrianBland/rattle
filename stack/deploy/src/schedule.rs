@@ -27,8 +27,11 @@ pub enum ScheduleError {
     BadRegion(String),
     /// A time zone outside `A-Za-z0-9_/+-.`.
     BadTimeZone(String),
-    /// More than 5 retries (Cloud Scheduler allows 0..=5).
+    /// More retries than the service takes (Cloud Scheduler: 5, EventBridge
+    /// Scheduler: 185).
     BadRetries(u32),
+    /// Not an ARN of AWS.
+    BadArn(String),
 }
 
 /// A scheduled HTTP job description.
