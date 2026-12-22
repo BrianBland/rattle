@@ -195,6 +195,7 @@ fn a_place_that_is_not_a_number_is_no_place() {
 
 mod several {
     use super::*;
+    use crate::menu::Menu;
     use crate::windows::{Act, Happened, Windows};
 
     /// Opens windows and says what it hears. `count` is its number of clicks.
@@ -258,13 +259,13 @@ mod several {
     fn desk() -> Windows {
         let config = Config::new("Desk");
         let mut windows = Windows::new(&config, Host::new::<Desk>(&config, Heard::default));
-        let (first, act) = windows.next().unwrap();
-        assert_eq!((first, act), (1, Act::Open { config: Box::new(config), above: None }));
+        assert_eq!(windows.next().unwrap(), (1, Act::Bar(vec![Menu::edit(), Menu::window()])), "a menu bar comes first");
+        assert_eq!(windows.next().unwrap(), (1, Act::Open { config: Box::new(config), above: None }));
         ask(&mut windows, 1, "start", b"");
         windows
     }
 
-    fn ask(windows: &mut Windows, window: u64, call: &str, body: &[u8]) -> (u16, String) {
+    pub fn ask(windows: &mut Windows, window: u64, call: &str, body: &[u8]) -> (u16, String) {
         let answer = windows.answer(window, "POST", &format!("app://localhost/__app/{call}"), body);
         (answer.status, String::from_utf8(answer.body).unwrap())
     }
@@ -277,12 +278,12 @@ mod several {
         answer
     }
 
-    fn acts(windows: &mut Windows) -> Vec<(u64, Act)> {
+    pub fn acts(windows: &mut Windows) -> Vec<(u64, Act)> {
         std::iter::from_fn(|| windows.next()).collect()
     }
 
     /// The scripts that wait to run, without the name they all call.
-    fn scripts(windows: &mut Windows) -> Vec<(u64, String)> {
+    pub fn scripts(windows: &mut Windows) -> Vec<(u64, String)> {
         let script = |act| match act {
             Act::Script(code) => String::from(code.strip_prefix("globalThis.__app?.").unwrap()),
             other => format!("{other:?}"),
@@ -422,10 +423,249 @@ mod several {
         assert_eq!(read("window-close", "{}"), Some(WindowEvent::CloseAsked));
         let read_text = format!("{:?}", read("window-message", r#"{"from":4,"text":"a"}"#));
         assert_eq!(read_text, r#"Some(Message { from: Window(4), text: "a" })"#);
+        assert_eq!(read("menu", r#"{"item":"save"}"#), Some(WindowEvent::Menu { item: "save".to_owned() }));
         assert_eq!(format!("{:?}", read("window-closed", r#"{"window":2}"#)), "Some(Closed { window: Window(2) })");
-        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("other", "{}")] {
+        for (name, detail) in [("window-resize", "{}"), ("window-move", "null"), ("window-closed", "?"), ("menu", "{}"), ("other", "{}")] {
             assert_eq!(read(name, detail), None, "{name}");
         }
         assert_eq!(WindowEvent::read(&Event::Input { value: "{}" }), None);
+    }
+}
+
+mod menus {
+    use super::several::{acts, ask, scripts};
+    use super::*;
+    use crate::menu::{Entry, Item, Menu, Tray, choose, set_menus, set_tray, show_menu};
+    use crate::windows::{Act, Happened, Windows};
+    use ui_state::events::data::Modifiers;
+    use ui_state::reactive::Reactive;
+    use ui_state::shortcuts::Shortcut;
+    use ui_state::signals::Signal;
+
+    /// An editor whose File menu follows a signal. A typed word is what to do.
+    struct Editor;
+
+    struct Draft {
+        graph: Reactive<bool>,
+        dirty: Signal,
+        chosen: Vec<String>,
+    }
+
+    fn file(dirty: bool) -> Menu {
+        let save = Item::new("Save", "save").shortcut(&Shortcut::new("S", COMMAND)).unwrap().enabled(dirty);
+        let more = Menu::new("More").item(Item::new("Wrap lines", "wrap").checked(dirty));
+        Menu::new("File").item(save).separator().menu(more)
+    }
+
+    const COMMAND: Modifiers = Modifiers { shift: false, ctrl: false, alt: false, meta: true };
+
+    fn one(name: &str) -> Menu {
+        Menu::new("One").item(Item::new("One", name))
+    }
+
+    fn draft() -> Draft {
+        let mut graph = Reactive::new();
+        let dirty = graph.signal(false);
+        graph.effect(move |cx| {
+            set_menus(vec![file(*cx.read(dirty)?), Menu::edit()]);
+            None
+        });
+        graph.after_apply().unwrap();
+        Draft { graph, dirty, chosen: Vec::new() }
+    }
+
+    impl App for Editor {
+        type State = Draft;
+        type Msg = ();
+        fn update(_: &mut Draft, _: (), _: &mut Outbox<()>) {}
+        fn on_event(state: &mut Draft, _: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+            if let Some(WindowEvent::Menu { item }) = WindowEvent::read(&event) {
+                return state.chosen.push(item);
+            }
+            let Event::Input { value } = event else { return };
+            match value {
+                "same" => set_menus(vec![file(false), Menu::edit()]),
+                "type" => state.graph.set(state.dirty, true).unwrap(),
+                "tray" => set_tray(Some(Tray::new("Editor", one("tray")).image(b"png"))),
+                "no tray" => set_tray(None),
+                "point" => show_menu(one("point")),
+                "open" => _ = open::<Editor>(&Config::new("Other"), draft).unwrap(),
+                name => choose(name),
+            }
+            state.graph.after_apply().unwrap();
+        }
+        fn view(state: &Draft) -> Element {
+            let main = Node::new("main").unwrap().attr("data-on-input", "do").unwrap().attr("data-on-menu", "menu").unwrap();
+            Element::node(main.child(Element::text(&state.chosen.join(" "))).unwrap())
+        }
+        fn message(_: &str) -> Option<()> {
+            None
+        }
+    }
+
+    /// An editor in window 1, and what its start asked for.
+    fn editor() -> (Windows, Vec<(u64, Act)>) {
+        let config = Config::new("Editor");
+        let mut windows = Windows::new(&config, Host::new::<Editor>(&config, draft));
+        acts(&mut windows);
+        ask(&mut windows, 1, "start", b"");
+        let first = acts(&mut windows);
+        (windows, first)
+    }
+
+    /// Types `word` in the window and says what it asked for.
+    fn say(windows: &mut Windows, window: u64, word: &str) -> Vec<(u64, Act)> {
+        let body = [[1, 0].map(u32::to_le_bytes).as_flattened(), word.as_bytes()].concat();
+        assert_eq!(ask(windows, window, "event", &body).0, 200, "{word}");
+        acts(windows)
+    }
+
+    /// The name and number of each item.
+    fn numbers(menus: &[Menu]) -> Vec<(String, u64)> {
+        let mut found = Vec::new();
+        for menu in &mut menus.to_vec() {
+            menu.items(&mut |item| found.push((item.name.clone(), item.number)));
+        }
+        found
+    }
+
+    fn bar(acts: &[(u64, Act)]) -> &[Menu] {
+        let [(_, Act::Bar(menus))] = acts else { panic!("{acts:?}") };
+        menus
+    }
+
+    /// Without the numbers, which are never the same twice.
+    fn plain(mut menus: Vec<Menu>) -> Vec<Menu> {
+        menus.iter_mut().for_each(|menu| menu.items(&mut |item| item.number = 0));
+        menus
+    }
+
+    #[test]
+    fn a_chosen_item_reaches_the_handler_of_the_app_that_set_the_menu() {
+        let (mut windows, first) = editor();
+        let save = numbers(bar(&first))[0].clone();
+        assert_eq!(save.0, "save");
+        windows.chosen(save.1);
+        assert_eq!(scripts(&mut windows), [(1, r#"("menu", {"item":"save"}, false)"#.to_owned())]);
+        // What the page then sends.
+        let name = "menu";
+        let words = [4, 0, name.len() as u32].map(u32::to_le_bytes);
+        let body = [words.as_flattened(), name.as_bytes(), br#"{"item":"save"}"#].concat();
+        let (status, answer) = ask(&mut windows, 1, "event", &body);
+        assert_eq!(status, 200);
+        assert!(answer.contains("save"), "the handler ran, and the page shows what it did: {answer}");
+        windows.chosen(save.1 + 1000);
+        assert_eq!(acts(&mut windows), [], "no such item");
+    }
+
+    #[test]
+    fn a_menu_follows_the_signals_it_reads() {
+        let (mut windows, first) = editor();
+        assert_eq!(plain(bar(&first).to_vec()), [file(false), Menu::edit()]);
+        assert_eq!(say(&mut windows, 1, "nothing"), [], "no signal changed");
+        assert_eq!(say(&mut windows, 1, "same"), [], "the menu that is there already");
+        let old = numbers(bar(&first));
+        let changed = say(&mut windows, 1, "type");
+        assert_eq!(plain(bar(&changed).to_vec()), [file(true), Menu::edit()], "Save is on, and Wrap lines checked");
+        windows.chosen(old[0].1);
+        assert_eq!(acts(&mut windows), [], "an item of the menu that was there before");
+        windows.chosen(numbers(bar(&changed))[1].1);
+        assert_eq!(scripts(&mut windows), [(1, r#"("menu", {"item":"wrap"}, false)"#.to_owned())]);
+        ask(&mut windows, 1, "start", b"");
+        let again = acts(&mut windows);
+        assert_eq!(plain(bar(&again).to_vec()), [file(false), Menu::edit()], "a new page starts from the first state");
+    }
+
+    #[test]
+    fn the_tray_and_a_menu_at_the_pointer_have_items_of_their_own() {
+        let (mut windows, first) = editor();
+        let shown = say(&mut windows, 1, "tray");
+        let [(1, Act::Tray(Some(tray)))] = &shown[..] else { panic!("{shown:?}") };
+        assert_eq!((tray.title.as_str(), tray.image.as_deref()), ("Editor", Some(&b"png"[..])));
+        assert_eq!(say(&mut windows, 1, "tray"), [], "the same tray again");
+        let pointed = say(&mut windows, 1, "point");
+        let [(1, Act::Popup(menu))] = &pointed[..] else { panic!("{pointed:?}") };
+        let each = [numbers(bar(&first))[0].1, numbers(&[tray.menu.clone()])[0].1, numbers(&[menu.clone()])[0].1];
+        each.iter().for_each(|number| windows.chosen(*number));
+        let expected = ["save", "tray", "point"].map(|name| (1, format!(r#"("menu", {{"item":"{name}"}}, false)"#)));
+        assert_eq!(scripts(&mut windows), expected);
+        assert_eq!(say(&mut windows, 1, "no tray"), [(1, Act::Tray(None))]);
+        windows.chosen(each[1]);
+        assert_eq!(acts(&mut windows), [], "its icon is gone");
+        assert_eq!(say(&mut windows, 1, "no tray"), []);
+    }
+
+    #[test]
+    fn a_test_chooses_an_item_by_its_name() {
+        let (mut windows, first) = editor();
+        let shown = say(&mut windows, 1, "tray");
+        let [(1, Act::Tray(Some(tray)))] = &shown[..] else { panic!("{shown:?}") };
+        assert_eq!(say(&mut windows, 1, "wrap"), [(1, Act::Choose(numbers(bar(&first))[1].1))]);
+        assert_eq!(say(&mut windows, 1, "tray"), [], "a word of its own here");
+        assert_eq!(say(&mut windows, 1, "Save"), [], "a label is not a name");
+        choose("tray");
+        assert_eq!(say(&mut windows, 1, "none"), [(1, Act::Choose(numbers(&[tray.menu.clone()])[0].1))]);
+    }
+
+    #[test]
+    fn a_closed_window_takes_its_menus_with_it() {
+        let (mut windows, first) = editor();
+        let other = say(&mut windows, 1, "open")[0].0;
+        say(&mut windows, 1, "tray");
+        ask(&mut windows, other, "start", b"");
+        let second = acts(&mut windows);
+        assert_eq!(second[0].0, other, "the app that set the bar last has it");
+        windows.chosen(numbers(bar(&first))[0].1);
+        assert_eq!(acts(&mut windows), []);
+        windows.happened(other, Happened::Closed);
+        let default = Act::Bar(vec![Menu::edit(), Menu::window()]);
+        let closed = acts(&mut windows);
+        assert_eq!(closed[0], (other, default), "the bar is the first one again, and the tray of 1 is still there");
+        assert!(matches!(closed[1..], [(1, Act::Script(_))]), "{closed:?}");
+        windows.chosen(numbers(bar(&second))[0].1);
+        assert_eq!(acts(&mut windows), []);
+        let again = say(&mut windows, 1, "type");
+        assert_eq!(plain(bar(&again).to_vec()), [file(true), Menu::edit()]);
+        windows.happened(1, Happened::Closed);
+        assert!(matches!(acts(&mut windows)[..], [(1, Act::Bar(_)), (1, Act::Tray(None))]));
+    }
+
+    #[test]
+    fn outside_of_an_app_there_is_no_menu_to_set() {
+        let (mut windows, _) = editor();
+        set_menus(vec![one("lost")]);
+        set_tray(Some(Tray::new("Lost", one("lost"))));
+        show_menu(one("lost"));
+        assert_eq!(say(&mut windows, 1, "nothing"), []);
+    }
+
+    #[test]
+    fn a_shortcut_has_the_key_that_the_system_knows() {
+        let key = |name: &str| Item::new("", "").shortcut(&Shortcut::new(name, COMMAND)).map(|item| item.key);
+        for (name, expected) in [
+            ("s", "s"), ("S", "s"), ("É", "é"), (",", ","), (" ", " "), ("Enter", "\r"), ("Tab", "\t"),
+            ("Escape", "\u{1b}"), ("Backspace", "\u{8}"), ("Delete", "\u{7f}"), ("ArrowUp", "\u{f700}"),
+            ("ArrowDown", "\u{f701}"), ("ArrowLeft", "\u{f702}"), ("ArrowRight", "\u{f703}"), ("F1", "\u{f704}"),
+            ("F12", "\u{f70f}"), ("F20", "\u{f717}"), ("Home", "\u{f729}"), ("End", "\u{f72b}"),
+            ("PageUp", "\u{f72c}"), ("PageDown", "\u{f72d}"),
+        ] {
+            assert_eq!(key(name).as_deref(), Ok(expected), "{name}");
+        }
+        for name in ["", "\n", "Shift", "F0", "F21", "Fn", "Dead", "ss"] {
+            assert_eq!(key(name), Err(Error::NoSuchKey), "{name:?}");
+        }
+        let held = Modifiers { shift: true, ..COMMAND };
+        assert_eq!(Item::new("", "").shortcut(&Shortcut::new("Z", held)).unwrap().held, held);
+    }
+
+    #[test]
+    fn an_item_is_on_unless_told_and_the_usual_menus_are_the_systems() {
+        let item = Item::new("One", "one");
+        assert_eq!((item.enabled, item.checked), (true, false));
+        let item = item.enabled(false).checked(true);
+        assert_eq!((item.enabled, item.checked), (false, true));
+        for menu in [Menu::edit(), Menu::window()] {
+            assert!(menu.entries.iter().all(|entry| matches!(entry, Entry::System(_) | Entry::Separator)));
+        }
     }
 }

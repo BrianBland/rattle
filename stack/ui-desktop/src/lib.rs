@@ -1,11 +1,14 @@
 //! Desktop windows for a `ui-state` app (issue 261): the app runs in the program itself, as native code, and
 //! the system's web view shows it. macOS only for now; elsewhere `run` says `Unsupported`.
 //!
-//! Owns `Config`, `run` and `quit`, in `windows` the list of windows and in `host` what each is answered. The page is
-//! drawn by `ui-web`'s own `ui.js`, so events, forms, focus and scripts behave as in a browser. Never absorbs a call to the
-//! system, which `foreign::webview` makes; this crate has no `unsafe`.
+//! Owns `Config`, `run` and `quit`, in `windows` the list of windows, in `menu` the menus and in `host` what
+//! each window is answered. The page is drawn by `ui-web`'s own `ui.js`, so events, forms, focus and scripts behave
+//! as in a browser. Never absorbs a call to the system, which `foreign::webview` makes; this crate has no `unsafe`.
 
 pub mod host;
+#[cfg(target_os = "macos")]
+mod macos;
+pub mod menu;
 pub mod windows;
 
 use ui_state::runtime::App;
@@ -118,6 +121,8 @@ pub enum Error {
     AlreadyRunning,
     /// `open` was called outside of a window's app. The first window is for `run`.
     NotRunning,
+    /// The key of a menu item's shortcut has no name that a `keydown` event uses, or no place in a menu.
+    NoSuchKey,
     /// The system's web view could not be loaded.
     NoWebView,
 }
@@ -129,6 +134,7 @@ impl std::fmt::Display for Error {
             Self::NotMainThread => "a window can only be opened from the main thread",
             Self::AlreadyRunning => "the program's first window is already open",
             Self::NotRunning => "a second window can only be opened by an app in the first",
+            Self::NoSuchKey => "a menu item cannot have this key",
             Self::NoWebView => "the system's web view could not be loaded",
         })
     }
@@ -154,64 +160,11 @@ pub fn run<A: App + 'static>(config: &Config, state: impl Fn() -> A::State + 'st
         },
     };
     let windows = windows::Windows::new(config, host::Host::new::<A>(config, state));
-    webview::run(&app, Box::new(Program(windows))).map_err(|error| match error {
+    webview::run(&app, Box::new(macos::Program(windows))).map_err(|error| match error {
         webview::Error::NotMainThread => Error::NotMainThread,
         webview::Error::AlreadyRunning => Error::AlreadyRunning,
         webview::Error::NoFramework => Error::NoWebView,
     })
-}
-
-/// `windows` in the words of `foreign::webview`.
-#[cfg(target_os = "macos")]
-struct Program(windows::Windows);
-
-#[cfg(target_os = "macos")]
-impl foreign::webview::Program for Program {
-    fn serve(&mut self, window: u64, request: &foreign::webview::Request<'_>) -> foreign::webview::Response {
-        let answer = self.0.answer(window, request.method, request.url, request.body);
-        foreign::webview::Response { status: answer.status, content_type: answer.content_type, body: answer.body }
-    }
-
-    fn happened(&mut self, window: u64, what: foreign::webview::Happened) {
-        use foreign::webview::Happened as From;
-        use windows::Happened as To;
-        self.0.happened(window, match what {
-            From::Resized(width, height) => To::Resized(width, height),
-            From::Moved(x, y) => To::Moved(x, y),
-            From::Focused => To::Focused,
-            From::Blurred => To::Blurred,
-            From::CloseAsked => To::CloseAsked,
-            From::Closed => To::Closed,
-        });
-    }
-
-    fn next(&mut self) -> Option<(u64, foreign::webview::Act)> {
-        use foreign::webview::Act as To;
-        use windows::Act as From;
-        let (window, act) = self.0.next()?;
-        Some((window, match act {
-            From::Open { config, above } => To::Open(foreign::webview::Window {
-                title: config.title,
-                size: config.size,
-                min_size: config.min_size,
-                resizable: config.resizable,
-                title_bar: config.title_bar,
-                visible: config.visible,
-                parent: above,
-            }),
-            From::Title(title) => To::Title(title),
-            From::Size(width, height) => To::Size(width, height),
-            From::Position(x, y) => To::Position(x, y),
-            From::Zoom(zoom) => To::Zoom(zoom),
-            From::OnTop(on) => To::OnTop(on),
-            From::FullScreen(on) => To::FullScreen(on),
-            From::Minimized(on) => To::Minimized(on),
-            From::Focus => To::Focus,
-            From::Script(code) => To::Script(code),
-            From::AskToClose => To::AskToClose,
-            From::Close => To::Close,
-        }))
-    }
 }
 
 /// No renderer here yet: always `Err(Error::Unsupported)`.

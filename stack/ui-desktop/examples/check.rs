@@ -3,9 +3,12 @@
 
 use std::rc::Rc;
 use ui::element::{Element, Node};
+use ui_desktop::menu::{self, Item, Menu, Tray};
 use ui_desktop::{Config, Window, WindowEvent};
+use ui_state::events::data::Modifiers;
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
+use ui_state::shortcuts::Shortcut;
 
 struct Check;
 
@@ -19,6 +22,7 @@ struct State {
     show: bool,
     panel: Option<Window>,
     heard: Vec<String>,
+    chosen: Vec<String>,
     _owned: Option<Owned>,
 }
 
@@ -64,6 +68,21 @@ impl App for Check {
                 let first = move || Panel { opener, size: String::new(), place: String::new(), asked: 0 };
                 state.panel = Some(ui_desktop::open::<Panel>(&config, first).unwrap());
             }
+            ("choose", Event::Input { value: "menus" }) => {
+                let command = Modifiers { meta: true, ..Modifiers::default() };
+                let grow = Item::new("Grow", "grow").shortcut(&Shortcut::new("g", command)).unwrap();
+                // After the first choice the menu is another one, in which that item is off.
+                let grow = grow.enabled(state.chosen.is_empty()).checked(!state.chosen.is_empty());
+                let deep = Menu::new("More").item(Item::new("Deep", "deep"));
+                menu::set_menus(vec![Menu::edit(), Menu::new("Tools").item(grow).separator().menu(deep)]);
+                let tray = Menu::new("Check").item(Item::new("From the tray", "tray"));
+                menu::set_tray(Some(Tray::new("Check", tray).image(b"not an image")));
+            }
+            ("choose", Event::Input { value }) => menu::choose(value),
+            ("menu", event) => match WindowEvent::read(&event) {
+                Some(WindowEvent::Menu { item }) => state.chosen.push(item),
+                other => panic!("{other:?}"),
+            },
             ("window", event) => match WindowEvent::read(&event) {
                 Some(WindowEvent::Message { from, text }) => {
                     assert_eq!(Some(from), state.panel);
@@ -97,13 +116,18 @@ impl App for Check {
 
     fn view(state: &State) -> Element {
         let shown = format!("{} {} {} {}{}", state.clicks, state.name, state.saved, state.script, state.second);
-        let heard = [("data-on-window-message", "window"), ("data-on-window-closed", "window"), ("data-on-sum", "sum")];
+        let heard = [
+            ("data-on-window-message", "window"), ("data-on-window-closed", "window"), ("data-on-menu", "menu"),
+            ("data-on-sum", "sum"),
+        ];
         node("main", &heard, vec![
             node("button", &[("id", "add"), ("data-on-click", "add")], vec![Element::text("Add")]),
             node("button", &[("id", "script"), ("data-on-click", "script")], vec![Element::text("Script")]),
             node("button", &[("id", "second"), ("data-on-click", "second")], vec![Element::text("Second")]),
             node("button", &[("id", "open"), ("data-on-click", "open")], vec![Element::text("Open")]),
             node("p", &[("id", "heard")], vec![Element::text(&state.heard.join(" "))]),
+            node("input", &[("id", "choose"), ("data-on-input", "choose")], vec![]),
+            node("p", &[("id", "chosen")], vec![Element::text(&state.chosen.join(" "))]),
             node("form", &[("data-on-submit", "save"), ("action", "/gone")], vec![
                 node("input", &[("id", "name"), ("data-on-input", "name")], vec![]),
                 node("button", &[("id", "save")], vec![Element::text("Save")]),
@@ -226,6 +250,18 @@ async function first() {
     check(await (await fetch("/my café.txt")).text(), "named", "an asset with a space and an accent in its name");
     $("second").click();
     check(shown().endsWith("}AlreadyRunning"), true, "a second run from a handler is refused");
+    // Real items of the program's menu bar and of its icon's menu.
+    const chosen = () => $("chosen").textContent;
+    type("choose", "menus");
+    type("choose", "grow");
+    await until(() => chosen() === "grow", "a chosen menu item reaches its handler");
+    type("choose", "menus");
+    type("choose", "grow");
+    type("choose", "deep");
+    await until(() => chosen() !== "grow", "an item in a menu inside a menu");
+    check(chosen(), "grow deep", "an item that is not enabled does nothing");
+    type("choose", "tray");
+    await until(() => chosen() === "grow deep tray", "an item of the tray icon's menu");
     $("open").click();
     await until(() => $("heard").textContent.includes("closed"), "the second window opens and closes");
     check($("heard").textContent, "up kept closed", "what the first window heard of the second");

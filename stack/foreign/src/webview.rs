@@ -12,6 +12,8 @@
 //! Every Objective-C object here is used on the main thread only: `run` refuses any other thread, and AppKit
 //! and WebKit call the methods below on the main thread.
 
+pub mod menu;
+
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -66,6 +68,14 @@ pub enum Act {
     /// What a click on its close button does.
     AskToClose,
     Close,
+    /// Show this menu at the pointer.
+    Popup(menu::Menu),
+    /// The menus of the menu bar, after the program's own. This and the two below are the program's, whatever the
+    /// window.
+    Bar(Vec<menu::Menu>),
+    Icon(Option<menu::Icon>),
+    /// Choose the item with this number, as a click on it would.
+    Choose(u64),
 }
 
 /// What happened to a window.
@@ -88,6 +98,8 @@ pub trait Program {
     /// Answers one request of the page in `window`.
     fn serve(&mut self, window: u64, request: &Request<'_>) -> Response;
     fn happened(&mut self, window: u64, what: Happened);
+    /// The user chose the menu item with this number.
+    fn chosen(&mut self, item: u64);
     /// The next thing to do, until there is nothing left. Asked after every call above, once the window has
     /// its answer.
     fn next(&mut self) -> Option<(u64, Act)>;
@@ -215,6 +227,10 @@ unsafe extern "C" {
         data1: isize, data2: isize,
     ) -> Id;
     #[link_name = "objc_msgSend"]
+    fn send_id_point_id(to: Id, sel: Sel, a: Id, b: Point, c: Id) -> bool;
+    #[link_name = "objc_msgSend"]
+    fn send_for_point(to: Id, sel: Sel) -> Point;
+    #[link_name = "objc_msgSend"]
     fn send_for_bool(to: Id, sel: Sel) -> bool;
     #[link_name = "objc_msgSend"]
     fn send_for_int(to: Id, sel: Sel) -> isize;
@@ -232,9 +248,12 @@ struct Open {
     visible: bool,
 }
 
-/// What `open` needs from `App`.
+/// What is needed from `App` later. `delegate` lives as long as the program.
+#[derive(Clone)]
 struct Shared {
     delegate: Id,
+    title: String,
+    visible: bool,
     scheme: String,
     url: String,
 }
@@ -488,6 +507,7 @@ fn delegate() -> Id {
             add(new, c"webView:stopURLSchemeTask:", stop_task as Method, c"v@:@@");
             add(new, c"webView:decidePolicyForNavigationAction:decisionHandler:", decide as Method, c"v@:@@@?");
             add(new, c"windowShouldClose:", should_close as Method, c"B@:@");
+            add(new, c"openRattleChosen:", menu::chosen as Method, c"v@:@");
             add(new, c"windowWillClose:", will_close as Method, c"v@:@");
             add(new, c"windowDidResize:", did_resize as Method, c"v@:@");
             add(new, c"windowDidMove:", did_move as Method, c"v@:@");
@@ -497,38 +517,6 @@ fn delegate() -> Id {
             objc_registerClassPair(new);
         }
         send(class(name), sel(c"new"))
-    }
-}
-
-/// The menu bar. macOS sends the usual shortcuts through it, so without an Edit menu Command-C does nothing
-/// in a text field of the page.
-fn menu(title: &str) -> Id {
-    let (hide, quit) = (format!("Hide {title}"), format!("Quit {title}"));
-    let menus: [(&str, &[(&str, &CStr, &str)]); 3] = [
-        (title, &[(&hide, c"hide:", "h"), ("Show All", c"unhideAllApplications:", ""), (&quit, c"terminate:", "q")]),
-        ("Edit", &[
-            ("Undo", c"undo:", "z"), ("Redo", c"redo:", "Z"), ("Cut", c"cut:", "x"), ("Copy", c"copy:", "c"),
-            ("Paste", c"paste:", "v"), ("Select All", c"selectAll:", "a"),
-        ]),
-        ("Window", &[("Minimize", c"performMiniaturize:", "m"), ("Close", c"performClose:", "w")]),
-    ];
-    // SAFETY: plain AppKit calls with the documented argument types; a menu keeps the items it is given.
-    unsafe {
-        let new = |name: &str| {
-            let menu = send_id(send(class(c"NSMenu"), sel(c"alloc")), sel(c"initWithTitle:"), string(name));
-            send(menu, sel(c"autorelease"))
-        };
-        let add = sel(c"addItemWithTitle:action:keyEquivalent:");
-        let bar = new("");
-        for (name, items) in menus {
-            let menu = new(name);
-            for (label, action, key) in items {
-                send_id_sel_id(menu, add, string(label), sel(action), string(key));
-            }
-            let holder = send_id_sel_id(bar, add, string(name), null(), string(""));
-            send_id(holder, sel(c"setSubmenu:"), menu);
-        }
-        bar
     }
 }
 
@@ -612,9 +600,22 @@ unsafe fn focus(shown: Id) {
 fn perform(window: u64, act: Act) {
     const FULL_SCREEN: isize = 1 << 14;
     const FLOATING: isize = 3;
-    if let Act::Open(new) = &act {
-        return open(window, new);
+    let Some(shared) = SHARED.with_borrow(Clone::clone) else { return };
+    // SAFETY: `run` has opened AppKit on this, the main thread, and its pool is there. `delegate` has the method
+    // that a menu's items call, and is never released.
+    unsafe {
+        match &act {
+            Act::Open(new) => return open(window, new),
+            Act::Icon(icon) => return menu::icon(icon.as_ref(), shared.visible, shared.delegate),
+            Act::Choose(item) => return menu::choose(*item),
+            _ => {}
+        }
     }
+    let act = match act {
+        // SAFETY: as above.
+        Act::Bar(menus) => return unsafe { menu::bar(&shared.title, menus, shared.delegate) },
+        act => act,
+    };
     // Closed in the meantime.
     let Some(Open { shown, view, visible, .. }) = named(window) else { return };
     // SAFETY: both are live by the note on `Open`, and each message has the argument types of its documented
@@ -622,7 +623,7 @@ fn perform(window: u64, act: Act) {
     // given back there lasts until the pool is popped, so `shown` is live until this returns.
     unsafe {
         match act {
-            Act::Open(_) => {}
+            Act::Open(_) | Act::Bar(_) | Act::Icon(_) | Act::Choose(_) => {}
             Act::Title(title) => _ = send_id(shown, sel(c"setTitle:"), string(&title)),
             Act::Size(x, y) => _ = send_point(shown, sel(c"setContentSize:"), Point { x, y }),
             Act::Position(x, y) => {
@@ -634,8 +635,9 @@ fn perform(window: u64, act: Act) {
                 }
             }
             Act::OnTop(on) => _ = send_int(shown, sel(c"setLevel:"), if on { FLOATING } else { 0 }),
-            // These three would put a window kept off the screen on it.
-            Act::FullScreen(_) | Act::Minimized(_) | Act::Focus if !visible => {}
+            // The first three would put a window kept off the screen on it, and the last would wait for the user.
+            Act::FullScreen(_) | Act::Minimized(_) | Act::Focus | Act::Popup(_) if !visible => {}
+            Act::Popup(menu) => menu::popup(&menu, shared.delegate),
             Act::FullScreen(on) => {
                 if (send_for_int(shown, sel(c"styleMask")) & FULL_SCREEN != 0) != on {
                     send_id(shown, sel(c"toggleFullScreen:"), null_mut());
@@ -680,10 +682,15 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
         PROGRAM.set(Some(program));
         FOLLOW.set(app.follow);
         let delegate = delegate();
-        SHARED.set(Some(Shared { delegate, scheme: app.scheme.to_owned(), url: app.url.to_owned() }));
+        SHARED.set(Some(Shared {
+            delegate,
+            title: app.title.to_owned(),
+            visible: app.visible,
+            scheme: app.scheme.to_owned(),
+            url: app.url.to_owned(),
+        }));
         let shared = send(class(c"NSApplication"), sel(c"sharedApplication"));
         send_int(shared, sel(c"setActivationPolicy:"), if app.visible { REGULAR } else { ACCESSORY });
-        send_id(shared, sel(c"setMainMenu:"), menu(app.title));
         send_id(shared, sel(c"setDelegate:"), delegate);
 
         settle();
@@ -694,6 +701,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
             send(open.shown, sel(c"close"));
             send(open.shown, sel(c"release"));
         }
+        menu::icon(None, false, null_mut());
         send_id(shared, sel(c"setDelegate:"), null_mut());
         objc_autoreleasePoolPop(pool);
     }

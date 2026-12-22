@@ -1,13 +1,14 @@
 //! The program's windows: which are open, which opened which, and what an app asks of them.
 //!
-//! Owns `Window`, `WindowEvent` and the list of open windows, each with its own app (`host`). Pure apart from the
-//! apps: what is to be done to a real window is an `Act`, which `crate::run` hands to the system. Never absorbs
-//! what a window loads, which is `host`.
+//! Owns `Window`, `WindowEvent`, the list of open windows, each with its own app (`host`), and whose the menus are.
+//! Pure apart from the apps: what is to be done to a real window is an `Act`, which `crate::run` hands to the
+//! system. Never absorbs what a window loads, which is `host`, or what a menu holds, which is `menu`.
 //!
 //! What happens to a window reaches its app as an event on the app's root element, like the answer of a script:
 //! `data-on-window-resize` names the handler, and `WindowEvent::read` reads what it gets.
 
 use crate::host::{Answer, Host, PAGE};
+use crate::menu::{Menu, Tray};
 use crate::{Config, Error, points};
 use json::Value;
 use std::cell::{Cell, RefCell};
@@ -16,10 +17,14 @@ use ui_state::events::Event;
 use ui_state::runtime::App;
 
 /// What an app asked for, in order. It is done once the event being handled is answered.
-enum Want {
+pub(crate) enum Want {
     Open { window: u64, opener: u64, config: Box<Config>, host: Host },
     Do(u64, Act),
     Tell { window: u64, from: u64, text: String },
+    Bar { window: u64, menus: Vec<Menu> },
+    Tray { window: u64, tray: Option<Tray> },
+    Popup { window: u64, menu: Menu },
+    Choose(String),
 }
 
 thread_local! {
@@ -29,7 +34,7 @@ thread_local! {
     static LAST: Cell<u64> = const { Cell::new(0) };
 }
 
-fn want(what: Want) {
+pub(crate) fn want(what: Want) {
     WANTED.with_borrow_mut(|wanted| wanted.push(what));
 }
 
@@ -42,7 +47,7 @@ fn number() -> u64 {
 /// A window of this program. What it is told to do happens once the event being handled is answered, in the
 /// order it was asked. A window that is closed by then is left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Window(u64);
+pub struct Window(pub(crate) u64);
 
 /// Opens a second window with an app of its own, from a handler of an app that runs in one. Each window has its
 /// own state; `Window::send` takes text from one to another. The other settings of `config` are as for `run`,
@@ -143,6 +148,8 @@ pub enum WindowEvent {
     Closed { window: Window },
     /// `data-on-window-message`: another window's app called `Window::send`.
     Message { from: Window, text: String },
+    /// `data-on-menu`: the user chose the item with this name, in a menu this app set or showed.
+    Menu { item: String },
 }
 
 impl WindowEvent {
@@ -152,6 +159,7 @@ impl WindowEvent {
         let detail = json::decode(detail).ok()?;
         let number = |key| detail.get(key).and_then(Value::as_f64);
         let window = |key| number(key).map(|n| Window(n as u64));
+        let text = |key| detail.get(key).and_then(Value::as_str).map(str::to_owned);
         Some(match *name {
             "window-resize" => Self::Resized { width: number("width")?, height: number("height")? },
             "window-move" => Self::Moved { x: number("x")?, y: number("y")? },
@@ -159,9 +167,8 @@ impl WindowEvent {
             "window-blur" => Self::Blurred,
             "window-close" => Self::CloseAsked,
             "window-closed" => Self::Closed { window: window("window")? },
-            "window-message" => {
-                Self::Message { from: window("from")?, text: detail.get("text").and_then(Value::as_str)?.to_owned() }
-            }
+            "window-message" => Self::Message { from: window("from")?, text: text("text")? },
+            "menu" => Self::Menu { item: text("item")? },
             _ => return None,
         })
     }
@@ -185,6 +192,12 @@ pub enum Act {
     /// What a click on its close button does.
     AskToClose,
     Close,
+    Popup(Menu),
+    /// This and the two below are the program's, whatever the window.
+    Bar(Vec<Menu>),
+    Tray(Option<Tray>),
+    /// Choose the item with this number, as the user would.
+    Choose(u64),
 }
 
 /// What the system says about a real window.
@@ -211,17 +224,40 @@ struct Opened {
     asked: bool,
 }
 
+/// Where a menu is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Bar,
+    Tray,
+    Pointer,
+}
+
+/// An item that can be chosen now.
+struct Shown {
+    place: Place,
+    number: u64,
+    /// Whose app hears of it.
+    window: u64,
+    name: String,
+}
+
 /// The windows that are open, and what is still to be done to them.
 pub struct Windows {
     open: Vec<Opened>,
+    /// Which app's menus are in the bar, and its tray.
+    bar: Option<(u64, Vec<Menu>)>,
+    tray: Option<(u64, Tray)>,
+    shown: Vec<Shown>,
     acts: VecDeque<(u64, Act)>,
 }
 
 impl Windows {
     /// The first window.
     pub fn new(config: &Config, host: Host) -> Self {
-        let mut windows = Self { open: Vec::new(), acts: VecDeque::new() };
-        windows.add(number(), None, Box::new(config.clone()), host);
+        let mut windows = Self { open: Vec::new(), bar: None, tray: None, shown: Vec::new(), acts: VecDeque::new() };
+        let first = number();
+        windows.acts.push_back((first, Act::Bar(vec![Menu::edit(), Menu::window()])));
+        windows.add(first, None, Box::new(config.clone()), host);
         windows
     }
 
@@ -273,11 +309,64 @@ impl Windows {
             match wanted {
                 Want::Open { window, opener, config, host } => self.add(window, Some(opener), config, host),
                 Want::Do(window, act) => self.acts.push_back((window, act)),
+                Want::Bar { window, menus } => self.set_bar(window, menus),
+                Want::Tray { window, tray } => self.set_tray(window, tray),
+                Want::Popup { window, mut menu } => {
+                    self.show(Place::Pointer, window, std::slice::from_mut(&mut menu));
+                    self.acts.push_back((window, Act::Popup(menu)));
+                }
+                Want::Choose(name) => {
+                    let places = [Place::Bar, Place::Tray].into_iter();
+                    let mut found = places.filter_map(|place| {
+                        self.shown.iter().find(|shown| shown.place == place && shown.name == name)
+                    });
+                    if let Some(shown) = found.next() {
+                        self.acts.push_back((shown.window, Act::Choose(shown.number)));
+                    }
+                }
                 Want::Tell { window, from, text } => {
                     let from = Value::Number(from as f64);
                     self.tell(window, "window-message", vec![("from", from), ("text", Value::String(text))], false);
                 }
             }
+        }
+    }
+
+    /// Numbers the items of `menus`, which take the place of those that were in `place`. A number is never used again,
+    /// so a click on a menu that is gone by then does nothing.
+    fn show(&mut self, place: Place, window: u64, menus: &mut [Menu]) {
+        self.shown.retain(|shown| shown.place != place);
+        for menu in menus {
+            menu.items(&mut |item| {
+                item.number = number();
+                self.shown.push(Shown { place, number: item.number, window, name: item.name.clone() });
+            });
+        }
+    }
+
+    fn set_bar(&mut self, window: u64, mut menus: Vec<Menu>) {
+        let new = Some((window, menus.clone()));
+        if self.bar != new {
+            self.bar = new;
+            self.show(Place::Bar, window, &mut menus);
+            self.acts.push_back((window, Act::Bar(menus)));
+        }
+    }
+
+    fn set_tray(&mut self, window: u64, mut tray: Option<Tray>) {
+        let new = tray.clone().map(|tray| (window, tray));
+        if self.tray != new {
+            self.tray = new;
+            self.show(Place::Tray, window, tray.as_mut().map(|tray| &mut tray.menu).map_or(&mut [], std::slice::from_mut));
+            self.acts.push_back((window, Act::Tray(tray)));
+        }
+    }
+
+    /// The user chose the item with this number.
+    pub fn chosen(&mut self, number: u64) {
+        if let Some(shown) = self.shown.iter().find(|shown| shown.number == number) {
+            let (window, item) = (shown.window, Value::String(shown.name.clone()));
+            self.tell(window, "menu", vec![("item", item)], false);
         }
     }
 
@@ -320,6 +409,14 @@ impl Windows {
                 for child in self.open.iter().filter(|open| open.child && open.opener == Some(window)) {
                     self.acts.push_back((child.window, Act::Close));
                 }
+                if self.bar.as_ref().is_some_and(|(owner, _)| *owner == window) {
+                    self.set_bar(window, vec![Menu::edit(), Menu::window()]);
+                    self.bar = None;
+                }
+                if self.tray.as_ref().is_some_and(|(owner, _)| *owner == window) {
+                    self.set_tray(window, None);
+                }
+                self.shown.retain(|shown| shown.window != window);
                 if let Some(opener) = opener {
                     self.tell(opener, "window-closed", vec![("window", number(window as f64))], false);
                 }

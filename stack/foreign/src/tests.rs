@@ -12,6 +12,7 @@ mod webview {
             Response { status: 200, content_type: String::new(), body: Vec::new() }
         }
         fn happened(&mut self, _: u64, _: Happened) {}
+        fn chosen(&mut self, _: u64) {}
         fn next(&mut self) -> Option<(u64, Act)> {
             None
         }

@@ -72,8 +72,38 @@ They are done after the handler's answer, in order. A window that is gone by the
 | `data-on-window-closed` | `Closed { window }`: one that this app opened is gone, and its state is dropped |
 | `data-on-window-message` | `Message { from, text }` |
 
+| `data-on-menu` | `Menu { item }`: the user chose the item with this name, in a menu this app set or showed |
+
 An event that comes before the window's app has started waits for it; one that comes while the page is being replaced by
 another is lost. A window whose app has not started, or did not answer the last time it was asked, closes at once.
+
+## Menus and a tray icon
+
+A menu is a value. An app makes it again whenever what it shows changes, in a handler or in a
+[`reactive`](../ui-state/README.md) effect that reads the signals; setting the menu that is there already does nothing.
+
+```rust
+graph.effect(move |cx| {
+    let save = Item::new("Save", "save").shortcut(&command_s).unwrap().enabled(*cx.read(dirty)?);
+    menu::set_menus(vec![Menu::new("File").item(save), Menu::edit(), Menu::window()]);
+    None
+});
+// On the root element: "data-on-menu", naming "menu".
+("menu", event) => if let Some(WindowEvent::Menu { item }) = WindowEvent::read(&event) { state.choose(&item) },
+```
+
+| In `menu` | What |
+|---|---|
+| `Menu::new(title)` | `item`, `separator` and `menu`, for a menu inside it, add to its end |
+| `Item::new(label, name)` | `shortcut` for keys that work while the program is in front, `enabled`, `checked` |
+| `Menu::edit()`, `Menu::window()` | What macOS does itself: copy and paste, minimize and close. The bar has these two until it is set |
+| `set_menus(menus)` | The menu bar, after the program's own menu. One for the program: the last app that set it hears of its items |
+| `set_tray(Some(Tray::new(title, menu)))` | An icon in the system's menu bar. `image` takes the bytes of a PNG, of which macOS uses the shape |
+| `show_menu(menu)` | A menu at the pointer, for `data-on-contextmenu` with `Control::prevent_default` |
+| `choose(name)` | Chooses an item as the user would, for a test. One that is not enabled does nothing |
+
+Leave `Menu::edit()` out and Command-C does nothing in a text field. When the window whose app set them closes, the bar
+has its first menus again and the tray icon goes.
 
 ## How it works
 
@@ -95,17 +125,15 @@ still cancel a submit or a link, and a slow handler holds up the page, as it doe
 | A second `run` while a window is open answers `Err(AlreadyRunning)` and leaves its app alone | Another window is for `open` |
 
 If the user quits the program instead (Command-Q, the Dock, logging out), macOS ends the process: the app's state is
-dropped first, no window is asked, and `run` does not return. The Edit menu is there because macOS sends Command-C and the others
-through it.
+dropped first, no window is asked, and `run` does not return.
 
 The calls to AppKit and WebKit are in [`foreign::webview`](../foreign/README.md); this crate has no `unsafe`. Both
 frameworks, the Objective-C runtime and the declarations in that module are trusted. These are tests, not proofs.
 
 ## What it doesn't do yet
 
-Windows and Linux; a tray icon or
-your own menus ([#348](https://github.com/openrattleorg/rattle/issues/348)); shortcuts that work while another program
-is in front ([#349](https://github.com/openrattleorg/rattle/issues/349)). A file input, `alert` and a link with
+Windows and Linux; shortcuts that work while another program is in front
+([#349](https://github.com/openrattleorg/rattle/issues/349)). A file input, `alert` and a link with
 `target="_blank"` to one of the app's own pages do nothing. The app only changes in answer to an event: a thread can't
 yet update the page by itself.
 
@@ -119,6 +147,6 @@ python3 -B stack/ui-desktop/test.py          # macOS
 
 The first tests every answer to the window without one, on any system. The last opens a real window (off the screen;
 `--show` puts it on) with [examples/check.rs](examples/check.rs), where a script in the page clicks, types and submits,
-runs a script of the app, loads assets, opens a second window that is resized, moved, zoomed and refuses to close once, puts itself in a frame, tries to leave for another
-site, goes to another page and back, and then has the app quit. CI does not run
-it yet.
+runs a script of the app, loads assets, chooses items of the menu bar and of the tray icon's menu, opens a second window
+that is resized, moved, zoomed and refuses to close once, puts itself in a frame, tries to leave for another site, goes
+to another page and back, and then has the app quit. CI does not run it yet.
