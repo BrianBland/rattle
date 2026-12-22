@@ -159,7 +159,7 @@ abbrev mutual
       bind (eval_expr env condition) λ test. elim test [
         | typed (bool true) ↦ eval_block env then_body
         | typed (bool false) ↦ eval_else env otherwise
-        | _ ↦ unsupported ]
+        | _ ↦ faulted ]
   eval_expr env (Ast.block statements) = eval_block env statements
   eval_expr env (Ast.binary left AndAnd right) =
       bind (eval_expr env left) λ test. elim test [

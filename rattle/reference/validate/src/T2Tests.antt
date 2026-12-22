@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- Written by tools/make_tests.py.
-from RattleValidate.Check use check_text
+from RattleValidate.CheckTree use check_text_tree
 from RattleValidate.T2Mir use add2, sub2, mul_add, lets, div_rem, lt2, ge2, eq_sum, chain, shadow, nested, ne_lit, typed
 from RattleValidate.T2Mutants use add2_m0, add2_m1, sub2_m0, sub2_m1, sub2_m2, mul_add_m0, mul_add_m1, mul_add_m2, mul_add_m3, lets_m0, lets_m1, lets_m2, lets_m3, lets_m4, lets_m5, lets_m6, lets_m7, div_rem_m0, div_rem_m1, div_rem_m2, div_rem_m3, div_rem_m4, div_rem_m5, div_rem_m6, div_rem_m7, lt2_m0, lt2_m1, lt2_m2, ge2_m0, ge2_m1, ge2_m2, eq_sum_m0, eq_sum_m1, eq_sum_m2, eq_sum_m3, chain_m0, chain_m1, chain_m2, chain_m3, chain_m4, chain_m5, chain_m6, shadow_m0, shadow_m1, shadow_m2, shadow_m3, shadow_m4, shadow_m5, shadow_m6, shadow_m7, shadow_m8, shadow_m9, nested_m0, nested_m1, nested_m2, nested_m3, nested_m4, nested_m5, nested_m6, ne_lit_m0, ne_lit_m1, ne_lit_m2, typed_m0, typed_m1, typed_m2, typed_m3, typed_m4, typed_m5, typed_m6, typed_m7, typed_m8, typed_m9, typed_m10
 from RattleValidate.T2Text use t2_text
@@ -10,262 +10,262 @@ from std.Bool use Bool
 from std.List use List, [], ◌∷◌
 
 abbrev pub ok_add2 : Bool
-ok_add2 = check_text t2_text 1 add2
+ok_add2 = check_text_tree t2_text 1 add2
 
 abbrev pub ok_add2_m0 : Bool
-ok_add2_m0 = check_text t2_text 1 add2_m0
+ok_add2_m0 = check_text_tree t2_text 1 add2_m0
 
 abbrev pub ok_add2_m1 : Bool
-ok_add2_m1 = check_text t2_text 1 add2_m1
+ok_add2_m1 = check_text_tree t2_text 1 add2_m1
 
 abbrev pub ok_sub2 : Bool
-ok_sub2 = check_text t2_text 2 sub2
+ok_sub2 = check_text_tree t2_text 2 sub2
 
 abbrev pub ok_sub2_m0 : Bool
-ok_sub2_m0 = check_text t2_text 2 sub2_m0
+ok_sub2_m0 = check_text_tree t2_text 2 sub2_m0
 
 abbrev pub ok_sub2_m1 : Bool
-ok_sub2_m1 = check_text t2_text 2 sub2_m1
+ok_sub2_m1 = check_text_tree t2_text 2 sub2_m1
 
 abbrev pub ok_sub2_m2 : Bool
-ok_sub2_m2 = check_text t2_text 2 sub2_m2
+ok_sub2_m2 = check_text_tree t2_text 2 sub2_m2
 
 abbrev pub ok_mul_add : Bool
-ok_mul_add = check_text t2_text 3 mul_add
+ok_mul_add = check_text_tree t2_text 3 mul_add
 
 abbrev pub ok_mul_add_m0 : Bool
-ok_mul_add_m0 = check_text t2_text 3 mul_add_m0
+ok_mul_add_m0 = check_text_tree t2_text 3 mul_add_m0
 
 abbrev pub ok_mul_add_m1 : Bool
-ok_mul_add_m1 = check_text t2_text 3 mul_add_m1
+ok_mul_add_m1 = check_text_tree t2_text 3 mul_add_m1
 
 abbrev pub ok_mul_add_m2 : Bool
-ok_mul_add_m2 = check_text t2_text 3 mul_add_m2
+ok_mul_add_m2 = check_text_tree t2_text 3 mul_add_m2
 
 abbrev pub ok_mul_add_m3 : Bool
-ok_mul_add_m3 = check_text t2_text 3 mul_add_m3
+ok_mul_add_m3 = check_text_tree t2_text 3 mul_add_m3
 
 abbrev pub ok_lets : Bool
-ok_lets = check_text t2_text 4 lets
+ok_lets = check_text_tree t2_text 4 lets
 
 abbrev pub ok_lets_m0 : Bool
-ok_lets_m0 = check_text t2_text 4 lets_m0
+ok_lets_m0 = check_text_tree t2_text 4 lets_m0
 
 abbrev pub ok_lets_m1 : Bool
-ok_lets_m1 = check_text t2_text 4 lets_m1
+ok_lets_m1 = check_text_tree t2_text 4 lets_m1
 
 abbrev pub ok_lets_m2 : Bool
-ok_lets_m2 = check_text t2_text 4 lets_m2
+ok_lets_m2 = check_text_tree t2_text 4 lets_m2
 
 abbrev pub ok_lets_m3 : Bool
-ok_lets_m3 = check_text t2_text 4 lets_m3
+ok_lets_m3 = check_text_tree t2_text 4 lets_m3
 
 abbrev pub ok_lets_m4 : Bool
-ok_lets_m4 = check_text t2_text 4 lets_m4
+ok_lets_m4 = check_text_tree t2_text 4 lets_m4
 
 abbrev pub ok_lets_m5 : Bool
-ok_lets_m5 = check_text t2_text 4 lets_m5
+ok_lets_m5 = check_text_tree t2_text 4 lets_m5
 
 abbrev pub ok_lets_m6 : Bool
-ok_lets_m6 = check_text t2_text 4 lets_m6
+ok_lets_m6 = check_text_tree t2_text 4 lets_m6
 
 abbrev pub ok_lets_m7 : Bool
-ok_lets_m7 = check_text t2_text 4 lets_m7
+ok_lets_m7 = check_text_tree t2_text 4 lets_m7
 
 abbrev pub ok_div_rem : Bool
-ok_div_rem = check_text t2_text 5 div_rem
+ok_div_rem = check_text_tree t2_text 5 div_rem
 
 abbrev pub ok_div_rem_m0 : Bool
-ok_div_rem_m0 = check_text t2_text 5 div_rem_m0
+ok_div_rem_m0 = check_text_tree t2_text 5 div_rem_m0
 
 abbrev pub ok_div_rem_m1 : Bool
-ok_div_rem_m1 = check_text t2_text 5 div_rem_m1
+ok_div_rem_m1 = check_text_tree t2_text 5 div_rem_m1
 
 abbrev pub ok_div_rem_m2 : Bool
-ok_div_rem_m2 = check_text t2_text 5 div_rem_m2
+ok_div_rem_m2 = check_text_tree t2_text 5 div_rem_m2
 
 abbrev pub ok_div_rem_m3 : Bool
-ok_div_rem_m3 = check_text t2_text 5 div_rem_m3
+ok_div_rem_m3 = check_text_tree t2_text 5 div_rem_m3
 
 abbrev pub ok_div_rem_m4 : Bool
-ok_div_rem_m4 = check_text t2_text 5 div_rem_m4
+ok_div_rem_m4 = check_text_tree t2_text 5 div_rem_m4
 
 abbrev pub ok_div_rem_m5 : Bool
-ok_div_rem_m5 = check_text t2_text 5 div_rem_m5
+ok_div_rem_m5 = check_text_tree t2_text 5 div_rem_m5
 
 abbrev pub ok_div_rem_m6 : Bool
-ok_div_rem_m6 = check_text t2_text 5 div_rem_m6
+ok_div_rem_m6 = check_text_tree t2_text 5 div_rem_m6
 
 abbrev pub ok_div_rem_m7 : Bool
-ok_div_rem_m7 = check_text t2_text 5 div_rem_m7
+ok_div_rem_m7 = check_text_tree t2_text 5 div_rem_m7
 
 abbrev pub ok_lt2 : Bool
-ok_lt2 = check_text t2_text 6 lt2
+ok_lt2 = check_text_tree t2_text 6 lt2
 
 abbrev pub ok_lt2_m0 : Bool
-ok_lt2_m0 = check_text t2_text 6 lt2_m0
+ok_lt2_m0 = check_text_tree t2_text 6 lt2_m0
 
 abbrev pub ok_lt2_m1 : Bool
-ok_lt2_m1 = check_text t2_text 6 lt2_m1
+ok_lt2_m1 = check_text_tree t2_text 6 lt2_m1
 
 abbrev pub ok_lt2_m2 : Bool
-ok_lt2_m2 = check_text t2_text 6 lt2_m2
+ok_lt2_m2 = check_text_tree t2_text 6 lt2_m2
 
 abbrev pub ok_ge2 : Bool
-ok_ge2 = check_text t2_text 7 ge2
+ok_ge2 = check_text_tree t2_text 7 ge2
 
 abbrev pub ok_ge2_m0 : Bool
-ok_ge2_m0 = check_text t2_text 7 ge2_m0
+ok_ge2_m0 = check_text_tree t2_text 7 ge2_m0
 
 abbrev pub ok_ge2_m1 : Bool
-ok_ge2_m1 = check_text t2_text 7 ge2_m1
+ok_ge2_m1 = check_text_tree t2_text 7 ge2_m1
 
 abbrev pub ok_ge2_m2 : Bool
-ok_ge2_m2 = check_text t2_text 7 ge2_m2
+ok_ge2_m2 = check_text_tree t2_text 7 ge2_m2
 
 abbrev pub ok_eq_sum : Bool
-ok_eq_sum = check_text t2_text 8 eq_sum
+ok_eq_sum = check_text_tree t2_text 8 eq_sum
 
 abbrev pub ok_eq_sum_m0 : Bool
-ok_eq_sum_m0 = check_text t2_text 8 eq_sum_m0
+ok_eq_sum_m0 = check_text_tree t2_text 8 eq_sum_m0
 
 abbrev pub ok_eq_sum_m1 : Bool
-ok_eq_sum_m1 = check_text t2_text 8 eq_sum_m1
+ok_eq_sum_m1 = check_text_tree t2_text 8 eq_sum_m1
 
 abbrev pub ok_eq_sum_m2 : Bool
-ok_eq_sum_m2 = check_text t2_text 8 eq_sum_m2
+ok_eq_sum_m2 = check_text_tree t2_text 8 eq_sum_m2
 
 abbrev pub ok_eq_sum_m3 : Bool
-ok_eq_sum_m3 = check_text t2_text 8 eq_sum_m3
+ok_eq_sum_m3 = check_text_tree t2_text 8 eq_sum_m3
 
 abbrev pub ok_chain : Bool
-ok_chain = check_text t2_text 9 chain
+ok_chain = check_text_tree t2_text 9 chain
 
 abbrev pub ok_chain_m0 : Bool
-ok_chain_m0 = check_text t2_text 9 chain_m0
+ok_chain_m0 = check_text_tree t2_text 9 chain_m0
 
 abbrev pub ok_chain_m1 : Bool
-ok_chain_m1 = check_text t2_text 9 chain_m1
+ok_chain_m1 = check_text_tree t2_text 9 chain_m1
 
 abbrev pub ok_chain_m2 : Bool
-ok_chain_m2 = check_text t2_text 9 chain_m2
+ok_chain_m2 = check_text_tree t2_text 9 chain_m2
 
 abbrev pub ok_chain_m3 : Bool
-ok_chain_m3 = check_text t2_text 9 chain_m3
+ok_chain_m3 = check_text_tree t2_text 9 chain_m3
 
 abbrev pub ok_chain_m4 : Bool
-ok_chain_m4 = check_text t2_text 9 chain_m4
+ok_chain_m4 = check_text_tree t2_text 9 chain_m4
 
 abbrev pub ok_chain_m5 : Bool
-ok_chain_m5 = check_text t2_text 9 chain_m5
+ok_chain_m5 = check_text_tree t2_text 9 chain_m5
 
 abbrev pub ok_chain_m6 : Bool
-ok_chain_m6 = check_text t2_text 9 chain_m6
+ok_chain_m6 = check_text_tree t2_text 9 chain_m6
 
 abbrev pub ok_shadow : Bool
-ok_shadow = check_text t2_text 10 shadow
+ok_shadow = check_text_tree t2_text 10 shadow
 
 abbrev pub ok_shadow_m0 : Bool
-ok_shadow_m0 = check_text t2_text 10 shadow_m0
+ok_shadow_m0 = check_text_tree t2_text 10 shadow_m0
 
 abbrev pub ok_shadow_m1 : Bool
-ok_shadow_m1 = check_text t2_text 10 shadow_m1
+ok_shadow_m1 = check_text_tree t2_text 10 shadow_m1
 
 abbrev pub ok_shadow_m2 : Bool
-ok_shadow_m2 = check_text t2_text 10 shadow_m2
+ok_shadow_m2 = check_text_tree t2_text 10 shadow_m2
 
 abbrev pub ok_shadow_m3 : Bool
-ok_shadow_m3 = check_text t2_text 10 shadow_m3
+ok_shadow_m3 = check_text_tree t2_text 10 shadow_m3
 
 abbrev pub ok_shadow_m4 : Bool
-ok_shadow_m4 = check_text t2_text 10 shadow_m4
+ok_shadow_m4 = check_text_tree t2_text 10 shadow_m4
 
 abbrev pub ok_shadow_m5 : Bool
-ok_shadow_m5 = check_text t2_text 10 shadow_m5
+ok_shadow_m5 = check_text_tree t2_text 10 shadow_m5
 
 abbrev pub ok_shadow_m6 : Bool
-ok_shadow_m6 = check_text t2_text 10 shadow_m6
+ok_shadow_m6 = check_text_tree t2_text 10 shadow_m6
 
 abbrev pub ok_shadow_m7 : Bool
-ok_shadow_m7 = check_text t2_text 10 shadow_m7
+ok_shadow_m7 = check_text_tree t2_text 10 shadow_m7
 
 abbrev pub ok_shadow_m8 : Bool
-ok_shadow_m8 = check_text t2_text 10 shadow_m8
+ok_shadow_m8 = check_text_tree t2_text 10 shadow_m8
 
 abbrev pub ok_shadow_m9 : Bool
-ok_shadow_m9 = check_text t2_text 10 shadow_m9
+ok_shadow_m9 = check_text_tree t2_text 10 shadow_m9
 
 abbrev pub ok_nested : Bool
-ok_nested = check_text t2_text 11 nested
+ok_nested = check_text_tree t2_text 11 nested
 
 abbrev pub ok_nested_m0 : Bool
-ok_nested_m0 = check_text t2_text 11 nested_m0
+ok_nested_m0 = check_text_tree t2_text 11 nested_m0
 
 abbrev pub ok_nested_m1 : Bool
-ok_nested_m1 = check_text t2_text 11 nested_m1
+ok_nested_m1 = check_text_tree t2_text 11 nested_m1
 
 abbrev pub ok_nested_m2 : Bool
-ok_nested_m2 = check_text t2_text 11 nested_m2
+ok_nested_m2 = check_text_tree t2_text 11 nested_m2
 
 abbrev pub ok_nested_m3 : Bool
-ok_nested_m3 = check_text t2_text 11 nested_m3
+ok_nested_m3 = check_text_tree t2_text 11 nested_m3
 
 abbrev pub ok_nested_m4 : Bool
-ok_nested_m4 = check_text t2_text 11 nested_m4
+ok_nested_m4 = check_text_tree t2_text 11 nested_m4
 
 abbrev pub ok_nested_m5 : Bool
-ok_nested_m5 = check_text t2_text 11 nested_m5
+ok_nested_m5 = check_text_tree t2_text 11 nested_m5
 
 abbrev pub ok_nested_m6 : Bool
-ok_nested_m6 = check_text t2_text 11 nested_m6
+ok_nested_m6 = check_text_tree t2_text 11 nested_m6
 
 abbrev pub ok_ne_lit : Bool
-ok_ne_lit = check_text t2_text 12 ne_lit
+ok_ne_lit = check_text_tree t2_text 12 ne_lit
 
 abbrev pub ok_ne_lit_m0 : Bool
-ok_ne_lit_m0 = check_text t2_text 12 ne_lit_m0
+ok_ne_lit_m0 = check_text_tree t2_text 12 ne_lit_m0
 
 abbrev pub ok_ne_lit_m1 : Bool
-ok_ne_lit_m1 = check_text t2_text 12 ne_lit_m1
+ok_ne_lit_m1 = check_text_tree t2_text 12 ne_lit_m1
 
 abbrev pub ok_ne_lit_m2 : Bool
-ok_ne_lit_m2 = check_text t2_text 12 ne_lit_m2
+ok_ne_lit_m2 = check_text_tree t2_text 12 ne_lit_m2
 
 abbrev pub ok_typed : Bool
-ok_typed = check_text t2_text 13 typed
+ok_typed = check_text_tree t2_text 13 typed
 
 abbrev pub ok_typed_m0 : Bool
-ok_typed_m0 = check_text t2_text 13 typed_m0
+ok_typed_m0 = check_text_tree t2_text 13 typed_m0
 
 abbrev pub ok_typed_m1 : Bool
-ok_typed_m1 = check_text t2_text 13 typed_m1
+ok_typed_m1 = check_text_tree t2_text 13 typed_m1
 
 abbrev pub ok_typed_m2 : Bool
-ok_typed_m2 = check_text t2_text 13 typed_m2
+ok_typed_m2 = check_text_tree t2_text 13 typed_m2
 
 abbrev pub ok_typed_m3 : Bool
-ok_typed_m3 = check_text t2_text 13 typed_m3
+ok_typed_m3 = check_text_tree t2_text 13 typed_m3
 
 abbrev pub ok_typed_m4 : Bool
-ok_typed_m4 = check_text t2_text 13 typed_m4
+ok_typed_m4 = check_text_tree t2_text 13 typed_m4
 
 abbrev pub ok_typed_m5 : Bool
-ok_typed_m5 = check_text t2_text 13 typed_m5
+ok_typed_m5 = check_text_tree t2_text 13 typed_m5
 
 abbrev pub ok_typed_m6 : Bool
-ok_typed_m6 = check_text t2_text 13 typed_m6
+ok_typed_m6 = check_text_tree t2_text 13 typed_m6
 
 abbrev pub ok_typed_m7 : Bool
-ok_typed_m7 = check_text t2_text 13 typed_m7
+ok_typed_m7 = check_text_tree t2_text 13 typed_m7
 
 abbrev pub ok_typed_m8 : Bool
-ok_typed_m8 = check_text t2_text 13 typed_m8
+ok_typed_m8 = check_text_tree t2_text 13 typed_m8
 
 abbrev pub ok_typed_m9 : Bool
-ok_typed_m9 = check_text t2_text 13 typed_m9
+ok_typed_m9 = check_text_tree t2_text 13 typed_m9
 
 abbrev pub ok_typed_m10 : Bool
-ok_typed_m10 = check_text t2_text 13 typed_m10
+ok_typed_m10 = check_text_tree t2_text 13 typed_m10
 
 abbrev pub results : List Bool
 results = ok_add2 ∷ ok_add2_m0 ∷ ok_add2_m1 ∷ ok_sub2 ∷ ok_sub2_m0 ∷ ok_sub2_m1 ∷ ok_sub2_m2 ∷ ok_mul_add ∷ ok_mul_add_m0 ∷ ok_mul_add_m1 ∷ ok_mul_add_m2 ∷ ok_mul_add_m3 ∷ ok_lets ∷ ok_lets_m0 ∷ ok_lets_m1 ∷ ok_lets_m2 ∷ ok_lets_m3 ∷ ok_lets_m4 ∷ ok_lets_m5 ∷ ok_lets_m6 ∷ ok_lets_m7 ∷ ok_div_rem ∷ ok_div_rem_m0 ∷ ok_div_rem_m1 ∷ ok_div_rem_m2 ∷ ok_div_rem_m3 ∷ ok_div_rem_m4 ∷ ok_div_rem_m5 ∷ ok_div_rem_m6 ∷ ok_div_rem_m7 ∷ ok_lt2 ∷ ok_lt2_m0 ∷ ok_lt2_m1 ∷ ok_lt2_m2 ∷ ok_ge2 ∷ ok_ge2_m0 ∷ ok_ge2_m1 ∷ ok_ge2_m2 ∷ ok_eq_sum ∷ ok_eq_sum_m0 ∷ ok_eq_sum_m1 ∷ ok_eq_sum_m2 ∷ ok_eq_sum_m3 ∷ ok_chain ∷ ok_chain_m0 ∷ ok_chain_m1 ∷ ok_chain_m2 ∷ ok_chain_m3 ∷ ok_chain_m4 ∷ ok_chain_m5 ∷ ok_chain_m6 ∷ ok_shadow ∷ ok_shadow_m0 ∷ ok_shadow_m1 ∷ ok_shadow_m2 ∷ ok_shadow_m3 ∷ ok_shadow_m4 ∷ ok_shadow_m5 ∷ ok_shadow_m6 ∷ ok_shadow_m7 ∷ ok_shadow_m8 ∷ ok_shadow_m9 ∷ ok_nested ∷ ok_nested_m0 ∷ ok_nested_m1 ∷ ok_nested_m2 ∷ ok_nested_m3 ∷ ok_nested_m4 ∷ ok_nested_m5 ∷ ok_nested_m6 ∷ ok_ne_lit ∷ ok_ne_lit_m0 ∷ ok_ne_lit_m1 ∷ ok_ne_lit_m2 ∷ ok_typed ∷ ok_typed_m0 ∷ ok_typed_m1 ∷ ok_typed_m2 ∷ ok_typed_m3 ∷ ok_typed_m4 ∷ ok_typed_m5 ∷ ok_typed_m6 ∷ ok_typed_m7 ∷ ok_typed_m8 ∷ ok_typed_m9 ∷ ok_typed_m10 ∷ []

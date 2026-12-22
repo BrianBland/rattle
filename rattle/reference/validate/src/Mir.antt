@@ -68,7 +68,7 @@ abbrev mutual
       elim (read locals test) [
         | ok (bool true) ↦ exec_body locals on_true
         | ok (bool false) ↦ exec_body locals on_false
-        | ok _ ↦ outside
+        | ok _ ↦ crashed
         | faulted ↦ crashed
         | unsupported ↦ outside ]
   exec_statement locals (return o) =
