@@ -2,9 +2,9 @@ schema: contributing-v1
 document: CONTRIBUTING
 title: Contributing to Open Rattle
 body:
-  intro: 'Open Rattle is a community fork of Anthropic''s Rattle that accepts contributions from people and from AI agents.
-    Upstream does not accept contributions, so this fork is where that work can land. We run it the way the Linux kernel is
-    run: everyone, maintainers included, sends changes for review, and a maintainer merges them.'
+  intro: 'Open Rattle is a community fork of Anthropic''s Rattle. Upstream does not accept contributions; this fork does, from
+    people and from AI agents. As in the Linux kernel, everyone, maintainers included, sends changes for review, and a maintainer
+    merges them. Your first pull request is welcome, and a mistake in it is fine: reviewers and checks will say what to change.'
   where-to-start:
     table:
     - you-want-to: Something small
@@ -22,20 +22,21 @@ body:
       go-to: '[SECURITY.yaml](SECURITY.yaml): privately, not in an issue'
   how-a-change-lands:
   - list:
-    - '**Talk first for anything large.** Comment on the issue, or open one. Say what you plan, so nobody else does the same
-      work. Designs that change the language, a target or the trusted base start as an [RFC](rfcs/README.md).'
-    - '**Work on a topic branch** in your fork, one topic per branch.'
-    - '**Open a pull request** against `main`. Fill in the template.'
-    - '**CI runs.** GitHub holds a first-time contributor''s run for approval; our merge bot ([automerge.yml](.github/workflows/automerge.yml))
+    - '**Talk first for anything large.** Comment on the issue, or open one, and say what you plan, so nobody does the same
+      work. A design that changes the language, a target or the trusted base starts as an [RFC](rfcs/README.md).'
+    - '**Work on a topic branch** in your fork, one topic per branch, and open a pull request against `main`. Fill in the
+      template.'
+    - '**CI runs.** GitHub holds a first-time contributor''s run for approval; the merge bot ([automerge.yml](.github/workflows/automerge.yml))
       approves it on its next run when the PR changes no workflow and no binary.'
-    - '**The bot merges what it can.** It runs on a schedule and checks each open PR. If the PR touches only open paths (the lines
-      in [CODEOWNERS](.github/CODEOWNERS) with no owner: docs, crates, tests, examples, `stack/`), both required checks pass
-      and the static checks in [automerge_gate.py](.github/scripts/automerge_gate.py) find nothing, it merges with a merge
-      commit. Otherwise it leaves one comment saying why, in plain words; run `python3 .github/scripts/automerge_gate.py
-      --explain` to see the reasons.'
+    - '**Your run may wait.** CI may say that your run waits for a free slot: nothing is wrong, it starts by itself. Pushing
+      again puts you at the back of the line. The slots are shared by everyone ([ci-budget.yaml](.github/ci-budget.yaml)).'
+    - '**The bot merges what it can.** If the PR touches only open paths (the lines in [CODEOWNERS](.github/CODEOWNERS) with
+      no owner: docs, crates, tests, examples, `stack/`), both required checks pass and [automerge_gate.py](.github/scripts/automerge_gate.py)
+      finds nothing, the bot merges it. Otherwise it leaves one comment saying why; `python3 .github/scripts/automerge_gate.py
+      --explain` prints the reasons.'
     - '**A maintainer lands the rest.** A PR that touches an owned path (the trusted base, `.github/`, `tools/`, the site,
-      root files) is reviewed and merged by a maintainer, who may fix it up first; you stay the author either way. Answer
-      review comments by changing the code or by explaining why not.'
+      root files) is reviewed and merged by a maintainer, who may fix it up first. You stay the author. Answer review comments
+      by changing the code or by saying why not.'
   - Nobody pushes to `main` directly, maintainers included.
   finding-and-claiming-work:
   - 'Labels follow Rust''s scheme, so you can filter for what suits you:'
@@ -55,12 +56,11 @@ body:
     - prefix: '`C-`'
       means: Category
       examples: '`C-tracking-issue`: a roadmap goal; the work happens in linked issues'
-  - 'To take an issue, comment `/claim` on it, as with Rust''s `@rustbot claim`. A bot assigns it to you, and nobody needs
-    to approve that. Comment `/release` if you stop, so someone else can pick it up. You can hold two claimed issues at a
-    time; finish or `/release` one to take another. Tracking issues can''t be claimed: claim one of their sub-issues. A claim
-    with no activity for 30 days is released automatically each Monday.'
+  - 'To take an issue, comment `/claim` on it, as with Rust''s `@rustbot claim`. A bot assigns it to you; nobody needs to
+    approve. Comment `/release` if you stop. You can hold two claimed issues at a time. Tracking issues can''t be claimed:
+    claim one of their sub-issues. A claim with no activity for 30 days is released automatically each Monday.'
   - 'Who reviews what is in [MAINTAINERS](MAINTAINERS), in the Linux kernel''s format. Areas marked `Orphan` or `Planned`
-    have nobody yet: contribute there for a while and you can add yourself as their maintainer.'
+    have nobody yet: contribute there for a while and you can add yourself.'
   the-rules:
     table:
     - rule: One logical change per PR, with tests or proofs
@@ -106,14 +106,15 @@ body:
     yourself is welcome but not needed. An agent never adds one.
   ai-agents-and-ai-assisted-work:
   - 'AI-written code, proofs, tests and docs are welcome. The repo ships [AGENTS.md](AGENTS.md) and [skills](skills) for that
-    purpose. What we ask is what the kernel asks: be open about the tool, and stand behind the result.'
-  - '**Say what helped.** Add an `Assisted-by: Harness (model)` trailer naming both the tool and the exact model, such as
+    purpose. We ask what the kernel asks: be open about the tool, and stand behind the result.'
+  - '**Say what helped.** Add an `Assisted-by: Harness (model)` trailer naming the tool and the exact model, such as
     `Assisted-by: Claude Code (claude-opus-5-5)` or `Assisted-by: Antigravity (gemini-4-neon)`, and tick the box in the
     PR template with the same text. A bare tool name ("Antigravity", "Cursor") or a model with no version ("Claude",
-    "Gemini") fails the trusted-base check, and so does an AI `Co-authored-by:` with no `Assisted-by:`. In the PR, say which parts the tool wrote, a summary of what you asked it, and how you tested the
-    result. Spelling fixes, autocomplete and formatters don''t need a note.'
-  - '**Understand it.** If you can''t explain a change in review, don''t submit it. Maintainers may close unexplained or bulk-generated
-    PRs without a detailed review, and may review AI-written changes with extra care.'
+    "Gemini") fails the trusted-base check, and so does an AI `Co-authored-by:` with no `Assisted-by:`. In the PR, say which
+    parts the tool wrote, what you asked it, and how you tested the result. Spelling fixes, autocomplete and formatters
+    need no note.'
+  - '**Understand it.** If you can''t explain a change in review, don''t submit it. Maintainers may close unexplained or
+    bulk-generated PRs without a detailed review.'
   - '**For agents fixing bugs**, follow these steps:'
   - list:
     - Read this file, AGENTS.md and the docs the task names, in full. Don't rely on keyword search alone.
@@ -132,15 +133,15 @@ body:
   checks-to-run-before-a-pr:
   - 'Two checks must pass before a PR can merge, by the bot or by a maintainer: `ci-ok` and `trusted-base` (below). `ci-ok`
     passes when the macOS build, the stack tests and the repository checks for the paths you changed passed. The Linux landing
-    gate, the platform builds, the cloud stack tests, the x86 run and the slow kernel run report separately and are advisory
-    until each has passed three times in a row (#5), so a green `ci-ok` does not mean they passed.'
+    gate, the platform builds, the cloud stack tests, the x86 run and the slow kernel run report separately and cannot block
+    a merge, so a green `ci-ok` does not mean they passed. The landing gate is its own workflow ([landing.yml](.github/workflows/landing.yml)):
+    it starts after the tests passed, and the bot asks for it before it merges a change to `antt/`.'
   - table:
     - change: AnTT
-      run: '`cd antt && ./devloop.sh --landing` (what CI runs, not yet a required check: #5); plain `./devloop.sh` for the
-        full gate'
+      run: '`cd antt && ./devloop.sh --landing` (what CI runs, over an hour); plain `./devloop.sh` for the full gate'
     - change: AnTT proofs or the standard library
       run: '`antt check` on the library you changed'
-    - change: Rattle compiler (x86-64 Linux only, takes hours)
+    - change: Rattle compiler (built on x86-64 Linux; takes hours)
       run: see [rattle/README.md](rattle/README.md#building-from-source)
     - change: Docs
       run: Every command and output you show must come from a real run
