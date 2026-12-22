@@ -63,7 +63,7 @@ def main(argv=None, client=None, out=None):
         out.write("\n")
     else:
         for f in found:
-            out.write(f"{f['kind']} #{f['number']} ({f['who']}): {f['title']}\n    touches {', '.join(f['shared'])}\n")
+            out.write(f"{f['kind']} #{f['number']} ({f['who']}): {rules.printable(f['title'])}\n    touches {rules.printable(', '.join(f['shared']))}\n")
         if not found:
             out.write("Nobody holds a task or has an open pull request on these paths.\n")
     return 0

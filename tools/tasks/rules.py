@@ -101,6 +101,11 @@ def strip_html_comments(text):
         at = b + 3
 
 
+def printable(text):
+    """Text of a stranger for a terminal: what could move its cursor or color it, or hide text, is shown as an escape."""
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii") for ch in str(text))
+
+
 def defang(text, limit=MAX_TITLE):
     """One line that cannot ping, link, close or hide anything when the bot repeats it."""
     t = re.sub(r"\s+", " ", str(text)).strip()
@@ -275,7 +280,7 @@ SIZES = ("small", "medium", "large")
 
 
 def digest(text):
-    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
 def parse_parts(rest, cfg):

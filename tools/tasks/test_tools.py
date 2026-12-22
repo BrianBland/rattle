@@ -89,6 +89,14 @@ class Free(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("No free task", text)
 
+    def test_a_title_cannot_steer_the_terminal(self):
+        g = self.g
+        g.add_issue("Fix \x1b]0;x\x07 it \u202e now", "")
+        out = io.StringIO()
+        free.main([], client=g.client(readonly=True), now=g.now, out=out)
+        self.assertIn("Fix \\x1b]0;x\\x07 it \\u202e now", out.getvalue())
+        self.assertTrue(out.getvalue().replace("\n", "").isprintable())
+
     def test_the_files_of_a_task_are_in_the_json(self):
         self.g.add_issue("T", "Files: a/, b.rs", ())
         self.assertEqual(json.loads(listing(self.g, "--json")[1])[0]["files"], ["a/", "b.rs"])
