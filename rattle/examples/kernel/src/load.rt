@@ -49,7 +49,7 @@ fn name_of(clause: &Clause) -> &str {
 
 /// The names of the definitions that serve the Kan rules in AnTT's kernels, which no declaration may take.
 fn is_taken_by_the_kernel(x: &str) -> bool {
-    x == "hcom:V" || x == "coe:V" || x == "hcom:fcom" || x == "coe:fcom"
+    x == "hcom:V" || x == "coe:V/along" || x == "coe:V/across" || x == "hcom:composite"
 }
 
 /// A name for a new item, which no other has.

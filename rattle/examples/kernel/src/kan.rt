@@ -1,13 +1,17 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `coe` and `hcom` (theory.md, section 7, and the Kan equations of P1, P3, P4 and P5; G1 and G2 of theory-data.md at plain declarations). Which rule
+//! `coe` and `hcom` (theory.md, section 7, and the Kan equations of P1, P3, P4 and P5; section 20 of theory-data.md at data), and `tcoe`. Which rule
 //! applies is read off the type in head form. Where a rule is not written yet, the answer is that the file is unsupported.
 
 use crate::cof::{clauses, conjunction, holds, same_dimension};
 use crate::eval::{Fields, Kernel};
+use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{Label, T, Term, app, at, bind, bind_outside, instantiate, instantiate_all, node, proj};
+use crate::signature::mentions;
+use crate::term::{
+    Label, T, Term, app, apply, at, at_levels, bind, bind_outside, free, instantiate, instantiate_all, node, proj, replace_free, unwind,
+};
 use crate::tree::BinderSort;
 
 fn coe(r: &T, s: &T, line: &T, t: &T) -> T {
@@ -19,7 +23,7 @@ fn hcom(r: &T, s: &T, a: &T, tubes: &[(T, T)], cap: &T) -> T {
 }
 
 /// `com r s (z. A) [φ ↦ z. t] b = hcom r s A[s] [φ ↦ z. coe z s (z. A) t] (coe r s (z. A) b)`.
-fn com(r: &T, s: &T, line: &T, tubes: &[(T, T)], cap: &T) -> T {
+pub fn com(r: &T, s: &T, line: &T, tubes: &[(T, T)], cap: &T) -> T {
     let z = node(Term::Bound(0));
     let mut moved = Vec::new();
     for tube in tubes {
@@ -44,22 +48,6 @@ fn reversed(xs: &[T]) -> Vec<T> {
     out
 }
 
-/// Whether the term, under so many binders, names one of the k variables that stand outside of those.
-fn mentions(t: &T, k: u32, inside: u32) -> bool {
-    if t.loose <= inside {
-        return false;
-    }
-    if let Term::Bound(i) = &t.term {
-        return *i < inside + k;
-    }
-    for part in crate::term::parts(t) {
-        if mentions(&part.0, k, inside + part.1) {
-            return true;
-        }
-    }
-    false
-}
-
 /// The projection of a field from each tube.
 fn projected(tubes: &[(T, T)], label: Label) -> Vec<(T, T)> {
     let mut out = Vec::new();
@@ -67,6 +55,45 @@ fn projected(tubes: &[(T, T)], label: Label) -> Vec<(T, T)> {
         out.push((tube.0.clone(), proj(&tube.1, label)));
     }
     out
+}
+
+/// A line of one sort's parameters.
+struct Line {
+    /// The line's dimension, a variable of the context
+    z: u32,
+    sort: u32,
+    levels: Vec<Level>,
+    /// In order. They name z
+    params: Vec<T>,
+}
+
+impl Line {
+    fn params_at(&self, r: &T) -> Vec<T> {
+        let mut out = Vec::new();
+        for param in &self.params {
+            // (z need not be the context's last variable, but nothing here names a later one)
+            out.push(instantiate(&bind(param, self.z), r));
+        }
+        out
+    }
+
+    /// The sort at the parameters of the stage r, and at these indices.
+    fn sort_at(&self, r: &T, indices: &[T]) -> T {
+        apply(&apply(&node(Term::Sort(self.sort, self.levels.clone())), &self.params_at(r)), indices)
+    }
+
+    /// `tcoe r s (z. X p) ⟨ē⟩ t`, which is a plain `coe` at a sort without indices (G5).
+    fn tcoe(&self, r: &T, s: &T, indices: &[T], t: &T) -> T {
+        let line = bind(&apply(&node(Term::Sort(self.sort, self.levels.clone())), &self.params), self.z);
+        if indices.len() == 0 {
+            return coe(r, s, &line, t);
+        }
+        node(Term::Tcoe(r.clone(), s.clone(), line, indices.to_vec(), t.clone()))
+    }
+}
+
+fn fcoe(r: &T, s: &T, line: &T, t: &T) -> T {
+    node(Term::Fcoe(r.clone(), s.clone(), line.clone(), t.clone()))
 }
 
 impl Kernel {
@@ -118,11 +145,11 @@ impl Kernel {
             for field in &record.fields {
                 values.push(proj(t, field.0));
             }
-            let values = self.coe_fields(r, s, &record, &values);
+            let values = self.coe_fields(mark, r, s, &record, &values);
             self.forget();
             return Ok(Some(record.literal(&values)));
         }
-        let answer = self.coe_data(r, s, &ty, t);
+        let answer = self.coe_data(mark, r, s, &ty, t);
         self.forget();
         answer
     }
@@ -172,10 +199,10 @@ impl Kernel {
         t
     }
 
-    /// Each field along its type at the earlier fields' fillers (`mcoe`). The dimension of the line is the context's last variable.
-    fn coe_fields(&mut self, r: &T, s: &T, telescope: &Fields, values: &[T]) -> Vec<T> {
-        let x = self.context.len() as u32 - 1;
-        let z = crate::term::free(x as usize);
+    /// Each field along its type at the earlier fields' fillers (`mcoe`). The telescope is at the line's dimension, the variable x of the context, which
+    /// the values do not name.
+    fn coe_fields(&self, x: u32, r: &T, s: &T, telescope: &Fields, values: &[T]) -> Vec<T> {
+        let z = free(x as usize);
         let mut fillers = Vec::new();
         let mut out = Vec::new();
         for k in 0..values.len() {
@@ -269,34 +296,168 @@ impl Kernel {
     }
 
     /// The fields of the constructor c at a sort with these levels and arguments.
-    fn constructor_telescope(&self, c: u32, levels: &[crate::level::Level], arguments: &[T]) -> Fields {
+    fn constructor_telescope(&self, c: u32, levels: &[Level], arguments: &[T]) -> Fields {
         let constructor = &self.constructors[c as usize];
         let mut fields = Vec::new();
         for field in &constructor.fields {
-            fields.push((0, crate::term::at_levels(&field.ty, levels)));
+            fields.push((0, at_levels(&field.ty, levels)));
         }
         let params = self.data_of(constructor.sort).params;
         Fields { fields, outside: reversed(&arguments[0..params]) }
     }
 
-    /// G2 without a face: `coe r s (z. X p) (c x̄) = c (mcoe x̄)`, and the identity where the declaration has no parameter. The type is at the line's
-    /// dimension, the context's last variable.
-    fn coe_data(&mut self, r: &T, s: &T, ty: &T, t: &T) -> Result<Option<T>, Fault> {
+    /// The indices of a sort at the stage r of the line, moved to the stage s.
+    fn coe_indices(&self, line: &Line, r: &T, s: &T, indices: &[T]) -> Vec<T> {
+        let mut fields = Vec::new();
+        for index in &self.sorts[line.sort as usize].indices {
+            fields.push((0, at_levels(index, &line.levels)));
+        }
+        self.coe_fields(line.z, r, s, &Fields { fields, outside: reversed(&line.params) }, indices)
+    }
+
+    /// `coe r s (z. X p δ) t`, where the type is given at the dimension z, the context's last variable.
+    fn coe_data(&mut self, z: u32, r: &T, s: &T, ty: &T, t: &T) -> Result<Option<T>, Fault> {
         let Some((sort, levels, arguments)) = self.sort_instance(ty) else {
             return Ok(None);
         };
-        if !self.data_of(sort).is_plain {
-            return Err(Fault::Unsupported("data-coercion"));
-        }
-        if self.data_of(sort).params == 0 {
+        // G3
+        if self.data_of(sort).is_closed {
             return Ok(Some(t.clone()));
         }
+        let np = self.data_of(sort).params;
+        let line = Line { z, sort, levels, params: arguments[0..np].to_vec() };
+        let indices = &arguments[np..arguments.len()];
+        if indices.len() == 0 {
+            return self.coe_total(&line, r, s, &[], t);
+        }
+        // G4
+        let x = self.context.len() as u32;
+        let stage = self.assume_dimension();
+        let mut start = Vec::new();
+        let mut here = Vec::new();
+        for index in indices {
+            start.push(replace_free(index, z, r));
+            here.push(replace_free(index, z, &stage));
+        }
+        let along = bind(&line.sort_at(s, &self.coe_indices(&line, &stage, s, &here)), x);
+        self.forget();
+        Ok(Some(fcoe(r, s, &along, &line.tcoe(r, s, &start, t))))
+    }
+
+    /// The line of a `tcoe` at a new dimension, the context's last variable.
+    fn line_of(&mut self, line: &T) -> Line {
+        let z = self.context.len() as u32;
+        let x = self.assume_dimension();
+        let (head, params) = unwind(&instantiate(line, &x));
+        match &head.term {
+            Term::Sort(sort, levels) => Line { z, sort: *sort, levels: levels.clone(), params },
+            _ => panic!("the line of a `tcoe` is no sort's"),
+        }
+    }
+
+    /// N6: the type of `tcoe r s (z. X p) ⟨ē⟩ t`.
+    pub fn tcoe_type(&mut self, r: &T, s: &T, line: &T, indices: &[T]) -> T {
+        let line = self.line_of(line);
+        let ty = line.sort_at(s, &self.coe_indices(&line, r, s, indices));
+        self.forget();
+        ty
+    }
+
+    pub fn tcoe_step(&mut self, r: &T, s: &T, line: &T, indices: &[T], t: &T) -> Result<Option<T>, Fault> {
+        if same_dimension(&self.assumed, r, s) {
+            return Ok(Some(t.clone()));
+        }
+        let line = self.line_of(line);
+        let answer = self.coe_total(&line, r, s, indices, t);
+        self.forget();
+        answer
+    }
+
+    /// G6, G7 and G8: `tcoe` at what is composed or coerced formally, and at a constructor. At a sort without indices it is `coe`.
+    fn coe_total(&mut self, line: &Line, r: &T, s: &T, indices: &[T], t: &T) -> Result<Option<T>, Fault> {
         let t = self.whnf(t)?;
-        let Term::Con(c, fields) = &t.term else {
-            return Ok(None);
+        match &t.term {
+            Term::Hcom(u, v, _, tubes, cap) if !self.data_of(line.sort).is_plain => {
+                let ty = line.sort_at(s, &self.coe_indices(line, r, s, indices));
+                let mut moved = Vec::new();
+                for tube in tubes {
+                    moved.push((tube.0.clone(), line.tcoe(r, s, indices, &tube.1)));
+                }
+                Ok(Some(hcom(u, v, &ty, &moved, &line.tcoe(r, s, indices, cap))))
+            }
+            Term::Fcoe(u, v, along, inner) => {
+                let along = self.indices_along(along)?;
+                let x = self.context.len() as u32;
+                let w = self.assume_dimension();
+                let mut start = Vec::new();
+                let mut here = Vec::new();
+                for index in &along {
+                    start.push(instantiate(index, u));
+                    here.push(instantiate(index, &w));
+                }
+                let moved = bind(&line.sort_at(s, &self.coe_indices(line, r, s, &here)), x);
+                self.forget();
+                Ok(Some(fcoe(u, v, &moved, &line.tcoe(r, s, &start, inner))))
+            }
+            Term::Con(c, fields) => Ok(Some(self.coe_constructor(line, r, s, indices, *c, fields, &[]))),
+            _ => {
+                let Some((c, _, arguments)) = self.path_constructor(&t) else {
+                    return Ok(None);
+                };
+                let np = line.params.len();
+                let dimensions = np + self.constructors[c as usize].fields.len();
+                let rs = &arguments[dimensions..arguments.len()];
+                Ok(Some(self.coe_constructor(line, r, s, indices, c, &arguments[np..dimensions], rs)))
+            }
+        }
+    }
+
+    /// G8. The constructor is built again from its fields at s, taken back to the index that is asked for, and put right where a face holds.
+    fn coe_constructor(&mut self, line: &Line, r: &T, s: &T, indices: &[T], c: u32, fields: &[T], rs: &[T]) -> T {
+        let telescope = self.constructor_telescope(c, &line.levels, &line.params);
+        let mut at_s = self.coe_fields(line.z, r, s, &telescope, fields);
+        let built = if rs.len() == 0 {
+            node(Term::Con(c, at_s))
+        } else {
+            for x in rs {
+                at_s.push(x.clone());
+            }
+            apply(&apply(&node(Term::PathCon(c, line.levels.clone())), &line.params_at(s)), &at_s)
         };
-        let telescope = self.constructor_telescope(*c, &levels, &arguments);
-        Ok(Some(node(Term::Con(*c, self.coe_fields(r, s, &telescope, fields)))))
+        let faces = self.constructors[c as usize].faces.clone();
+        if indices.len() == 0 && faces.len() == 0 {
+            return built;
+        }
+        // the stage y
+        let x = self.context.len() as u32;
+        let y = self.assume_dimension();
+        let mut values = reversed(&self.coe_fields(line.z, r, &y, &telescope, fields));
+        for param in reversed(&line.params_at(&y)) {
+            values.push(param);
+        }
+        let target = self.target_of(c, &line.levels, &values);
+        let along = bind(&line.sort_at(s, &self.coe_indices(line, &y, s, &target)), x);
+        let is_indexed = indices.len() > 0;
+        let core = if is_indexed { fcoe(s, r, &along, &built) } else { built };
+        if faces.len() == 0 {
+            self.forget();
+            return core;
+        }
+        let mut all = reversed(rs);
+        for v in values {
+            all.push(v);
+        }
+        let mut tubes = Vec::new();
+        for face in &faces {
+            let mut side = line.tcoe(&y, s, &target, &instantiate_all(&at_levels(&face.1, &line.levels), &all));
+            if is_indexed {
+                side = fcoe(&y, r, &along, &side);
+            }
+            tubes.push((instantiate_all(&face.0, &all), bind(&side, x)));
+        }
+        self.forget();
+        let ty = line.sort_at(s, &self.coe_indices(line, r, s, indices));
+        hcom(s, r, &ty, &tubes, &core)
     }
 
     /// G1 at a plain declaration: if the cap and every tube are the constructor c, so is the composite.
@@ -304,8 +465,9 @@ impl Kernel {
         let Some((sort, levels, arguments)) = self.sort_instance(ty) else {
             return Ok(None);
         };
+        // G2: elsewhere the composite is a value
         if !self.data_of(sort).is_plain {
-            return Err(Fault::Unsupported("data-composition"));
+            return Ok(None);
         }
         let cap = self.whnf(cap)?;
         let Term::Con(c, caps) = &cap.term else {

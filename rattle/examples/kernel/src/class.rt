@@ -7,7 +7,7 @@
 use crate::eval::Kernel;
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{T, Term};
+use crate::term::{T, Term, unwind};
 use crate::tree::BinderSort;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -196,10 +196,27 @@ impl Kernel {
                 }
                 Ok(())
             }
-            Term::Coe(r, s, line, t) => {
+            Term::Coe(r, s, line, t) | Term::Fcoe(r, s, line, t) => {
                 self.walk(binders, r, Place::Dimension)?;
                 self.walk(binders, s, Place::Dimension)?;
                 self.walk_under(binders, Class::Dimension, 1, line, Place::Term)?;
+                self.walk(binders, t, Place::Term)
+            }
+            Term::Tcoe(r, s, line, indices, t) => {
+                self.walk(binders, r, Place::Dimension)?;
+                self.walk(binders, s, Place::Dimension)?;
+                // the line is the name of a sort, applied to terms
+                let (head, params) = unwind(line);
+                if !matches!(&head.term, Term::Sort(_, _)) {
+                    return Err(ILL_SORTED);
+                }
+                self.walk_under(binders, Class::Dimension, 1, &head, Place::Term)?;
+                for param in &params {
+                    self.walk_under(binders, Class::Dimension, 1, param, Place::Term)?;
+                }
+                for index in indices {
+                    self.walk(binders, index, Place::Term)?;
+                }
                 self.walk(binders, t, Place::Term)
             }
             Term::Hcom(r, s, a, tubes, cap) => {
@@ -219,6 +236,12 @@ impl Kernel {
                     return Err(Fault::No("UnknownData"));
                 }
                 self.at_arity(self.data_of(*s).levels, levels)
+            }
+            Term::PathCon(c, levels) => {
+                if *c as usize >= self.constructors.len() {
+                    return Err(Fault::No("UnknownData"));
+                }
+                self.at_arity(self.data_of(self.constructors[*c as usize].sort).levels, levels)
             }
             Term::Elim(s, levels) => self.at_arity(self.data_of(*s).levels + 1, levels),
             Term::Type(_) => Ok(()),

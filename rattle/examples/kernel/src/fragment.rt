@@ -14,16 +14,6 @@ fn faces(rows: &[(Raw, Raw)]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Whether a constructor's type ends in a face, or a dimension is among its fields.
-fn has_dimensions(t: &Raw) -> bool {
-    match t {
-        Raw::Pi(_, a, b) | Raw::Pis(_, a, b) => **a == Raw::I || has_dimensions(b),
-        Raw::Paren(t) => has_dimensions(t),
-        Raw::SubTy(_, _, _) | Raw::Sys(_) => true,
-        _ => false,
-    }
-}
-
 /// Why the text is outside of the fragment, if it is.
 fn term(t: &Raw) -> Result<(), &'static str> {
     match t {
@@ -68,10 +58,19 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             }
             Ok(())
         }
-        Raw::Coe(r, s, _, line, t) => {
+        Raw::Coe(r, s, _, line, t) | Raw::FCoe(r, s, _, line, t) => {
             term(r)?;
             term(s)?;
             term(line)?;
+            term(t)
+        }
+        Raw::TCoe(r, s, _, line, indices, t) => {
+            term(r)?;
+            term(s)?;
+            term(line)?;
+            for index in indices {
+                term(index)?;
+            }
             term(t)
         }
         Raw::HCom(r, s, a, tubes, cap) => {
@@ -85,7 +84,6 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             term(cap)
         }
         Raw::CofSym(_) => Err("symbol"),
-        Raw::FCoe(_, _, _, _, _) | Raw::TCoe(_, _, _, _, _, _) => Err("data-coercion"),
         Raw::V(_) | Raw::VIn(_) | Raw::VProj(_) => Err("V-type"),
         Raw::Box(_, _, _, _, _) | Raw::Cap(_, _, _, _, _) => Err("composite"),
         Raw::Lit(_) => Err("native-literal"),
@@ -105,21 +103,11 @@ fn declaration(d: &DataClause) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn data(d: &DataClause) -> Result<(), &'static str> {
-    for constructor in &d.constructors {
-        if has_dimensions(&constructor.1) {
-            return Err("path-constructor");
-        }
-    }
-    declaration(d)
-}
-
 /// An axiom is let through if it is among those that the caller allows by name.
 fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
     match c {
         Clause::Sig(_, _, t) | Clause::Def(_, t) => term(t),
-        Clause::Record(d) => declaration(d),
-        Clause::Data(d) => data(d),
+        Clause::Record(d) | Clause::Data(d) => declaration(d),
         Clause::Sealed(_, _, _) => Err("sealed"),
         Clause::Symbol(_, _) => Err("symbol"),
         Clause::Axiom(x, _, t) => {

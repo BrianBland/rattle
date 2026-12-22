@@ -8,7 +8,7 @@ use crate::conv::{rows_at, tubes_at};
 use crate::eval::{Fields, Kernel, under_dimensions};
 use crate::level::{self, Level};
 use crate::scope::Fault;
-use crate::term::{Label, T, Term, at_levels, instantiate, instantiate_all, node, replace_free, universe};
+use crate::term::{Label, T, Term, apply, at_levels, instantiate, instantiate_all, node, replace_free, universe, unwind};
 use crate::tree::BinderSort;
 
 pub fn distinct(labels: &[(Label, T)]) -> bool {
@@ -23,6 +23,15 @@ pub fn distinct(labels: &[(Label, T)]) -> bool {
 }
 
 impl Kernel {
+    /// 0, 1 or a variable of 𝕀.
+    pub fn is_dimension(&self, r: &T) -> bool {
+        match &r.term {
+            Term::Zero | Term::One => true,
+            Term::Free(i) => matches!(&self.context[*i as usize].ty.term, Term::Interval),
+            _ => false,
+        }
+    }
+
     /// The level of a type, which is Kan.
     pub fn is_type(&mut self, t: &T) -> Result<Level, Fault> {
         match self.sort_of(t)? {
@@ -159,7 +168,7 @@ impl Kernel {
     }
 
     /// L1 to L3 without the cover: each component has the type under its face, and they agree.
-    fn check_partial(&mut self, rows: &[(T, T)], ty: &T) -> Result<(), Fault> {
+    pub fn check_partial(&mut self, rows: &[(T, T)], ty: &T) -> Result<(), Fault> {
         for row in rows {
             self.check_under(&row.0, &row.1, ty)?;
         }
@@ -170,8 +179,7 @@ impl Kernel {
     fn check_argument(&mut self, x: &T, domain: &T) -> Result<(), Fault> {
         match &domain.term {
             Term::Interval => match &x.term {
-                Term::Zero | Term::One => Ok(()),
-                Term::Free(i) if matches!(&self.context[*i as usize].ty.term, Term::Interval) => Ok(()),
+                _ if self.is_dimension(x) => Ok(()),
                 _ => Err(Fault::No("ExpectedDimension")),
             },
             Term::Cofibration => match &x.term {
@@ -261,7 +269,13 @@ impl Kernel {
             Term::Def(d, levels) => Ok(at_levels(&self.definitions[*d as usize].ty, levels)),
             Term::Record(r, levels) => Ok(at_levels(&self.records[*r as usize].ty, levels)),
             Term::Sort(s, levels) => Ok(at_levels(&self.sorts[*s as usize].ty, levels)),
-            Term::Elim(s, levels) => Ok(at_levels(&self.sorts[*s as usize].eliminator, levels)),
+            Term::Elim(s, levels) => Ok(self.eliminator_type(*s, levels)),
+            Term::PathCon(c, levels) => match self.path_constructor_type(*c, levels) {
+                Some(ty) => Ok(ty),
+                None => Err(Fault::No("CannotInfer")),
+            },
+            Term::Fcoe(r, s, line, t) => self.infer_fcoe(r, s, line, t),
+            Term::Tcoe(r, s, line, indices, t) => self.infer_tcoe(r, s, line, indices, t),
             Term::Ext(n, family, rows) => self.infer_ext(*n, family, rows),
             Term::At(e, rs) => {
                 let ty = self.infer(e)?;
@@ -296,6 +310,60 @@ impl Kernel {
             Term::Eq(_, _) | Term::And(_, _) | Term::Or(_, _) | Term::Top | Term::Bot => Err(Fault::No("ExpectedCofibration")),
             _ => Err(Fault::No("CannotInfer")),
         }
+    }
+
+    /// N5: the parameters stand still along the line, and the sort has an index.
+    fn infer_fcoe(&mut self, r: &T, s: &T, line: &T, t: &T) -> Result<T, Fault> {
+        let z = self.assume_dimension();
+        let along = instantiate(line, &z);
+        let _ = self.is_type(&along)?;
+        let along = self.whnf(&along)?;
+        let start = instantiate(line, r);
+        let at_r = self.whnf(&start)?;
+        let (Some((sort, levels, arguments)), Some((_, _, first))) = (self.sort_instance(&along), self.sort_instance(&at_r)) else {
+            return Err(Fault::No("ExpectedDataType"));
+        };
+        let np = self.data_of(sort).params;
+        if arguments.len() == np {
+            return Err(Fault::No("ExpectedDataType"));
+        }
+        // (the sort's constant at two lists of parameters, whose type goes through them one by one)
+        let head = node(Term::Sort(sort, levels));
+        if !self.equal_types(&apply(&head, &arguments[0..np]), &apply(&head, &first[0..np]))? {
+            return Err(Fault::No("TypeMismatch"));
+        }
+        self.forget();
+        self.check(t, &start)?;
+        Ok(instantiate(line, s))
+    }
+
+    /// N6. The walk of class.rt has made sure that the line is a sort's name, applied.
+    fn infer_tcoe(&mut self, r: &T, s: &T, line: &T, indices: &[T], t: &T) -> Result<T, Fault> {
+        let (head, params) = unwind(line);
+        let Term::Sort(sort, levels) = &head.term else {
+            return Err(Fault::No("ExpectedDataType"));
+        };
+        let telescope = self.sorts[*sort as usize].indices.clone();
+        if params.len() != self.data_of(*sort).params || telescope.len() == 0 {
+            return Err(Fault::No("ExpectedDataType"));
+        }
+        let z = self.assume_dimension();
+        let _ = self.infer(&instantiate(line, &z))?;
+        self.forget();
+        if indices.len() != telescope.len() {
+            return Err(Fault::No("IndexMismatch"));
+        }
+        let start = instantiate(line, r);
+        let mut values = Vec::new();
+        for param in unwind(&start).1 {
+            values.insert(0, param);
+        }
+        for k in 0..indices.len() {
+            self.check(&indices[k], &instantiate_all(&at_levels(&telescope[k], levels), &values))?;
+            values.insert(0, indices[k].clone());
+        }
+        self.check(t, &apply(&start, indices))?;
+        Ok(self.tcoe_type(r, s, line, indices))
     }
 
     /// P4.1. The faces are formed from the type's own dimensions alone, and each can hold.

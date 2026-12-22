@@ -8,7 +8,7 @@ use crate::cof::{clauses, cover, equivalent, same_dimension};
 use crate::eval::{Kernel, under_dimensions};
 use crate::level::Level;
 use crate::scope::Fault;
-use crate::term::{T, Term, app, at, at_levels, instantiate, node, proj};
+use crate::term::{T, Term, app, apply, at, at_levels, instantiate, node, proj};
 use std::rc::Rc;
 
 fn same_levels(a: &[Level], b: &[Level]) -> bool {
@@ -290,8 +290,9 @@ impl Kernel {
                 Ok(Some(at_levels(&self.sorts[*s as usize].ty, ls)))
             }
             (Term::Elim(s, ls), Term::Elim(q, ks)) if s == q && same_levels(ls, ks) => {
-                Ok(Some(at_levels(&self.sorts[*s as usize].eliminator, ls)))
+                Ok(Some(self.eliminator_type(*s, ls)))
             }
+            (Term::PathCon(c, ls), Term::PathCon(d, ks)) if c == d && same_levels(ls, ks) => Ok(self.path_constructor_type(*c, ls)),
             (Term::App(f, x), Term::App(g, y)) => {
                 let Some(ty) = self.equal_stuck(f, g)? else {
                     return Ok(None);
@@ -331,7 +332,7 @@ impl Kernel {
                 let ty = self.whnf(&ty)?;
                 Ok(self.type_of_elimination(a, &ty))
             }
-            (Term::Coe(r, s, line, t), Term::Coe(r1, s1, line1, t1)) => {
+            (Term::Coe(r, s, line, t), Term::Coe(r1, s1, line1, t1)) | (Term::Fcoe(r, s, line, t), Term::Fcoe(r1, s1, line1, t1)) => {
                 if !same_dimension(&self.assumed, r, r1) || !same_dimension(&self.assumed, s, s1) {
                     return Ok(None);
                 }
@@ -342,6 +343,20 @@ impl Kernel {
                     return Ok(None);
                 }
                 Ok(Some(instantiate(line, s)))
+            }
+            (Term::Tcoe(r, s, line, indices, t), Term::Tcoe(r1, s1, line1, indices1, t1)) => {
+                if !same_dimension(&self.assumed, r, r1) || !same_dimension(&self.assumed, s, s1) {
+                    return Ok(None);
+                }
+                let z = self.assume_dimension();
+                let same = self.equal_types(&instantiate(line, &z), &instantiate(line1, &z))?;
+                self.forget();
+                let start = apply(&instantiate(line, r), indices);
+                // (two instances of one sort at these parameters are equal if and only if the indices are)
+                if !same || !self.equal_types(&start, &apply(&instantiate(line, r), indices1))? || !self.equal(&start, t, t1)? {
+                    return Ok(None);
+                }
+                Ok(Some(self.tcoe_type(r, s, line, indices)))
             }
             (Term::Hcom(r, s, ty, tubes, cap), Term::Hcom(r1, s1, ty1, tubes1, cap1)) => {
                 if !same_dimension(&self.assumed, r, r1) || !same_dimension(&self.assumed, s, s1) {

@@ -5,6 +5,7 @@
 
 #![dialect(Rust)]
 
+mod boundary;
 mod characters;
 mod check;
 mod class;

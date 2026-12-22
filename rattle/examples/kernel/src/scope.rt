@@ -29,7 +29,8 @@ pub enum Named {
 pub struct KnownConstructor {
     pub id: u32,
     pub sort: u32,
-    pub fields: usize,
+    /// How many it has, if it has no dimension: one that has is a constant, which is applied like any other
+    pub fields: Option<usize>,
 }
 
 /// The data declaration that is being read. Its sorts are bound outside of its parameters, and so can be shadowed.
@@ -260,16 +261,18 @@ impl<'a> Scope<'a> {
 
     /// An application, with its arguments the last first: a constructor takes exactly its fields.
     fn spine(&mut self, head: &Raw, backward: &[&Raw]) -> Result<T, Fault> {
+        let no_levels: &[RawLevel] = &[];
         let (constructor, levels) = match head {
-            Raw::Var(x, past) => (self.bare(x, *past)?, 0),
-            Raw::Inst(x, past, ls) => (self.bare(x, *past)?, ls.len()),
+            Raw::Var(x, past) => (self.bare(x, *past)?, no_levels),
+            Raw::Inst(x, past, ls) => (self.bare(x, *past)?, &ls[..]),
             Raw::Proj(t, c, ls) => match &**t {
-                Raw::Var(x, past) => (self.qualified(x, *past, c)?, ls.len()),
-                _ => (None, 0),
+                Raw::Var(x, past) => (self.qualified(x, *past, c)?, &ls[..]),
+                _ => (None, no_levels),
             },
-            _ => (None, 0),
+            _ => (None, no_levels),
         };
         let mut f = match constructor {
+            Some(c) if c.fields.is_none() => Some(node(Term::PathCon(c.id, self.levels(levels)?))),
             Some(_) => None,
             None => Some(self.form(head)?),
         };
@@ -283,7 +286,7 @@ impl<'a> Scope<'a> {
         }
         match (f, constructor) {
             (Some(t), _) => Ok(t),
-            (None, Some(c)) if levels == 0 && arguments.len() == c.fields => Ok(node(Term::Con(c.id, arguments))),
+            (None, Some(c)) if levels.len() == 0 && c.fields == Some(arguments.len()) => Ok(node(Term::Con(c.id, arguments))),
             _ => Err(Fault::No("Parse")),
         }
     }
@@ -470,6 +473,23 @@ impl<'a> Scope<'a> {
                 let s = self.term(s)?;
                 let line = self.under(x, line)?;
                 node(Term::Coe(r, s, line, self.term(t)?))
+            }
+            Raw::FCoe(r, s, x, line, t) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let line = self.under(x, line)?;
+                node(Term::Fcoe(r, s, line, self.term(t)?))
+            }
+            Raw::TCoe(r, s, x, line, indices, t) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let line = self.under(x, line)?;
+                let t = self.term(t)?;
+                let mut out = Vec::new();
+                for index in indices {
+                    out.push(self.term(index)?);
+                }
+                node(Term::Tcoe(r, s, line, out, t))
             }
             Raw::HCom(r, s, a, tubes, cap) => {
                 let r = self.term(r)?;

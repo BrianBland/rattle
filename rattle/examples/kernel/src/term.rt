@@ -47,6 +47,8 @@ pub enum Term {
     Sort(u32, Vec<Level>),
     /// A constructor with all of its fields. Its type gives the levels and the parameters
     Con(u32, Vec<T>),
+    /// A constructor with dimensions, a constant that is applied to the parameters, the fields and the dimensions
+    PathCon(u32, Vec<Level>),
     /// A sort's eliminator, with the motives' level as its last level
     Elim(u32, Vec<Level>),
     /// The ends of the interval
@@ -79,6 +81,10 @@ pub enum Term {
     At(T, Vec<T>),
     /// r, s, the line under its dimension, and the term
     Coe(T, T, T, T),
+    /// `fcoe`, the formal coercion between indices, with the same parts
+    Fcoe(T, T, T, T),
+    /// `tcoe`: r, s, a sort at the parameters under the dimension, the indices at r, and the term
+    Tcoe(T, T, T, Vec<T>, T),
     /// r, s, the type, the tubes, each under its dimension, and the cap
     Hcom(T, T, T, Vec<(T, T)>, T),
 }
@@ -168,10 +174,19 @@ pub fn node(term: Term) -> T {
                 facts.child(r, 0);
             }
         }
-        Term::Coe(r, s, line, t) => {
+        Term::Coe(r, s, line, t) | Term::Fcoe(r, s, line, t) => {
             facts.child(r, 0);
             facts.child(s, 0);
             facts.child(line, 1);
+            facts.child(t, 0);
+        }
+        Term::Tcoe(r, s, line, indices, t) => {
+            facts.child(r, 0);
+            facts.child(s, 0);
+            facts.child(line, 1);
+            for index in indices {
+                facts.child(index, 0);
+            }
             facts.child(t, 0);
         }
         Term::Hcom(r, s, a, tubes, cap) => {
@@ -181,7 +196,7 @@ pub fn node(term: Term) -> T {
             facts.rows(tubes, 0, 1);
             facts.child(cap, 0);
         }
-        Term::Def(_, ls) | Term::Record(_, ls) | Term::Sort(_, ls) | Term::Elim(_, ls) => facts.levels(ls),
+        Term::Def(_, ls) | Term::Record(_, ls) | Term::Sort(_, ls) | Term::PathCon(_, ls) | Term::Elim(_, ls) => facts.levels(ls),
         Term::Con(_, fields) => {
             for field in fields {
                 facts.child(field, 0);
@@ -304,6 +319,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Def(d, ls) => Term::Def(*d, put_levels(put, ls)),
         Term::Record(r, ls) => Term::Record(*r, put_levels(put, ls)),
         Term::Sort(s, ls) => Term::Sort(*s, put_levels(put, ls)),
+        Term::PathCon(c, ls) => Term::PathCon(*c, put_levels(put, ls)),
         Term::Elim(s, ls) => Term::Elim(*s, put_levels(put, ls)),
         Term::Con(c, fields) => Term::Con(*c, walk_all(put, fields, depth)),
         // these have no variable and no level, so they are unchanged
@@ -323,6 +339,16 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Coe(r, s, line, t) => {
             Term::Coe(walk(put, r, depth), walk(put, s, depth), walk(put, line, depth + 1), walk(put, t, depth))
         }
+        Term::Fcoe(r, s, line, t) => {
+            Term::Fcoe(walk(put, r, depth), walk(put, s, depth), walk(put, line, depth + 1), walk(put, t, depth))
+        }
+        Term::Tcoe(r, s, line, indices, t) => Term::Tcoe(
+            walk(put, r, depth),
+            walk(put, s, depth),
+            walk(put, line, depth + 1),
+            walk_all(put, indices, depth),
+            walk(put, t, depth),
+        ),
         Term::Hcom(r, s, a, tubes, cap) => Term::Hcom(
             walk(put, r, depth),
             walk(put, s, depth),
@@ -401,7 +427,8 @@ fn rows_of(rows: &[(T, T)], outside: u32, inside: u32, out: &mut Vec<(T, u32)>) 
 pub fn parts(t: &T) -> Vec<(T, u32)> {
     let mut out = Vec::new();
     match &t.term {
-        Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) | Term::Elim(_, _) => {}
+        Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) => {}
+        Term::PathCon(_, _) | Term::Elim(_, _) => {}
         Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => {}
         Term::Pi(a, b) => {
             out.push((a.clone(), 0));
@@ -428,10 +455,19 @@ pub fn parts(t: &T) -> Vec<(T, u32)> {
                 out.push((r.clone(), 0));
             }
         }
-        Term::Coe(r, s, line, t) => {
+        Term::Coe(r, s, line, t) | Term::Fcoe(r, s, line, t) => {
             out.push((r.clone(), 0));
             out.push((s.clone(), 0));
             out.push((line.clone(), 1));
+            out.push((t.clone(), 0));
+        }
+        Term::Tcoe(r, s, line, indices, t) => {
+            out.push((r.clone(), 0));
+            out.push((s.clone(), 0));
+            out.push((line.clone(), 1));
+            for index in indices {
+                out.push((index.clone(), 0));
+            }
             out.push((t.clone(), 0));
         }
         Term::Hcom(r, s, a, tubes, cap) => {

@@ -3,7 +3,7 @@
 
 //! What the rules are read against: the items that were admitted, and the context. And evaluation, by plain substitution.
 
-use crate::cof::{Atom, holds};
+use crate::cof::{Atom, holds, same_dimension};
 use crate::data::{DataType, Sort};
 use crate::level::Level;
 use crate::scope::Fault;
@@ -193,14 +193,18 @@ impl Kernel {
                 let n = self.eliminator_arguments(*sort);
                 if arguments.len() >= n {
                     let last = self.whnf_core(&arguments[n - 1])?;
-                    if let Term::Con(c, fields) = &last.term {
-                        let value = self.eliminate(*sort, levels, &arguments[0..n], *c, fields);
+                    if let Some(value) = self.eliminate(*sort, levels, &arguments[0..n], &last)? {
                         return Ok(Ok(apply(&value, &arguments[n..arguments.len()])));
                     }
                     if !Rc::ptr_eq(&last, &arguments[n - 1]) {
                         arguments[n - 1] = last;
                         return Ok(Err(apply(&head, &arguments)));
                     }
+                }
+            }
+            Term::PathCon(_, _) => {
+                if let Some(value) = self.on_constructor_face(t) {
+                    return Ok(Ok(value));
                 }
             }
             _ => {}
@@ -215,8 +219,10 @@ impl Kernel {
             Term::Def(d, ls) => Some(at_levels(&self.definitions[*d as usize].ty, ls)),
             Term::Record(r, ls) => Some(at_levels(&self.records[*r as usize].ty, ls)),
             Term::Sort(s, ls) => Some(at_levels(&self.sorts[*s as usize].ty, ls)),
-            Term::Elim(s, ls) => Some(at_levels(&self.sorts[*s as usize].eliminator, ls)),
-            Term::Coe(_, s, line, _) => Some(instantiate(line, s)),
+            Term::Elim(s, ls) => Some(self.eliminator_type(*s, ls)),
+            Term::PathCon(c, ls) => self.path_constructor_type(*c, ls),
+            Term::Tcoe(r, s, line, indices, _) => Some(self.tcoe_type(r, s, line, indices)),
+            Term::Coe(_, s, line, _) | Term::Fcoe(_, s, line, _) => Some(instantiate(line, s)),
             Term::Hcom(_, _, a, _, _) => Some(a.clone()),
             Term::App(f, _) | Term::Proj(f, _) | Term::At(f, _) | Term::Out(f) => {
                 let Some(ty) = self.type_of(f)? else {
@@ -333,6 +339,11 @@ impl Kernel {
                     }
                 }
                 Term::Coe(r, s, line, u) => match self.coe_step(r, s, line, u)? {
+                    Some(next) => next,
+                    None => return Ok(t.clone()),
+                },
+                Term::Fcoe(r, s, _, u) if same_dimension(&self.assumed, r, s) => u.clone(),
+                Term::Tcoe(r, s, line, indices, u) => match self.tcoe_step(r, s, line, indices, u)? {
                     Some(next) => next,
                     None => return Ok(t.clone()),
                 },
