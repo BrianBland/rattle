@@ -110,7 +110,7 @@ def free_tasks(client, cfg, now, area=None, size=None, newcomer=False, with_bloc
 
 def line(v):
     where = ",".join(v["area"]) or "-"
-    return f"#{v['number']:<5} {v['size'] or '-':<7} {where:<10} {v['title']}" + (" [blocked]" if v.get("blocked_by") else "")
+    return f"#{v['number']:<5} {v['size'] or '-':<7} {where:<10} {rules.printable(v['title'])}" + (" [blocked]" if v.get("blocked_by") else "")
 
 
 def main(argv=None, client=None, now=None, out=None):
