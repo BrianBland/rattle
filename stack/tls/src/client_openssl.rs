@@ -179,7 +179,7 @@ fn live(ask_for_retry: bool, groups: Option<&str>) {
 
     // `s_server` binds port 0 itself and prints `ACCEPT 127.0.0.1:PORT` once it listens. Picking a free port here
     // and handing it over raced: the two tests run at once, and between our probe closing the port and `s_server`
-    // binding it the other test could take it, so one server took both clients and reset one (MISTAKES.yaml
+    // binding it the other test could take it, so one server took both clients and reset one (docs/project/MISTAKES.yaml
     // test-port-picked-then-dropped). Without `-quiet` the server also prints its session details; `line` skips them.
     let mut child = Command::new("openssl")
         .args(["s_server", "-accept", "127.0.0.1:0", "-tls1_3"])

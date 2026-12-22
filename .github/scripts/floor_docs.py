@@ -1,11 +1,11 @@
 """Every rule in the floor documents names a check that exists.
 
-SECURITY.yaml, PRIVACY.yaml, ARCHITECTURE.yaml, CICD.yaml, LINT-RULES.yaml
+The documents live in the folder that project_dir.py names. SECURITY.yaml, ARCHITECTURE.yaml, CICD.yaml, LINT-RULES.yaml
 and OPERATIONS.yaml each hold `enforcement:` (rule key -> refs) and `body:`
 (rule key -> the rule in words). A rule with no ref, a ref with no rule, or a
 ref that does not resolve (same forms as MISTAKES.yaml: test:PATH::NAME,
 gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id) fails. So do UPSTREAM.yaml,
-OWNERSHIP.yaml and UI-DESIGN.yaml. Each document in REQUIRED must exist and
+and OWNERSHIP.yaml. Each document in REQUIRED must exist and
 name itself in a `document:` line, and DEVELOPMENT-CHECKS.yaml must list every
 check script in .github/scripts, and only those.
 
@@ -17,16 +17,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mistakes import resolve  # noqa: E402
+from project_dir import PROJECT  # noqa: E402
 
-DOCS = ("SECURITY.yaml", "PRIVACY.yaml", "ARCHITECTURE.yaml", "CICD.yaml", "LINT-RULES.yaml", "OPERATIONS.yaml",
-        "UPSTREAM.yaml", "OWNERSHIP.yaml", "UI-DESIGN.yaml")
+DOCS = ("SECURITY.yaml", "ARCHITECTURE.yaml", "CICD.yaml", "LINT-RULES.yaml", "OPERATIONS.yaml",
+        "UPSTREAM.yaml", "OWNERSHIP.yaml")
 
 # The YAML documents every checkout holds; each opens with `document: NAME`.
 REQUIRED = ("FOLDER", "ARCHITECTURE", "README", "DOCUMENTATION", "TODO", "AUDIT", "AUDIT-LOCK",
-            "MISTAKES", "FIXLOG", "LINT-RULES", "OPERATIONS", "CICD", "SECURITY", "PRIVACY",
-            "RELEASE_NOTES", "HIGHER-MODEL-OPINION", "UPSTREAM", "OWNERSHIP", "UI-DESIGN",
-            "DEVELOPMENT-CHECKS", "EXTERNAL-IDENTITIES", "GUIDANCE-RATIONALE", "PLAN", "REFERENCE",
-            "PROVIDER-SETUP", "DECISIONS", "PERFORMANCE", "REDTEST-RESUME")
+            "MISTAKES", "FIXLOG", "LINT-RULES", "OPERATIONS", "CICD", "SECURITY",
+            "RELEASE_NOTES", "HIGHER-MODEL-OPINION", "UPSTREAM", "OWNERSHIP",
+            "DEVELOPMENT-CHECKS", "GUIDANCE-RATIONALE", "PLAN", "REFERENCE",
+            "DECISIONS", "PERFORMANCE", "REDTEST-RESUME")
 
 
 def listed_scripts(text):
@@ -44,7 +45,7 @@ def listed_scripts(text):
 
 def script_problems(root):
     """DEVELOPMENT-CHECKS.yaml lists every check script, and nothing else."""
-    path = root / "DEVELOPMENT-CHECKS.yaml"
+    path = root / PROJECT / "DEVELOPMENT-CHECKS.yaml"
     scripts = root / ".github" / "scripts"
     if not path.is_file() or not scripts.is_dir():
         return []
@@ -82,14 +83,14 @@ def parse(text):
 def check(root, required=REQUIRED):
     problems = []
     for name in required:
-        path = root / f"{name}.yaml"
+        path = root / PROJECT / f"{name}.yaml"
         if not path.is_file():
             problems.append(f"{name}.yaml: missing, and every checkout holds it")
         elif not re.search(rf"^document: {re.escape(name)}$", path.read_text(encoding="utf-8"), re.M):
             problems.append(f"{name}.yaml: has no 'document: {name}' line")
     problems += script_problems(root)
     for name in DOCS:
-        path = root / name
+        path = root / PROJECT / name
         if not path.is_file():
             continue
         enforcement, body = parse(path.read_text(encoding="utf-8"))

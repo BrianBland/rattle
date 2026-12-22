@@ -1,14 +1,9 @@
-# The stack's cloud lane (#70): builds the notes example's container on
+# The stack's cloud lane: started by hand for now (see docs/project/CICD.yaml). Builds the notes example's container on
 # free GitHub-hosted runners, x86-64 and arm64, and runs the smoke test
 # against it. Nothing is pushed to a registry.
 name: stack cloud
 
 on:
-  push:
-    branches: [main]
-    paths: ["stack/**", ".github/workflows/stack-cloud.yml"]
-  pull_request:
-    paths: ["stack/**", ".github/workflows/stack-cloud.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,14 +11,13 @@ permissions:
 
 concurrency:
   group: stack-cloud-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   container:
     name: container (${{ matrix.name }})
     strategy:
       fail-fast: false
-      max-parallel: 2   # .github/ci-budget.yaml matrix_parallel
       matrix:
         include:
           - { name: Linux x86-64, os: ubuntu-latest }

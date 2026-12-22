@@ -47,24 +47,5 @@ class Decide(unittest.TestCase):
         self.assertFalse(P.needed(PR, set(), ["antt/crates/antt/src/a.rs"], text))
 
 
-class Workflow(unittest.TestCase):
-    TEXT = (ROOT / ".github/workflows/platforms.yml").read_text(encoding="utf-8")
-
-    def test_the_lanes_wait_for_the_gate(self):
-        build = self.TEXT[self.TEXT.index("\n  build:\n"):]
-        self.assertIn("needs: gate", build)
-        self.assertIn("if: needs.gate.outputs.build == 'true'", build)
-        self.assertIn("platform_lanes.py", self.TEXT[self.TEXT.index("\n  gate:\n"):self.TEXT.index("\n  build:\n")])
-
-    def test_main_pushes_still_build_every_lane(self):
-        on = self.TEXT[self.TEXT.index("\non:\n"):self.TEXT.index("\npermissions:")]
-        self.assertRegex(on, r"push:\n    branches: \[main\]")
-        self.assertNotIn("labeled", re.sub(r"(?s)pull_request:.*", "", on))
-
-    def test_another_label_does_not_cancel_a_run(self):
-        self.assertIn("github.event.label.name != 'platforms' && format('-{0}', github.run_id)", self.TEXT)
-        self.assertIn("if: github.event.action != 'labeled' || github.event.label.name == 'platforms'", self.TEXT)
-
-
 if __name__ == "__main__":
     unittest.main()

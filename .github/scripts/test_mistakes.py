@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import mistakes
+from project_dir import PROJECT
 
 GOOD = """schema: mistakes
 enforcement:
@@ -27,7 +28,8 @@ class Repo:
         (self.root / "tools/guard.sh").write_text("#!/bin/sh\n")
         (self.root / "tests").mkdir()
         (self.root / "tests/t.py").write_text("def test_fast(): pass\n")
-        (self.root / "MISTAKES.yaml").write_text(text)
+        (self.root / PROJECT).mkdir(parents=True)
+        (self.root / PROJECT / "MISTAKES.yaml").write_text(text)
         g = ["git", "-C", str(self.root)]
         subprocess.run(g + ["init", "-q"], check=True)
         subprocess.run(g + ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
@@ -88,7 +90,7 @@ class MistakesTest(unittest.TestCase):
         r = Repo()
         r.commit("fix\n\nMistake: new-thing")
         p = r.check("HEAD~1..HEAD", stubs=True)
-        enforcement, lessons = mistakes.parse((r.root / "MISTAKES.yaml").read_text())
+        enforcement, lessons = mistakes.parse((r.root / PROJECT / "MISTAKES.yaml").read_text())
         self.assertEqual(enforcement["new-thing"], ["TODO"])
         self.assertEqual(lessons["new-thing"]["cause"], "TODO")
         self.assertEqual(enforcement["slow-thing"], ["gate:tools/guard.sh", "test:tests/t.py::test_fast"])
@@ -99,7 +101,7 @@ class MistakesTest(unittest.TestCase):
         r = Repo("schema: mistakes\nenforcement: {}\nlessons: {}\n")
         r.commit("fix\n\nMistake: first-one")
         r.check("HEAD~1..HEAD", stubs=True)
-        enforcement, lessons = mistakes.parse((r.root / "MISTAKES.yaml").read_text())
+        enforcement, lessons = mistakes.parse((r.root / PROJECT / "MISTAKES.yaml").read_text())
         self.assertEqual(list(enforcement), ["first-one"])
         self.assertEqual(list(lessons), ["first-one"])
 

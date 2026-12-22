@@ -1,6 +1,6 @@
 # AnTT
 
-Research preview from Anthropic. Upstream does not accept contributions; this copy, in the [Open Rattle](../README.md) fork, does: see [CONTRIBUTING.yaml](../CONTRIBUTING.yaml).
+Research preview from Anthropic. Upstream does not accept contributions; this copy, in the [Open Rattle](../README.md) fork, does: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Copyright 2026 Anthropic PBC
 

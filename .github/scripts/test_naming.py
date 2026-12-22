@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import naming
+from project_dir import PROJECT
 
 ROOT = naming.ROOT
 
@@ -14,11 +15,12 @@ def tree(files, words=("http", "ui", "web", "crates"), retired=(("buzztail", "`c
     d = Path(tempfile.mkdtemp())
     rows = "".join("  - " + json.dumps({"word": w, "meaning": "x"}) + "\n" for w in words)
     gone = "".join("  - " + json.dumps({"name": n, "instead": u, "kept_only_in": [k]}) + "\n" for n, u, k in retired)
-    (d / "NAMING.yaml").write_text(f"schema: naming-v1\nwords:\n{rows}retired:\n{gone}")
+    (d / PROJECT).mkdir(parents=True)
+    (d / PROJECT / "NAMING.yaml").write_text(f"schema: naming-v1\nwords:\n{rows}retired:\n{gone}")
     for path, body in files.items():
         (d / path).parent.mkdir(parents=True, exist_ok=True)
         (d / path).write_text(body)
-    return d, ["NAMING.yaml", *files]
+    return d, [f"{PROJECT}/NAMING.yaml", *files]
 
 
 class Naming(unittest.TestCase):
