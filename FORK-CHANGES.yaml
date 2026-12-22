@@ -986,3 +986,4 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/operators/late_casts.rt", "change": "edited", "why": "A cast between raw pointers waits, and after the number defaults gives `*const _` the operand's pointee (test added)"}
   - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "`settle_casts` is asked to give a pointer cast's open target the operand's, after the defaults"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a cast between raw pointers and `_`, which is fixed (test added)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about two `AsRef` impls and `cmp`, which the compiler refuses as ambiguous (test added)"}
