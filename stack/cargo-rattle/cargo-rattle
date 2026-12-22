@@ -93,10 +93,31 @@ MANIFEST = "Rattle.json"
 PROGRAM_MANIFEST = "Rattle.json"  # a program's dependency list shares the name
 # The largest archive, in bytes. A package is source code. Mirrors crates.bzl.
 MOST_BYTES = 32 << 20
-# A package name: lowercase letters and digits, starting with a letter. What
-# crates.bzl accepts. Dashes (the rattle-* repo convention) are refused there,
-# so a package is named by its crate, not by its repo.
-_NAME_OK = re.compile(r"[a-z][a-z0-9]*\Z")  # `$` would also take a newline at the end
+# A package name: lowercase letters, digits, underscores and dashes, starting with
+# a letter. Mirrors crates.bzl and crate_index.py. Dashes become underscores in
+# Rust crate names, as in Cargo.
+_NAME_OK = re.compile(r"[a-z][a-z0-9_-]*\Z")  # `$` would also take a newline at the end
+
+
+def crate_name_for(package_name):
+    """The Rust crate name for a package name: dashes become underscores, as in Cargo."""
+    return package_name.replace("-", "_")
+
+
+def _crate_name_collision(names, candidate=None):
+    """If two names in `names` (or `candidate` against `names`) share a normalized crate
+    name (e.g. `a-b` and `a_b`), return `(first, second, crate_name)`. Else None."""
+    by_crate = {}
+    for name in sorted(names):
+        cname = crate_name_for(name)
+        if cname in by_crate and by_crate[cname] != name:
+            return by_crate[cname], name, cname
+        by_crate[cname] = name
+    if candidate is not None:
+        cname = crate_name_for(candidate)
+        if cname in by_crate and by_crate[cname] != candidate:
+            return by_crate[cname], candidate, cname
+    return None
 # Build wiring, in lowercase, the files crates.bzl's _sources refuses inside a
 # crate folder (it regenerates the build file from the manifest, so a package
 # carries none). Plus .git. Everything else is package content and goes in.
@@ -186,14 +207,18 @@ def package_manifest(folder):
     if not _NAME_OK.match(name):
         crate = next((c for c in sorted(crates) if _NAME_OK.match(c)), None)
         if crate is None:
-            die("package name %r is not a package name (lowercase letters and "
-                "digits, starting with a letter), and no crate in %s is either — "
-                "name the package by its crate, not by its repo"
+            die("package name %r is not a package name (lowercase letters, digits, "
+                "underscores and dashes, starting with a letter), and no crate in %s is "
+                "either — name the package by its crate, not by its repo"
                 % (name, folder))
         name = crate
+    elif crates and ("-" in name or "_" in name) and not any(
+            c == crate_name_for(name) or c.startswith(crate_name_for(name) + "_") for c in crates):
+        # Such a name was not a package name before, and these crates do not fit it.
+        name = next((c for c in sorted(crates) if _NAME_OK.match(c)), name)
     version = pkg.get("version") or "0.1.0"
     if not crates:
-        crates = {name: {"path": "."}}
+        crates = {crate_name_for(name): {"path": "."}}
     return {"name": name, "version": version, "crates": crates}, True
 
 
@@ -209,9 +234,9 @@ def pack_folder(folder):
     if not name or not version or type(name) is not str or type(version) is not str:
         die("the manifest needs a name and a version, both as texts")
     if not _NAME_OK.fullmatch(name):
-        die("package name %r is not a package name (lowercase letters and "
-            "digits, starting with a letter) — name the package by its crate, "
-            "not by its repo" % name)
+        die("package name %r is not a package name (lowercase letters, digits, "
+            "underscores and dashes, starting with a letter) — name the package by its "
+            "crate, not by its repo" % name)
     # The version is part of the archive's file name, so it is checked before anything is
     # written: a `/` in it would make the name a path. Whether it is three numbers is the
     # index's rule (`vers-form`), which `publish` reports.
@@ -277,8 +302,13 @@ def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    old = prog_manifest.setdefault("packages", {}).get(name)
-    prog_manifest["packages"][name] = entry
+    packages = prog_manifest.setdefault("packages", {})
+    clash = _crate_name_collision(packages, name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
+    old = packages.get(name)
+    packages[name] = entry
     prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
     return old
@@ -364,8 +394,8 @@ def add_folder(given):
     name = _text_field(manifest, "name", file)
     version = _text_field(manifest, "version", file)
     if not _NAME_OK.match(name):
-        die("%s names the package %r; a build takes lowercase letters and digits, starting "
-            "with a letter" % (file, name))
+        die("%s names the package %r; a build takes lowercase letters, digits, underscores "
+            "and dashes, starting with a letter" % (file, name))
     if type(manifest.get("crates")) is not dict or not manifest["crates"]:
         die("%s has no `crates`, so it is not a package that a build can use" % file)
     try:
@@ -382,6 +412,10 @@ def add_folder(given):
         die("%s is not valid JSON: %s" % (prog, e))
     if type(program) is not dict or type(program.setdefault("packages", {})) is not dict:
         die("%s has to be a JSON object, and its `packages` too" % prog)
+    clash = _crate_name_collision(program["packages"], name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], prog, clash[2]))
     old = program["packages"].get(name)
     new = {"version": version, "path": path}
     if old == new:
@@ -432,7 +466,12 @@ def cmd_add(args):
 
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    prog_manifest.setdefault("packages", {})[name] = {
+    packages = prog_manifest.setdefault("packages", {})
+    clash = _crate_name_collision(packages, name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
+    packages[name] = {
         "version": version, "url": url, "sha256": digest}
     prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
@@ -934,6 +973,14 @@ def locate(folder):
         "or to `exclude`" % (folder, ws.root / MANIFEST))
 
 
+def _refuse_one_crate_twice(packages, where, own=None):
+    """Die if two of the names in `packages`, or one of them and `own`, are one crate name."""
+    clash = _crate_name_collision(packages, own)
+    if clash:
+        die("packages `%s` and `%s` in %s both normalize to the crate name `%s`"
+            % (clash[0], clash[1], where, clash[2]))
+
+
 def _describe(entry):
     where = entry.get("path") or entry.get("url") or "?"
     return "%s from %s" % (entry.get("version", "?"), where)
@@ -948,6 +995,8 @@ def workspace_packages(ws):
         listed = member.data.get("packages", {})
         if type(listed) is not dict:
             die("`packages` of %s has to be an object" % member.manifest_path)
+        own = member.data.get("name")
+        _refuse_one_crate_twice(listed, member.manifest_path, own if type(own) is str else None)
         for name in sorted(listed):
             entry = listed[name]
             if type(entry) is not dict or type(entry.get("version")) is not str:
@@ -970,6 +1019,7 @@ def workspace_packages(ws):
     if clashes:
         die("the members disagree about %d package(s); a workspace has one version of each, "
             "as a program does:\n%s" % (len(clashes), "\n".join("  " + c for c in clashes)))
+    _refuse_one_crate_twice(merged, "the workspace %s" % ws.root)
     return merged
 
 
@@ -1108,6 +1158,8 @@ def read_graph(folder, archives=None):
     packages = data.get("packages", {})
     if type(packages) is not dict:
         die("`packages` of %s has to be an object" % manifest_path)
+    own = data.get("name")
+    _refuse_one_crate_twice(packages, manifest_path, own if type(own) is str else None)
     problems = []
     loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
               for n in sorted(packages)}
@@ -1243,17 +1295,29 @@ LOCK_FORMAT_VERSION = 1
 
 def _lock_problems(lock):
     """What is wrong with the choice of versions in LOCK, as the build sees it: a
-    required package that is not listed, or listed with a version too old."""
+    required package that is not listed, or listed with a version too old, or two
+    packages whose crate names collide (e.g. `a-b` and `a_b`)."""
     versions = {p["name"]: p["version"] for p in lock["packages"]}
     problems = []
+    by_crate = {}
+    for p in lock["packages"]:
+        cname = crate_name_for(p["name"])
+        if cname in by_crate and by_crate[cname] != p["name"]:
+            problems.append("packages `%s` and `%s` both normalize to the crate name `%s`; "
+                            "a lock file cannot hold both"
+                            % (by_crate[cname], p["name"], cname))
+        else:
+            by_crate[cname] = p["name"]
     holders = [("the program", lock["requires"])] if not lock.get("members") else []
     holders += [("the member %s" % q(m["path"]), m["requires"]) for m in lock.get("members", [])]
     holders += [(p["name"], p["requires"]) for p in lock["packages"]]
     for holder, requires in holders:
         for dep, want in sorted(requires.items()):
             if dep not in versions:
-                problems.append("%s requires %s %s, and `packages` has no %s"
-                                % (holder, dep, want, dep))
+                other = by_crate.get(crate_name_for(dep))
+                problems.append("%s requires %s %s, and `packages` has no %s%s"
+                                % (holder, dep, want, dep,
+                                   " (did you mean `%s`?)" % other if other else ""))
             elif version_satisfies(versions[dep], want) is not True:
                 problems.append("%s requires %s %s, and `packages` lists %s"
                                 % (holder, dep, want, versions[dep]))
@@ -1316,6 +1380,10 @@ def _read_lock(path):
                 or type(m.get("requires")) is not dict for m in lock["members"]))):
         die("%s is not a lock file that this command wrote; run `cargo rattle lock` to "
             "write it again" % path)
+    clash = _crate_name_collision([p["name"] for p in lock["packages"]])
+    if clash:
+        die("%s has both `%s` and `%s`, which both normalize to the crate name `%s`; "
+            "a lock file cannot hold both" % (path, clash[0], clash[1], clash[2]))
     return lock
 
 
@@ -1557,6 +1625,8 @@ def cmd_vendor(args):
         members = None
         if type(packages) is not dict:
             die("`packages` of %s has to be an object" % manifest_file)
+        own = data.get("name")
+        _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
     out = Path(args.path or VENDOR_FOLDER).resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
@@ -1567,8 +1637,8 @@ def cmd_vendor(args):
     for name in sorted(packages):
         entry = packages[name]
         if not _NAME_OK.match(name):
-            problems.append((name, "that is not a package name (lowercase letters and "
-                             "digits, starting with a letter)"))
+            problems.append((name, "that is not a package name (lowercase letters, digits, "
+                             "underscores and dashes, starting with a letter)"))
         elif type(entry) is not dict or type(entry.get("version")) is not str:
             problems.append((name, "the entry needs a `version` text"))
         elif "path" in entry:
@@ -1696,7 +1766,7 @@ MOST_FOLDERS_DEEP = 16  # V5
 
 _VERS = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_INDEX_NAME = re.compile(r"[a-z][a-z0-9]*")
+_INDEX_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _CRATE_TAIL = re.compile(r"[a-z0-9_]*")
@@ -1722,7 +1792,7 @@ _WINDOWS_FILE_DEVICES = _WINDOWS_DEVICES | frozenset(["conin$", "conout$"])
 _WINDOWS_CHARACTERS = re.compile(r'[<>:"|?*]')
 _BAZEL_FILES = frozenset(["build", "build.bazel", "module.bazel", "repo.bazel",
                           "workspace", "workspace.bazel"])
-_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789_-"
 
 
 class Refusal(Exception):
@@ -1957,8 +2027,9 @@ def _license(value):
 def _crate_ok(crate, name):
     """crates.bzl: a crate is named NAME, or NAME_ and more lowercase letters, digits
     and underscores."""
-    return crate == name or (crate.startswith(name + "_")
-                             and _CRATE_TAIL.fullmatch(crate[len(name) + 1:]) is not None)
+    prefix = crate_name_for(name)
+    return crate == prefix or (crate.startswith(prefix + "_")
+                               and _CRATE_TAIL.fullmatch(crate[len(prefix) + 1:]) is not None)
 
 
 def check_version_record(record, name):
@@ -1978,11 +2049,12 @@ def check_version_record(record, name):
     crates = record["crates"]
     if type(crates) is not list or not crates or any(type(it) is not str for it in crates):
         raise Refusal("crates-form", "`crates` has to be a list of one or more crate names")
+    prefix = crate_name_for(name)
     for crate in crates:
         if len(crate) > 64 or not _crate_ok(crate, name):
             raise Refusal("crates-form", "the crate %s has to be named %s, or %s and more "
                           "lowercase letters, digits and underscores"
-                          % (q(crate), q(name), q(name + "_")))
+                          % (q(crate), q(prefix), q(prefix + "_")))
     if crates != sorted(set(crates)):
         raise Refusal("crates-form", "`crates` has to be sorted, with no name twice")
     requires = record["requires"]
@@ -1991,10 +2063,16 @@ def check_version_record(record, name):
     if len(requires) > MOST_REQUIRES:
         raise Refusal("requires-form", "`requires` names %d packages, and the most is %d"
                       % (len(requires), MOST_REQUIRES))
+    seen_req = {}
     for key, version in requires.items():
-        if not _INDEX_NAME.fullmatch(key) or len(key) > LONGEST_NAME or key == name:
+        if not _INDEX_NAME.fullmatch(key) or len(key) > LONGEST_NAME or crate_name_for(key) == prefix:
             raise Refusal("requires-form", "`requires` has the name %s, and has to name "
                           "other packages" % q(key))
+        ckey = crate_name_for(key)
+        if ckey in seen_req:
+            raise Refusal("requires-form", "`requires` names both %s and %s, which share "
+                          "the crate name %s" % (q(seen_req[ckey]), q(key), q(ckey)))
+        seen_req[ckey] = key
         if type(version) is not str or not _VERS.fullmatch(version):
             raise Refusal("requires-form", "`requires` asks for %s of %s, and has to ask "
                           "for a version like \"0.1.0\"" % (q(version), q(key)))
@@ -2043,7 +2121,7 @@ def build_version(manifest, *, url, sha256, size, license, description=None,
     if (type(name) is not str or not _INDEX_NAME.fullmatch(name)
             or not SHORTEST_NAME <= len(name) <= LONGEST_NAME):
         raise Refusal("manifest-name", "the manifest's name %s is not %d to %d lowercase "
-                      "letters and digits, starting with a letter"
+                      "letters, digits, underscores and dashes, starting with a letter"
                       % (q(name), SHORTEST_NAME, LONGEST_NAME))
     crates = manifest["crates"]
     if type(crates) is not dict or not crates:
@@ -2088,8 +2166,8 @@ def build_owners(ident, login):
 # --- Names (V2).
 
 def confusable_key(name):
-    """`0` read as `o`, `1` as `l`, `rn` as `m`."""
-    return name.replace("0", "o").replace("1", "l").replace("rn", "m")
+    """`0` read as `o`, `1` as `l`, `rn` as `m`, `-` as `_`."""
+    return re.sub(r"[-_]+", "_", name).rstrip("_").replace("0", "o").replace("1", "l").replace("rn", "m")
 
 
 def _neighbors(name):
@@ -2111,8 +2189,8 @@ def check_new_name(name, others, reserved):
     """V2 for a new name. Returns a warning (a maintainer decides) or None, or
     raises Refusal."""
     if not _INDEX_NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
-        raise Refusal("name-form", "the name %s is not %d to %d lowercase letters and "
-                      "digits, starting with a letter"
+        raise Refusal("name-form", "the name %s is not %d to %d lowercase letters, digits, "
+                      "underscores and dashes, starting with a letter"
                       % (q(name), SHORTEST_NAME, LONGEST_NAME))
     if name in reserved or name in _WINDOWS_DEVICES:
         raise Refusal("name-reserved", "the name %s is reserved" % q(name))
@@ -5322,6 +5400,8 @@ def _crate_path(folder, text, where):
 
 
 def _read_crates(project, package, manifest, manifest_file):
+    if type(manifest.get("requires")) is dict:
+        _refuse_one_crate_twice(manifest["requires"], manifest_file, package.name)
     crates = manifest.get("crates")
     if type(crates) is not dict or not crates:
         die("`crates` of %s has to be an object with at least one crate" % manifest_file)
@@ -5330,6 +5410,8 @@ def _read_crates(project, package, manifest, manifest_file):
         entry = crates[name]
         if type(entry) is not dict or not _CRATE_NAME.fullmatch(name):
             die("%s has to be an object, named with lowercase letters, digits and `_`" % where)
+        if name in _WINDOWS_DEVICES:
+            die("%s: `%s` is the name of a device of Windows" % (where, name))
         folder = _crate_path(package.folder, entry.get("path", "."), where)
         deps = entry.get("deps", [])
         if type(deps) is not list or any(type(d) is not str for d in deps):
@@ -5407,14 +5489,18 @@ def _package_entry(project, name, entry, args):
     """Make the package that an entry of `packages` names available, and read its crates."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
         die("the entry for %r in `packages` needs a `version` text" % name)
+    if "package" in entry:
+        die("the entry for %r in `packages` has `package`, which Cargo uses to rename a "
+            "dependency. It is not taken: a crate is known by its name alone" % name)
     if "path" in entry:
         folder = (project.folder / str(entry["path"])).resolve()
         source = "path"
     elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
         # Both go into a path.
         if not _NAME_OK.fullmatch(name) or not _VERS.fullmatch(entry["version"]):
-            die("the entry for %r in `packages`: a name has only lowercase letters and digits, and a "
-                "version three numbers, as in 1.2.3, not %r" % (name, entry["version"]))
+            die("the entry for %r in `packages`: a name has only lowercase letters, digits, "
+                "underscores and dashes, and a version three numbers, as in 1.2.3, not %r"
+                % (name, entry["version"]))
         folder = target_dir(project, args) / "packages" / ("%s-%s" % (name, entry["version"]))
         guard(project, folder.parent)  # the folder itself, if a link, is put away by _unpacked_package
         source = entry["url"]
@@ -5534,11 +5620,13 @@ def load_project(args):
         die("%s has no `crates`: it is a program's list of packages, which Bazel builds, and "
             "`cargo rattle build` builds a package (`cargo rattle new NAME` writes one)" % file)
     if type(name) is not str or type(version) is not str or not _NAME_OK.match(name):
-        die("%s needs a `name` (lowercase letters and digits) and a `version`, both text" % file)
+        die("%s needs a `name` (lowercase letters, digits, underscores and dashes) and a "
+            "`version`, both text" % file)
     project = Project(file.parent, Package(name, version, file.parent, "path"))
     packages = manifest.get("packages", {})
     if type(packages) is not dict:
         die("`packages` of %s has to be an object" % file)
+    _refuse_one_crate_twice(packages, file, name)
     for dep in sorted(packages):
         _package_entry(project, dep, packages[dep], args)
     _read_crates(project, project.package, manifest, file)
@@ -7068,14 +7156,18 @@ GITIGNORE = "/target\n"
 
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
-    if _NAME_OK.match(name) and name not in _DOC_LIBRARIES:
+    cname = crate_name_for(name)
+    if cname in _WINDOWS_DEVICES:
+        return "`%s` is the name of a device of Windows" % name
+    if _NAME_OK.match(name) and cname not in _DOC_LIBRARIES:
         return None
-    if name in _DOC_LIBRARIES:
+    if cname in _DOC_LIBRARIES:
         return "`%s` is a crate of the standard library" % name
-    guess = re.sub(r"[^a-z0-9]", "", name.lower())
-    hint = " (try `%s`)" % guess if _NAME_OK.match(guess) and guess not in _DOC_LIBRARIES else ""
-    return ("`%s` is not a package name: use lowercase letters and digits, starting with a "
-            "letter%s" % (name, hint))
+    guess = re.sub(r"[^a-z0-9_-]", "", name.lower().replace(" ", "-"))
+    hint = (" (try `%s`)" % guess
+            if _NAME_OK.match(guess) and crate_name_for(guess) not in _DOC_LIBRARIES else "")
+    return ("`%s` is not a package name: use lowercase letters, digits, underscores and "
+            "dashes, starting with a letter%s" % (name, hint))
 
 
 def _write_new(folder, name, library):
@@ -7088,8 +7180,9 @@ def _write_new(folder, name, library):
     for file in (other, other.with_suffix(".rs")):
         if file.exists():
             die("%s is there already, so this cannot be a %s" % (file, "library" if library else "program"))
+    crate = crate_name_for(name)
     text = json.dumps({"name": name, "version": "0.1.0",
-                       "crates": {name: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
+                       "crates": {crate: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
     (folder / "src").mkdir(parents=True, exist_ok=True)
     files = [(manifest, text)]
     if not source.exists() and not source.with_suffix(".rs").exists():
