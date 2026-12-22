@@ -367,6 +367,19 @@ cut-returns-clause-too_large known =
         ]
     ]
 
+-- What the server's test before `parse` decides, with its `seen`: with no end in the bytes it has already looked at, a
+-- search from three before `seen` finds nothing in a text under the limit just when a reader has to wait.
+pub search_waits : (text : List ℕ) (seen limit : ℕ)
+    → ((j : ℕ) → EndsAt text j → seen < j)
+    → ((length text < limit) × (((j : ℕ) × EndsAt text j × ((seen - 3) + 4 ≤ j)) → ⊥)) ↔ Waits text limit
+search_waits text seen limit later =
+    ( λ quiet.
+        ( λ j end. quiet.1 (j, end, omega only (later j end, end.0))
+        , quiet.0
+        )
+    , λ waits. (waits.1, λ found. waits.0 found.0 found.1)
+    )
+
 -- ---- witnesses
 --
 -- A text for each of `cut`'s answers, so that no clause holds only because nothing meets its right side.

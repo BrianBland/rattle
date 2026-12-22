@@ -19,6 +19,10 @@
 
 use crate::head;
 
+/// What `server` asks before each `parse` of a buffer under `MAX_HEAD`, the first too: whether a blank line lies in
+/// the bytes from `from` on. Proved in `head.rt`.
+pub use crate::head::blank_line_from;
+
 /// The longest head we read, blank line included.
 pub const MAX_HEAD: usize = 16 * 1024;
 /// The most headers one request may carry.

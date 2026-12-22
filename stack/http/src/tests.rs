@@ -3,7 +3,7 @@
 
 use crate::chunked::{Decoder, Error, Limits, MAX_CHUNK_LINE, MAX_EXCESS};
 use crate::head::{self, Cut};
-use crate::request::{parse, parse_by_lines, Framing, Parsed, Refused, Request, MAX_HEAD, MAX_HEADERS};
+use crate::request::{blank_line_from, parse, parse_by_lines, Framing, Parsed, Refused, Request, MAX_HEAD, MAX_HEADERS};
 use crate::response::{chunk, reason, BadHeader, Response, LAST_CHUNK};
 use crate::router::{percent_decode, Found, Router};
 
@@ -107,7 +107,7 @@ fn a_head_is_cut_at_its_first_blank_line_and_at_the_limit() {
     }
 }
 
-/// `head::cut` against the search by `windows` that they replaced, on every text of CR, LF and
+/// `head::cut` and `blank_line_from` against the search by `windows` that they replaced, on every text of CR, LF and
 /// another byte of up to 11 bytes, from which length the four-position loop takes a second turn.
 #[test]
 fn the_head_ends_where_a_search_of_windows_says() {
@@ -129,6 +129,10 @@ fn the_head_ends_where_a_search_of_windows_says() {
                     None => Cut::Wait,
                 };
                 assert_eq!(head::cut(&text, limit), want, "{text:?} with limit {limit}");
+            }
+            for from in (0..=text.len() + 1).chain([usize::MAX]) {
+                let want = text.get(from..).is_some_and(|rest| end(rest).is_some());
+                assert_eq!(blank_line_from(&text, from), want, "{text:?} from {from}");
             }
         }
     }

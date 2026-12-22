@@ -102,7 +102,7 @@ mod h2;
 pub use h2::MAX_STREAMS;
 
 use http::chunked::{self, Decoder};
-use http::request::{parse, Framing, Parsed, Refused, Request, MAX_HEAD};
+use http::request::{blank_line_from, parse, Framing, Parsed, Refused, Request, MAX_HEAD};
 use http::response::{Response, Takeover, Wire, LAST_CHUNK};
 use http::router::{Found, Router};
 use std::cell::Cell;
@@ -1031,7 +1031,7 @@ fn parse_more(buffer: &[u8], seen: &mut usize) -> Result<Parsed, Refused> {
     // The line may have begun in the last three bytes of the part that was looked at.
     let from = seen.saturating_sub(3);
     *seen = buffer.len();
-    if buffer.len() < MAX_HEAD && !buffer[from..].windows(4).any(|end| end == b"\r\n\r\n") {
+    if buffer.len() < MAX_HEAD && !blank_line_from(buffer, from) {
         return Ok(Parsed::Incomplete);
     }
     parse(buffer)

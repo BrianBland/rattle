@@ -447,6 +447,12 @@ pub fn cut(text: &[u8], limit: usize) -> Cut {
     }
 }
 
+/// Whether a CR LF CR LF lies in `text` at `from` or after it.
+#[inline]
+pub fn blank_line_from(text: &[u8], from: usize) -> bool {
+    find_end(text, from).is_some()
+}
+
 /// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a
 /// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
 pub fn read(text: &[u8], limit: usize) -> Option<Read> {
