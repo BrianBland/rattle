@@ -2,8 +2,8 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Compiles the kernels of kernels/ and programs/ to PTX with `emit_ptx` (the last argument), and checks that
-# it refuses the crates of refused/. CI has no GPU, so it doesn't run them: see run.py and programs.py, which do.
+# Compiles the kernels of kernels/, programs/ and driver/ to PTX with `emit_ptx` (the last argument), and checks that
+# it refuses the crates of refused/. CI has no GPU, so it doesn't run them: see gpu_check.sh, which does.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -36,7 +36,7 @@ for kernel in vector_add parameters copies lossy_casts of_u8 of_i8 of_u16 of_i16
     atomics_f32 atomics_f64 exchanges_u32 exchanges_i32 exchanges_u64 exchanges_i64 stops; do
     grep -q "^\.visible \.entry $kernel(" kernels.ptx || { echo "no kernel $kernel"; exit 1; }
 done
-for crate in programs; do
+for crate in programs driver; do
     "$rattle" bodies "${options[@]}" --crate-name "$crate" --output "$crate.bodies" "$here/$crate/lib.rt"
     "$emit_ptx" --crate-name "$crate" --output "$crate.ptx" "$crate.bodies" core.bodies
 done
