@@ -74,7 +74,7 @@ def _write_metadata(dist_info_prefix, plat_tag):
     ]
 
 
-def build_wheel(out_dir, source_root=None):
+def build_wheel(out_dir, source_root=None, library=None):
     if source_root is None:
         source_root = Path(__file__).resolve().parent
     else:
@@ -98,20 +98,26 @@ def build_wheel(out_dir, source_root=None):
         kernel_src = source_root / "src" / "kernel.rs"
         ext_src = source_root / "ext" / "rattle_pyext.c"
 
-        rustc_cmd = [
-            "rustc",
-            "--edition",
-            "2024",
-            "--crate-name",
-            "rattle_py_kernel",
-            "--crate-type=cdylib",
-            "-D",
-            "warnings",
-            str(kernel_src),
-            "-o",
-            str(kernel_path),
-        ]
-        subprocess.run(rustc_cmd, check=True)
+        if library is not None:
+            lib_src = Path(library).resolve()
+            if not lib_src.is_file():
+                raise FileNotFoundError(f"prebuilt library not found: {lib_src}")
+            shutil.copy2(lib_src, kernel_path)
+        else:
+            rustc_cmd = [
+                "rustc",
+                "--edition",
+                "2024",
+                "--crate-name",
+                "rattle_py_kernel",
+                "--crate-type=cdylib",
+                "-D",
+                "warnings",
+                str(kernel_src),
+                "-o",
+                str(kernel_path),
+            ]
+            subprocess.run(rustc_cmd, check=True)
 
         cc_cmd = [
             cc,
@@ -187,8 +193,13 @@ def main():
         default="dist",
         help="directory where the built .whl file will be written",
     )
+    parser.add_argument(
+        "--library",
+        default=None,
+        help="optional prebuilt Rattle shared library (e.g. bazel-bin/examples/python/shared)",
+    )
     args = parser.parse_args()
-    wheel_path = build_wheel(args.out_dir)
+    wheel_path = build_wheel(args.out_dir, library=args.library)
     print(wheel_path)
 
 

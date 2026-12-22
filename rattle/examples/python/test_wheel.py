@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import zipfile
 
-from build_wheel import build_wheel
+from build_wheel import _kernel_lib_name, build_wheel
 
 
 class TestWheel(unittest.TestCase):
@@ -95,6 +95,89 @@ class TestWheel(unittest.TestCase):
             )
             subprocess.run(
                 [sys.executable, "-P", str(here / "test_numpy.py"), "-v"],
+                cwd=str(install_dir),
+                env=env,
+                check=True,
+            )
+
+    def test_build_from_prebuilt_library(self):
+        here = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory(prefix="rattle_wheel_prebuilt_") as tmp:
+            tmp_path = Path(tmp)
+            prebuilt_lib = tmp_path / _kernel_lib_name()
+            subprocess.run(
+                [
+                    "rustc",
+                    "--edition",
+                    "2024",
+                    "--crate-name",
+                    "rattle_py_kernel",
+                    "--crate-type=cdylib",
+                    "-D",
+                    "warnings",
+                    str(here / "src" / "kernel.rs"),
+                    "-o",
+                    str(prebuilt_lib),
+                ],
+                check=True,
+            )
+
+            dist_dir = tmp_path / "dist"
+            install_dir = tmp_path / "site"
+            whl = build_wheel(dist_dir, source_root=here, library=prebuilt_lib)
+            self.assertTrue(whl.is_file())
+
+            with zipfile.ZipFile(whl, "r") as zf:
+                names = zf.namelist()
+                record_name = next(n for n in names if n.endswith(".dist-info/RECORD"))
+                recorded = {
+                    line.split(",")[0]: tuple(line.split(",")[1:])
+                    for line in zf.read(record_name).decode("utf-8").splitlines()
+                }
+                self.assertEqual(set(recorded.keys()), set(names))
+                for name in names:
+                    if name == record_name:
+                        continue
+                    data = zf.read(name)
+                    expected_b64 = (
+                        base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                        .rstrip(b"=")
+                        .decode("ascii")
+                    )
+                    self.assertEqual(recorded[name], (f"sha256={expected_b64}", str(len(data))))
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-deps",
+                    "--no-index",
+                    "--target",
+                    str(install_dir),
+                    str(whl),
+                ],
+                check=True,
+            )
+
+            env = os.environ.copy()
+            existing = env.get("PYTHONPATH")
+            env["PYTHONPATH"] = (
+                f"{install_dir}{os.pathsep}{existing}" if existing else str(install_dir)
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-P",
+                    "-c",
+                    (
+                        "import numpy as np, rattle_py; "
+                        "a = np.array([1.0, 2.0, 3.0], dtype=np.float32); "
+                        "b = np.array([4.0, 5.0, 6.0], dtype=np.float32); "
+                        "assert abs(rattle_py.dot(a, b) - 32.0) < 1e-5"
+                    ),
+                ],
                 cwd=str(install_dir),
                 env=env,
                 check=True,

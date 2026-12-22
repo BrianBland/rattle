@@ -16,9 +16,7 @@ rattle_exports(
 
 cc_binary(
     name = "image",
-    srcs = ["ext/rattle_pyext.c"],
-    copts = ["-DPy_LIMITED_API=0x030B0000"],
-    linkopts = ["-Wl,-z,nodelete", "-lm"],
+    linkopts = ["-Wl,-z,nodelete"],
     linkshared = True,
     tags = ["manual"],
     deps = [":exports"],
