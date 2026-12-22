@@ -1,7 +1,7 @@
 # A kernel for AnTT, in Rattle
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
-proof that it accepts only what a written transcription of the rules derives. **Of that proof two parts exist: levels, and the procedure that decides what cofibrations entail.** It has the
+proof that it accepts only what a written transcription of the rules derives. **Of that proof three parts exist: the fence, levels, and the procedure that decides what cofibrations entail.** It has the
 rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, constructors with dimensions and faces), `let`,
 annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; `coe` and `hcom` at every type, with `fcoe` and `tcoe`;
 V types and composites of types; proposition symbols and sealed constants; and the native extensions `nat`, `char` and `string`, of which it takes nothing on trust.
@@ -76,7 +76,8 @@ cd ../..; bazel build //examples/kernel/cli                        # with its pr
 python3 tools/round_trip.py ../../bazel-bin/examples/kernel/cli/cli
 ```
 
-**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/level.rt` and `src/cof.rt`. Each function of `level.rt` is proved to do
+**What the proofs say so far.** The build's verdict is Rattle's: no undefined behavior, and the contracts of `src/fragment.rt`, `src/level.rt` and `src/cof.rt`. `fragment` lets a file through only if every node
+of every declaration is of a kind that `specs/Fragment.antt` lists with the row of its rule, and every axiom is one that the caller allows. Each function of `level.rt` is proved to do
 what its row of section 5 of `theory.md` says (T5.1 to T5.5, transcribed in `specs/Levels.antt`): `equal` and `at_most` say yes only of levels that are equal, or
 in order, under every assignment.
 

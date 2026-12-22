@@ -6,7 +6,7 @@
 use crate::level::{self, Level};
 use crate::native::literal;
 use crate::term::{Label, T, Term, node};
-use crate::tree::{Raw, RawLevel};
+use crate::tree::{Raw, RawLevel, Tube};
 use std::collections::HashMap;
 
 /// Why a declaration is refused.
@@ -370,11 +370,11 @@ impl<'a> Scope<'a> {
         Ok(out)
     }
 
-    fn tubes(&mut self, tubes: &[(Raw, String, Raw)]) -> Result<Vec<(T, T)>, Fault> {
+    fn tubes(&mut self, tubes: &[Tube]) -> Result<Vec<(T, T)>, Fault> {
         let mut out = Vec::new();
         for tube in tubes {
-            let phi = self.term(&tube.0)?;
-            out.push((phi, self.under(&tube.1, &tube.2)?));
+            let phi = self.term(&tube.face)?;
+            out.push((phi, self.under(&tube.dimension, &tube.body)?));
         }
         Ok(out)
     }
@@ -608,9 +608,9 @@ impl<'a> Scope<'a> {
                 let cap = self.term(cap)?;
                 let mut out = Vec::new();
                 for side in sides {
-                    let phi = self.term(&side.0)?;
-                    let line = self.under(&side.1, &side.2)?;
-                    out.push((phi, (line, self.term(&side.3)?)));
+                    let phi = self.term(&side.face)?;
+                    let line = self.under(&side.dimension, &side.line)?;
+                    out.push((phi, (line, self.term(&side.element)?)));
                 }
                 node(Term::Box(r, s, a, out, cap))
             }

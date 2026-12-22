@@ -5,11 +5,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.kernel.crate.given use
+    fragment-all-given, fragment-clause-given, fragment-faces-given, fragment-fields-given, fragment-fragment-given, fragment-is_name-given, fragment-sides-given,
+    fragment-tubes-given,
     cof-add-given, cof-are_same-given, cof-class_of-given, cof-clauses-given, cof-conjunction-given, cof-cover-given, cof-entails-given, cof-has-given, level-instance-given, level-max-given, level-plus-given
 from Rattle.kernel.crate.proofs.Levels use shifted
 from Rattle.kernel.crate.proofs.Normal use Ordered
 from Rattle.kernel.specs.Assumed use Covers, Fits, Meets, True, Within, atom_of, dimension_of, or_faces, read_cofibration
 from Rattle.kernel.specs.Cofibrations use Bounds, C8_bottom, Cofibration, Derives, Has, SameDimension
+from Rattle.kernel.specs.Fragment use AllInside, Among, InsideFile
+use Rattle.kernel.specs.Texts as texts
 from Rattle.kernel.specs.Forms use AllNormal, HasAll, Normal, argument, joined, meaning
 from Rattle.kernel.specs.Levels use Assignment, T5_5, larger, value
 from Rattle.kernel.types use cof-Atom, Symbol
@@ -119,4 +123,56 @@ cof-conjunction = record {
 abbrev pub cof-cover {𝓁} : cof-cover-given {𝓁, _}
 cof-cover = record {
   loop-row = λ now. or_faces (read_cofibration now.phi) now.row-iterator ≡ or_faces C8_bottom now.args.rows.now;
+}
+
+abbrev pub fragment-all {𝓁} : fragment-all-given {𝓁, _}
+fragment-all = record {
+  loop-t = λ now.
+      AllInside now.args.literals (texts.texts_of now.t-iterator)
+      → AllInside now.args.literals (texts.texts_of now.args.ts.now);
+}
+
+abbrev pub fragment-fields {𝓁} : fragment-fields-given {𝓁, _}
+fragment-fields = record {
+  loop-field = λ now.
+      AllInside now.args.literals (texts.texts_of (texts.fields now.field-iterator))
+      → AllInside now.args.literals (texts.texts_of (texts.fields now.args.fields.now));
+}
+
+abbrev pub fragment-faces {𝓁} : fragment-faces-given {𝓁, _}
+fragment-faces = record {
+  loop-row = λ now.
+      AllInside now.args.literals (texts.texts_of (texts.rows now.row-iterator))
+      → AllInside now.args.literals (texts.texts_of (texts.rows now.args.rows.now));
+}
+
+abbrev pub fragment-tubes {𝓁} : fragment-tubes-given {𝓁, _}
+fragment-tubes = record {
+  loop-tube = λ now.
+      AllInside now.args.literals (texts.texts_of (texts.tubes now.tube-iterator))
+      → AllInside now.args.literals (texts.texts_of (texts.tubes now.args.tubes.now));
+}
+
+abbrev pub fragment-sides {𝓁} : fragment-sides-given {𝓁, _}
+fragment-sides = record {
+  loop-side = λ now.
+      AllInside now.args.literals (texts.texts_of (texts.sides now.side-iterator))
+      → AllInside now.args.literals (texts.texts_of (texts.sides now.args.sides.now));
+}
+
+abbrev pub fragment-clause {𝓁} : fragment-clause-given {𝓁, _}
+fragment-clause = record {
+  loop-allowed-1 = λ now. (x : texts.Name) → Among x now.allowed-iterator → Among x now.args.axioms.now;
+}
+
+abbrev pub fragment-is_name {𝓁} : fragment-is_name-given {𝓁, _}
+fragment-is_name = record {
+  loop-i = λ now. take now.i now.xs.now ≡ take now.i now.ys.now;
+}
+
+abbrev pub fragment-fragment {𝓁} : fragment-fragment-given {𝓁, _}
+fragment-fragment = record {
+  loop-i = λ now.
+      InsideFile now.args.literals now.args.axioms.now (drop now.i now.args.clauses.now)
+      → InsideFile now.args.literals now.args.axioms.now now.args.clauses.now;
 }

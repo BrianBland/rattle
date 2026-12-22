@@ -9,5 +9,6 @@ pub mod Level
 pub mod Examples
 pub mod Cofibrations
 pub mod Cover
+pub mod Fence
 pub mod Truth
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

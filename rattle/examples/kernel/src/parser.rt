@@ -5,7 +5,7 @@
 //! grammar; nothing is passed over.
 
 use crate::lexer::{Tok, Token, tokens};
-use crate::tree::{BinderSort, Clause, DataClause, Raw, RawLevel, Refusal};
+use crate::tree::{BinderSort, Clause, DataClause, Raw, RawLevel, Refusal, Side, Tube};
 
 /// How many terms may be nested. A deeper text meets a limit, and not the end of the stack.
 const DEPTH: usize = 4000;
@@ -384,7 +384,7 @@ impl Parser {
     }
 
     /// `[φ ↦ i. t | …]`
-    fn tubes(&mut self) -> Option<Vec<(Raw, String, Raw)>> {
+    fn tubes(&mut self) -> Option<Vec<Tube>> {
         self.expect(Tok::LBrack)?;
         let saved = self.no_eq;
         self.no_eq = false;
@@ -394,14 +394,14 @@ impl Parser {
             self.expect(Tok::MapsTo)?;
             let x = self.name()?;
             self.expect(Tok::Dot)?;
-            out.push((phi, x, self.term()?));
+            out.push(Tube { face: phi, dimension: x, body: self.term()? });
         }
         self.no_eq = saved;
         Some(out)
     }
 
     /// `[φ ↦ (i. B) u | …]`
-    fn sides(&mut self) -> Option<Vec<(Raw, String, Raw, Raw)>> {
+    fn sides(&mut self) -> Option<Vec<Side>> {
         self.expect(Tok::LBrack)?;
         let saved = self.no_eq;
         self.no_eq = false;
@@ -410,7 +410,7 @@ impl Parser {
             let phi = self.cof()?;
             self.expect(Tok::MapsTo)?;
             let (x, b) = self.line()?;
-            out.push((phi, x, b, self.proj()?));
+            out.push(Side { face: phi, dimension: x, line: b, element: self.proj()? });
         }
         self.no_eq = saved;
         Some(out)
