@@ -472,12 +472,14 @@ cargo rattle: Rattle.lock.json is up to date
   not JSON or not of `format_version` 1. For a package whose archive is not on this
   machine it takes `requires` from the lock, which is safe because the sha256 fixes the
   archive, and the sha256 is compared. An archive that is here (a `file:///` url,
-  `--archives`) or a `path` folder is read, and has to agree.
-- **`--offline`** (on `lock`): no download. An archive that is not here is answered by the
-  old lock file if that has the same version and sha256, else it is an error naming the
-  package.
-- **Not done.** `update` (taking newer versions) and `audit`; `--locked` on commands other
-  than `lock` and `vendor`; reading the lock file in Bazel, which would change `crates.bzl`.
+  `--archives`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
+  `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take `--locked`
+  and `--offline`.
+- **`--offline`**: no network connection. On `lock`, an archive that is not here is answered
+  by the old lock file if that has the same version and sha256, else it is an error naming
+  the package. On `build`, `check`, `run` and `vendor`, a missing `https://` archive fails
+  instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
+- **Not done.** `audit`; reading the lock file in Bazel, which would change `crates.bzl`.
   Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
 ## Vendor

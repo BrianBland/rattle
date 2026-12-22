@@ -3,10 +3,10 @@
 //! `deploy`: deploy files for common container hosts, written from one
 //! description of the app. See issue #286.
 //!
-//! Owns: `App`, its checks (`app`), and the four writers: Fly.io's
-//! `fly.toml` (`fly`), a Cloud Run service (`cloud_run`), an Azure Container
-//! Apps app (`container_apps`) and a Kubernetes Deployment with its Service
-//! (`kubernetes`). Never absorbs: building or
+//! Owns: `App`, its checks (`app`), the container writers (`fly`,
+//! `cloud_run`, `container_apps`, `ecs`, `kubernetes`, `oci_container`),
+//! and container registry URIs and configs (`registry`) for Google Cloud,
+//! AWS, Azure and Oracle Cloud. Never absorbs: building or
 //! pushing the image (`cloud/Containerfile`), calling a host's API, or
 //! secrets (the host keeps them; a file here never holds one).
 //!
@@ -18,13 +18,22 @@
 //! string, so YAML never reads `true`, `null` or `12345` as anything else;
 //! the same app always gives the same bytes.
 
+pub mod actions;
 mod app;
 pub mod cloud_run;
 pub mod container_apps;
+pub mod ecs;
 pub mod fly;
+pub mod iac;
 pub mod kubernetes;
+pub mod oci_container;
+pub mod registry;
+pub mod schedule;
 
+pub use actions::CiDeploy;
 pub use app::{App, DeployError};
+pub use registry::{Registry, RegistryError};
+pub use schedule::{Schedule, ScheduleError};
 
 #[cfg(test)]
 mod tests;
