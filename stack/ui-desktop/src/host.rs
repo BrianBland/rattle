@@ -1,0 +1,146 @@
+//! What the window asks the program for, and what it answers.
+//!
+//! Owns the page, the paths under `/__app/` that run the app, and the program's own assets. Pure apart from
+//! the app itself: no window, no socket, no file. Never absorbs a call to the system: `foreign::webview` does
+//! those, and `crate::run` puts the two together.
+
+use crate::Config;
+use std::cell::Cell;
+use ui_state::router::path_text;
+use ui_state::runtime::App;
+
+/// The scheme of the program's own pages.
+pub const SCHEME: &str = "app";
+
+/// The address of the page. `localhost` is only a name here: no request leaves the program.
+pub const PAGE: &str = "app://localhost/";
+
+/// The start of every path that belongs to the renderer.
+const OWN: &str = "/__app/";
+
+const HTML: &str = "text/html; charset=utf-8";
+const JAVASCRIPT: &str = "text/javascript; charset=utf-8";
+const JSON: &str = "application/json; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+
+/// Where a URL that the page wants to go to is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Follow {
+    /// In the window.
+    Here,
+    /// In the user's own browser or mail program.
+    Outside,
+    /// Nowhere.
+    Refuse,
+}
+
+/// The window shows only the program's own pages, in frames too, so no site ever runs beside the app and
+/// can call it. A link to a site opens in the user's browser, and only when the user clicked it. Every other
+/// scheme (`file:`, another program's own) is refused, so that a page cannot start programs.
+pub fn follow(url: &str, clicked: bool) -> Follow {
+    if path(url).is_some() {
+        return Follow::Here;
+    }
+    let scheme = url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase());
+    match scheme.as_deref() {
+        Some("http" | "https" | "mailto") if clicked => Follow::Outside,
+        _ => Follow::Refuse,
+    }
+}
+
+/// What the window gets back for one request.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    fn new(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self { status, content_type: content_type.to_owned(), body: body.into() }
+    }
+}
+
+/// Answers for one window: the page, the app behind it and the assets.
+pub struct Host {
+    page: String,
+    assets: Vec<(String, String, Vec<u8>)>,
+    start: Box<dyn Fn() -> usize>,
+    /// Whether the app that runs now is this window's.
+    started: Cell<bool>,
+}
+
+impl Host {
+    /// `state` makes the app's first state, once for each time the page loads.
+    pub fn new<A: App + 'static>(config: &Config, state: impl Fn() -> A::State + 'static) -> Self {
+        Self {
+            page: page(config),
+            assets: config.assets.clone(),
+            start: Box::new(move || ui_web::start::<A>(state())),
+            started: Cell::new(false),
+        }
+    }
+
+    fn start(&self) -> usize {
+        self.started.set(true);
+        (self.start)()
+    }
+
+    /// The answer to one request of the view for `url`.
+    pub fn answer(&self, method: &str, url: &str, body: &[u8]) -> Answer {
+        let Some(path) = path(url) else {
+            return Answer::new(404, TEXT, "not a page of this program");
+        };
+        let frame = |length: usize| match length {
+            0 => Answer::new(400, TEXT, "the app refused this event"),
+            _ => Answer::new(200, JSON, ui_web::contents()),
+        };
+        match (method, path.strip_prefix(OWN)) {
+            ("GET", Some("ui.js")) => Answer::new(200, JAVASCRIPT, ui_web::UI),
+            ("GET", Some("desktop.js")) => Answer::new(200, JAVASCRIPT, include_str!("desktop.js")),
+            ("POST", Some("start")) => frame(self.start()),
+            ("POST", Some("event")) => frame(if ui_web::fill(body) { ui_web::ui_event() } else { 0 }),
+            // Nothing logged is an empty answer, not a failure.
+            ("POST", Some("log")) if ui_web::ui_log() == 0 => Answer::new(200, JSON, ""),
+            ("POST", Some("log")) => Answer::new(200, JSON, ui_web::contents()),
+            ("POST", Some("stop")) => {
+                ui_web::ui_stop();
+                Answer::new(200, JSON, "")
+            }
+            ("GET", None) if path == "/" => Answer::new(200, HTML, self.page.as_str()),
+            // The page asks for `/my%20file.txt`; the program names it `/my file.txt`.
+            ("GET", None) => match path_text(path).and_then(|path| self.assets.iter().find(|(at, ..)| *at == path)) {
+                Some((_, content_type, bytes)) => Answer::new(200, content_type, bytes.as_slice()),
+                None => Answer::new(404, TEXT, "no such asset"),
+            },
+            _ => Answer::new(404, TEXT, "no such call"),
+        }
+    }
+}
+
+/// The app stops with its window, so what its state owns is dropped. A window that never opened, because
+/// another one is open, leaves the other's app alone.
+impl Drop for Host {
+    fn drop(&mut self) {
+        if self.started.get() {
+            ui_web::ui_stop();
+        }
+    }
+}
+
+/// The path of one of the program's own URLs, without its query and fragment.
+fn path(url: &str) -> Option<&str> {
+    let path = url.strip_prefix(PAGE.strip_suffix('/')?)?;
+    path.starts_with('/').then(|| path.split(['?', '#']).next().unwrap_or_default())
+}
+
+fn page(config: &Config) -> String {
+    let mut title = String::new();
+    ui::render::escape_text(&config.title, &mut title);
+    format!(
+        "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title>{}</head>\
+         <body><div id=\"app\"></div><script type=\"module\" src=\"{OWN}desktop.js\"></script></body></html>\n",
+        config.head
+    )
+}
