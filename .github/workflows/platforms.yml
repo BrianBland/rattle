@@ -1,9 +1,15 @@
-# AnTT on more platforms, started by hand for now: each lane builds the release binary
-# and checks the standard library. A pull request runs only ci.yml (docs/project/CICD.yaml).
-# Windows is an unproved preview, so its lanes are experimental: a red one is a to-do.
+# AnTT on more platforms: each lane builds the release binary and checks the standard library.
+# Nightly on main when main changed since the last green run, on a pull request only when it touches
+# this file, and by hand. A red lane that counts opens (or updates) one issue; it is closed when green again.
+# Windows is an unproved preview, so its lanes are experimental: a red one is a to-do and opens no issue.
 name: platforms
 
 on:
+  schedule:
+    - cron: "17 3 * * *"
+  pull_request:
+    paths:
+      - .github/workflows/platforms.yml
   workflow_dispatch:
 
 permissions: {}
@@ -13,7 +19,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Nightly, a lane runs only if main moved since its last green run. A pull request or a hand start always runs it.
+  changed:
+    name: has main changed since the last green run
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      changed: ${{ steps.ask.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 -B tools/ci/lanes.py changed --repo "$REPO" --workflow platforms.yml --sha "$SHA" --github-output "$GITHUB_OUTPUT"
+
   build:
+    needs: changed
+    # `changed` is skipped except at night; skipped means "run it", and only an answer of false means "nothing to do".
+    if: ${{ !cancelled() && needs.changed.outputs.changed != 'false' }}
     permissions:
       contents: read
     name: release build (${{ matrix.name }})
@@ -56,3 +88,29 @@ jobs:
           ./target/release/antt${{ matrix.exe }} check lib 2> err.txt
           cat err.txt
           if grep -q 'cannot tell which build it is' err.txt; then exit 1; fi
+
+  # One issue per lane: opened when the lane is red, commented while it stays red, closed when it is green again.
+  report:
+    name: tell people when the lane is red
+    needs: [changed, build]
+    if: ${{ always() && github.event_name != 'pull_request' && contains(fromJSON('["success", "failure"]'), needs.build.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RESULT: ${{ needs.build.result }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=red
+          if [ "$RESULT" = success ]; then state=green; fi
+          python3 -B tools/ci/lanes.py report --repo "$REPO" --title "CI lane red: platforms" --state "$state" --url "$URL" --sha "$SHA"

@@ -15,6 +15,9 @@
 7. Every checkout says `persist-credentials: false`.
 8. No `run:` script contains `${{ github.event... }}` or `${{ github.head_ref }}`: text
    that a pull request author chose must reach a script through `env:`.
+9. A job that holds a write permission (except `security-events`, the upload of code scanning), in a workflow that a pull request can start, says in its
+   `if:` that it does not run for a pull request.
+10. The composite actions in `.github/actions/` keep rules 1, 7 and 8, and every `run:` step of one names its `shell:`.
 
 zizmor and actionlint find more; this keeps the few rules that this repository
 depends on even where those tools are not installed, and each rule has a test.
@@ -28,11 +31,17 @@ ROOT = Path(__file__).resolve().parents[2]
 WRITES = {
     "codeql.yml": {"security-events"},
     "dependency-review.yml": set(),
+    # the lanes that run by themselves open or update one issue when they are red (tools/ci/lanes.py)
+    "nightly.yml": {"issues"},
+    "platforms.yml": {"issues"},
+    "stack-cloud.yml": {"issues"},
     "tasks.yml": {"issues"},
 }
+NOT_FOR_PR = re.compile(r"github\.event_name\s*(!=\s*'pull_request'|==\s*'(schedule|workflow_dispatch|push)')")
 USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)(.*)$")
 PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 WRITE = re.compile(r"^\s+([\w-]+):\s*write\s*(#.*)?$")
+NO_TOKEN = re.compile(r"persist-credentials:\s*false")
 UNTRUSTED = re.compile(r"\$\{\{\s*(github\.event\.|github\.head_ref)")
 
 
@@ -155,14 +164,56 @@ def problems(name, text):
     for n, body in run_blocks(text):
         if UNTRUSTED.search(body):
             out.append(f"{name}:{n}: a run script reads text that a pull request author chose; pass it through env:")
+    if "pull_request" in on:
+        for job, body in found.items():
+            block = "\n".join(body)
+            # security-events is how code scanning uploads its result; GitHub itself withholds it from a fork's pull request
+            writes = [m.group(1) for line in body if (m := WRITE.match(line)) and m.group(1) != "security-events"]
+            cond = re.search(r"^    if:(.*(?:\n      .*)*)", block, re.M)
+            if writes and not (cond and NOT_FOR_PR.search(cond.group(1))):
+                out.append(f"{name}: job {job} holds write permission ({', '.join(writes)}) and can run for a pull request")
+    return out
+
+
+def action_problems(name, text):
+    """The rules that a composite action keeps (it has no triggers, permissions or jobs of its own)."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = USES.match(line)
+        if m and not m.group(1).startswith("./") and not PIN.match(m.group(1)):
+            out.append(f"{name}:{n}: {m.group(1)} is not pinned to a full commit")
+        if m and PIN.match(m.group(1)) and not re.search(r"#\s*v?\d", m.group(2)):
+            out.append(f"{name}:{n}: {m.group(1)} has no version comment")
+    for n, step in checkouts(text):
+        if not NO_TOKEN.search(step):
+            out.append(f"{name}:{n}: checkout keeps the token on disk (persist-credentials: false is missing)")
+    lines = text.splitlines()
+    for n, body in run_blocks(text):
+        if UNTRUSTED.search(body) or re.search(r"\$\{\{\s*inputs\.", body):
+            out.append(f"{name}:{n}: a run script reads an input or event text directly; pass it through env:")
+        start = n - 1
+        while start > 0 and not re.match(r"^\s*-\s", lines[start]):
+            start -= 1
+        dash = len(lines[start]) - len(lines[start].lstrip())
+        end = n
+        while end < len(lines) and not (lines[end].strip() and len(lines[end]) - len(lines[end].lstrip()) <= dash):
+            end += 1
+        if not re.search(r"^\s*(?:-\s+)?shell:\s*\S", "\n".join(lines[start:end]), re.M):
+            out.append(f"{name}:{n}: a run step of a composite action has no shell:")
+    if "using: composite" not in text:
+        out.append(f"{name}: not a composite action")
     return out
 
 
 def main(argv):
     files = [Path(a) for a in argv] or sorted((ROOT / ".github/workflows").glob("*.yml"))
+    actions = [] if argv else sorted((ROOT / ".github/actions").glob("*/action.yml"))
     bad = []
     for f in files:
         bad += problems(f.name, f.read_text(encoding="utf-8"))
+    for f in actions:
+        bad += action_problems(f"actions/{f.parent.name}", f.read_text(encoding="utf-8"))
+    files = files + actions
     for line in bad:
         print(f"::error::{line}", file=sys.stderr)
     print(f"workflow-rules: {len(files)} workflow(s), {len(bad)} problem(s)")
