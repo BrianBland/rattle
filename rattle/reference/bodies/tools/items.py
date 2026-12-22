@@ -186,6 +186,8 @@ def substitute(body, found):
             kind, toks = found[after]
             if kind == 'expr' and len(toks) > 1:  # An expression stays one, whatever stands next to it.
                 toks = [('', '(')] + toks + [('', ')')]
+            if kind == 'literal' and len(toks) > 1 and k + 2 < len(body) and body[k + 2][1] in ('.', '?'):
+                raise Unread('a method of a negative literal')  # `$x.abs()` is `(-1).abs()`
             out += [(space + toks[0][0].lstrip(), toks[0][1])] + toks[1:] if toks else []
             k += 2
         elif after == 'crate':
@@ -193,6 +195,15 @@ def substitute(body, found):
         else:
             raise Unread(f'no macro variable `{after}`')
     return out
+
+def bound(toks):
+    """The words that may be variables which this text binds: parameters, and what follows `let` up to its `=`."""
+    words, found = [t for _, t in toks], set()
+    for k, t in enumerate(words):
+        if t == 'let':
+            while k < len(words) and words[k] not in ('=', ';'): found.add(words[k]); k += 1
+        elif t in (':', '|', '@', 'for') and k: found |= {words[k - 1], *words[k + 1:k + 2]} if t != ':' else {words[k - 1]}
+    return {t for t in found if re.fullmatch(r'[a-z_]\w*', t) and t not in ('let', 'mut', 'ref', *PRIMITIVES)}
 
 def expand(rules, toks):
     for pattern, body in rules:
@@ -236,6 +247,7 @@ class Item:
 class Module:
     def __init__(self, path):
         self.path, self.items, self.uses, self.modules, self.types = path, {}, [], {}, set()
+        self.unsure = []  # the `use` lines with a `cfg`
 
 class Crate:
     def __init__(self, root):
@@ -322,6 +334,7 @@ class Crate:
         if toks[k][1] == 'use':
             end = next(j for j in range(k, len(toks)) if toks[j][1] == ';')
             module.uses.append([t for _, t in toks[k + 1:end]])
+            if any(a.startswith('cfg') for a in attributes): module.unsure.append(module.uses[-1])
             return end + 1
         if toks[k][1] == 'mod':
             name = toks[k + 1][1]
@@ -437,8 +450,10 @@ class Crate:
     # Names
 
     def imports(self, module):
-        """{name: path} for the module's `use`, and the paths of those that end in `*`."""
+        """{name: path} for the module's `use`, and the paths of those that end in `*`. A name has None for its path if two
+        lines bring it from two places, or one line does under a `cfg`."""
         found, stars = {}, []
+        def bring(name, path): found[name] = path if found.get(name, path) == path and not unsure else None
         def tree(ts, prefix):
             if not ts: return
             if ts[0] == '{':
@@ -452,9 +467,11 @@ class Crate:
             if len(ts) > 1 and ts[1] == '::': tree(ts[2:], prefix + [ts[0]]); return
             if ts[0] == '*': stars.append(tuple(prefix)); return
             name = ts[2] if len(ts) == 3 and ts[1] == 'as' else ts[0]
-            if ts[0] == 'self': found[prefix[-1] if name == 'self' else name] = tuple(prefix)
-            else: found[name] = tuple(prefix + [ts[0]])
-        for ts in module.uses: tree(ts, [])
+            if ts[0] == 'self': bring(prefix[-1] if name == 'self' else name, tuple(prefix))
+            else: bring(name, tuple(prefix + [ts[0]]))
+        for ts in module.uses:
+            unsure = ts in module.unsure
+            tree(ts, [])
         return found, stars
 
     def resolve(self, path, names, depth=0):
@@ -485,7 +502,7 @@ class Crate:
         if name in module.modules: return module.modules[name]
         found, stars = self.imports(module)
         if name in found:
-            return self.resolve(path, list(found[name]), depth + 1) if found[name] != (name,) else None
+            return self.resolve(path, list(found[name]), depth + 1) if found[name] not in (None, (name,)) else None
         for star in stars:
             there = self.resolve(path, list(star), depth + 1) if star else None
             if isinstance(there, tuple) and there != path:
@@ -495,10 +512,17 @@ class Crate:
 
     is_core = True
 
-    def hides_types(self, module):
-        """Whether the module gives a primitive type's name to something else."""
-        found, _ = self.imports(module)
-        return any(name in PRIMITIVES for name in [*found, *module.types])
+    def hides_types(self, module, seen=()):
+        """Whether the module may give a primitive type's name to something else: itself, by `use`, or by a `*`."""
+        if module.path in seen: return False
+        found, stars = self.imports(module)
+        if any(name in PRIMITIVES for name in [*found, *module.types, *module.modules]): return True
+        for star in stars:
+            there = self.resolve(module.path, list(star)) if star else None
+            if isinstance(there, tuple) and there in self.modules:
+                if self.hides_types(self.modules[there], (*seen, module.path)): return True
+            elif not star or not star[-1][:1].isupper(): return True  # not an enum's variants, and not a module read here
+        return False
 
     def expanded(self, it):
         """The item's text with the macros that its body calls written out, or why it can't be."""
@@ -509,8 +533,11 @@ class Crate:
                 rounds += 1
                 if rules is None or rounds > 40: return None
                 end = close(toks, k + 2)
-                try: new = expand(rules, toks[k + 3:end - 1])
+                given = toks[k + 3:end - 1]
+                try: new = expand(rules, given)
                 except (Unread, IndexError): return None
+                # What a macro binds is another variable than the caller's of that name, and the text can't say so.
+                if bound(new) & {t for _, t in given} or bound(it.toks) & {t for _, body in rules for _, t in body}: return None
                 # A macro in an expression gives one expression.
                 toks = [(toks[k][0], '(')] + new + [('', ')')] + toks[end:]; k = 0
                 continue
