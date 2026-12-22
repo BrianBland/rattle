@@ -719,6 +719,62 @@ def bazel_tokens(text):
     return out
 
 
+def assignment_end(toks, i):
+    """Index after the value of the top-level `NAME = value` that starts at i (a new line at depth 0 ends it)."""
+    depth = 0
+    for j in range(i + 2, len(toks)):
+        t = toks[j][0]
+        depth += 1 if t in ("[", "(", "{") else -1 if t in ("]", ")", "}") else 0
+        if depth <= 0 and j + 1 < len(toks) and toks[j + 1][1] > toks[j][1] and t not in ("+", "=", ",", "(", "[", "{") \
+                and toks[j + 1][0] not in ("+", ".", "for", "if", "else", "in", "and", "or"):
+            return j + 1
+    return len(toks)
+
+
+def expand_names(tokens, consts):
+    """The tokens with each name that the file assigned at top level replaced by its value, in parentheses."""
+    for _ in range(3):
+        out = []
+        changed = False
+        for k, t in enumerate(tokens):
+            if t in consts and not (k + 1 < len(tokens) and tokens[k + 1] == "="):
+                out += ["("] + consts[t] + [")"]
+                changed = True
+            else:
+                out.append(t)
+        tokens = out
+        if not changed or len(tokens) > 20000:
+            break
+    return tokens
+
+
+def srcs_parts(tokens):
+    """(patterns, excluded, other) of a `srcs`-like value: its strings, the strings in `exclude = [...]`,
+    and every word or sign that is neither (select, +, for, a name, allow_empty, ...)."""
+    include, exclude, other = set(), set(), set()
+    depth = 0
+    skip_to = None  # depth at which an exclude list closes
+    k = 0
+    while k < len(tokens):
+        t = tokens[k]
+        if t in ("[", "(", "{"):
+            depth += 1
+        elif t in ("]", ")", "}"):
+            depth -= 1
+            if skip_to is not None and depth < skip_to:
+                skip_to = None
+        elif t[:1] in "\"'":
+            (exclude if skip_to is not None else include).add(t)
+        elif t == "exclude" and k + 2 < len(tokens) and tokens[k + 1] == "=":
+            other.add("exclude")
+            skip_to = depth + 1
+            k += 1
+        elif t not in (",", "=", "glob"):
+            other.add(t)
+        k += 1
+    return include, exclude, other
+
+
 def parse_bazel(text):
     """Rules as {key: (kind, attrs, line)} and loops as {key: items}; attrs map a name to its tokens."""
     toks = bazel_tokens(text)
@@ -730,8 +786,11 @@ def parse_bazel(text):
     i = 0
     first_call = {}
     calls_in = []
+    consts = {}  # NAME = value at top level, so that `srcs = NAME` is read with its value
     while i < n:
         t = toks[i][0]
+        if not opened and i + 2 < n and is_word(t[0]) and toks[i + 1][0] == "=" and toks[i + 2][0] != "=":
+            consts[t] = [x[0] for x in toks[i + 2 : assignment_end(toks, i)]][:5000]
         if t in ("[", "(", "{"):
             opened.append((i, len(calls_in)))
             if t == "(" and i > 0 and is_word(toks[i - 1][0][0]) and toks[i - 1][0] not in ("for", "in", "if", "not", "else", "and", "or"):
@@ -740,7 +799,7 @@ def parse_bazel(text):
                 attrs = {}
                 for arg in args:
                     if len(arg) >= 2 and arg[1] == "=" and is_word(arg[0][0]):
-                        attrs[arg[0]] = arg[2:]
+                        attrs[arg[0]] = expand_names(arg[2:], consts) if consts else arg[2:]
                 if "name" in attrs:
                     kind = toks[i - 1][0]
                     base = "%s %s" % (kind, " ".join(attrs["name"]))
@@ -847,9 +906,10 @@ def rule_rows(path, old, new, rows):
         for sw in ("srcs", "root", "src"):  # a file that leaves the target takes its contracts with it
             a, b = oattrs.get(sw), attrs.get(sw)
             if a is not None and a != b:
-                ai = {x for x in a if x[:1] in "\"'"}
-                bi = {x for x in (b or []) if x[:1] in "\"'"}
-                if ai - bi or b is None or not ai or ("exclude" in (b or []) and "exclude" not in a):
+                ai, ae, ao = srcs_parts(a)
+                bi, be, bo = srcs_parts(b or [])
+                # a target keeps its files only if every old pattern stays and nothing is excluded or computed anew
+                if b is None or not ai or ai - bi or be - ae or bo - ao:
                     rows.append(Row(UNKNOWN, "%s of a target changed" % sw, path, subject, line, before=" ".join(a), after=" ".join(b or [])))
         a, b = oattrs.get("tags", []), attrs.get("tags", [])
         if a != b and '"manual"' in b and '"manual"' not in a:
