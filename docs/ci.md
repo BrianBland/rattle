@@ -41,6 +41,10 @@ A pull request that touches AnTT and `stack/` (run 51127236268, standard runners
 
 Stage 1 answers in about 9 minutes with a cold cache (a warm one is not measured yet: `main` writes the cache only once this is merged); the whole run is 29. The planted bugs are cut into parts of about 420 seconds, so a change that reaches more `stack/` crates gets more parts and not a longer run. A crate that is new to `stack/` is picked up from `test.sh`, with its controls counted at the mean time per control (`tools/ci/stack_scope.py`).
 
+### Caches
+
+Only a run on `main` can save a cache that other runs read, so `.github/workflows/cache.yml` builds AnTT on every push to `main` (and weekly, because GitHub drops a cache that nothing has read for 7 days) and saves it under the keys that `ci.yml` restores: `antt-release`, `antt-test` and `antt-check`. A push to `main` is never cancelled by a later one; the later run waits, and of several waiting runs only the newest starts. `ci.yml` only restores: its `save-if` is true on `main` only, and it does not run there, so a pull request, a fork's too, writes no cache that `main` or another pull request could read. Until the first run of `cache.yml` has finished on `main`, every run builds AnTT from nothing (about 16 minutes for the release build alone). The caches of the three keys share the 10 GB of the repository with the caches of other workflows; GitHub removes the least recently used first, and `Swatinem/rust-cache` keeps only what it can reuse (no sources of the workspace itself). The size of each cache is not measured yet; the log of `cache.yml` shows it after the first run.
+
 ## The merge queue
 
 A pull request that passed is put in the merge queue. The queue builds it merged into the newest `main`, together
