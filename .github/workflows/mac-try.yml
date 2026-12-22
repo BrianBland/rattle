@@ -1,0 +1,115 @@
+# Tries the community port for Apple silicon (github.com/punnerud/rattle-macos) as a person would: install it with
+# Homebrew on a clean Mac, build and run a program, prove one, and see a false contract refused.
+# Runs only on this branch. No secrets, no permissions, nothing is written back.
+name: mac try
+
+on:
+  push:
+    branches: [mac-try]
+
+permissions: {}
+
+concurrency:
+  group: mac-try
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: install, build and run
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Install
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
+          brew install punnerud/rattle/rattle-macos
+          git -C "$(brew --repository punnerud/rattle)" log -1 --format='tap %H %cI'
+          brew list --versions rattle-macos
+          shasum -a 256 "$(brew --prefix)/bin/rattle"
+      - name: Hello
+        run: |
+          mkdir hello && cd hello
+          printf '%s\n' '#[unconfined]' 'fn main() -> u8 {' '    println!("Hello from Rattle");' '    0' '}' > hello.rt
+          time rattle-mac hello.rt -o hello
+          test "$(./hello)" = "Hello from Rattle"
+          file hello; codesign -dv hello
+      - name: A little more than hello
+        run: |
+          mkdir more && cd more
+          cat > main.rt <<'RT'
+          #![dialect(Rust)]
+          use std::collections::HashMap;
+
+          fn main() -> u8 {
+              let text = "one fish two fish red fish blue fish";
+              let mut count: HashMap<String, u32> = HashMap::new();
+              for word in text.split(' ') {
+                  *count.entry(word.to_string()).or_insert(0) += 1;
+              }
+              let mut words: Vec<(String, u32)> = count.into_iter().collect();
+              words.sort();
+              for (word, n) in &words {
+                  println!("{} {}", word, n);
+              }
+              0
+          }
+          RT
+          time rattle-mac main.rt -o words
+          ./words | tee out.txt
+          printf '%s\n' 'blue 1' 'fish 4' 'one 1' 'red 1' 'two 1' | diff - out.txt
+      - name: A wrong program is refused
+        run: |
+          mkdir wrong && cd wrong
+          printf '%s\n' 'fn main() -> u8 {' '    let s: &str = 5;' '    0' '}' > main.rt
+          if rattle-mac main.rt -o wrong; then echo "a type error was accepted"; exit 1; fi
+
+  prove:
+    name: prove a program and refuse a false contract
+    runs-on: macos-15
+    timeout-minutes: 350
+    steps:
+      - name: Install
+        run: brew install punnerud/rattle/rattle-macos
+      - name: Prove
+        env:
+          RATTLE_PROVE_ARGS: --threads 2
+        run: |
+          mkdir proved && cd proved
+          mkdir -p mylib/src mylib/proofs app/src app/proofs
+          cat > mylib/src/lib.rt <<'RT'
+          #![total]
+          pub fn next(n: u8) -> u8 requires { n < 42 } ensures { result ≤ 42 } { n + 1 }
+          RT
+          cat > mylib/proofs/Lib.antt <<'ANTT'
+          from RattleGenerated.Prelude use ThisTarget
+          mod proofs ⦃this_target : ThisTarget⦄ where
+          from Rattle.mylib.crate.needs use next-overflow_add-result-goal
+          from Rattle.mylib.crate.needs use next-returns-goal
+          pub next-overflow_add-result {𝓁} : next-overflow_add-result-goal {𝓁}
+          next-overflow_add-result known = grind_qf
+          pub next-returns {𝓁} : next-returns-goal {𝓁}
+          next-returns known = grind_qf
+          ANTT
+          cat > app/src/main.rt <<'RT'
+          #![total]
+          fn main() -> u8 { mylib::next(41) }
+          RT
+          cat > app/proofs/Lib.antt <<'ANTT'
+          from RattleGenerated.Prelude use ThisTarget
+          mod proofs ⦃this_target : ThisTarget⦄ where
+          from Rattle.app.crate.needs use main-next-requires-goal
+          pub main-next-requires {𝓁} : main-next-requires-goal {𝓁}
+          main-next-requires known = grind_qf
+          ANTT
+          printf '%s\n' 'mylib mylib/src/lib.rt core' 'app app/src/main.rt core mylib' > app.crates
+          df -h . ; sysctl hw.memsize hw.ncpu
+          time rattle-mac app.crates --prove -o next
+          code=0; ./next || code=$?; test "$code" = 42
+      - name: A false contract is refused
+        env:
+          RATTLE_PROVE_ARGS: --threads 2
+        run: |
+          cd proved
+          sed -i '' 's/result ≤ 42/result ≤ 41/' mylib/src/lib.rt; cat mylib/src/lib.rt
+          if rattle-mac app.crates --prove -o wrong; then echo "a false contract was accepted"; exit 1; fi
+          test ! -e wrong
