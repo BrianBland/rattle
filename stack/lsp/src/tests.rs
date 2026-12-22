@@ -482,6 +482,47 @@ fn a_session_answers_each_request() {
     assert!(editor.ask("textDocument/hover", &place).contains("-32600"));
 }
 
+/// Runs editor/tests.js in a folder.
+#[cfg(unix)]
+fn node(folder: &Path, words: &[&str]) {
+    // This file is lsp/src/tests.rs; the extension is in lsp/editor.
+    let script = Path::new(file!()).ancestors().nth(2).unwrap().join("editor/tests.js").canonicalize().unwrap();
+    let mut node = process::Command::new("node");
+    let out = node.arg(script).args(words).current_dir(folder).output().expect("node runs (the stack tests need Node.js)");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_editor_extension_shows_what_the_server_says() {
+    let folder = Folder::new(&[("src/lib.rt", "")]);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    // The extension starts a script that passes its input and output on to here.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let stream = stream.unwrap();
+            let input = io::BufReader::new(stream.try_clone().unwrap());
+            let server = Server::new(COMPILER.iter().map(|w| (*w).to_owned()).collect());
+            sender.send(run(input, stream, server).unwrap()).unwrap();
+        }
+    });
+    node(&folder.0, &["session", &port]);
+    // It started two servers, and each was shut down as the protocol asks.
+    for _ in 0..2 {
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(10)), Ok(true));
+    }
+    assert!(receiver.try_recv().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_editor_grammar_knows_the_words_of_the_language() {
+    let words: Vec<&str> = ["grammar"].into_iter().chain(crate::source::KEYWORDS).collect();
+    node(Path::new("."), &words);
+}
+
 #[test]
 fn the_server_ends_as_the_editor_asks() {
     let message = |text: &str| format!("Content-Length: {}\r\n\r\n{text}", text.len());

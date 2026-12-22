@@ -1220,7 +1220,7 @@ rows:
     rust: "Rust UI libraries: native platform calls"
     openrattle: "No"
     issue: 350
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "On macOS a component calls the Dock label and the camera and microphone permissions through ui_desktop::native, with reasons declared in app.json (stack/ui-desktop/native.py); iOS, Android, other platform calls and adding a plugin's permissions by itself are missing."
   - id: ui-web-components
     area: frontend
     feature: "Use custom elements and web components"
@@ -1270,7 +1270,7 @@ rows:
     rust: "Rust UI libraries: app bundlers"
     openrattle: "No"
     issue: 355
-    reason: "app package makes a signed macOS .app and a .dmg from a built program (stack/app/src/package.rs, stack/app/package.py); .msi, .deb, .apk, .ipa and notarising are missing."
+    reason: "app package makes a signed macOS .app and a .dmg from a built program (stack/app/src/package.rs, stack/app/package.py), and an unsigned .deb (stack/app/src/deb.rs, stack/app/deb.py); .msi, .apk, .ipa and notarising are missing."
   - id: ui-formatter
     area: frontend
     feature: "Formatter for markup inside the macro"
@@ -2544,7 +2544,7 @@ rows:
     rust: "Rust UI libraries: i18n helpers"
     openrattle: "No"
     issue: 882
-    reason: "Catalog lookup, key fallback and reactive locale changes are implemented and tested; browser locale negotiation, pluralization and interpolation remain."
+    reason: "Catalog lookup, key fallback, plural forms, the choice of a locale from the browser's list of languages and reactive locale changes are implemented and tested; values inside a text (interpolation) remain."
   - id: lang-inline-format-args
     area: language
     feature: "Variables named inside format strings"
@@ -2828,7 +2828,7 @@ rows:
     rust: "Rust UI libraries: terminal renderers"
     openrattle: "No"
     issue: 885
-    reason: "A minimal text terminal renderer exists; layout and interactive drawing remain absent."
+    reason: "stack/ui-terminal draws and drives ui-state apps in a terminal, with tests. Open: turning this row to Yes, which also redraws the support grids in README.md and site/."
   - id: ui-async-handlers
     area: frontend
     feature: "Async closures as event handlers"

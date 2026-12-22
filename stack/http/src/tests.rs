@@ -115,6 +115,19 @@ fn routes_match_whole_segments_first_route_wins() {
 }
 
 #[test]
+fn a_path_with_an_empty_segment_is_not_another_path() {
+    let router = Router::new().route("GET", "/users/:id", 1).route("GET", "/health", 2).route("GET", "/", 3);
+    assert_eq!(router.find("GET", "/users//7"), Found::NotFound);
+    assert_eq!(router.find("GET", "//health"), Found::NotFound);
+    assert_eq!(router.find("GET", "//"), Found::NotFound);
+    // A pattern that names the empty segment still matches it.
+    let exact = Router::new().route("GET", "/a//b", 4);
+    assert_eq!(exact.find("GET", "/a//b"), Found::Route(&4, vec![]));
+    // A trailing slash alone is still the same path.
+    assert_eq!(router.find("GET", "/users/7/"), Found::Route(&1, vec![("id".into(), "7".into())]));
+}
+
+#[test]
 fn a_path_with_other_methods_lists_them() {
     let router = Router::new()
         .route("GET", "/a/:x", 1)

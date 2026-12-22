@@ -32,6 +32,12 @@ files:
   - {"path": "rattle/library/std/tests/system/dns/messages.rt", "change": "edited", "why": "Test a nameserver with a zone (#148)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.txt", "change": "edited", "why": "Expected output for that test (#148)"}
   - {"path": "antt/.gitignore", "change": "edited", "why": "Ignore the marker files the tool self-tests use"}
+  - {"path": "antt/crates/antt-elab/src/elab/scan.rs", "change": "edited", "why": "Share the iterative walk through nested clauses between the hole and eliminator checks"}
+  - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/scan.rs", "change": "edited", "why": "Use the elaborator's shared clause walk with the eliminator predicate"}
+  - {"path": "rattle/compiler/proving/prover/src/theorem/spelling.rt", "change": "edited", "why": "Use the shared scalar spelling when naming theorems"}
+  - {"path": "rattle/compiler/traits/src/solver/spelling/template.rt", "change": "edited", "why": "Use the shared scalar spelling when naming trait solver theorems"}
+  - {"path": "rattle/compiler/types/src/head.rt", "change": "edited", "why": "Define the spelling of each scalar once for the prover, trait solver and diagnostics"}
+  - {"path": "rattle/compiler/types/tests/src/lib.rt", "change": "edited", "why": "Register the tests for every scalar spelling"}
   - {"path": "antt/Cargo.lock", "change": "edited", "why": "Dependency for reading the macOS build id; `antt-meter` uses `antt-process-sys` on macOS and Windows"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "Include proof goals in project JSON reports on request (#127)"}
   - {"path": "antt/crates/antt-tactics/tests/calls.rs", "change": "edited", "why": "Forbid unsafe code in the integration test crate"}
@@ -716,3 +722,8 @@ files:
   - {"path": "antt/crates/antt-elab/src/scope/paths.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator path keys (E302)"}
   - {"path": "antt/crates/antt-elab/src/session/operators.rs", "change": "edited", "why": "Distinguish the package keyword from an escaped package block in qualified operator keys (E302)"}
   - {"path": "antt/crates/antt-elab/src/scope/decls.rs", "change": "edited", "why": "Refuse fixity lines in mutual blocks for late-brought operators not declared there (R89)"}
+  - {"path": "antt/crates/antt-elab/src/scope/glob.rs", "change": "edited", "why": "Check `Imports::clash` before deduplicating a glob import so one operator brought with two fixities is refused (E172)"}
+  - {"path": "antt/crates/antt-elab/src/scope/imports.rs", "change": "edited", "why": "Check `Imports::clash` before deduplicating a `use` import so one operator brought with two fixities is refused (E172)"}
+  - {"path": "antt/crates/antt-elab/src/scope/layers.rs", "change": "edited", "why": "Check fixity clashes for the same global on operator names that take a fixity, not only across constructors (E172)"}
+  - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Propagate unreadable path and unparseable mount-parent errors instead of treating them as absent (E291)"}
+  - {"path": "antt/crates/antt-elab/src/session/tree.rs", "change": "edited", "why": "Propagate unreadable path errors and reject vanished outside links in module tree discovery (E291)"}
