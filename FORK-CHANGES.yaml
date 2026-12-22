@@ -1076,3 +1076,8 @@ files:
   - {"path": "rattle/tests/errors/dialect/constants.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
   - {"path": "rattle/tests/errors/operations/constant_reads_cell.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
   - {"path": "rattle/tests/errors/traits/from_sized.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "An unproved executable's `_overflow` says that the stack overflowed (`overflow.rt`); the proved runtime keeps `breakpoint` (#10)"}
+  - {"path": "rattle/compiler/backend/runtime/tests/src/stacks.rt", "change": "edited", "why": "Test that the proved `_overflow` is still `int3; ud2` and the unproved one reports (#10)"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Run `overflow_test`, the test of the stack overflow message of an unproved executable (#10)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What a stack overflow does in a proved and in an unproved executable, and why the status is 133 (#10)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Say that an unproved executable prints a message on a stack overflow and a proved one does not (#10)"}
