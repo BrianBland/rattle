@@ -136,7 +136,7 @@ The core comes first: language, library, compiler and proofs, then the tools. Fr
   <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/images/readme/road-phone-dark.svg">
   <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="docs/images/readme/road-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/road-dark.svg">
-  <img src="docs/images/readme/road-light.svg" width="100%" alt="The roadmap as one road. Done: Linux x86-64, AnTT on a Mac. Now: Known compiler bugs, Proofs on every change, Prove without Bazel, Optimized Windows code, Proofs from the source, A second proof checker. Next: Editor support, Debugger, Packages, Readable errors. Later: More platforms, Web, UI, cloud, GPU, A stable 1.0. The last stop is your idea.">
+  <img src="docs/images/readme/road-light.svg" width="100%" alt="The roadmap as one road. Done: Linux x86-64, AnTT on a Mac. Now: Known compiler bugs, Proofs on every change, Prove without Bazel, A download, Optimized Windows code, Proofs from the source, A second proof checker. Next: Editor support, Debugger, Packages, Readable errors. Later: More platforms, Web, UI, cloud, GPU, A stable 1.0. The last stop is your idea.">
 </picture>
 </p>
 
