@@ -26,6 +26,10 @@ called in `unsafe` as any other foreign ones
   be pointed to, but not be passed by value.
 - A struct with a bit-field, a `long double` or an attribute such as `packed`
   is opaque: a pointer to it works.
+- A struct that holds itself by value, or holds structs inside structs more than 100 deep, is opaque
+  too, and a declarator with more than 100 pointers or array lengths in a row is left out: C refuses the
+  first, and no header can make this command loop or run out of stack. A typedef that is written again
+  for the type it already is (`typedef A B; typedef B A;`) keeps its first meaning.
 - A name that Rattle keeps, such as `match`, gets a `_`.
 
 **What can't be said in Rattle is left out**, and is listed with its reason at
