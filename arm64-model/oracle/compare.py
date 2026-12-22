@@ -1,179 +1,398 @@
 #!/usr/bin/env python3
-"""Compares the model with this Mac's processor: compare.py ANTT [COUNT [richer]]
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from compare.py by roscopeco (rattle/compiler/backend/arm64/model/tests/,
+# branch arm64-verified of https://github.com/roscopeco/rattle, Apache 2.0): the
+# edge values, the way a case is laid out for cpu.c, and the idea of running every
+# case on a processor and then on a model. That version asks an AnTT model; this one
+# asks the Lean model of this folder's parent through `a64-oracle` (Main.lean).
+"""Runs A64 instructions on this processor (cpu.c) and on the Lean model, and compares.
 
-With `richer`, the instructions that only the optimizer's code uses.
+    compare.py [--count N] [--seed S] [--form NAME ...] [--cc CC] [--emulator CMD]
+               [--oracle PATH] [--show K] [--list]
 
-It runs random instructions in `cpu.c`, then has AnTT check by computation that the model ends in the same
-registers, flags, program counter and memory. A difference is an AnTT error that names the case."""
-import os, random, subprocess, sys, tempfile
-here = os.path.dirname(os.path.abspath(__file__)); antt = sys.argv[1]; count = int(sys.argv[2]) if len(sys.argv) > 2 else 600
-random.seed(int(os.environ.get("SEED", "1")))
-usable = [i for i in range(30) if i != 18]
-edge = [0, 1, 2, 3, 63, 64, 127, 128, 255, 2**31 - 1, 2**31, 2**32 - 1, 2**32, 2**63 - 1, 2**63, 2**63 + 1, 2**64 - 1, 2**64 - 2]
-value = lambda: random.choice([random.choice(edge), random.getrandbits(64), random.getrandbits(random.randrange(1, 65))])
-reg = lambda: random.choice(usable + [31])
-def float_bits(double):
-    e, m = (11, 52) if double else (8, 23); ones = (1 << e) - 1; sign = random.getrandbits(1) << (e + m)
-    kind = random.randrange(10)
-    if kind == 0: return sign  # zero
-    if kind == 1: return sign | ones << m  # infinity
-    if kind == 2: return sign | ones << m | 1 << (m - 1) | random.getrandbits(m - 1)  # quiet
-    if kind == 3: return sign | ones << m | (random.getrandbits(m - 1) or 1)  # signaling
-    if kind == 4: return sign | (random.getrandbits(m) >> random.randrange(m))  # subnormal
-    if kind == 5: return sign | random.choice([ones - 1, 1]) << m | random.choice([0, (1 << m) - 1, 1])
-    if kind == 6: return sign | random.randrange(1, ones) << m | random.getrandbits(m)
-    near = (ones >> 1) + random.randrange(-3, 70 if random.random() < .5 else 4)  # close to one, or to a whole number
-    return sign | near << m | (random.getrandbits(m) >> (k := random.randrange(m)) << k)
-def case():
-    x = [f"{value():x}" for _ in range(30)]
-    if random.random() < .2: x[random.choice(usable)] = x[random.choice(usable)]
-    d, n, m, a = reg(), reg(), reg(), reg(); kind = random.choice("logic sum shift madd csel movz movk ubfm sbfm memory memory memory literal adr branch if if br cfinv adc adc ror div div msub umulh csinc extr clz rbit bfm hint q q atomic atomic atomic nonzero subi ccmp ccmp cnt addv cmeq cmeq dup umov fmov f2 f2 f2 f2 f1 f1 fma fma fma fcmp fcmp scvtf fcvtzs fcvtzs fcvt fcvt nzcv".split())
-    v = [f"{value():016x}{value():016x}" for _ in range(32)]
-    R = lambda top, low: top << 21 | m << 16 | low << 10 | n << 5 | d
-    if kind == "logic": w = R(random.choice([0b10001010000, 0b10101010000, 0b11001010000, 0b11101010000]), 0)
-    elif kind == "sum": w = R(random.choice([0b10001011000, 0b10101011000, 0b11001011000, 0b11101011000]), 0)
-    elif kind == "shift": w = R(0b10011010110, random.choice([8, 9, 10]))
-    elif kind == "madd": w = R(0b10011011000, a)
-    elif kind == "csel": w = R(0b10011010100, random.randrange(16) << 2)
-    elif kind == "movz": w = 0b110100101 << 23 | random.randrange(4) << 21 | random.getrandbits(16) << 5 | d
-    elif kind == "movk": w = 0b111100101 << 23 | random.randrange(4) << 21 | random.getrandbits(16) << 5 | d
-    elif kind == "ubfm": w = 0b1101001101000000 << 16 | random.randrange(64) << 10 | n << 5 | d
-    elif kind == "sbfm": w = 0b1001001101000000 << 16 | random.randrange(64) << 10 | n << 5 | d
-    elif kind == "memory":
-        mode = random.choice([0, 0, 1, 3]); size = random.randrange(4); n = random.choice(usable); off = random.randrange(-60, 60)
-        if mode and d == n: d = next(i for i in usable if i != n)
-        x[n] = f"D+{random.randrange(64, 180)}"; w = size << 30 | 0b1110000 << 23 | random.randrange(2) << 22 | (off % 512) << 12 | mode << 10 | n << 5 | d
-    elif kind == "literal": w = 0x98 << 24 | (random.randrange(-200, 200) % 2**19) << 5 | d
-    elif kind == "adr": i = random.getrandbits(21); w = (i & 3) << 29 | 0x10 << 24 | (i >> 2) << 5 | d
-    elif kind == "branch": w = 5 << 26 | (random.randrange(-200, 200) or 1) % 2**26
-    elif kind == "if": w = 0x54 << 24 | ((random.randrange(-200, 200) or 1) % 2**19) << 5 | random.randrange(16)
-    elif kind == "br": n = random.choice(usable); x[n] = f"C+{random.choice([i for i in range(500) if i != 256])}"; w = 0b1101011000011111000000 << 10 | n << 5
-    elif kind == "adc": w = R(random.choice([0b10111010000, 0b11111010000]), 0)
-    elif kind == "ror": w = R(0b10011010110, 11)
-    elif kind == "div": w = R(0b10011010110, random.choice([2, 3]))
-    elif kind == "msub": w = R(0b10011011000, 32 | a)
-    elif kind == "umulh": w = R(0b10011011110, 31)
-    elif kind == "csinc": w = R(0b10011010100, random.randrange(16) << 2 | 1)
-    elif kind == "extr": w = R(0b10010011110, random.randrange(64))
-    elif kind == "clz": w = 0xDAC01000 | n << 5 | d
-    elif kind == "rbit": w = 0xDAC00000 | n << 5 | d
-    elif kind == "bfm": w = 0b1011001101000000 << 16 | random.randrange(64) << 10 | n << 5 | d
-    elif kind == "hint": w = random.choice([0xD503201F, 0xD503203F])
-    elif kind == "nonzero":
-        w = 0xB5 << 24 | ((random.randrange(-200, 200) or 1) % 2**19) << 5 | d
-        if d < 30 and d != 18 and random.random() < .5: x[d] = "0"
-    elif kind == "subi": w = 0xD1000000 | random.getrandbits(12) << 10 | (n if n < 30 else 3) << 5 | (d if d < 30 else 4)
-    elif kind == "ccmp": w = 0xFA400000 | m << 16 | random.randrange(16) << 12 | n << 5 | random.randrange(16)
-    elif kind in ("cnt", "addv"): w = (0x0E205800 if kind == "cnt" else 0x0E31B800) | random.randrange(32) << 5 | random.randrange(32)
-    elif kind == "nzcv": w = random.choice([0xD53B4200, 0xD51B4200]) | d
-    elif kind == "scvtf":
-        w = random.choice([0x9E220000, 0x9E620000]) | n << 5 | random.randrange(32)
-    elif kind in ("f2", "f1", "fma", "fcmp", "fcvtzs", "fcvt"):
-        double = random.random() < .5; n, m, a, e = (random.randrange(32) for _ in range(4)); t = double << 22
-        source = double if kind != "fcvt" else not double
-        for i in (n, m, a): v[i] = f"{value():016x}" + (f"{float_bits(True):016x}" if source else f"{random.getrandbits(32):08x}{float_bits(False):08x}")
-        if random.random() < .15: v[m] = v[n]
-        if kind == "fma" and random.random() < .2:  # an infinity times zero, beside a NaN
-            ones, size = (0x7FF << 52, 16) if double else (0xFF << 23, 8); at = random.choice([(n, m), (m, n)])
-            for i, bits in ((at[0], ones), (at[1], 0), (a, ones | 1 << random.choice([22, 3]) | 4 if not double else ones | 1 << random.choice([51, 3]) | 4)):
-                v[i] = v[i][:32 - size] + f"{bits:0{size}x}"
-        if kind == "f2": w = random.choice([0x1E202800, 0x1E203800, 0x1E200800, 0x1E201800]) | t | m << 16 | n << 5 | e
-        elif kind == "f1": w = random.choice([0x1E21C000, 0x1E244000, 0x1E24C000, 0x1E254000, 0x1E25C000]) | t | n << 5 | e
-        elif kind == "fma": w = 0x1F000000 | t | m << 16 | a << 10 | n << 5 | e
-        elif kind == "fcmp": w = 0x1E202000 | t | m << 16 | n << 5
-        elif kind == "fcvtzs": w = 0x9E380000 | t | n << 5 | d
-        else: w = (0x1E22C000 if double else 0x1E624000) | n << 5 | e
-    elif kind == "atomic":
-        size = random.randrange(4); n = random.choice(usable); at = random.randrange(64, 180) >> size << size; x[n] = f"D+{at}"
-        if random.random() < .6 and m != n and m != 31: x[m] = f"{int.from_bytes(bytes((i * 37 + 11) % 256 for i in range(at, at + (1 << size))), 'little') | random.getrandbits(64) >> 8 * (1 << size) << 8 * (1 << size):x}"
-        w = random.choice([0x38E08000, 0x38E00000, 0x08E0FC00]) | size << 30 | m << 16 | n << 5 | d
-    elif kind == "q":
-        n = random.choice(usable); x[n] = f"D+{random.randrange(64, 170)}"
-        w = random.choice([0x3CC00000, 0x3C800000]) | (random.randrange(-60, 60) % 512) << 12 | n << 5 | random.randrange(32)
-    elif kind in ("cmeq", "dup", "umov", "fmov"):
-        n, m, e = (random.randrange(32) for _ in range(3))
-        if kind == "cmeq" and random.random() < .7: v[m] = v[n][:16] + v[m][16:] if random.random() < .5 else v[m][:16] + v[n][16:]
-        if kind == "cmeq": w = 0x6EE08C00 | m << 16 | n << 5 | e
-        elif kind == "dup": w = 0x4E080400 | n << 5 | e
-        elif kind == "umov": w = random.choice([0x4E083C00, 0x4E183C00]) | n << 5 | d
-        else: w = random.choice([0x9E670000 | reg() << 5 | e, 0x9E660000 | n << 5 | d, 0x1E260000 | n << 5 | d])
-    else: w = 0xD500401F
-    return f"{w:x} {random.randrange(16):x} " + " ".join(x + v)
-with tempfile.TemporaryDirectory() as t:
-    subprocess.run(["clang", "-O1", "-o", f"{t}/cpu", f"{here}/cpu.c"], check=True)
-    if len(sys.argv) > 3:
-        import richer
-        kinds = sys.argv[4:]; case = richer.cases(value, usable, float_bits, kinds)
-    cases = [case() for _ in range(count)]
-    out = subprocess.run([f"{t}/cpu"], input="\n".join(cases) + "\n", text=True, capture_output=True, check=True).stdout.splitlines()
-    assert len(out) == count, (len(out), count)
-    # The literal loads read the code around the instruction: BL to slot 516 from each slot, and the word itself.
-    text = """from Arm64.Decode use decode, decode_more
-from Arm64.Execute use Machine, execute, is_predictable, load, reversed, stored, zeros_above
-from Arm64.Richer use decode_richer, logical_constant, repeated
-from Arm64.RicherRuns use gathered, load_bytes, reversed_bits, reversed_bytes, stored as richer_stored, zeros_above as richer_zeros
-from Arm64.State use Registers
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌<◌
-from native.Bool use eqb, leb, ltb
-from native.List use get_or
-from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], map, ◌∷◌
-from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+For each form (one mnemonic with one operand shape, say `adds_ext`) it makes N random
+cases from the seed, runs them all through cpu.c in one process, steps the model on the
+same starting state, and compares pc, NZCV, the registers x0 to x29 and the 256 bytes of
+data. It prints a count per form and, for the first difference, the instruction word, its
+text, the state before and both states after. Exit status: 0 when every case agrees,
+1 when one differs or the model does not decode a word, 2 when the harness itself fails
+(a build, or the processor stopped on a case).
 
-code_word : (slot word : ℕ) → ℕ
-code_word slot word = cond (eqb slot 256) word (0x94000000 + (516 - slot))
-
--- The code starts 1024 bytes before the instruction.
-memory : (pc place word : ℕ) → ℕ → ℕ
-memory pc place word a =
-    cond (leb place a && ltb a (place + 256)) (((a - place) * 37 + 11) % 256)
-      (code_word ((a - (pc - 1024)) / 4) word / 256 ^ ((a - (pc - 1024)) % 4) % 256)
-
-numbers : ℕ → List ℕ
-numbers place = map (λ i. place + i) [ """ + ", ".join(map(str, range(256))) + """ ]
-
-start : (pc place word : ℕ) (n z c v : Bool) → (xs vs : List ℕ) → Machine
-start pc place word n z c v xs vs = record {
-  registers = record { x = get_or' xs; sp = 0; pc = pc; n = n; z = z; c = c; v = v; q = get_or' vs };
-  bytes = memory pc place word;
-}
-  where
-    get_or' : List ℕ → ℕ → ℕ
-    get_or' list i = get_or list i 0
-
-same : List ℕ → List ℕ → Bool
-same [] [] = true
-same (a ∷ more) (b ∷ others) = eqb a b && same more others
-same _ _ = false
-
-flag : Bool → ℕ
-flag b = cond b 1 0
-
-ends : (word pc place : ℕ) (n z c v : Bool) (xs vs : List ℕ) (next flags : ℕ) (after vectors bytes : List ℕ) → Bool
-ends word pc place n z c v xs vs next flags after vectors bytes = elim (decode word) [
-  | none ↦ false
-  | some i ↦
-    let last = execute i (start pc place word n z c v xs vs) in
-    let r = last.registers in
-    is_predictable i && eqb r.pc next && eqb (flag r.n * 8 + flag r.z * 4 + flag r.c * 2 + flag r.v) flags
-    && same (map r.x [ """ + ", ".join(str(i) for i in range(30) if i != 18) + """ ]) after
-    && same (map r.q [ """ + ", ".join(map(str, range(32))) + """ ]) vectors && same (map last.bytes (numbers place)) bytes
-]
-
+`--emulator` runs cpu.c under an emulator such as qemu-aarch64-static. That is a way to
+get the harness working on a machine of another architecture and is no evidence about
+hardware: the report says so.
 """
-    for k, (given, line) in enumerate(zip(cases, out)):
-        f = line.split(); word, pc, data, after_pc, nzcv = (int(v, 16) for v in f[:5]); start = [int(v, 16) for v in f[5:35]]; end = [int(v, 16) for v in f[35:65]]; vs = [int(v, 16) for v in f[65:97]]; ve = [int(v, 16) for v in f[97:129]]; mem = bytes.fromhex(f[129])
-        flags = int(given.split()[1], 16); b = lambda i: "true" if flags >> i & 1 else "false"
-        L = lambda xs: "[ " + ", ".join(map(str, xs)) + " ]"
-        text += f"case{k}_{word:08x} : ends {word} {pc} {data} {b(3)} {b(2)} {b(1)} {b(0)} {L(start)} {L(vs)} {after_pc} {nzcv} {L([v for i, v in enumerate(end) if i != 18])} {L(ve)} {L(mem)} ≡ true\nunfolding ends decode start memory numbers same flag code_word load stored decode_more zeros_above reversed decode_richer logical_constant repeated\n  reversed_bits reversed_bytes load_bytes richer_stored richer_zeros gathered\ncase{k}_{word:08x} = refl\n\n"
-    os.makedirs(f"{t}/src"); open(f"{t}/src/Lib.antt", "w").write(text)
-    root = os.path.realpath(f"{here}/../../../../../../antt/lib")
-    open(f"{t}/antt-project.json", "w").write(f'{{"name": "Compare", "mounts": {{"std": "{root}", "native": "{root}/native", "Arm64": "{here}/..", "RattleIeee": "{here}/../../../../../logic/semantics/ieee", "RattleIntegers": "{here}/../../../../../logic/semantics/integers"}}, "native-extensions": ["nat"]}}')
-    r = subprocess.run([antt, "check", f"{t}/src"], capture_output=True, text=True); said = (r.stdout + r.stderr).splitlines()
-    wrong = sorted({w.rstrip("`:") for l in said if ": note:" not in l and ": warning:" not in l for w in l.replace("`", " ").split() if w.startswith("case") and "_" in w})
-    if len(sys.argv) > 3 and wrong:
-        kinds = [richer.seen[int(w.split("_")[1], 16)] for w in wrong]; print({k: kinds.count(k) for k in set(kinds)})
-    print(f"{count - len(wrong)} of {count} cases agree", *wrong[:40], sep="\n")
-    if r.returncode and (not wrong or "SHOW" in os.environ): print("\n".join(l[:500] for l in said)[:6000])
-    sys.exit(r.returncode)
+import argparse, os, platform, random, shlex, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+USABLE = [i for i in range(30) if i != 18]  # x18 is the platform register and cpu.c zeroes it; x30 is its link
+ANY = USABLE + [31]                         # where register 31 is XZR
+EDGE = [0, 1, 2, 3, 63, 64, 127, 128, 255, 2**31 - 1, 2**31, 2**32 - 1, 2**32,
+        2**63 - 1, 2**63, 2**63 + 1, 2**64 - 1, 2**64 - 2]
+M64 = 2**64 - 1
+PAD = "0" * 32  # a vector register, which cpu.c wants and no case here uses
+rnd = random.Random()
+
+
+def value():
+    return rnd.choice([rnd.choice(EDGE), rnd.getrandbits(64), rnd.getrandbits(rnd.randrange(1, 65))])
+
+
+def amount(width):
+    """A shift amount: the ends, the half, the width itself minus one, or any."""
+    return rnd.choice([0, 1, width // 2, width - 1, rnd.randrange(width)])
+
+
+class Case:
+    def __init__(self, form, word, text, x, nzcv):
+        self.form, self.word, self.text, self.x, self.nzcv = form, word, text, x, nzcv
+
+
+def blank():
+    """x0..x29 as cpu.c reads them: hex values, `D+n` for n bytes into the data, `C+n` for slot n of the code."""
+    x = [f"{value():x}" for _ in range(30)]
+    if rnd.random() < .2:  # two registers with one value, so that aliasing shows
+        x[rnd.choice(USABLE)] = x[rnd.choice(USABLE)]
+    return x
+
+
+def xr(r, sp=False):
+    return "sp" if r == 31 and sp else "xzr" if r == 31 else f"x{r}"
+
+
+FORMS = {}
+
+
+def form(name):
+    def add(fn):
+        FORMS[name] = fn
+        return fn
+    return add
+
+
+def sum_imm(mnemonic, base, flags):
+    def make():
+        x = blank()
+        rd = rnd.choice(ANY if flags else USABLE)  # 31 as Rd of ADD or SUB is SP, which cpu.c cannot observe
+        rn = rnd.choice(ANY)                        # 31 as Rn is SP, which compare.py reads from the processor first
+        imm = rnd.choice([0, 1, 4095, 2048, 255, rnd.getrandbits(12)])
+        if rn != 31 and rnd.random() < .5:  # make the carry and the overflow likely: Rn near a boundary
+            x[rn] = f"{rnd.choice([M64, 2**63 - 1, 2**63, imm, (-imm) & M64, (-imm - 1) & M64, (2**63 - imm) & M64]):x}"
+        return Case(mnemonic + "_imm", base | imm << 10 | rn << 5 | rd,
+                    f"{mnemonic} {xr(rd)}, {xr(rn, True)}, #{imm}", x, rnd.randrange(16))
+    return make
+
+
+def sum_reg(mnemonic, base, flags):
+    def make():
+        x = blank()
+        rd, rn, rm = rnd.choice(ANY), rnd.choice(ANY), rnd.choice(ANY)
+        amt = amount(64)
+        word = base | rm << 16 | amt << 10 | rn << 5 | rd
+        pair_boundary(x, rn, rm, amt)
+        return Case(mnemonic + "_reg", word, f"{mnemonic} {xr(rd)}, {xr(rn)}, {xr(rm)}, lsl #{amt}", x, rnd.randrange(16))
+    return make
+
+
+def pair_boundary(x, rn, rm, amt):
+    """Half the time, Rn and Rm (shifted) are a pair that carries or overflows exactly at the edge."""
+    if rnd.random() < .5 and 31 not in (rn, rm) and rn != rm:
+        b = rnd.choice([1, M64, 2**63, 2**63 - 1, rnd.getrandbits(64)])
+        x[rm] = f"{b >> amt:x}"
+        a = rnd.choice([(-b) & M64, (-b - 1) & M64, (b - 1) & M64, (2**64 - b + 2**63) & M64, b])
+        x[rn] = f"{a:x}"
+
+
+def logic_reg(mnemonic, base):
+    def make():
+        x = blank()
+        rd, rn, rm = rnd.choice(ANY), rnd.choice(ANY), rnd.choice(ANY)
+        amt = amount(64)
+        return Case(mnemonic + "_reg", base | rm << 16 | amt << 10 | rn << 5 | rd,
+                    f"{mnemonic} {xr(rd)}, {xr(rn)}, {xr(rm)}, lsl #{amt}", x, rnd.randrange(16))
+    return make
+
+
+def logic_imm(mnemonic, base, flags):
+    def make():
+        x = blank()
+        while True:  # a bitmask immediate: the others are reserved and the processor stops on them
+            n, immr, imms = rnd.randrange(2), rnd.randrange(64), rnd.randrange(64)
+            comb = n << 6 | (~imms & 63)
+            if comb < 2:
+                continue
+            levels = (1 << comb.bit_length() - 1) - 1
+            if imms & levels != levels:
+                break
+        rd = rnd.choice(ANY if flags else USABLE)  # 31 as Rd of AND, ORR, EOR is SP
+        rn = rnd.choice(ANY)
+        return Case(mnemonic + "_imm", base | n << 22 | immr << 16 | imms << 10 | rn << 5 | rd,
+                    f"{mnemonic} {xr(rd)}, {xr(rn)}, #bitmask(N={n}, immr={immr}, imms={imms})", x, rnd.randrange(16))
+    return make
+
+
+EXT = ["uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"]
+
+
+def sum_ext(mnemonic, base, flags):
+    def make():
+        x = blank()
+        rd = rnd.choice(ANY if flags else USABLE)
+        rn, rm = rnd.choice(ANY), rnd.choice(ANY)
+        opt, amt = rnd.randrange(8), rnd.randrange(5)
+        return Case(mnemonic + "_ext", base | rm << 16 | opt << 13 | amt << 10 | rn << 5 | rd,
+                    f"{mnemonic} {xr(rd)}, {xr(rn, True)}, {xr(rm)}, {EXT[opt]} #{amt}", x, rnd.randrange(16))
+    return make
+
+
+# name, shifted-register opcode byte, immediate opcode byte, whether it sets NZCV
+for name, reg_op, imm_op, flags in [("add", 0x8B, 0x91, 0), ("adds", 0xAB, 0xB1, 1), ("sub", 0xCB, 0xD1, 0), ("subs", 0xEB, 0xF1, 1)]:
+    FORMS[name + "_imm"] = sum_imm(name, imm_op << 24, flags)
+    FORMS[name + "_reg"] = sum_reg(name, reg_op << 24, flags)
+    FORMS[name + "_ext"] = sum_ext(name, reg_op << 24 | 0x200000, flags)
+for name, op in [("and", 0x8A), ("orr", 0xAA), ("eor", 0xCA), ("ands", 0xEA)]:
+    FORMS[name + "_reg"] = logic_reg(name, op << 24)
+    FORMS[name + "_imm"] = logic_imm(name, {"and": 0x92000000, "orr": 0xB2000000, "eor": 0xD2000000, "ands": 0xF2000000}[name], name == "ands")
+
+
+def imm16():
+    return rnd.choice([0, 1, 0x7FFF, 0x8000, 0xFFFF, rnd.getrandbits(16)])
+
+
+@form("movz")
+def movz():
+    rd, hw, i = rnd.choice(ANY), rnd.randrange(4), imm16()
+    return Case("movz", 0xD2800000 | hw << 21 | i << 5 | rd, f"movz {xr(rd)}, #{i:#x}, lsl #{16 * hw}", blank(), rnd.randrange(16))
+
+
+@form("movk")
+def movk():
+    rd, hw, i = rnd.choice(ANY), rnd.randrange(4), imm16()
+    return Case("movk", 0xF2800000 | hw << 21 | i << 5 | rd, f"movk {xr(rd)}, #{i:#x}, lsl #{16 * hw}", blank(), rnd.randrange(16))
+
+
+def load_store(mnemonic, base):
+    def make():
+        x = blank()
+        rt, rn = rnd.choice(ANY), rnd.choice(USABLE)  # 31 as the base is SP, whose memory the model does not have
+        at = rnd.choice([0, 8, 16, 248, rnd.randrange(249), rnd.randrange(31) * 8])  # also unaligned
+        off = rnd.randrange(at // 8 + 1) * 8 if rnd.random() < .7 else 0
+        x[rn] = f"D+{at - off}"
+        return Case(mnemonic, base | off // 8 << 10 | rn << 5 | rt, f"{mnemonic} {xr(rt)}, [{xr(rn)}, #{off}]", x, rnd.randrange(16))
+    return make
+
+
+FORMS["ldr"] = load_store("ldr", 0xF9400000)
+FORMS["str"] = load_store("str", 0xF9000000)
+
+
+def pair(mnemonic, load, idx):
+    suffix = {1: "post", 2: "off", 3: "pre"}[idx]
+
+    def make():
+        x = blank()
+        rn = rnd.choice(USABLE)
+        while True:  # not the unpredictable cases: writeback onto a transfer register, and LDP into one register twice
+            rt, rt2 = rnd.choice(ANY), rnd.choice(ANY)
+            if not (idx != 2 and rn in (rt, rt2)) and not (load and rt == rt2):
+                break
+        imm7 = rnd.choice([0, 1, -1, 63, -64, rnd.randrange(-64, 64)])
+        at = rnd.choice([0, 8, 240, rnd.randrange(241), rnd.randrange(31) * 8])  # also unaligned
+        off = imm7 * 8
+        base = at if idx == 1 else at - off
+        x[rn] = f"D+{base}"
+        text = {1: f"[{xr(rn)}], #{off}", 2: f"[{xr(rn)}, #{off}]", 3: f"[{xr(rn)}, #{off}]!"}[idx]
+        return Case(f"{mnemonic}_{suffix}", 0xA8000000 | idx << 23 | load << 22 | (imm7 & 0x7F) << 15 | rt2 << 10 | rn << 5 | rt,
+                    f"{mnemonic} {xr(rt)}, {xr(rt2)}, {text}", x, rnd.randrange(16))
+    return make
+
+
+for idx, how in ((1, "post"), (2, "off"), (3, "pre")):
+    FORMS[f"ldp_{how}"] = pair("ldp", 1, idx)
+    FORMS[f"stp_{how}"] = pair("stp", 0, idx)
+
+
+def branch_offset():
+    """A branch distance in instructions, never 0 (a loop) or 1 (which is the fall-through)."""
+    while True:
+        o = rnd.choice([-1, 2, -200, 200, rnd.randrange(-200, 201)])
+        if o not in (0, 1):
+            return o
+
+
+@form("b")
+def b():
+    o = branch_offset()
+    return Case("b", 0x14000000 | o % 2**26, f"b #{o * 4}", blank(), rnd.randrange(16))
+
+
+@form("bl")
+def bl():
+    o = branch_offset()
+    return Case("bl", 0x94000000 | o % 2**26, f"bl #{o * 4}", blank(), rnd.randrange(16))
+
+
+@form("ret")
+def ret():
+    x = blank()
+    rn = rnd.choice(USABLE)
+    x[rn] = f"C+{rnd.choice([i for i in range(500) if i != 256])}"
+    return Case("ret", 0xD65F0000 | rn << 5, f"ret {xr(rn)}", x, rnd.randrange(16))
+
+
+CONDS = "eq ne cs cc mi pl vs vc hi ls ge lt gt le al nv".split()
+
+
+@form("b_cond")
+def b_cond():
+    o, c = branch_offset(), rnd.randrange(16)
+    return Case("b_cond", 0x54000000 | o % 2**19 << 5 | c, f"b.{CONDS[c]} #{o * 4}", blank(), rnd.randrange(16))
+
+
+def compare_branch(mnemonic, base):
+    def make():
+        x = blank()
+        rt, o = rnd.choice(ANY), branch_offset()
+        if rt != 31 and rnd.random() < .5:
+            x[rt] = rnd.choice(["0", "1", "100000000", "ffffffff00000000"])
+        return Case(mnemonic, base | o % 2**19 << 5 | rt, f"{mnemonic} {xr(rt)}, #{o * 4}", x, rnd.randrange(16))
+    return make
+
+
+FORMS["cbz"] = compare_branch("cbz", 0xB4000000)
+FORMS["cbnz"] = compare_branch("cbnz", 0xB5000000)
+
+
+def test_branch(mnemonic, base):
+    def make():
+        x = blank()
+        rt, o = rnd.choice(ANY), branch_offset()
+        bit = rnd.choice([0, 1, 31, 32, 63, rnd.randrange(64)])
+        if rt != 31:  # the tested bit is zero or one with equal odds
+            v = int(x[rt], 16) & ~(1 << bit) | rnd.getrandbits(1) << bit
+            x[rt] = f"{v:x}"
+        r = f"w{rt}" if bit < 32 and rt != 31 else "wzr" if bit < 32 else xr(rt)
+        return Case(mnemonic, base | bit >> 5 << 31 | (bit & 31) << 19 | o % 2**14 << 5 | rt,
+                    f"{mnemonic} {r}, #{bit}, #{o * 4}", x, rnd.randrange(16))
+    return make
+
+
+FORMS["tbz"] = test_branch("tbz", 0x36000000)
+FORMS["tbnz"] = test_branch("tbnz", 0x37000000)
+
+PROBE_WORD = 0x910003E0  # add x0, sp, #0: SP is the processor's own, which the model gets as the case's SP
+
+
+def hexline(case, x):
+    return f"{case.word:x} {case.nzcv:x} " + " ".join(x + [PAD] * 32)
+
+
+def build_cpu(cc, workdir):
+    out = os.path.join(workdir, "cpu")
+    cmd = shlex.split(cc) + ["-O1"]
+    if platform.system() != "Darwin":
+        cmd += ["-I", os.path.join(HERE, "linux")]  # cpu.c is Mac code; this folder has what makes it build as it is
+    cmd += ["-o", out, os.path.join(HERE, "cpu.c")]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("cpu.c did not build:\n" + " ".join(cmd) + "\n" + r.stderr[-3000:])
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--count", type=int, default=200, help="cases per form")
+    ap.add_argument("--seed", type=int, default=int(os.environ.get("SEED", "1")))
+    ap.add_argument("--form", nargs="*", help="only these forms")
+    ap.add_argument("--cc", default=os.environ.get("CC", "cc"), help="C compiler command for cpu.c")
+    ap.add_argument("--emulator", default="", help="command that runs cpu, e.g. qemu-aarch64-static")
+    ap.add_argument("--oracle", default=os.path.join(HERE, "..", ".lake", "build", "bin", "a64-oracle"))
+    ap.add_argument("--show", type=int, default=1, help="how many differences to print in full")
+    ap.add_argument("--list", action="store_true", help="list the forms and stop")
+    a = ap.parse_args()
+    if a.list:
+        print("\n".join(FORMS))
+        return 0
+    names = a.form or list(FORMS)
+    for n in names:
+        if n not in FORMS:
+            sys.exit(f"no form {n}; --list shows them")
+    rnd.seed(a.seed)
+    cases = []
+    for n in names:
+        rnd.seed(f"{a.seed}/{n}")  # a form's cases do not depend on which other forms run
+        cases += [FORMS[n]() for _ in range(a.count)]
+    probe = Case("probe", PROBE_WORD, "add x0, sp, #0", ["0"] * 30, 0)
+    with tempfile.TemporaryDirectory() as t:
+        cpu = build_cpu(a.cc, t)
+        r = subprocess.run(shlex.split(a.emulator) + [cpu], input="\n".join(hexline(c, c.x) for c in [probe] + cases) + "\n",
+                           text=True, capture_output=True)
+        out = r.stdout.splitlines()
+        if len(out) != len(cases) + 1:
+            at = len(out)
+            bad = ([probe] + cases)[at] if at < len(cases) + 1 else None
+            print(f"the processor stopped after {at} of {len(cases) + 1} cases (status {r.returncode}); the next was",
+                  f"{bad.word:08x} {bad.text}" if bad else "none", r.stderr[-500:], sep="\n")
+            return 2
+        sp = int(out[0].split()[35], 16)  # x0 after the probe
+        rows = []
+        for c, line in zip(cases, out[1:]):
+            f = line.split()
+            word, pc, data, after_pc, nzcv = (int(v, 16) for v in f[:5])
+            assert word == c.word
+            rows.append(dict(case=c, pc=pc, data=data, after_pc=after_pc, nzcv=nzcv, before=f[5:35], after=f[35:65], bytes=f[129]))
+        model_in = "\n".join(f"{r['case'].word:x} {r['pc']:x} {r['data']:x} {sp:x} {r['case'].nzcv:x} " + " ".join(r["before"]) for r in rows) + "\n"
+        m = subprocess.run([a.oracle], input=model_in, text=True, capture_output=True)
+        if m.returncode or len(m.stdout.splitlines()) != len(rows):
+            print("the model run failed:", m.returncode, m.stderr[-1500:], m.stdout[-500:])
+            return 2
+    tally = {n: [0, 0] for n in names}  # agree, differ
+    shown = 0
+    first = None
+    for row, line in zip(rows, m.stdout.splitlines()):
+        c = row["case"]
+        head, _, view = line.partition(" | ")
+        g = head.split()
+        if len(g) == 2 and g[1] == "none":
+            diffs = ["the model does not decode this word"]
+            mine = None
+        else:
+            mine = dict(pc=int(g[1], 16), nzcv=int(g[2], 16), x=[int(v, 16) for v in g[3:33]], bytes=g[33])
+            diffs = []
+            if mine["pc"] != row["after_pc"]:
+                diffs.append(f"pc: processor {row['after_pc']:#x}, model {mine['pc']:#x}")
+            if mine["nzcv"] != row["nzcv"]:
+                diffs.append(f"NZCV: processor {row['nzcv']:04b}, model {mine['nzcv']:04b}")
+            for i in range(30):
+                if mine["x"][i] != int(row["after"][i], 16):
+                    diffs.append(f"x{i}: processor {int(row['after'][i], 16):#x}, model {mine['x'][i]:#x}")
+            if mine["bytes"] != row["bytes"]:
+                at = next(i for i in range(256) if mine["bytes"][2 * i:2 * i + 2] != row["bytes"][2 * i:2 * i + 2])
+                diffs.append(f"data[{at}]: processor {row['bytes'][2 * at:2 * at + 2]}, model {mine['bytes'][2 * at:2 * at + 2]}")
+        tally[c.form][1 if diffs else 0] += 1
+        if diffs and shown < a.show:
+            shown += 1
+            first = first or c.form
+            before = " ".join(f"x{i}={int(v, 16):#x}" for i, v in enumerate(row["before"]) if i != 18)
+            print(f"DIFFERENCE in {c.form}: word {c.word:08x}  {c.text}\n  model decodes it as: {view or 'nothing'}"
+                  f"\n  before: NZCV {c.nzcv:04b}, pc {row['pc']:#x}, sp {sp:#x}, data at {row['data']:#x}\n    {before}")
+            print(f"  processor after: pc {row['after_pc']:#x}, NZCV {row['nzcv']:04b}\n    "
+                  + " ".join(f"x{i}={int(v, 16):#x}" for i, v in enumerate(row["after"]) if i != 18))
+            if mine:
+                print(f"  model after: pc {mine['pc']:#x}, NZCV {mine['nzcv']:04b}\n    "
+                      + " ".join(f"x{i}={v:#x}" for i, v in enumerate(mine["x"]) if i != 18))
+            print("  differs in: " + "; ".join(diffs[:6]))
+    total = sum(sum(v) for v in tally.values())
+    bad = sum(v[1] for v in tally.values())
+    print(f"seed {a.seed}, {'emulator ' + a.emulator if a.emulator else 'native'}: {total - bad} of {total} cases agree")
+    print(f"  SP read as an operand in {sum(', sp' in c.text or ' sp,' in c.text for c in cases)} cases (the processor's own SP, {sp:#x}), XZR in "
+          f"{sum('xzr' in c.text for c in cases)}")
+    for n, (ok, no) in tally.items():
+        print(f"  {n:10} {ok:5} agree" + (f", {no} differ" if no else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
