@@ -66,6 +66,7 @@ CRATES=(
   "load:load:http,server,client"
   "middleware:middleware:http,server,compress,no_panic"
   "object-store:object_store:crypto,client"
+  "secrets:secrets:crypto,datetime,json,client,object_store"
   "log:log:http,json,server,datetime"
   "files:files:http,server,datetime,no_panic"
   "app:app:http,json,crypto,assets,server,datetime,files,compress"
@@ -90,6 +91,7 @@ CRATES=(
   "gpu-core:gpu_core:"
   "gpu:gpu:gpu_core"
   "azure-blob:azure_blob:crypto,datetime,client"
+  "monitoring:monitoring:crypto,datetime,json,client,object_store"
 )
 
 # A typo must not report success without running any tests. Check the

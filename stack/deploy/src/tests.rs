@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_apps, fly, kubernetes, App, DeployError};
+use crate::{cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, registry, App, DeployError, Registry, RegistryError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -155,4 +155,250 @@ fn azure_gets_one_of_its_sizes_and_no_more_than_it_gives() {
     let many = notes().instances(1, 1001).unwrap();
     assert_eq!(container_apps::app_yaml(&many), Err(DeployError::BadNumber("instances")));
     assert!(container_apps::app_yaml(&notes().instances(1, 1000).unwrap()).is_ok());
+}
+
+fn json_keys(doc: &str) -> Vec<&str> {
+    doc.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            let rest = trimmed.strip_prefix('"')?;
+            let (key, after) = rest.split_once("\":")?;
+            let _ = after;
+            Some(key)
+        })
+        .collect()
+}
+
+#[test]
+fn ecs_fargate_task_definition_matches_schema_and_sizing_rules() {
+    let app = notes().port(9000).unwrap().region("us-east-1").unwrap();
+    let plain = ecs::task_definition_json(&app).unwrap();
+    assert!(!plain.contains("logConfiguration"), "awslogs requires executionRoleArn");
+    assert!(!plain.contains("executionRoleArn"));
+    assert!(!plain.contains("healthCheck"), "scratch image has no shell/wget");
+
+    let allowed_plain = [
+        "family", "networkMode", "requiresCompatibilities", "cpu", "memory",
+        "containerDefinitions", "name", "image", "essential", "user",
+        "readonlyRootFilesystem", "linuxParameters", "capabilities", "drop",
+        "portMappings", "containerPort", "protocol", "environment", "value",
+    ];
+    for key in json_keys(&plain) {
+        assert!(allowed_plain.contains(&key), "unexpected ECS key: {key}");
+    }
+
+    let role = "arn:aws:iam::123456789012:role/ecsTaskExecutionRole";
+    let with_logs = ecs::task_definition_json_with_logs(&app, role).unwrap();
+    assert!(with_logs.contains(&format!("\"executionRoleArn\": \"{role}\"")));
+    assert!(with_logs.contains("\"logDriver\": \"awslogs\""));
+    assert!(with_logs.contains("\"awslogs-region\": \"us-east-1\""));
+    let allowed_logs = [
+        "family", "executionRoleArn", "networkMode", "requiresCompatibilities", "cpu", "memory",
+        "containerDefinitions", "name", "image", "essential", "user",
+        "readonlyRootFilesystem", "linuxParameters", "capabilities", "drop",
+        "portMappings", "containerPort", "protocol", "environment", "value",
+        "logConfiguration", "logDriver", "options", "awslogs-group",
+        "awslogs-region", "awslogs-stream-prefix",
+    ];
+    for key in json_keys(&with_logs) {
+        assert!(allowed_logs.contains(&key), "unexpected ECS key: {key}");
+    }
+    assert!(ecs::task_definition_json_with_logs(&app, "not-an-arn").is_err());
+
+    assert_eq!(ecs::fargate_size(256), Ok((256, 512)));
+    assert_eq!(ecs::fargate_size(1024), Ok((256, 1024)));
+    assert_eq!(ecs::fargate_size(3000), Ok((512, 3072)));
+    assert_eq!(ecs::fargate_size(6000), Ok((1024, 6144)));
+    assert_eq!(ecs::fargate_size(12000), Ok((2048, 12288)));
+    assert_eq!(ecs::fargate_size(30720), Ok((4096, 30720)));
+    assert_eq!(ecs::fargate_size(30721), Err(DeployError::BadNumber("memory")));
+    assert_eq!(ecs::fargate_size(40000), Err(DeployError::BadNumber("memory")));
+    assert_eq!(ecs::task_definition_json(&notes().memory_mb(40000).unwrap()), Err(DeployError::BadNumber("memory")));
+}
+
+#[test]
+fn oci_container_instance_matches_schema_keys_and_sizing() {
+    let app = notes().port(9000).unwrap().health("/ready").unwrap().memory_mb(2048).unwrap();
+    let json = oci_container::instance_json(&app);
+    assert!(json.contains("\"dropCapabilities\": [\"ALL\"]"));
+    assert!(!json.contains("\"drop\":"));
+    let allowed = [
+        "displayName", "shape", "shapeConfig", "ocpus", "memoryInGBs",
+        "containerRestartPolicy", "containers", "imageUrl", "environmentVariables",
+        "PORT", "securityContext", "securityContextType", "runAsUser", "runAsGroup",
+        "isNonRootUserCheckEnabled", "isRootFileSystemReadonly", "capabilities",
+        "dropCapabilities", "healthChecks", "healthCheckType", "port", "path",
+        "intervalInSeconds", "timeoutInSeconds", "failureThreshold", "failureAction",
+    ];
+    for key in json_keys(&json) {
+        assert!(allowed.contains(&key), "unexpected OCI key: {key}");
+    }
+    assert_eq!(oci_container::flex_size(256), (1, 1));
+    assert_eq!(oci_container::flex_size(2048), (1, 2));
+    assert_eq!(oci_container::flex_size(20000), (2, 20));
+    assert_eq!(json, oci_container::instance_json(&app));
+}
+
+#[test]
+fn registry_uris_use_uniform_fields_across_all_four_clouds() {
+    let reg = Registry::new("myacct123", "us-east-1", "apps/notes", "1.2.3").unwrap();
+    assert_eq!(
+        registry::artifact_registry_uri(&reg),
+        "us-east-1-docker.pkg.dev/myacct123/apps/notes:1.2.3"
+    );
+    assert_eq!(
+        registry::ecr_uri(&reg),
+        "myacct123.dkr.ecr.us-east-1.amazonaws.com/apps/notes:1.2.3"
+    );
+    assert_eq!(
+        registry::acr_uri(&reg).unwrap(),
+        "myacct123.azurecr.io/apps/notes:1.2.3"
+    );
+    assert_eq!(
+        registry::ocir_uri(&reg),
+        "us-east-1.ocir.io/myacct123/apps/notes:1.2.3"
+    );
+}
+
+#[test]
+fn registry_json_outputs_match_exact_provider_key_allowlists() {
+    let gcp_reg = Registry::new("my-project", "us-central1", "apps/notes", "1.2.3").unwrap();
+    let gcp = registry::artifact_registry_json(&gcp_reg);
+    assert!(gcp.contains("\"name\": \"projects/my-project/locations/us-central1/repositories/apps\""));
+    assert!(gcp.contains("\"keepCount\": 10"));
+    assert!(gcp.contains("\"tagState\": \"UNTAGGED\""));
+    assert!(gcp.contains("\"olderThan\": \"604800s\""));
+    let allowed_gcp = [
+        "name", "format", "cleanupPolicies", "keep-recent", "id", "action",
+        "mostRecentVersions", "keepCount", "delete-untagged", "condition",
+        "tagState", "olderThan",
+    ];
+    for key in json_keys(&gcp) {
+        assert!(allowed_gcp.contains(&key), "unexpected Artifact Registry key: {key}");
+    }
+
+    let aws_reg = Registry::new("123456789012", "us-east-1", "team/notes", "v2").unwrap();
+    let ecr = registry::ecr_lifecycle_json(&aws_reg);
+    assert!(ecr.contains("\"repositoryName\": \"team/notes\""));
+    assert!(ecr.contains("\"tagStatus\": \"untagged\""));
+    assert!(ecr.contains("\"type\": \"expire\""));
+    let allowed_ecr = [
+        "repositoryName", "rules", "rulePriority", "description", "selection",
+        "tagStatus", "countType", "countUnit", "countNumber", "action", "type",
+    ];
+    for key in json_keys(&ecr) {
+        assert!(allowed_ecr.contains(&key), "unexpected ECR key: {key}");
+    }
+
+    let azure_reg = Registry::new("myacr123", "eastus", "apps/notes", "latest").unwrap();
+    let acr = registry::acr_json(&azure_reg).unwrap();
+    assert!(acr.contains("\"type\": \"Microsoft.ContainerRegistry/registries\""));
+    assert!(acr.contains("\"name\": \"myacr123\""));
+    assert!(acr.contains("\"adminUserEnabled\": false"));
+    let allowed_acr = [
+        "$schema", "contentVersion", "resources", "type", "apiVersion", "name",
+        "location", "sku", "properties", "adminUserEnabled", "publicNetworkAccess",
+    ];
+    for key in json_keys(&acr) {
+        assert!(allowed_acr.contains(&key), "unexpected ACR key: {key}");
+    }
+
+    let oci_reg = Registry::new("mytenancy", "iad", "apps/notes", "1.0").unwrap();
+    let compartment = "ocid1.compartment.oc1..aaaaaaaaexample1234567890";
+    let ocir = registry::ocir_json(&oci_reg, compartment).unwrap();
+    assert!(ocir.contains(&format!("\"compartmentId\": \"{compartment}\"")));
+    assert!(ocir.contains("\"displayName\": \"apps/notes\""));
+    assert!(ocir.contains("\"isPublic\": false"));
+    assert!(!ocir.contains("isImmutable"));
+    assert!(!ocir.contains("namespace"));
+    assert!(!ocir.contains("region"));
+    let allowed_ocir = ["compartmentId", "displayName", "isPublic"];
+    let ocir_keys = json_keys(&ocir);
+    assert_eq!(ocir_keys, allowed_ocir);
+}
+
+#[test]
+fn registry_enforces_acr_naming_and_ocir_compartment_rules() {
+    for bad in ["a", "abcd", "my-acr", "my_acr", &"a".repeat(51)] {
+        let reg = Registry::new(bad, "eastus", "apps/notes", "1.0").unwrap();
+        assert_eq!(registry::acr_uri(&reg), Err(RegistryError::BadAcrName(bad.into())));
+        assert_eq!(registry::acr_json(&reg), Err(RegistryError::BadAcrName(bad.into())));
+    }
+    for good in ["abcde", "myacr123", &"a".repeat(50)] {
+        let reg = Registry::new(good, "eastus", "apps/notes", "1.0").unwrap();
+        assert!(registry::acr_uri(&reg).is_ok());
+        assert!(registry::acr_json(&reg).is_ok());
+    }
+
+    let oci_reg = Registry::new("mytenancy", "iad", "apps/notes", "1.0").unwrap();
+    for bad_ocid in [
+        "",
+        "not-an-ocid",
+        "ocid1.compartment.",
+        "ocid1.user.oc1..aaaa",
+        "ocid1.compartment.oc1..bad\"quote",
+        "ocid1.compartment.oc1..bad\nline",
+    ] {
+        assert_eq!(
+            registry::ocir_json(&oci_reg, bad_ocid),
+            Err(RegistryError::BadCompartmentId(bad_ocid.into()))
+        );
+    }
+    assert!(registry::ocir_json(&oci_reg, "ocid1.tenancy.oc1..aaaa1234").is_ok());
+}
+
+#[test]
+fn registry_refuses_invalid_inputs_and_is_deterministic() {
+    assert_eq!(Registry::new("BadAcct", "us-east-1", "repo", "1.0"), Err(RegistryError::BadAccount("BadAcct".into())));
+    assert_eq!(Registry::new("acct-", "us-east-1", "repo", "1.0"), Err(RegistryError::BadAccount("acct-".into())));
+    assert_eq!(Registry::new("acct", "US-EAST-1", "repo", "1.0"), Err(RegistryError::BadRegion("US-EAST-1".into())));
+    assert_eq!(Registry::new("acct", "us-east-1", "/repo", "1.0"), Err(RegistryError::BadRepository("/repo".into())));
+    assert_eq!(Registry::new("acct", "us-east-1", "a..b", "1.0"), Err(RegistryError::BadRepository("a..b".into())));
+    assert_eq!(Registry::new("acct", "us-east-1", "repo", ".1.0"), Err(RegistryError::BadTag(".1.0".into())));
+    assert_eq!(Registry::new("acct", "us-east-1", "repo", "1\"0"), Err(RegistryError::BadTag("1\"0".into())));
+
+    let reg = Registry::new("myacr123", "us-east-1", "apps/notes", "1.0").unwrap();
+    let compartment = "ocid1.compartment.oc1..aaaa1234";
+    assert_eq!(registry::artifact_registry_json(&reg), registry::artifact_registry_json(&reg));
+    assert_eq!(registry::ecr_lifecycle_json(&reg), registry::ecr_lifecycle_json(&reg));
+    assert_eq!(registry::acr_json(&reg), registry::acr_json(&reg));
+    assert_eq!(registry::ocir_json(&reg, compartment), registry::ocir_json(&reg, compartment));
+}
+
+
+#[test]
+fn iac_templates_use_region_variable_and_valid_sizes_across_all_four_clouds() {
+    let gcp = iac::gcp_hcl(&notes().port(9000).unwrap().health("/ready").unwrap());
+    assert!(gcp.contains("variable \"region\""));
+    assert!(gcp.contains("region  = var.region"));
+    assert!(gcp.contains("location = var.region"));
+    assert!(!gcp.contains("\"iad\""));
+
+    let aws_app = notes().port(9000).unwrap().memory_mb(3000).unwrap();
+    let aws = iac::aws_hcl(&aws_app).unwrap();
+    assert!(aws.contains("variable \"region\""));
+    assert!(aws.contains("region = var.region"));
+    assert!(!aws.contains("\"iad\""));
+    assert!(aws.contains("execution_role_arn       = var.execution_role_arn"));
+    assert!(aws.contains("cpu                      = \"512\""));
+    assert!(aws.contains("memory                   = \"3072\""));
+    assert!(aws.contains("resource \"aws_ecs_service\" \"notes\""));
+    assert_eq!(iac::aws_hcl(&notes().memory_mb(30721).unwrap()), Err(DeployError::BadNumber("memory")));
+
+    let azure_app = notes().port(9000).unwrap().memory_mb(2048).unwrap();
+    let azure = iac::azure_hcl(&azure_app).unwrap();
+    assert!(azure.contains("variable \"region\""));
+    assert!(azure.contains("location = var.region"));
+    assert!(!azure.contains("\"iad\""));
+    assert!(azure.contains("cpu    = 1.00"));
+    assert!(azure.contains("memory = \"2.0Gi\""));
+    assert_eq!(iac::azure_hcl(&notes().memory_mb(8193).unwrap()), Err(DeployError::BadNumber("memory")));
+    assert_eq!(iac::azure_hcl(&notes().instances(1, 1001).unwrap()), Err(DeployError::BadNumber("instances")));
+
+    let oci = iac::oci_hcl(&notes().port(9000).unwrap().health("/ready").unwrap());
+    assert!(oci.contains("variable \"region\""));
+    assert!(oci.contains("region = var.region"));
+    assert!(!oci.contains("\"iad\""));
+    assert!(oci.contains("variable \"subnet_id\""));
+    assert!(oci.contains("vnics {\n    subnet_id = var.subnet_id\n  }"));
 }
