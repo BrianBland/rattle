@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, registry, schedule, App, DeployError, Registry, RegistryError, Schedule, ScheduleError};
+use crate::{actions, cloud_run, container_apps, ecs, fly, iac, kubernetes, oci_container, registry, schedule, App, CiDeploy, DeployError, Registry, RegistryError, Schedule, ScheduleError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -430,4 +430,296 @@ fn iac_templates_use_region_variable_and_valid_sizes_across_all_four_clouds() {
     assert!(!oci.contains("\"iad\""));
     assert!(oci.contains("variable \"subnet_id\""));
     assert!(oci.contains("vnics {\n    subnet_id = var.subnet_id\n  }"));
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct WorkflowUsesStep {
+    action: String,
+    sha: String,
+    version_comment: String,
+    with_keys: Vec<String>,
+}
+
+/// Parses every `uses:` step and its nested `with:` input keys from a
+/// generated GitHub Actions workflow YAML, asserting that every action is
+/// pinned to a 40-character lowercase hex commit SHA with a `# v...` comment.
+fn parse_workflow_uses_steps(yaml: &str) -> Vec<WorkflowUsesStep> {
+    let lines: Vec<&str> = yaml.lines().collect();
+    let mut steps = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let trimmed = line.trim_start_matches(' ');
+        let uses_rhs = trimmed
+            .strip_prefix("uses: ")
+            .or_else(|| trimmed.strip_prefix("- uses: "));
+        if let Some(rhs) = uses_rhs {
+            let (action_ref, comment) = rhs
+                .split_once(" # ")
+                .unwrap_or_else(|| panic!("uses line missing `# v...` version comment: {line}"));
+            let (action, sha) = action_ref
+                .split_once('@')
+                .unwrap_or_else(|| panic!("uses line missing `@<sha>`: {line}"));
+            assert_eq!(sha.len(), 40, "expected 40-char commit SHA in `{line}`");
+            assert!(
+                sha.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                "SHA must be lowercase hex in `{line}`"
+            );
+            assert!(
+                comment.starts_with('v')
+                    && comment.len() > 1
+                    && comment[1..].chars().all(|c| c.is_ascii_digit() || c == '.'),
+                "expected `# v<semver>` comment in `{line}`"
+            );
+
+            let mut with_keys = Vec::new();
+            let mut j = i + 1;
+            let mut in_with_indent: Option<usize> = None;
+            while j < lines.len() {
+                let next = lines[j];
+                if next.trim().is_empty() {
+                    j += 1;
+                    continue;
+                }
+                let next_indent = next.len() - next.trim_start_matches(' ').len();
+                let next_trimmed = next.trim_start_matches(' ');
+                if next_indent < indent || next_trimmed.starts_with("- ") {
+                    break;
+                }
+                if let Some(with_indent) = in_with_indent {
+                    if next_indent <= with_indent {
+                        break;
+                    }
+                    let (key, _) = next_trimmed
+                        .split_once(':')
+                        .unwrap_or_else(|| panic!("expected `key: value` in `with:` block: {next}"));
+                    with_keys.push(key.trim().to_string());
+                } else if next_trimmed == "with:" && next_indent == indent {
+                    in_with_indent = Some(next_indent);
+                }
+                j += 1;
+            }
+
+            steps.push(WorkflowUsesStep {
+                action: action.to_string(),
+                sha: sha.to_string(),
+                version_comment: comment.to_string(),
+                with_keys,
+            });
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    steps
+}
+
+fn allowed_action_inputs(action: &str) -> Option<&'static [&'static str]> {
+    match action {
+        "actions/checkout" => Some(&[
+            "repository", "ref", "token", "persist-credentials", "path", "clean", "fetch-depth",
+        ]),
+        "google-github-actions/auth" => Some(&[
+            "workload_identity_provider",
+            "service_account",
+            "audience",
+            "token_format",
+            "project_id",
+            "create_credentials_file",
+            "export_environment_variables",
+        ]),
+        "google-github-actions/setup-gcloud" => Some(&[
+            "version",
+            "project_id",
+            "install_components",
+            "cache",
+        ]),
+        "aws-actions/configure-aws-credentials" => Some(&[
+            "role-to-assume",
+            "aws-region",
+            "role-session-name",
+            "role-duration-seconds",
+            "audience",
+            "mask-aws-account-id",
+        ]),
+        "aws-actions/amazon-ecr-login" => Some(&[
+            "registry-type",
+            "registries",
+            "mask-password",
+            "skip-logout",
+            "http-proxy",
+        ]),
+        "azure/login" => Some(&[
+            "client-id",
+            "tenant-id",
+            "subscription-id",
+            "enable-AzPSSession",
+            "environment",
+            "allow-no-subscriptions",
+            "audience",
+            "auth-type",
+        ]),
+        _ => None,
+    }
+}
+
+#[test]
+fn actions_workflows_pin_shas_validate_inputs_and_use_oidc() {
+    let gcp = CiDeploy::new(
+        notes().region("us-central1").unwrap(),
+        "us-central1-docker.pkg.dev/demo-proj/apps",
+        "projects/123456/locations/global/workloadIdentityPools/gh/providers/gh",
+    )
+    .unwrap()
+    .target("deploy@demo-proj.iam.gserviceaccount.com")
+    .unwrap();
+    let aws = CiDeploy::new(
+        notes().region("us-east-1").unwrap(),
+        "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+        "arn:aws:iam::123456789012:role/github-deploy",
+    )
+    .unwrap()
+    .target("prod-cluster")
+    .unwrap();
+    let azure = CiDeploy::new(
+        notes().region("westeurope").unwrap(),
+        "myregistry.azurecr.io",
+        "00000000-0000-0000-0000-000000000000",
+    )
+    .unwrap()
+    .target("rg-notes")
+    .unwrap();
+
+    let gcp_yaml = actions::gcp_workflow_yaml(&gcp);
+    let aws_yaml = actions::aws_workflow_yaml(&aws);
+    let azure_yaml = actions::azure_workflow_yaml(&azure);
+
+    for yaml in [&gcp_yaml, &aws_yaml, &azure_yaml] {
+        assert!(yaml.contains("permissions:\n  contents: read\n  id-token: write\n"), "{yaml}");
+        assert!(yaml.contains("concurrency:\n  group: \"deploy-"), "{yaml}");
+        assert!(yaml.contains("cancel-in-progress: false\n"), "{yaml}");
+        assert!(yaml.contains("timeout-minutes: 15\n"), "{yaml}");
+        assert!(yaml.contains("environment: \"production\"\n"), "{yaml}");
+        assert!(!yaml.contains("secrets."), "workflow must not use static secrets:\n{yaml}");
+        assert!(!yaml.contains("AWS_SECRET_ACCESS_KEY"), "{yaml}");
+        assert!(!yaml.contains("AZURE_CREDENTIALS"), "{yaml}");
+
+        let steps = parse_workflow_uses_steps(yaml);
+        assert!(steps.len() >= 2, "expected at least 2 uses steps:\n{yaml}");
+        for step in &steps {
+            let allowed = allowed_action_inputs(&step.action)
+                .unwrap_or_else(|| panic!("unexpected action `{}` in:\n{yaml}", step.action));
+            for key in &step.with_keys {
+                assert!(
+                    allowed.contains(&key.as_str()),
+                    "unexpected input `{key}` for `{}` in:\n{yaml}",
+                    step.action
+                );
+            }
+        }
+    }
+
+    let gcp_steps = parse_workflow_uses_steps(&gcp_yaml);
+    assert_eq!(gcp_steps.len(), 3);
+    assert_eq!(gcp_steps[0].action, "actions/checkout");
+    assert_eq!(gcp_steps[1].action, "google-github-actions/auth");
+    assert_eq!(gcp_steps[1].with_keys, vec!["workload_identity_provider", "service_account"]);
+    assert_eq!(gcp_steps[2].action, "google-github-actions/setup-gcloud");
+    assert!(gcp_yaml.contains("gcloud run deploy"));
+
+    let aws_steps = parse_workflow_uses_steps(&aws_yaml);
+    assert_eq!(aws_steps.len(), 3);
+    assert_eq!(aws_steps[0].action, "actions/checkout");
+    assert_eq!(aws_steps[1].action, "aws-actions/configure-aws-credentials");
+    assert_eq!(aws_steps[1].with_keys, vec!["role-to-assume", "aws-region"]);
+    assert_eq!(aws_steps[2].action, "aws-actions/amazon-ecr-login");
+    assert!(aws_yaml.contains("ECS_CLUSTER: \"prod-cluster\""));
+    assert!(aws_yaml.contains("aws ecs describe-services"));
+    assert!(aws_yaml.contains("aws ecs describe-task-definition"));
+    assert!(aws_yaml.contains("aws ecs register-task-definition"));
+    assert!(aws_yaml.contains("--task-definition \"$NEW_TASK_DEF\""));
+    assert!(!aws_yaml.contains("--force-new-deployment"));
+
+    let azure_steps = parse_workflow_uses_steps(&azure_yaml);
+    assert_eq!(azure_steps.len(), 2);
+    assert_eq!(azure_steps[0].action, "actions/checkout");
+    assert_eq!(azure_steps[1].action, "azure/login");
+    assert_eq!(azure_steps[1].with_keys, vec!["client-id", "tenant-id", "subscription-id"]);
+    assert!(azure_yaml.contains("az acr login"));
+    assert!(azure_yaml.contains("az containerapp update"));
+    assert!(azure_yaml.contains("AZURE_RESOURCE_GROUP: \"rg-notes\""));
+}
+
+#[test]
+fn actions_rejects_unsafe_fields() {
+    assert_eq!(
+        CiDeploy::new(notes(), "", "role"),
+        Err(DeployError::BadField("registry_host", "".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/a\"b", "role"),
+        Err(DeployError::BadField("registry_host", "ghcr.io/a\"b".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/a\nb", "role"),
+        Err(DeployError::BadField("registry_host", "ghcr.io/a\nb".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/a..b", "role"),
+        Err(DeployError::BadField("registry_host", "ghcr.io/a..b".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/org", "role; rm -rf /"),
+        Err(DeployError::BadField("role_or_provider", "role; rm -rf /".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/org", "role\ninjected: true"),
+        Err(DeployError::BadField("role_or_provider", "role\ninjected: true".into()))
+    );
+    assert_eq!(
+        CiDeploy::new(notes(), "ghcr.io/org", "${{ secrets.BAD }}"),
+        Err(DeployError::BadField("role_or_provider", "${{ secrets.BAD }}".into()))
+    );
+    let base = CiDeploy::new(notes(), "ghcr.io/org", "role").unwrap();
+    assert_eq!(
+        base.clone().environment("prod\nname: evil"),
+        Err(DeployError::BadField("environment", "prod\nname: evil".into()))
+    );
+    assert_eq!(
+        base.clone().environment("prod\"evil"),
+        Err(DeployError::BadField("environment", "prod\"evil".into()))
+    );
+    assert_eq!(
+        base.clone().branch("main\x00"),
+        Err(DeployError::BadField("branch", "main\x00".into()))
+    );
+    assert_eq!(
+        base.clone().target("bad target"),
+        Err(DeployError::BadField("target", "bad target".into()))
+    );
+}
+
+#[test]
+fn actions_workflows_are_deterministic_and_customizable() {
+    let cfg = CiDeploy::new(
+        notes().region("europe-west4").unwrap(),
+        "europe-west4-docker.pkg.dev/demo/apps",
+        "projects/1/locations/global/workloadIdentityPools/gh/providers/gh",
+    )
+    .unwrap()
+    .environment("staging")
+    .unwrap()
+    .branch("release/v1")
+    .unwrap();
+
+    assert_eq!(actions::gcp_workflow_yaml(&cfg), actions::gcp_workflow_yaml(&cfg));
+    assert_eq!(actions::aws_workflow_yaml(&cfg), actions::aws_workflow_yaml(&cfg));
+    assert_eq!(actions::azure_workflow_yaml(&cfg), actions::azure_workflow_yaml(&cfg));
+
+    let gcp = actions::gcp_workflow_yaml(&cfg);
+    assert!(gcp.contains("      - \"release/v1\"\n"), "{gcp}");
+    assert!(gcp.contains("environment: \"staging\"\n"), "{gcp}");
+    assert!(gcp.contains("group: \"deploy-gcp-notes-staging\"\n"), "{gcp}");
+    assert!(!gcp.contains("service_account:"), "{gcp}");
 }

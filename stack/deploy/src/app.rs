@@ -23,6 +23,10 @@ pub enum DeployError {
     BadNumber(&'static str),
     /// A region outside `a-z`, `0-9` and `-`.
     BadRegion(String),
+    /// A CI deployment field (registry, role/provider, environment, branch or
+    /// target) that is empty or holds a character that could break out of YAML
+    /// or shell quoting.
+    BadField(&'static str, String),
 }
 
 /// A container app: what every host needs to run it.
