@@ -78,6 +78,40 @@ def callers_first(functions):
         visit(name)
     return order[::-1]
 
+def canon(x):
+    """A term with its lists as Python's, its numbers as numbers and its names without their modules. The compiler builds a
+    list with functions of `RattleGenerated`, which are std.List's constructors, and AnTT prints the type for these only."""
+    if isinstance(x, str):
+        return x
+    if x[0] == 'lit':
+        return int(nat(x[2]))
+    if x[0] == 'rec':
+        return {it[0]: canon(it[1]) for it in x[1:]}
+    if x[0] == 'def':
+        return ('def', re.split(r'crate-src\.|RattleCrate\.Crate\.', x[1].strip('"'))[-1])
+    is_list = x[0] == 'con' and x[1] == '"std.List.Defs.List"' or \
+        isinstance(x[0], list) and re.search(r'RattleGenerated\.\w+\.(cons|nil)"', str(x))
+    if is_list:
+        return [canon(it) for it in elements(x)]
+    if x[0] != 'con':
+        raise SystemExit(f'a term of another form: {str(x)[:200]}')
+    parts = [it for it in x[1:] if it != '.']
+    return ('con', parts[0], parts[1], *map(canon, parts[2:]))
+
+def compare(crate, source, theirs, mine):
+    """What of my module AnTT holds as the compiler does: {name: is it the same}."""
+    code = dict((it[0], it[1]) for it in theirs[f'Rattle-{crate}-crate-code.code'][1:])
+    numbers = canon(code['functions'])
+    prefix = 'RattleCrate.Crate.'
+    names = {bytes(it['0']).decode(): it['1'] for it in canon(mine[prefix + 'names'])}
+    same = {'the text': bytes(canon(mine[prefix + 'text'])) == source,
+            'the list of functions': canon(mine[prefix + 'functions']) == numbers,
+            'the names': names == {it['1'][1]: it['0'] for it in numbers} and len(names) == len(canon(mine[prefix + 'names']))}
+    for it in numbers:
+        name = it['1'][1]
+        same[name] = canon(theirs[f'Rattle-{crate}-crate-src.{name}']) == canon(mine[prefix + name])
+    return same
+
 def as_text(data):
     return '[ ' + ', '.join(map(str, data)) + ' ]'
 
@@ -179,18 +213,39 @@ def verdicts(work, module, asked):
         sys.exit(f'antt gave {len(found)} of {len(asked)} verdicts:\n{done.stdout[:3000]}')
     return found
 
-if __name__ == '__main__':
-    crate, source, kernel, work = sys.argv[1:]
-    fns = functions_of(crate, bodies(kernel))
+def main():
+    crate, source_file, kernel, work = sys.argv[1:]
+    theirs, source = bodies(kernel), open(source_file, 'rb').read()
+    functions = functions_of(crate, theirs)
     project(work, 'RattleCrate')
-    write(work, 'Crate', crate_module(open(source, 'rb').read(), fns))
+    write(work, 'Crate', crate_module(source, functions))
     write(work, 'Report', REPORT.replace('{module}', 'RattleCrate.Crate'))
     write(work, 'Lib', 'pub mod Crate\npub mod Report\n')
-    outcome = verdicts(work, 'Report', [it[0] for it in fns])
-    good = [name for name in callers_first(fns) if outcome[name] == 'validated']
-    write(work, 'Claims', claims(fns, good))
-    write(work, 'Lib', 'pub mod Crate\npub mod Report\npub mod Claims\n')
-    done = antt(work, 'check', '--no-cache', '-j', '8', 'src')
-    print(done.stdout[-3000:])
-    for name, it in outcome.items():
-        print(f'{name}: {it}')
+    outcome = verdicts(work, 'Report', [it[0] for it in functions])
+    good = [name for name in callers_first(functions) if outcome[name] == 'validated']
+    if good:
+        write(work, 'Claims', claims(functions, good))
+        write(work, 'Lib', 'pub mod Crate\npub mod Report\npub mod Claims\n')
+    done = antt(work, 'check', '--no-cache', '-j', '2', 'src')
+    if done.returncode:
+        sys.exit('antt refused the claims:\n' + done.stdout[-4000:])
+    admitted = re.search(r'^src/Claims\.antt: (\d+) declaration\(s\) admitted, 0 rejected, 0 with holes', done.stdout, re.M)
+    if good and (not admitted or int(admitted[1]) != len(good) + 2):  # `checked` and `passes` are two more.
+        sys.exit(f'{admitted and admitted[1]} claims admitted, not {len(good) + 2}')
+
+    antt(work, 'check', 'src/Crate.antt')
+    printed = os.path.join(work, 'printed.txt')
+    with open(printed, 'w', encoding='utf-8') as f:
+        f.write(antt(work, 'print', os.path.join(os.path.abspath(work), 'cache', 'RattleCrate.Crate.oantt')).stdout)
+    same = compare(crate, source, theirs, bodies(printed))
+    if not all(same.values()):
+        sys.exit('not as the compiler has it: ' + ', '.join(it for it, yes in same.items() if not yes))
+    for name, *_ in functions:
+        print(f'{name}: {outcome[name]}')
+    count = {kind: sum(it.split()[0] == kind for it in outcome.values()) for kind in ('validated', 'mismatch', 'unvalidated')}
+    print(f'{crate}: ' + ' + '.join(f'{n} {kind}' for kind, n in count.items()) + f' = {len(functions)}')
+    print(f'{len(functions)} of {len(functions)} functions are the compiler\'s, and so are their numbers and the text')
+    sys.exit(1 if count['mismatch'] else 0)
+
+if __name__ == '__main__':
+    main()

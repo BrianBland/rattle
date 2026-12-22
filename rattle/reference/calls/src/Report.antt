@@ -14,7 +14,7 @@ from RattleCalls.Types use CoreType, all_have, c_bool, value_type
 from RattleIntegers.Integer use eqb_ℤ, ℤ
 from RattleLanguage.Syntax use FunctionId, Ty
 from RattleLanguage.Target use PointerSize
-from RattleLanguage.Value use Value, bool, eqb_IntTy, int
+from RattleLanguage.Value use Value, bool, eqb_IntTy, int, max_value, min_value
 from RattleValidate.Check use Agree
 from RattleValidate.Result use Result, faulted, ok
 from native.Bool use eqb
@@ -41,10 +41,10 @@ differ (ok _) faulted = true
 differ faulted (ok _) = true
 differ _ _ = false
 
--- What to try for a type.
+-- What to try for a type: these numbers, where they fit, and its least and its greatest.
 abbrev pub samples : PointerSize → List ℤ → CoreType → List Value
 samples w tried c_bool = bool false ∷ bool true ∷ []
-samples w tried t = elim (value_type w t) [ Ty.int ty ↦ integers ty tried | _ ↦ [] ] where
+samples w tried t = elim (value_type w t) [ Ty.int ty ↦ integers ty (min_value ty ∷ max_value ty ∷ tried) | _ ↦ [] ] where
   integers : RattleLanguage.Syntax.IntTy → List ℤ → List Value
   integers ty [] = []
   integers ty (n ∷ rest) =
