@@ -87,6 +87,7 @@ CRATES=(
   "rpc:rpc:http,json,ws,server,client,session"
   "ui-server:ui_server:ui,ui_state,http,server,client,no_panic"
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
+  "guide:guide:ui,http,json,server,crypto,session,auth,postgres"
   "deploy:deploy:"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"

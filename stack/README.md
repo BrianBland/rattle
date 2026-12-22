@@ -16,6 +16,8 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 
 Every crate below has a README. The table lists each one with the crates it uses and its tracking issue.
 
+**New here? Start with [`GUIDE.md`](GUIDE.md):** it builds a small app with a page, a JSON API, a form, a login and PostgreSQL, and runs it with `rustc` and with Rattle in under an hour.
+
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|
 | [`ui`](ui/README.md) | Element tree, HTML rendering, diff and patch, SVG, the document head set from components, class lists, inline styles and scoped style sheets ([#254](https://github.com/openrattleorg/rattle/issues/254)), CSS modules with per-module class names ([#324](https://github.com/openrattleorg/rattle/issues/324)), fonts and favicon in the head ([#325](https://github.com/openrattleorg/rattle/issues/325)), utility classes with no Node ([#326](https://github.com/openrattleorg/rattle/issues/326)) (the core of a UI library) | | [#38](https://github.com/rattle-foundation/rattle/issues/38) |
@@ -54,6 +56,10 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`no-panic`](no-panic/README.md) | A scan of a source file for what can panic (`unwrap`, `expect`, panicking macros, indexing), to keep request handlers free of it: a panic aborts a program built with Rattle | | |
 | [`notes`](notes/README.md) | Example app with accounts: sign up, sign in and out, notes of each account in a database file, a page and a JSON API, a binary | `ui`, `http`, `json`, `server`, `crypto`, `session`, `db`, `auth`, `middleware` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`cloud`](cloud/README.md) | A container image of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` | [#37](https://github.com/rattle-foundation/rattle/issues/37) |
+| [`middleware`](middleware/README.md) | Layers around handlers (a function from handler to handler), CORS and gzip | `http`, `server`, `compress` | [#276](https://github.com/openrattleorg/rattle/issues/276) |
+| [`notes`](notes/README.md) | Example app using all of the above: a page, a JSON API, a binary | all four | [#69](https://github.com/openrattleorg/rattle/issues/69) |
+| [`guide`](guide/README.md) | The app that [`GUIDE.md`](GUIDE.md) builds, step by step: a page, a JSON API, a form, a login with a session and data in PostgreSQL. `notes` grown up | `ui`, `http`, `json`, `server`, `crypto`, `session`, `auth`, `postgres` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
+| [`cloud`](cloud/README.md) | A 300 KB container of `notes`, smoke-tested in CI on x86-64 and arm64 | `notes` | [#70](https://github.com/openrattleorg/rattle/issues/70) |
 | [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run and Kubernetes from one app description, non-root and read-only | | [#286](https://github.com/openrattleorg/rattle/issues/286) |
 | [`cbindgen`](cbindgen/README.md) | The `cbindgen` command: a C header for the functions that a crate exports, which compiles alone as C and as C++ | | [#1157](https://github.com/openrattleorg/rattle/issues/1157) |
 | [`serverless`](serverless/README.md) | Runs the same router as an AWS Lambda function behind a function URL or API Gateway | `http`, `json`, `server`, `client` | [#287](https://github.com/openrattleorg/rattle/issues/287) |
@@ -126,6 +132,7 @@ stack/rattle.sh /absolute/path/to/package  # build and test with the Rattle comp
 stack\test.ps1 [CRATE...]  # test.sh on Windows, in PowerShell (see below)
 python3 -B stack/app/test.py  # a browser test; stack/chrome.py drives headless Chrome for each
 python3 -B stack/image/test.py  # random PNG and JPEG files read here and by Pillow and ImageMagick
+python3 -B stack/guide/test.py  # GUIDE.md against the real program (PostgreSQL too when PGHOST is set)
 ```
 
 Pass crate folder names to select which test suites run. The script then
