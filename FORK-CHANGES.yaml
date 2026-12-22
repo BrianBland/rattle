@@ -731,3 +731,4 @@ files:
   - {"path": "rattle/tests/errors/markers/pinned_locals.stderr", "change": "edited", "why": "The new message for a pinned value"}
   - {"path": "rattle/tests/errors/markers/pinned_slices.stderr", "change": "edited", "why": "The new message for a pinned value"}
   - {"path": "rattle/tests/errors/markers/shared_pins.stderr", "change": "edited", "why": "The new message for a pinned value"}
+  - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "`BeforeBound`, the new constructor of the parser's `Part`, which `reference/mounts/generate.sh --check` found missing; without it the three modules of `RattleSyntaxSpecs` that name it were refused and 17 modules of the reference after them"}
