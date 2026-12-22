@@ -5,6 +5,7 @@
 //! of its own to shift.
 
 use crate::level::{self, Level};
+use crate::tree::BinderSort;
 use std::rc::Rc;
 
 /// A field's label, by its number in the loader's table.
@@ -30,7 +31,7 @@ pub enum Term {
     Type(Level),
     /// The second is under the binder
     Pi(T, T),
-    Lam(T),
+    Lam(BinderSort, T),
     App(T, T),
     /// Type, term, and the body under the binder
     Let(T, T, T),
@@ -48,6 +49,38 @@ pub enum Term {
     Con(u32, Vec<T>),
     /// A sort's eliminator, with the motives' level as its last level
     Elim(u32, Vec<Level>),
+    /// The ends of the interval
+    Zero,
+    One,
+    /// `𝕀`, `𝔽` and `[φ]`, which stand only as the domain of a function type
+    Interval,
+    Cofibration,
+    Proof(T),
+    /// The proof `*`
+    Star,
+    /// `λ[φ]. t`, whose variable nothing can name
+    LamProof(T, T),
+    /// Of two dimensions
+    Eq(T, T),
+    And(T, T),
+    Or(T, T),
+    Top,
+    Bot,
+    /// `A [φ ↦ u]`
+    Sub(T, T, T),
+    In(T),
+    Out(T),
+    /// `[φ₁ ↦ u₁ ∣ …]`
+    System(Vec<(T, T)>),
+    /// `Ext (ī). A [φ₁ ↦ u₁ ∣ …]`: the number of its dimensions, under which all the rest stands
+    Ext(u32, T, Vec<(T, T)>),
+    /// `⟨i⟩ t`
+    Cube(T),
+    At(T, Vec<T>),
+    /// r, s, the line under its dimension, and the term
+    Coe(T, T, T, T),
+    /// r, s, the type, the tubes, each under its dimension, and the cap
+    Hcom(T, T, T, Vec<(T, T)>, T),
 }
 
 struct Facts {
@@ -68,6 +101,14 @@ impl Facts {
         self.levels = self.levels || t.levels;
     }
 
+    /// Faces, and what stands under each.
+    fn rows(&mut self, rows: &[(T, T)], outside: u32, inside: u32) {
+        for row in rows {
+            self.child(&row.0, outside);
+            self.child(&row.1, inside);
+        }
+    }
+
     fn levels(&mut self, ls: &[Level]) {
         for l in ls {
             self.levels = self.levels || level::has_params(l);
@@ -85,8 +126,8 @@ pub fn node(term: Term) -> T {
             facts.child(a, 0);
             facts.child(b, 1);
         }
-        Term::Lam(b) => facts.child(b, 1),
-        Term::App(a, b) | Term::The(a, b) => {
+        Term::Lam(_, b) | Term::Cube(b) => facts.child(b, 1),
+        Term::App(a, b) | Term::The(a, b) | Term::Eq(a, b) | Term::And(a, b) | Term::Or(a, b) => {
             facts.child(a, 0);
             facts.child(b, 0);
         }
@@ -105,7 +146,41 @@ pub fn node(term: Term) -> T {
                 facts.child(&field.1, 0);
             }
         }
-        Term::Proj(t, _) => facts.child(t, 0),
+        Term::Proj(t, _) | Term::Proof(t) | Term::In(t) | Term::Out(t) => facts.child(t, 0),
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => {}
+        Term::LamProof(phi, b) => {
+            facts.child(phi, 0);
+            facts.child(b, 1);
+        }
+        Term::Sub(a, phi, u) => {
+            facts.child(a, 0);
+            facts.child(phi, 0);
+            facts.child(u, 0);
+        }
+        Term::System(rows) => facts.rows(rows, 0, 0),
+        Term::Ext(n, a, rows) => {
+            facts.child(a, *n);
+            facts.rows(rows, *n, *n);
+        }
+        Term::At(e, rs) => {
+            facts.child(e, 0);
+            for r in rs {
+                facts.child(r, 0);
+            }
+        }
+        Term::Coe(r, s, line, t) => {
+            facts.child(r, 0);
+            facts.child(s, 0);
+            facts.child(line, 1);
+            facts.child(t, 0);
+        }
+        Term::Hcom(r, s, a, tubes, cap) => {
+            facts.child(r, 0);
+            facts.child(s, 0);
+            facts.child(a, 0);
+            facts.rows(tubes, 0, 1);
+            facts.child(cap, 0);
+        }
         Term::Def(_, ls) | Term::Record(_, ls) | Term::Sort(_, ls) | Term::Elim(_, ls) => facts.levels(ls),
         Term::Con(_, fields) => {
             for field in fields {
@@ -126,6 +201,10 @@ pub fn proj(t: &T, label: Label) -> T {
 
 pub fn free(x: usize) -> T {
     node(Term::Free(x as u32))
+}
+
+pub fn at(e: &T, rs: &[T]) -> T {
+    node(Term::At(e.clone(), rs.to_vec()))
 }
 
 pub fn universe(l: Level) -> T {
@@ -161,6 +240,22 @@ fn put_levels(put: &Put, ls: &[Level]) -> Vec<Level> {
     out
 }
 
+fn walk_rows(put: &Put, rows: &[(T, T)], outside: u32, inside: u32) -> Vec<(T, T)> {
+    let mut out = Vec::new();
+    for row in rows {
+        out.push((walk(put, &row.0, outside), walk(put, &row.1, inside)));
+    }
+    out
+}
+
+fn walk_all(put: &Put, ts: &[T], depth: u32) -> Vec<T> {
+    let mut out = Vec::new();
+    for t in ts {
+        out.push(walk(put, t, depth));
+    }
+    out
+}
+
 /// The values are closed but for variables of the context, so none is shifted under a binder.
 fn walk(put: &Put, t: &T, depth: u32) -> T {
     if unchanged(put, t, depth) {
@@ -187,7 +282,7 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         }
         Term::Type(l) => Term::Type(if let Put::Levels(args) = put { level::instance(l, args) } else { l.clone() }),
         Term::Pi(a, b) => Term::Pi(walk(put, a, depth), walk(put, b, depth + 1)),
-        Term::Lam(b) => Term::Lam(walk(put, b, depth + 1)),
+        Term::Lam(sort, b) => Term::Lam(*sort, walk(put, b, depth + 1)),
         Term::App(f, x) => Term::App(walk(put, f, depth), walk(put, x, depth)),
         Term::The(a, t) => Term::The(walk(put, a, depth), walk(put, t, depth)),
         Term::Let(a, t, u) => Term::Let(walk(put, a, depth), walk(put, t, depth), walk(put, u, depth + 1)),
@@ -210,13 +305,31 @@ fn walk(put: &Put, t: &T, depth: u32) -> T {
         Term::Record(r, ls) => Term::Record(*r, put_levels(put, ls)),
         Term::Sort(s, ls) => Term::Sort(*s, put_levels(put, ls)),
         Term::Elim(s, ls) => Term::Elim(*s, put_levels(put, ls)),
-        Term::Con(c, fields) => {
-            let mut out = Vec::new();
-            for field in fields {
-                out.push(walk(put, field, depth));
-            }
-            Term::Con(*c, out)
+        Term::Con(c, fields) => Term::Con(*c, walk_all(put, fields, depth)),
+        // these have no variable and no level, so they are unchanged
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => return t.clone(),
+        Term::Proof(phi) => Term::Proof(walk(put, phi, depth)),
+        Term::LamProof(phi, b) => Term::LamProof(walk(put, phi, depth), walk(put, b, depth + 1)),
+        Term::Eq(a, b) => Term::Eq(walk(put, a, depth), walk(put, b, depth)),
+        Term::And(a, b) => Term::And(walk(put, a, depth), walk(put, b, depth)),
+        Term::Or(a, b) => Term::Or(walk(put, a, depth), walk(put, b, depth)),
+        Term::Sub(a, phi, u) => Term::Sub(walk(put, a, depth), walk(put, phi, depth), walk(put, u, depth)),
+        Term::In(t) => Term::In(walk(put, t, depth)),
+        Term::Out(t) => Term::Out(walk(put, t, depth)),
+        Term::System(rows) => Term::System(walk_rows(put, rows, depth, depth)),
+        Term::Ext(n, a, rows) => Term::Ext(*n, walk(put, a, depth + *n), walk_rows(put, rows, depth + *n, depth + *n)),
+        Term::Cube(b) => Term::Cube(walk(put, b, depth + 1)),
+        Term::At(e, rs) => Term::At(walk(put, e, depth), walk_all(put, rs, depth)),
+        Term::Coe(r, s, line, t) => {
+            Term::Coe(walk(put, r, depth), walk(put, s, depth), walk(put, line, depth + 1), walk(put, t, depth))
         }
+        Term::Hcom(r, s, a, tubes, cap) => Term::Hcom(
+            walk(put, r, depth),
+            walk(put, s, depth),
+            walk(put, a, depth),
+            walk_rows(put, tubes, depth, depth + 1),
+            walk(put, cap, depth),
+        ),
     })
 }
 
@@ -242,6 +355,11 @@ pub fn replace_free(t: &T, x: u32, value: &T) -> T {
 /// The body of a binder whose variable was the context's last.
 pub fn bind(t: &T, x: u32) -> T {
     walk(&Put::Binder(x), t, 0)
+}
+
+/// The same for a term that stands under so many more binders, inside of the new one.
+pub fn bind_outside(t: &T, x: u32, binders: u32) -> T {
+    walk(&Put::Binder(x), t, binders)
 }
 
 /// `instantiate_all` for a term that keeps its innermost variables, those of so many binders.
@@ -272,17 +390,58 @@ pub fn unwind(t: &T) -> (T, Vec<T>) {
     (head, arguments)
 }
 
+fn rows_of(rows: &[(T, T)], outside: u32, inside: u32, out: &mut Vec<(T, u32)>) {
+    for row in rows {
+        out.push((row.0.clone(), outside));
+        out.push((row.1.clone(), inside));
+    }
+}
+
 /// The parts of a term, each with the number of binders that stand round it.
 pub fn parts(t: &T) -> Vec<(T, u32)> {
     let mut out = Vec::new();
     match &t.term {
         Term::Bound(_) | Term::Free(_) | Term::Type(_) | Term::Def(_, _) | Term::Record(_, _) | Term::Sort(_, _) | Term::Elim(_, _) => {}
+        Term::Zero | Term::One | Term::Interval | Term::Cofibration | Term::Star | Term::Top | Term::Bot => {}
         Term::Pi(a, b) => {
             out.push((a.clone(), 0));
             out.push((b.clone(), 1));
         }
-        Term::Lam(b) => out.push((b.clone(), 1)),
-        Term::App(a, b) | Term::The(a, b) => {
+        Term::Lam(_, b) | Term::Cube(b) => out.push((b.clone(), 1)),
+        Term::LamProof(phi, b) => {
+            out.push((phi.clone(), 0));
+            out.push((b.clone(), 1));
+        }
+        Term::Sub(a, phi, u) => {
+            out.push((a.clone(), 0));
+            out.push((phi.clone(), 0));
+            out.push((u.clone(), 0));
+        }
+        Term::System(rows) => rows_of(rows, 0, 0, &mut out),
+        Term::Ext(n, a, rows) => {
+            out.push((a.clone(), *n));
+            rows_of(rows, *n, *n, &mut out);
+        }
+        Term::At(e, rs) => {
+            out.push((e.clone(), 0));
+            for r in rs {
+                out.push((r.clone(), 0));
+            }
+        }
+        Term::Coe(r, s, line, t) => {
+            out.push((r.clone(), 0));
+            out.push((s.clone(), 0));
+            out.push((line.clone(), 1));
+            out.push((t.clone(), 0));
+        }
+        Term::Hcom(r, s, a, tubes, cap) => {
+            out.push((r.clone(), 0));
+            out.push((s.clone(), 0));
+            out.push((a.clone(), 0));
+            rows_of(tubes, 0, 1, &mut out);
+            out.push((cap.clone(), 0));
+        }
+        Term::App(a, b) | Term::The(a, b) | Term::Eq(a, b) | Term::And(a, b) | Term::Or(a, b) => {
             out.push((a.clone(), 0));
             out.push((b.clone(), 0));
         }
@@ -301,7 +460,7 @@ pub fn parts(t: &T) -> Vec<(T, u32)> {
                 out.push((field.1.clone(), 0));
             }
         }
-        Term::Proj(t, _) => out.push((t.clone(), 0)),
+        Term::Proj(t, _) | Term::Proof(t) | Term::In(t) | Term::Out(t) => out.push((t.clone(), 0)),
         Term::Con(_, fields) => {
             for field in fields {
                 out.push((field.clone(), 0));

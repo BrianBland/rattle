@@ -2,8 +2,9 @@
 
 The aim is a program that decides whether the declarations of a core text are well typed, as AnTT's two Rust kernels do, with a
 proof that it accepts only what a written transcription of the rules derives. **It is a part of a kernel, and of that proof only the part about levels exists.** It has the
-rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, no dimensions), `let`,
-annotations, definitions and axioms. A file with anything else is `unsupported`.
+rules of universes and levels, functions, records (literal and declared), data declarations with their eliminators (parameters, indices, several sorts, no constructor with a dimension), `let`,
+annotations, definitions and axioms; the interval, cofibrations, systems, partial types, cubical subtypes and extension types; and `coe` and `hcom` at functions, records, extension types, universes
+(`coe` alone) and data without indices. A file with anything else is `unsupported`, also if evaluation comes upon a composite of types or a Kan operation at data with indices.
 
 It stays a separate program. Neither `antt check` nor `antt-core` calls it, and nothing trusts its answers.
 
@@ -11,7 +12,7 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 |---|---|
 | `src/` | The kernel, in Rattle's Rust dialect: a fault in it aborts, and an abort is no yes |
 | `cli/` | The program, `rattle-kernel` |
-| `corpus/` | What the two Rust kernels say of each fixture, and of 24,541 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
+| `corpus/` | What the two Rust kernels say of each fixture, and of 24,682 mutants of the accept fixtures and of the accepted files of `tests/`. [How it was made](corpus/README.md) |
 | `tests/` | Core texts for the rules that the kernel has, each with its verdict in the first line. The Rust kernels agree with every one |
 | `tools/` | The harness |
 | `specs/`, `proofs/` | The rules, transcribed in AnTT, and the proofs of the contracts in `src/` |
@@ -21,7 +22,10 @@ It stays a separate program. Neither `antt check` nor `antt-core` calls it, and 
 | `lexer`, `parser`, `tree`, `print` | Core text to a tree, and back |
 | `fragment` | The fence: refuses a file with any form or declaration that has no rule here, before anything is decided |
 | `scope` | Names to numbers: bound variables are indices, and the variables of the context are numbers of their own |
+| `class` | The walk of `raw-terms.md`: each place asks for text of one class, under a face that cannot hold too |
 | `level`, `term` | Levels in a normal form; terms and substitution |
+| `cof` | Cofibrations: what is assumed, what it entails, and the conjunctions that cover a hypothesis |
+| `kan` | What `coe` and `hcom` compute to at each type |
 | `eval`, `conv`, `check` | Evaluation by substitution, conversion directed by the type, typing |
 | `signature`, `data` | Data declarations: their shape with strict positivity; their typing, the eliminators and how these compute |
 | `load` | The declarations of a file, one after another |
@@ -37,7 +41,7 @@ python3 tools/reference.py --summary
 python3 tools/mutate.py               # the same, about each mutant
 python3 tools/mutate.py --summary
 python3 tools/compare.py KERNEL [--mutants] [--area AREA] [--why]
-python3 tools/controls.py BUILD       # plants each of 125 faults in a copy of the kernel
+python3 tools/controls.py BUILD       # plants each of 222 faults in a copy of the kernel
 ```
 
 `compare.py` exits with 1 if the kernel accepts a file that the header or any of the three verdicts refuses. Two stubs test it: over the fixtures,
@@ -46,14 +50,15 @@ was added), one for each file that is not accepted by all.
 
 | | Files | Agrees: yes | Agrees: no | `unsupported` | Wrong no | Wrong yes |
 |---|---:|---:|---:|---:|---:|---:|
-| AnTT's fixtures and judge tests | 2,296 | 159 | 261 | 1,876 | 0 | 0 |
-| `tests/` | 168 | 14 | 154 | 0 | 0 | 0 |
-| Mutants | 24,541 | 512 | 5,119 | 18,910 | 0 | 0 |
+| AnTT's fixtures and judge tests | 2,296 | 642 | 769 | 885 | 0 | 0 |
+| `tests/` | 176 | 17 | 159 | 0 | 0 | 0 |
+| Mutants | 24,682 | 2,036 | 12,023 | 10,623 | 0 | 0 |
 
-**Most fixtures use the interval or a cofibration,** for which there is no rule yet.
+What is `unsupported` among the fixtures: constructors with dimensions (359), V types (151), `fcoe`, `tcoe` and `coe` at data with indices (124), composites of types (116),
+proposition symbols (113), and 22 others.
 
-`controls.py` catches 124 of its 125 planted faults. The survivor is in a check that nothing reaches: the fields of a declared record that lacks a parameter, which
-is no type, so no rule asks for them. `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
+`controls.py` catches 220 of its 222 planted faults. One survivor is in a check that nothing reaches: the fields of a declared record that lacks a parameter, which
+is no type, so no rule asks for them. The other lets `hcom` stand at a pretype, which the walk refuses before; only the kind of a refusal changes. `BUILD SOURCE OUTPUT` is a command that builds the program from a copy of this folder.
 
 ```sh
 cd ../..; bazel build //examples/kernel/cli                        # with its proofs, about 30 seconds after the standard library's

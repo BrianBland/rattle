@@ -3,11 +3,12 @@
 
 //! What the rules are read against: the items that were admitted, and the context. And evaluation, by plain substitution.
 
+use crate::cof::{Atom, holds};
 use crate::data::{DataType, Sort};
 use crate::level::Level;
 use crate::scope::Fault;
 use crate::signature::Constructor;
-use crate::term::{Label, T, Term, apply, at_levels, free, instantiate, instantiate_all, proj, unwind};
+use crate::term::{Label, T, Term, apply, at, at_levels, free, instantiate, instantiate_all, node, proj, unwind};
 use std::rc::Rc;
 
 pub struct Definition {
@@ -38,12 +39,12 @@ pub struct Variable {
 pub struct Fields {
     pub fields: Vec<(Label, T)>,
     /// The values of the variables outside of the first field, the innermost first
-    outside: Vec<T>,
+    pub outside: Vec<T>,
 }
 
 impl Fields {
     /// The type of field k, where `value` gives the fields before it.
-    fn at(&self, k: usize, before: &[T]) -> T {
+    pub fn at(&self, k: usize, before: &[T]) -> T {
         let mut values = Vec::new();
         for i in 0..k {
             values.push(before[k - 1 - i].clone());
@@ -72,6 +73,15 @@ impl Fields {
         self.at(k, &before)
     }
 
+    /// The record with these fields.
+    pub fn literal(&self, values: &[T]) -> T {
+        let mut out = Vec::new();
+        for k in 0..values.len() {
+            out.push((self.fields[k].0, values[k].clone()));
+        }
+        node(Term::Rec(out))
+    }
+
     pub fn find(&self, label: Label) -> Option<usize> {
         for k in 0..self.fields.len() {
             if self.fields[k].0 == label {
@@ -89,11 +99,34 @@ pub struct Kernel {
     pub sorts: Vec<Sort>,
     pub constructors: Vec<Constructor>,
     pub context: Vec<Variable>,
+    /// The cofibrations that are assumed
+    pub assumed: Vec<Atom>,
     /// How many steps are left for this item
     pub steps: u64,
 }
 
 pub const STEPS: u64 = 20000000;
+
+/// A term under the dimensions of a cube, at these.
+pub fn under_dimensions(t: &T, rs: &[T]) -> T {
+    let mut values = Vec::new();
+    for i in 0..rs.len() {
+        values.push(rs[rs.len() - 1 - i].clone());
+    }
+    instantiate_all(t, &values)
+}
+
+/// `⟨ī⟩ t` at as many dimensions. It aborts if there are more, which the type rules out.
+fn cube_at(cube: &T, rs: &[T]) -> T {
+    let mut body = cube.clone();
+    for _ in 0..rs.len() {
+        body = match &body.clone().term {
+            Term::Cube(b) => b.clone(),
+            _ => panic!("a cube of fewer dimensions"),
+        };
+    }
+    under_dimensions(&body, rs)
+}
 
 impl Kernel {
     pub fn new() -> Kernel {
@@ -104,6 +137,7 @@ impl Kernel {
             sorts: Vec::new(),
             constructors: Vec::new(),
             context: Vec::new(),
+            assumed: Vec::new(),
             steps: STEPS,
         }
     }
@@ -137,12 +171,12 @@ impl Kernel {
     fn beta(&self, head: &T, arguments: &[T]) -> T {
         let mut values: Vec<T> = Vec::new();
         let mut body = head.clone();
-        while let Term::Lam(b) = &body.clone().term {
-            if values.len() == arguments.len() {
-                break;
-            }
+        while values.len() < arguments.len() {
+            body = match &body.clone().term {
+                Term::Lam(_, b) | Term::LamProof(_, b) => b.clone(),
+                _ => break,
+            };
             values.insert(0, arguments[values.len()].clone());
-            body = b.clone();
         }
         apply(&instantiate_all(&body, &values), &arguments[values.len()..arguments.len()])
     }
@@ -152,7 +186,7 @@ impl Kernel {
         let (first, mut arguments) = unwind(t);
         let head = self.whnf_core(&first)?;
         match &head.term {
-            Term::Lam(_) => return Ok(Ok(self.beta(&head, &arguments))),
+            Term::Lam(_, _) | Term::LamProof(_, _) => return Ok(Ok(self.beta(&head, &arguments))),
             // the head was no application, but computes to one
             Term::App(_, _) => return Ok(Ok(apply(&head, &arguments))),
             Term::Elim(sort, levels) => {
@@ -172,6 +206,74 @@ impl Kernel {
             _ => {}
         }
         if Rc::ptr_eq(&first, &head) { Ok(Err(t.clone())) } else { Ok(Err(apply(&head, &arguments))) }
+    }
+
+    /// The type of a stuck term (extension-types.md, section 12).
+    pub fn type_of(&mut self, t: &T) -> Result<Option<T>, Fault> {
+        Ok(match &t.term {
+            Term::Free(x) => Some(self.context[*x as usize].ty.clone()),
+            Term::Def(d, ls) => Some(at_levels(&self.definitions[*d as usize].ty, ls)),
+            Term::Record(r, ls) => Some(at_levels(&self.records[*r as usize].ty, ls)),
+            Term::Sort(s, ls) => Some(at_levels(&self.sorts[*s as usize].ty, ls)),
+            Term::Elim(s, ls) => Some(at_levels(&self.sorts[*s as usize].eliminator, ls)),
+            Term::Coe(_, s, line, _) => Some(instantiate(line, s)),
+            Term::Hcom(_, _, a, _, _) => Some(a.clone()),
+            Term::App(f, _) | Term::Proj(f, _) | Term::At(f, _) | Term::Out(f) => {
+                let Some(ty) = self.type_of(f)? else {
+                    return Ok(None);
+                };
+                let ty = self.whnf(&ty)?;
+                self.type_of_elimination(t, &ty)
+            }
+            _ => None,
+        })
+    }
+
+    /// The type of an elimination, where `ty` is the head form of its principal's.
+    pub fn type_of_elimination(&self, t: &T, ty: &T) -> Option<T> {
+        match (&t.term, &ty.term) {
+            (Term::App(_, x), Term::Pi(_, codomain)) => Some(instantiate(codomain, x)),
+            (Term::At(_, rs), Term::Ext(n, family, _)) if rs.len() == *n as usize => Some(under_dimensions(family, rs)),
+            (Term::Out(_), Term::Sub(a, _, _)) => Some(a.clone()),
+            (Term::Proj(r, label), _) => {
+                let record = self.fields(ty)?;
+                let k = record.find(*label)?;
+                Some(record.of(k, r))
+            }
+            _ => None,
+        }
+    }
+
+    /// The component of the boundary of e's type whose face holds at these dimensions: what `e @ r̄` is then, whatever e.
+    fn on_boundary(&mut self, e: &T, rs: &[T]) -> Result<Option<T>, Fault> {
+        let Some(ty) = self.type_of(e)? else {
+            return Ok(None);
+        };
+        let ty = self.whnf(&ty)?;
+        let Term::Ext(n, _, rows) = &ty.term else {
+            return Ok(None);
+        };
+        if *n as usize != rs.len() {
+            return Ok(None);
+        }
+        for row in rows {
+            if holds(&self.assumed, &under_dimensions(&row.0, rs)) {
+                return Ok(Some(under_dimensions(&row.1, rs)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The same for `out_s t`.
+    fn on_face(&mut self, t: &T) -> Result<Option<T>, Fault> {
+        let Some(ty) = self.type_of(t)? else {
+            return Ok(None);
+        };
+        let ty = self.whnf(&ty)?;
+        match &ty.term {
+            Term::Sub(_, phi, u) if holds(&self.assumed, phi) => Ok(Some(u.clone())),
+            _ => Ok(None),
+        }
     }
 
     /// Computes until a former, a constructor, a variable or a definition's name is at the head: β, a record's β, an eliminator at a constructor, and
@@ -206,6 +308,38 @@ impl Kernel {
                 }
                 Term::Let(_, value, body) => instantiate(body, value),
                 Term::The(_, value) => value.clone(),
+                Term::System(rows) => match self.live(rows) {
+                    Some(value) => value,
+                    None => panic!("a system none of whose faces holds"),
+                },
+                Term::At(e, rs) => {
+                    let head = self.whnf_core(e)?;
+                    if let Term::Cube(_) = &head.term {
+                        cube_at(&head, rs)
+                    } else if let Some(u) = self.on_boundary(&head, rs)? {
+                        u
+                    } else {
+                        return Ok(if Rc::ptr_eq(&head, e) { t.clone() } else { at(&head, rs) });
+                    }
+                }
+                Term::Out(e) => {
+                    let head = self.whnf_core(e)?;
+                    if let Term::In(value) = &head.term {
+                        value.clone()
+                    } else if let Some(u) = self.on_face(&head)? {
+                        u
+                    } else {
+                        return Ok(if Rc::ptr_eq(&head, e) { t.clone() } else { node(Term::Out(head)) });
+                    }
+                }
+                Term::Coe(r, s, line, u) => match self.coe_step(r, s, line, u)? {
+                    Some(next) => next,
+                    None => return Ok(t.clone()),
+                },
+                Term::Hcom(r, s, a, tubes, cap) => match self.hcom_step(r, s, a, tubes, cap)? {
+                    Some(next) => next,
+                    None => return Ok(t.clone()),
+                },
                 Term::Free(x) => match &self.context[*x as usize].value {
                     Some(value) => value.clone(),
                     None => return Ok(t.clone()),
@@ -229,7 +363,7 @@ impl Kernel {
                     _ => self.stuck_on(&head),
                 }
             }
-            Term::Proj(r, _) => self.stuck_on(r),
+            Term::Proj(r, _) | Term::At(r, _) | Term::Out(r) => self.stuck_on(r),
             Term::Def(d, _) if self.definitions[*d as usize].body.is_some() => Some(*d),
             _ => None,
         }
@@ -252,6 +386,8 @@ impl Kernel {
                 }
             }
             Term::Proj(r, label) => proj(&self.unfolded_head(r), *label),
+            Term::At(e, rs) => at(&self.unfolded_head(e), rs),
+            Term::Out(e) => node(Term::Out(self.unfolded_head(e))),
             Term::Def(d, levels) => match &self.definitions[*d as usize].body {
                 Some(body) => at_levels(body, levels),
                 None => t.clone(),

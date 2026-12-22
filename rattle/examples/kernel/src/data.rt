@@ -4,11 +4,13 @@
 //! Data declarations: when one is admitted (theory-data.md, S1 to S5), and what it adds: its sorts, its constructors and an eliminator for each sort (N1,
 //! N2, N7), which computes at a constructor (E1).
 
+use crate::class::{Class, Place};
 use crate::eval::Kernel;
 use crate::level::{self, Level};
 use crate::scope::Fault;
 use crate::signature::{Constructor, Field, Recursive, Signature};
 use crate::term::{T, Term, app, apply, at_levels, bind, free, instantiate_all, instantiate_under, node, unwind, universe};
+use crate::tree::BinderSort;
 
 pub struct DataType {
     pub levels: usize,
@@ -109,6 +111,35 @@ impl Kernel {
         self.check_indices(&constructor.target, &values, &signature.sorts[sort], params)
     }
 
+    /// The walk over all of the declaration but the recursive fields' own sorts, which its reader has looked at.
+    fn walk_signature(&self, signature: &Signature) -> Result<(), Fault> {
+        let mut params = Vec::new();
+        self.walk_telescope(&mut params, &signature.params)?;
+        for indices in &signature.sorts {
+            self.walk_telescope(&mut params.clone(), indices)?;
+        }
+        for constructor in &signature.constructors {
+            let mut binders = params.clone();
+            for field in &constructor.fields {
+                match &field.recursive {
+                    None => self.walk(&mut binders, &field.ty, Place::Term)?,
+                    Some(r) => {
+                        let mut inside = binders.clone();
+                        self.walk_telescope(&mut inside, &r.domains)?;
+                        for index in &r.indices {
+                            self.walk(&mut inside, index, Place::Term)?;
+                        }
+                    }
+                }
+                binders.push(Class::Term);
+            }
+            for index in &constructor.target {
+                self.walk(&mut binders, index, Place::Term)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether the declaration is admitted. Its own sorts and constructors are in no table yet, so none can be used.
     fn check_signature(&mut self, signature: &Signature) -> Result<(), Fault> {
         let mut params = Vec::new();
@@ -205,6 +236,7 @@ impl Kernel {
     }
 
     pub fn add_data(&mut self, signature: Signature) -> Result<(), Fault> {
+        self.walk_signature(&signature)?;
         self.check_signature(&signature)?;
         let mut own = Vec::new();
         for i in 0..signature.levels {
@@ -280,10 +312,6 @@ impl Kernel {
 
     /// N2: `c x̄` against a type in head form.
     pub fn check_constructor_term(&mut self, constructor: u32, fields: &[T], ty: &T) -> Result<(), Fault> {
-        // a constructor of the declaration that is being checked is not there yet
-        if constructor as usize >= self.constructors.len() {
-            return Err(Fault::No("UnknownData"));
-        }
         let Some((s, levels, arguments)) = self.sort_instance(ty) else {
             return Err(Fault::No("ExpectedDataType"));
         };
@@ -327,7 +355,7 @@ impl Kernel {
         }
         let mut t = app(&eliminator, &scrutinee);
         for _ in 0..n {
-            t = node(Term::Lam(t));
+            t = node(Term::Lam(BinderSort::Term, t));
         }
         t
     }

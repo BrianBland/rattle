@@ -1,0 +1,167 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Cofibrations (theory.md, section 4). What is assumed is always one consistent conjunction, so that it entails `φ ∨ ψ` only if it entails one of the
+//! two. A judgment under a hypothesis is made once under each conjunction that the hypothesis allows, and not at all if it allows none.
+
+use crate::term::{T, Term, node};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dimension {
+    Zero,
+    One,
+    Variable(u32),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Atom {
+    /// The variable of 𝕀 is equal to a dimension that comes before it. No two of a conjunction are of one variable
+    Equal(u32, Dimension),
+    /// The variable of 𝔽 holds
+    Holds(u32),
+}
+
+/// A term of the class of dimensions, which the walk of class.rt has made sure of. It aborts at any other.
+pub fn dimension(r: &T) -> Dimension {
+    match &r.term {
+        Term::Zero => Dimension::Zero,
+        Term::One => Dimension::One,
+        Term::Free(x) => Dimension::Variable(*x),
+        _ => panic!("no dimension"),
+    }
+}
+
+/// The least dimension that is equal to r. An equation leads to a dimension that was the least of its class, so only later ones lead further.
+fn class_of(assumed: &[Atom], r: Dimension) -> Dimension {
+    let mut r = r;
+    for atom in assumed {
+        if let (Atom::Equal(x, s), Dimension::Variable(y)) = (*atom, r) {
+            if x == y {
+                r = s;
+            }
+        }
+    }
+    r
+}
+
+pub fn same_dimension(assumed: &[Atom], r: &T, s: &T) -> bool {
+    class_of(assumed, dimension(r)) == class_of(assumed, dimension(s))
+}
+
+/// Whether the conjunction entails the cofibration.
+pub fn holds(assumed: &[Atom], phi: &T) -> bool {
+    match &phi.term {
+        Term::Eq(r, s) => same_dimension(assumed, r, s),
+        Term::And(a, b) => holds(assumed, a) && holds(assumed, b),
+        Term::Or(a, b) => holds(assumed, a) || holds(assumed, b),
+        Term::Top => true,
+        Term::Bot => false,
+        Term::Free(x) => assumed.contains(&Atom::Holds(*x)),
+        _ => panic!("no cofibration"),
+    }
+}
+
+fn with(assumed: &[Atom], atom: Atom) -> Vec<Atom> {
+    let mut out = assumed.to_vec();
+    out.push(atom);
+    out
+}
+
+/// The conjunction with `r = s`, which it does not entail, unless that is inconsistent with it.
+fn equated(assumed: &[Atom], r: &T, s: &T) -> Option<Vec<Atom>> {
+    match (class_of(assumed, dimension(r)), class_of(assumed, dimension(s))) {
+        (Dimension::Variable(x), Dimension::Variable(y)) if x < y => Some(with(assumed, Atom::Equal(y, Dimension::Variable(x)))),
+        (Dimension::Variable(x), end) | (end, Dimension::Variable(x)) => Some(with(assumed, Atom::Equal(x, end))),
+        _ => None,
+    }
+}
+
+fn add(out: &mut Vec<Vec<Atom>>, clause: Vec<Atom>) {
+    for known in &*out {
+        if *known == clause {
+            return;
+        }
+    }
+    out.push(clause);
+}
+
+/// The conjunctions, each with all that is assumed at its front, that together cover the cofibration.
+pub fn clauses(assumed: &[Atom], phi: &T) -> Vec<Vec<Atom>> {
+    let mut out = Vec::new();
+    if holds(assumed, phi) {
+        out.push(assumed.to_vec());
+        return out;
+    }
+    match &phi.term {
+        Term::Eq(r, s) => {
+            if let Some(clause) = equated(assumed, r, s) {
+                out.push(clause);
+            }
+        }
+        Term::And(a, b) => {
+            for first in clauses(assumed, a) {
+                for clause in clauses(&first, b) {
+                    add(&mut out, clause);
+                }
+            }
+        }
+        Term::Or(a, b) => {
+            for clause in clauses(assumed, a) {
+                add(&mut out, clause);
+            }
+            for clause in clauses(assumed, b) {
+                add(&mut out, clause);
+            }
+        }
+        Term::Free(x) => out.push(with(assumed, Atom::Holds(*x))),
+        _ => {}
+    }
+    out
+}
+
+/// Each entails the other.
+pub fn equivalent(assumed: &[Atom], phi: &T, psi: &T) -> bool {
+    entails(assumed, phi, psi) && entails(assumed, psi, phi)
+}
+
+fn entails(assumed: &[Atom], phi: &T, psi: &T) -> bool {
+    for clause in clauses(assumed, phi) {
+        if !holds(&clause, psi) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn equation(r: &T, s: &T) -> T {
+    node(Term::Eq(r.clone(), s.clone()))
+}
+
+/// The cofibration that the atoms make together.
+pub fn conjunction(atoms: &[Atom]) -> T {
+    let mut phi = node(Term::Top);
+    for atom in atoms {
+        let one = match atom {
+            Atom::Holds(x) => node(Term::Free(*x)),
+            Atom::Equal(x, r) => {
+                let r = match r {
+                    Dimension::Zero => node(Term::Zero),
+                    Dimension::One => node(Term::One),
+                    Dimension::Variable(y) => node(Term::Free(*y)),
+                };
+                equation(&node(Term::Free(*x)), &r)
+            }
+        };
+        phi = node(Term::And(phi, one));
+    }
+    phi
+}
+
+/// `φ₁ ∨ … ∨ φₙ`, of the faces of a system.
+pub fn cover(rows: &[(T, T)]) -> T {
+    let mut phi = node(Term::Bot);
+    for row in rows {
+        phi = node(Term::Or(phi, row.0.clone()));
+    }
+    phi
+}

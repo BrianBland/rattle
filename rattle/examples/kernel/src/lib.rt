@@ -7,10 +7,13 @@
 
 mod characters;
 mod check;
+mod class;
+mod cof;
 mod conv;
 mod data;
 mod eval;
 pub mod fragment;
+mod kan;
 mod level;
 pub mod lexer;
 pub mod load;

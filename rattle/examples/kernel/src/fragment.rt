@@ -4,7 +4,25 @@
 //! The fence. A file with a form for which the kernel has no rule is refused here, before anything is decided. Only what passes can be accepted, so a
 //! form is added to the first list below together with its rule and the rule's tests.
 
-use crate::tree::{BinderSort, Clause, DataClause, Raw};
+use crate::tree::{Clause, DataClause, Raw};
+
+fn faces(rows: &[(Raw, Raw)]) -> Result<(), &'static str> {
+    for row in rows {
+        term(&row.0)?;
+        term(&row.1)?;
+    }
+    Ok(())
+}
+
+/// Whether a constructor's type ends in a face, or a dimension is among its fields.
+fn has_dimensions(t: &Raw) -> bool {
+    match t {
+        Raw::Pi(_, a, b) | Raw::Pis(_, a, b) => **a == Raw::I || has_dimensions(b),
+        Raw::Paren(t) => has_dimensions(t),
+        Raw::SubTy(_, _, _) | Raw::Sys(_) => true,
+        _ => false,
+    }
+}
 
 /// Why the text is outside of the fragment, if it is.
 fn term(t: &Raw) -> Result<(), &'static str> {
@@ -14,7 +32,7 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             term(a)?;
             term(b)
         }
-        Raw::Lam(BinderSort::Term, _, b) => term(b),
+        Raw::Lam(_, _, b) => term(b),
         Raw::Let(_, a, t, u) => {
             term(a)?;
             term(t)?;
@@ -27,22 +45,46 @@ fn term(t: &Raw) -> Result<(), &'static str> {
             Ok(())
         }
         Raw::Proj(t, _, _) | Raw::Paren(t) => term(t),
-        Raw::Lam(BinderSort::Interval, _, _) | Raw::I | Raw::I0 | Raw::I1 => Err("interval"),
-        Raw::Lam(BinderSort::Cof, _, _)
-        | Raw::CofTy
-        | Raw::CofEq(_, _)
-        | Raw::CofAnd(_, _)
-        | Raw::CofOr(_, _)
-        | Raw::CofTop
-        | Raw::CofBot
-        | Raw::PrfTy(_)
-        | Raw::Star
-        | Raw::LamP(_, _) => Err("cofibration"),
+        Raw::I | Raw::I0 | Raw::I1 | Raw::CofTy | Raw::CofTop | Raw::CofBot | Raw::Star => Ok(()),
+        Raw::PrfTy(a) | Raw::PLam(_, a) | Raw::InS(a) | Raw::OutS(a) => term(a),
+        Raw::CofEq(a, b) | Raw::CofAnd(a, b) | Raw::CofOr(a, b) | Raw::LamP(a, b) => {
+            term(a)?;
+            term(b)
+        }
+        Raw::SubTy(a, b, c) | Raw::Path(a, b, c) | Raw::PathP(_, a, b, c) => {
+            term(a)?;
+            term(b)?;
+            term(c)
+        }
+        Raw::Sys(rows) => faces(rows),
+        Raw::Ext(_, a, rows) => {
+            term(a)?;
+            faces(rows)
+        }
+        Raw::ExtApp(e, rs) => {
+            term(e)?;
+            for r in rs {
+                term(r)?;
+            }
+            Ok(())
+        }
+        Raw::Coe(r, s, _, line, t) => {
+            term(r)?;
+            term(s)?;
+            term(line)?;
+            term(t)
+        }
+        Raw::HCom(r, s, a, tubes, cap) => {
+            term(r)?;
+            term(s)?;
+            term(a)?;
+            for tube in tubes {
+                term(&tube.0)?;
+                term(&tube.2)?;
+            }
+            term(cap)
+        }
         Raw::CofSym(_) => Err("symbol"),
-        Raw::Ext(_, _, _) | Raw::PathP(_, _, _, _) | Raw::Path(_, _, _) | Raw::PLam(_, _) | Raw::ExtApp(_, _) => Err("extension-type"),
-        Raw::SubTy(_, _, _) | Raw::InS(_) | Raw::OutS(_) => Err("subtype"),
-        Raw::Sys(_) => Err("system"),
-        Raw::Coe(_, _, _, _, _) | Raw::HCom(_, _, _, _, _) => Err("kan-operation"),
         Raw::FCoe(_, _, _, _, _) | Raw::TCoe(_, _, _, _, _, _) => Err("data-coercion"),
         Raw::V(_) | Raw::VIn(_) | Raw::VProj(_) => Err("V-type"),
         Raw::Box(_, _, _, _, _) | Raw::Cap(_, _, _, _, _) => Err("composite"),
@@ -63,11 +105,21 @@ fn declaration(d: &DataClause) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn data(d: &DataClause) -> Result<(), &'static str> {
+    for constructor in &d.constructors {
+        if has_dimensions(&constructor.1) {
+            return Err("path-constructor");
+        }
+    }
+    declaration(d)
+}
+
 /// An axiom is let through if it is among those that the caller allows by name.
 fn clause(c: &Clause, axioms: &[String]) -> Result<(), &'static str> {
     match c {
         Clause::Sig(_, _, t) | Clause::Def(_, t) => term(t),
-        Clause::Record(d) | Clause::Data(d) => declaration(d),
+        Clause::Record(d) => declaration(d),
+        Clause::Data(d) => data(d),
         Clause::Sealed(_, _, _) => Err("sealed"),
         Clause::Symbol(_, _) => Err("symbol"),
         Clause::Axiom(x, _, t) => {

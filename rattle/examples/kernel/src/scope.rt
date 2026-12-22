@@ -296,6 +296,25 @@ impl<'a> Scope<'a> {
         Ok(body)
     }
 
+    fn rows(&mut self, rows: &[(Raw, Raw)]) -> Result<Vec<(T, T)>, Fault> {
+        let mut out = Vec::new();
+        for row in rows {
+            let phi = self.term(&row.0)?;
+            out.push((phi, self.term(&row.1)?));
+        }
+        Ok(out)
+    }
+
+    /// `PathP (x. A) a b` is `Ext (x). A [x = 0 ↦ a ∣ x = 1 ↦ b]`, whose ends do not see x.
+    fn path(&mut self, x: &str, a: &Raw, left: &Raw, right: &Raw) -> Result<T, Fault> {
+        let a = self.under(x, a)?;
+        let left = self.under("_", left)?;
+        let right = self.under("_", right)?;
+        let i = node(Term::Bound(0));
+        let rows = vec![(node(Term::Eq(i.clone(), node(Term::Zero))), left), (node(Term::Eq(i, node(Term::One))), right)];
+        Ok(node(Term::Ext(1, a, rows)))
+    }
+
     /// `(x y : A) → B`: A is read again under each binder, where the names before it are not in scope.
     fn group(&mut self, xs: &[String], a: &Raw, b: &Raw) -> Result<T, Fault> {
         let mut domains = Vec::new();
@@ -341,7 +360,7 @@ impl<'a> Scope<'a> {
                 node(Term::Pi(a, self.under(x, b)?))
             }
             Raw::Pis(xs, a, b) => self.group(xs, a, b)?,
-            Raw::Lam(_, x, b) => node(Term::Lam(self.under(x, b)?)),
+            Raw::Lam(sort, x, b) => node(Term::Lam(*sort, self.under(x, b)?)),
             Raw::Let(x, a, t, u) => {
                 let a = self.term(a)?;
                 let t = self.term(t)?;
@@ -393,6 +412,76 @@ impl<'a> Scope<'a> {
                 node(Term::Proj(t, self.names.label(f)))
             }
             Raw::Paren(t) => self.term(t)?,
+            Raw::I => node(Term::Interval),
+            Raw::I0 => node(Term::Zero),
+            Raw::I1 => node(Term::One),
+            Raw::CofTy => node(Term::Cofibration),
+            Raw::CofTop => node(Term::Top),
+            Raw::CofBot => node(Term::Bot),
+            Raw::Star => node(Term::Star),
+            Raw::PrfTy(phi) => node(Term::Proof(self.term(phi)?)),
+            Raw::CofEq(a, b) => {
+                let a = self.term(a)?;
+                node(Term::Eq(a, self.term(b)?))
+            }
+            Raw::CofAnd(a, b) => {
+                let a = self.term(a)?;
+                node(Term::And(a, self.term(b)?))
+            }
+            Raw::CofOr(a, b) => {
+                let a = self.term(a)?;
+                node(Term::Or(a, self.term(b)?))
+            }
+            Raw::LamP(phi, b) => {
+                let phi = self.term(phi)?;
+                // the proof is bound as `"*"`, which no text can use and which hides what else has that name
+                node(Term::LamProof(phi, self.under("*", b)?))
+            }
+            Raw::SubTy(a, phi, u) => {
+                let a = self.term(a)?;
+                let phi = self.term(phi)?;
+                node(Term::Sub(a, phi, self.term(u)?))
+            }
+            Raw::InS(t) => node(Term::In(self.term(t)?)),
+            Raw::OutS(t) => node(Term::Out(self.term(t)?)),
+            Raw::Sys(rows) => node(Term::System(self.rows(rows)?)),
+            Raw::Ext(xs, a, rows) => {
+                for x in xs {
+                    self.bind(x);
+                }
+                let a = self.term(a)?;
+                let rows = self.rows(rows)?;
+                self.forget(xs.len());
+                node(Term::Ext(xs.len() as u32, a, rows))
+            }
+            Raw::PathP(x, a, left, right) => self.path(x, a, left, right)?,
+            Raw::Path(a, left, right) => self.path("_", a, left, right)?,
+            Raw::PLam(x, b) => node(Term::Cube(self.under(x, b)?)),
+            Raw::ExtApp(e, rs) => {
+                let e = self.term(e)?;
+                let mut out = Vec::new();
+                for r in rs {
+                    out.push(self.term(r)?);
+                }
+                node(Term::At(e, out))
+            }
+            Raw::Coe(r, s, x, line, t) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let line = self.under(x, line)?;
+                node(Term::Coe(r, s, line, self.term(t)?))
+            }
+            Raw::HCom(r, s, a, tubes, cap) => {
+                let r = self.term(r)?;
+                let s = self.term(s)?;
+                let a = self.term(a)?;
+                let mut out = Vec::new();
+                for tube in tubes {
+                    let phi = self.term(&tube.0)?;
+                    out.push((phi, self.under(&tube.1, &tube.2)?));
+                }
+                node(Term::Hcom(r, s, a, out, self.term(cap)?))
+            }
             Raw::Hole => return Err(Fault::No("MetaInKernel")),
             // the fence has refused every other form
             _ => return Err(Fault::Unsupported("form")),

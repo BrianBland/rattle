@@ -4,6 +4,7 @@
 //! From a text to an answer: it is read, held to the fence, and its names are found; then each declaration is checked over those above it.
 
 use crate::check::distinct;
+use crate::class::{Class, Place};
 use crate::eval::{Definition, Kernel, RecordType, STEPS};
 use crate::fragment::fragment;
 use crate::level::{self, Level};
@@ -154,6 +155,11 @@ impl Kernel {
         if !distinct(&all) {
             return Err(Fault::No("InvalidSignature"));
         }
+        let mut binders = Vec::new();
+        for entry in &all {
+            self.walk(&mut binders, &entry.1, Place::Term)?;
+            binders.push(Class::Term);
+        }
         let mut values = Vec::new();
         let _ = self.telescope(&new.params, &mut values)?;
         let least = self.telescope(&new.fields, &mut values)?;
@@ -173,9 +179,14 @@ impl Kernel {
     fn add(&mut self, item: Item) -> Result<(), Fault> {
         self.steps = STEPS;
         self.context = Vec::new();
+        self.assumed = Vec::new();
         match item {
             Item::Definition(levels, ty, body) => {
-                let _ = self.is_type(&ty)?;
+                self.walk(&mut Vec::new(), &ty, Place::Type)?;
+                if let Some(body) = &body {
+                    self.walk(&mut Vec::new(), body, Place::Term)?;
+                }
+                let _ = self.sort_of(&ty)?;
                 if let Some(body) = &body {
                     self.check(body, &ty)?;
                 }

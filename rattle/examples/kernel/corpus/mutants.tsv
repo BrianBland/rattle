@@ -22618,6 +22618,139 @@ fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	0	c20f326ea9e6087e	re
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	1	0cd71bd0de48e391	reject TypeMismatch	reject TypeMismatch ok2	reject TypeMismatch ok2
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	2	2bff844557f2cb78	reject TypeMismatch	reject TypeMismatch ok3	reject TypeMismatch ok3
 fixtures/accept/universe/VsBIsALineTwin.core.antt	argument	3	2076acee963f0e41	reject TypeMismatch	reject TypeMismatch ok1	reject TypeMismatch ok1
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	level	0	4adf8e7380874578	accept	accept	accept
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	level	1	c4563e527fdccea9	accept	accept	accept
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	0	eb86ca6f90377153	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	1	51c712faf413cb92	reject ExpectedFunction	reject ExpectedFunction pair	reject ExpectedFunction pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	2	592ac4a0987b3b02	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	3	09502cca324d8b48	reject ExpectedRecord	reject ExpectedRecord pair	reject ExpectedRecord pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	4	8bbacece6ad54768	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	5	29ce7f6eaecc9bfa	reject ExpectedFunction	reject ExpectedFunction pair	reject ExpectedFunction pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	6	557c755df337dd4a	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	7	849d70c5c9cb4896	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	8	e8192d9e6d8c1207	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	9	6df778ddbb0ef72b	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	10	9952807cb6a9ab47	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	11	bca34faa368ad7f2	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	12	0931b9e5f3a86f86	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	13	9dcb22476bb0b468	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	14	9fe76f3c5a0c4d32	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	15	1747ad3687ab133e	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	16	cc7a57c7c0fa0179	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	17	cd1b9e0348404763	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	18	3576b82f391ea178	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	19	ad4b0aef667d85e7	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	20	cccf6dfae049b914	reject ExpectedPath	reject ExpectedPath pair	reject ExpectedPath pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	21	b2f46cf0d1dae21c	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	22	d9bfbcc26eb21fb3	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	23	65d8e47568dd8ed7	reject ExpectedFunction	reject ExpectedFunction pair	reject ExpectedFunction pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	24	2d4bc6c80ae41a85	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	25	9007a0fa87a47e84	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	26	6d94b3b1efb55456	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	27	6aff6815afca6e78	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	28	e917fe9897aecb1e	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	29	c3f1263671992f96	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	30	58f4b15b9fd71184	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	31	7fae2fcb7878dd50	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	32	05f99e822d3c785b	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	33	9742509540ccac43	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	34	f4446af87fa6ff85	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	35	74a8fc5142f815ce	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	36	4f513187157359b4	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	37	da18eb86cce8f355	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	38	2d1ef82bb80eab83	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	names	39	7995645614880ef2	reject IllSorted	reject IllSorted pair	reject IllSorted pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	0	7cf6574a31bd18d2	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	1	def68d8474713e8f	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	2	030db2fe5235030b	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	3	31af663050361940	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	4	7fa0bc45f6c96889	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	5	e9842c1cf5397c55	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	6	2095624c628867fc	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	7	e58d1de51e8951f4	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	8	aa8c777acffc2208	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	9	7343fed8ea7e16eb	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	10	4e8e2c3a8f8d6458	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	11	18e08b446b8b16d8	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	endpoint	12	974032c195f9dec6	reject TypeMismatch	reject TypeMismatch pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	0	0c7232d1a0378715	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	1	dc298963bca26462	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	2	83d90a1ae2b52c0e	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	3	639040e5a981f3ce	reject UnboundName	reject UnboundName pair	reject UnboundName pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	4	f34442768864c324	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	5	6fb63a01935e689b	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	6	0b1b74e338ee9baa	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	7	ed2d4864ce454aa0	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	8	a5991d557ce32813	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	9	5d1bdfed2f4a9785	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	10	efead303a1384c73	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	11	501842b08c0b5c25	accept	accept	accept
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	12	8da5299b13a4c83d	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	13	dd1d1827b78938aa	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	14	845521740fb5a0be	reject ExpectedDimension	reject ExpectedDimension pair	reject TypeMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	15	32e97e8009448d6e	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	argument	16	7afca4c98b80a6f3	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	field	0	8a7e5dca55807df3	reject FieldMismatch	reject FieldMismatch pair	reject FieldMismatch pair
+tests/accept/ACoercedPairIsAPairOfCoercions.core.antt	field	1	1097170ecbb83c7e	reject FieldMismatch	reject FieldMismatch pair	reject FieldMismatch pair
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	level	0	b4e0022c2e8e0e54	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	level	1	edce9c1909defb08	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	0	7574c2bcc2f8b54f	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	1	83de94df982be13f	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	2	5cdebe116a5dadc1	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	3	78fa547eda3c655b	reject TypeMismatch	reject TypeMismatch same_ends	reject TypeMismatch same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	4	6e62e2ce4ca19eac	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	5	7736549ab9df55f4	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	6	2ae576bfa4c16b00	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	7	291c007577728215	reject TypeMismatch	reject TypeMismatch face	reject TypeMismatch face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	8	949c1c6cbb79c08a	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	9	05bda4126bcf7399	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	10	ee926f0eae04aae6	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	11	df98720edf8e6c1d	reject NotKan	reject NotKan same_ends	reject ExpectedType same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	12	7760f05cf5b3bf7d	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	13	514c3b937f569670	reject TypeMismatch	reject TypeMismatch face	reject TypeMismatch face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	14	fdddd3b210bc43cc	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	15	c3279168b25d744c	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	16	fa227bec018eabdb	reject ExpectedType	reject ExpectedType same_ends	reject ExpectedType same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	17	a70507ac1530cf3a	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	18	07ddaed14d580b58	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	19	c6a15da6bd28d93a	reject TypeMismatch	reject TypeMismatch same_ends	reject TypeMismatch same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	20	a7e57cdb25e47e34	reject UnboundName	reject UnboundName same_ends	reject UnboundName same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	21	ede361d539043235	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	22	71f59e614dadd570	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	23	af4668a4d45f0f9f	reject UnboundName	reject UnboundName face	reject UnboundName face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	24	82af372aabac33e8	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	25	e072c3281e0b1b40	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	26	c033ebaec0fa53bc	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	27	fb39167798701f09	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	28	85ae32e78aa771cb	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	29	ff953c85e3e063c3	reject ExpectedType	reject ExpectedType face	reject ExpectedType face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	30	3b9ed84837e573ca	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	31	e66739c7c3e377b9	reject TypeMismatch	reject TypeMismatch face	reject TypeMismatch face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	32	9178f2c156649a51	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	33	036f32fdc3a053fa	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	34	62e4f93286356871	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	35	b0b33892eb887cc9	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	36	46dfbb7f6db61677	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	37	5dba5b1071227c8a	reject NotKan	reject NotKan face	reject ExpectedType face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	38	fa6ef63006ca0ab9	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	names	39	9d95507de2a11484	reject TypeMismatch	reject TypeMismatch same_ends	reject TypeMismatch same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	face-dropped	0	9376036ddeeef563	reject BoundaryMismatch	reject BoundaryMismatch face	reject BoundaryMismatch face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	face-dropped	1	53b9a5eebba784f8	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	face-added	0	e0074119ef461c1a	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	face-added	1	d9d6868bbb06f729	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	endpoint	0	fa44e8ee4fd08ffc	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	endpoint	1	d6a7199183d5b070	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	0	e9991e4783a1e85d	reject IllSorted	reject IllSorted same_ends	reject IllSorted same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	1	581da92ca1b84dd8	reject ExpectedFunction	reject ExpectedFunction same_ends	reject ExpectedFunction same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	2	41604357de0e87af	reject ExpectedFunction	reject ExpectedFunction face	reject ExpectedFunction face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	3	690c61f446089cfb	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	4	d22a85393b8854d0	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	5	bddd9dba74916d7e	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	6	db79b5dbf563c093	accept	accept	accept
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	7	a1aa9bbec1fd5171	reject IllSorted	reject IllSorted face	reject IllSorted face
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	8	0213ca9fd153b067	reject Parse	reject Parse -	reject Parse -
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	9	468cbb42390692e4	reject ExpectedFunction	reject ExpectedFunction same_ends	reject ExpectedFunction same_ends
+tests/accept/ACompositeOnItsFaceIsItsTube.core.antt	argument	10	3065d9785bb2d350	reject Parse	reject Parse -	reject Parse -
 tests/accept/AMonoid.core.antt	level	0	e4329c78c7898da0	reject InvalidSignature	reject InvalidSignature Monoid	reject InvalidSignature Monoid
 tests/accept/AMonoid.core.antt	level	1	9166f49543bbd983	reject InvalidSignature	reject InvalidSignature Monoid	reject TypeMismatch Monoid
 tests/accept/AMonoid.core.antt	level	2	1b8bd47d101ad144	reject TypeMismatch	reject TypeMismatch endo	reject TypeMismatch endo
@@ -22723,6 +22856,14 @@ tests/accept/AMonoid.core.antt	another-item	6	ec465136072ec879	reject ExpectedFu
 tests/accept/AMonoid.core.antt	another-item	7	64729813b0eea264	reject ExpectedRecord	reject ExpectedRecord action	reject ExpectedRecord action
 tests/accept/AMonoid.core.antt	another-item	8	aa18e5b8cf61eb1a	reject ExpectedFunction	reject ExpectedFunction action	reject ExpectedFunction action
 tests/accept/AMonoid.core.antt	another-item	9	196523dcf17a8199	reject TypeMismatch	reject TypeMismatch action	reject TypeMismatch action
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	level	0	3e75c6e76f29465a	accept	accept	accept
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	names	0	a25727e1720aa5f4	reject UnboundName	reject UnboundName still	reject UnboundName still
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	names	1	c3527cc190876fc7	reject UnboundName	reject UnboundName still	reject UnboundName still
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	endpoint	0	718e58f0b5b4b49a	accept	accept	accept
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	endpoint	1	b5802045a86167a1	accept	accept	accept
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	argument	0	a59cec17b6496df9	reject Parse	reject Parse -	reject Parse -
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	argument	1	a43fb133f6deaccd	accept	accept	accept
+tests/accept/CoercionAtAClosedSortIsTheIdentity.core.antt	argument	2	cb24167341e80030	reject Parse	reject Parse -	reject Parse -
 tests/accept/ElementsOfAnEmptyType.core.antt	level	0	0cb292be59c8aa20	reject TypeMismatch	reject TypeMismatch absurd	reject TypeMismatch absurd
 tests/accept/ElementsOfAnEmptyType.core.antt	level	1	c5f7feb5a89d2aa8	accept	accept	accept
 tests/accept/ElementsOfAnEmptyType.core.antt	level	2	ee217357ba5315d9	accept	accept	accept
