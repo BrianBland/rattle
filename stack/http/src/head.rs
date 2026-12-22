@@ -402,7 +402,7 @@ fn blank_first(text: &[u8]) -> bool {
 ///
 /// Four positions are tried each turn, and the last ones one at a time.
 #[inline]
-pub fn find_end(text: &[u8], from: usize) -> Option<usize> {
+fn find_end(text: &[u8], from: usize) -> Option<usize> {
     let mut rest = text.get(from..)?;
     while rest.len() >= 7 {
         if blank_first(rest) {
@@ -426,6 +426,25 @@ pub fn find_end(text: &[u8], from: usize) -> Option<usize> {
         rest = &rest[1..];
     }
     None
+}
+
+/// What a reader does with the bytes it has, before it looks at what they say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// No blank line yet: read more.
+    Wait,
+    /// The head is longer than the limit.
+    TooLarge,
+    /// The head, blank line included, is this many bytes.
+    End(usize),
+}
+
+/// Where the head at the start of `text` ends, if it has at most `limit` bytes.
+pub fn cut(text: &[u8], limit: usize) -> Cut {
+    match find_end(text, 0) {
+        Some(end) => if end > limit { Cut::TooLarge } else { Cut::End(end) },
+        None => if text.len() >= limit { Cut::TooLarge } else { Cut::Wait },
+    }
 }
 
 /// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a

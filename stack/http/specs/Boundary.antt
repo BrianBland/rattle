@@ -5,6 +5,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.List use drop, get_elem?, length
 from std.List use List
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -31,6 +32,7 @@ FirstFrom text skip k =
 -- There is no such end.
 abbrev pub NoneFrom : List ℕ → ℕ → Type 0
 NoneFrom text skip = (j : ℕ) → EndsAt text j → skip + 4 ≤ j → ⊥
+
 -- What `find_end`'s loops know: `rest` is what is left of `text`, `from` or more bytes lie before it, and an end whose
 -- four bytes lie from `from` on has them from `at` on.
 abbrev pub Searched : List ℕ → ℕ → List ℕ → ℕ → Type 0
@@ -39,4 +41,10 @@ Searched text from rest at =
     × (rest ≡ drop (length text - length rest) text)
     × ((j : ℕ) → EndsAt text j → from + 4 ≤ j → at + 4 ≤ j)
 
+-- A reader of at most `limit` bytes of head has to read more.
+abbrev pub Waits : List ℕ → ℕ → Type 0
+Waits text limit = NoEnd text × (length text < limit)
 
+-- The head is refused for its length: nothing ends it and `limit` bytes are here, or it ends after `limit`.
+abbrev pub Long : List ℕ → ℕ → Type 0
+Long text limit = (NoEnd text × (limit ≤ length text)) ⊎ ((k : ℕ) × FirstEnd text k × (limit < k))
