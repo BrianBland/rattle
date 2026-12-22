@@ -10,6 +10,7 @@ $STACK_OUT/deploy kubernetes notes ghcr.io/you/notes:1.0 | kubectl apply -f -
 $STACK_OUT/deploy container-apps notes ghcr.io/you/notes:1.0 > app.yaml && az containerapp create --name notes --resource-group GROUP --environment ENVIRONMENT --yaml app.yaml
 $STACK_OUT/deploy ecs notes ghcr.io/you/notes:1.0 > task.json && aws ecs register-task-definition --cli-input-json file://task.json
 $STACK_OUT/deploy oci-container notes ghcr.io/you/notes:1.0 > instance.json && oci container-instances container-instance create --compartment-id COMPARTMENT_OCID --availability-domain AD --vnics '[{"subnetId":"SUBNET_OCID"}]' --from-json file://instance.json
+$STACK_OUT/deploy iac-gcp notes ghcr.io/you/notes:1.0 > main.tf   # also iac-aws, iac-azure, iac-oci (pass -var region=... for the target cloud)
 ```
 
 On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted and health checks run on the ALB target group against the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
@@ -17,15 +18,19 @@ On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level 
 From code, set more than the defaults (port 8080, `/health`, 256 MB, one to three instances):
 
 ```rust
-use deploy::{cloud_run, fly, App};
+use deploy::{cloud_run, fly, registry, App, Registry};
 let app = App::new("notes", "ghcr.io/you/notes:1.0")?.instances(0, 5)?.region("ams")?;
 std::fs::write("fly.toml", fly::fly_toml(&app))?;
 // Each host has its own names for regions: this is Cloud Run's in the Netherlands.
 let app = app.region("europe-west4")?;
 std::fs::write("service.yaml", cloud_run::service_yaml(&app))?;
+
+let reg = Registry::new("my-project", "us-central1", "apps/notes", "1.0")?;
+let uri = registry::artifact_registry_uri(&reg);
+std::fs::write("artifact-registry.json", registry::artifact_registry_json(&reg))?;
 ```
 
-The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret.
+The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret. The `registry` module builds container image URIs and repository configs for Artifact Registry (`artifact_registry_uri`, `artifact_registry_json`), ECR (`ecr_uri`, `ecr_lifecycle_json`), ACR (`acr_uri`, `acr_json`) and OCIR (`ocir_uri`, `ocir_json`).
 
 | Each file | Why |
 |---|---|
