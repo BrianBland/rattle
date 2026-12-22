@@ -713,6 +713,56 @@ fn what_the_client_sends_is_looked_at_while_a_response_waits_for_window() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+/// The client gives its bytes, then `drip` again and again, one read each.
+struct Dripping {
+    first: Cursor<Vec<u8>>,
+    drip: Vec<u8>,
+    every: Duration,
+    output: Vec<u8>,
+    born: Instant,
+    limit: Duration,
+}
+
+impl Read for Dripping {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.first.read(buf)?;
+        if n > 0 {
+            return Ok(n);
+        }
+        if self.born.elapsed() >= self.limit {
+            return Ok(0);
+        }
+        std::thread::sleep(self.every);
+        buf[..self.drip.len()].copy_from_slice(&self.drip);
+        Ok(self.drip.len())
+    }
+}
+
+impl Write for Dripping {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.output.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_client_that_opens_the_window_a_byte_at_a_time_ends_the_connection() {
+    let (_, router) = counted();
+    let mut drip = Vec::new();
+    frame::encode(&Frame::WindowUpdate { stream: 0, increment: 1 }, &mut drip);
+    frame::encode(&Frame::WindowUpdate { stream: 1, increment: 1 }, &mut drip);
+    let first = Cursor::new(Client::new().get(1, "/big").sent.clone());
+    let mut client = Dripping { first, drip, every: SHORT / 10, output: Vec::new(), born: Instant::now(), limit: 10 * SHORT };
+    let never = AtomicBool::new(false);
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
+    let start = Instant::now();
+    let error = run(&mut client, &router, &life).map(drop).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < 5 * SHORT, "{:?}", start.elapsed());
+}
+
 #[test]
 fn a_client_that_leaves_the_window_shut_ends_the_connection() {
     let (_, router) = counted();

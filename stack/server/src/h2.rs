@@ -39,8 +39,9 @@
 //! A connection ends with GOAWAY when the client breaks the protocol, when
 //! the server stops, and after `life.timeout` with no request in progress. A
 //! request that is not complete within `life.timeout` of its first frame is
-//! reset with CANCEL, and a client that leaves a response waiting that long
-//! for window ends the connection.
+//! reset with CANCEL, and a client that does not open its window for all of a
+//! response (or of a piece of a streamed one) in that time ends the connection,
+//! however often it opens it a little.
 
 use crate::{before_read, pull, put, Call, Handler, Life, IDLE_TICK, MAX_BODY};
 use http::request::{Request, MAX_HEADERS};
@@ -436,11 +437,12 @@ impl<S: Read + Write> Session<'_, S> {
     }
 
     /// Sends `data` on `stream`, waiting for the client's windows as long as
-    /// they are short, but not past `life.timeout` for one wait. False when
-    /// the stream or the connection ended before all of it went.
+    /// they are short, but not past `life.timeout` for all of `data`, as `put`
+    /// has it for HTTP/1.1. False when the stream or the connection ended
+    /// before all of it went.
     fn send_body(&mut self, stream: u32, data: &[u8], end: bool) -> io::Result<bool> {
         let mut sent = 0;
-        let mut waiting = Instant::now();
+        let deadline = Instant::now().checked_add(self.life.timeout);
         loop {
             if !self.live(stream) || self.conn.is_closed() {
                 return Ok(false);
@@ -451,10 +453,6 @@ impl<S: Read + Write> Session<'_, S> {
             if sent == data.len() {
                 return Ok(true);
             }
-            if n > 0 {
-                waiting = Instant::now();
-            }
-            let deadline = waiting.checked_add(self.life.timeout);
             before_read(self.life, deadline)?;
             self.read()?;
             if self.eof {
