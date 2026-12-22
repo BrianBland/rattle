@@ -10,13 +10,13 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 61964
+  tracked_files: 61980
   classes:
-    production: 27471
-    test: 20008
+    production: 27483
+    test: 20011
     vendored: 12972
     tooling: 1287
-    docs: 226
+    docs: 227
   exclusions:
     vendored:
       reason: third_party/ trees are upstream copies; each records its producer in its own README or NOTICE
@@ -33,9 +33,9 @@ test_inventory:
     - harness: "python (unittest and self-tests)"
       files: 89
     - harness: "rattle system tests (.rt with expected .txt)"
-      files: 3350
+      files: 3352
     - harness: "rust (cargo test / rustc --test)"
-      files: 1189
+      files: 1190
   rust_test_functions_in_production_files: 1133
   gaps:
     - Test identities are not enumerated per runner yet (cargo test -- --list, bun test, rattle system tests).
@@ -113,7 +113,7 @@ modules:
     production_files: 630
     check_ids: [antt-landing-gate]
   - id: build-manifests
-    production_files: 98
+    production_files: 103
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
@@ -151,7 +151,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: stack
-    production_files: 709
+    production_files: 716
     check_ids: [stack-cloud, ui-library]
   - id: x86-model
     production_files: 1247
