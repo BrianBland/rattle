@@ -24,7 +24,7 @@ fn build(viewer: &Viewer, message: Option<&str>) -> Built {
     let head = Node::new("head")?
         .child(Element::node(Node::new("meta")?.attr("charset", "utf-8")?))?
         .child(Element::node(Node::new("meta")?.attr("name", "viewport")?.attr("content", "width=device-width, initial-scale=1")?))?
-        .child(leaf("title", "Notes, an Open Rattle stack example")?)?;
+        .child(leaf("title", "Notes, a Rattle stack example")?)?;
     let mut body = Node::new("body")?.child(leaf("h1", "Notes")?)?;
     if let Some(message) = message {
         body = body.child(Element::node(Node::new("p")?.attr("role", "alert")?.child(Element::text(message))?))?;

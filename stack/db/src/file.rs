@@ -15,7 +15,10 @@ use crate::parse::ColumnDef;
 use crate::value::{Type, Value};
 
 /// The first bytes of every database file, with the format's version.
-pub const MAGIC: &[u8] = b"openrattle-db 1\n";
+pub const MAGIC: &[u8] = b"rattle-db 1\n";
+
+/// The first bytes that the format had before it was renamed. A file that starts with them is refused, with its reason.
+const OLD_MAGIC: &[u8] = b"openrattle-db 1\n";
 
 fn sum(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -114,6 +117,9 @@ impl Reader<'_> {
 
 /// The tables in `bytes`, or why they can't be read.
 pub fn decode(bytes: &[u8]) -> Result<Tables, String> {
+    if bytes.starts_with(OLD_MAGIC) {
+        return Err("the file starts with 'openrattle-db 1', the name this format had before it was renamed to 'rattle-db 1'; it is not read, and nothing is written over it".into());
+    }
     if !bytes.starts_with(MAGIC) {
         return Err("not a database file".into());
     }

@@ -64,7 +64,7 @@ class Quiet(SimpleHTTPRequestHandler):
 
 
 def write_worker(program, site):
-    subprocess.run([program, str(site), "Open Rattle PWA test", "index.html",
+    subprocess.run([program, str(site), "Rattle PWA test", "index.html",
                     "index.html", "app.js", "pwa.js"], check=True, stdout=subprocess.DEVNULL)
 
 
