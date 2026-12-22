@@ -1,0 +1,62 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The clause language that this folder covers: what a `requires` or an `ensures` may say to be checked here.
+--
+-- A term has the sort that its type gives it, and a variable is a place in the list of the function's binders. So
+-- each clause has a meaning, and one that mixes sorts can't be written.
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from std.Bool use Bool
+from std.List use List, ◌∷◌
+
+pub data Sort : Type 0 where
+  nat bool unit : Sort
+  parameter : ℕ → Sort  -- a type parameter, by its number
+  list : Sort → Sort
+  shared : Sort → Sort  -- `&T`, read through `.now`
+  unique : Sort → Sort  -- `&mut T`, read through `.old` and `.new`
+
+abbrev pub Binders : Type 0
+Binders = List Sort
+
+pub data Variable : Binders → Sort → Type 0 where
+  here : {s : Sort} {Γ : Binders} → Variable (s ∷ Γ) s
+  next : {s t : Sort} {Γ : Binders} → Variable Γ s → Variable (t ∷ Γ) s
+
+pub data Term (Γ : Binders) : Sort → Type 0 where
+  variable : {s : Sort} → Variable Γ s → Term Γ s
+  number : ℕ → Term Γ nat
+  truth : Bool → Term Γ bool
+  plus minus times over rest power least greatest : Term Γ nat → Term Γ nat → Term Γ nat
+  length_of : {s : Sort} → Term Γ (list s) → Term Γ nat
+  now_of : {s : Sort} → Term Γ (shared s) → Term Γ s
+  old_of new_of : {s : Sort} → Term Γ (unique s) → Term Γ s
+
+-- A product is flat, so `A × B × C` and `A × (B × C)` are two clauses, as they are two types.
+pub data Clause (Γ : Binders) : Type 0 where
+  always never : Clause Γ
+  equal differ : (s : Sort) → Term Γ s → Term Γ s → Clause Γ
+  less at_most greater at_least : Term Γ nat → Term Γ nat → Clause Γ
+  both : Clause Γ → Clause Γ → Clause Γ
+  three : Clause Γ → Clause Γ → Clause Γ → Clause Γ
+  four : Clause Γ → Clause Γ → Clause Γ → Clause Γ → Clause Γ
+  either implies : Clause Γ → Clause Γ → Clause Γ
+
+-- When a function ends, and when it may panic: as `#[total]` or `#[never_panics]` says, as a `total_if` or a
+-- `panics_only_if` says, or nothing.
+pub data Limit (Γ : Binders) : Type 0 where
+  unsaid by_mark : Limit Γ
+  by_clause : Clause Γ → Limit Γ
+
+-- A clause with the name that its field has. It is empty for a lone clause without one.
+pub record Named (Γ : Binders) : Type 0 where
+  pub name : String
+  pub states : Clause Γ
+
+-- `result` comes before the parameters, and only the `ensures` have it.
+pub record Contract (Γ : Binders) (s : Sort) : Type 0 where
+  pub requires : List (Named Γ)
+  pub ensures : List (Named (s ∷ Γ))
+  pub ends : Limit Γ
+  pub panics : Limit Γ

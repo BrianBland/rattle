@@ -1,0 +1,346 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a person reads in the contracts of these functions, and that the compiler's statement is just that.
+--
+-- Each `Contract` is written by hand from the source text that stands above it. Then `NAME-same` says, for all
+-- arguments, that its meaning is the `Statement` that the compiler gave AnTT. It is by `refl`: AnTT computes both.
+-- In an `ensures`, `here` is the result and the parameters follow it. In the others, they start at `here`.
+use RattleClauses.Statements as Compiler
+from RattleClauses.Meaning use Types, statement
+from RattleClauses.Syntax use
+    Contract, at_least, at_most, bool, both, by_clause, by_mark, differ, either, equal, greater, greatest, here, implies,
+    least, length_of, less, list, minus, nat, never, new_of, next, now_of, number, old_of, over, parameter, plus, power,
+    rest, shared, three, times, truth, unique, unit, unsaid, variable
+from RattleGenerated.Prelude use Bool, List, refl, true, ℕ, ⊤, ◌≡◌
+from RattleOwnership.References use MutValue, RefValue
+from std.List use [], ◌∷◌
+
+-- One type parameter.
+abbrev pub only : Type 0 → Types
+only T _ = T
+
+-- library/core/src/array.rt: `ensures { result.now ≡ self.now }`
+abbrev pub array-impl-T-N-as_slice : Contract [ nat, shared (list (parameter 0)) ] (shared (list (parameter 0)))
+array-impl-T-N-as_slice = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal (list (parameter 0)) (now_of (variable here)) (now_of (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub array-impl-T-N-as_slice-same : (T : Type 0) (N : ℕ) (self : RefValue (List T)) (result : RefValue (List T)) →
+    statement {T = only T} array-impl-T-N-as_slice result (N, (self, tt)) ≡ Compiler.array-impl-T-N-as_slice T N self result
+array-impl-T-N-as_slice-same T N self result = refl
+
+-- library/core/src/char.rt: `requires { code < 0x110000 × (0xd800 ≤ code → 0xe000 ≤ code) } ensures { result ≡ code }`
+abbrev pub char-impl-char-from_u32_unchecked : Contract [ nat ] nat
+char-impl-char-from_u32_unchecked = record {
+  requires = [ record { name = ""; states = both (less (variable here) (number 1114112)) (implies (at_most (number 55296) (variable here)) (at_most (number 57344) (variable here))) } ];
+  ensures = [ record { name = ""; states = equal nat (variable here) (variable (next here)) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub char-impl-char-from_u32_unchecked-same : (code : ℕ) (result : ℕ) →
+    statement {T = only ⊤} char-impl-char-from_u32_unchecked result (code, tt) ≡ Compiler.char-impl-char-from_u32_unchecked code result
+char-impl-char-from_u32_unchecked-same code result = refl
+
+-- library/core/src/cmp.rt: `ensures { result ≡ min self other }`
+abbrev pub cmp-impl-u32-min : Contract [ nat, nat ] nat
+cmp-impl-u32-min = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (variable here) (least (variable (next here)) (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub cmp-impl-u32-min-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} cmp-impl-u32-min result (self, (other, tt)) ≡ Compiler.cmp-impl-u32-min self other result
+cmp-impl-u32-min-same self other result = refl
+
+-- library/core/src/cmp.rt: `ensures { result ≡ max self other }`
+abbrev pub cmp-impl-u32-max : Contract [ nat, nat ] nat
+cmp-impl-u32-max = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (variable here) (greatest (variable (next here)) (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub cmp-impl-u32-max-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} cmp-impl-u32-max result (self, (other, tt)) ≡ Compiler.cmp-impl-u32-max self other result
+cmp-impl-u32-max-same self other result = refl
+
+-- library/core/src/convert.rt: `ensures { result ≡ value }`
+abbrev pub convert-identity : Contract [ (parameter 0) ] (parameter 0)
+convert-identity = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal (parameter 0) (variable here) (variable (next here)) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub convert-identity-same : (T : Type 0) (value : T) (result : T) →
+    statement {T = only T} convert-identity result (value, tt) ≡ Compiler.convert-identity T value result
+convert-identity-same T value result = refl
+
+-- library/core/src/hint.rt: `requires { condition ≡ true }`
+abbrev pub hint-assert_unchecked : Contract [ bool ] unit
+hint-assert_unchecked = record {
+  requires = [ record { name = ""; states = equal bool (variable here) (truth true) } ];
+  ensures = [];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub hint-assert_unchecked-same : (condition : Bool) (result : ⊤) →
+    statement {T = only ⊤} hint-assert_unchecked result (condition, tt) ≡ Compiler.hint-assert_unchecked condition result
+hint-assert_unchecked-same condition result = refl
+
+-- library/core/src/hint.rt: `requires { ⊥ } ensures { ⊥ }`
+abbrev pub hint-unreachable_unchecked : Contract [] unit
+hint-unreachable_unchecked = record {
+  requires = [ record { name = ""; states = never } ];
+  ensures = [ record { name = ""; states = never } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub hint-unreachable_unchecked-same : (result : ⊤) →
+    statement {T = only ⊤} hint-unreachable_unchecked result tt ≡ Compiler.hint-unreachable_unchecked result
+hint-unreachable_unchecked-same result = refl
+
+-- library/core/src/mem.rt: `ensures { one.new ≡ other.old } ensures { other.new ≡ one.old }`
+abbrev pub mem-swap : Contract [ unique (parameter 0), unique (parameter 0) ] unit
+mem-swap = record {
+  requires = [];
+  ensures = [ record { name = "value"; states = equal (parameter 0) (new_of (variable (next here))) (old_of (variable (next (next here)))) }, record { name = "unnamed-2"; states = equal (parameter 0) (new_of (variable (next (next here)))) (old_of (variable (next here))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub mem-swap-same : (T : Type 0) (one : MutValue T) (other : MutValue T) (result : ⊤) →
+    statement {T = only T} mem-swap result (one, (other, tt)) ≡ Compiler.mem-swap T one other result
+mem-swap-same T one other result = refl
+
+-- library/core/src/num/unsigned/arithmetic.rt: `ensures { result ≡ (self - other) + (other - self) }`
+abbrev pub num-unsigned-arithmetic-impl-u32-abs_diff : Contract [ nat, nat ] nat
+num-unsigned-arithmetic-impl-u32-abs_diff = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (variable here) (plus (minus (variable (next here)) (variable (next (next here)))) (minus (variable (next (next here))) (variable (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub num-unsigned-arithmetic-impl-u32-abs_diff-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-abs_diff result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-abs_diff self other result
+num-unsigned-arithmetic-impl-u32-abs_diff-same self other result = refl
+
+-- library/core/src/num/unsigned/arithmetic.rt: `ensures { result ≡ (self + other) / 2 }`
+abbrev pub num-unsigned-arithmetic-impl-u32-midpoint : Contract [ nat, nat ] nat
+num-unsigned-arithmetic-impl-u32-midpoint = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (variable here) (over (plus (variable (next here)) (variable (next (next here)))) (number 2)) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub num-unsigned-arithmetic-impl-u32-midpoint-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-midpoint result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-midpoint self other result
+num-unsigned-arithmetic-impl-u32-midpoint-same self other result = refl
+
+-- library/core/src/num/unsigned/arithmetic.rt: `ensures { (result ≡ 0) × (self ≡ 0) } panics_only_if { 0 < self }`
+abbrev pub num-unsigned-arithmetic-impl-u16-strict_neg : Contract [ nat ] nat
+num-unsigned-arithmetic-impl-u16-strict_neg = record {
+  requires = [];
+  ensures = [ record { name = ""; states = both (equal nat (variable here) (number 0)) (equal nat (variable (next here)) (number 0)) } ];
+  ends = by_mark;
+  panics = by_clause (less (number 0) (variable here));
+}
+
+pub num-unsigned-arithmetic-impl-u16-strict_neg-same : (self : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u16-strict_neg result (self, tt) ≡ Compiler.num-unsigned-arithmetic-impl-u16-strict_neg self result
+num-unsigned-arithmetic-impl-u16-strict_neg-same self result = refl
+
+-- library/core/src/num/unsigned/arithmetic.rt: `ensures { result + other ≡ self } panics_only_if { self < other }`
+abbrev pub num-unsigned-arithmetic-impl-u32-strict_sub : Contract [ nat, nat ] nat
+num-unsigned-arithmetic-impl-u32-strict_sub = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (plus (variable here) (variable (next (next here)))) (variable (next here)) } ];
+  ends = by_mark;
+  panics = by_clause (less (variable here) (variable (next here)));
+}
+
+pub num-unsigned-arithmetic-impl-u32-strict_sub-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-arithmetic-impl-u32-strict_sub result (self, (other, tt)) ≡ Compiler.num-unsigned-arithmetic-impl-u32-strict_sub self other result
+num-unsigned-arithmetic-impl-u32-strict_sub-same self other result = refl
+
+-- library/core/src/num/unsigned/dividing.rt: `ensures value { result ≡ self / other } ensures nonzero { 0 < other } panics_only_if { other ≡ 0 }`
+abbrev pub num-unsigned-dividing-impl-u32-wrapping_div : Contract [ nat, nat ] nat
+num-unsigned-dividing-impl-u32-wrapping_div = record {
+  requires = [];
+  ensures = [ record { name = "value"; states = equal nat (variable here) (over (variable (next here)) (variable (next (next here)))) }, record { name = "nonzero"; states = less (number 0) (variable (next (next here))) } ];
+  ends = by_mark;
+  panics = by_clause (equal nat (variable (next here)) (number 0));
+}
+
+pub num-unsigned-dividing-impl-u32-wrapping_div-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-dividing-impl-u32-wrapping_div result (self, (other, tt)) ≡ Compiler.num-unsigned-dividing-impl-u32-wrapping_div self other result
+num-unsigned-dividing-impl-u32-wrapping_div-same self other result = refl
+
+-- library/core/src/num/unsigned/dividing.rt: `ensures value { result ≡ self % other } ensures nonzero { 0 < other } panics_only_if { other ≡ 0 }`
+abbrev pub num-unsigned-dividing-impl-u64-strict_rem : Contract [ nat, nat ] nat
+num-unsigned-dividing-impl-u64-strict_rem = record {
+  requires = [];
+  ensures = [ record { name = "value"; states = equal nat (variable here) (rest (variable (next here)) (variable (next (next here)))) }, record { name = "nonzero"; states = less (number 0) (variable (next (next here))) } ];
+  ends = by_mark;
+  panics = by_clause (equal nat (variable (next here)) (number 0));
+}
+
+pub num-unsigned-dividing-impl-u64-strict_rem-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-dividing-impl-u64-strict_rem result (self, (other, tt)) ≡ Compiler.num-unsigned-dividing-impl-u64-strict_rem self other result
+num-unsigned-dividing-impl-u64-strict_rem-same self other result = refl
+
+-- library/core/src/num/unsigned/powers.rt: `ensures { (result * result ≤ self) × (self < (result + 1) * (result + 1)) }`
+abbrev pub num-unsigned-powers-impl-u32-isqrt : Contract [ nat ] nat
+num-unsigned-powers-impl-u32-isqrt = record {
+  requires = [];
+  ensures = [ record { name = ""; states = both (at_most (times (variable here) (variable here)) (variable (next here))) (less (variable (next here)) (times (plus (variable here) (number 1)) (plus (variable here) (number 1)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub num-unsigned-powers-impl-u32-isqrt-same : (self : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-powers-impl-u32-isqrt result (self, tt) ≡ Compiler.num-unsigned-powers-impl-u32-isqrt self result
+num-unsigned-powers-impl-u32-isqrt-same self result = refl
+
+-- library/core/src/num/unsigned/shifts.rt: `ensures { result ≡ self / 2 ^ amount }`
+abbrev pub num-unsigned-shifts-impl-u32-unbounded_shr : Contract [ nat, nat ] nat
+num-unsigned-shifts-impl-u32-unbounded_shr = record {
+  requires = [];
+  ensures = [ record { name = ""; states = equal nat (variable here) (over (variable (next here)) (power (number 2) (variable (next (next here))))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub num-unsigned-shifts-impl-u32-unbounded_shr-same : (self : ℕ) (amount : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-shifts-impl-u32-unbounded_shr result (self, (amount, tt)) ≡ Compiler.num-unsigned-shifts-impl-u32-unbounded_shr self amount result
+num-unsigned-shifts-impl-u32-unbounded_shr-same self amount result = refl
+
+-- library/core/src/num/unsigned/unchecked.rt: `requires { other ≤ self } ensures { result ≡ self - other }`
+abbrev pub num-unsigned-unchecked-impl-u32-unchecked_sub : Contract [ nat, nat ] nat
+num-unsigned-unchecked-impl-u32-unchecked_sub = record {
+  requires = [ record { name = ""; states = at_most (variable (next here)) (variable here) } ];
+  ensures = [ record { name = ""; states = equal nat (variable here) (minus (variable (next here)) (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub num-unsigned-unchecked-impl-u32-unchecked_sub-same : (self : ℕ) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} num-unsigned-unchecked-impl-u32-unchecked_sub result (self, (other, tt)) ≡ Compiler.num-unsigned-unchecked-impl-u32-unchecked_sub self other result
+num-unsigned-unchecked-impl-u32-unchecked_sub-same self other result = refl
+
+-- library/core/src/ops/shl.rt: `ensures { (amount < 2 ^ 64 → result ≡ amount) × (2 ^ 64 ≤ amount → result ≡ 2 ^ 64 - 1) }`
+abbrev pub ops-shl-shift_amount : Contract [ nat ] nat
+ops-shl-shift_amount = record {
+  requires = [];
+  ensures = [ record { name = ""; states = both (implies (less (variable (next here)) (power (number 2) (number 64))) (equal nat (variable here) (variable (next here)))) (implies (at_most (power (number 2) (number 64)) (variable (next here))) (equal nat (variable here) (minus (power (number 2) (number 64)) (number 1)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub ops-shl-shift_amount-same : (amount : ℕ) (result : ℕ) →
+    statement {T = only ⊤} ops-shl-shift_amount result (amount, tt) ≡ Compiler.ops-shl-shift_amount amount result
+ops-shl-shift_amount-same amount result = refl
+
+-- library/core/src/slice/views.rt: `ensures before { result.old ≡ self.old } ensures after { self.new ≡ result.new }`
+abbrev pub slice-views-impl-MutSlice-a-T-as_mut : Contract [ unique (list (parameter 0)) ] (unique (list (parameter 0)))
+slice-views-impl-MutSlice-a-T-as_mut = record {
+  requires = [];
+  ensures = [ record { name = "before"; states = equal (list (parameter 0)) (old_of (variable here)) (old_of (variable (next here))) }, record { name = "after"; states = equal (list (parameter 0)) (new_of (variable (next here))) (new_of (variable here)) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub slice-views-impl-MutSlice-a-T-as_mut-same : (T : Type 0) (self : MutValue (List T)) (result : MutValue (List T)) →
+    statement {T = only T} slice-views-impl-MutSlice-a-T-as_mut result (self, tt) ≡ Compiler.slice-views-impl-MutSlice-a-T-as_mut T self result
+slice-views-impl-MutSlice-a-T-as_mut-same T self result = refl
+
+-- crates/shapes: `#[total] ensures { (result ≥ a) × (result ≥ b) }`
+abbrev pub max2 : Contract [ nat, nat ] nat
+max2 = record {
+  requires = [];
+  ensures = [ record { name = ""; states = both (at_least (variable here) (variable (next here))) (at_least (variable here) (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub max2-same : (a : ℕ) (b : ℕ) (result : ℕ) →
+    statement {T = only ⊤} max2 result (a, (b, tt)) ≡ Compiler.max2 a b result
+max2-same a b result = refl
+
+-- crates/shapes: `#[total] ensures { (result ≡ a) ⊎ (result ≡ b) } ensures chosen { first ≡ true → result ≡ a }`
+abbrev pub pick : Contract [ nat, nat, bool ] nat
+pick = record {
+  requires = [];
+  ensures = [ record { name = "value"; states = either (equal nat (variable here) (variable (next here))) (equal nat (variable here) (variable (next (next here)))) }, record { name = "chosen"; states = implies (equal bool (variable (next (next (next here)))) (truth true)) (equal nat (variable here) (variable (next here))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub pick-same : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) →
+    statement {T = only ⊤} pick result (a, (b, (first, tt))) ≡ Compiler.pick a b first result
+pick-same a b first result = refl
+
+-- crates/shapes: `requires { low < high } requires small { high ≤ 1000 } ensures { result > 0 × result + low ≡ high }`
+abbrev pub half_open : Contract [ nat, nat ] nat
+half_open = record {
+  requires = [ record { name = "unnamed-1"; states = less (variable here) (variable (next here)) }, record { name = "small"; states = at_most (variable (next here)) (number 1000) } ];
+  ensures = [ record { name = ""; states = both (greater (variable here) (number 0)) (equal nat (plus (variable here) (variable (next here))) (variable (next (next here)))) } ];
+  ends = unsaid;
+  panics = unsaid;
+}
+
+pub half_open-same : (low : ℕ) (high : ℕ) (result : ℕ) →
+    statement {T = only ⊤} half_open result (low, (high, tt)) ≡ Compiler.half_open low high result
+half_open-same low high result = refl
+
+-- crates/shapes: `#[total] ensures { result ≡ true → (low ≤ value) × value ≤ high }`
+abbrev pub within : Contract [ nat, nat, nat ] bool
+within = record {
+  requires = [];
+  ensures = [ record { name = ""; states = implies (equal bool (variable here) (truth true)) (both (at_most (variable (next (next here))) (variable (next here))) (at_most (variable (next here)) (variable (next (next (next here)))))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub within-same : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) →
+    statement {T = only ⊤} within result (value, (low, (high, tt))) ≡ Compiler.within value low high result
+within-same value low high result = refl
+
+-- crates/shapes: `#[total] ensures { length items.now ≡ 0 → result ≡ other }`
+abbrev pub first_or : Contract [ shared (list (nat)), nat ] nat
+first_or = record {
+  requires = [];
+  ensures = [ record { name = ""; states = implies (equal nat (length_of (now_of (variable (next here)))) (number 0)) (equal nat (variable here) (variable (next (next here)))) } ];
+  ends = by_mark;
+  panics = by_mark;
+}
+
+pub first_or-same : (items : RefValue (List ℕ)) (other : ℕ) (result : ℕ) →
+    statement {T = only ⊤} first_or result (items, (other, tt)) ≡ Compiler.first_or items other result
+first_or-same items other result = refl
+
+-- crates/shapes: `ensures { left.new ≡ value × right.new ≡ value × left.new ≢ value + 1 }`
+abbrev pub set_both : Contract [ unique (nat), unique (nat), nat ] unit
+set_both = record {
+  requires = [];
+  ensures = [ record { name = ""; states = three (equal nat (new_of (variable (next here))) (variable (next (next (next here))))) (equal nat (new_of (variable (next (next here)))) (variable (next (next (next here))))) (differ nat (new_of (variable (next here))) (plus (variable (next (next (next here)))) (number 1))) } ];
+  ends = unsaid;
+  panics = unsaid;
+}
+
+pub set_both-same : (left : MutValue ℕ) (right : MutValue ℕ) (value : ℕ) (result : ⊤) →
+    statement {T = only ⊤} set_both result (left, (right, (value, tt))) ≡ Compiler.set_both left right value result
+set_both-same left right value result = refl

@@ -1,0 +1,213 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Written by tools/statements_to_antt.py from the compiler's own terms in data/. Don't edit it:
+-- tools/check_statements.sh prints each statement again and compares it with the compiler's.
+from RattleClauses.Meaning use Statement
+from RattleGenerated.Logic.Claims use AllOf, AnyOf
+from RattleGenerated.Prelude use
+    Bool, List, false, length, max, min, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌,
+    ◌⊎◌
+from RattleOwnership.Formula.Forms use Never, Trivial
+from RattleOwnership.References use MutValue, RefValue
+from std.List use [], ◌∷◌
+
+abbrev pub array-impl-T-N-as_slice : (T : Type 0) (N : ℕ) (self : RefValue (List (T))) (result : RefValue (List (T))) → Statement
+array-impl-T-N-as_slice T N self result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = List (T)} ((result).now) ((self).now))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub char-impl-char-from_u32_unchecked : (code : ℕ) (result : ℕ) → Statement
+char-impl-char-from_u32_unchecked code result = record {
+  requires = [ ("", ((code < 1114112) × ((55296 ≤ code) → (57344 ≤ code)))) ];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) (code))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub cmp-impl-u32-max : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+cmp-impl-u32-max self other result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) ((max (self) (other))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub cmp-impl-u32-min : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+cmp-impl-u32-min self other result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) ((min (self) (other))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub convert-identity : (T : Type 0) (value : T) (result : T) → Statement
+convert-identity T value result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = T} (result) (value))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub hint-assert_unchecked : (condition : Bool) (result : ⊤) → Statement
+hint-assert_unchecked condition result = record {
+  requires = [ ("", (◌≡◌ {A = Bool} (condition) (true))) ];
+  ensures = [];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub hint-unreachable_unchecked : (result : ⊤) → Statement
+hint-unreachable_unchecked result = record {
+  requires = [ ("", ⊥) ];
+  ensures = [ ("", ⊥) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub mem-swap : (T : Type 0) (one : MutValue (T)) (other : MutValue (T)) (result : ⊤) → Statement
+mem-swap T one other result = record {
+  requires = [];
+  ensures = [ ("value", (◌≡◌ {A = T} ((one).new) ((other).old))), ("unnamed-2", (◌≡◌ {A = T} ((other).new) ((one).old))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub num-unsigned-arithmetic-impl-u16-strict_neg : (self : ℕ) (result : ℕ) → Statement
+num-unsigned-arithmetic-impl-u16-strict_neg self result = record {
+  requires = [];
+  ensures = [ ("", ((◌≡◌ {A = ℕ} (result) (0)) × (◌≡◌ {A = ℕ} (self) (0)))) ];
+  ends = AllOf [];
+  panics = (0 < self);
+}
+
+abbrev pub num-unsigned-arithmetic-impl-u32-abs_diff : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-arithmetic-impl-u32-abs_diff self other result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) (((self - other) + (other - self))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub num-unsigned-arithmetic-impl-u32-midpoint : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-arithmetic-impl-u32-midpoint self other result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) (((self + other) / 2)))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub num-unsigned-arithmetic-impl-u32-strict_sub : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-arithmetic-impl-u32-strict_sub self other result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} ((result + other)) (self))) ];
+  ends = AllOf [];
+  panics = (self < other);
+}
+
+abbrev pub num-unsigned-dividing-impl-u32-wrapping_div : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-dividing-impl-u32-wrapping_div self other result = record {
+  requires = [];
+  ensures = [ ("value", (◌≡◌ {A = ℕ} (result) ((self / other)))), ("nonzero", (0 < other)) ];
+  ends = AllOf [];
+  panics = (◌≡◌ {A = ℕ} (other) (0));
+}
+
+abbrev pub num-unsigned-dividing-impl-u64-strict_rem : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-dividing-impl-u64-strict_rem self other result = record {
+  requires = [];
+  ensures = [ ("value", (◌≡◌ {A = ℕ} (result) ((self % other)))), ("nonzero", (0 < other)) ];
+  ends = AllOf [];
+  panics = (◌≡◌ {A = ℕ} (other) (0));
+}
+
+abbrev pub num-unsigned-powers-impl-u32-isqrt : (self : ℕ) (result : ℕ) → Statement
+num-unsigned-powers-impl-u32-isqrt self result = record {
+  requires = [];
+  ensures = [ ("", (((result * result) ≤ self) × (self < ((result + 1) * (result + 1))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub num-unsigned-shifts-impl-u32-unbounded_shr : (self : ℕ) (amount : ℕ) (result : ℕ) → Statement
+num-unsigned-shifts-impl-u32-unbounded_shr self amount result = record {
+  requires = [];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) ((self / (2 ^ amount))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub num-unsigned-unchecked-impl-u32-unchecked_sub : (self : ℕ) (other : ℕ) (result : ℕ) → Statement
+num-unsigned-unchecked-impl-u32-unchecked_sub self other result = record {
+  requires = [ ("", (other ≤ self)) ];
+  ensures = [ ("", (◌≡◌ {A = ℕ} (result) ((self - other)))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub ops-shl-shift_amount : (amount : ℕ) (result : ℕ) → Statement
+ops-shl-shift_amount amount result = record {
+  requires = [];
+  ensures = [ ("", (((amount < (2 ^ 64)) → (◌≡◌ {A = ℕ} (result) (amount))) × (((2 ^ 64) ≤ amount) → (◌≡◌ {A = ℕ} (result) (((2 ^ 64) - 1)))))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub slice-views-impl-MutSlice-a-T-as_mut : (T : Type 0) (self : MutValue (List (T))) (result : MutValue (List (T))) → Statement
+slice-views-impl-MutSlice-a-T-as_mut T self result = record {
+  requires = [];
+  ensures = [ ("before", (◌≡◌ {A = List (T)} ((result).old) ((self).old))), ("after", (◌≡◌ {A = List (T)} ((self).new) ((result).new))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub first_or : (items : RefValue (List (ℕ))) (other : ℕ) (result : ℕ) → Statement
+first_or items other result = record {
+  requires = [];
+  ensures = [ ("", ((◌≡◌ {A = ℕ} ((length {A = ℕ} ((items).now))) (0)) → (◌≡◌ {A = ℕ} (result) (other)))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub half_open : (low : ℕ) (high : ℕ) (result : ℕ) → Statement
+half_open low high result = record {
+  requires = [ ("unnamed-1", (low < high)), ("small", (high ≤ 1000)) ];
+  ensures = [ ("", ((result > 0) × (◌≡◌ {A = ℕ} ((result + low)) (high)))) ];
+  ends = Never {0};
+  panics = Trivial {0};
+}
+
+abbrev pub max2 : (a : ℕ) (b : ℕ) (result : ℕ) → Statement
+max2 a b result = record {
+  requires = [];
+  ensures = [ ("", ((result ≥ a) × (result ≥ b))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub pick : (a : ℕ) (b : ℕ) (first : Bool) (result : ℕ) → Statement
+pick a b first result = record {
+  requires = [];
+  ensures = [ ("value", ((◌≡◌ {A = ℕ} (result) (a)) ⊎ (◌≡◌ {A = ℕ} (result) (b)))), ("chosen", ((◌≡◌ {A = Bool} (first) (true)) → (◌≡◌ {A = ℕ} (result) (a)))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}
+
+abbrev pub set_both : (left : MutValue (ℕ)) (right : MutValue (ℕ)) (value : ℕ) (result : ⊤) → Statement
+set_both left right value result = record {
+  requires = [];
+  ensures = [ ("", ((◌≡◌ {A = ℕ} ((left).new) (value)) × (◌≡◌ {A = ℕ} ((right).new) (value)) × (◌≢◌ {A = ℕ} ((left).new) ((value + 1))))) ];
+  ends = Never {0};
+  panics = Trivial {0};
+}
+
+abbrev pub within : (value : ℕ) (low : ℕ) (high : ℕ) (result : Bool) → Statement
+within value low high result = record {
+  requires = [];
+  ensures = [ ("", ((◌≡◌ {A = Bool} (result) (true)) → ((low ≤ value) × (value ≤ high)))) ];
+  ends = AllOf [];
+  panics = AnyOf [];
+}

@@ -1,0 +1,101 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a clause states. The operators are those that a clause's text gets from `RattleGenerated.Prelude`, and the
+-- references are the logic's own records, so nothing is defined again here.
+from Prim.Native.String use String
+from RattleClauses.Syntax use
+    Binders, Clause, Contract, Limit, Named, Sort, Term, Variable, always, at_least, at_most, bool, both,
+    by_clause, by_mark, differ, either, equal, four, greater, greatest, here, implies, least, length_of, less, list,
+    minus, nat, never, new_of, next, now_of, number, old_of, parameter, over, plus, power, rest, shared, three, times,
+    truth, unique, unit, unsaid, variable
+from RattleGenerated.Logic.Claims use AllOf, AnyOf
+from RattleGenerated.Prelude use
+    Bool, List, length, max, min, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from RattleOwnership.Formula.Forms use Never, Trivial
+from RattleOwnership.References use MutValue, RefValue
+from std.List use [], map, ◌∷◌
+
+-- The type that each type parameter stands for.
+abbrev pub Types : Type 1
+Types = ℕ → Type 0
+
+abbrev pub Value : Types → Sort → Type 0
+Value T nat = ℕ
+Value T bool = Bool
+Value T unit = ⊤
+Value T (parameter k) = T k
+Value T (list s) = List (Value T s)
+Value T (shared s) = RefValue (Value T s)
+Value T (unique s) = MutValue (Value T s)
+
+abbrev pub Values : Types → Binders → Type 0
+Values T [] = ⊤
+Values T (s ∷ Γ) = Value T s × Values T Γ
+
+abbrev pub look : {T : Types} {Γ : Binders} {s : Sort} → Variable Γ s → Values T Γ → Value T s
+look here v = v.0
+look (next x) v = look x v.1
+
+abbrev pub value : {T : Types} {Γ : Binders} {s : Sort} → Term Γ s → Values T Γ → Value T s
+value (variable x) v = look x v
+value (number n) v = n
+value (truth b) v = b
+value (plus a b) v = value a v + value b v
+value (minus a b) v = value a v - value b v
+value (times a b) v = value a v * value b v
+value (over a b) v = value a v / value b v
+value (rest a b) v = value a v % value b v
+value (power a b) v = value a v ^ value b v
+value (least a b) v = min (value a v) (value b v)
+value (greatest a b) v = max (value a v) (value b v)
+value (length_of a) v = length (value a v)
+value (now_of a) v = (value a v).now
+value (old_of a) v = (value a v).old
+value (new_of a) v = (value a v).new
+
+abbrev pub meaning : {T : Types} {Γ : Binders} → Clause Γ → Values T Γ → Type 0
+meaning always v = ⊤
+meaning never v = ⊥
+meaning {T} (equal s a b) v = ◌≡◌ {A = Value T s} (value a v) (value b v)
+meaning {T} (differ s a b) v = ◌≢◌ {A = Value T s} (value a v) (value b v)
+meaning (less a b) v = value a v < value b v
+meaning (at_most a b) v = value a v ≤ value b v
+meaning (greater a b) v = value a v > value b v
+meaning (at_least a b) v = value a v ≥ value b v
+meaning (both a b) v = meaning a v × meaning b v
+meaning (three a b c) v = meaning a v × meaning b v × meaning c v
+meaning (four a b c d) v = meaning a v × meaning b v × meaning c v × meaning d v
+meaning (either a b) v = meaning a v ⊎ meaning b v
+meaning (implies a b) v = meaning a v → meaning b v
+
+-- What a contract makes AnTT prove of one call: each clause's statement under its name, when the call ends and when it
+-- may panic. The compiler's terms have the same parts, so a clause that is lost, renamed or moved shows.
+pub record Statement : Type 1 where
+  pub requires : List (String × Type 0)
+  pub ensures : List (String × Type 0)
+  pub ends : Type 0
+  pub panics : Type 0
+
+abbrev pub each : {T : Types} {Γ : Binders} → List (Named Γ) → Values T Γ → List (String × Type 0)
+each clauses v = map (λ c. (c.name, meaning c.states v)) clauses
+
+abbrev pub ending : {T : Types} {Γ : Binders} → Limit Γ → Values T Γ → Type 0
+ending unsaid v = Never {0}
+ending by_mark v = AllOf []
+ending (by_clause c) v = meaning c v
+
+abbrev pub panicking : {T : Types} {Γ : Binders} → Limit Γ → Values T Γ → Type 0
+panicking unsaid v = Trivial {0}
+panicking by_mark v = AnyOf []
+panicking (by_clause c) v = meaning c v
+
+abbrev pub statement :
+    {T : Types} {Γ : Binders} {s : Sort} → Contract Γ s → (result : Value T s) → Values T Γ → Statement
+statement c result v = record {
+  requires = each c.requires v;
+  ensures = each c.ensures (result, v);
+  ends = ending c.ends v;
+  panics = panicking c.panics v;
+}

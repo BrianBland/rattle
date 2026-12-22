@@ -1,0 +1,15 @@
+{
+  "name": "RattleClauses",
+  "mounts": {
+    "RattleGenerated": "../../logic/generated",
+    "RattleIntegers": "../../logic/semantics/integers",
+    "RattleOwnership": "../../logic/ownership",
+    "std": "../../../antt/lib",
+    "native": "../../../antt/lib/native"
+  },
+  "native-extensions": [
+    "nat",
+    "char",
+    "string"
+  ]
+}
