@@ -1062,3 +1062,7 @@ files:
   - {"path": "antt/crates/antt-elab/src/tests/interfaces.rs", "change": "edited", "why": "Test that a module that passes another on whole lists its axioms (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/standing.rs", "change": "edited", "why": "Carry the modules a loaded module passes on whole, from the lines of its file (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/standing/source.rs", "change": "edited", "why": "Read the rows of a loaded module that it passes on whole (C104)"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "Name the refusals of an attribute with a path, of `extern` without its ABI and of a name with a letter that is not ASCII (#6)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The messages of those three refusals say what to write (#6)"}
+  - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Test the message for a letter that is not ASCII in a name (#6)"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "Test the messages for an attribute with a path and for `extern` without an ABI (#6)"}

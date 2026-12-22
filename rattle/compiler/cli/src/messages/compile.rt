@@ -188,6 +188,12 @@ fn syntax_error(error: syntax::Error) -> String {
         Error::Unsupported(Feature::RawName) =>
             "`r#` can't come before this word; it is for keywords such as `type`",
         Error::Unsupported(Feature::Union) => "unions aren't supported yet",
+        Error::Unsupported(Feature::AttributeMacro) =>
+            "attribute macros aren't supported; write the code that this one would make",
+        Error::Unsupported(Feature::ExternAbi) =>
+            "`extern` needs its ABI in quotes here; write `extern \"C\"`",
+        Error::Unsupported(Feature::NonAsciiName) =>
+            "a name can only have ASCII letters, digits and `_`",
     })
 }
 
