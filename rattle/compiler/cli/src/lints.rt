@@ -12,10 +12,12 @@
 //! | `always_true` | an `ensures` that is `⊤`, has the same text on both sides of `≡` or `↔`, or compares two numerals truly |
 //! | `unmet_requires` | a `requires` with a conjunct that is `⊥`, compares a term with itself by `≢`, `<` or `>`, or compares two numerals falsely |
 //! | `shadowed_constant` | an `elim` arm whose pattern names a `const` of the crate, so it binds a new variable |
+//! | `unqualified_constructor` | an `elim` arm whose pattern holds a bare name like `Green`, which binds a variable and tests nothing |
 //! | `unmentioned_result` | a function with `ensures` clauses, none of which says a word of `result` (only with `--lint-contracts-more`) |
+//! | `unmentioned_new` | a `&mut` parameter whose `.old` an `ensures` clause names but whose `.new` none does (only with `--lint-contracts-more`) |
 //!
 //! `#[allow(NAME, reason = "WHY")]` on the function, or on the impl, trait or module around it, silences one lint.
-//! `weak_contract` names all four. Without a reason, it silences nothing.
+//! `weak_contract` names all six. Without a reason, it silences nothing.
 
 use crate::render;
 use base::{SourceFile, Span};
@@ -27,6 +29,11 @@ const ALWAYS_TRUE: u8 = 1;
 const UNMET_REQUIRES: u8 = 2;
 const SHADOWED_CONSTANT: u8 = 4;
 const UNMENTIONED_RESULT: u8 = 8;
+const UNQUALIFIED_CONSTRUCTOR: u8 = 16;
+const UNMENTIONED_NEW: u8 = 32;
+
+/// The names that a clause may use bare as constructors.
+const PRELUDE_CONSTRUCTORS: [&str; 4] = ["Some", "None", "Ok", "Err"];
 
 /// The relations that the text of a clause may be built of, and so decide.
 const RELATIONS: [&str; 7] = ["≡", "≢", "<", ">", "≤", "≥", "↔"];
@@ -117,6 +124,7 @@ pub fn warnings_in(
     is_more: bool,
 ) -> Vec<Warning> {
     let mut found = Vec::new();
+    let imported = imported_names(original);
     let mut pending: Vec<Pending<'_>> = Vec::new();
     let items = file.file().items();
     for index in 0..items.len() {
@@ -130,7 +138,7 @@ pub fn warnings_in(
         let members = match next.item.kind() {
             ItemKind::Function(function) => {
                 if !next.item.is_async() {
-                    check_function(function, source, constants, is_more, silenced, &mut found);
+                    check_function(function, source, constants, &imported, is_more, silenced, &mut found);
                 }
                 None
             }
@@ -152,6 +160,7 @@ fn check_function(
     function: Function<'_>,
     source: &SourceFile,
     constants: &BTreeSet<String>,
+    imported: &BTreeSet<String>,
     is_more: bool,
     silenced: u8,
     found: &mut Vec<Warning>,
@@ -159,11 +168,16 @@ fn check_function(
     let name = function.name().bare();
     let clauses = function.clauses();
     let (mut first_ensures, mut has_ensures, mut mentions_result) = (None, false, false);
+    let (mut has_star, mut ensures_text) = (false, Vec::new());
     for index in 0..clauses.len() {
         let clause = clauses.element(index);
         let (keyword, text) = (clause.keyword().as_str(), clause.text());
         let is_plain = !clause.has_star() && clause.name().map_or(true, |it| it.as_str() != "io");
         let words = words_of(text.as_str());
+        has_star = has_star || clause.has_star();
+        if keyword == "ensures" && !clause.has_star() {
+            ensures_text.extend(words.iter().cloned());
+        }
         if keyword == "ensures" {
             has_ensures = true;
             if first_ensures.is_none() {
@@ -209,6 +223,39 @@ fn check_function(
                          new variable, so the arm matches any value; it is not the constant `{shadowed}`\n\
                          note: rename the variable, or compare with the constant outside the pattern, \
                          as in `result ≡ Some types.{shadowed}`"
+                    ),
+                });
+            }
+        }
+        if silenced & UNQUALIFIED_CONSTRUCTOR == 0 {
+            for bare in bare_constructors(&words, imported) {
+                found.push(Warning {
+                    span: text.span(),
+                    message: format!(
+                        "warning[unqualified_constructor]: in this clause of `{name}`, `{bare}` in a pattern is no \
+                         constructor here, so it binds a new variable and the arm matches any value\n\
+                         note: write `types.{bare}` for a variant of this crate, or start the name with a \
+                         lower-case letter if it is a variable"
+                    ),
+                });
+            }
+        }
+    }
+
+    if is_more
+        && silenced & UNMENTIONED_NEW == 0
+        && !has_star
+        && !returns_a_borrow(function, source)
+        && let Some(span) = first_ensures
+    {
+        for changed in changed_parameters(function, source) {
+            if names_word(&ensures_text, &changed, "old") && !names_word(&ensures_text, &changed, "new") {
+                found.push(Warning {
+                    span,
+                    message: format!(
+                        "warning[unmentioned_new]: the `ensures` clauses of `{name}` speak of `{changed}.old` but none says \
+                         what `{changed}` becomes, so a caller learns nothing of it afterwards\nnote: say it, for example \
+                         `{changed}.new ≡ …`; or silence this where the new value does not matter"
                     ),
                 });
             }
@@ -380,7 +427,9 @@ fn silenced_by_attribute(attribute: &str) -> u8 {
             "unmet_requires" => named |= UNMET_REQUIRES,
             "shadowed_constant" => named |= SHADOWED_CONSTANT,
             "unmentioned_result" => named |= UNMENTIONED_RESULT,
-            "weak_contract" => named |= 15,
+            "unqualified_constructor" => named |= UNQUALIFIED_CONSTRUCTOR,
+            "unmentioned_new" => named |= UNMENTIONED_NEW,
+            "weak_contract" => named |= 63,
             other => {
                 if let Some(value) = other.strip_prefix("reason") {
                     let value = value.trim_start();
@@ -623,6 +672,78 @@ pub fn never_true(words: &[String]) -> Option<&'static str> {
 /// The names of crate constants that an `elim` arm's pattern uses. Each is a new variable there.
 pub fn shadowed_constants(words: &[String], constants: &BTreeSet<String>) -> Vec<String> {
     let mut found = Vec::new();
+    for pattern in patterns_of(words) {
+        for word in pattern {
+            if constants.contains(word) && !found.contains(word) {
+                found.push(word.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The bare names in patterns that start with a capital and are no constant: a constructor of the prelude
+/// or one that the file imports is no fault, anything else binds a variable.
+pub fn bare_constructors(words: &[String], imported: &BTreeSet<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for pattern in patterns_of(words) {
+        for word in pattern {
+            if is_bare_constructor(word)
+                && !PRELUDE_CONSTRUCTORS.contains(&word.as_str())
+                && !imported.contains(word)
+                && !found.contains(word)
+            {
+                found.push(word.clone());
+            }
+        }
+    }
+    found
+}
+
+fn is_bare_constructor(word: &str) -> bool {
+    word.chars().next().is_some_and(|it| it.is_ascii_uppercase())
+        && word.chars().all(|it| it.is_ascii_alphanumeric() || it == '_')
+        && word.chars().any(|it| it.is_ascii_lowercase())
+}
+
+/// The names that the file's `use` lines bring in.
+fn imported_names(text: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("use ") || line.contains(" use ") {
+            for word in line.split(|it: char| !(it.is_ascii_alphanumeric() || it == '_')) {
+                if is_bare_constructor(word) {
+                    names.insert(String::from(word));
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Whether the words hold `NAME.SUFFIX`, with anything after it.
+fn names_word(words: &[String], name: &str, suffix: &str) -> bool {
+    let wanted = format!("{name}.{suffix}");
+    words.iter().any(|it| it == &wanted || it.starts_with(&format!("{wanted}.")))
+}
+
+/// Whether the result's type holds a reference, a lifetime or a handle that carries the borrow on: then the
+/// parameter's new state is the result's to say.
+fn returns_a_borrow(function: Function<'_>, source: &SourceFile) -> bool {
+    let Some(ty) = function.result() else {
+        return false;
+    };
+    let text = source.find_snippet(0, ty.span()).unwrap_or("");
+    text.contains('&')
+        || text.contains('\'')
+        || ["Iter", "Entry", "Drain", "Guard", "Mut", "Cursor", "Splice", "Lend", "impl", "dyn"]
+            .iter()
+            .any(|it| text.contains(it))
+}
+
+/// The left sides of the arms of each `elim` in the words.
+fn patterns_of(words: &[String]) -> Vec<&[String]> {
+    let mut found = Vec::new();
     for (at, word) in words.iter().enumerate() {
         if word != "elim" {
             continue;
@@ -638,11 +759,7 @@ pub fn shadowed_constants(words: &[String], constants: &BTreeSet<String>) -> Vec
             let Some(arrow) = top_level(arm).into_iter().find(|it| arm.get(*it).is_some_and(|w| w == "↦")) else {
                 continue;
             };
-            for word in arm.get(..arrow).unwrap_or(&[]) {
-                if constants.contains(word) && !found.contains(word) {
-                    found.push(word.clone());
-                }
-            }
+            found.push(arm.get(..arrow).unwrap_or(&[]));
         }
     }
     found
