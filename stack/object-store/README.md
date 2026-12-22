@@ -8,11 +8,13 @@ an object over `client`, with path-style addressing.
 
 This is plain Rust, **tested and not proved**, and it has had **no outside
 review**. The signatures match two examples of the Amazon S3 documentation,
-a signed `GET` and a presigned one. It was never run against a real store.
+a signed `GET` and a presigned one. On 2026-12-22, `aws-live s3` ran PUT, GET,
+HEAD and DELETE against Amazon S3 in `eu-north-1`; no other store has been tried.
 
-Plain `http://` only: this crate has no way yet to name the roots that
-`client` needs for TLS. Use it on a private network, never across the
-internet.
+An endpoint that starts with `https://` is reached over TLS 1.3, with the
+roots that the caller gives in `Store::with_options`. A bare host such as
+`localhost:9000` is `http://`: use that on a private network, never across
+the internet.
 
 ## What is here
 
@@ -21,7 +23,7 @@ internet.
 | `sigv4` | AWS Signature Version 4: `sign` (header signing) and `presign` (presigned URLs). Pure: the date is given by the caller, never read from the clock. The `Debug` of `Credentials` hides the secret key. |
 | `encode` | Percent-encoding of object keys (each `/`-separated segment encoded on its own) and query parameters (sorted by encoded key then value), as SigV4 requires. |
 | `error` | `Error` and `ServerError`: errors carry the HTTP status and the XML `Code` element (such as `NoSuchKey` or `AccessDenied`). |
-| `store` | `Store`: GET, PUT, HEAD, DELETE of an object. Path-style addressing (`http://endpoint/bucket/key`). An empty key, a control character or a `.` or `..` segment is refused before anything is sent. Size limits on keys and bodies. |
+| `store` | `Store`: GET, PUT, HEAD, DELETE of an object. Path-style addressing (`endpoint/bucket/key`). An empty key, a control character or a `.` or `..` segment is refused before anything is sent. Size limits on keys and bodies. |
 
 ## The properties it keeps
 

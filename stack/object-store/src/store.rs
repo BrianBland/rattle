@@ -37,9 +37,10 @@ pub const MAX_ERROR_BODY: usize = 64 * 1024;
 /// Where and how to reach the object store.
 #[derive(Clone)]
 pub struct Config {
-    /// The endpoint host, e.g. `"s3.amazonaws.com"` or `"localhost:9000"`
-    /// for a fake server. No scheme; `http://` is assumed (for TLS,
-    /// `client` needs roots, which this crate can't name yet).
+    /// Where the store is: `"https://s3.eu-north-1.amazonaws.com"`, or a host
+    /// with no scheme such as `"localhost:9000"`, which is `http://`. For
+    /// `https://`, the roots to trust go in the options of
+    /// [`Store::with_options`].
     pub endpoint: String,
     /// The AWS region, e.g. `"us-east-1"`.
     pub region: String,
@@ -108,10 +109,21 @@ impl Store {
         Ok(format!("/{}{}", encode_segment(bucket), encode_path(key)))
     }
 
+    /// The URL of `path` on the endpoint, with the scheme that the endpoint
+    /// names, or `http://`.
+    fn url_of(&self, path: &str) -> String {
+        let endpoint = &self.config.endpoint;
+        if endpoint.starts_with("https://") || endpoint.starts_with("http://") {
+            format!("{}{path}", endpoint.trim_end_matches('/'))
+        } else {
+            format!("http://{endpoint}{path}")
+        }
+    }
+
     /// Parses the URL and returns it with the authority (the `Host` header
     /// value) for signing.
     fn parse_url(&self, path: &str) -> Result<(String, String), Error> {
-        let url_text = format!("http://{}{}", self.config.endpoint, path);
+        let url_text = self.url_of(path);
         let url = Url::parse(&url_text).map_err(|_| Error::BadHeader("the URL could not be parsed"))?;
         Ok((url_text, url.authority()))
     }
@@ -226,7 +238,7 @@ impl Store {
             expires,
         );
         let query = encode_query(&params);
-        Ok(format!("http://{}{}?{}", self.config.endpoint, path, query))
+        Ok(format!("{}?{query}", self.url_of(&path)))
     }
 }
 

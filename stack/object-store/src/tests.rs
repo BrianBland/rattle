@@ -743,3 +743,26 @@ fn session_token_is_redacted_and_signed() {
         signed_temp.authorization
     );
 }
+
+#[test]
+fn an_https_endpoint_stays_https_and_a_bare_host_is_http() {
+    for (endpoint, start) in [
+        ("https://s3.eu-north-1.amazonaws.com", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("https://s3.eu-north-1.amazonaws.com/", "https://s3.eu-north-1.amazonaws.com/my-bucket/a?"),
+        ("localhost:9000", "http://localhost:9000/my-bucket/a?"),
+        ("http://localhost:9000", "http://localhost:9000/my-bucket/a?"),
+    ] {
+        let store = Store::new(test_config(endpoint.to_string()));
+        let url = store.presign_get("a", &example_date(), 60).unwrap();
+        assert!(url.starts_with(start), "{endpoint}: {url}");
+    }
+}
+
+#[test]
+fn an_https_endpoint_without_roots_sends_nothing() {
+    let (listener, address) = bind();
+    listener.set_nonblocking(true).unwrap();
+    let store = Store::new(test_config(format!("https://{address}")));
+    assert!(store.put("a", b"secret", &example_date()).is_err());
+    assert!(listener.accept().is_err(), "a connection was made");
+}

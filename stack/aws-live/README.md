@@ -1,0 +1,25 @@
+# aws-live
+
+One check of each AWS client of this stack against a real account: it writes, reads back, removes, and says so in one line per step. It creates no resource; the bucket, queue, table and so on that a check works on have to exist.
+
+```sh
+STACK_OUT=out ./test.sh aws-live
+export AWS_REGION=eu-north-1
+export AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+eval "$(aws configure export-credentials --format env)"   # temporary credentials of your CLI session
+out/aws_live sqs my-queue
+```
+
+| Check | What it needs | What it does |
+|---|---|---|
+| `s3 BUCKET` | a bucket | PUT, GET, HEAD, DELETE of one object |
+| `secrets SECRET_ID` | a secret; its value in `RATTLE_LIVE_SECRET` | reads it and compares |
+| `cloudwatch NAMESPACE LOG_GROUP LOG_STREAM` | a log group and a stream | one metric point, one log event |
+| `sqs QUEUE` | a standard queue | send, receive, delete |
+| `dynamodb TABLE` | a table with the string key `id` | put, get, delete |
+| `redshift WORKGROUP DATABASE` | a serverless workgroup | one statement with a parameter |
+| `bedrock MODEL` | access to the model | one message |
+| `rds HOST USER DATABASE` | a PostgreSQL instance; `PGPASSWORD`; the RDS bundle in `AWS_CA_BUNDLE` | connects over TLS, one query |
+| `get URL TEXT` | a page | GET, for a site on CloudFront or a service on ECS |
+
+No secret is printed. The requests themselves are billed by AWS as any request is.

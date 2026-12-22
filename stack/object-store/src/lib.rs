@@ -13,9 +13,9 @@
 //! `Debug` output or in any error. The date is given by the caller, never
 //! read from the clock.
 //!
-//! Plain `http://` only: this crate has no way yet to name the roots that
-//! `client` needs for TLS. Use it on a private network, never across the
-//! internet.
+//! An endpoint that starts with `https://` is reached over TLS, with the roots
+//! that the caller gives in [`Store::with_options`]; a bare host is `http://`,
+//! for a store on a private network.
 //!
 //! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
 //! them today; contracts come when a file is renamed to `.rt`.
