@@ -1,0 +1,92 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rattle-kernel FILE.core.antt` prints one line, the kernel's answer.
+//!
+//! `--print` prints the file as the reader took it. `--round-trip FILE…` says of each file whether that print reads back as the same tree.
+
+#![dialect(Rust)]
+
+use kernel::parser::parse;
+use kernel::print::{name, print};
+use kernel::tree::Refusal;
+use std::env;
+use std::fs;
+
+const ACCEPTED: u8 = 0;
+const REJECTED: u8 = 1;
+const CALLED_WRONGLY: u8 = 2;
+const LIMIT: u8 = 3;
+const UNSUPPORTED: u8 = 4;
+
+fn read(path: &str) -> Option<String> {
+    String::from_utf8(fs::read(path).ok()?).ok()
+}
+
+fn decide(text: &str) -> Result<(), Refusal> {
+    let _ = parse(text)?;
+    Err(Refusal::Unsupported("checking".to_string(), "-".to_string()))
+}
+
+#[unconfined]
+fn answer(text: &str) -> u8 {
+    match decide(text) {
+        Ok(()) => {
+            println!("accept");
+            ACCEPTED
+        }
+        Err(Refusal::Reject(kind, item)) => {
+            println!("reject {} {}", kind, if item.as_str() == "-" { item } else { name(&item) });
+            REJECTED
+        }
+        Err(Refusal::Unsupported(why, item)) => {
+            println!("unsupported {} {}", why, if item.as_str() == "-" { item } else { name(&item) });
+            UNSUPPORTED
+        }
+        Err(Refusal::Limit(what)) => {
+            println!("limit {}", what);
+            LIMIT
+        }
+    }
+}
+
+fn comes_back(text: &str) -> &'static str {
+    let Ok(first) = parse(text) else {
+        return "unread";
+    };
+    match parse(&print(&first)) {
+        Ok(second) if second == first => "same",
+        Ok(_) => "different",
+        Err(_) => "unreadable",
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = env::args();
+    let _ = args.next();
+    let Some(first) = args.next() else {
+        println!("usage: rattle-kernel FILE.core.antt | --print FILE | --round-trip FILE...");
+        return CALLED_WRONGLY;
+    };
+    if first.as_str() == "--round-trip" {
+        while let Some(path) = args.next() {
+            let word = if let Some(text) = read(&path) { comes_back(&text) } else { "no-file" };
+            println!("{} {}", word, path);
+        }
+        return ACCEPTED;
+    }
+    let only_print = first.as_str() == "--print";
+    let path = if only_print { args.next().unwrap_or_default() } else { first };
+    let Some(text) = read(&path) else {
+        println!("cannot read the file as UTF-8 text");
+        return CALLED_WRONGLY;
+    };
+    if only_print {
+        if let Ok(clauses) = parse(&text) {
+            print!("{}", print(&clauses));
+            return ACCEPTED;
+        }
+    }
+    answer(&text)
+}

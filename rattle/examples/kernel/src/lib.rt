@@ -1,0 +1,12 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A kernel for AnTT. Overflow, a bad index and a failed `unwrap` abort the process, so none of them can turn into a yes.
+
+#![dialect(Rust)]
+
+mod characters;
+pub mod lexer;
+pub mod parser;
+pub mod print;
+pub mod tree;

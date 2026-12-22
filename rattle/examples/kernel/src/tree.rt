@@ -1,0 +1,113 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a core text says, before any name in it is looked up.
+
+/// Why there is no answer of yes.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Refusal {
+    /// The file is wrong: the kind of fault, and the declaration in which it is.
+    Reject(String, String),
+    /// The kernel has no rule for something in the file, or the reader does not understand it.
+    Unsupported(String, String),
+    /// The file is nested deeper than the kernel follows.
+    Limit(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum RawLevel {
+    Num(u32),
+    Var(String),
+    Plus(Box<RawLevel>, u32),
+    Max(Box<RawLevel>, Box<RawLevel>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BinderSort {
+    Term,
+    Interval,
+    Cof,
+}
+
+/// A term with the names that the text has. `Paren` stands where parentheses change what is read: before a projection's dot, and
+/// round the head of an application.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Raw {
+    /// A name, past so many nearer bindings of its spelling
+    Var(String, u32),
+    Inst(String, u32, Vec<RawLevel>),
+    Type(RawLevel),
+    Pi(String, Box<Raw>, Box<Raw>),
+    /// `(x y : A) → B`: A is written once, and read outside of x
+    Pis(Vec<String>, Box<Raw>, Box<Raw>),
+    Lam(BinderSort, String, Box<Raw>),
+    App(Box<Raw>, Box<Raw>),
+    Let(String, Box<Raw>, Box<Raw>, Box<Raw>),
+    The(Box<Raw>, Box<Raw>),
+    RecTy(Vec<(String, Raw)>),
+    Sigma(Vec<(String, Raw)>),
+    Rec(Vec<(String, Raw)>),
+    Proj(Box<Raw>, String, Vec<RawLevel>),
+    Paren(Box<Raw>),
+    Hole,
+    /// A native literal, as it is written after its backslash
+    Lit(String),
+    Elim(String, Vec<RawLevel>),
+    I,
+    I0,
+    I1,
+    CofTy,
+    CofEq(Box<Raw>, Box<Raw>),
+    CofAnd(Box<Raw>, Box<Raw>),
+    CofOr(Box<Raw>, Box<Raw>),
+    CofTop,
+    CofBot,
+    CofSym(String),
+    PrfTy(Box<Raw>),
+    Star,
+    LamP(Box<Raw>, Box<Raw>),
+    Ext(Vec<String>, Box<Raw>, Vec<(Raw, Raw)>),
+    PathP(String, Box<Raw>, Box<Raw>, Box<Raw>),
+    Path(Box<Raw>, Box<Raw>, Box<Raw>),
+    PLam(String, Box<Raw>),
+    ExtApp(Box<Raw>, Vec<Raw>),
+    SubTy(Box<Raw>, Box<Raw>, Box<Raw>),
+    InS(Box<Raw>),
+    OutS(Box<Raw>),
+    Sys(Vec<(Raw, Raw)>),
+    Coe(Box<Raw>, Box<Raw>, String, Box<Raw>, Box<Raw>),
+    FCoe(Box<Raw>, Box<Raw>, String, Box<Raw>, Box<Raw>),
+    TCoe(Box<Raw>, Box<Raw>, String, Box<Raw>, Vec<Raw>, Box<Raw>),
+    HCom(Box<Raw>, Box<Raw>, Box<Raw>, Vec<(Raw, String, Raw)>, Box<Raw>),
+    /// r A B e
+    V(Vec<Raw>),
+    /// r A B e t u
+    VIn(Vec<Raw>),
+    /// r A B e t
+    VProj(Vec<Raw>),
+    Box(Box<Raw>, Box<Raw>, Box<Raw>, Vec<(Raw, String, Raw, Raw)>, Box<Raw>),
+    Cap(Box<Raw>, Box<Raw>, Box<Raw>, Vec<(Raw, String, Raw)>, Box<Raw>),
+}
+
+/// A `data` or `record` declaration.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DataClause {
+    pub names: Vec<String>,
+    pub level_params: Vec<String>,
+    pub params: Vec<(String, Raw)>,
+    /// One that all sorts share, or one of each sort
+    pub sort_types: Vec<Raw>,
+    pub constructors: Vec<(String, Raw)>,
+}
+
+/// One declaration block.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Clause {
+    Sig(String, Vec<String>, Raw),
+    Def(String, Raw),
+    Sealed(String, Vec<String>, Raw),
+    Axiom(String, Vec<String>, Raw),
+    Symbol(String, Option<Raw>),
+    Data(DataClause),
+    Record(DataClause),
+}
