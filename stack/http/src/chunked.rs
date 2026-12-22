@@ -16,9 +16,16 @@
 //! trailer) and a trailer is a well formed field line; trailers are read
 //! and dropped (RFC 9110 section 6.5.1 lets a recipient do so).
 //!
+//! That `feed`, which copies data in blocks, does what reading one byte at a
+//! time does is proved, and so is what follows from it: any division of the
+//! input gives the same body and end, or the same first error. The text
+//! between the marks is that of `chunked/src/chunked.rt` without its
+//! contracts. The README says what the proof covers.
+//!
 //! The decoder is pure and keeps no clock or socket, so a client can use it
 //! for a response body with limits of its own.
 
+// BEGIN chunked/src/chunked.rt, without its clauses. The test `proved::text_is_that_of_chunked_rt` checks it.
 /// Longest chunk size line: digits, extension and CRLF.
 pub const MAX_CHUNK_LINE: usize = 1024;
 /// Longest trailer section, in bytes.
@@ -101,7 +108,7 @@ impl Decoder {
 
     /// Whether the last chunk and the trailer section have been read.
     pub fn is_done(&self) -> bool {
-        self.state == State::Done
+        matches!(self.state, State::Done)
     }
 
     /// The data read so far; all of it once `is_done`.
@@ -115,6 +122,7 @@ impl Decoder {
 
     /// Takes bytes from the start of `input` and returns how many it took:
     /// all of them, or up to the end of the body, after which `is_done`.
+    /// Stop at the first error. Discard the decoder before reading another message.
     pub fn feed(&mut self, input: &[u8]) -> Result<usize, Error> {
         let mut i = 0;
         while i < input.len() && !self.is_done() {
@@ -199,5 +207,46 @@ impl Decoder {
 
 /// RFC 9110 `token` characters, which field names are made of.
 fn is_token_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
+    b.is_ascii_alphanumeric()
+        || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+}
+// END chunked/src/chunked.rt
+
+#[cfg(test)]
+mod proved {
+    /// `chunked.rt` without what rustc can't read: its header (the dialect line and the `//!` comment), `#[total]`,
+    /// and each `requires` or `ensures` clause, which is one line here. A `{` that is alone on its line goes back to
+    /// the signature before the clauses.
+    fn without_clauses(rt: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut after_clause = false;
+        for line in rt.lines().skip_while(|l| l.starts_with("#![dialect(") || l.starts_with("//!") || l.is_empty()) {
+            let text = line.trim_start();
+            if text.starts_with("requires ") || text.starts_with("ensures ") {
+                assert_eq!(line.matches('{').count(), line.matches('}').count(), "a clause of one line: {line}");
+                assert!(line.ends_with('}'), "nothing after a clause: {line}");
+                after_clause = true;
+            } else if after_clause {
+                assert_eq!(text, "{", "a body after the clauses");
+                out.last_mut().expect("a signature before its clauses").push_str(" {");
+                after_clause = false;
+            } else if text != "#[total]" {
+                out.push(line.to_string());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn text_is_that_of_chunked_rt() {
+        let here = include_str!("chunked.rs");
+        let begin = here.lines().position(|l| l.starts_with("// BEGIN chunked/src/chunked.rt")).expect("the mark BEGIN");
+        let end = here.lines().position(|l| l == "// END chunked/src/chunked.rt").expect("the mark END");
+        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
+        let proved = without_clauses(include_str!("../chunked/src/chunked.rt"));
+        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
+            assert_eq!(a, b, "line {} after the mark BEGIN differs from chunked/src/chunked.rt", i + 1);
+        }
+        assert_eq!(between.len(), proved.len(), "chunked.rs and chunked/src/chunked.rt have different lengths");
+    }
 }

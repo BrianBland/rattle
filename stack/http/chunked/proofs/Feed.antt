@@ -1,0 +1,134 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The goals of `Decoder::feed` that the default tactic leaves: what one turn of its loop does to the run.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Feed {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.chunked.crate.needs {𝓁} as needs
+from Rattle.chunked.crate.proofs.Runs use
+    byte-within, copied, copied-within, run-done, run-none, turn-byte, turn-copy, turn-refused
+from Rattle.chunked.specs use Feeds, WithinLimits, byte, frame, is_done, more, run
+from Rattle.chunked.types use Data, DataCr, Decoder
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.core.specs.Traits.Cmp use by_tests, is_lt, least, nat_cmp
+from RattleGenerated.Prelude use Err, Ok
+from native.List use drop, drop-take, drop_of_length-le, length, length-drop, length-take_of_le, take
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `usize::min`, as core states it: the smaller of the two. As in stack/crypto/poly1305/proofs/Update.antt.
+least-by : (x y : ℕ) (b c : Bool) → ltb y x ≡ b → ltb x y ≡ c
+    → ((y < x) × (least nat_cmp x y ≡ y)) ⊎ ((x ≤ y) × (least nat_cmp x y ≡ x))
+least-by x y true c below _ =
+    inl ((ltb-eq-true_iff y x).0 below, ap (λ v. cond (is_lt (some (by_tests v (ltb x y)))) y x) below)
+least-by x y false true above other =
+    inr ((ltb-eq-false_iff y x).0 above,
+      ap (λ v. cond (is_lt (some (by_tests v (ltb x y)))) y x) above
+      ∙ ap (λ v. cond (is_lt (some (by_tests false v))) y x) other)
+least-by x y false false above other =
+    inr ((ltb-eq-false_iff y x).0 above,
+      ap (λ v. cond (is_lt (some (by_tests v (ltb x y)))) y x) above
+      ∙ ap (λ v. cond (is_lt (some (by_tests false v))) y x) other)
+
+least-is : (x y : ℕ) → (least nat_cmp x y ≤ x) × (least nat_cmp x y ≤ y) × ((least nat_cmp x y ≡ x) ⊎ (least nat_cmp x y ≡ y))
+least-is x y = elim (least-by x y (ltb y x) (ltb x y) refl refl) [
+  | inl less ↦ (omega (less.0, less.1), omega (less.1), inr less.1)
+  | inr more ↦ (omega (more.1), omega (more.0, more.1), inl more.1)
+]
+
+pub impl-Decoder-feed-returns-in_err-step : needs.impl-Decoder-feed-returns-in_err-step-goal
+impl-Decoder-feed-returns-in_err-step known =
+    let d = known.loop-i.self in
+    let b = known.element-input.value in
+    let e = known.in_err-step.field-0 in
+    let going : is_done d.state ≡ false = sym known.is_done.ensures.value ∙ known.if-not-is_done.is in
+    let same : byte d b ≡ frame d b = grind_qf (known.in_default.is) in
+    let refused : frame d b ≡ Err e = grind_qf (known.step.ensures.value, known.in_err-step.is) in
+    let all = turn-refused known.args.self.old d known.args.input.now known.loop-i.i b e
+        known.loop-i.invariant.4 known.element-input.is going (same ∙ refused) in
+    subst (λ r. Feeds r (Err e) known.args.self.new) (sym all) refl
+
+pub impl-Decoder-feed-returns : needs.impl-Decoder-feed-returns-goal
+impl-Decoder-feed-returns known =
+    let d = known.loop-i.self in
+    let i = known.loop-i.i in
+    let input = known.args.input.now in
+    let stops : run d (drop i input) ≡ Ok (d, 0) = elim known.not-then-i-len.branch [
+      | inl way ↦
+          ap (run d) (drop_of_length-le input (omega (way.if-i-len.is, known.len.ensures.value))) ∙ run-none d
+      | inr way ↦ run-done d (drop i input) (sym way.is_done.ensures.value ∙ way.if-not-is_done.is)
+    ] in
+    let all : run known.args.self.old input ≡ Ok (d, i) =
+        known.loop-i.invariant.4 ∙ ap (more i) stops ∙ ap (λ n. Ok (d, n)) omega in
+    subst (λ r. Feeds r (Ok i) known.args.self.new) (sym all) (refl, known.end-self)
+
+pub impl-Decoder-feed-loop-i-preserved : needs.impl-Decoder-feed-loop-i-preserved-goal
+impl-Decoder-feed-loop-i-preserved known = elim known.after-match-state.branch [
+  | inl way ↦
+      let d = known.loop-i.self in
+      let i = known.loop-i.i in
+      let input = known.args.input.now in
+      let left = way.in-Data.field-0 in
+      let n = way.min-n.result in
+      let new = known.after-match-state.self in
+      let ys = take n (drop i input) in
+      let inv = known.loop-i.invariant in
+      let least = least-is left (way.len-in-Data.result - i) in
+      let is_least = way.min-n.ensures.value in
+      let whole : way.len-in-Data.result ≡ length input = way.len-in-Data.ensures.value in
+      let more_input : i < length input = omega (known.if-i-len.is, known.len.ensures.value) in
+      let some_left : 0 < left = grind_qf (inv.2, way.in-Data.is) in
+      let fits : n ≤ left = omega (least.0, is_least) in
+      let inside : i + n ≤ length input = omega (least.1, is_least, whole, more_input) in
+      let nonzero : 0 < n = elim least.2 [
+        | inl e ↦ omega (e, is_least, some_left)
+        | inr e ↦ omega (e, is_least, whole, more_input)
+      ] in
+      let size : length ys ≡ n = length-take_of_le n (drop i input) (omega (length-drop i input, inside)) in
+      let part : way.checked_subslice.result.now ≡ ys =
+          way.checked_subslice.ensures.picks ∙ drop-take i (i + n) input ∙ ap (λ k. take k (drop i input)) omega in
+      let body : way.borrow-extend_from_slice.new ≡ d.body ++ ys =
+          equal_appends way.extend_from_slice.ensures.value ∙ ap (λ ys. d.body ++ ys) part in
+      let state : way.if-n-left.value ≡ cond (eqb left (length ys)) DataCr (Data (left - length ys)) =
+          elim way.if-n-left.branch [
+            | inl all ↦ grind (all.if-n-left.is, all.value-is, size)
+            | inr part ↦ grind (part.if-n-left.is, part.value-is, size)
+          ] in
+      let is_copy : new ≡ copied d left ys =
+          way.self-is ∙ ap (λ s. record d { state = s; body = way.borrow-extend_from_slice.new }) state
+          ∙ ap (λ ys'. record d { state = cond (eqb left (length ys)) DataCr (Data (left - length ys)); body = ys' }) body in
+      let next : known.after-match-state.i ≡ i + n = way.i-is ∙ way.i.is in
+      (omega (next, inside),
+        ap (λ d. d.limits) is_copy ∙ inv.1,
+        subst WithinLimits (sym is_copy) (copied-within d left ys inv.2 way.in-Data.is (omega (size, fits))),
+        refl,
+        turn-copy known.args.self.old d input i left n inv.4 way.in-Data.is nonzero fits inside
+        ∙ ap (λ d. more (i + n) (run d (drop (i + n) input))) (sym is_copy)
+        ∙ ap (λ k. more k (run new (drop k input))) (sym next))
+  | inr way ↦
+      let d = known.loop-i.self in
+      let i = known.loop-i.i in
+      let input = known.args.input.now in
+      let b = way.element-input.value in
+      let new = known.after-match-state.self in
+      let inv = known.loop-i.invariant in
+      let going : is_done d.state ≡ false = sym known.is_done.ensures.value ∙ known.if-not-is_done.is in
+      let same : byte d b ≡ frame d b = grind_qf (way.in_default.is) in
+      let framed : frame d b ≡ Ok way.borrow-step.new =
+          grind_qf (way.step.ensures.value, way.in_ok-step.is) in
+      let taken : byte d b ≡ Ok new = same ∙ framed ∙ ap (λ d. Ok d) (sym way.self-is) in
+      let next : known.after-match-state.i ≡ i + 1 = way.i-is ∙ way.i.is in
+      let after = byte-within d new b inv.2 taken in
+      (omega (next, known.if-i-len.is, known.len.ensures.value),
+        after.1 ∙ inv.1,
+        after.0,
+        refl,
+        turn-byte known.args.self.old d new input i b inv.4 way.element-input.is going taken
+        ∙ ap (λ k. more k (run new (drop k input))) (sym next))
+]

@@ -59,6 +59,22 @@ Where the body ends is proved too, in [`specs/Framing.antt`](specs/Framing.antt)
 
 What the theorem does not cover: finding the blank line that ends the head (`find_blank_line`), the 16 KiB and UTF-8 checks, `Incomplete`, the split of the target into path and query, and the kind of a refusal (`parse_by_lines`, the older line-by-line reader, still says why a head was refused; it never makes a request, but it chooses 400, 501 or 505). `parse` also asks `Request::framing`, the older rule that a server calls later, for the same answer as `read`, and refuses the head if the two differ; the test `the_proved_reader_and_the_one_by_lines_agree_on_every_head_and_its_neighbours` runs both on 200,000 generated heads, many of them with the framing shapes above. A `Content-Length` list that the RFC allows (`5, 5`) is refused, not read. `Framing.antt` is a statement of RFC 9112 written by us and read against it by people, not by a machine. Every function of `head.rt` carries `#[never_panics]`, so Bazel also proves that none of them panics or overflows, whatever bytes it is given. It does not prove that the stack holds: `field_lines`, `no_host`, `host_rule`, `content_length` and `coding_state` call themselves once for each field, at most `limit` times, and it does not prove that they end (they carry no `#[total]`).
 
+The decoder of a chunked body is proved too: [`chunked/src/chunked.rt`](chunked/src/chunked.rt) is the text of [`src/chunked.rs`](src/chunked.rs) with contracts (the test `chunked::proved::text_is_that_of_chunked_rt` fails if they differ in anything else between the two marks in `chunked.rs`, so change both together). [`chunked/specs/Lib.antt`](chunked/specs/Lib.antt) says what one byte does to a decoder, limits included, and `run` takes a list of bytes one at a time. The contract of `feed` is that it does what `run` does, although it copies data in blocks: the same decoder after the same number of bytes, or the same error. After a call that returns `Ok`, the decoder meets what the next call requires (its clause `again`). So calls one after another, up to the first error, do what `run_pieces` does; that step is read off the contract, and the theorems are about `run_pieces` and `run`, from the decoder that `new` gives ([`Runs.antt`](chunked/proofs/Runs.antt), [`Split.antt`](chunked/proofs/Split.antt)):
+
+- `run-split`: the pieces do what the same bytes do at once. That is the same body, state and number of bytes taken, or the same first error.
+- `body-ends`: when the body ends, the bytes taken end with CR LF CR LF, the body has not ended after any fewer of them, and what follows them changes nothing. A `feed` after the end takes no byte (`run-done`).
+- Up to and including the call that returns the first error, the body has at most `max_body` bytes (the clause `body` of `feed`). A call that returns `Ok` before the body ends has taken all of its input (`run-takes`).
+
+`feed` is `#[total]`: on a decoder that has refused nothing, it returns, and does not panic or overflow. To prove it:
+
+```sh
+cd stack/http && bazel build //:chunked
+```
+
+The decoder accepts size lines such as `5 \r\n` and `5;;;=\r\n`. After a semicolon it skips extension text without checking names and values. [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) requires an extension name and permits blanks after the size only before a semicolon. A stricter proxy may refuse these lines.
+
+What that does not cover: that the bytes read are a chunked body of RFC 9112 (the specification is the decoder's own rules, a byte at a time, and not the RFC's grammar), a `feed` after one that returned an error (both `server` and `client` stop at the first error), limits so large that a counter could pass a `usize` (`Countable`: `max_line` within 16 KiB of the largest `usize`, or the largest one for either limit of the trailers), and what the server does with an error or a connection that ends early, which its tests check.
+
 The parser is also held to the grammar by one list, [`heads.txt`](src/heads.txt): for each head, whether the grammar reads it and whether the parser does. The tests check the parser's column, AnTT proves the grammar's (`Cases.antt`, written by `heads.py --write`), and a test compares `parse` with `parse_by_lines` on every head in it, one-byte changes of each, and 200,000 generated ones. After adding a head, run both sides:
 
 ```sh
