@@ -987,3 +987,7 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "`settle_casts` is asked to give a pointer cast's open target the operand's, after the defaults"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a cast between raw pointers and `_`, which is fixed (test added)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about two `AsRef` impls and `cmp`, which the compiler refuses as ambiguous (test added)"}
+  - {"path": "rattle/library/third_party/rust/std/src/fmt/formatter.rt", "change": "edited", "why": "`Formatter` notes whether `write_str` was called, and a gathered empty text that an impl wrote reaches the writer (#3)"}
+  - {"path": "rattle/library/third_party/rust/std/src/fmt.rt", "change": "edited", "why": "`append_noting` and the default `fmt_to` tell whether the impl wrote, so an empty text reaches the writer (#3)"}
+  - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "A text with no hole, as `format_args!(\"\")`, is written whole even if empty (#3)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Narrow the front-end bug about an empty text from `Display`: only the join of several writes is left (test added)"}
