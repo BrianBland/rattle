@@ -1,8 +1,8 @@
-//! Fonts and the favicon, linked from the page head. See issue #325.
+//! Fonts and the favicon, linked from the page head.
 //!
 //! Owns: `favicon`, `Font` (its preload and its `@font-face` rule) and
 //! the file types each accepts. Never absorbs: the head itself
-//! (`head.rs`), hashing or copying files (the asset pipeline, #323) or
+//! (`head.rs`), hashing or copying files (the asset pipeline) or
 //! the declaration checks (`style.rs`).
 //!
 //! ```ignore

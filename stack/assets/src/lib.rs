@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `assets`: a site's static files with their content in their names, so a
-//! browser may keep each one for good. Issue #323.
+//! browser may keep each one for good.
 //!
 //! Owns: the hashed name of each file, the rewriting of the references in a
 //! style sheet to the hashed names, taking out of a sheet what a browser does

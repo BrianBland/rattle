@@ -1,5 +1,4 @@
 //! `log`: structured logs and request lines, for the Rattle back end.
-//! See issue #283.
 //!
 //! Owns: `Logger`, which writes one JSON object per line (`logger`), its
 //! `Field`s and the `Secret` wrapper (`field`), `Sink`, the place the lines

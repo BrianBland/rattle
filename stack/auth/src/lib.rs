@@ -1,5 +1,5 @@
 //! `auth`: password hashes, bearer tokens, one-time codes and the client
-//! side of OAuth 2.0 with PKCE for the Rattle back end. See issue #278.
+//! side of OAuth 2.0 with PKCE for the Rattle back end.
 //!
 //! Owns: storing and checking a password, reading the `Authorization:
 //! Bearer` field, the `401` answer with its `WWW-Authenticate` challenge,

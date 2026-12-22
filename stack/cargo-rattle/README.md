@@ -286,8 +286,7 @@ cargo rattle: added tiny 0.1.1, from the index
 
 ## Why this crate exists first
 
-`cargo rattle add` took only a URL at first, because there was no index (issue #405's
-job). The fetch half already ships in `crates.bzl`; the command half has no
+`cargo rattle add` took only a URL at first, because there was no index. The fetch half already ships in `crates.bzl`; the command half has no
 home, and without it a package author has no way to produce the archive Bazel
 expects. Landing it under `stack/` keeps the two halves of one design together.
 
@@ -1250,6 +1249,6 @@ first files (see `NOTE.txt` there).
 ## Status
 
 v0.1.0. `add` is URL-only until the reader of the index lands (`add NAME`,
-`update`); `publish` and `yank` make the index's entries. The receipt format (issue #4,
-`rattle-pm`) and the index (issue #405) are the next two steps, and this crate is
+`update`); `publish` and `yank` make the index's entries. The receipt format
+(`rattle-pm`) and the index are the next two steps, and this crate is
 the surface both land on.

@@ -1,4 +1,4 @@
-//! `serverless`: runs a stack app as a serverless function. See issue #287.
+//! `serverless`: runs a stack app as a serverless function.
 //!
 //! Owns: the AWS Lambda runtime loop (`run`, `serve`) and the conversion
 //! between an HTTP event (a Lambda function URL or an API Gateway HTTP API,

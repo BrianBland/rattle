@@ -1,4 +1,4 @@
-//! Server functions that answer with a stream of events (issue #335).
+//! Server functions that answer with a stream of events.
 //!
 //! Owns: `Events`, what a body declared with [`stream_fn!`] returns, and
 //! `Subscription`, which reads the stream on the client and reconnects.

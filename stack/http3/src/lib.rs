@@ -1,4 +1,4 @@
-//! `http3`: HTTP/3 for the Rattle back end. See issue #273.
+//! `http3`: HTTP/3 for the Rattle back end.
 //!
 //! Owns (currently): the packets of QUIC version 1 and the recovery of lost
 //! ones (`quic`, RFC 9000, RFC 9001 and RFC 9002), and what HTTP/3 puts on

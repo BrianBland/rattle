@@ -1,5 +1,4 @@
-//! `postgres`: a blocking PostgreSQL client for the Rattle back end. See
-//! issue #282.
+//! `postgres`: a blocking PostgreSQL client for the Rattle back end.
 //!
 //! Owns: `Connection`, which connects, signs in with SCRAM-SHA-256, runs
 //! statements through the extended query protocol with parameters in text

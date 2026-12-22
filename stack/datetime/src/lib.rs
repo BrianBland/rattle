@@ -1,6 +1,5 @@
 //! `datetime`: calendar dates, times of day, time zones and the date
-//! formats of the web (RFC 3339 and HTTP dates). See issue #241 (part of
-//! #69).
+//! formats of the web (RFC 3339 and HTTP dates).
 //!
 //! Owns: `calendar` (dates and weekdays), `duration` (ISO 8601 durations),
 //! `zone` (offsets, POSIX rules and TZif zone files), `DateTime` here (an

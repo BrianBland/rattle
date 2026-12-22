@@ -1,6 +1,5 @@
 //! Selectors: subscribe to "is the selected value equal to this key", so a
 //! new selection wakes the readers of two keys and not the whole list.
-//! Issue #893.
 //!
 //! Owns: `Selector<K>`, the selected value and who watches which key. Never
 //! absorbs: rendering; the woken readers are handed out by `take_woken`, as

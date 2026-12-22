@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 //! `deploy`: deploy files for common container hosts, written from one
-//! description of the app. See issue #286.
+//! description of the app.
 //!
 //! Owns: `App`, its checks (`app`), the container writers (`fly`,
 //! `cloud_run`, `container_apps`, `ecs`, `kubernetes`, `oci_container`),

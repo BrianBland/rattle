@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The scripts that let a shell complete the command line (issue #1161). All
+//! The scripts that let a shell complete the command line. All
 //! three come from COMMANDS, which the tests hold against `args::parse`. Pure.
 
 /// A shell that has a script.
