@@ -2,6 +2,8 @@
 
 This project is based on Anthropic's Rattle and on Open Rattle (see the [README](README.md#where-this-comes-from)). It takes contributions from people and from AI agents. As in the Linux kernel, everyone, maintainers included, sends changes as pull requests, and a member of the core team merges them. Your first pull request is welcome, and a mistake in it is fine: reviewers and checks will say what to change.
 
+For a small fix, read "How a change lands", "The rules" and "Checks to run before a PR". The rest is there for when you need it.
+
 ## Where to start
 
 | You want to | Go to |
@@ -42,6 +44,7 @@ Labels let you filter for what suits you:
 | `area: ...` | The part of the tree: `area: compiler`, `area: proofs`, `area: library`, `area: tools`, `area: docs`, `area: windows` and so on |
 | `size: small`, `medium`, `large` | How much work it is |
 | `good first issue` | You can finish it in a day without knowing the compiler |
+| `help wanted` | The maintainers would like someone to take it. It may need more than a first issue does |
 | `tracking` | A goal with several parts; the work happens in issues of their own |
 | `after the core` | Welcome, and it comes after the compiler, the language, the proofs and the library |
 
