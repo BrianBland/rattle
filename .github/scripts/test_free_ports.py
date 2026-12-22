@@ -1,5 +1,7 @@
 """free_ports.py refuses a port read from a dropped listener."""
 import unittest
+from io import StringIO
+from unittest.mock import patch
 
 import free_ports
 
@@ -30,6 +32,12 @@ class FreePorts(unittest.TestCase):
 
     def test_the_tree_has_none(self):
         self.assertEqual(free_ports.main([]), 0)
+
+    def test_a_file_is_closed_after_it_is_scanned(self):
+        with StringIO("") as source:
+            with patch.object(free_ports, "open", return_value=source, create=True):
+                self.assertEqual(free_ports.main(["a.rs"]), 0)
+            self.assertTrue(source.closed)
 
 
 if __name__ == "__main__":
