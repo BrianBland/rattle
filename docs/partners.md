@@ -1,0 +1,25 @@
+# Partner projects
+
+Projects of other people that are built with a published Rattle compiler, so that anyone can see whether the release builds real programs, how long it takes, and whether a build gives the same bytes twice. The list is `tools/partners/projects.json`: the project, its address, a pinned commit, and its Bazel targets. A project is on it because its author agreed.
+
+Each target is built twice, each time from an empty Bazel output folder, in a container without network. The table has what the last run found.
+
+<!-- results: python3 tools/partners/check.py --table results.jsonl -->
+| project | target | exit | seconds (run 1, 2) | peak memory | size | same bytes twice | compiler |
+|---|---|---|---|---|---|---|---|
+| bob | `//:bob` | 0, 0 | 16, 24 | 0.9 GiB | 1.17 MB | yes | `bd05062ce7e9` |
+
+The run of this table: preview 1 (the package repacked as `.tar.xz`), Bob only at `//:bob`; the whole list runs for every release.
+
+"Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether the two products of one target have the same SHA-256. The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
+
+## Repeat it
+
+You need Docker, Python 3.9 or newer, and the package of a release (`rattle-x86_64-linux`, as a `.tar.xz` or a `.tar.gz`):
+
+    python3 tools/partners/check.py --package rattle-x86_64-linux.tar.xz --out results.jsonl
+    python3 tools/partners/check.py --table results.jsonl
+
+The script reads the package as a stream and refuses a name outside its folder and a link that leads out of it. It fetches this repository at the commit that the package was built from, and each project at its pinned commit. Then, for each target, twice: `bazel fetch` with network, and `bazel build` without. `--only NAME` runs one project; `--cpus` and `--memory` set the limits (a proof of a large project wants 12 GB).
+
+What this trusts, and what it does not. Nothing of a project runs on your machine: everything runs in containers, as an ordinary user, with no capabilities. The git fetch runs no code of the project. **`bazel fetch` does run code of the project**: it evaluates the project's `MODULE.bazel` and repository rules, which can start any program, and it has network. It sees only the volumes of that one project (its sources, repository cache, output folder), holds no credential, and can write neither this repository's checkout nor the Bazel binary, which are mounted read-only. The builds have no network at all. The hashes of the products and of Bazel are taken afterwards in a container that runs none of the project's code. Seconds and peak memory are read inside the build container, so a project's own code could misstate them. Treat a project you do not know as untrusted, and run the script on a machine that you can throw away.
