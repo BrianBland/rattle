@@ -277,6 +277,18 @@ CONTROLS = [
      "test_floor_docs", "test_a_ref_that_does_not_resolve_is_refused"),
     (".github/scripts/floor_docs.py", "for n in sorted(real - listed)]", "for n in sorted(set())]",
      "test_floor_docs", "test_a_check_script_missing_from_the_list_is_refused"),
+    # An unlisted root file or folder passes.
+    (".github/scripts/repo_layout.py", "    for name in sorted(root_names - allowed_root):", "    for name in sorted(set()):",
+     "test_repo_layout", ("test_an_unlisted_root_file_is_refused", "test_an_unlisted_root_folder_is_refused")),
+    # An unlisted stack/ crate passes.
+    (".github/scripts/repo_layout.py", "    for name in sorted(crates - allowed_crates):", "    for name in sorted(set()):",
+     "test_repo_layout", ("test_an_unlisted_stack_crate_from_src_is_refused",
+                          "test_an_unlisted_stack_crate_from_test_sh_is_refused")),
+    # Stale entries in LAYOUT.yaml pass.
+    (".github/scripts/repo_layout.py", "    for name in sorted(allowed_root - root_names):", "    for name in sorted(set()):",
+     "test_repo_layout", "test_stale_root_and_stack_entries_are_refused"),
+    (".github/scripts/repo_layout.py", "    for name in sorted(allowed_crates - crates):", "    for name in sorted(set()):",
+     "test_repo_layout", "test_stale_root_and_stack_entries_are_refused"),
     (".github/scripts/floor_docs.py", "for n in sorted(listed - real)]", "for n in sorted(set())]",
      "test_floor_docs", "test_a_listed_script_that_is_gone_is_refused"),
     # --- compiler.py: the one compiler that CI starts from
