@@ -67,6 +67,17 @@ class ProgramSearch(unittest.TestCase):
             self.assertEqual(cargo_rattle.find_program(str(planted)), planted)
             self.assertIsNone(cargo_rattle.find_program(str(self.real / "none")))
 
+    def test_a_relative_path_that_the_person_names_is_that_file(self):
+        # `./mybazel` is the file here, and not a `mybazel` that PATH has as well.
+        planted = self.plant(self.project, "mybazel")
+        self.plant(self.real, "mybazel")
+        with self.environ(str(self.real)), _cwd(self.project):
+            for name in ("./" + planted.name, os.path.join(os.curdir, planted.name)):
+                found = cargo_rattle.find_program(name)
+                self.assertTrue(found.is_absolute(), name)
+                self.assertTrue(found.samefile(planted), name)
+            self.assertIsNone(cargo_rattle.find_program("./none"))
+
     def test_gh_and_bazel_are_not_started_from_the_project(self):
         self.plant(self.project, "gh")
         self.plant(self.project, "bazel")

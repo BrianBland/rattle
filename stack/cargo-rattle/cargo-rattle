@@ -5543,10 +5543,12 @@ def find_program(name):
     a name is found here and started by that path: a bare name is looked for by the system in
     the current folder first on Windows, and in a relative entry of PATH on every system, and
     the current folder can be a project that was cloned. A name with a folder in it (`$BAZEL` set
-    to a path) is the person's own choice and is used as it is, if it is a file. Only the
+    to a path) is the person's own choice: that file, seen from the folder where the command was
+    typed, since `Path("./bazel")` alone would lose its `./` and be searched in PATH. Only the
     absolute folders of PATH are searched, and on Windows with the endings of PATHEXT."""
     if os.path.dirname(name):
-        return Path(name) if Path(name).is_file() else None
+        path = Path(os.path.abspath(name))
+        return path if path.is_file() else None
     endings = [""]
     if IS_WINDOWS and not Path(name).suffix:
         endings = [e.lower() for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(";") if e]
