@@ -12,7 +12,8 @@ Rattle package was a `.tar.gz` with the same files.) The release page is
 | `rattle-x86_64-windows.zip` | Rattle, without proofs | zip |
 | `antt-x86_64-linux.tar.gz` | AnTT alone | tar in gzip |
 | `antt-x86_64-windows.zip` | AnTT alone | zip |
-| `SHA256SUMS` | the four files above | `sha256sum` format: 64 hex digits, a space, `*`, the file name |
+| `antt-aarch64-macos.tar.gz` | AnTT alone, for Macs with Apple silicon | tar in gzip |
+| `SHA256SUMS` | every package above that the release holds | `sha256sum` format: 64 hex digits, a space, `*`, the file name |
 
 The name of a file never changes, only the tag does. The sums on the release page (GitHub shows them) and `SHA256SUMS` agree.
 
@@ -43,8 +44,13 @@ The archives keep which files are executable. There are no hard links, no absolu
 path), `cargo-rattle` and `cargo-rattle.cmd`, `build.cmd`, and **no `prove/`**: nothing is proved on Windows, and `cargo-rattle prove` says so and exits with 1.
 A tool must not expect `prove/` there.
 
-**`antt-x86_64-linux`, `antt-x86_64-windows`:** `antt` or `antt.exe` (the checker), `antt-core` or `antt-core.exe` (the second, slow kernel), `lib/` (the
+**`antt-x86_64-linux`, `antt-x86_64-windows`, `antt-aarch64-macos`:** `antt` or `antt.exe` (the checker), `antt-core` or `antt-core.exe` (the second, slow kernel), `lib/` (the
 library, with its `antt-project.json`), `examples/`, `licenses/`, `LICENSE`, `NOTICE` and the four text files.
+
+The macOS package is made on GitHub's runner, not on the machines of the other packages: its `BUILD-INFO.md` names the run. Its programs are built for macOS 11
+and later and tested on macOS 15 only. They carry the signature that the linker writes, and Apple has not notarized them. After a download with a browser (not
+with `curl`), `xattr -dr com.apple.quarantine antt-aarch64-macos` takes the mark away that stops the first start
+(from the notes of Apple and others, not tried on a Mac yet). There is no Rattle package for macOS yet.
 
 ## Version and integrity
 

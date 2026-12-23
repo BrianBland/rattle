@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -170,6 +171,295 @@ class Fetch(unittest.TestCase):
         self.assertEqual(C.main(["sha256", "--pin", str(f)]), 1)
         f.write_text(json.dumps({"seed": {"url": "ftp://x", "sha256": "1"}}))
         self.assertEqual(C.main(["status", "--pin", str(f)]), 2)
+
+
+def rust_code(text):
+    """The text of a Rust source with every comment (line, doc and block, which nest) blanked out and nothing else changed:
+    a `//` inside a string, a raw string or a character literal is not a comment, and what follows it stays."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        two = text[i:i + 2]
+        if two == "//":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif two == "/*":
+            depth = 0
+            while i < n:
+                if text[i:i + 2] == "/*":
+                    depth, i = depth + 1, i + 2
+                elif text[i:i + 2] == "*/":
+                    depth, i = depth - 1, i + 2
+                    if depth == 0:
+                        break
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            out.append(" ")
+        elif c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) and text[i + 1:i + 2] in ('"', "#"):
+            j = i + 1
+            while j < n and text[j] == "#":
+                j += 1
+            if j < n and text[j] == '"':
+                close = '"' + "#" * (j - i - 1)
+                end = text.find(close, j + 1)
+                end = n if end < 0 else end + len(close)
+                out.append(text[i:end])
+                i = end
+            else:
+                out.append(c)
+                i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == "'":
+            # a character literal ('a', '\n', '"') is closed within a few characters; a lifetime ('a) is not
+            lit = re.match(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'])'", text[i:i + 12])
+            if lit:
+                out.append(lit.group(0))
+                i += len(lit.group(0))
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+class Stamp(unittest.TestCase):
+    """A compiler of main is found by the hash of the trees it was built from: the same tree finds it, any other tree does not."""
+
+    def setUp(self):
+        import subprocess
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.run_git = lambda *a: subprocess.run(["git", *a], cwd=self.root, check=True, capture_output=True, text=True,
+                                                 env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                                                      "GIT_COMMITTER_EMAIL": "t@t"})
+        self.run_git("init", "-q")
+        self.write("rattle/compiler/a.rs", "one")
+        self.write("rattle/library/b.rs", "two")
+        self.write("docs/x.md", "doc")
+        self.commit("first")
+        self.seed = pin(b"seed")
+        self.seed["binary_sha256"] = hashlib.sha256(b"seed").hexdigest()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, path, text):
+        f = Path(self.root) / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+
+    def commit(self, msg):
+        self.run_git("add", "-A")
+        self.run_git("commit", "-q", "-m", msg)
+
+    def key(self):
+        return C.cache_key(self.seed, "HEAD", self.root)
+
+    def test_fresh_the_same_trees_have_the_same_key_whatever_else_changed(self):
+        before = self.key()
+        self.write("docs/x.md", "another doc")
+        for path in ("antt/docs/a.md", "antt/fixtures/f.antt", "antt/crates/antt-elab/tests/t.rs", "antt/tools/words/w.py", "antt/mathlib/M.antt",
+                     "antt/kernels/judge/examples/e.rs", "rattle/tests/x/a.rt", "rattle/docs/a.md"):
+            self.write(path, "other")
+        self.commit("docs and the rest")
+        self.assertEqual(self.key(), before)
+
+    def test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key(self):
+        before = self.key()
+        for path in ("rattle/compiler/a.rs", "rattle/library/b.rs", "rattle/bazel/new.bzl", "rattle/bootstrap.sh", "rattle/reference/r.antt",
+                     "rattle/logic/l.antt", "rattle/antt/BUILD.bazel", "antt/crates/antt-elab/src/lib.rs", "antt/crates/antt-elab/build.rs",
+                     "antt/Cargo.lock", "antt/lib/std/s.antt", "antt/port/seplogic/p.antt", "antt/kernels/proved/kernel/src/lib.rs",
+                     "antt/tools/cfg/recheck.toml", "x86-model/X86/a.lean"):
+            self.write(path, "changed " + path)
+            self.commit(path)
+            after = self.key()
+            self.assertNotEqual(after, before, path)
+            before = after
+
+    def test_seed_only_another_seed_is_another_key_and_the_key_names_it(self):
+        mine = self.key()
+        self.seed["binary_sha256"] = hashlib.sha256(b"newer seed").hexdigest()
+        self.assertNotEqual(self.key(), mine)
+        self.assertTrue(mine.startswith("rattle-compiler-" + hashlib.sha256(b"seed").hexdigest() + "-"))
+
+    def test_a_key_is_never_empty_and_an_unpinned_seed_has_none(self):
+        self.assertRegex(self.key(), r"^rattle-compiler-[0-9a-f]{64}-[0-9a-f]{64}$")
+        with self.assertRaises(SystemExit):
+            C.cache_key({"url": "", "sha256": ""}, "HEAD", self.root)
+
+    def test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp(self):
+        """A list by hand was wrong twice. The folders that bootstrap.sh and bootstrap/steps.sh name (inside rattle/, or beside it
+        as ../NAME) must be inputs, so that a script that starts to read one more makes this fail."""
+        import re
+        repo = Path(__file__).resolve().parents[2]
+        scripts = [repo / "rattle/bootstrap.sh", repo / "rattle/bootstrap/steps.sh"]
+        if not all(s.is_file() for s in scripts):
+            self.skipTest("this tree has no bootstrap scripts")
+        text = "\n".join(line for s in scripts for line in s.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+        # `x86-model` is named through `${X86_MODEL:-../x86-model}`; build/ is what the script writes
+        beside = set(re.findall(r"(?<![\w./])\.\./([A-Za-z][\w-]*)", text))
+        inside = set(re.findall(r"(?<![\w./-])([a-z][\w-]*)/", text)) - {"build", "release"}
+        self.assertIn("antt", beside)
+        self.assertIn("x86-model", beside)
+        for name in sorted(beside):
+            self.assertTrue(C.is_input(f"{name}/src/probe.rs"), f"../{name} is read by the bootstrap scripts")
+        # the folders of rattle/ (a copy of the scripts alone, as the planted bugs run in, has none: then the known ones)
+        folders = {d.name for d in (repo / "rattle").iterdir() if d.is_dir()} if (repo / "rattle/compiler").is_dir() else \
+            {"compiler", "library", "bazel", "bootstrap", "reference", "logic", "antt", "docs", "tests", "examples", "third_party", "tools"}
+        for name in sorted(inside & folders):
+            self.assertTrue(C.is_input(f"rattle/{name}/probe"), f"{name}/ is read by the bootstrap scripts")
+
+    def test_the_stamp_and_the_plan_use_one_rule(self):
+        import plan
+        for path, built in (("antt/crates/antt-elab/src/lib.rs", True), ("rattle/logic/a.antt", True), ("antt/docs/a.md", False)):
+            self.assertEqual(plan.build([path], "pull_request", {}, root=Path(__file__).resolve().parents[2], timings={}, pinned=True)["bazel"]["compiler"],
+                             C.is_input(path), path)
+
+    def test_a_link_under_an_input_points_to_an_input(self):
+        """The blob of a symlink is only its target's path: a link to a file that the rule refuses would hide an edit of that file
+        (many sources of the compiler are links into third_party). Every link under an input, chains too, must end in inputs."""
+        import posixpath
+        import subprocess
+        repo = Path(__file__).resolve().parents[2]
+        listing = subprocess.run(["git", "ls-tree", "-r", "-z", "HEAD", "--", "rattle", "antt", "x86-model"], cwd=repo, capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace")
+        if listing.returncode or not listing.stdout:
+            self.skipTest("this tree has no git history to walk")
+        files, links = set(), []
+        for entry in listing.stdout.split("\0"):
+            meta, _, path = entry.partition("\t")
+            if meta.startswith("120000"):
+                links.append((path, meta.split()[2]))
+            elif meta:
+                files.add(path)
+        targets = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, input="".join(b + "\n" for _, b in links), capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace").stdout
+        body = {}
+        pos = 0
+        for path, blob in links:
+            header_end = targets.index("\n", pos)
+            size = int(targets[pos:header_end].split()[2])
+            body[path] = targets[header_end + 1:header_end + 1 + size]
+            pos = header_end + 2 + size
+        bad = self._links_outside(files, body)
+        self.assertEqual(bad[:10], [], f"{len(bad)} link(s) under an input end in a file that is not an input")
+
+    @staticmethod
+    def _links_outside(files, body):
+        """The links (path -> where the chain ends) that lie under an input and end in something that is not one."""
+        import posixpath
+        folders = {p.rsplit("/", 1)[0] for p in files | set(body)}
+        bad = []
+        for path in sorted(body):
+            if not C.is_input(path):
+                continue
+            here, hops = path, 0
+            while here in body and hops < 20:
+                here = posixpath.normpath(posixpath.join(posixpath.dirname(here), body[here]))
+                hops += 1
+                is_folder = here not in files and here not in body and any(f == here or f.startswith(here + "/") for f in folders)
+                if not C.is_input(here + "/x" if is_folder else here):
+                    bad.append(f"{path} -> {here}")
+                    break
+        return bad
+
+    def test_a_link_that_ends_outside_the_inputs_is_found(self):
+        """The same walk, on a made-up tree: a link, a chain of two, a link to a folder, and a link that stays inside."""
+        files = {"rattle/compiler/ok.rt", "antt/docs/x.md", "rattle/third_party/t/a.rt", "antt/fixtures/f/a.antt"}
+        body = {"rattle/compiler/a.rt": "../../antt/docs/x.md",       # ends in a file that is left out
+                "rattle/compiler/b.rt": "a.rt",                         # a chain that ends there too
+                "rattle/compiler/c.rt": "../third_party/t/a.rt",         # ends in third_party, which is an input
+                "rattle/compiler/d": "../../antt/fixtures/f",             # a folder that is left out
+                "rattle/compiler/e.rt": "ok.rt"}
+        found = self._links_outside(files, body)
+        self.assertEqual([f.split(" -> ")[0] for f in found], ["rattle/compiler/a.rt", "rattle/compiler/b.rt", "rattle/compiler/d"])
+
+    def test_no_source_of_a_linked_crate_includes_what_the_stamp_cannot_see(self):
+        """Any include_str!, include_bytes!, include! or #[path] of a non-test source of a crate or kernel must name a file that
+        is an input, and a form that cannot be read (a computed path) is red, so that somebody looks."""
+        import posixpath
+        import re
+        repo = Path(__file__).resolve().parents[2]
+        antt = repo / "antt"
+        if not (antt / "crates").is_dir():
+            self.skipTest("this tree has no antt")
+        found = re.compile(r"(include_str!|include_bytes!|include!|#\[\s*path\s*=)")
+        literal = re.compile(r'\s*\(?\s*"([^"\n]*)"\s*[\)\]]')
+        mounted_for_tests = lambda f: self._only_for_tests(f)  # noqa: E731
+        bad = []
+        for root in ("crates", "kernels"):
+            for f in sorted((antt / root).rglob("*.rs")):
+                rel = f.relative_to(antt).as_posix()
+                if {"tests", "examples", "benches"} & set(rel.split("/")[:3]) or mounted_for_tests(f):
+                    continue
+                text = rust_code(f.read_text(encoding="utf-8", errors="replace"))
+                for m in found.finditer(text):
+                    lit = literal.match(text, m.end())
+                    if not lit:
+                        bad.append(f"{rel}: a form that cannot be read: {text[m.start():m.start() + 70]!r}")
+                        continue
+                    bases = [posixpath.dirname(rel)]
+                    if m.group(1).startswith("#") and not f.name == "mod.rs":
+                        bases.append(posixpath.join(posixpath.dirname(rel), f.stem))
+                    for base in bases:
+                        target = posixpath.normpath(posixpath.join("antt", base, lit.group(1)))
+                        if not C.is_input(target):
+                            bad.append(f"{rel}: {lit.group(1)} (is not an input)")
+                            break
+        self.assertEqual(bad[:10], [], f"{len(bad)} include(s) that the stamp cannot see")
+
+    def test_a_comment_is_not_an_include_and_a_string_does_not_hide_one(self):
+        code = rust_code
+        for comment in ("// depend on antt-text can include!() it.\nfn a() {}", "/// docs: include_str!(x)\nfn a() {}", "//! include!(x)\n",
+                        "/* include!(a) */ fn a() {}", "/* outer /* include!(a) */ include!(b) */ fn a() {}",
+                        "fn a() {} // #[path = \"x\"]"):
+            self.assertNotRegex(code(comment), r"include|path", comment)
+        # a `//` in a string, a raw string and a character literal opens no comment: the include after it is code
+        for real in ('let u = "http://x"; include!("a.rs");', 'let u = r#"//"#; include!("a.rs");', "let q = '\"'; include!(\"a.rs\");",
+                     "let q = '/'; let r = '/'; include!(\"a.rs\");", 'let u = "\\"//"; include!("a.rs");',
+                     "fn f<'a>(x: &'a str) { include!(\"a.rs\"); }"):
+            self.assertIn('include!("a.rs")', code(real), real)
+        self.assertEqual(code("a // b\nc"), "a \nc")
+        self.assertEqual(code("a /* b\nc */ d").count("\n"), 1)
+
+    def _only_for_tests(self, f):
+        """True when the module of this file, or of a folder above it inside src, is mounted only under #[cfg(test)]."""
+        import re
+        here = f
+        while here.parent.name and "src" in here.parts:
+            name = here.stem if here.is_file() else here.name
+            for parent in (here.parent / "mod.rs", here.parent.parent / (here.parent.name + ".rs"), here.parent / "lib.rs", here.parent / "main.rs"):
+                if parent.is_file() and re.search(r"#\[cfg\(test\)\][^;{}]*?\bmod\s+" + re.escape(name) + r"\s*;",
+                                                parent.read_text(encoding="utf-8", errors="replace")):
+                    return True
+            if here.parent.name == "src":
+                return False
+            here = here.parent
+        return False
+
+    def test_a_path_is_an_input_only_by_the_rule(self):
+        for path in ("rattle/compiler/x", "rattle/bootstrap.sh", "antt/crates/antt-elab/src/lib.rs", "antt/crates/antt-elab/src/tests/mod.rs",
+                     "antt/Cargo.toml", "x86-model/a", "rattle/logic/a", "rattle/third_party/x/a.rt", "antt/third_party/sha2/src/a.rs"):
+            self.assertTrue(C.is_input(path), path)
+        for path in ("docs/a.md", "rattle/docs/a.md", "rattle/tests/a.rt", "antt/README.md", "antt/docs/x.md", "stack/http/a.rt", ".github/a.yml",
+                     "antt/crates/antt-elab/tests/a.rs", "antt/fixtures/a", "tools/ci/a.py"):
+            self.assertFalse(C.is_input(path), path)
+
+    def test_a_tree_at_another_revision_is_read_from_git_not_from_the_files(self):
+        before = self.key()
+        self.write("rattle/compiler/a.rs", "uncommitted")
+        self.assertEqual(self.key(), before)
+        self.commit("changed")
+        self.assertNotEqual(self.key(), before)
+        self.assertEqual(C.cache_key(self.seed, "HEAD~1", self.root), before)
 
 
 if __name__ == "__main__":

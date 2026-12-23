@@ -56,11 +56,9 @@ ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)
 # and for which no Bazel job is selected: said in `not_run`. test_plan.py compares this with reach.py on the files of the tree.
 LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto)/)")
 RATTLE_DOCS = re.compile(r"^rattle/(docs/|[^/]*\.md$|LICENSE|NOTICE)")
-# What the compiler's executable is made of. A change here needs a compiler built from the change (job `rattle-compiler`,
-# about an hour and a half): the newest one that `main` built would be too old to judge it. A change to antt/ is not here
-# on purpose: it also changes the executable, but an hour and a half for every antt change is too much; the nightly run
-# rebuilds the compiler from main and says if antt broke it (docs/ci.md, "The compiler").
-COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|bootstrap/|reference/|bootstrap\.sh$)")
+# What the compiler's executable is made of is decided by compiler.is_input (the same rule stamps main's compiler): a change
+# to it needs a compiler built from the change (job `rattle-compiler`, 35 to 48 minutes on a runner, beside the shards),
+# because the one that main built would be of other sources. That includes antt/ except what no Cargo target compiles.
 
 
 def load_graph(antt_dir):
@@ -151,6 +149,8 @@ class Plan:
     def add(self, path):
         if INERT.match(path):
             return self.note(path, "inert")
+        if compiler.is_input(path):
+            self.compiler_inputs = True
         if LEFT_OUT.match(path) and not ANTT_DOCS.match(path):
             self.left_out.append(path)
         if path.startswith(".github/") or path.startswith("tools/ci/") or path == "tools/check.py":
@@ -202,8 +202,6 @@ class Plan:
             return self.note(path, "rattle docs")
         if ANTT_MOUNTS.match(path):
             self.mounts = True
-        if COMPILER_INPUTS.match(path):
-            self.compiler_inputs = True
         if BAZEL_BUILD.search(path):
             self.bazel_all = True
             return self.note(path, "bazel build input")
@@ -315,8 +313,8 @@ def required_jobs(plan, event, draft=False):
     # required, and the plan says so in `not_run`, which the summary and ci-ok print: a job is never green for doing nothing.
     if plan["bazel"]["run"] and plan["bazel"]["enabled"] and event != "merge_group":
         jobs += ["rattle-select", "rattle-tests", "rattle-proofs"]
-        if plan["bazel"]["compiler"]:
-            jobs += ["rattle-compiler"]
+    if plan["bazel"]["compiler"] and plan["bazel"]["enabled"] and event != "merge_group":
+        jobs += ["rattle-compiler"]    # also for a change that selects no Bazel target: antt/ is linked into the compiler
     if plan["lean"] and event != "merge_group":
         jobs += ["lean"]
     if event == "merge_group":
@@ -374,6 +372,9 @@ def render_summary(plan):
              + ("" if not plan["bazel"]["run"] else " (checked by rattle-tests and rattle-proofs)" if plan["bazel"]["enabled"]
                 else " (**NOT RUN**: no compiler is pinned yet)")
              + (", with a compiler built from the change" if plan["bazel"]["run"] and plan["bazel"]["compiler"] and plan["bazel"]["enabled"] else "")),
+            ("Compiler", ("built from this change (`rattle-compiler`, 35 to 48 minutes beside the shards, once per push): it touches what "
+                          "the compiler is made of" if plan["bazel"]["compiler"] else "main's, if it was built from the same trees as the base "
+                          "(`rattle-stamp` says which); otherwise built in this run") if plan["bazel"]["enabled"] and (plan["bazel"]["run"] or plan["bazel"]["compiler"]) else "not needed"),
             ("Lean models", (", ".join(plan["lean"]) or "nothing") + (" (checked by lean)" if plan["lean"] else ""))]
     out = ["## What this change selects", "", "| | |", "|---|---|", *[f"| {k} | {v} |" for k, v in rows], ""]
     if plan["full"]:

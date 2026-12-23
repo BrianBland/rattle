@@ -5,5 +5,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "gcm",
     srcs = glob(["src/**/*.rt"]),
-    deps = ["@rattle//library/std"],
+    deps = [
+        "//aead",
+        "@rattle//library/std",
+    ],
 )

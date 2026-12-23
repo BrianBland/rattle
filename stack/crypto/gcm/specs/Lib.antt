@@ -12,10 +12,10 @@
 -- that the code computes these functions.
 
 from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from RattleGenerated.Prelude use Option, None, Some
+from RattleGenerated.Prelude use Option, None, Some, Result, Ok, Err
 from native.Bool use eqb, ltb
 from native.List use drop, get_or, length, take
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -224,6 +224,21 @@ abbrev pub ghash_blocks : (h : ℕ) (x : List ℕ) → ℕ → ℕ
 ghash_blocks h x zero = 0
 ghash_blocks h x (suc i) = mulh (bit_xor (ghash_blocks h x i) (be_num (block x i))) h
 
+-- One step of that: the state `y` after some blocks and the next block `x`, for the key `h`.
+abbrev pub ghash_step : (h y x : ℕ) → ℕ
+ghash_step h y x = mulh (bit_xor y x) h
+
+-- The state after the first i blocks of `x`, which has whole blocks, when the state before them is `y`: the steps of 6.4 from
+-- Y_0 = y.
+abbrev pub ghash_run : (h y : ℕ) (x : List ℕ) → ℕ → ℕ
+ghash_run h y x zero = y
+ghash_run h y x (suc i) = ghash_step h (ghash_run h y x i) (be_num (block x i))
+
+-- The first `n` blocks of `x`, each encrypted by itself under `key`: what a block cipher does to blocks that are side by side.
+abbrev pub ecb : (key x : List ℕ) → ℕ → List ℕ
+ecb key x zero = []
+ecb key x (suc j) = ecb key x j ++ aes_encrypt key (block x j)
+
 -- `count` bytes of 0.
 abbrev pub zeros : ℕ → List ℕ
 zeros zero = []
@@ -278,14 +293,40 @@ gcm_seal key nonce aad plaintext =
     let c : List ℕ = gctr key nonce 2 plaintext in
     c ++ gcm_tag key nonce aad c
 
+-- Whether two lists of bytes are the same, byte by byte: the comparison of the tag in 7.2.
+abbrev pub bytes_eq : List ℕ → List ℕ → Bool
+bytes_eq [] [] = true
+bytes_eq [] (_ ∷ _) = false
+bytes_eq (_ ∷ _) [] = false
+bytes_eq (a ∷ x) (b ∷ y) = cond (eqb a b) (bytes_eq x y) false
+
 -- 7.2, GCM-AD_K(IV, C, A, T): "FAIL" if the tag is not the one that 7.1 gives for C and A, else P = GCTR_K(inc_32(J0), C).
 -- The argument is C || T. A string shorter than the tag is a failure too.
 abbrev pub gcm_open : (key nonce aad sealed : List ℕ) → Option (List ℕ)
 gcm_open key nonce aad sealed =
     let c : List ℕ = take (length sealed - 16) sealed in
     cond (ltb (length sealed) 16) None
-      (cond (eqb (be_num (drop (length sealed - 16) sealed)) (be_num (gcm_tag key nonce aad c)))
+      (cond (bytes_eq (drop (length sealed - 16) sealed) (gcm_tag key nonce aad c))
         (Some (gctr key nonce 2 c)) None)
+
+-- ---- What the code takes and gives
+
+-- The longest message in bytes: 2^36 - 32 (section 5.2.1.1), so that the counter blocks stay below 2^32.
+abbrev pub max_plaintext : ℕ
+max_plaintext = 2 ^ 36 - 32
+
+-- The longest additional data in bytes: below 2^64 bits (section 5.2.1.1).
+abbrev pub max_aad : ℕ
+max_aad = 2 ^ 61 - 1
+
+-- The two key sizes of AES that GCM is used with here: 16 and 32 bytes, AES-128 and AES-256.
+abbrev pub key_ok : List ℕ → Bool
+key_ok key = cond (eqb (length key) 16) true (eqb (length key) 32)
+
+-- Whether a `Result` is an `Ok`.
+abbrev pub is_ok : {A B : Type 0} → Result A B → Bool
+is_ok (Ok _) = true
+is_ok (Err _) = false
 
 -- ---- The published examples. AnTT checks each by computing both sides.
 

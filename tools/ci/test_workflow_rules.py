@@ -175,6 +175,72 @@ class Actions(unittest.TestCase):
         for d in used:
             self.assertTrue((ROOT / d / "action.yml").is_file(), d)
 
+    def test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit(self):
+        """Red tests must not hide the proofs, and the proofs that need the whole compiler take hours: they start at once, and the
+        limit of a shard is the one that `select` wrote for it."""
+        for name in ("ci.yml", "nightly.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            if "bazel_select.py" not in text:
+                self.skipTest("this tree has no Bazel jobs")
+            first, second = ("rattle-tests", "rattle-proofs") if name == "ci.yml" else ("tests", "proofs")
+            for which in (first, second):
+                job = text[text.index(f"\n  {which}:\n"):]
+                job = job[:job.index("\n\n", 5)] if "\n\n" in job[5:] else job
+                head = job[:job.index("steps:")]
+                self.assertIn("timeout-minutes: ${{ matrix.limit }}", head, f"{name} {which}")
+                self.assertIn("LIMIT: ${{ matrix.limit }}", job, f"{name} {which}")
+                self.assertIn('--limit-minutes "$LIMIT"', job, f"{name} {which}")
+            job = text[text.index(f"\n  {second}:\n"):]
+            self.assertNotIn(first, job[:job.index("steps:")].split("needs:")[1].split("\n")[0], name)
+
+    def test_tests_run_only_against_the_compiler_of_the_tree_they_judge(self):
+        """Fresh: main's compiler of the base's trees, by its exact key. Stale or seed only: no such entry, so the run builds one.
+        Never the newest entry of main's, which is how a pull request was once judged by a compiler of other sources."""
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        if "rattle-stamp:" not in text:
+            self.skipTest("this tree has no stamp job")
+        for name in ("rattle-tests", "rattle-proofs"):
+            job = text[text.index(f"\n  {name}:\n"):]
+            job = job[:job.index("\n\n", 5)] if "\n\n" in job[5:] else job
+            self.assertIn("compiler-key: ${{ needs.rattle-stamp.outputs.key }}", job, name)
+            self.assertIn("rattle-stamp", job[:job.index("steps:")], name)
+            self.assertIn("needs.rattle-stamp.result == 'success'", job[:job.index("steps:")], name)
+        stamp = text[text.index("\n  rattle-stamp:\n"):]
+        stamp = stamp[:stamp.index("\n  rattle-compiler:")]
+        self.assertIn("lookup-only: true", stamp)
+        self.assertIn("compiler.py key", stamp)
+        self.assertNotIn("restore-keys", stamp)
+        build = text[text.index("\n  rattle-compiler:\n"):]
+        cond = build[build.index("    if:"):build.index("runs-on")]
+        self.assertIn("needs.rattle-stamp.outputs.fresh != 'true'", cond)
+        action = (ROOT / ".github/actions/bazel/action.yml").read_text(encoding="utf-8")
+        self.assertIn("inputs.compiler-key == ''", action.split("restore-keys:")[1].split("\n")[0])
+        self.assertIn("steps.restore.outputs.cache-hit != 'true'", action)
+        self.assertIn("exit 1", action.split("steps.restore.outputs.cache-hit != 'true'")[1].split("- name:")[0])
+
+    def test_main_stores_the_compiler_under_the_key_of_its_trees(self):
+        text = (ROOT / ".github/workflows/compiler.yml").read_text(encoding="utf-8")
+        self.assertIn("branches: [main]", text)
+        self.assertIn("compiler.py key", text)
+        self.assertIn("save: \"true\"", text)
+        action = (ROOT / ".github/actions/compiler/action.yml").read_text(encoding="utf-8")
+        self.assertIn("compiler.py\" key --rev HEAD", action)
+        self.assertIn("key: ${{ steps.key.outputs.key }}", action)
+        self.assertNotIn("github.sha }}\n", action.split("actions/cache/save")[1].split("key:")[1][:80] + "\n")
+
+    def test_neither_rattle_job_waits_for_the_other_kind_to_have_targets(self):
+        """A change that selects only proofs (or only tests) must not skip the other job: it starts with one empty shard and passes."""
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        if "rattle-proofs:" not in text:
+            self.skipTest("this tree has no Bazel jobs")
+        for name in ("rattle-tests", "rattle-proofs"):
+            job = text[text.index(f"\n  {name}:\n"):]
+            head = job[:job.index("steps:")]
+            cond = head[head.index("    if:"):head.index("runs-on")]
+            self.assertNotIn("outputs.tests", cond, name)
+            self.assertNotIn("outputs.proofs", cond, name)
+            self.assertNotIn("not_run", cond, name)
+
     def test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise(self):
         """Every job of ci.yml checks the change out at the workspace root; `subject/` exists nowhere."""
         path = ROOT / ".github/actions/bazel/action.yml"
@@ -191,8 +257,8 @@ class Actions(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         if "bazel_select.py" not in text:
             self.skipTest("this tree has no Bazel jobs")
-        self.assertIn('if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', text)
-        self.assertNotIn('--base "$BASE" --head HEAD --budget', text)
+        self.assertIn('if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi', text)
+        self.assertNotIn("pull_request.base.sha }}\n          TOOLS", text)
 
     def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
         """actions/cache makes the path a part of the version of an entry: another path is always a miss."""
