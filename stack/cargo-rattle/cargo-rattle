@@ -6345,6 +6345,28 @@ def target_dir(project, args, check=True):
     return target
 
 
+# What `cargo rattle` makes at the top of a target folder, and in `target/prove`. A folder that the person named
+# with --target-dir is theirs until it holds only these: a command that deletes it first looks.
+_TARGET_NAMES = frozenset(("check", "debug", "release", "prove", "prove.lock", "watch", "watch.lock", "rattle-try",
+                           "CACHEDIR.TAG", ".rustc_info.json"))
+_PROVE_FOLDER_NAMES = frozenset(("bin", "crates", "in", "recheck", "record.json", "record.json.tmp"))
+
+
+def refuse_foreign_folder(folder, allowed, what):
+    """Stop (a `die`) if FOLDER holds an entry that is not in ALLOWED: it is not a folder that cargo-rattle made, and
+    `what` would delete it with the files of the person in it. A folder that is not there, or is empty, is fine."""
+    try:
+        names = sorted(os.listdir(folder))
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as e:
+        die("%s cannot be read, so `%s` does not know whether it is its own: %s" % (folder, what, e))
+    for name in names:
+        if name not in allowed:
+            die("`%s` would delete %s, which holds %s that cargo-rattle did not make. Name another folder with "
+                "--target-dir, or remove the folder yourself if it is yours to remove" % (what, folder, q(name)))
+
+
 def load_project(args):
     file = find_manifest(getattr(args, "manifest_path", None))
     try:
@@ -9440,6 +9462,8 @@ class Prove:
         if self.out.is_symlink():
             self.out.unlink()  # the link, never what it leads to
         elif self.out.exists():
+            if getattr(self.args, "target_dir", None):  # a folder that the person named: look before it goes
+                refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, "cargo rattle prove")
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         _forget_record(self.project)
         self.out.mkdir(parents=True)
@@ -11642,6 +11666,12 @@ def cmd_clean(args):
     project = load_project_for_clean(args)
     target = target_dir(project, args, check=False)
     doomed = target / "release" if args.release else target
+    if getattr(args, "target_dir", None) and doomed.is_dir() and not is_link(doomed):
+        if args.release:  # a folder `release` of ours has the compiler's `.fingerprint` folder
+            if not (doomed / ".fingerprint").is_dir():
+                refuse_foreign_folder(doomed, frozenset(), "cargo rattle clean --release")
+        else:
+            refuse_foreign_folder(doomed, _TARGET_NAMES, "cargo rattle clean")
     # What is above the folder to remove must not be a link: the delete would go where it leads. The
     # folder itself may be one, and then only the link is removed.
     guard(project, doomed.parent)
