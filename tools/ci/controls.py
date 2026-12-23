@@ -1141,6 +1141,14 @@ CONTROLS = [
      'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
     ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)', '_prove_json_end(job, wants_json, "proved", 0)',
      'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
+    ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
+     'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
+    ("stack/cargo-rattle/cargo-rattle", '            refuse_foreign_folder(doomed, _TARGET_NAMES, "cargo rattle clean")', '            pass',
+     'test_delete_only_ours', 'test_clean_of_a_named_folder_with_a_file_of_the_person_deletes_nothing'),
+    ("stack/cargo-rattle/cargo-rattle", '                refuse_foreign_folder(doomed, frozenset(), "cargo rattle clean --release")', '                pass',
+     'test_delete_only_ours', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing'),
+    ("stack/cargo-rattle/cargo-rattle", '                refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, "cargo rattle prove")', '                pass',
+     'test_delete_only_ours', 'test_prove_with_a_prove_folder_of_the_person_deletes_nothing'),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
