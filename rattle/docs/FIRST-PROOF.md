@@ -11,29 +11,31 @@ Each command and each output below was run on a clean Ubuntu 24.04 with no netwo
 ## What you need
 
 - Linux on x86-64 with AVX2, Bash and Python 3.11 or later. Ubuntu 24.04 has all three.
-- 4 GB of free disk: 0.7 GB to download and 3.2 GB unpacked. The one option that checks everything again, `--recheck` in the section [What a yes says](#what-a-yes-says), needs 10 GB more.
+- 4 GB of free disk: 0.3 GB to download and 3.4 GB unpacked. The one option that checks everything again, `--recheck` in the section [What a yes says](#what-a-yes-says), needs 10 GB more.
 - No Rust, no Cargo and no other tool. If you have Cargo, `cargo rattle` works as written below. If you do not, write `cargo-rattle` for it. It is the same program.
 
 Windows can compile and run Rattle, but it cannot prove yet. [The last section](#on-windows) says what to do there.
 
 ## 1. Unpack the download
 
-Download `rattle-x86_64-linux.tar.gz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
+Download `rattle-x86_64-linux.tar.xz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
 
 ```console
-$ sha256sum rattle-x86_64-linux.tar.gz
-<sha256>  rattle-x86_64-linux.tar.gz
+$ sha256sum rattle-x86_64-linux.tar.xz
+<sha256>  rattle-x86_64-linux.tar.xz
 ```
 
-If the numbers differ, stop and download again. Unpack the archive. It is 3.2 GB when unpacked, so unpacking and checking take a few minutes, and the check prints nothing until it is done. It holds the compiler, the standard library and the proof kit, which are the proofs that the compiler's own library needs. A second file inside, `SHA256SUMS`, lists the checksum of every file. Check them, then put the folder on your `PATH`:
+If the numbers differ, stop and download again. Unpack the archive. It is 3.4 GB when unpacked, so unpacking and checking take a few minutes, and the check prints nothing until it is done. It holds the compiler, the standard library and the proof kit, which are the proofs that the compiler's own library needs. A second file inside, `SHA256SUMS`, lists the checksum of every file. Check them, then put the folder on your `PATH`:
 
 ```console
-$ tar xzf rattle-x86_64-linux.tar.gz
+$ tar -xf rattle-x86_64-linux.tar.xz
 $ cd rattle-x86_64-linux
 $ sha256sum --check --quiet SHA256SUMS
 $ export PATH="$PWD:$PATH"
 $ cd ..
 ```
+
+If `tar` says that it cannot run `xz`, install `xz-utils` (on Fedora, `xz`) and run the first line again, or unpack with `python3 -m tarfile -e rattle-x86_64-linux.tar.xz .` instead.
 
 The check prints nothing when every file is whole. That check shows that you got the files that were published. It does not show who made them. Trust the release page for that.
 
