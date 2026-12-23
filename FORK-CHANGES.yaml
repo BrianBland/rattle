@@ -1292,3 +1292,55 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/slice.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
   - {"path": "rattle/library/third_party/rust/std/src/slice/copies.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
   - {"path": "rattle/library/third_party/rust/std/src/sync/once.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/core/proofs/Sequences/Slice/ByWords/Words.antt", "change": "edited", "why": "`read_lanes` cuts its slice by `split_at`, which a `const fn` can call"}
+  - {"path": "rattle/library/core/src/array.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/cell/plain_cell.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/char/ascii.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/char/unicode.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/option/deref.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/option/slices.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/ptr/accesses.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/ptr/addresses.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/ptr/references.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/arrays.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/ascii.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/ascii/runs.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/copying.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/ends.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/loading.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/views.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/slice/words.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/edges.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/parse.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/parse/radix/wide.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/parts.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/scanning.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/str/utf8.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/task.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/third_party/unicode/properties.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/time/floats.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/std/proofs/Lib.antt", "change": "edited", "why": "`from_bytes_until_nul` cuts its slice by `split_at`, which a `const fn` can call"}
+  - {"path": "rattle/library/std/proofs/System/CStrings.antt", "change": "edited", "why": "`from_bytes_until_nul` cuts its slice by `split_at`, which a `const fn` can call"}
+  - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/std/src/string/editing.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/abseil/core/src/str/parse/radix.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/once_cell/core/src/cell/once_cell.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/postgresql/core/src/str/utf8/automaton.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/alloc/src/vec.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/alloc/layout.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/cell/ref_cell.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/char.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/cmp.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/option/combine.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/ptr/unaligned.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/slice/edit.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/slice/nested.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/core/src/slice/parts.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/std/src/ffi/c_string.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/std/src/io/cursor.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/third_party/wyhash/core/src/hash/fold.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}

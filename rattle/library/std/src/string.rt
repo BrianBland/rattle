@@ -112,7 +112,7 @@ impl String {
     }
 
     #[inline]
-    pub fn into_bytes(self) -> Vec<u8>
+    pub const fn into_bytes(self) -> Vec<u8>
         ensures { result ≡ self }
     {
         self.bytes
@@ -151,14 +151,14 @@ impl String {
     }
 
     #[inline]
-    pub fn len(&self) -> usize
+    pub const fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {
         self.bytes.len()
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool
+    pub const fn is_empty(&self) -> bool
         ensures { result ≡ eqb (length self.now) 0 }
     {
         self.bytes.len() == 0
