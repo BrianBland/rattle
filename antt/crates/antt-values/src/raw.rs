@@ -42,6 +42,20 @@ mod libc {
         pub rlim_max: u64,
     }
 
+
+    /// Memory of the module cannot be given back, so a range that was released is kept here and handed out again, cleared, to the next request of the same size.
+    /// Without it a run that opens several sessions one after another would use up the module's memory with their tables.
+    static FREED: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+    fn take(bytes: usize) -> Option<*mut c_void> {
+        let mut freed = FREED.lock().unwrap_or_else(|e| e.into_inner());
+        let at = freed.iter().position(|&(_, len)| len == bytes)?;
+        let (start, _) = freed.swap_remove(at);
+        // SAFETY: the range was mapped by this module, was given back by its last user and is not used by anybody else.
+        unsafe { std::ptr::write_bytes(start as *mut u8, 0, bytes) };
+        Some(std::ptr::without_provenance_mut(start))
+    }
+
     /// A new mapping, wherever the module's memory ends; none at a given address.
     pub unsafe fn mmap(
         at: *mut c_void,
@@ -54,6 +68,9 @@ mod libc {
         if !at.is_null() {
             return MAP_FAILED;
         }
+        if let Some(p) = take(bytes) {
+            return p;
+        }
         let old = core::arch::wasm32::memory_grow::<0>(bytes.div_ceil(65536));
         if old == usize::MAX {
             return MAP_FAILED;
@@ -61,7 +78,8 @@ mod libc {
         std::ptr::without_provenance_mut(old * 65536)
     }
 
-    pub unsafe fn munmap(_: *mut c_void, _: usize) -> c_int {
+    pub unsafe fn munmap(at: *mut c_void, bytes: usize) -> c_int {
+        FREED.lock().unwrap_or_else(|e| e.into_inner()).push((at as usize, bytes));
         0
     }
 
