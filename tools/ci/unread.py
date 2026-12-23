@@ -41,7 +41,9 @@ GLOB_ARGUMENT = re.compile(r"(?:\s|,|\[|\]|=|S|True|False|include|exclude|allow_
 # argument of a call, or of an attribute, that takes labels. A literal that is followed by `+`, `%`, `.` or `[` (also behind closing
 # brackets), is assigned to a name, is returned, or is handed to a call that is not listed, may be put together
 # with other text on its way to a label: then no file of the root package can be called unread. (A literal behind a `+` ends the label,
-# so what it names is what it says.)
+# so what it names is what it says.) The same holds for one that reaches the other text by a detour: it is put into a format
+# (`"%s.py" % "//:bench/x"`), it holds a `%` or a `{` and may be one, it stands behind the `for` of a comprehension
+# (`[r + ":x" for r in ["//"]]`), or in a list, dict or tuple that is indexed (`["//:ben"][0] + n`).
 LABEL_CALLS = {"Label", "label", "label_list", "select", "glob", "exports_files", "filegroup", "alias"}
 LABEL_ATTRS = {"srcs", "data", "deps", "tools", "default", "build_setting_default", "actual", "visibility", "compile_data", "resources",
                "outs", "src", "exports", "extra_srcs", "runtime_deps", "hdrs", "textual_hdrs", "proc_macro_deps", "env", "args"}
@@ -50,12 +52,25 @@ LABEL_ATTRS = {"srcs", "data", "deps", "tools", "default", "build_setting_defaul
 LABEL_PIECE = re.compile(r"(?:@@?(?P<repo>[\w.~+-]*))?(?://:.*|//?|)")
 
 
+def _next(text, k, skip="", end=""):
+    """The next character from `k` on that is not blank, in a comment or one of `skip`; "" at one of `end` and at the end of the text."""
+    while k < len(text) and text[k] not in end and (text[k].isspace() or text[k] == "#" or text[k] in skip):
+        if text[k] == "#":
+            k = text.find("\n", k)
+            if k < 0:
+                return ""
+        else:
+            k += 1
+    return text[k] if k < len(text) and text[k] not in end else ""
+
+
 def strings(text):
     """Every string of a BUILD or .bzl file as (value, joined, known, line), or None when the text cannot be read. `joined`: the string
-    is put together with other text, or formatted. `known`: it stands as an argument of a call or attribute that takes labels.
-    `line`: the line it is on, without its blanks."""
+    is put together with other text, or formatted, or may be by a detour. `known`: it stands as an argument of a call or attribute that
+    takes labels. `line`: the line it is on, without its blanks."""
     out, i, n = [], 0, len(text)
-    frames = []                    # [bracket, callee, keyword] of every bracket that is open
+    frames = []                    # [bracket, callee, keyword, strings before it, strings before its `for`] of every bracket that is open
+    detours = []                   # (from, to): the strings behind a `for`, or in a bracket that is indexed
     word, last = "", ""            # the last name; the last character that is not blank or comment ("a" for a name)
     while i < n:
         c = text[i]
@@ -74,18 +89,10 @@ def strings(text):
             if j >= n:
                 return None
             value, begin, i = text[i + len(q):j], i, j + len(q)
-            k = i
-            while k < n and (text[k].isspace() or text[k] in "#)"):
-                if text[k] == "#":
-                    k = text.find("\n", k)
-                    if k < 0:
-                        k = n
-                else:
-                    k += 1
-            after = text[k] if k < n else ""
+            after = _next(text, i, ")")
             call = next((f for f in reversed(frames) if f[0] == "("), None)
             known = call is not None and (call[1] in LABEL_CALLS or call[2] in LABEL_ATTRS)
-            joined = after in ("+", "%", ".", "[", "*")
+            joined = after in ("+", "%", ".", "[", "*") or last == "%" or "%" in value or "{" in value
             line = text[text.rfind("\n", 0, begin) + 1:(text.find("\n", i) if text.find("\n", i) >= 0 else n)].strip()
             out.append((value, joined, known, line))
             last, word = '"', ""
@@ -94,18 +101,29 @@ def strings(text):
             while j < n and (text[j].isalnum() or text[j] == "_"):
                 j += 1
             word, last, i = text[i:j], "a", j
+            if word == "for" and frames and frames[-1][4] is None:
+                frames[-1][4] = len(out)
         else:
             if c in "([{":
-                frames.append([c, word if c == "(" and last == "a" else None, None])
+                frames.append([c, word if c == "(" and last == "a" else None, None, len(out), None])
             elif c in ")]}":
                 if frames:
-                    frames.pop()
+                    bracket, callee, _, first, behind_for = frames.pop()
+                    if behind_for is not None:
+                        detours.append((behind_for, len(out)))
+                    # What is done to the whole: `[...][0]`, `{...}.get(k)`, `(a if b else c) + n`. Behind a list, a `+` adds a list.
+                    # Outside every bracket the statement ends with its line, and a `[` on the next one begins another.
+                    after = _next(text, i + 1, end="" if frames else "\n")
+                    if after in (("[", ".", "*", "+", "%") if bracket == "(" and callee is None else ("[", ".")):
+                        detours.append((first, len(out)))
             elif c == "," and frames:
                 frames[-1][2] = None
             elif c == "=" and last == "a" and frames and text[i + 1:i + 2] != "=":
                 frames[-1][2] = word
             last, word = c, ""
             i += 1
+    for first, end in detours:
+        out[first:end] = [(value, True, known, line) for value, _, known, line in out[first:end]]
     return out
 
 

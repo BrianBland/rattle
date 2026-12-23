@@ -429,6 +429,38 @@ class Joined(OtherWays):
             text = f"def m(n):\n    return {spelling}\n"
             self.assertTrue(self.labels({"rattle/bazel/m.bzl": text})("benchmarks/rust/x.py"), spelling)
 
+    # Each of them is `//:bench/x.py` when `n` is `ch/x.py`, `m` is `x` and `b` is `:bench/x.py`.
+    BEHIND_FOR = ('[f % m for f in ["//:bench/%s.py"]]', '[r + b for r in ["//"]]', '[r + b for r in ("//", )]', '[f.format(m) for f in ["//:bench/{}.py"]]',
+                  '[p + n for p in ["//:ben"]]', '[p + q for p in ["//:ben"] for q in [n]]', '[p + n for p in {"//:ben": 1}]',
+                  '[p + n for p in [q for q in ["//:ben"]]]', '[p + n for p in ["//:ben"] if p]')
+    INDEXED = ('[["//:ben"][0] + n]', '[["a", "//:ben"][1] + n]', '[{"k": "//:ben"}["k"] + n]', '[{"k": "//:ben"}.get("k") + n]', '[("//:ben", "a")[0] + n]',
+               '[(["//:ben"] + ["a"])[0] + n]', '[["//:ben"] [0] + n]', '[["//:ben"] # a word\n[0] + n]')
+    WHOLE = ('[("//:ben" if n else "//:x") + n]', '[("//:x" if not n else "//:ben") + n]')
+    INTO_A_FORMAT = ('["%s.py" % "//:bench/x"]', '["%s/x.py" % "//:bench"]')
+
+    def test_a_label_that_reaches_other_text_by_a_detour_is_in_doubt(self):
+        scope = {"n": "ch/x.py", "m": "x", "b": ":bench/x.py"}
+        for kind in ("BEHIND_FOR", "INDEXED", "WHOLE", "INTO_A_FORMAT"):
+            for spelling in getattr(self, kind):
+                with self.subTest(kind, spelling=spelling):
+                    self.assertEqual(eval(spelling, dict(scope)), ["//:bench/x.py"], "the example is wrong")
+                    self.assertTrue(U.in_doubt(f"filegroup(name = 't', srcs = {spelling})\n"))
+                    self.assertTrue(U.in_doubt(f"def f(n, m, b):\n    native.filegroup(name = 't', srcs = {spelling})\n"))
+
+    def test_a_format_that_is_given_plainly_is_in_doubt(self):
+        for text in ('m(srcs = ["//:bench/%s.py"])\n', 'm(srcs = ["//:bench/{}.py"])\n', 'm(data = "//:{x}")\n'):
+            self.assertTrue(U.in_doubt(text), text)
+
+    def test_a_complete_label_beside_a_comprehension_or_an_index_reads_its_own_file_only(self):
+        for text in ('[filegroup(name = n, srcs = ["//:bench/x.py"]) for n in ["a", "b"]]\n',
+                     'filegroup(name = "t", srcs = ["//:bench/x.py"])\n\n[f(name = n) for n in ["a"]]\n',
+                     'filegroup(name = "t", srcs = ["//:bench/x.py"] + glob(["a/*"]))\n',
+                     'filegroup(name = "t", srcs = ["//:bench/x.py"] + [":" + n for n in ["a"]])\n',
+                     'filegroup(name = NAMES[0], srcs = ["//:bench/x.py"], tags = ["a"][0:1])\n',
+                     'f(data = select({"//cond:a": ["//:bench/x.py"], "//conditions:default": []}) + ["a"])\n'):
+            self.assertFalse(U.in_doubt(text), text)
+            self.assertEqual(U.plain_labels(text), ["bench/x.py"], text)
+
     def test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt(self):
         for text in ('prefix = "//:ben"\n', 'def f():\n    return "//:bench"\n', 'x = helper("//:bench/x.py")\n', 'x = {"k": "//:bench"}\n',
                      'X = ["//:bench/x.py"]\n', 'f(a = g("@rattle//:bench/x.py"))\n'):
@@ -467,7 +499,7 @@ class Joined(OtherWays):
                     parts.append(f"v{k}")
                 else:
                     parts.append(f'"{piece}"')
-            how = rng.choice(("+", "%", "format", "join", "paren"))
+            how = rng.choice(("+", "%", "format", "join", "paren", "for", "index"))
             if how == "+":
                 expr = " + ".join(parts)
             elif how == "%":
@@ -476,6 +508,10 @@ class Joined(OtherWays):
                 expr = '"' + "{}" * len(parts) + '".format(' + ", ".join(parts) + ")"
             elif how == "join":
                 expr = '"".join([' + ", ".join(parts) + "])"
+            elif how == "for":
+                expr = "[" + " + ".join(["p"] + parts[1:]) + f" for p in [{parts[0]}]][0]"
+            elif how == "index":
+                expr = " + ".join([f"[{parts[0]}][0]"] + parts[1:])
             else:
                 expr = "(" + " + ".join(parts) + ")"
             scope = {}

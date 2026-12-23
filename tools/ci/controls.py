@@ -901,14 +901,27 @@ CONTROLS = [
      'test_unread', ('test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt',
                        'test_what_a_random_spelling_reads_is_never_called_unread')),
     # A label that is followed by `+`, `%`, `.format` or an index is taken for a complete one.
-    ('tools/ci/unread.py', 'joined = after in ("+", "%", ".", "[", "*")', 'joined = False',
+    ('tools/ci/unread.py', 'joined = after in ("+", "%", ".", "[", "*") or ', 'joined = ',
      'test_unread', ('test_a_label_put_together_in_a_build_file_makes_every_file_read',
                        'test_a_label_put_together_in_a_bzl_file_makes_every_file_read',
                        'test_what_a_random_spelling_reads_is_never_called_unread')),
     # The brackets that close behind a literal hide what follows them.
-    ('tools/ci/unread.py', 'text[k].isspace() or text[k] in "#)"', 'text[k].isspace() or text[k] == "#"',
+    ('tools/ci/unread.py', 'after = _next(text, i, ")")', 'after = _next(text, i)',
      'test_unread', ('test_a_label_put_together_in_a_build_file_makes_every_file_read',
                        'test_a_label_put_together_in_a_bzl_file_makes_every_file_read')),
+    # A label that reaches other text by a detour is taken for a complete one: it is put into a format, it is one itself, it stands behind
+    # the `for` of a comprehension, or in a bracket that is indexed. And a new statement on the next line is no index.
+    ('tools/ci/unread.py', 'or last == "%" or', 'or',
+     'test_unread', 'test_a_label_that_reaches_other_text_by_a_detour_is_in_doubt'),
+    ('tools/ci/unread.py', ' or "%" in value or "{" in value', '',
+     'test_unread', 'test_a_format_that_is_given_plainly_is_in_doubt'),
+    ('tools/ci/unread.py', '                        detours.append((behind_for, len(out)))', '                        pass',
+     'test_unread', 'test_a_label_that_reaches_other_text_by_a_detour_is_in_doubt'),
+    ('tools/ci/unread.py', '                        detours.append((first, len(out)))', '                        pass',
+     'test_unread', ('test_a_label_that_reaches_other_text_by_a_detour_is_in_doubt',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    ('tools/ci/unread.py', 'end="" if frames else "\\n"', 'end=""',
+     'test_unread', 'test_a_complete_label_beside_a_comprehension_or_an_index_reads_its_own_file_only'),
     # A site of the tree that was read is no longer exempt, or every repository name counts as a piece of a label of the root package.
     ('tools/ci/unread.py', 'if line in EXEMPT.get(path, ()):', 'if False:',
      'test_unread', ('test_the_sites_of_the_tree_that_were_read_are_not_in_doubt_and_a_new_one_is')),
