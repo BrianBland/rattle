@@ -56,7 +56,7 @@ build/bank
 
 ## Building from source
 
-Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. One run in this project took 2 h 28 min on 16 cores ([the record](docs/bootstrap-linux.md)). You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
+Bootstrapping the compiler took 2 h 15 min on 16 hardware threads, with a peak of 28 GB of memory (including the page cache) and 8 GB of disk; allow 32 GiB of memory. The stages and the comparison of the result with the published package are in [the record](docs/bootstrap-linux.md). You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
 
 ```sh
 (cd ../antt && rustup target add x86_64-unknown-linux-musl)
