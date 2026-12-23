@@ -14,7 +14,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle init [PATH]      start a package in the folder you are in
   cargo rattle build            build the package with its dependencies (no proofs)
   cargo rattle run [-- ARGS]    build the program and run it
-  cargo rattle prove            prove the package with the compiler package's proof kit
+  cargo rattle prove            prove the package with the compiler package's proof kit (Linux only)
   cargo rattle check            check the package and make no program
   cargo rattle clean            remove target/
   cargo rattle pack [FOLDER]    make NAME-VERSION.zip from a folder; print its sha256
@@ -6707,7 +6707,9 @@ def status_report(project, target, everything=False, compiler=None):
             continue
         below = closure(name)
         needs = [a for a in assumptions if a["crate"] in below]
-        if blocked(name):
+        if IS_WINDOWS:  # `prove` refuses here, so no reason may send the reader to it
+            state, why = "unproved", "not proved here: proofs need Linux (nothing models Windows)"
+        elif blocked(name):
             state, why = "unproved", blocked(name)
         elif name in covered:
             why = "covered by the verdict of %s" % ", ".join("`%s`" % p for p in sorted(covered[name]))
@@ -7118,13 +7120,13 @@ class ProveCrate:
 
 class Prove:
     def __init__(self, args):
+        if IS_WINDOWS:  # first, so that no one is asked for a package or a compiler to no end
+            die("`prove` is for Linux only: nothing models Windows, so nothing there is proved")
         self.args = args
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
         self.project = load_project(args)
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
-        if self.compiler.windows:
-            die("`prove` is for Linux only: nothing models Windows, so nothing there is proved")
         if getattr(args, "release", False):
             die("--release makes no difference to a proof; leave it out")
         say("Checking", "the proof kit of %s" % self.compiler.exe.parent, self.quiet)
@@ -8849,7 +8851,7 @@ def main():
     p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser(
-        "prove", help="prove the package: its contracts, with the compiler package's proof kit",
+        "prove", help="prove the package: its contracts, with the compiler package's proof kit (Linux only)",
         description="Check the contracts and proofs of the package and of the crates it needs, in "
                     "the right order, with the steps that the Bazel rules run, and the standard "
                     "library's results from the proof kit (the `prove/` folder of the compiler "
