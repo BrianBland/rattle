@@ -582,7 +582,7 @@ fn request_of(headers: Vec<Header>) -> Result<(Request, Option<usize>), Bad> {
         return Err(Bad::Malformed);
     }
     let host = authority.or(hosts.pop());
-    if host.as_ref().is_some_and(|host| !is_host(host.as_bytes())) {
+    if host.as_ref().is_some_and(|host| !http::request::is_host_value(host.as_bytes())) {
         return Err(Bad::Malformed);
     }
     if fields.len() + cookies.len() + 1 > MAX_HEADERS {
@@ -600,11 +600,4 @@ fn request_of(headers: Vec<Header>) -> Result<(Request, Option<usize>), Bad> {
         None => (path, None),
     };
     Ok((Request { method, path, query, version: (1, 1), headers: all }, declared))
-}
-
-/// A host with an optional port, in the characters of a name, an address or
-/// a bracketed IPv6 address: no `@`, blank, `,`, `;`, `\` or `%`, which host
-/// confusion needs (RFC 9112 section 3.2 and `http::request`).
-fn is_host(host: &[u8]) -> bool {
-    host.iter().all(|b| b.is_ascii_alphanumeric() || b"-._~:[]".contains(b))
 }
