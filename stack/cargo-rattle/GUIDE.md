@@ -90,7 +90,7 @@ pub fn add(a: u32, b: u32) -> u32 {
 
 The rules that `pack` and the index apply, so that you meet them here and not later:
 
-- **A name** is lowercase letters, digits, `-` and `_`, and starts with a letter: `tiny` or `tiny-text`, not `Tiny`. In code each `-` is a `_`: the crate of `tiny-text` is `tiny_text`. So `tiny-text` and `tiny_text` are one name, and a program can use only one of them. The index wants 3 to 32 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
+- **A name** is lowercase letters, digits, `-` and `_`, and starts with a letter: `tiny` or `tiny-text`, not `Tiny`. In code each `-` is a `_`: the crate of `tiny-text` is `tiny_text`. So `tiny-text` and `tiny_text` are one name, and a program can use only one of them. The index wants 3 to 64 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
 - **A version** is three numbers, like `0.1.0`.
 - **Crates are named after the package**: `tiny`, or `tiny_` and more. A crate is known by its name alone, so two packages cannot share one.
 - **Only some files are seen.** Below each crate's `src/`, `specs/`, `lemmas/` and `proofs/`, the build sees `.rt`, `.rs` and `.antt` files. A build file (`BUILD.bazel`, a `.bzl` file) or a symbolic link there is an error, and `pack` leaves build files out. The build writes its own.
