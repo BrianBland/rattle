@@ -109,25 +109,27 @@ impl GHash {
         let b = load(block);
         self.y = mul([self.y[0] ^ b[0], self.y[1] ^ b[1]], self.h);
     }
+
+    /// All of `data`, the last block padded with zeros if it is short. GCM pads the additional data
+    /// and the ciphertext each on its own (SP 800-38D section 7.1), so this is called once for each.
+    pub fn update_padded(&mut self, data: &[u8]) {
+        let mut i = 0;
+        while data.len() - i >= 16 {
+            let mut block = [0u8; 16];
+            block.copy_from_slice(&data[i..i + 16]);
+            self.update_block(&block);
+            i += 16;
+        }
+        if i < data.len() {
+            let mut last = [0u8; 16];
+            last[..data.len() - i].copy_from_slice(&data[i..]);
+            self.update_block(&last);
+        }
+    }
 }
 // END gcm/src/ghash.rt
 
 impl GHash {
-    /// All of `data`, the last block padded with zeros if it is short. GCM pads the additional data
-    /// and the ciphertext each on its own (SP 800-38D section 7.1), so this is called once for each.
-    pub fn update_padded(&mut self, data: &[u8]) {
-        let mut chunks = data.chunks_exact(16);
-        for chunk in &mut chunks {
-            self.update_block(chunk.try_into().unwrap());
-        }
-        let rest = chunks.remainder();
-        if !rest.is_empty() {
-            let mut last = [0u8; 16];
-            last[..rest.len()].copy_from_slice(rest);
-            self.update_block(&last);
-        }
-    }
-
     /// The last block, the two lengths in bits as 64-bit big-endian numbers, additional data first,
     /// and the hash. The lengths are in bytes here and must be below 2^61.
     pub fn finish(mut self, aad_len: u64, text_len: u64) -> [u8; 16] {

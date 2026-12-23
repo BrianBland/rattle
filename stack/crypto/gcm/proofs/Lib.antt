@@ -9,9 +9,10 @@ pub mod Clmul
 pub mod Mul
 pub mod Bytes
 pub mod State
+pub mod Padded
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -20,17 +21,18 @@ from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
 from Rattle.gcm.specs use be_num, block_of_words, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Padded use run-end-full, run-end-tail, run-step
 from Rattle.gcm.crate.proofs.State use Q-zero, bow-items, bow-lt, bow-wob, mulh-lt, step-words
 from Rattle.gcm.crate.proofs.Mul use Q
 from Prim.Native.Nat use bit_xor
 from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from native.List use drop, get_or, length, take
+from native.List use drop, drop-replicate, get_or, length, replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.gcm.crate.proofs.Mul use Cm, CwOf, CwOf-congr, bw, isitem, mul-final, mul-hi, mul-lo
-from RattleGenerated.Prelude use ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from RattleGenerated.Prelude use inl, inr, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 
 pub ruleset default_tactic = (auto)
 
@@ -172,3 +174,31 @@ ghash-impl-GHash-update_block-returns known =
       ∙ bow-wob _ (mulh-lt _ _ (bow-lt (bit_xor y0 b0 ∷ bit_xor y1 b1 ∷ [])) (bow-lt fh)) in
     known.end-self ∙ ap₂ (λ a b. (a, b)) (sym o0)
       (m ∙ ap₂ mulh (bx ∙ ap (λ t. bit_xor t (be_num known.args.block.now)) (sym o1)) (sym o0))
+
+pub ghash-impl-GHash-update_padded-loop-data-preserved {𝓁} : ghash-impl-GHash-update_padded-loop-data-preserved-goal {𝓁}
+ghash-impl-GHash-update_padded-loop-data-preserved known =
+    let inv = known.loop-data.invariant in
+    let fits = known.checked_subslice.ensures.fits in
+    let b = known.copy_from_slice.ensures.value ∙ known.checked_subslice.ensures.picks in
+    ( omega only (known.i.is, inv.0)
+    , omega only (known.i.is, fits.1)
+    , run-step _ _ _ _ _ _ _ _ inv.0 fits.1 known.i.is inv.2 known.update_block.ensures.value b )
+
+pub ghash-impl-GHash-update_padded-returns {𝓁} : ghash-impl-GHash-update_padded-returns-goal {𝓁}
+ghash-impl-GHash-update_padded-returns known =
+    let inv = known.loop-data.invariant in
+    let n1 = known.len.ensures.value in
+    let n2 = known.len-2.ensures.value in
+    elim known.if-i-len.branch [
+      inl way ↦
+        let n3 = way.len-then-i-len.ensures.value in
+        let mid : way.checked_subslice-then-i-len.result.new ≡ drop known.loop-data.i known.args.data.now =
+          way.copy_from_slice-then-i-len.ensures.value ∙ way.checked_subslice-then-i-len-2.ensures.picks in
+        let tl : drop (way.len-then-i-len.result - known.loop-data.i) (replicate 16 0)
+            ≡ replicate (16 - (length known.args.data.now - known.loop-data.i)) 0 =
+          drop-replicate _ 16 0 ∙ ap (λ k. replicate (16 - k) 0) (omega only (n3, n1)) in
+        let hb = way.checked_subslice-then-i-len.ensures.picks.1 ∙ ap₂ ◌++◌ mid tl in
+        run-end-tail _ _ _ _ _ _ _ inv.0 (omega only (way.if-i-len.is, n2)) (omega only (known.loop-data-test.is, n1))
+          inv.2 way.update_block-then-i-len.ensures.value hb
+    | inr way ↦
+        way.end-self ∙ run-end-full _ _ _ _ _ inv.0 inv.1 (omega only (way.if-i-len.is, n2)) inv.2 ]

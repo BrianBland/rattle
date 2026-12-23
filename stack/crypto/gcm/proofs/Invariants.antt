@@ -1,0 +1,20 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌≤◌
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+from Rattle.gcm.crate.given use ghash-impl-GHash-update_padded-given
+from Rattle.gcm.specs use ghash_run, zero_pad
+from native.List use length
+
+-- `update_padded`: after the blocks before `i`, the state is that of the same number of blocks of the padded data.
+abbrev pub ghash-impl-GHash-update_padded {𝓁} : ghash-impl-GHash-update_padded-given {𝓁, _}
+ghash-impl-GHash-update_padded = record {
+  loop-data = λ now. (now.i % 16 ≡ 0) × (now.i ≤ length now.args.data.now)
+    × (now.self.old ≡ (now.args.self.old.0, ghash_run now.args.self.old.0 now.args.self.old.1
+        (now.args.data.now ++ zero_pad now.args.data.now) (now.i / 16)));
+}

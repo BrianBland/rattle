@@ -442,7 +442,7 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **Block counter 0 is the key's.** `seal` starts the data at block 1, as 2.8 says, and the limit of 2^38 − 64
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
-- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). Of the code, `reverse_bits`, `clmul_low`, `clmul`, `mul`, `load`, `store`, `GHash::new` and `GHash::update_block` of `ghash.rs` are proved against it, and nothing else of AES-GCM yet. Nothing here is proved about constant time.
+- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). Of the code, `reverse_bits`, `clmul_low`, `clmul`, `mul`, `load`, `store`, `GHash::new`, `GHash::update_block` and `GHash::update_padded` of `ghash.rs` are proved against it, and nothing else of AES-GCM yet. Nothing here is proved about constant time.
 - **What has no crate with a `BUILD.bazel` of its own** (AES, X25519, RSA, the curves, SHA-1) is not proved, and neither is the rest of GHASH. The TLS 1.3 key schedule and record layer are, in the next section.
 
 ## The TLS 1.3 key schedule is proved

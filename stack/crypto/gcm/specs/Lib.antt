@@ -228,6 +228,12 @@ ghash_blocks h x (suc i) = mulh (bit_xor (ghash_blocks h x i) (be_num (block x i
 abbrev pub ghash_step : (h y x : ℕ) → ℕ
 ghash_step h y x = mulh (bit_xor y x) h
 
+-- The state after the first i blocks of `x`, which has whole blocks, when the state before them is `y`: the steps of 6.4 from
+-- Y_0 = y.
+abbrev pub ghash_run : (h y : ℕ) (x : List ℕ) → ℕ → ℕ
+ghash_run h y x zero = y
+ghash_run h y x (suc i) = ghash_step h (ghash_run h y x i) (be_num (block x i))
+
 -- `count` bytes of 0.
 abbrev pub zeros : ℕ → List ℕ
 zeros zero = []
