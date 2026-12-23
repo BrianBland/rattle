@@ -173,6 +173,13 @@ itself, and what it leads to is left alone. These are the person's own choice an
 folder named with `--target-dir` (or `vendor --out`, `new`, `init`, `pack`'s output and the `install` root), since the person
 named it. `test` and `install` have no target folder.
 
+**A library as a shared object.** `build --lib --shared` also links each library into `target/debug/libNAME.so`
+(`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
+do under Bazel: `imports`, the C compiler with `-shared -fPIC -Wl,-z,nodelete` and `-lc`, then `link --unproved --image`.
+It needs a C compiler and Linux. The library marks a `#[global_allocator]` if it uses `std`'s heap. No verdict covers
+the file, and it has no bounds or overflow checks of its own, so the build says so. See
+[`rattle/examples/from-rust`](../../rattle/examples/from-rust/README.md), which calls one from a Cargo project.
+
 **A program that calls the C library** (an `unsafe extern "C"` block, as `getpid` or `__errno_location`)
 cannot be linked by the compiler alone: it needs an image, a program with the C library in it, which the
 Bazel rules make with the system's linker. `build` and `run` do the same steps when `cc`, `gcc` or
