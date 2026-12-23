@@ -75,7 +75,7 @@ lessons:
     prevention: After merging compiler changes, run the native self-host build on Apple Silicon and require stages 3 and 4 to match byte for byte.
     guards: [rattle/bootstrap/macos/build_rattle.py self-host]
   advisory-lanes-on-every-pull-request:
-    cause: The upstream workflow ran the Linux ARM64 and Windows builds on every pull request that touched AnTT. Those jobs filled the queue and delayed required checks.
+    cause: Running Linux ARM64 and Windows builds on every AnTT pull request delayed required checks upstream. The imported Mac port applied this lesson in dde506eac to limit its macOS runs.
     prevention: Run the platform workflow on pull requests that change the workflow itself. For scheduled builds, skip a commit that already passed.
     guards: [.github/workflows/platforms.yml pull_request paths, tools/ci/test_lanes.py]
   vm-core-dump-in-checkout:
