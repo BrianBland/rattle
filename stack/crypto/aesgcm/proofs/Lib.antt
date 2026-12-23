@@ -14,6 +14,12 @@ from std.Bool use cond, true
 from std.List use List
 from Rattle.aesgcm.specs use gcm_seal, key_ok
 from Rattle.aesgcm.crate.needs use aesgcm-impl-Aes128Gcm-seal_in_place-seal_in_place-requires-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_text-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_aad-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed-goal
+from Rattle.aesgcm.specs use is_ok, max_aad, max_plaintext, payload
+from Rattle.aesgcm.crate.needs use aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_text-goal, aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_aad-goal, aesgcm-impl-Aes128Gcm-seal-returns-clause-sealed-goal
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from RattleGenerated.Prelude use [], false, true, ◌++◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, List, drop, take
+from std.Logic use inl, inr
+from std.Path use subst
 
 pub aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result {𝓁} : aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal {𝓁}
 aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result known =
@@ -45,3 +51,41 @@ aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed known =
     λ h1 h2.
     let r = known.seal_in_place.ensures.sealed h1 h2 in
     (r.0, r.1 ∙ ap (λ k. gcm_seal k known.args.nonce.now known.args.aad.now known.args.buf.old) (sym known.fields_of-self.is))
+
+
+pub aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_text {𝓁} : aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_text-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_text known =
+    λ big.
+    let pt = known.args.plaintext.now in
+    let b1 : known.borrow-extend_from_slice.new ≡ pt =
+        equal_appends known.extend_from_slice.ensures.value ∙ ap (λ x. x ++ pt) known.with_capacity-buf.ensures.value in
+    let sl = known.seal_in_place.ensures.refused_text (omega only (big, ap (λ x. length x) b1)) in
+    elim known.match-seal_in_place.branch [
+      | inl way ↦ let bad : true ≡ false = subst (λ x. is_ok x ≡ false) way.in-Ok.is sl.0 in absurd (cc bad)
+      | inr way ↦ rw way.value-is refl
+    ]
+
+pub aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_aad {𝓁} : aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_aad-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal-returns-clause-refused_aad known =
+    λ big.
+    let sl = known.seal_in_place.ensures.refused_aad big in
+    elim known.match-seal_in_place.branch [
+      | inl way ↦ let bad : true ≡ false = subst (λ x. is_ok x ≡ false) way.in-Ok.is sl.0 in absurd (cc bad)
+      | inr way ↦ rw way.value-is refl
+    ]
+
+pub aesgcm-impl-Aes128Gcm-seal-returns-clause-sealed {𝓁} : aesgcm-impl-Aes128Gcm-seal-returns-clause-sealed-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal-returns-clause-sealed known =
+    λ small small2.
+    let pt = known.args.plaintext.now in
+    let b1 : known.borrow-extend_from_slice.new ≡ pt =
+        equal_appends known.extend_from_slice.ensures.value ∙ ap (λ x. x ++ pt) known.with_capacity-buf.ensures.value in
+    let sl = known.seal_in_place.ensures.sealed (omega only (small, ap (λ x. length x) b1)) small2 in
+    elim known.match-seal_in_place.branch [
+      | inl way ↦
+          rw way.value-is
+            ( refl, sl.1 ∙ ap (λ x. gcm_seal known.args.self.now known.args.nonce.now known.args.aad.now x) b1 )
+      | inr way ↦
+          let bad : false ≡ true = subst (λ x. is_ok x ≡ true) way.in-Err.is sl.0 in
+          absurd (cc bad)
+    ]

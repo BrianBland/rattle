@@ -197,19 +197,20 @@ impl Aes128Gcm {
     pub fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
         self.gcm.seal_in_place(nonce, aad, buf)
     }
+    /// Encrypts `plaintext` and returns `ciphertext || tag`.
+    pub fn seal(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut buf = Vec::with_capacity(plaintext.len() + TAG_LEN);
+        buf.extend_from_slice(plaintext);
+        match self.seal_in_place(nonce, aad, &mut buf) {
+            Ok(()) => Ok(buf),
+            Err(e) => Err(e),
+        }
+    }
 }
 // END aesgcm/src/aesgcm.rt
 
 // The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
 impl Aes128Gcm {
-    /// Encrypts `plaintext` and returns `ciphertext || tag`.
-    pub fn seal(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
-        let mut buf = Vec::with_capacity(plaintext.len() + TAG_LEN);
-        buf.extend_from_slice(plaintext);
-        self.seal_in_place(nonce, aad, &mut buf)?;
-        Ok(buf)
-    }
-
     /// Checks the tag of the `ciphertext || tag` in `buf`; only if it is right, decrypts,
     /// removes the tag and leaves the plaintext in `buf`. On any error `buf` is exactly as it
     /// was: the ciphertext is never decrypted.

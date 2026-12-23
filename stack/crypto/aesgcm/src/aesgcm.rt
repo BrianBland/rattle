@@ -49,4 +49,21 @@ impl Aes128Gcm {
     {
         self.gcm.seal_in_place(nonce, aad, buf)
     }
+    /// Encrypts `plaintext` and returns `ciphertext || tag`.
+    pub fn seal(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error>
+        ensures refused_text { specs.max_plaintext < length plaintext.now → specs.is_ok result ≡ false }
+        ensures refused_aad { specs.max_aad < length aad.now → specs.is_ok result ≡ false }
+        ensures sealed {
+            length plaintext.now ≤ specs.max_plaintext → length aad.now ≤ specs.max_aad →
+                (specs.is_ok result ≡ true)
+                    × (specs.payload result ≡ specs.gcm_seal self.now nonce.now aad.now plaintext.now)
+        }
+    {
+        let mut buf = Vec::with_capacity(plaintext.len() + TAG_LEN);
+        buf.extend_from_slice(plaintext);
+        match self.seal_in_place(nonce, aad, &mut buf) {
+            Ok(()) => Ok(buf),
+            Err(e) => Err(e),
+        }
+    }
 }
