@@ -4,7 +4,8 @@
 # What this trusts: the compiler that builds the tree is the one that the last run on main stored (see below), else the
 # seed (a release asset, checked by its sha256 from tools/ci/compiler.json); and the tree. The
 # result is a compiler that no theorem covers, like every build of it. A run on main (`save: true`) also stores it in the
-# cache, where pull requests read it and no pull request can write it.
+# cache, under a key that holds the hash of the trees it was built from (tools/ci/compiler.py key), where pull requests
+# read it by that exact key and no pull request can write it.
 name: compiler
 description: Builds rattle/build/rattle from the tree with the pinned seed and uploads it for the later jobs of the run.
 inputs:
@@ -91,11 +92,18 @@ runs:
         path: ${{ runner.temp }}/compiler/rattle
         retention-days: 1
         if-no-files-found: error
+    - name: The key of this compiler, made of the trees it was built from (the one a pull request asks for)
+      id: key
+      if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}
+      shell: bash
+      env:
+        TOOLS: ${{ steps.pick.outputs.dir }}
+      run: echo "key=$(python3 -B "$TOOLS/tools/ci/compiler.py" key --rev HEAD --root .)" >> "$GITHUB_OUTPUT"
     - if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/compiler
-        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}
+        key: ${{ steps.key.outputs.key }}
     - if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.seedcache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

@@ -34,6 +34,14 @@ BUGS = [
      "p.loc.place (v >>> (8 * p.offset))", "p.loc.place v", MEMORY),
     ("an instruction with LOCK stores what it read", "Insn/ReadWrite.lean",
      "lockedRmw (← locateLocked a (n / 8)) f", "lockedRmw (← locateLocked a (n / 8)) id", "_lock"),
+    ("DIV and IDIV cut off a quotient that does not fit", "Insn/General/Arithmetic.lean",
+     "raiseIf (b.toNat == 0 || sign.overflows size.bits quotient)", "raiseIf (b.toNat == 0)", "div_"),
+    ("DIV and IDIV refuse the lowest quotient that fits", "Insn/General/Arithmetic.lean",
+     "sign.overflows size.bits quotient)", "sign.overflows size.bits quotient || sign.overflows size.bits (quotient - 1))",
+     "div_"),
+    ("the remainder of IDIV has the sign of the divisor", "Insn/General/Arithmetic.lean",
+     "negateIf (sign.negative a) (dividend % divisor)", "negateIf (sign.negative b) (dividend % divisor)", "idiv_"),
+    ("a division raises #UD", "State/Interrupt.lean", ".divideError => 0#8", ".divideError => 6#8", "div_"),
 ]
 
 

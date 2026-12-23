@@ -6,8 +6,8 @@
     compare.py [--count N] [--seed S] [--form NAME ...] [--chip CHIP] [--cc CC] [--oracle PATH] [--show K] [--list]
 
 For each form (a mnemonic with an operand shape, say `add_rr`) it makes N random cases from the seed,
-runs them on both, and compares the six status flags, 15 registers and 32 bytes of memory. It asks the
-model twice:
+runs them on both, and compares the exception, the six status flags, 15 registers and 32 bytes of memory.
+It asks the model twice:
 - held to the manual of the processor's vendor. A flag that this leaves open may have either value, and
   the report counts those by form;
 - held to the processor's own family, if it is one that the model describes. This leaves nothing open.
@@ -361,6 +361,40 @@ one_operand("mul", 0xF6, 4, locks=False)
 one_operand("imul", 0xF6, 5, locks=False)
 
 
+def divide(mnemonic, digit, signed):
+    """The quotient is any that fits or one around the limits, so that some cases fault by one. A divisor that
+    shares a register with the dividend, itself or by its address, leaves both as they come."""
+    def dividend(size, divisor):
+        top = 1 << size
+        low, high = (-top // 2, top // 2) if signed else (0, top)
+        if signed:
+            divisor -= (divisor >> size - 1) << size
+        quotient = rnd.choice([low + number(size), low + number(size), number(size - 1), low, high - 1, high,
+                               low - signed])
+        rest = rnd.choice([0, abs(divisor) - 1, rnd.randrange(abs(divisor))])
+        negative = quotient * divisor < 0 or signed and not quotient and rnd.random() < .5
+        return quotient * divisor + (-rest if negative else rest)
+
+    def for_place(place):
+        def make(size):
+            regs = registers()
+            a = place(regs, size)
+            divisor = a.get(regs)
+            used = {a.number} if isinstance(a, Reg) else {a.base, a.index}
+            if divisor and not used & ({0} if size == 8 else {0, 2}):
+                value = dividend(size, divisor)
+                Reg(0, size).put(regs, value)
+                (Reg(0, 8, high=True) if size == 8 else Reg(2, size)).put(regs, value >> size)
+            return encode(size, bytes([0xF6 + (size > 8)]), a, digit), f"{mnemonic} {a}", regs
+        return make
+    form(mnemonic + "_r", for_place(in_register))
+    form(mnemonic + "_m", for_place(in_memory))
+
+
+divide("div", 6, signed=False)
+divide("idiv", 7, signed=True)
+
+
 def imul_rr(size):
     size = max(size, 16)
     regs, (a, b) = registers(), pick(size, 2)
@@ -408,7 +442,7 @@ def run(command, cases):
 
 
 def on_processor(cc, cases):
-    """The name of the processor, and for each case the flags, the registers and the memory after it."""
+    """The name of the processor, and for each case the exception and then the flags, the registers and the memory."""
     with tempfile.TemporaryDirectory() as folder:
         r = run([build(cc, folder)], cases)
     lines = r.stdout.splitlines()
@@ -417,7 +451,7 @@ def on_processor(cc, cases):
         case = f"{cases[at].code.hex()}  {cases[at].text}" if 0 <= at < len(cases) else "none"
         raise HarnessError(f"the processor stopped after {max(at, 0)} of {len(cases)} cases, status {r.returncode}; "
                            f"the next was {case}\n{r.stderr[-500:]}")
-    return lines[0], [[int(x, 16) for x in line.split()] for line in lines[1:]]
+    return lines[0], [(line.split()[0], [int(x, 16) for x in line.split()[1:]]) for line in lines[1:]]
 
 
 def held_to(oracle, processor, chip):
@@ -433,7 +467,8 @@ def held_to(oracle, processor, chip):
 
 
 def on_model(oracle, name, cases):
-    """For each case the bits that are 1 in every outcome and those that are in some, or why there is no answer."""
+    """For each case the exception, the bits that are 1 in every outcome and those that are in some, or why there is
+    no answer."""
     r = run([oracle, name], cases)
     lines = r.stdout.splitlines()
     if r.returncode or len(lines) != len(cases):
@@ -444,11 +479,12 @@ def on_model(oracle, name, cases):
         if line.startswith("! "):
             answers.append(line[2:])
             continue
-        x = [int(x, 16) for x in line.split()]
+        exception, *x = line.split()
+        x = [int(n, 16) for n in x]
         half = 1 + 16 + WORDS
         if len(x) != 2 * half:
             raise HarnessError(f"the model gave {len(x)} numbers in place of {2 * half}: {line[:200]}")
-        answers.append((x[:half], x[half:]))
+        answers.append((exception, x[:half], x[half:]))
     return answers
 
 
@@ -456,9 +492,10 @@ def differences(real, answer):
     """What differs, and the flags that the model leaves open."""
     if isinstance(answer, str):
         return [f"no answer: {answer}"], 0
-    every, some = answer
-    wrong = [f"{NAMES[i]}: processor {real[1 + i]:#x}, model {every[1 + i]:#x}" + (" (or more)" if every[1 + i] != some[1 + i] else "")
-             for i in COMPARED if not real[1 + i] == every[1 + i] == some[1 + i]]
+    (raised, real), (expected, every, some) = real, answer
+    wrong = [f"exception: processor {raised}, model {expected}"] * (raised != expected)
+    wrong += [f"{NAMES[i]}: processor {real[1 + i]:#x}, model {every[1 + i]:#x}" + (" (or more)" if every[1 + i] != some[1 + i] else "")
+              for i in COMPARED if not real[1 + i] == every[1 + i] == some[1 + i]]
     free = every[0] ^ some[0]
     wrong += [f"{name}: processor {int(bool(real[0] & bit))}, model {int(bool(every[0] & bit))}"
               for name, bit in FLAGS.items() if not free & bit and (real[0] ^ every[0]) & bit]
@@ -473,8 +510,10 @@ def show(state):
 def report(name, forms, count, cases, real, answers, limit):
     """Prints what differs and the counts by form. The number of cases that differ."""
     bad, open_flags, shown = dict.fromkeys(forms, 0), {n: {} for n in forms}, 0
+    faults = dict.fromkeys(forms, 0)
     for c, r, m in zip(cases, real, answers, strict=True):
         wrong, free = differences(r, m)
+        faults[c.form] += r[0] != "none"
         for flag, bit in FLAGS.items():
             if free & bit:
                 open_flags[c.form][flag] = open_flags[c.form].get(flag, 0) + 1
@@ -485,14 +524,15 @@ def report(name, forms, count, cases, real, answers, limit):
             shown += 1
             print(f"DIFFERENCE from {name} in {c.form}: {c.code.hex()}  {c.text}\n  " + "\n  ".join(wrong))
             print("  before: " + show([c.flags] + c.regs))
-            print("  processor after: " + show(r))
+            print("  processor after: " + show(r[1]))
             if not isinstance(m, str):
-                print("  model after: " + show(m[0]))
+                print("  model after: " + show(m[1]))
     total = sum(bad.values())
     print(f"model of {name}: {len(cases) - total} of {len(cases)} cases agree")
     for n in forms:
         free = ", ".join(f"{k} {v}" for k, v in open_flags[n].items())
-        print(f"  {n:11} {count - bad[n]:6} agree" + (f", {bad[n]} differ" if bad[n] else "") + (f"; open: {free}" if free else ""))
+        print(f"  {n:11} {count - bad[n]:6} agree" + (f", {bad[n]} differ" if bad[n] else "")
+              + (f"; faults: {faults[n]}" if faults[n] else "") + (f"; open: {free}" if free else ""))
     return total
 
 

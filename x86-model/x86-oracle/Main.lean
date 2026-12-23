@@ -12,9 +12,10 @@ The argument says what the model is held to, as `Evidence` does. A vendor (`inte
 manual, which leaves some flags open. A chip (`zen3`) means that chip as `Chip/Standing` and `Chip/Results`
 describe it, which leaves nothing open here.
 
-The output line is `FLAGS R0 .. M3 FLAGS R0 .. M3`. The first half has the bits that are 1 in every
-outcome that the model allows, the second those that are 1 in at least one, so a bit on which they differ is
-open. How open bits depend on each other is lost. If the model has no answer, the line is `!` and why.
+The output line is `EXCEPTION FLAGS R0 .. M3 FLAGS R0 .. M3`. EXCEPTION is `none`, or the vector in decimal of the
+one that the instruction raises. The first half of the numbers has the bits that are 1 in every outcome that the
+model allows, the second those that are 1 in at least one, so a bit on which they differ is open. How open bits
+depend on each other is lost. If the model has no answer, the line is `!` and why.
 
 `x86-oracle family SIGNATURE` prints the chip that the model takes a CPUID signature for, or `none`. -/
 
@@ -89,37 +90,41 @@ def aboutPieces : Choice → Bool
   | .linesTranslatedApart | .pagesTranslatedTwice => true
   | _ => false
 
-/-- The registers and the memory at the end, for each way to answer that the profile admits. The processor's
-own function gives an undefined flag, so that a result is `free` is never taken up: `manual` tries both values
-anyway. An address is its own translation, and nothing else uses the memory, so a store lands at once. An
-instruction that asks for other memory or anything else gets no answer.
+/-- What is there at the end: the vector of the exception, if there is one, the registers and the memory. -/
+abbrev Ending := Option Nat × Regs × Contents
+
+/-- The outcomes for each way to answer that the profile admits. An exception leaves the registers as they were
+`before` the instruction, and the memory as it is by then. The processor's own function gives an undefined flag,
+so that a result is `free` is never taken up: `manual` tries both values anyway. An address is its own
+translation, and nothing else uses the memory, so a store lands at once. An instruction that asks for other memory
+or anything else gets no answer.
 
 The ways to cut an access into pieces and to order them are too many to try, so `torn` picks one of two: whole
 and in order, or as many pieces as the profile admits, the last first. A way left out here can show as a
 difference, but can't hide one. -/
-def outcomes (p : Profile) (torn : Bool) (m : Contents) : Prog Regs → Except String (List (Regs × Contents))
-  | .ret r => .ok [(r, m)]
-  | .exit (.raise _) => .error "it raises an exception"
+def outcomes (p : Profile) (before : Regs) (torn : Bool) (m : Contents) : Prog Regs → Except String (List Ending)
+  | .ret r => .ok [(none, r, m)]
+  | .exit (.raise e) => .ok [(some e.vector.toNat, before, m)]
   | .exit (.stuck _) => .error "the model makes no claim about it"
   | .exit _ => .error "it stops the processor"
   | .ask (.choice d) k => do
-    if aboutPieces d then return ← outcomes p torn m (k (if (p d).admits torn then torn else !torn))
-    let no ← if (p d).admits false then outcomes p torn m (k false) else pure []
+    if aboutPieces d then return ← outcomes p before torn m (k (if (p d).admits torn then torn else !torn))
+    let no ← if (p d).admits false then outcomes p before torn m (k false) else pure []
     let taken := (p d).admits true && !(d matches .free _ && (p d).admits false)
-    let yes ← if taken then outcomes p torn m (k true) else pure []
+    let yes ← if taken then outcomes p before torn m (k true) else pure []
     return no ++ yes
-  | .ask (.any bound) k => outcomes p torn m (k (if torn then bound else 0))
-  | .ask (.translate la _) k => outcomes p torn m (k (.ok la.toNat))
+  | .ask (.any bound) k => outcomes p before torn m (k (if torn then bound else 0))
+  | .ask (.translate la _) k => outcomes p before torn m (k (.ok la.toNat))
   | .ask (.load loc) k => do
     inWindow loc
-    outcomes p torn m (k (m.read _ loc))
+    outcomes p before torn m (k (m.read _ loc))
   | .ask (.store _ bytes) k => do
     inWindow bytes.loc
-    outcomes p torn (m.write bytes) (k ())
+    outcomes p before torn (m.write bytes) (k ())
   | .ask (.rmw _ loc f) k => do
     inWindow loc
     let old := m.read _ loc
-    outcomes p torn (m.write (loc.place (f old))) (k old)
+    outcomes p before torn (m.write (loc.place (f old))) (k old)
   | .ask _ _ => .error "it asks for more than registers and memory"
 where
   inWindow (loc : Loc) : Except String Unit :=
@@ -148,16 +153,16 @@ def words (m : Contents) : List (Bits 64) :=
 def filled (words : List (Bits 64)) : Contents :=
   words.zipIdx.foldl (fun m x => m.write (Loc.place ((window.drop (8 * x.2)).take 8) x.1)) (.const 0#8)
 
-def numbers (x : Regs × Contents) : List (Bits 64) :=
-  x.1.flags.toBits :: ((List.range 16).map fun n => x.1.gpr.get (.ofNumber n)) ++ words x.2
+def numbers (r : Regs) (m : Contents) : List (Bits 64) :=
+  r.flags.toBits :: ((List.range 16).map fun n => r.gpr.get (.ofNumber n)) ++ words m
 
 def runOn (h : Held) (code : List Byte) (r : Regs) (m : Contents) (cpu : CpuModel) :
-    Except String (List (Regs × Contents)) := do
+    Except String (List Ending) := do
   let some i := decodeBytes { cpu, mode := r.mode, apxEnabled := false, allSegments := false } code
     | .error "the model does not decode it"
   let past := { r with rip := r.rip + Bits.ofNat 64 code.length }
   let run := (i.runWithTraps r).run cpu past
-  return (← outcomes h.profile false m run) ++ (← outcomes h.profile true m run)
+  return (← outcomes h.profile r false m run) ++ (← outcomes h.profile r true m run)
 
 def answer (h : Held) (line : String) : Except String String := do
   let code :: rest := line.splitOn " " | .error "an empty line"
@@ -166,10 +171,13 @@ def answer (h : Held) (line : String) : Except String String := do
   if state.length != 20 then .error "not 16 registers and 4 numbers of memory"
   let (gpr, memory) := (state.map (Bits.ofNat 64)).splitAt 16
   let r := registers gpr (Bits.ofNat 64 flags)
-  let first :: more := (← h.cpus.mapM (runOn h code r (filled memory))).flatten.map numbers | .error "no outcome"
+  let all := (← h.cpus.mapM (runOn h code r (filled memory))).flatten
+  let exception :: others := all.map (·.1) | .error "no outcome"
+  if others.any (· != exception) then .error "it may raise an exception or not"
+  let first :: more := all.map fun x => numbers x.2.1 x.2.2 | .error "no outcome"
   let both := more.foldl (·.zipWith (· &&& ·) ·) first
   let either := more.foldl (·.zipWith (· ||| ·) ·) first
-  return " ".intercalate ((both ++ either).map hex)
+  return " ".intercalate ((exception.map toString).getD "none" :: (both ++ either).map hex)
 
 partial def loop (h : Held) (input output : IO.FS.Stream) : IO Unit := do
   let line ← input.getLine

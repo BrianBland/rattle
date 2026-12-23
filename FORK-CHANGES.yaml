@@ -12,7 +12,6 @@ rules:
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
-  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
   - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links"}
@@ -26,12 +25,6 @@ files:
   - {"path": "rattle/examples/zlib/benchmark/README.md", "change": "edited", "why": "Document the warm-up for large files (#90)"}
   - {"path": "rattle/examples/zlib/benchmark/codecs.js", "change": "edited", "why": "Read /proc/cpuinfo only when the rattle-assembly builds are asked for, so a saved report can be read on another machine"}
   - {"path": "rattle/examples/zlib/benchmark/time-batch.js", "change": "edited", "why": "Warm up even when every partner file is at least 12 MiB (#90)"}
-  - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
-  - {"path": "rattle/library/alloc/src/vec/gap.rt", "change": "edited", "why": "`neighbors_mut` says which two values it lends and what writing through them changes (#87)"}
-  - {"path": "rattle/library/core/proofs/Sequences/Slice/Lender.antt", "change": "edited", "why": "The by-hand proof of `give_back` answers its new clause (#87)"}
-  - {"path": "rattle/library/core/proofs/Unsafe/MaybeUninit.antt", "change": "edited", "why": "The by-hand proof of `as_mut_ptr` answers its new clause (#87)"}
-  - {"path": "rattle/library/core/src/mem/maybe_uninit.rt", "change": "edited", "why": "`MaybeUninit::as_mut_ptr` says that the pointer it returns is the address of its argument (#87)"}
-  - {"path": "rattle/library/core/src/slice/disjoint/lender.rt", "change": "edited", "why": "`give_back` says that the lender it returns has no pieces left (#87)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237)"}
   - {"path": "rattle/library/std/src/net/dns/settings.rt", "change": "edited", "why": "Read a nameserver's zone as its scope id instead of skipping the line (#148, #105)"}
   - {"path": "rattle/library/std/src/os/unix.rt", "change": "edited", "why": "`pub mod process;` for `ExitStatusExt` (#237)"}
@@ -1052,6 +1045,7 @@ files:
   - {"path": "rattle/compiler/backend/build/specializing/src/lib.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
   - {"path": "rattle/compiler/backend/build/specializing/src/linked.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}
+  - {"path": "rattle/reference/src/Encoding/Lang.antt", "change": "edited", "why": "The system call `getcwd`, which the compiler makes for the line tables of `-g`"}
   - {"path": "antt/crates/antt-core/src/files.rs", "change": "edited", "why": "Read a GNU archive that starts with a symbol index (anthropics/rattle#1455)"}
   - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Tests for a GNU archive's symbol index, leading or misplaced (anthropics/rattle#1455)"}
   - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "Say that an archive's leading symbol index is not read (anthropics/rattle#1455)"}
@@ -1059,6 +1053,30 @@ files:
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
   - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "`front` passes `--lossy-casts`, since `build --unproved` keeps the low bits of each `as` and the steps do so only when told"}
   - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "The steps give the executable of `build --unproved --baseline` only with `--lossy-casts` for each crate"}
+  - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/crates/antt-values/src/raw.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "Run metered work inline on WebAssembly, where no second thread can be had"}
+  - {"path": "antt/crates/antt-elab/src/artifact.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/ast.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/atomic_write.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/interface.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/message.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/session/below.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt/src/main.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt/Cargo.toml", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
+  - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
+  - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
+  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
+  - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
+  - {"path": "rattle/library/alloc/src/vec/gap.rt", "change": "edited", "why": "`neighbors_mut` says which two values it lends and what writing through them changes (#87)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Slice/Lender.antt", "change": "edited", "why": "The by-hand proof of `give_back` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/proofs/Unsafe/MaybeUninit.antt", "change": "edited", "why": "The by-hand proof of `as_mut_ptr` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/src/mem/maybe_uninit.rt", "change": "edited", "why": "`MaybeUninit::as_mut_ptr` says that the pointer it returns is the address of its argument (#87)"}
+  - {"path": "rattle/library/core/src/slice/disjoint/lender.rt", "change": "edited", "why": "`give_back` says that the lender it returns has no pieces left (#87)"}
   - {"path": "antt/crates/antt-elab/src/session/rests.rs", "change": "edited", "why": "List what a module passes on whole as the module's own axioms, in one place (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/graph.rs", "change": "edited", "why": "Settle each report's list of axioms and verdict in one place, after it is closed over what the module passes on whole (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/checking.rs", "change": "edited", "why": "Carry the modules that a loaded module passes on whole, and settle every report again when a run ends (C104)"}

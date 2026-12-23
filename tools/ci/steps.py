@@ -88,9 +88,33 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "rattle/docs/language", "-p", "test_*.py"])
     add("tests-ci", "scripts", "unit tests of the CI tools", PY + ["-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py"])
     add("tests-tasks", "scripts", "unit tests of the task bot", PY + ["-m", "unittest", "discover", "-s", "tools/tasks", "-p", "test_*.py"])
+    add("tests-bench", "scripts", "unit tests of the benchmark scripts", PY + ["-m", "unittest", "discover", "-s", "tools/bench", "-p", "test_*.py"])
     add("tests-partners", "scripts", "unit tests of the partner check", PY + ["-m", "unittest", "discover", "-s", "tools/partners", "-p", "test_*.py"])
+    add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
+        PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
+    add("tests-antt-bench", "scripts", "unit tests of AnTT's proof benchmark",
+        PY + ["-m", "unittest", "discover", "-s", "antt/bench/proofs", "-p", "test_*.py"])
+    add("tests-windows-std", "scripts", "unit tests of the comparison with Rust on Windows",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/tests/windows/std", "-p", "test_*.py"])
     add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
     return s
+
+
+# Folders with a test_*.py that no job runs, and what each needs that the machines of CI don't have.
+BY_HAND = {
+    "rattle/bootstrap/release": "a published release, and up to 4 GB of disk for it",
+    "rattle/examples/ptx": "an NVIDIA GPU",
+    "rattle/examples/pytorch": "PyTorch and NumPy",
+    "stack/ui-web": "Chrome, and rustc with its wasm target",
+}
+
+
+def forgotten_tests(paths, commands, workflows=""):
+    """The folders with a test_*.py that no step discovers, no workflow names and BY_HAND doesn't excuse."""
+    folders = {p.rpartition("/")[0] for p in paths if re.fullmatch(r"test_.*\.py", p.rpartition("/")[2])}
+    run = {cmd[i + 1] for cmd in commands for i, part in enumerate(cmd[:-1]) if part == "-s"}
+    left = folders - run - set(BY_HAND)
+    return sorted(f for f in left if not re.search(re.escape(f) + r"(?![\w-])", workflows))
 
 
 def ci_control_steps():
