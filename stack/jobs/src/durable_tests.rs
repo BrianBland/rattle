@@ -321,6 +321,8 @@ fn a_damaged_length_before_other_records_is_refused() {
 #[test]
 fn a_failed_flush_ends_the_queue() {
     let refuses_all = |q: &mut Durable, id: u64| {
+        // What it answers without a call that could say `Ok` doesn't change.
+        let (pending, dead) = (q.pending(), q.dead());
         assert!(matches!(q.enqueue("a", b"", 1), Err(Error::Io(_))));
         assert!(matches!(q.done(id), Err(Error::Io(_))));
         assert!(matches!(q.fail(id), Err(Error::Io(_))));
@@ -328,6 +330,7 @@ fn a_failed_flush_ends_the_queue() {
         assert!(matches!(q.forget(id), Err(Error::Io(_))));
         assert!(matches!(q.compact(), Err(Error::Io(_))));
         assert!(q.take().is_none(), "`take` has no error to give, so it hands out nothing");
+        assert_eq!((q.pending(), q.dead()), (pending, dead));
     };
     let dir = tempdir("failed-flush");
     let null = || std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
