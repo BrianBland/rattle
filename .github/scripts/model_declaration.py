@@ -8,7 +8,8 @@ A declaration is `Harness (model-with-version)`, for example
 
 It judges two things:
   - The PR description: when the "An LLM helped" box is ticked, the Model(s)
-    text on that line must hold at least one declaration, and only declarations.
+    text on that line must hold at least one declaration, anywhere in it; other
+    words around it are fine. A harness with a vague model (`Cursor (auto)`) is refused.
     The label may be `Model(s):`, `Models:` or `Model:`, in any case, with or without bold.
   - Each commit of the PR made on or after CUTOFF: every `Assisted-by:` trailer
     is a declaration, and a commit with a `Co-authored-by:` from an AI address
@@ -63,9 +64,70 @@ def declaration_problem(text):
     return None
 
 
-def split_declarations(text):
-    """The comma, 'and' or '+' separated parts of a Model(s) field."""
-    return [p for p in re.split(r"\s*(?:,|;|\band\b|\s\+\s)\s*(?![^()]*\))", text) if p.strip()]
+# Words in front of a parenthesis that are not a harness, and first words of a parenthesis that is not a model.
+STOP = set("a an and or but the this that these those it its is was are were be been as at by for from in into of on to with "
+           "via using use used plus then than also both each first second third last all any some "
+           "file files line lines step steps part parts commit commits issue issues pr prs round phase item "
+           "section page version number see per about around after before over under between wrote written reviewed "
+           "implemented tested checked ran run helped drafted".split())
+NOT_MODEL = set("see version step steps file files line lines commit commits issue issues pr prs test tests part parts "
+                "section page phase round item items chapter table figure no number and or the a an e.g i.e "
+                "utf ascii unicode sha md rfc iso ipv amd arm x".split())
+FAMILIES = VAGUE | set("claude opus sonnet haiku fable gpt chatgpt gemini llama mistral deepseek codex grok qwen glm kimi "
+                       "ai llm model models".split())
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9._ -]*")
+VERSION = re.compile(r"v?\d+(?:\.\d+)*[a-z]?", re.I)
+
+
+def model_shape(text):
+    """True if text is shaped like the name of a model: a family word of three letters or more (or `o3`) first, then a
+    version in a token of its own, for example claude-opus-5-6, GPT-6 Luna, gpt-6.2-sol, deepseek-v4.1-flash-free.
+    `x86-64`, `3 files`, `see #12` and `adapted from a/b#1` are not."""
+    text = text.strip()
+    if not NAME.fullmatch(text):
+        return False
+    tokens = [x for x in re.split(r"[\s_-]+", text) if x]
+    if tokens[0].lower() in NOT_MODEL or not (re.fullmatch(r"[A-Za-z]{3,}", tokens[0]) or re.fullmatch(r"o\d+", tokens[0])):
+        return False
+    return any(VERSION.fullmatch(x) for x in tokens[1:]) or bool(re.fullmatch(r"o\d+", tokens[0]))
+
+
+def harness_before(text):
+    """The tool named right before a parenthesis: up to three words after the last comma, colon or sentence end."""
+    tail = re.split(r"[,;:()]|[.!?]\s|\s[-\u2013\u2014]\s", text)[-1]
+    words = []
+    for w in reversed(tail.split()):
+        w = w.strip("*_`\"'")
+        ok = re.fullmatch(r"[A-Za-z][\w.+/-]*", w) and w.lower() not in STOP
+        if not ok or (words and not w[0].isupper()) or len(words) == 3:
+            break
+        words.append(w)
+        if not w[0].isupper():
+            break
+    return " ".join(reversed(words))
+
+
+def read_field(field):
+    """(declarations, problems) found anywhere in the field of a ticked box. A declaration is `Harness (model)` with a
+    model of the shape model_shape accepts, or several, separated by commas; other words around it, and parentheses that
+    are not about a model such as `(see #12)`, `(3 files)` or `(x86-64)`, are left alone. A harness in front of a
+    parenthesis that holds only a family or a vague word (`Claude Code (opus)`, `Cursor (auto)`) is a problem."""
+    found, bad = [], []
+    for m in re.finditer(r"\(([^()]*)\)", field):
+        harness = harness_before(field[:m.start()])
+        parts = [x.strip() for x in re.split(r"[,;]", m.group(1)) if x.strip()]
+        if not harness or not parts or (harness.lower(), m.group(1).strip().lower()) == ("harness", "model"):
+            continue  # `Harness (model)` is the template's own placeholder
+        models = [x for x in parts if model_shape(x)]
+        for model in models:
+            decl = f"{harness} ({model})"
+            if harness.lower() == model.lower():
+                bad.append(f"'{decl}': name the harness (the tool) and the model apart, e.g. {EXAMPLE}")
+            else:
+                found.append(decl)
+        if not models and harness[0].isupper() and all(w in FAMILIES for x in parts for w in re.split(r"[\s._-]+", x.lower())):
+            bad.append(f"'{harness} ({m.group(1).strip()})': the model has no version; name the exact model, e.g. {EXAMPLE}")
+    return found, bad
 
 
 def body_problems(body, models=()):
@@ -76,11 +138,14 @@ def body_problems(body, models=()):
     label = LABEL.match(m.group(1))
     if not label:
         return [f"the PR ticks 'An LLM helped' but has no `Model(s):` field: {hint(models)}"]
-    field = re.split(r"\band what it did\b", m.group(1)[label.end():], maxsplit=1, flags=re.I)[0].strip()
-    if not field:
-        return [f"the PR ticks 'An LLM helped' but names no model: {hint(models)}"]
-    found = [f"PR description: {p}" for d in split_declarations(field) if (p := declaration_problem(d))]
-    return found + ([hint(models)] if found else [])
+    field = m.group(1)[label.end():].strip()
+    found, bad = read_field(field)
+    if bad:
+        return [f"PR description: {p}" for p in bad] + [hint(models)]
+    if not found:
+        why = "names no model" if not field or re.fullmatch(r"(?:and what it did:?)?\W*", field, re.I) else "has no `Harness (model)`"
+        return [f"the PR ticks 'An LLM helped' but {why} in the field: {hint(models)}"]
+    return []
 
 
 def trailers(message, key):
