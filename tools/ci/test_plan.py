@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """plan.py: a change selects what it can break, and when unsure, everything."""
+import json
 import re
 import sys
 import tempfile
@@ -203,10 +204,47 @@ class Workflow(unittest.TestCase):
 
     def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
-        self.assertIn("github.event.pull_request.base.sha", plan_job)
+        self.assertIn("github.event.pull_request.base.ref", plan_job)
         self.assertIn('python3 -B "$DIR/tools/ci/plan.py"', plan_job)
         block = self.text[self.text.index("\n  ci-ok:\n"):]
-        self.assertIn("github.event.pull_request.base.sha", block)
+        # base.sha is the tip of the base branch when the pull request was opened: tools from there are stale
+        self.assertNotIn("pull_request.base.sha", self.text.replace("MG_BASE", ""))
+
+    def test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit(self):
+        plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
+        self.assertIn("tools_sha: ${{ steps.tip.outputs.tools_sha }}", plan_job)
+        # one variable, and a stop when it is empty: an empty ref would check out the change's own tools
+        self.assertIn('sha=$(git -C trusted rev-parse HEAD)', plan_job)
+        self.assertIn('[ -n "$sha" ] || { echo "the commit of the tools is unknown"; exit 1; }', plan_job)
+        self.assertIn('echo "tools_sha=$sha" >> "$GITHUB_OUTPUT"', plan_job)    # not an empty value written by hand
+        gate_ref = self.text[self.text.index("\n  ci-ok:\n"):]
+        self.assertIn("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}", gate_ref)
+        rest = self.text[self.text.index("\n  stage1-repo:\n"):]
+        # only the gate falls back to the base branch (a gate from the change itself would judge the change), and only after tools_sha
+        self.assertEqual(rest.count("pull_request.base.ref"), 1)
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 5)    # select, stamp, compiler, tests, proofs
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)    # ci-ok
+        self.assertEqual(self.text.count("path: trusted"), 7)
+
+    def test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate(self):
+        """Without this line the gate reads nothing and used to call it 0."""
+        job = self.text[self.text.index("\n  rattle-select:\n"):self.text.index("\n  rattle-compiler:\n")]
+        self.assertIn("not_run: ${{ steps.select.outputs.not_run }}", job)
+        src = (ROOT / "tools/ci/bazel_select.py").read_text(encoding="utf-8")
+        self.assertIn('fh.write("not_run=" + str(len(sh["not_run"])) + "\\n")', src)
+
+    def test_the_gate_knows_exactly_the_keys_the_planner_writes_and_the_workflow_reads(self):
+        import gate
+        p = P.build(["rattle/tests/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        for key, sub in gate.PLAN_KEYS.items():
+            self.assertIn(key, p)
+            if sub:
+                self.assertEqual(sorted(sub), sorted(p[key]), key)
+        read = set(re.findall(r"fromJSON\(needs\.plan\.outputs\.plan\)\.([a-z0-9]+)(?:\.([a-z]+))?", self.text))
+        for key, k in read:
+            self.assertIn(key, gate.PLAN_KEYS, key)
+            if k:
+                self.assertIn(k, gate.PLAN_KEYS[key] or (), f"{key}.{k}")
 
     def test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so(self):
         import os
@@ -256,17 +294,51 @@ class Rattle(unittest.TestCase):
         self.assertIn("NOT RUN", P.render_summary(p))
 
     def test_with_a_compiler_pinned_the_three_jobs_are_required(self):
-        p = P.build(["rattle/library/core/src/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        p = P.build(["rattle/tests/language/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
         for job in ("rattle-select", "rattle-tests", "rattle-proofs"):
             self.assertIn(job, p["required"])
         self.assertNotIn("rattle-compiler", p["required"])
         self.assertEqual(p["not_run"], [])
 
-    def test_only_a_change_to_the_compiler_needs_a_compiler_built_from_the_change(self):
+    def test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change(self):
         for path, built in (("rattle/compiler/elaborate/a.rt", True), ("rattle/bootstrap/steps.sh", True), ("rattle/bootstrap.sh", True),
-                            ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", False), ("rattle/tests/x/a.rt", False)):
+                            ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", True), ("rattle/library/std/src/a.rt", True),
+                            ("rattle/bazel/rules.bzl", True), ("rattle/tests/x/a.rt", False),
+                            # antt/ is linked into the compiler, and its libraries and rattle's logic are hashed into it
+                            ("antt/crates/antt-elab/src/lib.rs", True), ("antt/Cargo.lock", True), ("antt/lib/std/a.antt", True),
+                            ("antt/port/seplogic/a.antt", True), ("rattle/logic/semantics/a.antt", True), ("x86-model/X86/a.lean", True),
+                            ("antt/kernels/judge/src/lib.rs", True), ("antt/tools/cfg/recheck.toml", True),
+                            # what no Cargo target of the linked crates compiles
+                            ("antt/docs/a.md", False), ("antt/fixtures/accept/a.antt", False), ("antt/crates/antt-elab/tests/t.rs", False),
+                            ("antt/mathlib/A.antt", False), ("antt/tools/words/words.py", False), ("antt/bench/a.rs", False)):
             p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
             self.assertEqual("rattle-compiler" in p["required"], built, path)
+
+    def test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip(self):
+        """The rule of issue 23: nothing under these folders is green while its compiler was not built."""
+        import gate
+        for path in ("rattle/compiler/cli/a.rt", "rattle/library/std/src/a.rt", "rattle/bazel/rules.bzl", "rattle/bootstrap/steps.sh"):
+            p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+            self.assertIn("rattle-compiler", p["required"], path)
+            results = {j: "success" for j in p["required"]}
+            n = {j: {"result": "success", "outputs": {}} for j in p["required"]}
+            n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            n["rattle-select"]["outputs"] = {"not_run": "0"}
+            self.assertEqual(gate.judge(n), [], path)
+            n["rattle-compiler"]["result"] = "skipped"
+            self.assertTrue(any("rattle-compiler" in t for t in gate.judge(n)), path)
+
+    def test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is(self):
+        """A change that selects only proofs, or only tests: both jobs are required and both must have passed."""
+        import gate
+        p = P.build(["rattle/tests/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        for skipped in ("rattle-tests", "rattle-proofs"):
+            n = {j: {"result": "success", "outputs": {}} for j in p["required"]}
+            n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            n["rattle-select"]["outputs"] = {"not_run": "0"}
+            self.assertEqual(gate.judge(n), [])
+            n[skipped]["result"] = "skipped"
+            self.assertTrue(any(skipped in t for t in gate.judge(n)), skipped)
 
     def test_a_change_that_reaches_no_bazel_package_requires_none_of_them(self):
         p = P.build(["docs/a.md"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)

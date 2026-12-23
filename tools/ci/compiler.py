@@ -6,6 +6,8 @@
     python3 tools/ci/compiler.py status [--pin tools/ci/compiler.json]       # exit 0 when a compiler is pinned
     python3 tools/ci/compiler.py sha256 [--pin ...]                          # print the pinned sum (a cache key is made of it)
     python3 tools/ci/compiler.py fetch --out rattle/build/rattle [--pin ...] # download, check the sum, unpack
+    python3 tools/ci/compiler.py stamp [--rev HEAD] [--root .]               # the hash of the trees a compiler is built from
+    python3 tools/ci/compiler.py key [--rev HEAD] [--root .] [--pin ...]     # the cache key of a compiler built from that tree
 
 The pin file (`compiler.json`) holds the address of one release asset and its sha256. Nothing else is
 trusted: a download whose sum differs is deleted and the job fails. The pin is read from the BASE of a
@@ -14,6 +16,11 @@ that changes the pin is judged by the old one until it is merged.
 
 The asset is a `.tar.gz` that holds the compiler as one member (`member`), or the bare executable. Only that
 member is unpacked, never a link, never a path outside `--out`.
+
+The stamp: a compiler that main built is stored under the hash of the files it was built from (the git blob ids of every file for which
+`is_input` (here) is true, the very rule that decides which pull requests build their own compiler). A job that wants "main's
+compiler" asks for the stamp of its own tree and takes nothing else: no entry with that exact stamp means that no compiler of main
+knows this tree, which is said and then built, never "the newest one".
 
 Standard library only.
 """
@@ -25,6 +32,7 @@ import re
 import shutil
 import sys
 import tarfile
+import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -34,6 +42,27 @@ DEFAULT_PIN = HERE / "compiler.json"
 # Only our own releases (or a fork's, in a test) are a source: a pin that names another host is refused.
 URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.%+-]+/[\w.%+-]+$")
 SUM = re.compile(r"^[0-9a-f]{64}$")
+# What a compiler is built from: one list for "this change needs a compiler of its own" (plan.py) and for the stamp below.
+# What the compiler's executable is made of: the folders of rattle/ that bootstrap.sh and bootstrap/steps.sh read, the model
+# of x86 (steps.sh: X86_MODEL), and antt/, which stage 0 builds and the image links (antt's libraries are hashed into the
+# compiler as well: `hash_logic`). test_compiler.py reads the scripts and fails when one names a folder that is not here.
+INPUT_PREFIXES = ("rattle/compiler/", "rattle/library/", "rattle/bazel/", "rattle/bootstrap/", "rattle/reference/", "rattle/logic/",
+                  "rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")
+INPUT_FILES = ("rattle/bootstrap.sh",)
+# What of antt/ no Cargo target of the linked crates compiles: documents, editor and benchmark files, the fixtures and the
+# mathlib port (data that `antt check` reads), helper tools (but not tools/cfg and tools/workspace, which the build reads), and
+# the `tests`, `examples` and `benches` targets of a crate (the release build has none of them). Nothing else is left out:
+# the two `third_party` folders are inputs, whole, because many sources of the compiler are symlinks into them, and the blob
+# of a link is only its target's path: a link whose target the rule refused would let an edit of the target go unseen. Tests
+# of test_compiler.py keep this true: they follow every symlink under an input, and scan the includes of the crates.
+NOT_COMPILED = re.compile(
+    r"^antt/(docs|editors|bench|fixtures|mathlib)/|^antt/tools/(?!cfg/|workspace/)|^antt/[^/]*\.md$|^antt/LICENSE$"
+    r"|^antt/(crates/[^/]+|kernels/(judge|proved|proved/(kernel|store|wide)))/(tests|examples|benches)/")
+
+
+def is_input(path):
+    """True when a change to this file (a path from the root of the repository) can change the compiler's executable."""
+    return (path.startswith(INPUT_PREFIXES) or path in INPUT_FILES) and not NOT_COMPILED.match(path)
 
 
 def load(path=DEFAULT_PIN):
@@ -131,14 +160,53 @@ def fetch(seed, out, fetcher=download, cache=None):
     return got
 
 
+def tree_entries(rev, root="."):
+    """[(blob id, path)] of every file of the tree at `rev` that a compiler is built from."""
+    done = subprocess.run(["git", "ls-tree", "-r", "-z", rev, "--", "rattle", "antt", "x86-model"], cwd=root, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=True)
+    out = []
+    for entry in done.stdout.split("\0"):
+        if not entry:
+            continue
+        meta, _, path = entry.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == "blob" and is_input(path):
+            out.append((parts[2], path))
+    return sorted(out, key=lambda e: e[1])
+
+
+def stamp(rev="HEAD", root="."):
+    """The hash of the files that a compiler is built from, at `rev`. Empty tree: still a hash, never an empty string."""
+    h = hashlib.sha256()
+    for blob, path in tree_entries(rev, root):
+        h.update(f"{blob} {path}\n".encode())
+    return h.hexdigest()
+
+
+def cache_key(seed, rev="HEAD", root="."):
+    """The key a compiler of main is stored under, and the only key a pull request asks for: the seed that built it and the
+    stamp of the tree it was built from. Two trees with the same inputs share a compiler; any other tree finds nothing."""
+    if not pinned(seed):
+        raise SystemExit("no compiler is pinned, so there is no key")
+    return f"rattle-compiler-{seed['binary_sha256']}-{stamp(rev, root)}"
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["status", "sha256", "fetch"])
+    ap.add_argument("command", choices=["status", "sha256", "fetch", "stamp", "key"])
+    ap.add_argument("--rev", default="HEAD")
+    ap.add_argument("--root", default=".")
     ap.add_argument("--pin", default=str(DEFAULT_PIN))
     ap.add_argument("--out")
     ap.add_argument("--cache", help="a folder that holds the compiler alone, from an earlier run")
     args = ap.parse_args(argv)
+    if args.command == "stamp":
+        print(stamp(args.rev, args.root))
+        return 0
     seed = load(args.pin)
+    if args.command == "key":
+        print(cache_key(seed, args.rev, args.root))
+        return 0
     if args.command == "status":
         bad = problems(seed)
         if bad:
