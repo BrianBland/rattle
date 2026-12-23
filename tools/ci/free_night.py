@@ -186,7 +186,8 @@ def install(url, sha256, out, get=fetch):
 
 # ---------------------------------------------------------------- the fuzz shard
 
-LINE = re.compile(r"^\s+(baseline|-O3)\s+(\w+)\s+(\d+)\s*$", re.M)
+# a level is `default`, `--baseline`, `-O3` or `-O3 --whole-program` (LEVELS of tools/fuzz/run.py), so it may hold a space
+LINE = re.compile(r"^\s+(\S.*?)\s+(same|differs|crashed|refused|slow|generator)\s+(\d+)\s*$", re.M)
 
 
 def parse_run(stdout):
@@ -285,7 +286,7 @@ def worse(a, b):
 
 def compared(result):
     """Builds whose output was compared with rustc's: same and differs."""
-    return sum(n for key, n in result["counts"].items() if key.split()[1] in ("same", "differs"))
+    return sum(n for key, n in result["counts"].items() if key.rsplit(" ", 1)[1] in ("same", "differs"))
 
 
 def fuzz_sum(folder, release="", results="", expected=SHARDS):
@@ -296,7 +297,7 @@ def fuzz_sum(folder, release="", results="", expected=SHARDS):
         total.update(r["counts"])
     kinds = collections.Counter()
     for key, n in total.items():
-        kinds[key.split()[1]] += n
+        kinds[key.rsplit(" ", 1)[1]] += n
     red = bool(re.search(r"\b(failure|cancelled)\b", results)) or kinds["differs"] > 0 or kinds["crashed"] > 0
     lines = ["## Nightly fuzz", ""]
     if release:
@@ -313,7 +314,7 @@ def fuzz_sum(folder, release="", results="", expected=SHARDS):
     for r in rows:
         c = collections.Counter()
         for key, n in r["counts"].items():
-            c[key.split()[1]] += n
+            c[key.rsplit(" ", 1)[1]] += n
         lines.append(f"| {r['shard']} | {r['os']} | {r['first_seed']} | {r['seeds']} | {c['same']} | {c['differs']} | {c['crashed']} | "
                      f"{c['refused']} | {r['seconds'] // 60} | {r['stopped'] or '-'} |")
     if kinds["differs"] or kinds["crashed"]:

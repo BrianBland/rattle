@@ -744,6 +744,17 @@ CONTROLS = [
     # a difference does not make the night red
     (CI + "free_night.py", 'or kinds["differs"] > 0 or kinds["crashed"] > 0', 'or kinds["crashed"] > 0', "test_free_night",
      "test_a_difference_is_red_and_says_how_to_repeat_it"),
+    # a level that run.py names with a space or with another word than `baseline` is not read: the night counts nothing for it
+    (CI + "free_night.py", 'LINE = re.compile(r"^\\s+(\\S.*?)\\s+(same|differs|crashed|refused|slow|generator)\\s+(\\d+)\\s*$", re.M)',
+     'LINE = re.compile(r"^\\s+(baseline|-O3)\\s+(\\w+)\\s+(\\d+)\\s*$", re.M)',
+     "test_free_night", "test_every_level_that_run_py_can_name_is_read_and_counted"),
+    # the kind is the first word after the level, and a level with a space gives the wrong word
+    (CI + "free_night.py", 'if key.rsplit(" ", 1)[1] in ("same", "differs"))', 'if key.split()[1] in ("same", "differs"))',
+     "test_free_night", "test_every_level_that_run_py_can_name_is_read_and_counted"),
+    (CI + "free_night.py", 'kinds[key.rsplit(" ", 1)[1]] += n', "kinds[key.split()[1]] += n",
+     "test_free_night", "test_every_level_that_run_py_can_name_is_read_and_counted"),
+    (CI + "free_night.py", 'c[key.rsplit(" ", 1)[1]] += n', "c[key.split()[1]] += n",
+     "test_free_night", "test_every_level_that_run_py_can_name_is_read_and_counted"),
     # a fourth Windows job
     (".github/workflows/nightly-fuzz.yml", "index: [12, 13, 14]", "index: [12, 13, 14, 15]", "test_free_night",
      "test_it_has_at_most_12_jobs_on_linux_and_3_on_windows_and_one_hour_each"),
