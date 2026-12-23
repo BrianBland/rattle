@@ -70,6 +70,40 @@ class HookTests(unittest.TestCase):
                 self.git(self.clone, "checkout", "-q", "main", **env)
                 self.assertFalse(self.ran.exists())
 
+    def test_a_setting_that_stays_is_said_and_not_called_gone(self):
+        other = self.dir / "other"
+        other.write_text("[core]\n\thooksPath = tools/hooks\n")
+        self.git(self.clone, "config", "extensions.worktreeConfig", "true")
+        for args in (("--worktree", "core.hooksPath", "tools/hooks"), ("--local", "include.path", str(other))):
+            with self.subTest(args):
+                self.git(self.clone, "config", *args)
+                done = self.install()
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("STILL", done.stderr)
+                self.assertNotIn("no longer", done.stdout)
+                self.git(self.clone, "config", args[0], "--unset-all", args[1])
+
+    def test_a_folder_of_another_worktree_is_a_tree_too(self):
+        self.git(self.clone, "config", "core.hooksPath", str(self.clone / "tools/hooks"))
+        side = self.dir / "side"
+        self.git(self.clone, "worktree", "add", "-q", str(side), "origin/main")
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty",
+                               "-m", "x"], cwd=side, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("install.sh", done.stderr)
+        done = subprocess.run(["bash", "tools/hooks/install.sh"], cwd=side, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.git(self.clone, "checkout", "-q", "origin/theirs")
+        self.assertFalse(self.ran.exists())
+
+    def test_a_link_in_place_of_the_folder_is_not_written_through(self):
+        hooks = self.clone / ".git/hooks"
+        shutil.rmtree(hooks)
+        hooks.symlink_to("../tools/hooks")
+        done = self.install()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is a link", done.stderr)
+
     def test_a_clone_with_the_old_setting_is_told_at_the_next_commit(self):
         self.git(self.clone, "config", "core.hooksPath", "tools/hooks")
         done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty",
@@ -79,10 +113,11 @@ class HookTests(unittest.TestCase):
 
     def test_a_toolchain_file_of_a_branch_stops_the_guards(self):
         self.assertEqual(self.install().returncode, 0)
-        for file in ("rust-toolchain", "rust-toolchain.toml", "antt/rust-toolchain", "antt/rust-toolchain.toml"):
+        for file in ("rust-toolchain", "rust-toolchain.toml", "antt/rust-toolchain", "antt/rust-toolchain.toml",
+                     "antt/.Cargo/config.toml"):
             with self.subTest(file):
                 self.git(self.clone, "checkout", "-q", "-B", "one", "origin/main")
-                (self.clone / file).parent.mkdir(exist_ok=True)
+                (self.clone / file).parent.mkdir(parents=True, exist_ok=True)
                 (self.clone / file).write_text("[toolchain]\npath = '/nowhere'\n")
                 self.git(self.clone, "add", "-A")
                 self.assertIn("NOT RUN", self.commit(self.clone, "a toolchain"))
