@@ -33,6 +33,7 @@ goto search
 "%HERE%python\python.exe" "%HERE%cargo-rattle" %*
 exit /b %ERRORLEVEL%
 :run
+set "DIRS="
 if "%WANT%"=="py.exe" "%PY%" -3 "%HERE%cargo-rattle" %*
 if not "%WANT%"=="py.exe" "%PY%" "%HERE%cargo-rattle" %*
 exit /b %ERRORLEVEL%

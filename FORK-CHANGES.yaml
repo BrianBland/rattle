@@ -113,10 +113,10 @@ files:
   - {"path": "antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs", "change": "edited", "why": "Skip the `/dev/full` and `ulimit -v` cases on macOS; Windows: leave out the case that needs a shell, and write an editor's URI (#289)"}
   - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner"}
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page, the first-proof tutorial and the Windows build id"}
-  - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner; a Miri record as `miri.sh` writes it in this tree is taken"}
+  - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner; a Miri record as `miri.sh` writes it in this tree is taken; no step needs GNU `sed` or `paste`, so the gate runs on macOS"}
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page and the first-proof tutorial"}
   - {"path": "antt/tools/long-mismatches/long_mismatches.py", "change": "edited", "why": "Self-test stand-ins signalled by a marker file, not an environment variable"}
-  - {"path": "antt/tools/nesting-floor/floor.py", "change": "edited", "why": "Self-test signal stand-ins disable core dumps (`RLIMIT_CORE` and Linux `PR_SET_DUMPABLE`) so piped crash handlers such as Apport do not delay `SIGABRT`/`SIGSEGV` past the 1-second timeout"}
+  - {"path": "antt/tools/nesting-floor/floor.py", "change": "edited", "why": "Self-test signal stand-ins disable core dumps (`RLIMIT_CORE` and Linux `PR_SET_DUMPABLE`) so piped crash handlers such as Apport do not delay `SIGABRT`/`SIGSEGV` past the 1-second timeout; the case of a signal without a name is left out, saying so, where there is no signal 40 (macOS)"}
   - {"path": "antt/tools/paste-back/paste_back.py", "change": "edited", "why": "Same as above"}
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "Its self-test passes on macOS"}
   - {"path": "antt/tools/par-tests/par_tests.py", "change": "edited", "why": "Reject empty paths for `--ignored` and `--without` before running tests (#146)"}
@@ -127,6 +127,11 @@ files:
   - {"path": "x86-model/x86-run/timers.h", "change": "edited", "why": "Declare `forget_timers` (#136)"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt interface` replaces nothing at FILE or FILE.record but its own interface and record, or a link (#103)"}
   - {"path": "antt/crates/antt/tests/cli_interface.rs", "change": "edited", "why": "A test for the change to `antt interface` (#103); Windows: leave out what needs links (#289)"}
+  - {"path": "antt/crates/antt-elab/src/session/below.rs", "change": "edited", "why": "Say whether an earlier check's parts still lie in the folder (row C125)"}
+  - {"path": "antt/crates/antt-elab/src/session/prelude.rs", "change": "edited", "why": "Refuse a check whose old parts can't be moved away (row C125)"}
+  - {"path": "antt/crates/antt-elab/src/tests/carried.rs", "change": "edited", "why": "A test of that refusal (row C125)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row C125 is closed"}
+  - {"path": "antt/docs/overview.md", "change": "edited", "why": "One open false statement fewer (row C125)"}
   - {"path": "antt/docs/tooling.md", "change": "edited", "why": "Say which files `antt interface` will not write over (#103)"}
   - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "The proved kernel runs on Windows too"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt help NAME` for no command is a usage error, as `antt NAME --help` is (#130)"}
@@ -246,7 +251,7 @@ files:
   - {"path": "antt/docs/packaging.md", "change": "edited", "why": "Say where the default cache folder is on Windows"}
   - {"path": "antt/docs/what-accepted-says.md", "change": "edited", "why": "Say where the default cache folder is on Windows"}
   - {"path": "antt/editors/tree-sitter/README.md", "change": "edited", "why": "Clarify that imported syntax is not modeled and belongs to the importing plug-in's language"}
-  - {"path": "antt/crates/antt-export/tests/command.rs", "change": "edited", "why": "Windows: leave out the tests that need links, a socket or `ulimit` (#289)"}
+  - {"path": "antt/crates/antt-export/tests/command.rs", "change": "edited", "why": "Windows: leave out the tests that need links, a socket or `ulimit` (#289); macOS: leave out the two that need `ulimit -v`"}
   - {"path": "antt/crates/antt/tests/cli_axioms.rs", "change": "edited", "why": "Windows: compare paths with `/`; leave out the test that needs links (#289)"}
   - {"path": "antt/crates/antt/tests/cli_fmt_operators.rs", "change": "edited", "why": "Windows: leave out the row that needs a link (#289)"}
   - {"path": "antt/crates/antt/tests/cli_import_at_a_limit.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
@@ -386,6 +391,7 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Spell the source roots of the command line for a Windows program before parsing it (#291); it lists `x86_64-windows` beside `x86_64-linux` (#291); `--print` is answered before a step's arguments are parsed (#1151)"}
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Spell the source roots of the command line for a Windows program before parsing it (#291); it lists `x86_64-windows` beside `x86_64-linux` (#291); runs the `lint` step (#878)"}
   - {"path": "rattle/compiler/driver/tests/BUILD.bazel", "change": "edited", "why": "The driver's tests depend on `//compiler/cli`, to test the spelling of source roots (#291)"}
+  - {"path": "antt/tools/recursion-audit/recursion_audit.py", "change": "edited", "why": "Try `c++filt` without `-i` last, an option that macOS's refuses, so that the audit runs there"}
   - {"path": "antt/tools/recursion-audit/allowed.txt", "change": "edited", "why": "Excuse `antt_matches::rec::together::one_part`, whose recursion through `together` is three levels at most: a part of a cut `mutual` block is not cut again"}
   - {"path": "rattle/NOTICE", "change": "edited", "why": "Name what is ported from or follows Rust's standard library for Windows: the four twins of `std::path`, the command-line parser, and the splitting and joining of path lists in `std::env` (#294)"}
   - {"path": "rattle/README.md", "change": "edited", "why": "A line saying that the text is upstream's, the guide before the long build, and \"currently targets\" with a link to the roadmap in place of \"only supports\""}
@@ -571,7 +577,7 @@ files:
   - {"path": "rattle/compiler/backend/abi/tables/listings/line.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "antt/kernels/judge/src/machine.rs", "change": "edited", "why": "Windows: the heap, stack, code and row tables are committed as the machine reaches them; what Unix runs is unchanged (#16)"}
   - {"path": "antt/kernels/judge/src/raw/tests.rs", "change": "edited", "why": "A Windows test that counts the committed pages; two tests ask for their memory before they write it (#16)"}
-  - {"path": "antt/crates/antt-ide/src/lib.rs", "change": "edited", "why": "Normalize `Span::visible` starts to UTF-8 character boundaries and test the behavior"}
+  - {"path": "antt/crates/antt-ide/src/lib.rs", "change": "edited", "why": "Normalize `Span::visible` starts to UTF-8 character boundaries and keep diagnostics on forbidden trailing whitespace"}
   - {"path": "rattle/library/core/src/slice.rt", "change": "edited", "why": "A failed index check names the length and the index, as Rust does (#125); `mod trimming` for `trim_prefix` and `trim_suffix` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/panicking.rt", "change": "edited", "why": "`abort_bounds`: a panic message with two numbers in it, for bounds checks (#125)"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/editing.rt", "change": "edited", "why": "`insert`, `remove`, `swap_remove` and `split_off` panic with Rust's words and numbers (#125)"}
@@ -841,7 +847,7 @@ files:
   - {"path": "rattle/tests/errors/bindings/moved_where.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/bindings/named_impl_lifetime.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/bindings/pinned_temporaries.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
-  - {"path": "rattle/tests/errors/bodies.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
+  - {"path": "rattle/tests/errors/bodies.stderr", "change": "edited", "why": "A borrow error or chained comparison is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/derives/drop_over_copy.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/dialect/dialects.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/errors/dialect/macros.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
@@ -912,7 +918,7 @@ files:
   - {"path": "rattle/tests/library/vec/read_at_drop.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/tests/programs/linear/lent.stderr", "change": "edited", "why": "A borrow error is printed with its code, as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/borrowck/src/error.rt", "change": "edited", "why": "`Error::code` names each kind of error for `--explain` (#1151)"}
-  - {"path": "rattle/compiler/driver/src/error.rt", "change": "edited", "why": "`Error::code` gives the code of a borrow error or a lost value (#1151)"}
+  - {"path": "rattle/compiler/driver/src/error.rt", "change": "edited", "why": "`Error::code` gives the code of a borrow error, a lost value, or a chained comparison (#1151)"}
   - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "An error that has a code is printed as `error[CODE]` (#1151)"}
   - {"path": "rattle/compiler/cli/src/render.rt", "change": "edited", "why": "`excerpt` is public, for the `lint` step (#878)"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What `lint::run` may do (#878)"}
@@ -944,6 +950,7 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Bring the `cargo rattle` sentence in \"What is missing\" up to date with its real commands and remaining gaps (#20)"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "What `bodies::optimized` and `build::link_optimized` may do (#1296): what `compile` and `link` may do"}
   - {"path": "rattle/tests/config/search_depth.sh", "change": "edited", "why": "The errors it checks carry a code now (`error[moved-value]:`)"}
+  - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "`program_test` gives its `tags` to `NAME_interpreter_test` too, so that a `manual` program has no test that still runs (#22)"}
   - {"path": "rattle/compiler/cli/proofs/Answers/Render.antt", "change": "edited", "why": "The proof names the loop's `Some` as `in-Some-next`, since the match on the error code took `in-Some`"}
   - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "URIs of paths with a drive letter (#289); semantic tokens reject unopened documents; hover uses the client's preferred supported format"}
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test drive-letter URIs (#289), semantic tokens for unopened documents and hover format negotiation"}
@@ -953,3 +960,96 @@ files:
   - {"path": "antt/crates/antt-elab/src/elab/call_words.rs", "change": "edited", "why": "Format tactic set remarks from borrowed names"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/call_words.rs", "change": "edited", "why": "Use the shared tactic set remark formatter without copying the names"}
   - {"path": "antt/crates/antt-elab/src/matter.rs", "change": "edited", "why": "Replay tactic set remarks using borrowed names from the recorded data"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`rattle build` notes a `.rs` crate that names no edition"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/incremental.rt", "change": "edited", "why": "The same note in a kept session"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say where the edition note is printed"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "The test of the edition note"}
+  - {"path": "rattle/compiler/cli/rattle/proofs/Invariants.antt", "change": "edited", "why": "The loop over the crates with no edition"}
+  - {"path": "rattle/compiler/cli/rattle/proofs/Invariants/Build.antt", "change": "edited", "why": "The loop over the crates with no edition"}
+  - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
+  - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`"}
+  - {"path": "rattle/compiler/antt-facade/tests/check.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let` and an operator without spaces"}
+  - {"path": "rattle/compiler/antt-facade/src/replay/terms.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
+  - {"path": "rattle/compiler/antt-facade/src/replay.rs", "change": "edited", "why": "The refusal of a value in a pattern covers a `let`, a `λ` and a `do`"}
+  - {"path": "rattle/third_party/rust/compiler/traits/src/check/constrained.rt", "change": "edited", "why": "A named impl decides no lifetime of an associated type"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/traits/proofs/Answers/Check/Constrained.antt", "change": "edited", "why": "The new loop of `check/constrained.rt`"}
+  - {"path": "rattle/compiler/typeck/src/checker/calls/function_names.rt", "change": "edited", "why": "A function's name takes no space in a constant either"}
+  - {"path": "rattle/compiler/typeck/src/checker/operators.rt", "change": "edited", "why": "In a constant, the name in `&f as &dyn Fn()` stays a pointer"}
+  - {"path": "rattle/tests/errors/dialect/waiting_constants.rs", "change": "edited", "why": "Its constants take pointers to the function, since its name alone no longer makes a constant wait"}
+  - {"path": "rattle/compiler/elaborate/src/walk/matches.rt", "change": "edited", "why": "A match whose pattern hides a test behind `_ |` is tested in turn, so that a closure captures it"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Matches.antt", "change": "edited", "why": "The loops that look for such a pattern"}
+  - {"path": "antt/crates/antt-elab/src/session/checks.rs", "change": "edited", "why": "Name the folder if a failed check's own parts can't be moved away (row C125)"}
+  - {"path": "rattle/compiler/typeck/src/checker/operators/late_casts.rt", "change": "edited", "why": "A cast between raw pointers waits, and after the number defaults gives `*const _` the operand's pointee (test added)"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "`settle_casts` is asked to give a pointer cast's open target the operand's, after the defaults"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a cast between raw pointers and `_`, which is fixed (test added)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about two `AsRef` impls and `cmp`, which the compiler refuses as ambiguous (test added)"}
+  - {"path": "rattle/library/third_party/rust/std/src/fmt/formatter.rt", "change": "edited", "why": "`Formatter` notes whether `write_str` was called, and a gathered empty text that an impl wrote reaches the writer (#3)"}
+  - {"path": "rattle/library/third_party/rust/std/src/fmt.rt", "change": "edited", "why": "`append_noting` and the default `fmt_to` tell whether the impl wrote, so an empty text reaches the writer (#3)"}
+  - {"path": "rattle/library/std/src/fmt/pieces.rt", "change": "edited", "why": "A text with no hole, as `format_args!(\"\")`, is written whole even if empty (#3)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Narrow the front-end bug about an empty text from `Display`: only the join of several writes is left (test added)"}
+  - {"path": "rattle/compiler/traits/src/mixing.rt", "change": "edited", "why": "A solver question for the checker: whether an impl of `Iterator` or `DoubleEndedIterator` outside the library, or one that a library impl is built on, has its own `nth` or `nth_back` (test added)"}
+  - {"path": "rattle/compiler/typeck/src/context/solver.rt", "change": "edited", "why": "Passes that question on to the checker"}
+  - {"path": "rattle/compiler/typeck/src/checker/goals/named_impls.rt", "change": "edited", "why": "A type with its own `nth` or `nth_back` can't become a `dyn Iterator` or `dyn DoubleEndedIterator`, whose method would skip it"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "`check_dyn_tables` runs for every body, not only where a named impl is"}
+  - {"path": "rattle/compiler/typeck/src/error.rt", "change": "edited", "why": "Two errors for a `dyn` that would skip a type's own `nth` or `nth_back`"}
+  - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "The messages of those two errors"}
+  - {"path": "rattle/compiler/typeck/specs/Ids.antt", "change": "edited", "why": "The two new errors name a type"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "A type with its own `nth` can't become a `dyn Iterator`"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `nth` on a `dyn`, which the compiler refuses now (test added)"}
+  - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`find_member` can leave out the type's own members, to find only a trait's function for it (test added)"}
+  - {"path": "rattle/compiler/resolve/src/body/value.rt", "change": "edited", "why": "`<&str>::name` and `<&Path>::name` name a trait's function for the reference, and the target's member only where no trait has one"}
+  - {"path": "rattle/compiler/resolve/src/body/sizes.rt", "change": "edited", "why": "The same for a reference to an unsized type, and the calls of `find_member` that give its new argument"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `<&str>::name`, which is fixed (test added)"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Take out the two gotchas about `<&str>::len` and `<&str>::cmp`, which are fixed (test added)"}
+  - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "The assertions bind `left_val` and `right_val`, Rust's names, and not `left` and `right`, which a caller's constant can have (test added)"}
+  - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "`ready!` binds `t`, Rust's name, and not `value` (test added)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about the names that a library macro binds, which are Rust's now (test added)"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The options `--lint-contracts` and `--lint-contracts-more` of the theorem step (#9)"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`warn`, which prints a warning that changes no result (#9)"}
+  - {"path": "rattle/compiler/cli/src/lib.rt", "change": "edited", "why": "Declares the module `lints` (#9)"}
+  - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "The theorem step prints the contract warnings before it proves, when asked (#9)"}
+  - {"path": "rattle/tests/prover/files/BUILD.bazel", "change": "edited", "why": "Runs `lints.sh` (#9)"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Documents the contract warnings and what they cannot find (#9)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Points misleading contracts at the warnings (#9)"}
+  - {"path": "rattle/compiler/cli/specs/Allows.antt", "change": "edited", "why": "What `disk::warn` and `lints::report` may do: write (#9)"}
+  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "A second table of system calls, in `unproved_calls.rt`, that only a build with no theorem links (#12)"}
+  - {"path": "rattle/compiler/backend/codegen/src/program.rt", "change": "edited", "why": "Links the routines of that table in the builds that have no theorem (#12)"}
+  - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "Names the call when a build with a theorem reaches one of that table (#12)"}
+  - {"path": "rattle/compiler/cli/rattle/src/sources.rt", "change": "edited", "why": "The refusal of a program that reaches `std::process` says what `Command` needs (#12)"}
+  - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "`os-unproved` is an `unproved` module of `std`: it makes the calls that start a program (#12)"}
+  - {"path": "rattle/library/std/src/os.rt", "change": "edited", "why": "`pub mod unproved;`, the calls that start a program (#12)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Says that starting another program is outside every guarantee (#12)"}
+  - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "`mod launch` and the three streams of a `Child` (#12)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "What `Command` does now, and what has no proof (#12)"}
+  - {"path": "rattle/library/std/proofs/Text.antt", "change": "edited", "why": "The answers for the flag that lets an empty text from a `Display` impl reach the writer"}
+  - {"path": "rattle/library/std/proofs/System/Io/Ending.antt", "change": "edited", "why": "The answers for the flag that lets an empty text from a `Display` impl reach the writer"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Goals/NamedImpls.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
+  - {"path": "rattle/compiler/traits/proofs/Answers/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/whole.rt", "change": "edited", "why": "A whole-program build with no theorem links the routines of the calls that no proof covers when its first link names one, so `Command` starts programs at O3 (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/corpus/BUILD.bazel", "change": "edited", "why": "Dependencies of the helper that links the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/corpus/src/lib.rt", "change": "edited", "why": "The routines of the calls that no proof covers go beside the pieces of `std`, as a build with no theorem passes them, since all of `std` has `std::process` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/floor/src/main.rt", "change": "edited", "why": "It links through the corpus's `link_pieces`, which puts those routines beside the pieces (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/BUILD.bazel", "change": "edited", "why": "A dependency of the test of `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/extras.rt", "change": "edited", "why": "A program that calls `fork` is refused by the link that a theorem covers, which names the call, and is built with the routines beside it (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/samples.rt", "change": "edited", "why": "The program that calls `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/steps.rt", "change": "edited", "why": "`finish_beside` links with the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/stdout", "change": "edited", "why": "The two lines of the test of `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/BUILD.bazel", "change": "edited", "why": "Dependencies of the helper that links the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/src/main.rt", "change": "edited", "why": "It links through the test's own `link_parts` (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/src/steps.rt", "change": "edited", "why": "The routines of the calls that no proof covers go beside the pieces of `std`, as a build with no theorem passes them, since all of `std` has `std::process` (#12)"}
+  - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "The test `process`: no verdict for a program that starts another, at every level (#12)"}
+  - {"path": "rattle/compiler/backend/build/specializing/src/lib.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
+  - {"path": "rattle/compiler/backend/build/specializing/src/linked.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}
+  - {"path": "rattle/reference/src/Encoding/Lang.antt", "change": "edited", "why": "The system call `getcwd`, which the compiler makes for the line tables of `-g`"}
+  - {"path": "antt/crates/antt-core/src/files.rs", "change": "edited", "why": "Read a GNU archive that starts with a symbol index (anthropics/rattle#1455)"}
+  - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Tests for a GNU archive's symbol index, leading or misplaced (anthropics/rattle#1455)"}
+  - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "Say that an archive's leading symbol index is not read (anthropics/rattle#1455)"}
+  - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "Ignore document notifications after shutdown"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
+  - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "`front` passes `--lossy-casts`, since `build --unproved` keeps the low bits of each `as` and the steps do so only when told"}
+  - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "The steps give the executable of `build --unproved --baseline` only with `--lossy-casts` for each crate"}

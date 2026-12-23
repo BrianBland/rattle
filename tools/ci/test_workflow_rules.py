@@ -116,5 +116,168 @@ class Rules(unittest.TestCase):
             self.assertEqual(W.problems(f.name, f.read_text(encoding="utf-8")), [], f.name)
 
 
+ACTION = f"""name: x
+description: y
+inputs:
+  a:
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@{SHA} # v7.1.0
+    - shell: bash
+      env:
+        A: ${{{{ inputs.a }}}}
+      run: echo "$A"
+"""
+
+
+def action_problems(text):
+    return W.action_problems("actions/x", text)
+
+
+class Actions(unittest.TestCase):
+    def test_a_good_composite_action_passes(self):
+        self.assertEqual(action_problems(ACTION), [])
+
+    def test_an_action_pinned_to_a_tag_is_refused(self):
+        self.assertTrue(any("not pinned" in p for p in action_problems(ACTION.replace(f"@{SHA} # v7.1.0", "@v7"))))
+
+    def test_a_pin_without_a_version_comment_is_refused(self):
+        self.assertTrue(any("no version comment" in p for p in action_problems(ACTION.replace(" # v7.1.0", ""))))
+
+    def test_a_run_step_without_a_shell_is_refused(self):
+        self.assertTrue(any("no shell" in p for p in action_problems(ACTION.replace("    - shell: bash\n", "    - name: z\n"))))
+
+    def test_an_input_inside_a_script_is_refused(self):
+        self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo ${{ inputs.a }}"))))
+
+    def test_an_input_spelled_with_brackets_or_through_format_is_refused(self):
+        for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}", "${{ toJSON(inputs) }}", "${{ fromJSON('{}').a || inputs.a }}"):
+            self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo " + text))), text)
+
+    def test_a_test_for_the_executable_bit_is_refused(self):
+        bad = ACTION.replace('echo "$A"', 'if [ -x "$RUNNER_TEMP/compiler/rattle" ]; then echo "$A"; fi')
+        self.assertTrue(any("-x" in p for p in action_problems(bad)))
+        self.assertEqual(action_problems(ACTION.replace('echo "$A"', 'if [ -f "$RUNNER_TEMP/compiler/rattle" ]; then echo "$A"; fi')), [])
+
+    def test_a_checkout_that_keeps_the_token_is_refused(self):
+        bad = ACTION.replace("    - uses: actions/setup-python", f"    - uses: actions/checkout@{SHA} # v7.0.1\n    - uses: actions/setup-python")
+        self.assertTrue(any("persist-credentials" in p for p in action_problems(bad)))
+
+    def test_a_file_that_is_not_a_composite_action_is_refused(self):
+        self.assertTrue(any("not a composite" in p for p in action_problems(ACTION.replace("composite", "node20"))))
+
+    def test_every_local_action_a_workflow_uses_exists(self):
+        used = set()
+        for f in list((ROOT / ".github/workflows").glob("*.yml")) + list((ROOT / ".github/actions").glob("*/action.yml")):
+            used |= set(__import__("re").findall(r"uses:\s*\./(\.github/actions/[\w-]+)", f.read_text(encoding="utf-8")))
+        for d in used:
+            self.assertTrue((ROOT / d / "action.yml").is_file(), d)
+
+    def test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise(self):
+        """Every job of ci.yml checks the change out at the workspace root; `subject/` exists nowhere."""
+        path = ROOT / ".github/actions/bazel/action.yml"
+        if not path.is_file():
+            self.skipTest("this tree has no bazel action")
+        import re
+        text = path.read_text(encoding="utf-8")
+        default = re.search(r"\n  root:\n(?:    [^\n]*\n)*?    default:\s*(\S+)", text)
+        self.assertIsNotNone(default)
+        self.assertEqual(default.group(1), ".")
+
+    def test_a_run_of_ci_started_by_hand_selects_everything_because_it_has_no_base(self):
+        path = ROOT / ".github/workflows/ci.yml"
+        text = path.read_text(encoding="utf-8")
+        if "bazel_select.py" not in text:
+            self.skipTest("this tree has no Bazel jobs")
+        self.assertIn('if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', text)
+        self.assertNotIn('--base "$BASE" --head HEAD --budget', text)
+
+    def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
+        """actions/cache makes the path a part of the version of an entry: another path is always a miss."""
+        import re
+        saved, restored = set(), {}
+        files = sorted((ROOT / ".github/actions").glob("*/action.yml")) + sorted((ROOT / ".github/workflows").glob("*.yml"))
+        for f in files:
+            text = f.read_text(encoding="utf-8")
+            for kind, path in re.findall(r"actions/cache/(save|restore)@\S+[^\n]*\n(?:[^\n]*\n)*?\s+path:\s*([^\n]+)", text):
+                path = path.strip()
+                (saved.add(path) if kind == "save" else restored.setdefault(path, f.name))
+        if not saved:
+            self.skipTest("this tree stores no cache entry")
+        for path, name in restored.items():
+            self.assertIn(path, saved, f"{name} restores {path}, which nothing saves")
+
+    def test_the_real_actions_pass(self):
+        files = sorted((ROOT / ".github/actions").glob("*/action.yml"))
+        if not files:
+            self.skipTest("this tree has no composite action yet")
+        for f in files:
+            self.assertEqual(W.action_problems(f.parent.name, f.read_text(encoding="utf-8")), [], f.name)
+
+
+class WritePermission(unittest.TestCase):
+    ISSUE = GOOD.replace("      contents: read", "      issues: write").replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    if: ${{ github.event_name != 'pull_request' }}\n")
+
+    def test_a_write_job_that_a_pull_request_can_start_is_refused(self):
+        bad = self.ISSUE.replace("    if: ${{ github.event_name != 'pull_request' }}\n", "")
+        self.assertTrue(any("can run for a pull request" in p for p in problems(bad, "nightly.yml")))
+
+    def test_the_same_job_guarded_against_pull_requests_is_fine(self):
+        self.assertEqual([p for p in problems(self.ISSUE, "nightly.yml") if "pull request" in p], [])
+
+    def test_a_guard_that_only_looks_like_one_is_refused(self):
+        bad = self.ISSUE.replace("github.event_name != 'pull_request'", "github.event_name == 'pull_request'")
+        self.assertTrue(any("can run for a pull request" in p for p in problems(bad, "nightly.yml")))
+
+    def refused(self, condition):
+        bad = self.ISSUE.replace("${{ github.event_name != 'pull_request' }}", condition)
+        return any("can run for a pull request" in p for p in problems(bad, "nightly.yml"))
+
+    def test_a_guard_with_an_or_beside_it_is_refused(self):
+        self.assertTrue(self.refused("${{ github.event_name != 'pull_request' || always() }}"))
+
+    def test_a_guard_under_a_not_is_refused(self):
+        self.assertTrue(self.refused("${{ !(github.event_name != 'pull_request') }}"))
+
+    def test_a_guard_in_a_comment_is_refused(self):
+        self.assertTrue(self.refused("${{ true # github.event_name != 'pull_request' }}"))
+
+    def test_a_guard_that_is_part_of_another_term_is_refused(self):
+        self.assertTrue(self.refused("${{ github.event_name != 'pull_request' == false }}"))
+
+    def test_a_guard_beside_other_terms_with_and_is_fine(self):
+        self.assertFalse(self.refused("${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}"))
+
+    def test_the_five_forms_that_the_review_found_are_refused(self):
+        guard = "github.event_name != 'pull_request'"
+        for condition in (f"${{{{ (always() && {guard} && always()) == false }}}}", f"${{{{ ! (always() && {guard} && always()) }}}}",
+                          f"${{{{ always() }}}} && {guard}", f"x ${{{{ always() && {guard} && always() }}}}",
+                          f"|\n      ${{{{ always() && {guard} && always() }}}}"):
+            self.assertTrue(self.refused(condition), condition)
+
+    def test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine(self):
+        self.assertTrue(self.refused("${{ (always() && github.event_name != 'pull_request' }}"))
+        self.assertFalse(self.refused("${{ always() && github.event_name != 'pull_request' && contains(fromJSON('[\"a\", \"b\"]'), needs.x.result) }}"))
+
+    def test_write_all_and_an_inline_map_are_refused(self):
+        for value in ("write-all", "{ issues: write }", "'write-all'"):
+            bad = GOOD.replace("    permissions:\n      contents: read\n", f"    permissions: {value}\n")
+            self.assertTrue(any("must be `{}` or a block" in p for p in problems(bad)), value)
+
+    def test_an_empty_map_and_a_block_are_fine(self):
+        self.assertEqual([p for p in problems(GOOD) if "must be" in p], [])
+        ok = GOOD.replace("    permissions:\n      contents: read\n", "    permissions: {}\n")
+        self.assertEqual([p for p in problems(ok) if "must be" in p], [])
+
+    def test_a_quoted_write_is_still_a_write(self):
+        bad = GOOD.replace("      contents: read", '      issues: "write"')
+        self.assertTrue(any("write permission issues" in p for p in problems(bad, "ci.yml")))
+
+    def test_issues_write_is_allowed_only_to_the_lanes_that_report(self):
+        self.assertTrue(any("write permission issues" in p for p in problems(self.ISSUE, "ci.yml")))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -775,13 +775,27 @@ fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
     dir.join(format!("{CARRIED}.{which}.{}.{now:x}", std::process::id()))
 }
 
-/// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.
+/// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files. An error means that it lies there still:
+/// what can't be removed under its new name is left, since nothing reads it.
 pub(crate) fn remove_the_parts(dir: &std::path::Path) -> std::io::Result<()> {
     let old = beside_the_parts(dir, "old");
     match std::fs::rename(dir.join(CARRIED), &old) {
-        Ok(()) => std::fs::remove_dir_all(old),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+        Ok(()) => {
+            let _ = std::fs::remove_dir_all(old);
+            Ok(())
+        }
+        // (`dir` may be a file, and then nothing lies in it. The error's kind doesn't tell, since a file in the way of the new name gives the same.)
+        Err(e) => match std::fs::symlink_metadata(dir.join(CARRIED)) {
+            Err(gone)
+                if matches!(
+                    gone.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                Ok(())
+            }
+            _ => Err(e),
+        },
     }
 }
 

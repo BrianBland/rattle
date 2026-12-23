@@ -267,13 +267,14 @@ pub from Rattle.elaborate.crate.invariants.Walk.Lets {𝓁} use
     walk-lets-impl-Walk-a-has_ref_behind_default, walk-lets-impl-Walk-a-has_written_ref,
     walk-lets-impl-Walk-a-mark_unassigned
 pub from Rattle.elaborate.crate.invariants.Walk.Matches {𝓁} use
-    walk-matches-impl-Walk-a-any_lends_one_of_several, walk-matches-impl-Walk-a-arm_body,
-    walk-matches-impl-Walk-a-as_one_switch, walk-matches-impl-Walk-a-behind_references,
-    walk-matches-impl-Walk-a-first_use, walk-matches-impl-Walk-a-has_only_keys,
-    walk-matches-impl-Walk-a-has_test, walk-matches-impl-Walk-a-has_variants,
+    walk-matches-impl-Walk-a-any_hides_a_test, walk-matches-impl-Walk-a-any_lends_one_of_several,
+    walk-matches-impl-Walk-a-arm_body, walk-matches-impl-Walk-a-as_one_switch,
+    walk-matches-impl-Walk-a-behind_references, walk-matches-impl-Walk-a-first_use,
+    walk-matches-impl-Walk-a-has_only_keys, walk-matches-impl-Walk-a-has_test,
+    walk-matches-impl-Walk-a-has_variants, walk-matches-impl-Walk-a-hides_a_test,
     walk-matches-impl-Walk-a-is_known_valid, walk-matches-impl-Walk-a-keys_of,
     walk-matches-impl-Walk-a-match_arms, walk-matches-impl-Walk-a-subject,
-    walk-matches-impl-Walk-a-unguarded
+    walk-matches-impl-Walk-a-tests_after_all_match, walk-matches-impl-Walk-a-unguarded
 pub from Rattle.elaborate.crate.invariants.Walk.Nested {𝓁} use
     walk-nested-add_other, walk-nested-add_test, walk-nested-impl-Walk-a-along_route,
     walk-nested-impl-Walk-a-binds_in_alternatives, walk-nested-impl-Walk-a-can_follow,

@@ -1,0 +1,15 @@
+{
+  "about": "Partner projects that the check builds with a published compiler package. layout: 'third_party' puts the Rattle checkout at third_party/rattle of the project (Bob); 'sibling' puts it at ../rattle. A target is a list of Bazel labels built by one command, and its product is the first label's file. Commits are pinned: change one on purpose, in a pull request.",
+  "projects": [
+    {
+      "name": "bob",
+      "address": "https://github.com/Bndrwe/bob.git",
+      "commit": "fa751c580499ac53bb37fe0824a94208cdcaca1f",
+      "layout": "third_party",
+      "targets": [
+        ["//:bob"],
+        ["//:bob_proved"]
+      ]
+    }
+  ]
+}

@@ -28,6 +28,7 @@ The archives keep which files are executable. There are no hard links, no absolu
 |---|---|
 | `rattle` | the compiler (an x86-64 Linux executable) |
 | `cargo-rattle` | the tool for projects: `new`, `build`, `run`, `prove`, ...; a Python 3.11 script |
+| `antt`, `antt-core`, `lib/` | AnTT: the checker, its second kernel and the library that it checks, the same files as in `antt-x86_64-linux.tar.gz` of the release, with `NOTICE-antt.md`. Only in the Linux package |
 | `std/` | the standard library as the compiler reads it: `NAME.rtb .rtc .rtg .rti .rto .rts` for each of `access alloc core global heap os std` |
 | `prove/source/` | the sources that the proofs of the standard library read |
 | `prove/prebuilt/` | the checked proofs of the standard library and the logic: `library/`, `checked_logic/`, `checked_linux_logic/` |
@@ -49,7 +50,7 @@ library, with its `antt-project.json`), `examples/`, `licenses/`, `LICENSE`, `NO
 
 - `VERSION` is a text file of three lines: `version 0.1.0-preview.N`, `commit <40 hex>`, `repository https://github.com/rattle-foundation/rattle`.
   Its first line is the version of the package. `cargo-rattle --version` prints `cargo rattle 0.1.0-preview.N+<12 hex of the commit>`,
-  `antt --version` prints `antt 0.1.0-preview.N+<12 hex>` and then build data. `rattle` has no `--version`.
+  `antt --version` prints `antt 0.1.0-preview.N+<12 hex>` and then build data. `rattle --version` prints the version, the commit and the target.
 - `SHA256SUMS` inside a package lists every file of the package but itself, in `sha256sum` format with paths below the package folder. `BUILD-INFO.md` says how the
   package was made.
 - The Linux Rattle package asks for a CPU with AVX2, Bash for `build.sh`, and Python 3.11 or newer (as `python3`) for `cargo-rattle`.
@@ -65,6 +66,6 @@ Blocks are cut at file borders where a file is larger than 8 MB.
 
 ## What will not change
 
-The file names above, the folder at the top, the paths `rattle`, `cargo-rattle`, `std/`, `prove/source`, `prove/prebuilt`, `prove/KIT.json`, `VERSION` and its three lines,
+The file names above, the folder at the top, the paths `rattle`, `cargo-rattle`, `antt`, `antt-core`, `lib/`, `std/`, `prove/source`, `prove/prebuilt`, `prove/KIT.json`, `VERSION` and its three lines,
 the `SHA256SUMS` format, and the rule that Windows has no `prove/`. New files may be added anywhere; a tool should ignore what it does not know. The
 `std/` files may get a crate more. The archive format of a file may change only with a new file name.

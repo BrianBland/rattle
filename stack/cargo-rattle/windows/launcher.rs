@@ -39,7 +39,7 @@ mod console {
 }
 
 fn is_store_folder(file: &Path) -> bool {
-    file.to_string_lossy().to_lowercase().contains("\\windowsapps\\")
+    file.to_string_lossy().replace('/', "\\").to_lowercase().contains("\\windowsapps\\")
 }
 
 fn runs_python(file: &Path, first: &[&str]) -> bool {

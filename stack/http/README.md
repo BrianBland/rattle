@@ -88,9 +88,20 @@ The decoder of a chunked body is proved too: [`chunked/src/chunked.rt`](chunked/
 cd stack/http && bazel build //:chunked
 ```
 
-The decoder accepts size lines such as `5 \r\n` and `5;;;=\r\n`. After a semicolon it skips extension text without checking names and values. [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) requires an extension name and permits blanks after the size only before a semicolon. A stricter proxy may refuse these lines.
+What a decoder reads to its end is a chunked body of RFC 9112 section 7.1, except for what may follow a chunk size. [`chunked/specs/Grammar.antt`](chunked/specs/Grammar.antt) writes the RFC's grammar down; its trailers are the field lines of the request head's grammar. For a new decoder and bytes (numbers below 256) in any pieces, as above ([`Conforms.antt`](chunked/proofs/Conforms.antt)):
 
-What that does not cover: that the bytes read are a chunked body of RFC 9112 (the specification is the decoder's own rules, a byte at a time, and not the RFC's grammar), a `feed` after one that returned an error (both `server` and `client` stop at the first error), limits so large that a counter could pass a `usize` (`Countable`: `max_line` within 16 KiB of the largest `usize`, or the largest one for either limit of the trailers), and what the server does with an error or a connection that ends early, which its tests check.
+- `reads-rfc`: every chunked body of the RFC that is within the limits is read to its last byte, whatever follows it, and the data is the content of its chunks.
+- `reads-skipped`: the same for the bodies with anything of `IsSkipped`, below, after a size.
+- `ends-in-body`: if the body ends, the bytes taken are a chunked body within the limits, and the data is the content of its chunks. The body is the RFC's in everything but what follows a chunk size.
+- `one-body` ([`Unique.antt`](chunked/proofs/Unique.antt)): no input starts with two different bodies, and a body has one reading. So the decoder never comes to the end of a body beyond the limits (`ends-only-within`).
+
+After a chunk size the decoder skips blanks, and after a semicolon any bytes but control characters other than HTAB (`IsSkipped`). Every extension that the RFC allows is among that (`extensions-are-skipped`), and so are size lines that it does not allow, such as `5 \r\n` and `5;;;=\r\n` ([RFC 9112 section 7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) requires a name after the semicolon, and permits blanks after the size only before a semicolon). A stricter proxy may refuse these lines. A trailer folded over two lines is refused, also in a response, where [RFC 9112 section 5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2) has a user agent replace the fold with spaces.
+
+The limits are `Fits` in the grammar's file: the data within `max_body`, each size line and the trailers within theirs, and a running excess of the size lines, but for the last chunk's, within 16 KiB. Each line adds its length to it and takes off twice its chunk's size and 16 bytes, down to 0.
+
+`feed-ends-in-body` says `ends-in-body` of the first `feed` of a new decoder, from its contract. For several, the step from the calls to `run_pieces` is made by reading, not by a proof.
+
+What that does not cover: that `Grammar.antt` says what the RFC does (people compare the two), when and with which error bytes that are no body are refused (the theorems say only that they never end one; the decoder's contract says which error each byte gives), a `feed` after one that returned an error (both `server` and `client` stop at the first error), limits so large that a counter could pass a `usize` (`Countable`: `max_line` within 16 KiB of the largest `usize`, or the largest one for either limit of the trailers), and what the server does with an error or a connection that ends early, which its tests check. The test `a_decoder_ends_exactly_the_bodies_of_the_grammar` compares the decoder with a reader by lines on 60,000 generated inputs, half of them with a byte changed.
 
 The parser is also held to the grammar by one list, [`heads.txt`](src/heads.txt): for each head, whether the grammar reads it and whether the parser does. The tests check the parser's column, AnTT proves the grammar's (`Cases.antt`, written by `heads.py --write`), and a test compares `parse` with `parse_by_lines` on every head in it, one-byte changes of each, and 200,000 generated ones. After adding a head, run both sides:
 
