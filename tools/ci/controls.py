@@ -768,12 +768,27 @@ CONTROLS = [
     # the name of a requirement is used as a path and as an address without a look at it
     ("tools/packages/crater.py", "            if not isinstance(dep, str) or not NAME.fullmatch(dep):", "            if False:", "test_crater",
      "test_a_requirement_that_is_not_a_name_is_unmet_and_nothing_is_asked_or_written_for_it"),
+    # --- model_declaration.py: the label of the field and the line that a refusal shows
+    # only the label `Model(s):` is read, so a box with `Model:` is taken for one that is not ticked
+    (".github/scripts/model_declaration.py", 'Models?(?:\\(s\\))?\\s*\\**\\s*:', 'Model\\(s\\)\\s*\\**\\s*:',
+     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read")),
+    # a label in capitals is not read
+    (".github/scripts/model_declaration.py", "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\", re.I)",
+     "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\")",
+     "test_model_declaration", "test_every_form_of_the_label_is_read"),
+    # the refusal shows an example and not the models of the commits
+    (".github/scripts/model_declaration.py", 'named = ", ".join(dict.fromkeys(models)) or EXAMPLE.split(" or ")[0]',
+     'named = EXAMPLE.split(" or ")[0]', "test_model_declaration",
+     ("test_a_ticked_box_with_no_label_is_refused_and_shows_the_line", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy")),
+    # a declaration that is refused does not come with the line to write
+    (".github/scripts/model_declaration.py", "    return found + ([hint(models)] if found else [])", "    return found",
+     "test_model_declaration", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "tools/packages"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "tools/packages"]
 
 
 
