@@ -69,6 +69,13 @@ A long program with many tests is cut instead. `antt-elab`'s unit tests are one 
 
 The plan and the gate always come from the base of a pull request, so a change to `tools/ci/` or the workflows is judged by the old version: run `ci.yml` by hand on the branch (Actions, ci, Run workflow) to test the new one, and `ci-ok` on such a pull request says so.
 
+**The base of a pull request.** The plan is made from the base, so `ci-ok` is only an answer about the branch the pull request was checked against.
+`ci.yml` therefore also runs on `edited` when the base changed (a person's change of the base, or GitHub's own when the base branch is merged and
+deleted): the full plan is made again and replaces the older run. An edit of the title or the text starts a run that does nothing: its own
+concurrency group (nothing is cancelled), no job, and the check that would be `ci-ok` is named `ci-edit`, so the answer for the head commit stays
+the one of its last real run. `ci-ok` is red for any base but the default branch, with a sentence that says why; turning the pull request to the
+default branch starts the checks again.
+
 The one exception is the pull request that brings `tools/ci/` itself: its base has no such folder, so `plan` and `ci-ok` take the change's own copy and say so in their summary. That can happen once.
 
 ## The compiler
@@ -80,8 +87,20 @@ that somebody built before. There are three sources, and each trusts something d
 | Source | Trusts | Used for |
 |---|---|---|
 | the seed: one release asset, named with its sha256 in `tools/ci/compiler.json` | whoever can publish a release of this repository and whoever reviewed the pull request that wrote the sum | the first build, and the fallback |
-| the cache that only `main` writes: the compiler that `compiler.yml` (every push to `main`) built from the trees of that commit (`actions/cache`, key `rattle-compiler-SEED-STAMP`) | that workflow on `main`, which only a merged change can alter. A pull request run can read this cache and cannot write it: GitHub scopes what a pull request stores to its own merge ref | tests of a change that does not touch the compiler |
+| the cache that only `main` writes: the compiler that `compiler.yml` (every push to `main`) built from the trees of that commit (`actions/cache`, key `rattle-compiler-SEED-STAMP`) | that workflow on `main`, which only a merged change can alter. A pull request run reads this cache, and an entry of it is used only if main published its sum (below) | tests of a change that does not touch the compiler |
 | built in the run: `bootstrap.sh` given the cache's compiler (or the seed), stages 4 and 5 compared byte for byte | the given compiler, and the tree under test | a change to `rattle/compiler`, `rattle/bootstrap` or `rattle/reference` (job `rattle-compiler`) |
+
+**Who can write what the cache holds.** A pull request cannot write main's entries: what a pull request run stores is scoped to its own merge
+ref. But that ref is searched first when a later run of the same pull request restores, so an earlier push could have stored a compiler under
+the very key of main's, and the name of an entry says nothing about who stored it. For that reason a run of `compiler.yml` on main uploads two
+artifacts for each compiler it stores (`main-compiler-STAMP`, and `main-compiler-sha-STAMP-SUM` for its sha256), and a pull request uses a
+compiler out of the cache only if `tools/ci/compiler.py verify` finds its sha256 among them. Where an artifact comes from is part of what the
+API says about it, so only a successful push to the default branch of this repository, in `compiler.yml`, counts: nothing that a pull request,
+a fork or another workflow uploads. `rattle-stamp` calls an entry fresh only if such a sum exists (otherwise the run builds its own compiler);
+the Bazel action and the compiler action compare again before they use what they restored. An entry that was stored before the sums were
+published has none: the next run of `compiler.yml` on main reads it once and publishes its sum. What still catches a wrong compiler that gets
+past this: the night on `main` (`nightly.yml`) and the proof run before each release. The check is made for `pull_request` and `merge_group`
+runs only: on `main` and in the night the caches that can be read are main's own.
 
 **Which compiler judges a pull request.** The stamp is the hash of the git blob ids of every file that can change the compiler's
 executable (`is_input` in `tools/ci/compiler.py`, the one rule that also decides which change builds its own compiler; `plan.py`
