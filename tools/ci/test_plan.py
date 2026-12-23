@@ -137,6 +137,54 @@ class Stack(unittest.TestCase):
     def test_a_shared_file_runs_everything(self):
         self.assertTrue(plan(["stack/test.sh"])["stack"]["all"])
 
+    def test_a_change_that_only_adds_a_control_runs_the_controls_of_its_crate(self):
+        import tempfile
+        text = (ROOT / "stack/controls.py").read_text(encoding="utf-8")
+        row = repr(("http", "http/src/lib.rs", "a", "b", "t")) + ",\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "stack").mkdir()
+            (root / "stack/test.sh").write_text((ROOT / "stack/test.sh").read_text(encoding="utf-8"), encoding="utf-8")
+            (root / "stack/controls.py").write_text(text.replace("CONTROLS = [\n", "CONTROLS = [\n    " + row, 1), encoding="utf-8")
+            p = P.build(["stack/controls.py"], "pull_request", GRAPH, root=root, timings=TIMINGS, pinned=False, controls_before=text)["stack"]
+            self.assertTrue(p["run"] and p["controls"] and not p["all"])
+            self.assertEqual(p["crates"], ["http"])
+            self.assertEqual(p["parts"], [1])
+            # without the base's text, or in the merge queue, the file is a shared one
+            self.assertTrue(P.build(["stack/controls.py"], "pull_request", GRAPH, root=root, timings=TIMINGS, pinned=False)["stack"]["all"])
+            q = P.build(["stack/controls.py"], "merge_group", GRAPH, root=root, timings=TIMINGS, pinned=False, controls_before=text)["stack"]
+            self.assertTrue(q["all"] and q["controls"])
+            # a change to the code of the file runs everything
+            (root / "stack/controls.py").write_text(text + "\nX = 1\n", encoding="utf-8")
+            self.assertTrue(P.build(["stack/controls.py"], "pull_request", GRAPH, root=root, timings=TIMINGS, pinned=False,
+                                    controls_before=text)["stack"]["all"])
+
+    def test_a_change_that_only_touches_cargo_rattle_runs_no_stack_job(self):
+        # Its tests run in the first stage (stage1-scripts); no crate is built from it and no control plants a bug in it.
+        for event in ("pull_request", "merge_group"):
+            p = plan(["stack/cargo-rattle/cargo-rattle", "stack/cargo-rattle/tests/test_status.py"], event=event)
+            self.assertFalse(p["stack"]["run"] or p["stack"]["controls"], event)
+            self.assertFalse({"stack-tests", "stack-controls"} & set(p["required"]), event)
+            self.assertEqual(p["areas"]["stack/cargo-rattle/cargo-rattle"].split(",")[0], "stack")
+
+    def test_a_crate_beside_cargo_rattle_still_runs_its_controls(self):
+        p = plan(["stack/cargo-rattle/cargo-rattle", "stack/log/src/lib.rs"])["stack"]
+        self.assertTrue(p["run"] and p["controls"])
+        self.assertIn("log", p["crates"])
+
+    def test_a_file_that_a_crate_includes_runs_everything_even_in_a_quiet_folder(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "stack").mkdir()
+            for name in ("test.sh", "controls.py"):
+                (root / "stack" / name).write_text((ROOT / "stack" / name).read_text(encoding="utf-8"), encoding="utf-8")
+            (root / "stack/lsp/src").mkdir(parents=True)
+            (root / "stack/lsp/src/tests.rs").write_text('let page = include_str!("../../cargo-rattle/PROVE-JSON.md");\n', encoding="utf-8")
+            p = plan(["stack/cargo-rattle/PROVE-JSON.md"], root=root)["stack"]
+            self.assertTrue(p["run"] and p["controls"] and p["all"])
+            self.assertFalse(plan(["stack/cargo-rattle/cargo-rattle"], root=root)["stack"]["run"])
+
 
 class Other(unittest.TestCase):
     def test_a_bazel_package_is_the_nearest_folder_with_a_build_file(self):

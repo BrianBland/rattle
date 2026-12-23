@@ -122,8 +122,13 @@ def bazel_package(path, root=ROOT):
 class Plan:
     """Collects what the changed paths select."""
 
-    def __init__(self, graph, stack_graph, per_crate, timings, root=ROOT, pinned=False, base=None):
+    def __init__(self, graph, stack_graph, per_crate, timings, root=ROOT, pinned=False, base=None, stack_quiet=None, controls_rows=None):
         self.graph, self.stack_graph, self.per_crate = graph, stack_graph, per_crate
+        # The crates of the rows that a change to stack/controls.py adds or alters; None when that cannot be told
+        # (then the file is a shared one and every control runs).
+        self.controls_rows = controls_rows
+        self.rows_changed = False
+        self.stack_quiet = stack_quiet or (lambda path: False)
         self.timings, self.root, self.pinned, self.base = timings, root, pinned, base
         self.full = []                 # reasons that select everything
         self.antt_changed = set()
@@ -165,6 +170,11 @@ class Plan:
         if path.startswith("antt/"):
             return self.add_antt(path)
         if path.startswith("stack/"):
+            if path == "stack/controls.py" and self.controls_rows is not None:
+                self.rows_changed = bool(self.controls_rows)
+                return self.note(path, "stack, rows of the controls: " + (", ".join(sorted(self.controls_rows)) or "none added"))
+            if self.stack_quiet(path):
+                return self.note(path, "stack, outside every crate and control (its own tests run in the first stage)")
             self.stack_files.append(path)
             return self.note(path, "stack")
         if path.startswith("rattle/"):
@@ -274,14 +284,15 @@ class Plan:
 
     def stack(self, everything):
         """Which stack crates to test, whether controls run, on how many parts."""
-        touched = bool(self.stack_files) or everything
+        touched = bool(self.stack_files) or self.rows_changed or everything
         if not touched:
             return {"run": False, "all": False, "tests": [], "crates": [], "controls": False, "parts": [1]}
         sec = self.timings.get("stack", {}).get("seconds_per_control", stack_scope.SECONDS_PER_CONTROL)
         per_part = max(1, int(stack_scope.PART_SECONDS / sec))
-        reach = None if everything else stack_scope.scope(self.stack_files, self.stack_graph)
+        extra = self.controls_rows or ()
+        reach = None if everything else stack_scope.scope(self.stack_files, self.stack_graph, extra)
         names, run, parts = stack_scope.plan(self.stack_files, self.stack_graph, self.per_crate,
-                                             everything=everything, per_part=per_part)
+                                             everything=everything, per_part=per_part, extra=extra)
         return {"run": True, "all": reach is None, "tests": [] if reach is None else sorted(reach),
                 "crates": names, "controls": bool(run), "parts": parts}
 
@@ -306,7 +317,7 @@ class Plan:
 
     def stack_all_for(self, event):
         """In the merge queue every planted bug runs, whenever stack/ changed at all."""
-        return event == "merge_group" and bool(self.stack_files)
+        return event == "merge_group" and bool(self.stack_files or self.rows_changed)
 
 
 # The jobs of ci.yml, by the plan that needs them. A job named here must exist in
@@ -366,17 +377,24 @@ def not_run(plan, event):
     return out
 
 
-def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None, base=None):
-    """The whole plan for the changed `files`."""
+def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None, controls_before=None, base=None):
+    """The whole plan for the changed `files`. `controls_before` is the base's stack/controls.py: with it, a change that
+    only adds or alters rows of CONTROLS runs the controls of those rows' crates, not all of them."""
     timings = timings if timings is not None else shards.load_timings(HERE / "timings.json")
     test_sh = (root / "stack/test.sh")
-    stack_graph, per_crate = {}, {}
+    stack_graph, per_crate, stack_quiet, rows = {}, {}, None, None
     if test_sh.is_file():
-        stack_graph = stack_scope.crates(test_sh.read_text(encoding="utf-8"))
-        per_crate = stack_scope.counts(stack_scope.load_controls(root / "stack/controls.py"))
+        test_text = test_sh.read_text(encoding="utf-8")
+        stack_graph = stack_scope.crates(test_text)
+        controls = stack_scope.load_controls(root / "stack/controls.py")
+        per_crate = stack_scope.counts(controls)
+        planted, inc = stack_scope.planted(controls), stack_scope.included(root)
+        stack_quiet = lambda path: stack_scope.quiet(path, stack_graph, planted, test_text, inc)  # noqa: E731
+        if controls_before is not None and "stack/controls.py" in files:
+            rows = stack_scope.changed_rows(controls_before, (root / "stack/controls.py").read_text(encoding="utf-8"), stack_graph)
     if pinned is None:
         pinned = compiler.pinned(compiler.load(HERE / "compiler.json"))
-    p = Plan(graph, stack_graph, per_crate, timings, root, pinned, base)
+    p = Plan(graph, stack_graph, per_crate, timings, root, pinned, base, stack_quiet, rows)
     # A change that edits a file Bazel loads (a BUILD, .bzl or MODULE file, .bazelrc) may change what is read: no file is skipped then.
     p.tree.config_changed = any(unread.BAZEL_FILE.search(f) for f in files)
     if graph is None:
@@ -441,6 +459,14 @@ def changed_files(event, base, head, root=ROOT):
     return None if done.returncode else [f for f in done.stdout.splitlines() if f]
 
 
+def controls_before(event, base, root=ROOT):
+    """The text of stack/controls.py in the base of a pull request (the first parent of the merge), or None."""
+    if event != "pull_request":
+        return None
+    done = git("show", f"{base or 'HEAD^1'}:stack/controls.py", check=False, cwd=root)
+    return None if done.returncode else done.stdout
+
+
 def github_output(plan, fh):
     """Lines for $GITHUB_OUTPUT: the plan as one JSON value plus the few matrices a job reads."""
     a = plan["antt"]
@@ -473,7 +499,9 @@ def main(argv):
         plan = build(["<unknown change>"], args.event, graph, root, draft=args.draft)
         plan["reasons"].append("the changed paths could not be read")
     else:
-        plan = build(files, args.event, graph, root, draft=args.draft, base=(args.base or "HEAD^1") if args.event == "pull_request" else None)
+        before = None if args.stdin else controls_before(args.event, args.base, root)
+        plan = build(files, args.event, graph, root, draft=args.draft, controls_before=before,
+                     base=(args.base or "HEAD^1") if args.event == "pull_request" else None)
     text = json.dumps(plan, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
