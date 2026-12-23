@@ -7001,7 +7001,8 @@ def _load_record(project, target):
         data = wrapper["record"]
         ok = (type(wrapper) is dict and wrapper["project"] == key and wrapper["sha256"] == _seal_of(key, data)
               and type(data) is dict and data["format"] == RECORD_FORMAT and type(data["programs"]) is dict
-              and all(type(data[k]) is str and _SUM.fullmatch(data[k]) for k in ("compiler_sha256", "kit_sha256")))
+              and all(type(data[k]) is str and _SUM.fullmatch(data[k]) for k in ("compiler_sha256", "kit_sha256"))
+              and ("reused" not in data or (type(data["reused"]) is int and data["reused"] > 0)))
         for entry in (data["programs"].values() if ok else ()):
             ok = ok and type(entry) is dict and type(entry["verdict"]) is str and _SUM.fullmatch(entry["verdict"]) \
                 and type(entry["crates"]) is list and all(type(c) is str for c in entry["crates"])
@@ -7183,9 +7184,13 @@ def status_report(project, target, everything=False, compiler=None):
                               "state": state, "why": why, "files": scan.files,
                               "macros": scan.macros, "problems": scan.problems,
                               "functions": functions})
-    return {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
-            "summary": counts, "assumptions": assumptions, "rests_on": _RESTS_ON,
-            "crates": report_crates}
+    report = {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
+              "summary": counts, "assumptions": assumptions, "rests_on": _RESTS_ON,
+              "crates": report_crates}
+    kept = (shared["record"][0] or {}).get("reused", 0) if "record" in shared else 0
+    if kept:
+        report["reused_steps"] = kept  # only when the last proof took results that an earlier run kept
+    return report
 
 
 def status_lines(report):
@@ -7244,6 +7249,10 @@ def status_text(report):
         out.append("assumed, not proved:")
         out += ["  %s (%s:%d, extern \"%s\")" % (a["name"], a["file"], a["line"], a["abi"])
                 for a in report["assumptions"]]
+    if report.get("reused_steps"):
+        out.append("the last proof took the results of %d step%s from an earlier run: for a verdict that others "
+                   "rely on, run `cargo rattle prove --no-cache`"
+                   % (report["reused_steps"], "" if report["reused_steps"] == 1 else "s"))
     out.append("every proof rests on " + report["rests_on"])
     return "\n".join(out)
 
@@ -8349,6 +8358,8 @@ class Prove:
                              "named": None if any(v is None for v in lists.values()) else lists}
         record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
                   "kit_sha256": self.kit.json_sha, "programs": entries}
+        if self.cache is not None and self.cache.reused:
+            record["reused"] = self.cache.reused  # steps that took what an earlier run kept (see `status`)
         tmp = self.out / (RECORD_FILE + ".tmp")
         tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
         os.replace(tmp, self.out / RECORD_FILE)
@@ -8365,7 +8376,7 @@ class Prove:
             for note in self.cache.notes:
                 say("Note", note, self.quiet)
             if self.cache.reused:
-                say("Reused", "what antt kept of %d step%s of the last run (--no-cache starts from nothing)"
+                say("Reused", "what antt kept of %d step%s of an earlier run (--no-cache starts from nothing)"
                     % (self.cache.reused, "" if self.cache.reused == 1 else "s"), self.quiet)
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
@@ -8373,6 +8384,10 @@ class Prove:
               "logic and the standard library's proofs, which are %s. It says that the code meets its "
               "contracts (specs/), and nothing about whether they say enough: read them." % what,
               file=sys.stderr)
+        if self.cache is not None and self.cache.reused:
+            print("note: %d step%s took results that an earlier run kept; for a verdict that others rely on, "
+                  "run `cargo rattle prove --no-cache`." % (self.cache.reused, "" if self.cache.reused == 1 else "s"),
+                  file=sys.stderr)
         if not results:
             print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
                   "library's contracts through a program that is proved.", file=sys.stderr)

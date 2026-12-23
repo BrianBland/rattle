@@ -97,6 +97,8 @@ class Keeping(CacheBase):
         self.assertEqual(self.exec.restored(), [False, False, False])
         self.assertEqual(len(self.entries()), 3)  # the tests' theorem, the theorem, the verdict
         self.assertNotIn("Reused", err)
+        self.assertNotIn("earlier run kept", err)
+        self.assertNotIn("reused", json.loads((pkg / "target/prove/record.json").read_text()))
 
     def test_the_second_run_puts_the_kept_files_back_before_each_step(self):
         pkg = self.program()
@@ -107,6 +109,14 @@ class Keeping(CacheBase):
         for _, _, before in self.exec.seen:
             self.assertEqual(sorted(before), ["module.oantt", "records/pack.oantt"])
         self.assertIn("Reused what antt kept of 3 steps", err)
+        self.assertIn("took results that an earlier run kept", err)
+        self.assertIn("--no-cache", err.split("took results that an earlier run kept")[1])
+        record = json.loads((pkg / "target/prove/record.json").read_text())
+        self.assertEqual(record["reused"], 3)
+        status, out, err = self.run_in(pkg, "status", "--compiler", str(self.compiler))
+        self.assertIn("took the results of 3 steps from an earlier run", out)
+        status, out, err = self.run_in(pkg, "status", "--json", "--compiler", str(self.compiler))
+        self.assertEqual(json.loads(out)["reused_steps"], 3)
 
     def test_a_step_that_fails_still_keeps_what_antt_wrote_for_the_next_run(self):
         pkg = self.program()
@@ -212,6 +222,30 @@ class NotUsed(CacheBase):
             seal(self.compiler)
         self.run_twice(other)
         self.assertEqual(self.exec.restored(), [False, False, False])
+
+    def test_a_result_made_under_one_step_limit_is_not_taken_under_another(self):
+        # `prove` has no option for the limit yet (#340 adds one to `rattle`): this stands in for a step that
+        # is called with `--step-limit N`, and shows that the argument is part of what names a kept result.
+        limit = []
+        real = cargo_rattle.Prove.common
+
+        def common(job, *args, **kw):
+            return real(job, *args, **kw) + (["--step-limit", limit[0]] if limit else [])
+        patcher = mock.patch.object(cargo_rattle.Prove, "common", common)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        pkg = self.program()
+
+        def taken():
+            self.again(pkg)
+            return [r for s, n, r in self.exec.seen if s in ("theorem", "verdict")]
+        taken()                                   # at the default: kept
+        self.assertTrue(all(taken()))             # the same again: taken
+        limit[:] = ["100000000"]
+        self.assertFalse(any(taken()))            # another limit: nothing is taken
+        self.assertTrue(all(taken()))             # and now that limit finds its own
+        limit[:] = []
+        self.assertFalse(any(taken()))            # back at the default: the entry of the raised one is not used
 
     def test_other_arguments_of_a_step_do_not_find_it(self):
         def other(pkg):  # a crate that the program now needs: its theorem is read with other arguments

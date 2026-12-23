@@ -48,4 +48,9 @@ the next run after a fix is fast. `cargo rattle prove --no-cache` (or `CARGO_RAT
 none, `--recheck` uses none, and `cargo rattle clean` removes it. A cache can be as large as the proofs of the
 crate: about 130 KB for each function.
 
+The folder is trusted, as AnTT's own cache is: do not use one that comes from somebody else or from a CI cache that
+is shared, and make a verdict that others rely on with `cargo rattle prove --no-cache`. When a run took results
+from an earlier one, its last lines and `cargo rattle status` say how many steps did. The entries live in
+`proof-cache` beside the records of `status`; delete that folder by hand to forget all of them.
+
 `std/`, `build.sh` and `hello.rt` are as in the plain compiler package: `build.sh` builds a program with no proofs.
