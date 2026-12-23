@@ -125,10 +125,10 @@ class Command(unittest.TestCase):
         check.validate(good)
 
     def test_memory_is_checked_at_the_start(self):
-        for bad in ("12", "g", "12 g", "1.2.3g", "12m"):
+        for bad in ("12", "g", "12 g", "1.2.3g", "12m", "0g", "0.0g"):
             with self.assertRaises(SystemExit, msg=bad), contextlib.redirect_stderr(io.StringIO()):
                 check.main(["--package", "x", "--memory", bad])
-        self.assertTrue(check.MEMORY.fullmatch("12g"))
+        self.assertTrue(check.memory_ok("12g"))
 
 
 class Differences(unittest.TestCase):
@@ -143,8 +143,89 @@ class Differences(unittest.TestCase):
         self.assertEqual(first, [])
         self.assertEqual(check.differing_bytes(count, 101000, 100000), 1000)
 
+    def test_no_count_is_an_error_and_not_zero(self):
+        for bad in ("", "docker: error", "@@COUNT@@ 3\n", "@@FIRST@@\n"):
+            with self.assertRaises(ValueError):
+                check.parse_cmp(bad)
+
+    def test_a_table_row_without_a_count_says_so(self):
+        d = check.result_line("bob", "c", ["//:bob"], "k" * 64, "p", [run(total="a"), run(total="b")], None)
+        self.assertIn("number unknown", check.table([d]))
+
     def test_both_together(self):
         self.assertEqual(check.differing_bytes(7, 10, 13), 10)
+
+
+FAKE = r"""
+import json, os, sys
+log, args = os.environ["FAKE_LOG"], sys.argv[1:]
+with open(log, "a") as f:
+    f.write(json.dumps(args) + "\n")
+if args[:1] == ["run"] and "tar" in args and "x" in args:
+    sys.stdin.buffer.read()
+script = next((a for a in args if "\n" in a or a.startswith(("sha256sum", "cat "))), "")
+if script.startswith("sha256sum"):
+    print("k" * 64 + "  file")
+elif script.startswith("cat /p"):
+    print("commit `" + "b" * 40 + "`")
+elif "@@RUN@@" in script:
+    print("@@RUN@@ rc=0 t0=1 t1=3 peak=100\n@@LOG@@\nok")
+elif "@@FILE@@" in script:
+    print("@@FILE@@ product 5 " + "d" * 64)
+"""
+
+
+class TwoBuilds(unittest.TestCase):
+    """Runs main() against a fake docker that only records its arguments: what do the two builds share?"""
+
+    def run_main(self, keep=False):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / "fake.py").write_text(FAKE, encoding="utf-8")
+            members = [("rattle-x86_64-linux", "dir", None), ("rattle-x86_64-linux/rattle", "file", b"x")]
+            pkg = t / "p.tar.gz"
+            pkg.write_bytes(archive("w:gz", members))
+            (t / "list.json").write_text(json.dumps(GOOD), encoding="utf-8")
+            log = t / "log.jsonl"
+            import os
+            os.environ["FAKE_LOG"] = str(log)
+            py = sys.executable.replace("\\", "/")
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                status = check.main(["--package", str(pkg), "--list", str(t / "list.json"), "--out", str(t / "o.jsonl"),
+                                     "--docker", f'"{py}" "{(t / "fake.py").as_posix()}"'] + (["--keep"] if keep else []))
+            return status, [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()], err.getvalue()
+
+    @staticmethod
+    def volumes(call):
+        return {call[i + 1].split(":")[0] for i, a in enumerate(call) if a == "-v"}
+
+    def test_the_two_builds_of_a_target_share_only_read_only_volumes(self):
+        status, calls, _ = self.run_main()
+        self.assertEqual(status, 0)
+        builds = [c for c in calls if any("@@RUN@@" in a for a in c)]
+        self.assertEqual(len(builds), 4)  # two targets, two runs each
+        for first, second in ((builds[0], builds[1]), (builds[2], builds[3])):
+            for v in self.volumes(first) & self.volumes(second):
+                for call in (first, second):
+                    self.assertTrue(next(a for a in call if a.startswith(v + ":")).endswith(":ro"), f"{v} is writable in both builds")
+            for path in ("/w", "/c", "/o", "/p"):
+                one = [a for a in first if a.endswith(":" + path)]
+                two = [a for a in second if a.endswith(":" + path)]
+                self.assertTrue(one and two and one != two, path)
+
+    def test_the_fetch_containers_do_not_share_a_writable_volume_either(self):
+        _, calls, _ = self.run_main()
+        fetches = [c for c in calls if any(" fetch //" in a for a in c)]
+        self.assertEqual(len(fetches), 4)
+        self.assertFalse(self.volumes(fetches[0]) & self.volumes(fetches[1]) & {a.split(":")[0] for a in fetches[0] if a.endswith((":/w", ":/c", ":/o"))})
+
+    def test_keep_names_only_volumes_that_are_there(self):
+        _, calls, err = self.run_main(keep=True)
+        removed = {c[3] for c in calls if c[:3] == ["volume", "rm", "-f"]}
+        kept = err.split("kept volumes: ")[1].split()
+        self.assertTrue(kept)
+        self.assertFalse(set(kept) & removed)
 
 
 def archive(mode, members):

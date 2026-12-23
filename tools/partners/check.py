@@ -18,8 +18,9 @@ For each project of projects.json it makes, in Docker volumes of its own:
   2. the project at its pinned commit (git only: no hook, no submodule, no code of the project runs);
   3. a volume with the pinned Bazelisk and the Bazel that the project's `.bazelversion` names, mounted
      read-only afterwards (with BAZELISK_SKIP_WRAPPER=1: a project's `tools/bazel` is never run), and a repository
-     cache of the project's own. Every run of a target gets a new output volume and a new product volume, so the
-     second build cannot read the first one's product or cache.
+     cache of the project's own. Every run of a target gets new volumes for the sources, the repository cache, the
+     output and the product, and checks out and fetches again, so the second build has nothing of the first one
+     to read: it costs one more download. Only the Bazel binary is shared, and builds mount it read-only.
 
 WHAT RUNS WHERE. `bazel fetch` runs with network and DOES evaluate the project's MODULE.bazel and its repository
 rules, which can run any program (`repository_ctx.execute`). It runs as an ordinary user with no capabilities,
@@ -104,6 +105,10 @@ ADDRESS = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+(/[A-Za-z
 MEMORY = re.compile(r"[0-9]+(\.[0-9]+)?g")
 
 
+def memory_ok(text):
+    return bool(MEMORY.fullmatch(text)) and float(text[:-1]) > 0
+
+
 def differing_bytes(count, size1, size2):
     """Bytes that differ: the bytes that `cmp -l` lists in the part both files have, and the extra bytes of the longer one."""
     return count + abs(size1 - size2)
@@ -112,8 +117,9 @@ def differing_bytes(count, size1, size2):
 def parse_cmp(output):
     """Reads the output of CMP: the number of differing bytes inside both files, and the first lines."""
     m = re.search(r"@@COUNT@@ (\d+)", output)
-    first = output.split("@@FIRST@@\n", 1)[1].splitlines() if "@@FIRST@@" in output else []
-    return (int(m.group(1)) if m else 0), first
+    if not m or "@@FIRST@@" not in output:
+        raise ValueError("the container that compares the two products gave no count: " + output[-300:])
+    return int(m.group(1)), output.split("@@FIRST@@\n", 1)[1].splitlines()
 
 
 def validate(doc):
@@ -195,7 +201,8 @@ def table(lines):
     for d in lines:
         peak = max(d["peak_memory_bytes"]) / 2**30
         size = "-" if d["size"] is None else f"{d['size'] / 1e6:.2f} MB"
-        same = {True: "yes", False: f"no ({d['differing_bytes']} bytes differ)", None: "no product"}[d["identical"]]
+        count = "number unknown" if d["differing_bytes"] is None else f"{d['differing_bytes']} bytes differ"
+        same = {True: "yes", False: f"no ({count})", None: "no product"}[d["identical"]]
         rows.append(f"| {d['project']} | `{d['target']}` | {d['exit'][0]}, {d['exit'][1]} | "
                     f"{d['seconds'][0]:.0f}, {d['seconds'][1]:.0f} | {peak:.1f} GiB | {size} | {same} | `{d['compiler_sha256'][:12]}` |")
     return "\n".join(rows) + "\n"
@@ -286,7 +293,7 @@ def main(argv):
     ap.add_argument("--list", default=str(HERE / "projects.json"))
     ap.add_argument("--out", default="results.jsonl")
     ap.add_argument("--only", action="append", help="only this project (repeat for more)")
-    ap.add_argument("--docker", default="docker", help='the docker command, for example "ssh host docker"')
+    ap.add_argument("--docker", default="docker", help='the docker command, for example "docker -H ssh://host" (a command that starts with ssh is refused)')
     ap.add_argument("--image", default="python:3.13-bookworm", help="the image of every container (needs git, gcc, python3)")
     ap.add_argument("--cpus", type=int, default=4)
     ap.add_argument("--memory", default="12g")
@@ -300,8 +307,8 @@ def main(argv):
     if not a.package:
         ap.error("--package is needed")
     a.memory = a.memory.lower()
-    if not MEMORY.fullmatch(a.memory):
-        ap.error("--memory is a number of gigabytes with a g, as 12g")
+    if not memory_ok(a.memory):
+        ap.error("--memory is a number of gigabytes above 0 with a g, as 12g")
     with open(a.list, encoding="utf-8") as f:
         projects = validate(json.load(f))
     if a.only:
@@ -317,13 +324,14 @@ def main(argv):
         ap.error(str(e))
     tag = "partners-" + uuid.uuid4().hex[:8]
     shared = {n: f"{tag}-{n}" for n in ("pkg", "dl", "tree")}
-    own = {p["name"]: {k: f"{tag}-{k}-{p['name']}" for k in ("w", "b", "c")} for p in projects}
+    own = {p["name"]: {"b": f"{tag}-b-{p['name']}"} for p in projects}
     allv = list(shared.values()) + [v for m in own.values() for v in m.values()]
-    kept = []
+    made = []  # volumes that exist now
     status = 0
     try:
         for v in allv:
             d.volume(v)
+            made.append(v)
         package_sha = sha256_file(a.package)
         d.unpack(shared["pkg"], a.package)
         pkg = [(shared["pkg"], "/p", True)]
@@ -345,22 +353,24 @@ def main(argv):
                 n, v = p["name"], own[p["name"]]
                 link = ("mkdir -p third_party && ln -sfn /t third_party/rattle" if p["layout"] == "third_party"
                         else "ln -sfn /t /w/rattle")
-                d.box([(v["w"], "/w", False)],
-                      f"mkdir -p /w/{n} && cd /w/{n} && {git} init -q . && {git} remote add origin {shlex.quote(p['address'])} && "
-                      f"{git} fetch -q --depth 1 origin {p['commit']} && {git} checkout -q FETCH_HEAD && rm -rf .git && {link}",
-                      network=True)
-                # Bazelisk fetches the Bazel that .bazelversion names (the file is only read; the project's tools/bazel is never run), into a volume that is read-only afterwards.
-                d.box([(v["b"], "/b", False), (shared["dl"], "/d", True), (v["w"], "/w", True)],
-                      f"cp /d/bazel /b/bazel && cd /w/{n} && /b/bazel --version", network=True, env=BAZEL_ENV | {"HOME": "/tmp"})
                 for ti, target in enumerate(p["targets"]):
                     runs, vol = [], {}
                     for i in (1, 2):
-                        # a new output volume and a new product volume for every run: nothing of run 1 is there in run 2
-                        vol[i] = {"o": f"{tag}-o-{n}-{ti}-{i}", "p": f"{tag}-p-{n}-{ti}-{i}"}
+                        # new volumes for everything a build can write, and a new checkout and fetch: nothing of run 1 is there in run 2
+                        vol[i] = {k: f"{tag}-{k}-{n}-{ti}-{i}" for k in ("w", "c", "o", "p")}
                         for x in vol[i].values():
                             d.volume(x)
-                        kept += vol[i].values()
-                        mounts = [(v["w"], "/w", False), (shared["tree"], "/t", True), (v["b"], "/b", True), (v["c"], "/c", False),
+                            made.append(x)
+                        d.box([(vol[i]["w"], "/w", False)],
+                              f"mkdir -p /w/{n} && cd /w/{n} && {git} init -q . && {git} remote add origin {shlex.quote(p['address'])} && "
+                              f"{git} fetch -q --depth 1 origin {p['commit']} && {git} checkout -q FETCH_HEAD && rm -rf .git && {link}",
+                              network=True)
+                        if ti == 0 and i == 1:
+                            # Bazelisk fetches the Bazel that .bazelversion names (the file is only read; the project's tools/bazel is never run),
+                            # into a volume that every build mounts read-only.
+                            d.box([(v["b"], "/b", False), (shared["dl"], "/d", True), (vol[i]["w"], "/w", True)],
+                                  f"cp /d/bazel /b/bazel && cd /w/{n} && /b/bazel --version", network=True, env=BAZEL_ENV | {"HOME": "/tmp"})
+                        mounts = [(vol[i]["w"], "/w", False), (shared["tree"], "/t", True), (v["b"], "/b", True), (vol[i]["c"], "/c", False),
                                   (vol[i]["o"], "/o", False), (vol[i]["p"], "/p", False)]
                         env = BAZEL_ENV | {"NAME": n, "ROOT": "run", "LABELS": " ".join(target), "FIRST": target[0], "JOBS": a.cpus,
                                            "MEM": int(float(a.memory.rstrip("g")) * 1000 * 0.9)}
@@ -369,7 +379,9 @@ def main(argv):
                                       "--repository_cache=/c/repo 2>&1 | tail -3", network=True, env=BAZEL_ENV, check=False)
                         run = run_line(d.box(mounts, BUILD, env=env, limits=True, check=False))
                         files, bazel = hashes(d.box([(vol[i]["p"], "/p", True), (v["b"], "/b", True)], HASH, argv=["product"], check=False))
-                        d.run(["volume", "rm", "-f", vol[i]["o"]], check=False)
+                        for k in ("w", "c", "o"):
+                            d.run(["volume", "rm", "-f", vol[i][k]], check=False)
+                            made.remove(vol[i][k])
                         if "product" in files:
                             run["size"], run["sum"] = files["product"]
                         elif run["rc"] == 0:
@@ -381,10 +393,13 @@ def main(argv):
                     differing = None
                     if runs[0]["sum"] and runs[1]["sum"] and runs[0]["sum"] != runs[1]["sum"]:
                         o = d.box([(vol[1]["p"], "/p1", True), (vol[2]["p"], "/p2", True)], CMP, check=False)
-                        count, first = parse_cmp(o)
-                        differing = differing_bytes(count, runs[0]["size"], runs[1]["size"])
-                        print(f"{n} {target[0]}: the products differ at {differing} bytes (sizes {runs[0]['size']} and {runs[1]['size']}); "
-                              "first offsets (1-based, bytes in octal):\n" + "\n".join(first), file=sys.stderr)
+                        try:
+                            count, first = parse_cmp(o)
+                            differing = differing_bytes(count, runs[0]["size"], runs[1]["size"])
+                            print(f"{n} {target[0]}: the products differ at {differing} bytes (sizes {runs[0]['size']} and {runs[1]['size']}); "
+                                  "first offsets (1-based, bytes in octal):\n" + "\n".join(first), file=sys.stderr)
+                        except ValueError as e:
+                            print(f"{n} {target[0]}: the products differ, but {e}", file=sys.stderr)
                     line = result_line(n, p["commit"], target, compiler, package_sha, runs, differing, bazel)
                     out.write(json.dumps(line) + "\n")
                     out.flush()
@@ -392,10 +407,10 @@ def main(argv):
                     status = max(status, 1 if any(runs[i]["rc"] for i in (0, 1)) else 2 if line["identical"] is False else 0)
     finally:
         if not a.keep:
-            for v in allv + kept:
+            for v in made:
                 d.run(["volume", "rm", "-f", v], check=False)
         else:
-            print("kept volumes: " + " ".join(allv + kept), file=sys.stderr)
+            print("kept volumes: " + " ".join(made), file=sys.stderr)
     return status
 
 
