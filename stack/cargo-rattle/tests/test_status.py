@@ -642,7 +642,7 @@ class StatusTests(ProveBase):
         self.assertEqual(report["summary"]["proved"], 0, report)
         self.assertIn("is not the one that proved it", "\n".join(c["why"] for c in report["crates"]))
 
-    def test_a_source_saved_while_the_proof_runs_is_recorded_as_the_proof_read_it(self):
+    def test_a_source_saved_while_the_proof_runs_is_refused_and_nothing_is_recorded_as_proved(self):
         old = b"#[total]\nfn main() {}\n"
         for step in (1, 2, 4):  # from the first step to the last one
             with self.subTest(step=step):
@@ -653,12 +653,14 @@ class StatusTests(ProveBase):
                 (self.dir / "src/main.rt").write_bytes(old)
                 self.exec.after = lambda n: n == step and (self.dir / "src/main.rt").write_bytes(
                     b"#[total]\nfn main() { loop {} }\n")
-                self.verdict()
+                code, _, err = self.prove(self.dir)
                 self.exec.after = None
                 self.assertNotEqual((self.dir / "src/main.rt").read_bytes(), old)  # it was saved in the proof
-                recorded = self.stored_record()["programs"]["app"]["files"]["app:src/main.rt"]
-                self.assertEqual(recorded, hashlib.sha256(old).hexdigest())
-                self.assert_unproved("changed after the proof")
+                self.assertEqual(code, 4, err)  # the proof refuses: a file changed while it ran
+                self.assertIn("changed while the proof ran", err)
+                stored = self.stored()
+                self.assertFalse(stored and stored.exists())  # nothing is kept as proved
+                self.assert_unproved(cargo_rattle.NOT_PROVED_HERE)
 
     def test_a_manifest_saved_after_it_was_read_is_recorded_as_it_was_read(self):
         self.stand()
