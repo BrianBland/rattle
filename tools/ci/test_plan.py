@@ -73,6 +73,22 @@ class Selection(unittest.TestCase):
         for f in ("stack/postgres/README.md", "stack/log/src/lib.rs"):
             self.assertFalse(plan([f])["antt"]["lib"], f)
 
+    def test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other(self):
+        # stack/cargo-rattle is outside every crate and control: no stack job, and no library check either
+        p = plan(["stack/cargo-rattle/cargo-rattle"])
+        self.assertFalse(p["antt"]["lib"])
+        self.assertFalse(p["stack"]["run"])
+        # the prose of stack/postgres leaves out the library check, but not its crate's own tests (it is a crate of test.sh)
+        p = plan(["stack/postgres/README.md"])
+        self.assertFalse(p["antt"]["lib"])
+        self.assertTrue(p["stack"]["run"])
+        # its source selects both, also beside a change that is quiet
+        for files in (["stack/postgres/src/message.rs"], ["stack/cargo-rattle/cargo-rattle", "stack/postgres/src/message.rs"]):
+            p = plan(files)
+            self.assertTrue(p["antt"]["lib"], files)
+            self.assertTrue(p["stack"]["run"], files)
+            self.assertIn("antt-proofs", p["required"], files)
+
     def test_a_change_to_the_checker_or_its_library_requires_the_job_that_checks_the_framing_proof(self):
         for f in ("antt/crates/core/src/lib.rs", "antt/kernels/judge/src/lib.rs", "antt/lib/std/Nat.antt", "antt/Cargo.lock"):
             for event in ("pull_request", "merge_group"):
