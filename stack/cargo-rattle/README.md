@@ -1181,7 +1181,8 @@ A PATH that is a file is run alone, as `cargo fuzz run TARGET FILE` does, to rep
 that is a folder adds seed inputs.
 
 A **crash** is a panic (a Rattle panic aborts with an illegal instruction: status 132, or -4 as a
-signal), any other signal (a stack overflow should be one: not tried), a Windows exception code (0xC0000000 and above),
+signal, and the exception code 0xC000001D on Windows), any other signal (a stack overflow should be one: not tried),
+any other Windows exception code (0xC0000000 and above),
 or a run over `--timeout` seconds (default 10: a hang). The input is written to
 `fuzz/artifacts/NAME/crash-SHA1` (`timeout-SHA1` for a hang), the program's last standard error is
 shown, and the command prints how to replay and shrink it. The exit status is 101, as for the other
