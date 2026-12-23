@@ -630,10 +630,10 @@ CONTROLS = [
      'test_check_watch', ('test_json_of_a_good_package_is_only_the_end', 'test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line')),
     ('stack/cargo-rattle/cargo-rattle', ' or (x[3] is not None and y[3] is not None and x[3] != y[3])', '',
      'test_check_watch', 'test_a_save_with_the_same_size_in_the_same_second_is_seen'),
-    ('stack/cargo-rattle/cargo-rattle', 'moved = any(v and isinstance(v[0], int) and v[0] >= t0 for v in now.values())', 'moved = False',
-     'test_check_watch', 'test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown'),
+    ('stack/cargo-rattle/cargo-rattle', 'moved = result.before is not None and snapshots_differ(now, result.before)', 'moved = False',
+     'test_check_watch', ('test_a_save_during_the_check_is_still_checked_again', 'test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown')),
     ('stack/cargo-rattle/cargo-rattle', '        if self.proc is not None:\n            _kill_tree(self.proc)\n        if self.thread is not None:', '        if self.thread is not None:',
-     'test_check_watch', ('test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children', 'test_nothing_is_left_running_after_ctrl_c')),
+     'test_check_watch', 'test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children'),
     ('stack/cargo-rattle/cargo-rattle', 'text = p("warn", "proof  NOT PROVED")', 'text = p("warn", "proof  PROVED")',
      'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
     ('stack/cargo-rattle/cargo-rattle', 'if contract and self.proved_hashes.get(n, (None,))[0] != h)', 'if self.proved_hashes.get(n, (None,))[0] != h)',
@@ -641,7 +641,15 @@ CONTROLS = [
     ('stack/cargo-rattle/cargo-rattle', '    for package in project.packages:\n        files.append(Path(package.folder) / MANIFEST)\n    files.append(Path(project.folder) / MANIFEST)\n', '',
      'test_check_watch', ('test_a_broken_manifest_is_shown_and_the_session_goes_on', 'test_a_new_dependency_in_rattle_json_is_checked_and_then_watched')),
     ('stack/cargo-rattle/cargo-rattle', 'self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)', 'self.color = want == "always" or (want == "auto" and "NO_COLOR" not in os.environ)',
-     'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+     'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal')),
+    ('stack/cargo-rattle/cargo-rattle', '            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)', '            pass',
+     'test_check_watch', 'test_a_second_watch_in_the_same_package_is_refused_and_a_first_that_ended_leaves_no_lock'),
+    ('stack/cargo-rattle/cargo-rattle', 'room = max(0, self.height() - 1 - len(head) - len(foot) - 2)', 'room = 10 ** 6',
+     'test_check_watch', 'test_the_screen_is_never_higher_than_the_terminal'),
+    ('stack/cargo-rattle/cargo-rattle', 'self.out.write("\\x1b[H" + "".join(l + "\\x1b[K\\n" for l in lines) + "\\x1b[J")', 'self.out.write("\\x1b[H\\x1b[2J" + "\\n".join(lines) + "\\n")',
+     'test_check_watch', 'test_each_draw_goes_over_the_old_screen_and_never_blanks_it'),
+    ('stack/cargo-rattle/cargo-rattle', 'start = max(0, column - room // 2) if column + 4 > room else 0', 'start = 0',
+     'test_check_watch', 'test_a_narrow_window_keeps_the_words_and_the_mark_that_points_at_the_error'),
     # --- stack/cargo-rattle: `prove` and the seal of its proof kit, the review's decisions
     ("stack/cargo-rattle/cargo-rattle", 'return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)', 'return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)',
      'test_prove_floor', ('test_a_flipped_byte_with_the_old_size_and_time_is_found', 'test_another_compiler_with_the_old_size_and_time_is_found')),
@@ -710,6 +718,9 @@ def names(test):
 def main(argv):
     only = [a for a in argv if not a.startswith("--")]  # words: only the rows whose file or module has one
     controls = [c for c in CONTROLS if not only or any(o in c[0] or o in c[3] for o in only)]
+    if not controls:  # a word that picks no row is a typo, not a pass
+        print(f"ci-controls: no control matches {only}: nothing was run", file=sys.stderr)
+        return 2
     if "--list" in argv:
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")

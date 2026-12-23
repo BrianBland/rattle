@@ -131,17 +131,29 @@ class Keeping(CacheBase):
         self.assertIn(True, self.exec.restored("theorem"))
 
     def test_a_step_that_crashes_keeps_nothing_and_loses_what_was_kept_for_it(self):
+        # -9: killed by a signal, as by the out-of-memory killer. 134: a shell's word for SIGABRT, and 139 for
+        # SIGSEGV; every status from 128 up is a crash, and 127 is not (see the next test).
+        for crash in (-9, 128, 134, 139):
+            with self.subTest(status=crash):
+                pkg = self.program()
+                self.again(pkg)
+                self.exec.fail_on, self.exec.fail_status = "theorem", crash
+                status, err = self.again(pkg)
+                self.assertNotEqual(status, 0)
+                self.assertIn("crashed", err)
+                self.exec.fail_on = None
+                status, err = self.again(pkg)
+                self.assertEqual(status, 0, err)
+                # the first theorem step (the tests') is the one that was cut off: nothing of it is put back
+                self.assertEqual(self.exec.restored("theorem"), [False, True])
+
+    def test_a_step_that_ends_with_127_is_a_refusal_and_not_a_crash(self):
         pkg = self.program()
         self.again(pkg)
-        self.exec.fail_on, self.exec.fail_status = "theorem", -9  # killed, as by the out-of-memory killer
+        self.exec.fail_on, self.exec.fail_status = "theorem", 127
         status, err = self.again(pkg)
         self.assertNotEqual(status, 0)
-        self.assertIn("crashed", err)
-        self.exec.fail_on = None
-        status, err = self.again(pkg)
-        self.assertEqual(status, 0, err)
-        # the first theorem step (the tests') is the one that was cut off: nothing of it is put back
-        self.assertEqual(self.exec.restored("theorem"), [False, True])
+        self.assertNotIn("crashed", err)
 
     def test_the_cache_is_in_the_users_folder_and_never_in_the_project(self):
         pkg = self.program()
@@ -330,6 +342,9 @@ class NotUsed(CacheBase):
             return result
         with mock.patch.object(CachingExec, "__call__", faulting):
             self.again(pkg)
+        # `keep` kept nothing of the step that antt left a fault in: no entry holds the fault file or its files
+        self.assertEqual([p for p in self.store.rglob("fault")], [])
+        self.assertEqual(len(self.entries()), 1)  # both theorem steps faulted; the verdict is kept
         self.again(pkg)
         self.assertEqual(self.exec.restored("theorem"), [False, False])
 
@@ -873,24 +888,37 @@ class Real(unittest.TestCase):
         self.assertEqual(status, 0, err[-1500:])
         self.assertNotIn("Reused", err)
 
-    def test_a_forged_cache_that_would_make_a_false_program_proved_is_not_believed(self):
-        """A cache from a true program put in the place of the cache of a false one, with its seal changed to
-        match what a forger can compute without the user's folder: the files differ from the seal."""
+    def test_an_entry_of_a_true_program_with_a_seal_that_matches_does_not_make_a_false_one_proved(self):
+        """What this holds: somebody who can write to the cache folder puts the files of a true program into the
+        place of a false program's entry and writes a seal for them that is right (sizes and sha256 of exactly
+        those files, the context of the false program's own entry). `prove` then believes the seal and gives the
+        files to antt, so the seal protects nothing here. The test holds that antt keys its modules by content
+        and checks the false program again, so that it is refused. If antt ever believes such files, this test
+        fails, and the README's sentence, that whoever can write to the folder can change what it says, is the
+        only protection left."""
         true_files, false_files = chain(), chain(low_ensures="result ≤ b")
         self.lay_warm(true_files)
         self.assertEqual(self.both(true_files, "chain")[0], 0)
         stolen = {p.parent.name: p for p in self.kept_entries()}
-        # a second project (another path) that a clone has brought: its entry is copied from the first
+        # a second project (another path) that a clone has brought: its entry is overwritten from the first
         other = self.root / ("clone%d" % self.n)
         lay(other, false_files)
         self.assertNotEqual(self.prove(other)[0], 0)
+        forged = 0
         for seal_file in self.kept_entries():
-            if seal_file.parent.name in stolen and stolen[seal_file.parent.name] != seal_file:
-                for rel in json.loads(stolen[seal_file.parent.name].read_text())["files"]:
-                    shutil.copyfile(stolen[seal_file.parent.name].parent / "files" / rel,
-                                    seal_file.parent / "files" / rel)
+            theirs = stolen.get(seal_file.parent.name)
+            if theirs is None or theirs == seal_file:
+                continue
+            own = json.loads(seal_file.read_text())
+            taken = json.loads(theirs.read_text())
+            shutil.rmtree(seal_file.parent / "files")
+            shutil.copytree(theirs.parent / "files", seal_file.parent / "files")
+            own["files"] = taken["files"]  # the seal that matches the files that were put there
+            seal_file.write_text(json.dumps(own, sort_keys=True), encoding="utf-8")
+            forged += 1
+        self.assertTrue(forged, "nothing was forged")
         status, err = self.prove(other)
-        self.assertNotEqual(status, 0, "a forged cache made a false program proved:\n" + err[-1500:])
+        self.assertNotEqual(status, 0, "a forged cache with a matching seal made a false program proved:\n" + err[-1500:])
 
 
 if __name__ == "__main__":

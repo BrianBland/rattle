@@ -10042,6 +10042,69 @@ def _cut_visible(text, width, color):
     return "".join(out) + "\u2026" + ("\x1b[0m" if color else "")
 
 
+def _cells(text):
+    """How many cells of a terminal the text takes: a wide character takes two, a combining mark none."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _fit(text, width, start=0):
+    """The part of `text` from character `start` that fits `width` cells, with an ellipsis where it was cut."""
+    out, used = [], 0
+    for i, c in enumerate(text[start:], start):
+        step = _cells(c)
+        if used + step > width - (1 if i + 1 < len(text) else 0) and i + 1 < len(text):
+            return "".join(out) + "…"
+        out.append(c)
+        used += step
+    return "".join(out)
+
+
+def _wrap(text, width, paint, kind, most):
+    """A sentence as at most `most` lines of the terminal's width, the later ones indented. `kind` colors its first word."""
+    words, lines, line = text.split(" "), [], ""
+    for word in words:
+        if line and _cells(line + " " + word) > width:
+            lines.append(line)
+            line = "       " + word
+        else:
+            line = line + " " + word if line else word
+    lines.append(line)
+    if len(lines) > most:
+        lines = lines[:most]
+        lines[-1] = _cut_visible(lines[-1], width, True) if _cells(lines[-1]) >= width else lines[-1] + "…"
+    if kind:
+        first, colon, rest = lines[0].partition(": ")
+        lines[0] = paint(kind, first + colon) + rest
+    return lines
+
+
+_GUTTER = re.compile(r"^(\s*\d*\s*\| ?)")
+
+
+def _fit_block(lines, width):
+    """The lines of one error, none wider than `width`. The lines of the code frame are cut by the same window, which
+    shows the mark that points at the error: `…` stands where more of the line is."""
+    frame = [i for i, l in enumerate(lines) if _GUTTER.match(l)]
+    mark = next((i for i in frame if "^" in lines[i][_GUTTER.match(lines[i]).end():]), None)
+    out = []
+    if mark is not None and any(_cells(lines[i]) > width for i in frame):
+        gutter = len(_GUTTER.match(lines[mark]).group(1))
+        column = lines[mark].index("^", gutter) - gutter
+        room = width - gutter - 2
+        start = max(0, column - room // 2) if column + 4 > room else 0
+        for i, l in enumerate(lines):
+            if i in frame:
+                g = _GUTTER.match(l).group(1)
+                body = l[len(g):]
+                shown = ("…" if start and body.strip() else "") + _fit(body, room, start)
+                out.append(g + shown)
+            else:
+                out.append(_fit(l, width))
+        return out
+    return [_fit(l, width) for l in lines]
+
+
 class Watch:
     """`cargo rattle watch`: see the comment at the head of this section."""
 
@@ -10174,10 +10237,12 @@ class Watch:
             self.prove_at = None
             if IS_WINDOWS:
                 return
-            self.phases["prove"] = _Phase("prove", self._command("prove", "--message-format", "json"),
-                                          self.folder, 3600).start()
+            phase = self.phases["prove"] = _Phase("prove", self._command("prove", "--message-format", "json"),
+                                                  self.folder, 3600).start()
             self.proof = {"state": "proving"}
             self.dirty = True
+            # what the functions look like as the proof reads them, kept now, not when it ends: you may have typed since
+            threading.Thread(target=self._hashes_for_proof, args=(phase, self.result.project), daemon=True).start()
         with self.lock:
             for name, phase in self.phases.items():
                 if phase.done.is_set() and not getattr(phase, "shown", False):
@@ -10204,17 +10269,14 @@ class Watch:
                     verdict = entry.get("verdict")
         if verdict == "proved":
             self.proof = {"state": "proved", "functions": None, "seconds": phase.seconds}
-            self.proved_hashes = None
-            threading.Thread(target=self._rescan_proved, args=(self.scan_id, self.result.project), daemon=True).start()
+            self.proved_hashes = getattr(phase, "hashes", None)
         else:
             self.proof = {"state": "refused", "goals": goals, "errors": errors, "verdict": verdict or "failed"}
 
-    def _rescan_proved(self, scan_id, project):
+    def _hashes_for_proof(self, phase, project):
         try:
             report = status_report(project, target_dir(project, self.args), compiler=getattr(self.args, "compiler", None))
-            with self.lock:
-                if scan_id == self.scan_id:
-                    self.proved_hashes = _function_hashes(project, report)
+            phase.hashes = _function_hashes(project, report)
         except (OSError, ValueError, KeyError, IndexError, SystemExit):
             pass
 
@@ -10234,40 +10296,50 @@ class Watch:
     def width(self):
         return max(40, shutil.get_terminal_size((100, 24)).columns - 1)
 
+    def height(self):
+        return shutil.get_terminal_size((100, 30)).lines
+
     def screen(self):
+        """The lines of the screen: never more than the terminal is high (the top would scroll away), never wider than it is
+        (a long line of code is cut around the mark that points at the error, a sentence is wrapped), and what says "check" or
+        "proof" first, since that is what a narrow window must keep."""
         res, w, p = self.result, self.width(), self.paint
-        cut = lambda s: _cut_visible(s, w, self.color)
-        lines = [cut("cargo rattle watch  %s    %s    Ctrl+C stops" % (_plain(self.title), time.strftime("%H:%M:%S")))]
+        head = ["cargo rattle watch  %s%s" % (_plain(self.title), "    %s    Ctrl+C stops" % time.strftime("%H:%M:%S") if w >= 64 else "")]
         if res.problem:
-            lines.append(p("bad", "check  could not run: ") + _plain(res.problem))  # not cut: a path in it is what you need
+            head += _wrap("check  could not run: " + _plain(res.problem), w, p, "bad", 20)
         elif res.ok:
-            lines.append(cut(p("good", "check  ok") + "  %.2f s  names, types and borrows are fine; this is not a proof" % res.seconds))
+            head.append(p("good", "check  ok") + _fit("  %.2f s  not a proof%s" % (
+                res.seconds, "  (names, types and borrows are fine)" if w >= 80 else ""), w - 9))
         else:
             errs, warns = res.errors, res.warnings
-            lines.append(cut(p("bad", "check  %d error%s" % (len(errs), "" if len(errs) == 1 else "s"))
-                             + (", %d warning%s" % (len(warns), "" if len(warns) == 1 else "s") if warns else "")
-                             + "  %.2f s" % res.seconds))
-        shown = (res.errors + res.warnings)[:self.most_errors] if not res.ok else res.warnings[:self.most_errors]
-        for block in shown:
-            lines.append("")
-            for i, line in enumerate(_plain(l) for l in block["rendered"].rstrip("\n").splitlines()):
-                if i >= _WATCH_ERROR_LINES:
-                    lines.append("   ...")
-                    break
-                lines.append(cut(p("bad" if block["severity"] == "error" else "warn", line)) if i == 0 else cut(line))
-        more = len(res.blocks) - len(shown)
-        if more > 0:
-            lines.append("")
-            lines.append(cut("%d more not shown: `cargo rattle check` lists all" % more))
+            head.append(p("bad", "check  %d error%s" % (len(errs), "" if len(errs) == 1 else "s"))
+                        + (", %d warning%s" % (len(warns), "" if len(warns) == 1 else "s") if warns else "")
+                        + "  %.2f s" % res.seconds)
+        foot = []
         for name in ("run", "test"):
             phase = self.phases.get(name)
             if phase is not None:
-                lines.append(cut(self._phase_line(name, phase)))
+                foot += _wrap(self._phase_line(name, phase), w, p, None, 3)
                 if phase.done.is_set() and (phase.status or name == "run"):
-                    shown_lines = self._phase_tail(name, phase)
-                    lines += [cut("       " + _plain(l)) for l in shown_lines[-8:]]
-        lines.append(cut(self._proof_line()))
-        return lines
+                    foot += ["       " + _fit(_plain(l), w - 7) for l in self._phase_tail(name, phase)[-6:]]
+        foot += _wrap(self._proof_line(), w, p, None, 3)
+        order = (res.errors + res.warnings) if not res.ok else res.warnings
+        room = max(0, self.height() - 1 - len(head) - len(foot) - 2)  # one line is left empty, one is for "more not shown"
+        body, shown = [], 0
+        for block in order[:self.most_errors]:
+            lines = _fit_block([_plain(l) for l in block["rendered"].rstrip("\n").splitlines()[:_WATCH_ERROR_LINES]], w)
+            lines[0] = p("bad" if block["severity"] == "error" else "warn", lines[0])
+            if len(lines) + 1 > room - len(body):
+                if shown:
+                    break
+                lines = lines[:max(2, room - 2)]  # the first one is always there, as much of it as fits
+            body += [""] + lines
+            shown += 1
+        more = len(res.blocks) - shown if not res.ok else len(res.warnings) - shown
+        if more > 0:
+            body += ["", "%d more not shown: `cargo rattle check` lists all" % more] if room - len(body) >= 2 else [
+                "%d more not shown" % more]
+        return head + body + foot
 
     def _phase_tail(self, name, phase):
         lines = phase.lines
@@ -10317,7 +10389,10 @@ class Watch:
     def show_state(self):
         """JSON: what changed beside the check: the state of the proofs, and each command that ended."""
         self.report.cycle = self.cycles
-        self.report.emit(dict(reason="proof-state", **self.proof))
+        key = (self.cycles, json.dumps(self.proof, sort_keys=True))
+        if key != getattr(self, "_told_proof", None):  # the same state twice in one cycle is one line
+            self._told_proof = key
+            self.report.emit(dict(reason="proof-state", **self.proof))
         for name, phase in self.phases.items():
             if name != "prove" and phase.done.is_set() and not getattr(phase, "told", False):
                 phase.told = True
@@ -10333,11 +10408,10 @@ class Watch:
             self.report.check_finished(res, 0 if res.ok else FAILED)
             return
         lines = self.screen()
-        if self.clear:
-            self.out.write("\x1b[H\x1b[2J")
+        if self.clear:  # home, each line to its end, then everything below: the old screen is never blank in between
+            self.out.write("\x1b[H" + "".join(l + "\x1b[K\n" for l in lines) + "\x1b[J")
         else:
-            self.out.write("\n")
-        self.out.write("\n".join(lines) + "\n")
+            self.out.write("\n" + "\n".join(lines) + "\n")
         self.out.flush()
 
     # --- the loop
@@ -10387,10 +10461,41 @@ def _enable_vt():
         return False
 
 
+def watch_lock(args):
+    """One `watch` for one package: two of them would write the same files of target/watch. The lock is the system's
+    own (`flock`, `LockFileEx` through msvcrt) on a file that stays, so that one that is killed leaves nothing that
+    has to be removed. Returns the open file, which the caller keeps until it ends; refuses with a word if the lock is taken."""
+    manifest = find_manifest(getattr(args, "manifest_path", None))  # no Rattle.json: say so now, and do not wait
+    if getattr(args, "target_dir", None):
+        target = Path(args.target_dir).resolve()
+    else:
+        target = manifest.parent / "target"
+        refuse_links(manifest.parent, target)
+    target.mkdir(parents=True, exist_ok=True)
+    file = open(target / "watch.lock", "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        file.close()
+        die("another `cargo rattle watch` is running in this package: stop it first (Ctrl+C), or give this one "
+            "its own folder with --target-dir")
+    return file
+
+
 def cmd_watch(args):
     _safe_streams()
-    find_manifest(getattr(args, "manifest_path", None))  # no Rattle.json: say so now, and do not wait
-    sys.exit(Watch(args).run())
+    lock = watch_lock(args)
+    try:
+        code = Watch(args).run()
+    finally:
+        lock.close()
+    sys.exit(code)
 
 
 def check_flags(p):
