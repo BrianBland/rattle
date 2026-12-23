@@ -23,8 +23,12 @@ and a hole each give the compiler's message, no `Proved`, and exit status 101.
 - This compiler (`rattle`), which links AnTT. Neither is itself verified.
 - The logic (`prove/source`, 41 AnTT libraries whose hashes the compiler knows) and the standard library's contracts
   and proofs. `prove/prebuilt` holds the results that Bazel's steps made when this package was made, and
-  `prove/KIT.json` lists each file of `prove/` with its size and sha256. `prove` checks them all before it starts. A
-  missing, changed or extra file is an error. That shows the files are whole, and not who made them: the archive's
+  `prove/KIT.json` lists each file of `prove/` with its size and sha256. `prove` checks them all before it starts: the first
+  time it reads and hashes every file, and it then keeps a seal in your own folder (`kit-seal`, beside the records of
+  `status`) of what the file system says of each file (size, modification time, change time, inode). The next runs
+  take the hashes as still holding only if that list is the same, and look at the list again when the proof ends. A
+  kit that was written a moment ago is not sealed. `--no-cache`, `--recheck` and `--check-kit` always read and hash
+  everything, and `CARGO_RATTLE_KIT_SEAL=0` turns the seal off. A missing, changed or extra file is an error. That shows the files are whole, and not who made them: the archive's
   `SHA256SUMS` is only as good as where you got it.
 - A yes says that the contracts hold for the code; it does not say that the contracts are the ones you want. Read `specs/`.
 - To trust none of the prebuilt results: `cargo-rattle prove --recheck` checks the logic and the standard library

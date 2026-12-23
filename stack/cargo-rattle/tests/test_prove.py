@@ -844,12 +844,13 @@ class Controls(ProveBase):
 
     def test_without_the_hash_check_a_changed_file_would_get_a_yes(self):
         (self.kit / "prebuilt/library/core/core.contracts").write_bytes(b"changed")
-        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None: None):
+        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None, facts=None: None):
             got, out, err = self.run_in(self.work, "prove", "--compiler", str(self.compiler))
         # no package here: the point is that verify() is what stands between the file and the steps
         self.assertTrue(got != 0 or "Proved" not in err)
         pkg = self.package(self.work / "q", {"sift": ("lib", ["std"], {})})
-        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None: None):
+        with mock.patch.object(cargo_rattle.Kit, "verify", lambda self, say_to=None, facts=None: None), \
+                mock.patch.object(cargo_rattle.Kit, "still_whole", lambda self: True):
             got, out, err = self.prove(pkg)
         self.assertEqual(got, 0)
         self.assertIn("Proved", err)  # the planted fault is a yes: so the real tests above need the check

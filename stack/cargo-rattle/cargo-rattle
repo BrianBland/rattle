@@ -93,6 +93,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import types
 import tomllib
 import unicodedata
 import urllib.error
@@ -8037,6 +8038,172 @@ def _hash_file(path):
     return h.hexdigest()
 
 
+# --- the seal of the proof kit
+#
+# `Kit.verify` reads every file of the kit (about 3 GB) and hashes it, and that took more than a second of each
+# run, with nothing in the user's own code to do with it. Once a full check has passed, the kit is sealed in the
+# user's own folder by what the file system says of each file: size, modification time, change time, inode and
+# device (the way git's index knows a file is clean). The next run lists the kit again, and takes the hashes of
+# the last full check as still holding only if that list is the same, byte for byte. A file whose content
+# changes in place changes its modification time and its change time (which no program but the clock can set);
+# a file that is replaced has another inode. A file that was young when it was sealed (its times are within
+# `_KIT_SEAL_AGE_NS` of the moment when the listing was made) is never sealed, since a write in the same tick
+# of the clock would not show. `--recheck`, `--no-cache` and `--check-kit` always read and hash everything.
+KIT_SEAL_FORMAT = 1
+KIT_SEAL_LEAF = "kit-seal"
+_KIT_SEAL_AGE_NS = 3 * 10**9
+_KIT_SEAL_TEXT = 1 << 16
+_KIT_SEAL_ENV = "CARGO_RATTLE_KIT_SEAL"
+
+
+def _stat_key(st):
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)
+
+
+def _stat_digest(rows):
+    """The SHA-256 of the sorted list ROWS of (relative path, lstat) as the file system tells it."""
+    h = hashlib.sha256()
+    for rel, st in rows:
+        h.update((rel + "\0" + "\0".join(str(n) for n in _stat_key(st)) + "\n").encode("utf-8", "surrogateescape"))
+    return h.hexdigest()
+
+
+def _kit_walk(folder):
+    """[(path below FOLDER with /, lstat)] of each file of the kit, sorted. A link where a folder should be
+    ends the command: what is behind it would be read, and not checked."""
+    rows, stack = [], [""]
+    while stack:
+        sub = stack.pop()
+        base = os.path.join(str(folder), sub) if sub else str(folder)
+        try:
+            with os.scandir(base) as entries:
+                for e in entries:
+                    rel = sub + "/" + e.name if sub else e.name
+                    if e.is_dir():  # follows a link
+                        if e.is_symlink():
+                            die("the proof kit has a link where a folder should be: %s" % rel)
+                        stack.append(rel)
+                    else:
+                        rows.append((rel, e.stat(follow_symlinks=False)))
+        except OSError as e:
+            die("the proof kit cannot be read (%s): %s" % (base, e.strerror or e))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
+class _KitSeal:
+    """What a full check of one kit left in the user's folder (see above)."""
+
+    def __init__(self, path):
+        self.path = path
+
+    @staticmethod
+    def find(folder, project=None, make=False):
+        """The place of the seal of the kit in FOLDER, or None (Windows, `CARGO_RATTLE_KIT_SEAL=0`, no folder of
+        the user's to keep it in, or one that is not theirs alone)."""
+        if IS_WINDOWS or os.environ.get(_KIT_SEAL_ENV) == "0":
+            return None
+        try:
+            real = os.path.realpath(folder)
+        except OSError:
+            return None
+        where, why = _record_folder(project if project is not None else types.SimpleNamespace(folder=real),
+                                    make=make, leaf=KIT_SEAL_LEAF)
+        if where is None:
+            return None
+        return _KitSeal(where / (hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:40] + ".json"))
+
+    def read(self):
+        """The sealed facts, or None if there is no seal that can be trusted as a file."""
+        try:
+            if _own_folder_problem(self.path, "the seal of the proof kit", "file"):
+                return None
+            text = read_regular(self.path, _KIT_SEAL_TEXT)
+            data = json.loads(text.decode("utf-8")) if text is not None else None
+            ok = (type(data) is dict and data["format"] == KIT_SEAL_FORMAT and type(data["kit_json"]) is str
+                  and type(data["rows"]) is str and type(data["compiler_sha256"]) is str
+                  and type(data["compiler_path"]) is str and type(data["compiler_stat"]) is list)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError, RecursionError):
+            return None
+        return data if ok else None
+
+    def keep(self, kit_json, rows_digest, compiler_path, compiler_stat, compiler_sha256):
+        data = {"format": KIT_SEAL_FORMAT, "kit_json": kit_json, "rows": rows_digest,
+                "compiler_path": compiler_path, "compiler_stat": list(compiler_stat),
+                "compiler_sha256": compiler_sha256}
+        tmp = Path("%s.tmp-%d" % (self.path, os.getpid()))
+        try:
+            if os.path.lexists(tmp):
+                tmp.unlink()
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(data, sort_keys=True))
+            os.replace(tmp, self.path)
+        except OSError:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _cpu_limit(root="/sys/fs/cgroup", own="/proc/self/cgroup"):
+    """How many processors the control group of this process may use (its quota, rounded up), or None where it
+    has no quota. `os.cpu_count()` says how many the machine has: a container that is given two of 64 would
+    start 64 threads for each step."""
+    best = None
+
+    def take(quota, period):
+        nonlocal best
+        if period > 0 and quota > 0:
+            n = max(1, -(-quota // period))
+            best = n if best is None else min(best, n)
+    try:
+        with open(own, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        _, controllers, path = parts
+        names = controllers.split(",")
+        if controllers == "":  # cgroup 2: the folder of the group and each one above it
+            walk = [p for p in path.strip("/").split("/") if p]
+            for depth in range(len(walk), -1, -1):
+                try:
+                    with open(os.path.join(root, *walk[:depth], "cpu.max"), encoding="utf-8") as f:
+                        words = f.read().split()
+                    if len(words) == 2 and words[0] != "max":
+                        take(int(words[0]), int(words[1]))
+                except (OSError, ValueError):
+                    pass
+        elif "cpu" in names:  # cgroup 1
+            walk = [p for p in path.strip("/").split("/") if p]
+            for depth in (len(walk), 0):
+                for base in {os.path.join(root, "cpu", *walk[:depth]), os.path.join(root, "cpu,cpuacct", *walk[:depth])}:
+                    try:
+                        with open(os.path.join(base, "cpu.cfs_quota_us"), encoding="utf-8") as f:
+                            quota = int(f.read())
+                        with open(os.path.join(base, "cpu.cfs_period_us"), encoding="utf-8") as f:
+                            period = int(f.read())
+                        take(quota, period)
+                    except (OSError, ValueError):
+                        pass
+    return best
+
+
+def _default_threads():
+    """The compiler's threads when -j is not given: the processors this process may run on, and no more than the
+    quota of its control group (a container). The count changes time and memory, never what a step says."""
+    try:
+        n = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    limit = _cpu_limit()
+    return max(1, min(n, limit) if limit else n)
+
+
 def _prove_exec(command, cwd, env, what):
     """Start one step: (status, stdout, stderr). The one place where `prove` starts the compiler."""
     try:
@@ -8059,6 +8226,8 @@ def _prove_exec(command, cwd, env, what):
 
 class Kit:
     """The proof kit of a compiler package. `load` refuses a kit that is not whole."""
+
+    rows_digest, sealable = None, False
 
     def __init__(self, folder, data):
         self.folder, self.data = Path(folder), data
@@ -8091,7 +8260,10 @@ class Kit:
                         "it is run in" % rel)
 
     @staticmethod
-    def load(compiler, say_to=None):
+    def load(compiler, say_to=None, project=None, sealed=True):
+        """The kit beside COMPILER, checked: every file as KIT.json lists it, and no other file. With SEALED
+        (and a folder of the user's to keep a seal in), a kit that a full check has passed before is taken as
+        whole if the file system tells the same of each file now (see `_KitSeal`)."""
         folder = compiler.exe.parent / KIT_FOLDER
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
@@ -8107,35 +8279,61 @@ class Kit:
             ok = False
         if not ok:
             die("%s is not a proof kit of this version of cargo-rattle" % file)
-        if data.get("compiler_sha256") != _hash_file(compiler.exe):
-            die("the proof kit in %s is for another compiler than %s (its hash differs)"
-                % (folder, compiler.exe))
         outside = [rel for rel in data["files"] if not _kit_path_ok(rel)]
         if outside:
             die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
-        # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
         kit = Kit(folder, data)
         kit.json_sha = hashlib.sha256(text).hexdigest()
-        kit.verify(say_to)
+        seal = _KitSeal.find(folder, project) if sealed else None
+        facts = seal.read() if seal is not None else None
+        start = time.time_ns()
+        try:
+            kit.compiler_key = _stat_key(os.stat(compiler.exe))
+        except OSError as e:
+            die("the compiler %s cannot be read: %s" % (compiler.exe, e.strerror or e))
+        exe_real, want = os.path.realpath(compiler.exe), data.get("compiler_sha256")
+        if facts is not None and not (facts["kit_json"] == kit.json_sha and facts["compiler_path"] == exe_real
+                                      and facts["compiler_sha256"] == want
+                                      and facts["compiler_stat"] == list(kit.compiler_key)):
+            facts = None
+        if facts is None and want != _hash_file(compiler.exe):
+            die("the proof kit in %s is for another compiler than %s (its hash differs)"
+                % (folder, compiler.exe))
+        # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
+        kit.compiler_path = compiler.exe
+        kit.verify(say_to, facts)
+        if sealed and kit.sealable and _stat_key(os.stat(compiler.exe)) == kit.compiler_key \
+                and kit.compiler_key[1] != 0 and max(kit.compiler_key[1:3]) < start - _KIT_SEAL_AGE_NS:
+            keeper = _KitSeal.find(folder, project, make=True)
+            if keeper is not None:
+                keeper.keep(kit.json_sha, kit.rows_digest, exe_real, kit.compiler_key, want)
         kit.read_recipe()
         return kit
 
-    def verify(self, say_to=None):
-        """Every file that KIT.json lists is there with its size and hash, and no other file is."""
+    def still_whole(self):
+        """Whether the kit and the compiler are, to the file system, as `load` found them."""
+        try:
+            return (_stat_digest(_kit_walk(self.folder)) == self.rows_digest
+                    and _stat_key(os.stat(self.compiler_path)) == self.compiler_key)
+        except OSError:
+            return False
+
+    def verify(self, say_to=None, facts=None):
+        """Every file that KIT.json lists is there with its size and hash, and no other file is. With FACTS (a
+        seal that holds for this KIT.json and compiler), the hashes of an earlier full check stand if the
+        file system tells the same of each file now."""
         folder, files = self.folder, self.data["files"]
-        found = set()
-        for base, dirs, names in os.walk(folder):
-            for name in dirs:
-                # os.walk does not go into a link to a folder: what is behind it would be read, and not checked
-                if os.path.islink(os.path.join(base, name)):
-                    die("the proof kit has a link where a folder should be: %s" % os.path.relpath(
-                        os.path.join(base, name), folder).replace(os.sep, "/"))
-            for name in names:
-                found.add(os.path.relpath(os.path.join(base, name), folder).replace(os.sep, "/"))
+        rows = _kit_walk(folder)
+        found = {rel for rel, _ in rows}
         found.discard("KIT.json")
         extra = sorted(found - set(files))
         if extra:
             die("the proof kit has a file that its KIT.json does not list: %s" % extra[0])
+        self.rows_digest = _stat_digest(rows)
+        self.sealable = False
+        if facts is not None and facts["rows"] == self.rows_digest:
+            return
+        listed = time.time_ns()
 
         def check(item):
             rel, entry = item
@@ -8156,6 +8354,11 @@ class Kit:
             for problem in pool.map(check, sorted(files.items())):
                 if problem:
                     die(problem + ": unpack the package again")
+        # What was hashed is what the listing described only if nothing was written meanwhile, and a later
+        # write shows only against files that were not young when they were listed (see `_KitSeal`).
+        self.sealable = _stat_digest(_kit_walk(folder)) == self.rows_digest and all(
+            st.st_mtime_ns != 0 and max(st.st_mtime_ns, st.st_ctime_ns) < listed - _KIT_SEAL_AGE_NS
+            for _, st in rows)
 
     def p(self, *parts):
         return self.folder.joinpath(*parts)
@@ -8448,11 +8651,13 @@ class Prove:
         if getattr(args, "release", False):
             die("--release makes no difference to a proof; leave it out")
         say("Checking", "the proof kit of %s" % self.compiler.exe.parent, self.quiet)
-        self.kit = Kit.load(self.compiler)
+        # --no-cache and --recheck do everything: the kit is read and hashed whole, as it always was
+        self.kit = Kit.load(self.compiler, project=self.project,
+                            sealed=not (getattr(args, "no_cache", False) or getattr(args, "recheck", False)))
         self.target = target_dir(self.project, args)
         self.out = self.target / "prove"
         guard(self.project, self.out)
-        self.threads = getattr(args, "jobs", None) or os.cpu_count() or 1
+        self.threads = getattr(args, "jobs", None) or _default_threads()
         self.started = time.monotonic()
         self.planned = self.ran = 0
         self.library_base = self.kit.p("prebuilt", "library")
@@ -9032,6 +9237,8 @@ class Prove:
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
         self.check_unedited()
+        if not self.kit.still_whole():
+            raise Refused("the proof kit or the compiler changed while the proof ran", _EXIT_EDITED)
         self.write_record(programs, results)
         return order, results
 
@@ -9317,7 +9524,7 @@ def cmd_prove(args):
         if step_limit is not None:
             die("--check-kit does not take --step-limit")
         compiler = compiler_or_die(getattr(args, "compiler", None))
-        kit = Kit.load(compiler)
+        kit = Kit.load(compiler, sealed=False)
         say("Checked", "the proof kit in %s (%d files)" % (kit.folder, len(kit.data["files"])), False)
         return
     job = None
@@ -11572,7 +11779,7 @@ def main():
                        "note that nothing was proved")
         p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
         p.add_argument("-j", "--jobs", type=int, metavar="N", help="the compiler's threads "
-                       "(default: one for each processor)")
+                       "(default: one for each processor, and no more than the CPU quota of a container)")
 
     p = sub.add_parser(
         "build", help="build the package and its dependencies, with no proofs",
