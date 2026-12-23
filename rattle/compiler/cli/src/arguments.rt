@@ -657,6 +657,14 @@ impl<'a> Arguments<'a> {
     /// is parsed so that `link_windows` can take it (the other programs refuse it when they link), with or without an
     /// `--image`, which for Windows is a DLL.
     fn check_target(&self, links_windows: bool) -> Result<(), String> {
+        // Only these steps make ARM64 code. Any other would take the target and give the x86-64 result.
+        if matches!(self.target, Target::Arm64Macos | Target::Arm64Linux)
+            && !matches!(self.step, Step::Build | Step::Arm64Link | Step::Verdict)
+        {
+            return Err(String::from(
+                "error: only `build`, `arm64-link` and `verdict` take an ARM64 `--target` (`arm64-macos` or `aarch64-linux`), and this step would give the x86-64 result",
+            ));
+        }
         let reads_source = match self.step {
             Step::Build
             | Step::Interface

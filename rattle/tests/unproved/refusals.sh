@@ -93,7 +93,20 @@ says sysroot <<< "error: \`--print\` takes \`target-list\`, \`cfg\` or \`compile
 says target-list --tests <<< "error: this \`--print\` doesn't take \`--tests\`"
 says cfg --feature app/fast <<< "error: this option names a crate, so it needs \`--crate-name\`"
 for name in $("$rattle" --print target-list); do
-    "$rattle" interface --target "$name" --crate-name core --library-crates core --output "$name.interface" "$core"
+    case $name in
+    arm64-macos | aarch64-linux | arm64-linux)
+        # Only the steps that make ARM64 code take these. The others would write the x86-64 result.
+        mkdir -p arm64 && pushd arm64 > /dev/null
+        for step in interface codegen-interface shims mir object bodies export imports interpret expand lint logic contracts theorem typing test-list; do
+            refuses 'take an ARM64 `--target`' "$step" --target "$name" "$core"
+        done
+        refuses 'take an ARM64 `--target`' link --unproved --target "$name" "$core"
+        popd > /dev/null
+        ;;
+    *)
+        "$rattle" interface --target "$name" --crate-name core --library-crates core --output "$name.interface" "$core"
+        ;;
+    esac
 done
 
 # An option that would do nothing is refused.
