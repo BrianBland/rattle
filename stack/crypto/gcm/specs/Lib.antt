@@ -181,6 +181,21 @@ reverse_low (suc n) x = bit_or (x % 2 * 2 ^ n) (reverse_low n (x / 2))
 abbrev pub reverse64 : ℕ → ℕ
 reverse64 x = reverse_low 64 x
 
+-- The carry-less product of the low `n` bits of `x` and `y`: `y` moved up by the place of each bit that is set in `x`, all
+-- of them XORed instead of added. It is the product of the polynomials over GF(2) that the numbers stand for. With
+-- x = x0 + 2 x', the product is x0 y XOR 2 (x' y).
+abbrev pub clm : (x y n : ℕ) → ℕ
+clm _ _ zero = 0
+clm x y (suc n) = bit_xor (cond (eqb (x % 2) 1) y 0) (clm (x / 2) y n * 2)
+
+-- The low 64 bits of the carry-less product of two 64-bit words.
+abbrev pub clm_low : (x y : ℕ) → ℕ
+clm_low x y = clm x y 64 % 2 ^ 64
+
+-- The high 64 bits of that product: bits 64 to 127, of which bit 127 is 0.
+abbrev pub clm_high : (x y : ℕ) → ℕ
+clm_high x y = clm x y 64 / 2 ^ 64
+
 -- 6.3, Algorithm 1: the product of two blocks in GF(2^128) with the polynomial 1 + x + x^2 + x^7 + x^128. Bit 0 is the
 -- left bit of the block, so a block is the number whose big-endian bytes it is and bit i is bit 127 - i of the number.
 -- Z starts at 0 and V at Y; for each bit i of X from the left, Z gets V if that bit is 1, and V moves one place to the
@@ -435,3 +450,20 @@ reverse64-1 = refl
 
 pub reverse64-2 : reverse64 0x0123456789abcdef ≡ 0xf7b3d591e6a2c480
 reverse64-2 = refl
+
+-- (1 + x)(1 + x) = 1 + x^2 in GF(2)[x], and (1 + x + ... + x^7)^2 = 1 + x^2 + ... + x^14.
+pub clm-3-3 : clm 3 3 64 ≡ 5
+clm-3-3 = refl
+
+pub clm-ff-ff : clm 0xff 0xff 64 ≡ 0x5555
+clm-ff-ff = refl
+
+-- (1 + x^63)^2 = 1 + x^126: the low half is 1.
+pub clm_low-top : clm_low 0x8000000000000001 0x8000000000000001 ≡ 1
+clm_low-top = refl
+
+pub clm-top : clm 0x8000000000000001 0x8000000000000001 64 ≡ 0x40000000000000000000000000000001
+clm-top = refl
+
+pub clm_high-top : clm_high 0x8000000000000001 0x8000000000000001 ≡ 0x4000000000000000
+clm_high-top = refl

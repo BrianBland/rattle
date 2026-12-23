@@ -30,7 +30,6 @@ fn reverse_bits(mut x: u64) -> u64 {
     x = ((x >> 4) & 0x0f0f_0f0f_0f0f_0f0f) | ((x & 0x0f0f_0f0f_0f0f_0f0f) << 4);
     x.swap_bytes()
 }
-// END gcm/src/ghash.rt
 
 /// The low 64 bits of the carry-less product of `x` and `y`.
 fn clmul_low(x: u64, y: u64) -> u64 {
@@ -56,6 +55,7 @@ fn clmul(x: u64, y: u64) -> (u64, u64) {
     let high = reverse_bits(clmul_low(reverse_bits(x), reverse_bits(y))) >> 1;
     (low, high)
 }
+// END gcm/src/ghash.rt
 
 /// `x * y` in GF(2^128), both as (low word, high word), bit `i` being the coefficient of `x^i`.
 fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2] {
