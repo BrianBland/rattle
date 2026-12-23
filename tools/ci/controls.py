@@ -1011,9 +1011,58 @@ CONTROLS = [
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
+    # --- the workflow that runs `cargo-rattle prove` from the published package (prove-package.yml) and its script
+    # A refusal with another exit status than 101 passes.
+    (".github/scripts/prove_package.py", "        if status != 101:\n            problems.append(f\"the exit status is {status}, not 101\")",
+     "        if False:\n            problems.append(f\"the exit status is {status}, not 101\")",
+     "test_prove_package", ("test_a_refusal_with_another_status_is_a_problem", "test_a_refusal_with_the_wrong_status_fails_the_check")),
+    # A refusal that says `Proved` passes.
+    (".github/scripts/prove_package.py", "        if proved:\n            problems.append(\"the output says `Proved`\")",
+     "        if False:\n            problems.append(\"the output says `Proved`\")",
+     "test_prove_package", ("test_a_refusal_that_also_says_proved_is_a_problem", "test_a_refusal_that_says_proved_fails_the_check")),
+    # A true package with no `Proved` in its output passes.
+    (".github/scripts/prove_package.py", "        if not proved:\n            problems.append(\"the output has no `Proved`\")",
+     "        if False:\n            problems.append(\"the output has no `Proved`\")",
+     "test_prove_package", "test_a_true_package_with_status_0_and_no_proved_is_a_problem"),
+    # A refusal that does not say nothing is proved passes.
+    (".github/scripts/prove_package.py", '        if "nothing is proved" not in text:', "        if False:",
+     "test_prove_package", "test_a_refusal_that_does_not_say_nothing_is_proved_is_a_problem"),
+    # One refusal is taken for the other.
+    (".github/scripts/prove_package.py", "        if other in text:", "        if False:",
+     "test_prove_package", "test_one_refusal_taken_for_the_other_is_a_problem"),
+    # The refusal does not have to name the goal.
+    (".github/scripts/prove_package.py", "        if named not in text:", "        if False:",
+     "test_prove_package", "test_a_refusal_that_does_not_name_the_goal_is_a_problem"),
+    # The download is not compared with the sums.
+    (".github/scripts/prove_package.py", "        if value != got:", "        if False:",
+     "test_prove_package", ("test_a_download_that_differs_from_SHA256SUMS_is_refused",
+                            "test_a_download_that_differs_from_the_digest_of_the_asset_is_refused")),
+    # Anything unpacks, whatever its top folder.
+    (".github/scripts/prove_package.py", '        if tops != {"rattle-x86_64-linux"}:', "        if False:",
+     "test_prove_package", "test_an_archive_with_another_folder_at_the_top_is_refused"),
+    # A draft release is taken.
+    (".github/scripts/prove_package.py", 'if not r.get("draft") and', "if True and",
+     "test_prove_package", "test_the_newest_published_release_with_a_linux_package_is_taken"),
+    # The planted hole is always written.
+    (".github/scripts/prove_package.py", '            if case == "hole" and args.plant != "hole-closed":', '            if case == "hole":',
+     "test_prove_package", "test_each_planted_fault_fails_the_check_and_names_its_package"),
+    # A download with no sum to compare against is taken.
+    (".github/scripts/prove_package.py", "    if not wanted:\n        fail(", "    if False:\n        fail(",
+     "test_prove_package", "test_a_release_that_names_no_sum_is_refused"),
+    # A schedule that runs every day.
+    (".github/workflows/prove-package.yml", '    - cron: "17 3 * * 0"\n', '    - cron: "17 3 * * *"\n',
+     "test_prove_package_workflow", "test_it_runs_by_hand_and_once_a_week_and_for_nothing_else"),
+    # The planted faults are not run on Linux.
+    (".github/workflows/prove-package.yml", ' --plant "$plant" >', " >",
+     "test_prove_package_workflow", "test_it_runs_the_real_check_and_then_each_planted_fault"),
+    # A job gets a permission beyond reading the repository.
+    (".github/workflows/prove-package.yml", "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      actions: read\n",
+     "test_prove_package_workflow", "test_it_starts_with_no_permission_and_each_job_reads_the_repository_only"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
+
+COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
 
 
 
