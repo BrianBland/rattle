@@ -1898,7 +1898,7 @@ NO_INDEX = ("this project runs no package index of its own yet, so nothing can b
 KNOWN_INDEXES = (
     ("maraca", "https://maraca.dev/rattle-index/", "run by the maraca project"),
 )
-SHORTEST_NAME, LONGEST_NAME = 3, 32  # in the index only
+SHORTEST_NAME, LONGEST_NAME = 3, 64  # in the index only (the RFC; 32 until preview 3)
 MOST_RECORD = 4096  # bytes of one line, without its newline
 MOST_FILE = 1 << 20  # bytes of a package file
 LEAST_ARCHIVE = 22  # the smallest zip there is
@@ -1913,7 +1913,8 @@ MOST_MANIFEST_DEPTH = 16
 MOST_ENTRIES = 10_000  # V5
 MOST_UNPACKED = 256 << 20  # V5
 MOST_NAME_BYTES = 200  # V5: an entry name
-MOST_PART_BYTES = 64  # V5: one part of it
+MOST_PART_BYTES = 64  # V5: one part of it below NAME-VERS/
+MOST_TOP_BYTES = LONGEST_NAME + 1 + 29  # V5: NAME-VERS/ itself (the longest name, a dash, 9.9.9 of 9 digits each)
 MOST_FOLDERS_DEEP = 16  # V5
 
 _VERS = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
@@ -2399,10 +2400,11 @@ def check_archive_names(infos, name, vers):
         if parts[0] != prefix or (len(parts) == 1 and not is_dir):
             raise Refusal("zip-name-prefix", "the entry %s does not start with %s"
                           % (q(text), q(prefix + "/")))
-        for part in parts:
-            if len(part) > MOST_PART_BYTES:
+        for number, part in enumerate(parts):
+            most = MOST_TOP_BYTES if number == 0 else MOST_PART_BYTES  # NAME-VERS is a part too
+            if len(part) > most:
                 raise Refusal("zip-name-form", "the entry %s has a part of %d bytes, and a "
-                              "part has at most %d" % (q(text), len(part), MOST_PART_BYTES))
+                              "part has at most %d" % (q(text), len(part), most))
             if (_WINDOWS_CHARACTERS.search(part) or part[0] == " "
                     or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
                 raise Refusal("zip-name-windows", "the entry %s has the part %s, which "
