@@ -92,6 +92,33 @@ def change(old, new, higher_better, tol, unit=""):
     return f"{v} ({pct:+.0f} %)" if pct is not None else v
 
 
+def counts(old, new, key):
+    """The change of a row `N of M`. Fewer things counted is never "same" or "better": the row says so."""
+    a, b, ta, tb = old[key], new[key], old["total"], new["total"]
+    if None in (a, b, ta, tb) or not ta or not tb:
+        return change(None if a is None or not ta else a, None if b is None or not tb else b, True, 0)
+    fa, fb = a / ta, b / tb
+    if tb < ta:
+        return f"worse ({num(ta - tb)} fewer counted)" if fb <= fa else f"no comparison ({num(ta - tb)} fewer counted)"
+    if fa == fb:
+        return "same" if ta == tb else f"better ({num(tb - ta)} more counted)"
+    return "better" if fb > fa else "worse"
+
+
+def slower_change(old, new):
+    """The change of the row of slow programs. Both releases must have measured the same programs. More slow programs are
+    worse, fewer are better; if as many are slow, the worst ratio decides."""
+    a, b = ({k for k, r in v.items() if r is not None} for v in (old, new))
+    if not a and not b:
+        return "not measured"
+    if a != b:
+        return "no comparison" if not a or not b else "no comparison (other programs measured)"
+    (sa, _, _, wa), (sb, _, _, wb) = worst(old), worst(new)
+    if sa != sb:
+        return "better" if sb < sa else "worse"
+    return change(wa, wb, False, NOISE)
+
+
 def frac(c):
     p, t = c["passed"], c["total"]
     return None if p is None or t in (None, 0) else p / t
@@ -149,13 +176,13 @@ def render(old, new):
             short.append((in_short, a, b, ch))
 
     for key, label in (("theorems", "Theorems passed"), ("test_programs", "Test programs passed")):
-        add(label, pair_text(o[key]), pair_text(n[key]), change(frac(o[key]), frac(n[key]), True, 0),
+        add(label, pair_text(o[key]), pair_text(n[key]), counts(o[key], n[key], "passed"),
             (frac(o[key]), frac(n[key])), label)
     po, pn = o["packages"], n["packages"]
     for key, label in (("build", "Packages of others that build"), ("prove", "Packages of others that prove")):
         fo = None if po[key] is None or not po["total"] else po[key] / po["total"]
         fn = None if pn[key] is None or not pn["total"] else pn[key] / pn["total"]
-        add(label, count_text(po, key), count_text(pn, key), change(fo, fn, True, 0), (fo, fn), label if key == "prove" else None)
+        add(label, count_text(po, key), count_text(pn, key), counts(po, pn, key), (fo, fn), label if key == "prove" else None)
     add("Download, Linux", mb(o["download"]), mb(n["download"]), change(o["download"], n["download"], False, 0),
         (o["download"], n["download"]), None)
     add("Time to the first proof", secs(o["first_proof"]), secs(n["first_proof"]),
@@ -171,7 +198,7 @@ def render(old, new):
     wo, wn = worst(o["vs_rust"]), worst(n["vs_rust"])
     wt = lambda w: "not measured" if w is None else f"{w[0]} of {w[1]}, worst `{w[2]}` {w[3]:.2f}"
     if wo or wn:
-        slower = ("Programs slower than Rust", wt(wo), wt(wn), change(wo and wo[3], wn and wn[3], False, NOISE))
+        slower = ("Programs slower than Rust", wt(wo), wt(wn), slower_change(o["vs_rust"], n["vs_rust"]))
     # the short table keeps the order of the issue: counts, the slow programs, Windows build, first proof, download
     order = ["Theorems passed", "Test programs passed", "Packages of others that prove", "Programs slower than Rust",
              "Release build of hello, Windows", "Time to the first proof", "Download, Linux"]

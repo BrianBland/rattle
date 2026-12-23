@@ -14,7 +14,7 @@
 |---|---:|---:|---|
 | Theorems passed | not measured | 1,088 of 1,090 | no comparison |
 | Test programs passed | not measured | 3,591 of 3,591 | no comparison |
-| Packages of others that build | 23 of 24 | not measured | no comparison |
+| Packages of others that build | not measured | not measured | not measured |
 | Packages of others that prove | not measured | not measured | not measured |
 | Download, Linux | 643 MB | 311 MB | better (-52 %) |
 | Time to the first proof | not measured | 4.1 s | no comparison |

@@ -85,6 +85,32 @@ class Table(unittest.TestCase):
         _, out, _ = run(old, new)
         self.assertIn("1 of 2, worst `matmul` 2.40 | 0 of 2, worst `matmul` 1.00 | better", out.split("<details>")[0])
 
+    def slow_row(self, old, new):
+        _, out, _ = run(facts(vs_rust={k: c(v) for k, v in old.items()}), facts(vs_rust={k: c(v) for k, v in new.items()}))
+        return row(out.split("<details>")[0], "Programs slower").rsplit(" | ", 1)[1]
+
+    def test_more_slow_programs_are_worse_even_if_the_worst_got_faster(self):
+        old = {"matmul": 2.4, "sort": 1.0, "nbody": 1.0}
+        self.assertEqual(self.slow_row(old, {"matmul": 2.0, "sort": 1.2, "nbody": 1.2}), "worse |")
+        self.assertEqual(self.slow_row({"sort": 1.04}, {"sort": 1.08}), "worse |")
+
+    def test_as_many_slow_programs_go_by_the_worst(self):
+        self.assertEqual(self.slow_row({"matmul": 2.4, "sort": 1.2}, {"matmul": 1.8, "sort": 1.2}), "better (-25 %) |")
+
+    def test_other_programs_are_no_comparison(self):
+        self.assertEqual(self.slow_row({"matmul": 2.4, "sort": 1.0}, {"sort": 1.0}), "no comparison (other programs measured) |")
+
+    def test_a_release_that_counts_less_is_never_same_or_better(self):
+        for old, new, says in (((3591, 3591), (10, 10), "worse (3,581 fewer counted)"),
+                               ((1088, 1090), (1088, 1088), "no comparison (2 fewer counted)"),
+                               ((1088, 1090), (900, 1000), "worse (90 fewer counted)"),
+                               ((10, 10), (12, 12), "better (2 more counted)"),
+                               ((10, 10), (11, 12), "worse"),
+                               ((10, 10), (10, 10), "same")):
+            pair = lambda v: {"passed": c(v[0]), "total": c(v[1])}
+            _, out, _ = run(facts(test_programs=pair(old)), facts(test_programs=pair(new)))
+            self.assertTrue(row(out, "Test programs").endswith(f"| {says} |"), (row(out, "Test programs"), says))
+
     def test_noise_is_same(self):
         _, out, _ = run(facts(seconds_to_first_proof=c(4.0)), facts(seconds_to_first_proof=c(4.1)))
         self.assertIn("| same |", row(out, "Time to the first proof"))

@@ -20,15 +20,9 @@
     "matmul": null
   },
   "packages_of_others": {
-    "build": {
-      "value": 23,
-      "source": "release notes of preview 1: 24 community projects tried, 23 behave the same as with Anthropic's compiler"
-    },
+    "build": null,
     "prove": null,
-    "total": {
-      "value": 24,
-      "source": "release notes of preview 1"
-    }
+    "total": null
   },
   "download_mb": {
     "value": 643.144,
