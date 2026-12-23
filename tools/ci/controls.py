@@ -658,6 +658,48 @@ CONTROLS = [
                     "test_a_failing_question_runs_the_lane")),
     (CI + "lanes.py", '    must("could not close the issue", gh("issue", "close", str(number), "--repo", repo, runner=runner))\n', "",
      "test_lanes", ("test_green_closes_the_open_issue_and_says_so", "test_a_failed_close_is_an_error_not_a_report")),
+    # --- the workflow that builds and tests the Windows package (windows-package.yml) and its script
+    # The Windows package is not checked against its own sums.
+    (".github/scripts/windows_package.py", "            if listed.get(name) != sha256(data):", "            if False:",
+     "test_windows_package", ("test_a_file_that_changed_after_the_sums_were_written_is_refused",
+                              "test_an_extra_file_that_the_sums_do_not_list_is_refused")),
+    # A file that is no Windows program passes as one.
+    (".github/scripts/windows_package.py", '        if exe in files and files[exe][:2] != b"MZ":', "        if False:",
+     "test_windows_package", "test_a_program_that_is_not_a_windows_program_is_refused"),
+    # A zip with a second folder at its top passes.
+    (".github/scripts/windows_package.py", "        if tops != {NAME}:", "        if False:",
+     "test_windows_package", "test_a_second_folder_at_the_top_is_refused"),
+    # A symlink in the zip passes.
+    (".github/scripts/windows_package.py", "            if (mode & 0o170000) == 0o120000:", "            if False:",
+     "test_windows_package", "test_a_symlink_is_refused"),
+    # The version of cargo-rattle is stamped on a script that has no version line, or has two.
+    (".github/scripts/windows_package.py", "    if text.count(old) != 1:\n        fail(\"stack/cargo-rattle/cargo-rattle has no single",
+     "    if False:\n        fail(\"stack/cargo-rattle/cargo-rattle has no single",
+     "test_windows_package", "test_the_stamp_needs_exactly_one_version_line"),
+    # A commit that is not 40 hex digits is taken.
+    (".github/scripts/windows_package.py", '    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):', "    if False:",
+     "test_windows_package", "test_a_commit_that_is_not_40_hex_digits_is_refused"),
+    # A missing file of the standard library is not noticed.
+    (".github/scripts/windows_package.py", "            if not source.is_file():\n                fail(f\"{source} is not there\")",
+     "            if False:\n                fail(f\"{source} is not there\")",
+     "test_windows_package", "test_a_missing_standard_library_file_stops_the_pack"),
+    # build.cmd keeps its Unix line ends.
+    (".github/scripts/windows_package.py", '    return re.sub(rb"\\r?\\n", b"\\r\\n", data)', "    return data",
+     "test_windows_package", "test_build_cmd_has_windows_line_ends"),
+    # A link to nothing is copied as if it were fine, and a symlink goes into the zip.
+    (".github/scripts/windows_package.py", "            if path.is_symlink():\n                fail(f\"{path} is a symlink, which a zip does not take\")",
+     "            if False:\n                fail(f\"{path} is a symlink, which a zip does not take\")",
+     "test_windows_package", "test_a_zip_with_a_symlink_in_the_folder_is_not_written"),
+    # The shape of the two workflows: a pull request starts the Windows one.
+    (".github/workflows/windows-package.yml", "on:\n  workflow_dispatch:\n", "on:\n  pull_request:\n  workflow_dispatch:\n",
+     "test_windows_package_workflow", "test_it_runs_by_hand_and_once_a_week_and_for_nothing_else"),
+    # The Windows job that tests the package takes a checkout (and with it the symlinks of the tree).
+    (".github/workflows/windows-package.yml", "    needs: [package]\n    runs-on: windows-2025\n    timeout-minutes: 45\n    permissions:\n      contents: read\n    steps:\n",
+     "    needs: [package]\n    runs-on: windows-2025\n    timeout-minutes: 45\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n",
+     "test_windows_package_workflow", "test_the_two_windows_jobs_run_on_a_named_windows_and_check_out_nothing"),
+    # The planted faults are not run on Windows.
+    (".github/workflows/windows-package.yml", "-Plant $plant -SkipBuildCheck", "-SkipBuildCheck",
+     "test_windows_package_workflow", "test_the_test_plants_a_fault_for_each_thing_it_looks_at"),
     # --- lean.py
     (CI + "lean.py", "    if want != have:", "    if False:", "test_lean", "test_another_installed_version_stops_before_lake_runs"),
     # --- workflow_rules.py: the new rules
