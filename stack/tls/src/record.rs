@@ -93,7 +93,7 @@
 //! the cases in the tests below. For ChaCha20-Poly1305 the nonce, the header, the counter, `seal`, `open` (a record
 //! opens to what was sealed, and nothing opens that was not) and `rekey` are proved (`stack/crypto/tls/src/record.rt`,
 //! README of `stack/crypto`). **AES-128-GCM is not proved:** `GcmSealer` and `GcmOpener` below the proved text repeat
-//! its checks around `crypto::gcm`, which has no specification in AnTT yet, and use the proved `nonce`, `header`,
+//! its checks around `crypto::gcm`, whose public functions have no contract yet, and use the proved `nonce`, `header`,
 //! `after`, `inner_plaintext` and `split_inner`. `SuiteSealer` and `SuiteOpener` pick one of the two.
 
 use crate::error::AlertDescription;
