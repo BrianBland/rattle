@@ -702,6 +702,32 @@ CONTROLS = [
      "test_try", 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first'),
     ("stack/cargo-rattle/cargo-rattle", '        if best is not None:\n            lost[fn.key] = best["cause"]', '        if best is not None and False:\n            lost[fn.key] = best["cause"]',
      "test_try", ('test_a_function_that_did_not_build_is_never_offered', 'test_a_type_that_is_set_aside_takes_its_users_with_it_and_they_are_counted_as_following', 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first')),
+
+    # --- stack/cargo-rattle: the numbers that `prove` says under a refused goal (broken by)
+    ('stack/cargo-rattle/cargo-rattle', '            left = self.number(left) + right if op == "+" else max(self.number(left) - right, 0)  # ℕ stops at 0', '            left = self.number(left) + right if op == "+" else self.number(left) - right',
+     'test_broken_by', 'test_arithmetic_stops_at_zero_and_binds_as_written'),
+    ('stack/cargo-rattle/cargo-rattle', '        if goal["name"] != "returns" and not goal["name"].startswith("returns-"):\n            return None\n', '',
+     'test_broken_by', ('test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_a_goal_has_its_values_by_name_and_the_line_that_human_prints', 'test_a_line_stands_under_the_place_of_the_function_and_the_compilers_text_is_kept', 'test_a_loop_goal_is_never_run', 'test_if_a_fits_line_said_counterexample_the_test_for_the_word_would_see_it', 'test_the_values_are_the_users_names_in_the_order_of_the_parameters')),
+    ('stack/cargo-rattle/cargo-rattle', '                if clause is None or _bb_holds(clause, env) is not True:\n                    return None', '                if False:\n                    return None',
+     'test_broken_by', 'test_nothing_is_run_where_the_requires_is_not_known_to_hold'),
+    ('stack/cargo-rattle/cargo-rattle', '            if not low <= number <= high:\n                return None\n', '',
+     'test_broken_by', 'test_a_value_out_of_the_range_of_its_type_is_not_run'),
+    ('stack/cargo-rattle/cargo-rattle', '        return -int(found.group(1)) - 1\n', '        return -int(found.group(1))\n',
+     'test_broken_by', ('test_numbers_that_are_not_whole_numbers_are_dropped_and_signed_ones_are_read', 'test_the_values_of_each_recorded_goal_are_read_in_the_users_names')),
+    ('stack/cargo-rattle/cargo-rattle', '        if how.startswith("proofs/") or any(_LIMIT_WORDS.search(n) for n in notes):\n            return None', '        if how.startswith("proofs/"):\n            return None',
+     'test_broken_by', 'test_a_goal_that_a_tactic_gave_up_on_says_nothing'),
+    ('stack/cargo-rattle/cargo-rattle', '_BB_RUNS_MOST = 4 ', '_BB_RUNS_MOST = 400 ',
+     'test_broken_by', 'test_only_a_few_different_calls_are_built'),
+    ('stack/cargo-rattle/cargo-rattle', '        if _BBParser(message, env).top() is not False:\n            return None', '        if _BBParser(message, env).top() is not True:\n            return None',
+     'test_broken_by', ('test_a_goal_has_its_values_by_name_and_the_line_that_human_prints', 'test_the_values_are_the_users_names_in_the_order_of_the_parameters')),
+    ('stack/cargo-rattle/cargo-rattle', '            where = a + 1\n            if _BLOCK_PLACE.match', '            where = a + 1\n            if False and _BLOCK_PLACE.match',
+     'test_broken_by', 'test_a_line_stands_under_the_place_of_the_function_and_the_compilers_text_is_kept'),
+    ('stack/cargo-rattle/cargo-rattle', '        if entry["caveat"]:\n            text += " (%s)" % entry["caveat"]', '        if False:\n            pass',
+     'test_broken_by', 'test_what_the_tactic_left_out_is_said_in_the_line'),
+    ('stack/cargo-rattle/cargo-rattle', '            elif ran["holds"] is True:', '            elif ran["holds"] is None:',
+     'test_broken_by', ('test_a_clause_that_cannot_be_computed_is_not_called_false', 'test_a_clause_that_holds_for_the_run_says_that_the_values_are_no_run_of_the_program', 'test_if_a_clause_always_held_a_wrong_run_would_be_called_right')),
+    ('stack/cargo-rattle/cargo-rattle', '    if len(parts) == 2 and parts[0].startswith("loop-") and not parts[1].endswith("-initial"):', '    if len(parts) == 2 and parts[0].startswith("loop-"):',
+     'test_broken_by', 'test_names_that_have_no_name_of_the_users_are_dropped'),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]

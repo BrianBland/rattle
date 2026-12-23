@@ -189,6 +189,8 @@ max = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_
 - **The proof**: `elim` is like `match`, with one arm for each branch of the `if`. Each arm calls `grind_qf`, a tactic that searches for a proof using equalities and arithmetic.
 - **Boilerplate**: Proof files like this one start with the same first two lines, and each proof passes along `{𝓁}`. The name after `mod` is `proofs` in `Lib.antt`, and usually the file's own name elsewhere. The `a` in `Rattle.a.crate.needs` is the crate's name.
 
+When `cargo rattle prove` refuses a goal and the tactic printed numbers that break it, it says them in your own names under the place of the function, as in `a = 2147483648, b = 2147483648` for the sum in `midpoint`. If it can run the function on them, it does, and says what came back: `I ran distance(0, 1): it returns 4294967295`. Numbers that it did not run are only a hint that the code is wrong there, or that an invariant or a `requires` is missing. [The README of cargo-rattle](../../stack/cargo-rattle/README.md) has the details.
+
 You can write `?` for any part of a proof that you haven't finished, and the build will print what it needs there. You can also set [a default tactic](../compiler/proving/derivation/README.md#answers) in `proofs/Lib.antt`, which tries every goal that you haven't proven yourself.
 
 ```antt

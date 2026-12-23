@@ -8741,8 +8741,14 @@ class Prove:
         self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
         self.json = None
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
+        self.reporter = JsonReport(self.source_line, self.shown)
         if getattr(args, "message_format", "human") == "json":
-            self.json = JsonReport(self.source_line, self.shown)
+            self.json = self.reporter
+        self.current_crate = None
+        self.broken = None
+        if not getattr(args, "no_values", False):
+            self.broken = BrokenBy(self.project.folder, self.compiler.exe.parent, self.source_line)
+            self.reporter.broken_by = self.broken_by_goal
         self.lines = {}
         # the hash of each source file as the steps read it (of its copy), and the crates' folders
         self.read_sums = {}
@@ -8822,7 +8828,21 @@ class Prove:
             return
         for t, stream in zip(text, (sys.stdout, sys.stderr)):
             if t.strip():
-                print(self.shown(t).rstrip("\n"), file=stream)
+                shown = self.shown(t)
+                if self.broken is not None:
+                    shown = _bb_annotate(shown, lambda function, goal, block, how:
+                                         self.broken_by_goal(function, how, goal, block))
+                print(shown.rstrip("\n"), file=stream)
+
+    def broken_by_goal(self, function, how, goal, block):
+        """The `broken_by` entry of one goal that a step printed (see `BrokenBy`), or None."""
+        notes = goal["notes"]
+        if how.startswith("proofs/") or any(_LIMIT_WORDS.search(n) for n in notes):
+            return None
+        file, line, _ = self.reporter.place(block, goal["line"])
+        _, fn_line, fn_column = self.reporter.place(block)
+        goal = dict(goal, status="refused", message=goal["text"])
+        return self.broken.of(self.current_crate, function, {"line": fn_line, "column": fn_column}, goal, file, line)
 
     def hint(self, text):
         """One line for each of two errors that every first proof meets, and that a package from an older
@@ -9145,6 +9165,7 @@ class Prove:
         crate, pc = item["crate"], item["pc"]
         name, root = crate.name, self.path(crate.root)
         feats = self.feature_flags(name)
+        self.current_crate = name
         if self.json is not None:
             self.json.crate = name
         pc.folder.mkdir(parents=True, exist_ok=True)
@@ -9537,6 +9558,7 @@ class JsonReport:
         self.out = out or sys.stdout
         self.ids = self.goals = self.errors = 0
         self.crate = None
+        self.broken_by = None  # (function, how, goal, block) -> the entry of `broken by`, or None
 
     def emit(self, entry):
         entry = dict(reason=entry.pop("reason"), version=PROVE_JSON_VERSION, **entry)
@@ -9579,7 +9601,8 @@ class JsonReport:
                 "status": status, "crate": self.crate, "declaration": function,
                 "declaration_at": {"line": fn_line, "column": fn_column},
                 "name": goal["name"], "message": goal["text"], "file": file, "line": line, "column": column,
-                "facts": goal["facts"], "notes": notes, "paste": goal["paste"]})
+                "facts": goal["facts"], "notes": notes, "paste": goal["paste"],
+                "broken_by": self.broken_by(function, how, goal, block) if self.broken_by else None})
             self.ids += 1
             self.goals += 1
 
@@ -9595,6 +9618,606 @@ class JsonReport:
     def finish(self, verdict, exit_status, message=None):
         self.emit({"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
                    "goals": self.goals, "errors": self.errors, "message": message})
+
+
+# --- broken by: the values that a refused goal shows, in the user's names ------------------------
+#
+# `grind_qf` and `omega` print values at which the facts of a goal hold and the goal fails, as terms of
+# the prover (`known.args.a` = `2147483648`). This reads them from the notes of a goal (the compiler
+# prints them only as text, so a test with the real wording of each tactic keeps this reader honest:
+# tests/test_broken_by.py), puts the user's own names on them (`a`, `balance.old`, `now.i`) and says
+# them in one line with the function, the clause and its place. Two ways to say them, and only two:
+#   "ran": the function can be run on those values (whole numbers, bools and `&mut` of them, a plain
+#          function of the crate's library): it is built and run with `rattle build --unproved`, and what
+#          it returns is said, and held against the clause where this can be computed. The run is what
+#          speaks, not the prover's values.
+#   "fits": the values fit everything that is known at that point. That is a hint that something is
+#          missing (the code is wrong there, or an invariant or a `requires` is), never a
+#          counterexample: a weak invariant gives values that the program never reaches.
+# A tactic that gives up says nothing here, and neither does a goal with no values.
+
+_BB_MARKS = ("The hypotheses hold, and the goal fails", "All of that holds, and the goal fails",
+             "All of that holds, and it fails", "All of that holds, and the part fails")
+_BB_PAIR = re.compile(r"`([^`]+)` = (`[^`]+`|-?\d+)")
+_BB_TAKE = re.compile(r"^Take `")
+_BB_LENGTH = re.compile(r"^length(?:_in)? (?:\{[^}]*\} ℕ )?known\.args\.(\w+)\.now$")
+_BB_NEGSUC = re.compile(r"^(?:\w+\.)*(?:Integer\.)?negsuc (\d+)$")
+_BB_POS = re.compile(r"^(?:\w+\.)*(?:Integer\.)?pos (\d+)$")
+_BB_CAVEAT = (("It left out", "the tactic left out facts that these values may break"),
+              ("These values may be no real counterexample", "the tactic says that these values may fit no real run"),
+              ("It passed over", "the tactic did not read some of the facts"))
+_BB_RUNS_MOST = 4          # builds of a probe in one `prove`
+_BB_BUILD_SECONDS = 180
+_BB_RUN_SECONDS = 10
+_BB_INTS = {"u8": (0, 2**8 - 1), "u16": (0, 2**16 - 1), "u32": (0, 2**32 - 1), "u64": (0, 2**64 - 1),
+            "usize": (0, 2**64 - 1), "i8": (-2**7, 2**7 - 1), "i16": (-2**15, 2**15 - 1),
+            "i32": (-2**31, 2**31 - 1), "i64": (-2**63, 2**63 - 1), "isize": (-2**63, 2**63 - 1)}
+_BB_OVERFLOW = {"add": "+", "sub": "-", "mul": "*", "neg": "unary -", "div": "/", "rem": "%", "shl": "<<", "shr": ">>"}
+
+
+def _bb_value(text):
+    """The number that a printed value stands for, or None (a record, a list, a term that is not a number)."""
+    text = text.strip("`").strip()
+    if re.fullmatch(r"-?\d+", text):
+        return int(text)
+    found = _BB_NEGSUC.match(text)
+    if found:
+        return -int(found.group(1)) - 1
+    found = _BB_POS.match(text)
+    return int(found.group(1)) if found else None
+
+
+def _bb_name(term):
+    """(group, the user's name) for a prover's term, or None for one that has no name of the user's."""
+    term = term.strip()
+    found = _BB_LENGTH.match(term)
+    if found:
+        return "arg", "%s.len()" % found.group(1)
+    if not term.startswith("known."):
+        return None
+    path = term[len("known."):]
+    if not re.fullmatch(r"[\w.'-]+", path):
+        return None
+    parts = path.split(".")
+    if parts[0] == "args" and len(parts) in (2, 3):
+        if len(parts) == 2:
+            return "arg", parts[1]
+        return ("arg", "%s.%s" % (parts[1], parts[2])) if parts[2] in ("old", "new", "now") else None
+    if len(parts) == 2 and parts[0].startswith("loop-") and not parts[1].endswith("-initial"):
+        return "loop", "now.%s" % parts[1]
+    if len(parts) == 2 and parts[0].startswith(("if-", "match-")):
+        return "step", parts[1]
+    if len(parts) == 2 and parts[1] == "result" and parts[0] != "len" and not parts[0].startswith("len-"):
+        return "step", parts[0]
+    return None
+
+
+def _bb_read(notes):
+    """(values, caveat, zero) from the notes of a goal: values is [(prover's term, user's name, group, number)]
+    in the order printed; caveat says what makes them a weaker claim, or is None; zero is whether the tactic
+    said that every atom that it does not list is 0. (None, None, False) if no tactic printed values."""
+    start, taking = None, False
+    for i, note in enumerate(notes):
+        if _BB_TAKE.match(note) and "the hypotheses hold, and the goal fails" in note:
+            start, taking = i, True
+            break
+        if any(mark in note for mark in _BB_MARKS):
+            start = i
+            break
+    if start is None:
+        return None, None, False
+    # a note that goes on in the next line of the compiler's print is joined to it
+    tail = " ".join(notes[start:]).split("long terms are shown computed here")[0]
+    if taking:
+        tail = tail.split(": the hypotheses hold")[0]
+    seen, out = set(), []
+    for term, value in _BB_PAIR.findall(tail):
+        number, named = _bb_value(value), _bb_name(term)
+        if number is None or named is None or named[1] in seen:
+            continue
+        seen.add(named[1])
+        out.append((term.strip(), named[1], named[0], number))
+    caveat = next((why for words, why in _BB_CAVEAT if any(words in n for n in notes[start:])), None)
+    zero = "0 for every other atom" in tail or "at 0 for every atom" in tail
+    return out, caveat, zero
+
+
+# --- a clause of the contract, computed on numbers (a small piece of AnTT: if anything is not in it, it says "I can't")
+
+class _BBUnknown(Exception):
+    pass
+
+
+_BB_TOKEN = re.compile(r"\s*(\d+|[^\W\d]\w*(?:\.[^\W\d]\w*)*|≡|≢|≤|≥|<|>|\+|-|\*|/|%|\^|×|⊎|→|\(|\))")
+
+
+def _bb_tokens(text):
+    out, at = [], 0
+    text = text.strip()
+    while at < len(text):
+        found = _BB_TOKEN.match(text, at)
+        if not found:
+            raise _BBUnknown(text[at:at + 10])
+        out.append(found.group(1))
+        at = found.end()
+    return out
+
+
+class _BBParser:
+    """The precedence, from the weakest: →, ⊎, ×, a comparison, + -, * / %, ^, an application of min or max."""
+
+    def __init__(self, text, env):
+        self.toks, self.at, self.env = _bb_tokens(text), 0, env
+
+    def peek(self):
+        return self.toks[self.at] if self.at < len(self.toks) else None
+
+    def take(self):
+        self.at += 1
+        return self.toks[self.at - 1]
+
+    def top(self):
+        value = self.implication()
+        if self.peek() is not None:
+            raise _BBUnknown(self.peek())
+        return value
+
+    def implication(self):
+        left = self.either()
+        if self.peek() == "→":
+            self.take()
+            right = self.implication()
+            return self.truth(left, "→", right)
+        return left
+
+    def truth(self, a, op, b):
+        if not (isinstance(a, bool) and isinstance(b, bool)):
+            raise _BBUnknown(op)
+        return {"→": (not a) or b, "⊎": a or b, "×": a and b}[op]
+
+    def either(self):
+        left = self.both()
+        while self.peek() == "⊎":
+            self.take()
+            left = self.truth(left, "⊎", self.both())
+        return left
+
+    def both(self):
+        left = self.compare()
+        while self.peek() == "×":
+            self.take()
+            left = self.truth(left, "×", self.compare())
+        return left
+
+    def compare(self):
+        left = self.sum()
+        if self.peek() in ("≡", "≢", "≤", "≥", "<", ">"):
+            op, right = self.take(), self.sum()
+            if isinstance(left, bool) or isinstance(right, bool):
+                raise _BBUnknown(op)
+            return {"≡": left == right, "≢": left != right, "≤": left <= right, "≥": left >= right,
+                    "<": left < right, ">": left > right}[op]
+        return left
+
+    def number(self, value):
+        if isinstance(value, bool):
+            raise _BBUnknown("a proposition in arithmetic")
+        return value
+
+    def sum(self):
+        left = self.product()
+        while self.peek() in ("+", "-"):
+            op, right = self.take(), self.number(self.product())
+            left = self.number(left) + right if op == "+" else max(self.number(left) - right, 0)  # ℕ stops at 0
+        return left
+
+    def product(self):
+        left = self.power()
+        while self.peek() in ("*", "/", "%"):
+            op, right = self.take(), self.number(self.power())
+            left = self.number(left)
+            if op == "*":
+                left = left * right
+            elif right == 0:
+                raise _BBUnknown("division by 0")
+            else:
+                left = left // right if op == "/" else left % right
+        return left
+
+    def power(self):
+        base = self.application()
+        if self.peek() == "^":
+            self.take()
+            exponent = self.number(self.power())
+            if exponent > 128:
+                raise _BBUnknown("a power")
+            return self.number(base) ** exponent
+        return base
+
+    def application(self):
+        token = self.peek()
+        if token in ("min", "max"):
+            self.take()
+            a, b = self.number(self.atom()), self.number(self.atom())
+            return min(a, b) if token == "min" else max(a, b)
+        return self.atom()
+
+    def atom(self):
+        token = self.take() if self.peek() is not None else None
+        if token is None:
+            raise _BBUnknown("the end")
+        if token.isdigit():
+            return int(token)
+        if token == "(":
+            value = self.implication()
+            if self.peek() != ")":
+                raise _BBUnknown("(")
+            self.take()
+            return value
+        if token in self.env:
+            return self.env[token]
+        raise _BBUnknown(token)
+
+
+def _bb_holds(clause, env):
+    """True or False: what the clause says at these numbers; None if it is not in the small piece of AnTT that
+    this computes (a list, a signed number, a function of the crate), or has a name that env does not know."""
+    try:
+        value = _BBParser(clause, env).top()
+    except (_BBUnknown, RecursionError, OverflowError):
+        return None
+    return value if isinstance(value, bool) else None
+
+
+def _bb_claim(message, values):
+    """For a goal whose statement is only about the arguments (an overflow, a `requires` of a call): the statement in
+    the user's names, with the numbers put in, if it is false for them. {"claim", "numbers"}, or None."""
+    env = {}
+    for term, name, group, number in values:
+        if group == "arg" and term.startswith("known.args.") and number >= 0:
+            env[term[len("known."):]] = number
+    if not env:
+        return None
+    try:
+        if _BBParser(message, env).top() is not False:
+            return None
+    except (_BBUnknown, RecursionError, OverflowError):
+        return None
+    numbers = re.sub(r"args\.[^\W\d]\w*(?:\.[^\W\d]\w*)*", lambda m: str(env[m.group(0)]), message)
+    return {"claim": message.replace("args.", ""), "numbers": numbers}
+
+
+def _bb_clause(message):
+    """The text inside ⟦ ⟧ of a goal's message, or None."""
+    found = re.match(r"^⟦(.*)⟧(?: where .*)?$", message.strip(), re.S)
+    return found.group(1).strip() if found else None
+
+
+# --- the function: its parameters, read from its source, and a program that calls it
+
+_BB_FN = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)\s*\((.*?)\)\s*(?:->\s*([\w&\s]+?))?\s*(?:\{|requires\b|ensures\b|where\b|$)", re.S)
+
+
+def _bb_signature(lines):
+    """(name, [(param, type, is_mut)], result type or None) for a plain `fn` whose text starts `lines`, or None
+    where the function is generic, has a `self`, or a parameter or result that is not a whole number or a bool."""
+    text = " ".join(l.strip() for l in lines)
+    found = _BB_FN.match(text)
+    if not found or not text.startswith("pub "):
+        return None
+    name, params, result = found.group(1), found.group(2).strip(), (found.group(3) or "").strip() or None
+    out = []
+    for item in [p for p in params.split(",") if p.strip()]:
+        left, colon, kind = item.partition(":")
+        left, kind = left.strip(), re.sub(r"\s+", " ", kind.strip())
+        if not colon or not re.fullmatch(r"[A-Za-z_]\w*", left):
+            return None
+        is_mut = kind.startswith("&mut ")
+        kind = kind[5:].strip() if is_mut else kind
+        if kind not in _BB_INTS and kind != "bool":
+            return None
+        out.append((left, kind, is_mut))
+    if result is not None and result not in _BB_INTS and result != "bool":
+        return None
+    return name, out, result
+
+
+def _bb_param_names(lines):
+    """The names of the parameters of the function that starts `lines`, in order (any types)."""
+    found = _BB_FN.match(" ".join(l.strip() for l in lines))
+    return [m.group(1) for m in re.finditer(r"(?:^|,)\s*(?:mut\s+)?([A-Za-z_]\w*)\s*:", found.group(2))] if found else []
+
+
+def _bb_literal(value, kind):
+    if kind == "bool":
+        return "true" if value else "false"
+    return "%d%s" % (value, kind)
+
+
+def _bb_program(crate, signature, values):
+    """The text of a program that calls the function with `values` (a dict by parameter) and prints what it returns,
+    then each `&mut` parameter as the call left it."""
+    name, params, result = signature
+    out = ["#![dialect(Rust)]", "fn main() {"]
+    for param, kind, is_mut in params:
+        out.append("    let mut %s = %s;" % (param, _bb_literal(values[param], kind)))
+    args = ", ".join(("&mut %s" if is_mut else "%s") % param for param, _, is_mut in params)
+    if result is None:
+        out.append("    %s::%s(%s);" % (crate, name, args))
+    else:
+        out.append("    let result = %s::%s(%s);" % (crate, name, args))
+        out.append('    println!("{}", result);')
+    for param, _, is_mut in params:
+        if is_mut:
+            out.append('    println!("{}", %s);' % param)
+    out.append("}")
+    return "\n".join(out) + "\n"
+
+
+def _bb_exec(command, seconds):
+    """(status, text) of a command, or (None, why) if it could not run or ran too long. The one place where the
+    probe is built and run: a test puts a stand-in here."""
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=seconds, check=False)
+    except subprocess.TimeoutExpired:
+        return None, "took more than %d seconds" % seconds
+    except OSError as e:
+        return None, str(e)
+    return done.returncode, (done.stdout or b"").decode("utf-8", "replace")
+
+
+def _bb_place(file, line):
+    return "%s:%d" % (file, line) if file and line else (file or "the function")
+
+
+def _bb_what(goal_name, message):
+    """In words, what the goal asks, from its name."""
+    head, _, rest = goal_name.partition("-")
+    if head == "returns":
+        return "the `ensures%s`" % (" %s" % rest if rest else "")
+    if head.startswith("overflow_"):
+        op = _BB_OVERFLOW.get(head[len("overflow_"):])
+        return "\"`%s` stays in range\"" % op if op else "\"an operation stays in range\""
+    if head == "in_bounds":
+        return "\"the index into `%s` is in bounds\"" % rest if rest else "\"an index is in bounds\""
+    found = re.fullmatch(r"loop-(.+)-(preserved|smaller)", goal_name)
+    if found:
+        return ("\"the invariant of loop `%s` is kept\"" if found.group(2) == "preserved"
+                else "\"the measure of loop `%s` goes down\"") % found.group(1)
+    return "the goal `%s`" % goal_name
+
+
+class BrokenBy:
+    """What one `prove` knows to build the line for a goal, and the runs that it has made."""
+
+    def __init__(self, project_folder, compiler_folder, read_line, enabled=True, exec_=None):
+        self.folder, self.compiler = Path(project_folder), Path(compiler_folder)
+        self.read_line, self.enabled = read_line, enabled
+        self.exec = exec_ or _bb_exec
+        self.runs, self.cache, self.crates = 0, {}, None
+
+    def lines_from(self, file, line, count=12):
+        out = []
+        for n in range(line, line + count):
+            text = self.read_line(file, n)
+            if text is None:
+                break
+            out.append(text)
+            if "{" in text or re.search(r"\b(requires|ensures)\b", text):
+                break
+        return out
+
+    def of(self, crate, function, declaration_at, goal, file, line):
+        """The `broken_by` entry for one goal (a dict), or None."""
+        if not self.enabled or goal.get("status") == "timed_out":
+            return None
+        values, caveat, zero = _bb_read(goal["notes"])
+        if not values:
+            return None
+        shown = [{"name": n, "value": str(v), "prover": term, "group": g} for term, n, g, v in values]
+        names = _bb_param_names(self.lines_from(file, declaration_at["line"])) if declaration_at and file else []
+        base = lambda n: re.split(r"[.]", n)[0]
+        rank = lambda v: ({"arg": 0, "loop": 1, "step": 2}[v["group"]],
+                          names.index(base(v["name"])) if base(v["name"]) in names else len(names),
+                          {"old": 0, "now": 0, "new": 1}.get(v["name"].rpartition(".")[2], 0))
+        what = _bb_what(goal["name"], goal["message"])
+        entry = {"how": "fits", "function": function, "place": _bb_place(file, line), "what": what,
+                 "values": shown, "caveat": caveat, "ran": None, "claim": None}
+        ran = self.run(crate, function, declaration_at, goal, file, values, zero)
+        if ran is not None:
+            entry["how"], entry["ran"] = "ran", ran
+        else:
+            entry["claim"] = _bb_claim(goal["message"], values)
+        entry["values"].sort(key=rank)
+        entry["text"] = self.say(entry)
+        return entry
+
+    # -- (a) the run
+    def run(self, crate, function, declaration_at, goal, file, values, zero):
+        if goal["name"] != "returns" and not goal["name"].startswith("returns-"):
+            return None
+        sig = None
+        if declaration_at and declaration_at.get("column") == 1 and file:
+            sig = _bb_signature(self.lines_from(file, declaration_at["line"]))
+        if sig is None or sig[0] != function or crate is None:
+            return None
+        name, params, result = sig
+        known = {}
+        for _, n, g, v in values:
+            if g == "arg":
+                known.setdefault(n.rpartition(".")[0] if n.endswith((".old", ".now")) else n, v)
+        call = {}
+        for param, kind, is_mut in params:
+            number = known.get(param)
+            if number is None:
+                number = 0 if zero else None
+            if number is None or (kind == "bool" and number not in (0, 1)):
+                return None
+            low, high = (0, 1) if kind == "bool" else _BB_INTS[kind]
+            if not low <= number <= high:
+                return None
+            call[param] = number
+        env = {}
+        for param, kind, is_mut in params:
+            if kind in _BB_INTS and _BB_INTS[kind][0] == 0:     # a signed number is a ℤ in a clause: not computed
+                env[param + (".old" if is_mut else "")] = call[param]
+                if not is_mut:
+                    env[param] = call[param]
+        for fact in goal["facts"]:
+            if fact["name"] == "requires" or fact["name"].startswith("requires-") or fact["name"].startswith("unnamed-"):
+                clause = _bb_clause(fact["text"])
+                if clause is None or _bb_holds(clause, env) is not True:
+                    return None  # a precondition that is not known to hold is no call that the contract covers
+        key = (crate, name, tuple(sorted(call.items())))
+        if key not in self.cache:
+            if self.runs >= _BB_RUNS_MOST:
+                return None
+            self.runs += 1
+            self.cache[key] = self.build_and_run(crate, sig, call)
+        outcome = self.cache[key]
+        if outcome is None:
+            return None
+        returned, after = outcome["returned"], outcome["after"]
+        shown_args = ", ".join(("true" if call[p] else "false") if k == "bool" else str(call[p]) for p, k, _ in params)
+        names = [p for p, k, is_mut in params if is_mut]
+        record = {"call": "%s(%s)" % (name, shown_args), "outcome": outcome["how"], "returned": returned,
+                  "after": ["%s = %s" % pair for pair in zip(names, after)], "clause": None, "holds": None,
+                  "expected": None, "numbers": None}
+        clause = _bb_clause(goal["message"])
+        if outcome["how"] == "returned" and clause is not None:
+            record["clause"] = clause
+            run_env = dict(env)
+            if result in _BB_INTS and _BB_INTS[result][0] == 0 and returned is not None:
+                run_env["result"] = int(returned)
+            for (p, k, is_mut), now in zip([q for q in params if q[2]], after):
+                if k in _BB_INTS and _BB_INTS[k][0] == 0 and now.isdigit():
+                    run_env[p + ".new"] = int(now)
+            record["holds"] = _bb_holds(clause, run_env)
+            if record["holds"] is not None:
+                record["numbers"] = re.sub(r"[^\W\d]\w*(?:\.[^\W\d]\w*)*",
+                                           lambda m: str(run_env.get(m.group(0), m.group(0))), clause)
+            wanted = re.fullmatch(r"result ≡ (.+)", clause) or re.fullmatch(r"(.+) ≡ result", clause)
+            if wanted and record["holds"] is False:
+                try:
+                    expected = _BBParser(wanted.group(1), run_env).top()
+                    record["expected"] = str(expected) if not isinstance(expected, bool) else None
+                except (_BBUnknown, RecursionError, OverflowError):
+                    pass
+        return record
+
+    def build_and_run(self, crate, sig, call):
+        if self.crates is None:
+            try:
+                self.crates = {n: (root, deps) for n, root, deps in doc_crates(self.folder)}
+            except (OSError, ValueError, SystemExit):
+                self.crates = {}
+        if not (self.compiler / "rattle").is_file() or not (self.compiler / "std").is_dir():
+            return None
+        if crate not in self.crates:
+            return None
+        name, params, result = sig
+        work = Path(tempfile.mkdtemp(prefix="broken-by-", dir=str(self.folder / "target")
+                                     if (self.folder / "target").is_dir() else None))
+        try:
+            suffix = self.crates[crate][0].suffix
+            example = work / ("probe" + suffix)
+            example.write_text(_bb_program(crate, sig, call), encoding="utf-8")
+            program = work / "probe.bin"
+            command = app_command(self.compiler, self.crates, [crate], example, program)
+            status, text = self.exec(command, _BB_BUILD_SECONDS)
+            if status != 0:
+                return None
+            status, text = self.exec([str(program)], _BB_RUN_SECONDS)
+            if status is None:
+                return None
+            if status != 0:
+                return {"how": "panicked" if status in _PANICKED else "ended", "returned": None, "after": []}
+            lines = text.split("\n")
+            lines = lines[:-1] if lines and lines[-1] == "" else lines
+            want = (1 if result is not None else 0) + sum(1 for q in params if q[2])
+            if len(lines) != want or not all(re.fullmatch(r"-?\d+|true|false", l) for l in lines):
+                return None
+            return {"how": "returned", "returned": lines[0] if result is not None else None,
+                    "after": lines[1 if result is not None else 0:]}
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    # -- the words
+    def say(self, entry):
+        where = "`%s` (%s)" % (entry["function"], entry["place"])
+        ran = entry["ran"]
+        if ran is not None:
+            head = "broken by: %s, %s: I ran %s" % (where, entry["what"], ran["call"])
+            if ran["outcome"] != "returned":
+                return "%s, and it %s." % (head, "panics" if ran["outcome"] == "panicked" else "ends with a failure")
+            got = "it returns %s" % ran["returned"] if ran["returned"] is not None else \
+                "it leaves " + ", ".join(ran["after"])
+            if ran["holds"] is False and ran["expected"] is not None:
+                tail = ", and the contract asks for %s" % ran["expected"]
+            elif ran["holds"] is False:
+                tail = ", and the clause `%s` is false for that (%s)" % (ran["clause"], ran["numbers"])
+            elif ran["holds"] is True:
+                tail = (", and the clause `%s` holds for that (%s). So the values are no run of this program: something "
+                        "that the code never does is missing from the facts, such as an invariant or a `requires`"
+                        % (ran["clause"], ran["numbers"]))
+            else:
+                tail = ", and I cannot compute the clause here: compare it yourself"
+            return "%s: %s%s." % (head, got, tail)
+        parts = []
+        for label, group in (("", "arg"), ("", "loop"), ("then ", "step")):
+            part = ", ".join("%s = %s" % (v["name"], v["value"]) for v in entry["values"] if v["group"] == group)
+            if part:
+                parts.append(label + part)
+        text = "values at this goal: in %s, %s does not follow. %s fit everything that is known here" % (
+            where, entry["what"], ", ".join(parts))
+        if entry["claim"]:
+            text += ", and the claim `%s` is false for them (%s)" % (entry["claim"]["claim"], entry["claim"]["numbers"])
+        text += ". "
+        text += "Either the code is wrong there, or an invariant or a `requires` is missing"
+        if entry["caveat"]:
+            text += " (%s)" % entry["caveat"]
+        return text + "."
+
+
+def _bb_annotate(text, by):
+    """`text` (what a step printed) with a line `broken by: ...` under the place of each block that has goals
+    with values. `by(function, goal, place)` gives the entry or None."""
+    lines = text.split("\n")
+    out, at = [], 0
+    blocks = []
+    start = None
+    for i, line in enumerate(lines):
+        if start is None and _BLOCK_HEAD.match(line):
+            start = i
+        elif start is not None and line.strip() == "":
+            blocks.append((start, i))
+            start = None
+    if start is not None:
+        blocks.append((start, len(lines)))
+    inserts = {}
+    for a, b in blocks:
+        block = _parse_block(lines[a:b])
+        heading = _GOALS_HEAD.match(block["message"])
+        goals = _parse_goals(block["body"], heading.group(1)) if heading else []
+        if not goals:
+            continue
+        here = []
+        for goal in goals:
+            entry = by(heading.group(1), goal, block, heading.group(2))
+            if entry is not None:
+                here.append("    " + entry["text"])
+        if here:
+            where = a + 1
+            if _BLOCK_PLACE.match(lines[a + 1] if a + 1 < b else ""):
+                where = a + 2
+                while where < b and _BLOCK_GUTTER.match(lines[where]):
+                    where += 1
+            inserts[where] = here
+    for i, line in enumerate(lines):
+        out.extend(inserts.get(i, []))
+        out.append(line)
+    return "\n".join(out)
 
 
 def _prove_json_end(job, wants_json, verdict, exit_status, message=None):
@@ -14511,6 +15134,8 @@ def main():
     p.add_argument("--message-format", choices=("human", "json"), default="human",
                    help="json: one JSON object per line on standard output, a line for each open goal "
                    "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")
+    p.add_argument("--no-values", action="store_true", help="do not say the values that a refused goal shows, "
+                   "and do not build and run a function on them")
     p.set_defaults(fn=cmd_prove)
 
     p = sub.add_parser(
