@@ -166,9 +166,18 @@ class KnownIndexTests(unittest.TestCase):
         self.assertEqual(served.asked, [])  # the folder of the settings was read
         self.assertEqual(self.packages()["tiny"]["version"], "0.1.1")
 
-    def test_a_folder_of_that_name_is_a_folder(self):
+    def test_a_folder_of_that_name_does_not_replace_the_known_index(self):
+        """A cloned project can bring a folder `maraca`; `--index maraca` still means the known index."""
         FakeIndex(self.prog / "maraca").add("mine", {"0.1.0": {}})
-        out, err, served = self.run_in("add", "mine", "--index", "maraca")
+        out, err, served = self.run_in("add", "tiny", "--index", "maraca")
+        self.assertNotEqual(served.asked, [])
+        self.assertEqual(self.packages()["tiny"]["version"], "0.1.1")
+        _, err, _ = self.run_in("add", "mine", "--index", "maraca", code=1)
+        self.assertNotIn("added mine", err)
+
+    def test_a_folder_is_named_with_a_path(self):
+        FakeIndex(self.prog / "maraca").add("mine", {"0.1.0": {}})
+        out, err, served = self.run_in("add", "mine", "--index", "./maraca")
         self.assertEqual(served.asked, [])
         self.assertIn("added mine 0.1.0", out)
 

@@ -404,7 +404,7 @@ cargo rattle: refused (index-none): no package index is chosen, and there is no 
 
 - **Once:** `--index maraca`, or `--registry maraca`. `maraca` is the name of a known index
   (the table `KNOWN_INDEXES` in `cargo-rattle`); `--index` also takes a folder or an
-  `https://` address. A folder that is called `maraca` is taken as a folder.
+  `https://` address. A folder that is called `maraca` is not taken for the name (a cloned project may bring one): write `--index ./maraca` for the folder.
 - **For good:** the line `registry.default = "maraca"` in `.rattle/config.toml`, in the
   project's folder or in your home folder ([Settings](#settings)). From then on `add`,
   `search` and `update` use it without another word. Your own `[registries.maraca]` there
