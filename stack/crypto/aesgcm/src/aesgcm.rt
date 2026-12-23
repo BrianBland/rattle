@@ -85,4 +85,24 @@ impl Aes128Gcm {
     {
         self.gcm.open_in_place(nonce, aad, buf)
     }
+    /// Checks the tag of `sealed` (`ciphertext || tag`) and returns the plaintext.
+    pub fn open(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, Error>
+        ensures short { length sealed.now < 16 → specs.is_ok result ≡ false }
+        ensures failed { specs.gcm_open self.now nonce.now aad.now sealed.now ≡ None → specs.is_ok result ≡ false }
+        ensures opened {
+            (p : List ℕ) → length sealed.now ≤ specs.max_plaintext + 16 → length aad.now ≤ specs.max_aad →
+                specs.gcm_open self.now nonce.now aad.now sealed.now ≡ Some p →
+                    (specs.is_ok result ≡ true) × (specs.payload result ≡ p)
+        }
+        ensures refused {
+            (specs.max_aad < length aad.now) ⊎ (specs.max_plaintext + 16 < length sealed.now) →
+                specs.is_ok result ≡ false
+        }
+    {
+        let mut buf = sealed.to_vec();
+        match self.open_in_place(nonce, aad, &mut buf) {
+            Ok(()) => Ok(buf),
+            Err(e) => Err(e),
+        }
+    }
 }

@@ -212,18 +212,16 @@ impl Aes128Gcm {
     pub fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
         self.gcm.open_in_place(nonce, aad, buf)
     }
-}
-// END aesgcm/src/aesgcm.rt
-
-// The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
-impl Aes128Gcm {
     /// Checks the tag of `sealed` (`ciphertext || tag`) and returns the plaintext.
     pub fn open(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, Error> {
         let mut buf = sealed.to_vec();
-        self.open_in_place(nonce, aad, &mut buf)?;
-        Ok(buf)
+        match self.open_in_place(nonce, aad, &mut buf) {
+            Ok(()) => Ok(buf),
+            Err(e) => Err(e),
+        }
     }
 }
+// END aesgcm/src/aesgcm.rt
 
 macro_rules! gcm_type {
     ($(#[$doc:meta])* $name:ident, $key_len:expr, $new:ident) => {
