@@ -62,7 +62,7 @@ commands as `cargo rattle add URL` and `cargo rattle pack`. `add` takes
 Two files here shorten that. `cargo-rattle.cmd`, kept beside the script, runs it from a
 Command Prompt as `cargo-rattle new hello` (it finds `python\python.exe` beside it, then `py`,
 then `python`, in the folders of `PATH` only and never one under the current folder, which a cloned
-project could fill; `launcher.rs` below does the same and skips empty and relative `PATH` entries). It cannot make `cargo rattle new hello` work, because Cargo does not find a
+project could fill; `launcher.rs` below does the same and skips empty and relative `PATH` entries; if `PATH` is close to the 8,191 characters that `cmd` reads in one line, the `.cmd` stops with a message from `cmd`: use the `.exe` then). It cannot make `cargo rattle new hello` work, because Cargo does not find a
 `.cmd`. For that, build `cargo-rattle.exe` from [`windows/launcher.rs`](windows/launcher.rs), a
 one-file program of about 250 KB that starts the script:
 `rustc --edition 2021 -O -C panic=abort windows\launcher.rs -o cargo-rattle.exe`. Put it and the script in the
