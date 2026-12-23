@@ -117,7 +117,7 @@ def parse_sums(text):
 def fetch(url, limit=1 << 30):
     if not url.startswith("https://github.com/"):
         raise ValueError(f"not a GitHub address: {url}")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "openrattle-night/1"}), timeout=120) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rattle-night/1"}), timeout=120) as r:
         return r.read(limit + 1)
 
 

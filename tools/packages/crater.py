@@ -13,7 +13,7 @@
 `fetch` reads `search.json` of an index in the layout of rfcs/0000-package-index.md (default
 https://maraca.dev/rattle-index/), then `packages/XX/NAME.json` of each name, takes the newest version that is not
 yanked and downloads its archive once. One connection, a pause between requests (default 1 second), the client name
-`openrattle-crater/1`, an address only on the index's own host or on a host of its `hosts.txt`, at most 32 MiB each.
+`rattle-crater/1`, an address only on the index's own host or on a host of its `hosts.txt`, at most 32 MiB each.
 It writes `manifest.jsonl` (name, vers, url, sha256, size, file) and the archives in `archives/`. A file that is
 already there with the right hash is not fetched again.
 
@@ -56,7 +56,7 @@ import uuid
 from pathlib import Path
 
 INDEX = "https://maraca.dev/rattle-index/"
-CLIENT = "openrattle-crater/1"
+CLIENT = "rattle-crater/1"
 MOST_BYTES = 32 << 20
 STEPS = ("check", "build", "prove")
 NAME = re.compile(r"[a-z][a-z0-9_-]*")
