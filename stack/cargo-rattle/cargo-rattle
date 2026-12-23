@@ -6164,6 +6164,7 @@ class Build:
                 if found is None:  # the usual way: nothing changes for a program with no foreign code
                     self.show_output(out, err)
                     if status != 0:
+                        explain_missing_main(self.project, out + err, only=crate.name)
                         self.fail(crate)
                         return None
                 else:
@@ -7276,6 +7277,38 @@ def pick_targets(project, args, mode):
     return bins + libs
 
 
+_FN_MAIN = re.compile(r"\bfn\s+main\b")
+# What the compiler says when a program has no `main`: `build` and `run`, and `prove` at its verdict.
+_NO_MAIN_SAID = re.compile(r"must be defined in the crate's root|doesn't export `main-claim`")
+
+
+def explain_missing_main(project, said, only=None):
+    """Two lines below the compiler's own sentence that a program has no `main`: that it is missing, and what
+    to do. Only for a program of this package whose root file has no `fn main` anywhere in its text: where a
+    macro or an `include!` writes the `main`, the compiler decides and this adds nothing. Nothing is refused
+    here. `only` is the one crate to look at; without it, those that the compiler's text names."""
+    if not _NO_MAIN_SAID.search(said):
+        return
+    for name, crate in sorted(project.crates.items()):
+        if crate.kind != "bin":
+            continue
+        if only is not None and name != only:
+            continue
+        if only is None and ("Rattle.%s." % name) not in said and ("`%s::" % name) not in said:
+            continue
+        try:
+            text = Path(crate.root).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _FN_MAIN.search(text):
+            continue
+        root = _rel(crate.root, project.folder)
+        library = Path(root).with_name("lib" + Path(root).suffix).as_posix()
+        print("error: `%s` is a program (%s) but has no `fn main()`" % (name, root), file=sys.stderr)
+        print("help: add `fn main() { ... }` to %s, or make it a library: rename %s to %s"
+              % (root, root, library), file=sys.stderr)
+
+
 def run_build(args, mode):
     """The part of build, run and check that they share. Returns (Build, programs built)."""
     _safe_streams()
@@ -7598,6 +7631,7 @@ class Prove:
         joined = "\n".join(text)
         if _NEEDS_TACTIC.search(joined):
             print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
+        explain_missing_main(self.project, joined)
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",

@@ -1,0 +1,130 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for the messages that a newcomer meets in the first hour, and that each need one more sentence:
+a program without `fn main()` (explained after the compiler's refusal), a package name with letters that are not ASCII, `new` in a package, a
+command that does not exist, and the refusal of a program that starts another program.
+
+Run: python3 -m unittest discover -s tests -v
+"""
+
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_build import Base, write
+from test_cargo_rattle import cargo_rattle
+from test_prove import ProveBase
+
+NO_MAIN = "#[total]\nfn double(x: u8) -> u8\n    ensures { result \u2261 x + x }\n{\n    x + x\n}\n"
+
+
+class NoMain(ProveBase):
+    """The compiler decides whether a program has a `main`; when it refuses one for lacking it, two lines
+    below its sentence say what to do. cargo-rattle refuses nothing itself."""
+
+    BUILD_SAYS = ("error: `hello::main` must be defined in the crate's root, with no parameters and no "
+                  "`async`\n")
+    PROVE_SAYS = ("error: in `Program`: `Rattle.hello.contracts` doesn't export `main-claim`\n\n"
+                  "found 1 error\n")
+    IS = "error: `hello` is a program (src/main.rt) but has no `fn main()`"
+    HELP = ("help: add `fn main() { ... }` to src/main.rt, or make it a library: "
+            "rename src/main.rt to src/lib.rt")
+
+    def program(self, text=NO_MAIN, name="hello", root="main.rt"):
+        folder = self.work / name
+        code, _, err = self.run_in(self.work, "new", name)
+        self.assertEqual(code, 0, err)
+        if root != "main.rt":
+            (folder / "src" / "main.rt").rename(folder / "src" / root)
+        write(folder / "src" / root, text)
+        return folder
+
+    def ask(self, command, folder, refused=True, says=None):
+        """Run `command` with a compiler that says what the real one says about a missing `main`
+        (or, with `refused` false, accepts everything)."""
+        says = says or (self.PROVE_SAYS if command == "prove" else self.BUILD_SAYS)
+
+        def compiler(cmd, cwd, *rest):
+            if refused and cmd[1] in ("bodies", "build", "interface"):
+                return 1, "", says
+            return self.fake(cmd, cwd, *rest)
+
+        def proof(cmd, cwd, env, what):
+            if refused and cmd[1] == "verdict":
+                return 1, "", says
+            return self.exec(cmd, cwd, env, what)
+
+        with mock.patch.object(cargo_rattle, "run_compiler", compiler), \
+                mock.patch.object(cargo_rattle, "_prove_exec", proof):
+            return self.run_in(folder, command, "--compiler", str(self.compiler))
+
+    def test_build_run_and_prove_say_it_is_missing_and_what_to_do(self):
+        folder = self.program()
+        for command in ("build", "run", "prove"):
+            with self.subTest(command=command):
+                code, _, err = self.ask(command, folder)
+                self.assertEqual(code, 101, err)
+                self.assertIn(self.IS, err)
+                self.assertIn(self.HELP, err)
+                said = self.PROVE_SAYS if command == "prove" else self.BUILD_SAYS
+                self.assertIn(said.splitlines()[0], err)
+                # below the compiler's own sentence, not instead of it
+                self.assertGreater(err.index(self.IS), err.index(said.splitlines()[0]))
+
+    def test_nothing_is_refused_before_the_compiler_has_spoken(self):
+        folder = self.program()
+        for command in ("build", "prove"):
+            with self.subTest(command=command):
+                code, _, err = self.ask(command, folder, refused=False)
+                self.assertEqual(code, 0, err)
+                self.assertNotIn("has no `fn main()`", err)
+
+    def test_a_main_that_the_text_does_not_show_is_left_to_the_compiler(self):
+        for text in ("app::entry!(run);\n", 'include!("main_impl.rs");\n', "use inner::main;\n",
+                     'const U: &str = "http://x"; fn main() {}\n'):
+            with self.subTest(text=text):
+                folder = self.program(text, name="again")
+                for command in ("build", "prove"):
+                    code, _, err = self.ask(command, folder, refused=False)
+                    self.assertEqual(code, 0, err)
+                cargo_rattle.shutil.rmtree(folder)
+
+    def test_a_refusal_for_another_reason_gets_no_such_line(self):
+        folder = self.program()
+        code, _, err = self.ask("build", folder, says="error: expected `u8`, found `&str`\n")
+        self.assertEqual(code, 101)
+        self.assertNotIn("has no `fn main()`", err)
+
+    def test_a_program_with_a_main_that_the_compiler_refuses_gets_no_such_line(self):
+        folder = self.program("mod inner { pub fn main() {} }\nuse inner::main;\n")
+        for command in ("build", "prove"):
+            with self.subTest(command=command):
+                code, _, err = self.ask(command, folder)
+                self.assertEqual(code, 101)
+                self.assertNotIn("has no `fn main()`", err)
+
+    def test_a_dialect_program_names_its_own_file(self):
+        folder = self.program(NO_MAIN, root="main.rs")
+        _, _, err = self.ask("build", folder)
+        self.assertIn("is a program (src/main.rs) but has no `fn main()`", err)
+        self.assertIn("rename src/main.rs to src/lib.rs", err)
+
+    def test_prove_json_output_is_not_changed(self):
+        folder = self.program()
+
+        def proof(cmd, cwd, env, what):
+            return (1, "", self.PROVE_SAYS) if cmd[1] == "verdict" else self.exec(cmd, cwd, env, what)
+        with mock.patch.object(cargo_rattle, "_prove_exec", proof):
+            _, out, err = self.run_in(folder, "prove", "--compiler", str(self.compiler),
+                                      "--message-format", "json")
+        self.assertNotIn("has no `fn main()`", out + err)
+
+    def test_a_library_needs_no_main(self):
+        code, _, err = self.run_in(self.work, "new", "tiny", "--lib")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.ask("build", self.work / "tiny", refused=False)[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

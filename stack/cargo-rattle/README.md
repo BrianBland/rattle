@@ -190,6 +190,12 @@ it lacks here is the proofs of the library and the logic (`rattle theorem` stops
 --logic-hashes`), and a package has no mark that says so, so there is nothing to test for. A proved
 build is the Bazel route (`rattle_binary`, `bazel build`).
 
+**A program with no `main`.** The compiler decides whether a program has a `main`; `cargo-rattle` refuses nothing for it. When `build`,
+`run` or `prove` ends with the compiler's own sentence that `main` is missing ("must be defined in the crate's root", or "doesn't export
+`main-claim`"), and the program's root file has no `fn main` anywhere in its text, two lines follow it: that the program has no `fn main()`,
+and that you add one, or rename the file to `lib.rt` to make a library. A `main` that a macro writes, that `include!` brings or that `use`
+imports is the compiler's to judge, and no line is added for it.
+
 **Exit status and Ctrl+C.** A failed build exits with 101, a refusal before it (no manifest, a bad name,
 no compiler) with 1, and `run` with the program's status, after `error: process didn't exit successfully:
 ...` and a status or signal as Cargo words it (a signal gives 101). Ctrl+C during a build stops the
