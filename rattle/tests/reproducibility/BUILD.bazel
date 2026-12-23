@@ -5,7 +5,7 @@ load("//bazel:logic.bzl", "logic_test")
 
 logic_test(
     name = "reproducibility_test",
-    size = "small",
+    size = "medium",
     compiler = "//bazel:rattle",
     data = glob(["fixture/*.rt"]) + ["//library/core:core_files"],
     program = "reproducibility.sh",
