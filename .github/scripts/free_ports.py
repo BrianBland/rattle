@@ -45,8 +45,14 @@ def dropped_later(text: str) -> list[int]:
         reads = re.finditer(rf"let (?:mut )?(\w+)[^=;]*=[^;]*?\b{name}\s*\.local_addr\(\)", block)
         ports = [read[1] for read in reads if drop and read.start() < drop.start()]
         used = any(re.search(rf"\b{port}\b", block[drop.end():]) for port in ports)
-        value = re.search(rf"(?:^|;|\}})\s*{name}\s*\.local_addr\(\)[^;]*\Z", block)
-        if used or value:
+        value = re.search(rf"(?:^|;|\}})\s*(?:(?:Ok|Some)\(\s*)?{name}\s*\.local_addr\(\)[^;]*\Z", block)
+        # The port by its name, unless something else took the listener and may keep it open.
+        kept = re.search(rf"\b{name}\b(?!\s*\.local_addr\(\))", block)
+        names = [read[1] for read in re.finditer(
+            rf"let (?:mut )?(\w+)[^=;]*=[^;]*?\b{name}\s*\.local_addr\(\)", block)]
+        by_name = not kept and any(
+            re.search(rf"[;}}]\s*(?:(?:Ok|Some)\(\s*)?{port}(?:\.port\(\))?\s*\)?\s*\Z", block) for port in names)
+        if used or value or by_name:
             found.append(text.count("\n", 0, match.start()) + 1)
     return found
 

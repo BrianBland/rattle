@@ -46,6 +46,23 @@ class FreePorts(unittest.TestCase):
                 '}\n')
         self.assertEqual(len(free_ports.problems("a.rs", text)), 1)
 
+    def test_a_block_that_ends_with_the_name_or_a_result_of_the_port_is_refused(self):
+        for end in ('    let port = listener.local_addr().unwrap().port();\n    port\n',
+                    '    let port = listener.local_addr()?.port();\n    Ok(port)\n',
+                    '    let address = listener.local_addr().unwrap();\n    address.port()\n',
+                    '    Ok(listener.local_addr()?.port())\n'):
+            text = 'fn free_port() {\n    let listener = TcpListener::bind("127.0.0.1:0").unwrap();\n' + end + '}\n'
+            self.assertEqual(len(free_ports.problems("a.rs", text)), 1, text)
+
+    def test_the_port_of_a_listener_that_a_server_took_passes(self):
+        text = ('fn start() -> u16 {\n'
+                '    let listener = TcpListener::bind("127.0.0.1:0").unwrap();\n'
+                '    let port = listener.local_addr().unwrap().port();\n'
+                '    std::thread::spawn(move || serve(listener));\n'
+                '    port\n'
+                '}\n')
+        self.assertEqual(free_ports.problems("a.rs", text), [])
+
     def test_a_listener_dropped_when_its_port_is_done_with_passes(self):
         text = ('fn a() {\n'
                 '    let listener = TcpListener::bind("127.0.0.1:0").unwrap();\n'

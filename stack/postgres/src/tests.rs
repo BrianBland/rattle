@@ -947,11 +947,15 @@ impl Peer {
         self.stream.write_all(bytes).unwrap();
     }
 
-    /// Whether the client closed the connection without sending more.
+    /// Whether the client closed the connection without sending more. A client that is still there after `HOLD`
+    /// has not.
     fn closed(&mut self) -> bool {
-        self.stream.set_timeout(Duration::from_secs(5));
+        self.stream.set_timeout(HOLD);
         let mut one = [0u8; 1];
-        matches!(self.stream.read(&mut one), Ok(0) | Err(_))
+        match self.stream.read(&mut one) {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+        }
     }
 
     /// A sign-in that ends well, for the tests of what happens after it. The configs of these tests carry the
