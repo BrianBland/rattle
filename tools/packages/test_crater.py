@@ -140,11 +140,11 @@ class FetchTests(unittest.TestCase):
         rec = lambda n, v, data, req=None: json.dumps(version(v, url="http://127.0.0.1:%d/idx/a/%s-%s.zip" % (port, n, v),
                                                               sha256=hashlib.sha256(data).hexdigest(), size=len(data), requires=req or {}))
         Handler.files["/idx/search.json"] = json.dumps([{"name": "app"}]).encode()
-        Handler.files["/idx/packages/ap/app.json"] = (rec("app", "1.0.0", b"app", {"../../escape": "1.0.0", "Bad Name": "1.0.0"}) + "\n").encode()
+        Handler.files["/idx/packages/ap/app.json"] = (rec("app", "1.0.0", b"app", {"../../escape": "1.0.0", "Bad_Name": "1.0.0"}) + "\n").encode()
         Handler.files["/idx/a/app-1.0.0.zip"] = b"app"
         Handler.seen = []
         manifest = {e["name"]: e for e in crater.fetch(self.base, self.out, crater.Client(pause=0), log=lambda m: None)}
-        self.assertEqual(manifest["app"]["unmet"], ["../../escape 1.0.0", "Bad Name 1.0.0"])
+        self.assertEqual(manifest["app"]["unmet"], ["../../escape 1.0.0", "Bad_Name 1.0.0"])
         self.assertEqual(manifest["app"]["deps"], [])
         self.assertEqual([p for p, _ in Handler.seen if "escape" in p or "Bad" in p or "%20" in p], [])
         self.assertEqual(sorted(p.name for p in self.out.rglob("*") if p.is_file()), ["app-1.0.0.zip", "app.json", "manifest.jsonl"])

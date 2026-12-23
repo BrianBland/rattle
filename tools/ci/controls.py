@@ -612,12 +612,14 @@ CONTROLS = [
      "test_bazel_select", "test_no_clean_while_the_disk_is_roomy_and_a_failure_does_not_stop_the_next_package"),
     # What does not fit a shard is dropped without a word.
     (CI + "bazel_select.py", "            else:\n                left.append((ws, l))\n", "            else:\n                pass\n",
-     "test_bazel_select", ("test_the_summary_names_what_was_left_out", "test_what_does_not_fit_is_left_out_and_never_dropped_silently")),
+     "test_bazel_select", ("test_the_summary_names_what_was_left_out", "test_what_does_not_fit_is_left_out_and_never_dropped_silently",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
     # A target that was never timed is free, so one shard takes everything.
     (CI + "bazel_select.py", '    return float(timings.get("defaults", {}).get(kind, DEFAULT_SECONDS[kind]))', "    return 0.0",
      "test_bazel_select", ("test_a_target_that_was_never_timed_is_not_free", "test_the_longest_measured_prefix_wins",
                            "test_what_does_not_fit_is_left_out_and_never_dropped_silently", "test_the_summary_names_what_was_left_out",
-                           "test_a_large_workspace_leaves_a_shard_for_each_small_one")),
+                           "test_a_large_workspace_leaves_a_shard_for_each_small_one",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
     # The proofs of the compiler are run as plain tests.
     (CI + "bazel_select.py", "                tests += [(ws, l) for l in labels if l not in proved]", "                tests += [(ws, l) for l in labels]",
      "test_bazel_select", ("test_the_members_of_the_proved_set_are_proofs_not_tests", "test_a_change_to_a_build_input_selects_everything",
@@ -631,14 +633,17 @@ CONTROLS = [
      "test_bazel_select", "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer"),
     # A path that git quotes (non-ASCII) is in no workspace, so its tests are not selected.
     (CI + "bazel_select.py", '"--name-only", "-z", "--no-renames", base, head]', '"--name-only", "--no-renames", base, head]',
-     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything")),
+     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything",
+                           "test_a_change_that_also_edits_a_bzl_file_skips_no_file", "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so")),
     (CI + "bazel_select.py", '["git", "ls-files", "-z"]', '["git", "ls-files"]',
      "test_bazel_select", ("test_a_file_in_a_package_with_a_non_ascii_name_reaches_that_package", "test_a_changed_file_with_a_non_ascii_name_reaches_its_tests",
                            "test_select_asks_the_graph_and_hands_the_heavy_ones_on", "test_the_members_of_the_proved_set_are_proofs_not_tests",
                            "test_a_change_to_the_compiler_also_builds_the_verdicts", "test_a_change_to_a_leaf_reaches_only_its_own_tests",
                            "test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it", "test_a_full_run_selects_everything_and_says_why",
                            "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer", "test_a_change_to_a_build_input_selects_everything",
-                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so")),
+                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so",
+                           "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
+                           "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached")),
     # --- no_secrets.py: a name that git quotes is skipped
     (".github/scripts/no_secrets.py", "                name = name[1:-1]\n", "                pass\n",
      "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read",
