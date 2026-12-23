@@ -201,8 +201,11 @@ impl<'a> Solver<'a> {
         if !is_back && trait_item.lang() != Some(LangItem::Iterator) {
             return None;
         }
-        let method = items.find_known(id.child(if is_back { "nth_back" } else { "nth" }))?;
-        method.is_child(id, method.name()).then_some(is_back)
+        let name = if is_back { "nth_back" } else { "nth" };
+        let method = items.find_known(id.child(name))?;
+        // A proof run adds a header for each default that the impl leaves out, under the impl's id. That one is
+        // no `nth` that the impl wrote. A member that the compiler wrote to call a default is no `nth` either.
+        (method.is_child(id, name) && items.inherited_default(method.id()).is_none()).then_some(is_back)
     }
 
     /// A `dyn`, a returned `impl Trait` and a `for` loop search for the witnesses that this one has as parts.
