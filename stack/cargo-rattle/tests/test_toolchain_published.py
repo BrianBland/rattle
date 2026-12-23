@@ -201,6 +201,16 @@ class Install(Case):
         self.tc("uninstall", "0.1.0-preview.2")
         self.assertIn("installed the toolchain", self.tc("install", "0.1.0-preview.2"))
 
+    def test_uninstall_leaves_nothing_of_ours_and_nothing_of_anybody_elses_goes(self):
+        self.publish("0.1.0-preview.2")
+        self.tc("install", "0.1.0-preview.2")
+        self.tc("uninstall", "0.1.0-preview.2")
+        self.assertFalse(self.home.exists())
+        self.tc("install", "0.1.0-preview.2")
+        (self.home / "versions").mkdir()  # the install script's
+        self.tc("uninstall", "0.1.0-preview.2")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), ["versions"])
+
     def test_a_toolchain_that_is_there_is_not_downloaded_again_and_needs_no_network(self):
         self.publish("0.1.0-preview.2")
         self.tc("install", "0.1.0-preview.2")

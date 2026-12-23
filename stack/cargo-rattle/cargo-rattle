@@ -8820,6 +8820,21 @@ def cmd_toolchain_uninstall(args):
         if read_default_toolchain() == name:
             write_default_toolchain(None)
             print("cargo rattle: there is no default toolchain now", file=sys.stderr)
+    _tidy_toolchains_home()
+
+
+def _tidy_toolchains_home():
+    """After an uninstall, take away the folders and the empty settings that are left over, so
+    that nothing of ours stays. A folder that holds anything else is not touched."""
+    home = _toolchains_home()
+    try:
+        settings = home / "settings.toml"
+        if settings.is_file() and settings.stat().st_size == 0:
+            settings.unlink()
+        for folder in (home / "toolchains", home):
+            folder.rmdir()  # only if empty
+    except OSError:
+        pass
 
 
 def cmd_toolchain_list(args):
