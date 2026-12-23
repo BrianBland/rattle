@@ -105,6 +105,7 @@ fn a_commit_whose_folder_cant_be_flushed_is_an_error() {
         let mut db = Database::open(&dir.join(path)).unwrap();
         db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
     }
+    let mut said = Vec::new();
     if stop_opening(&dir) {
         for path in paths {
             let out = Command::new(std::env::current_exe().unwrap())
@@ -113,12 +114,16 @@ fn a_commit_whose_folder_cant_be_flushed_is_an_error() {
                 .current_dir(&dir)
                 .output()
                 .unwrap();
-            let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-            assert!(out.status.success() && said.contains("done 1"), "{}: {said}", path.display());
+            said.push((path, out));
         }
     }
+    // First, so that a failure leaves no folder that nobody can remove.
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for (path, out) in said {
+        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && said.contains("done 1"), "{}: {said}", path.display());
+    }
     // The new file was in place by then. It is whole: the old tables or the new.
     for path in paths {
         let mut db = Database::open(&dir.join(path)).unwrap();
