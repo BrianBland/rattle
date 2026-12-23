@@ -368,7 +368,7 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "a closure can't pin a variable that it captures, so take the `&pin mut` outside and `move` it in",
         Error::AssignOverLinear => "this assignment would lose a value that can't be dropped",
         Error::LosesLinear =>
-            "a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound",
+            "a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound; in ported Rust code, `#![dialect(Rust)]` drops values as Rust does",
         Error::DropKeepsSelf => "this `drop` must take `self` apart, or it would call itself",
         Error::MethodCallsItself =>
             "this method always calls itself; if you meant the type's own method, the library may lack it; this is",

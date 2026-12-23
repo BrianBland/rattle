@@ -62,7 +62,8 @@ commands as `cargo rattle add URL` and `cargo rattle pack`. `add` takes
 Two files here shorten that. `cargo-rattle.cmd`, kept beside the script, runs it from a
 Command Prompt as `cargo-rattle new hello` (it finds `python\python.exe` beside it, then `py`,
 then `python`, in the folders of `PATH` only and never one under the current folder, which a cloned
-project could fill; `launcher.rs` below does the same and skips empty and relative `PATH` entries; if `PATH` is close to the 8,191 characters that `cmd` reads in one line, the `.cmd` stops with a message from `cmd`: use the `.exe` then). It cannot make `cargo rattle new hello` work, because Cargo does not find a
+project could fill. A `py` that cannot start a Python 3.11 or newer is passed over for a `python.exe`, when there
+is one; a probe before the real run decides that, never the exit code of the run. `launcher.rs` below does the same and skips empty and relative `PATH` entries; if `PATH` is close to the 8,191 characters that `cmd` reads in one line, the `.cmd` stops with a message from `cmd`: use the `.exe` then). It cannot make `cargo rattle new hello` work, because Cargo does not find a
 `.cmd`. For that, build `cargo-rattle.exe` from [`windows/launcher.rs`](windows/launcher.rs), a
 one-file program of about 250 KB that starts the script:
 `rustc --edition 2021 -O -C panic=abort windows\launcher.rs -o cargo-rattle.exe`. Put it and the script in the
@@ -574,12 +575,12 @@ cargo rattle: Rattle.lock.json is up to date
   machine it takes `requires` from the lock, which is safe because the sha256 fixes the
   archive, and the sha256 is compared. An archive that is here (a `file:///` url,
   `--archives`) or a `path` folder is read, and has to agree. `build`, `check`, `run`,
-  `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take `--locked`
-  and `--offline`.
+  `prove`, `test`, `tree`, `metadata`, `bench`, `install`, `lock` and `vendor` all take
+  `--locked` and `--offline`.
 - **`--offline`**: no network connection. On `lock`, an archive that is not here is answered
   by the old lock file if that has the same version and sha256, else it is an error naming
-  the package. On `build`, `check`, `run` and `vendor`, a missing `https://` archive fails
-  instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
+  the package. On `build`, `check`, `run`, `prove` and `vendor`, a missing `https://` archive
+  fails instead of downloading. On `test` and `install`, `--nofetch` is passed to Bazel.
 - **Not done.** `audit`; reading the lock file in Bazel, which would change `crates.bzl`.
   Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
@@ -1280,7 +1281,6 @@ first files (see `NOTE.txt` there).
 
 ## Status
 
-v0.1.0. `add` is URL-only until the reader of the index lands (`add NAME`,
-`update`); `publish` and `yank` make the index's entries. The receipt format
-(`rattle-pm`) and the index are the next two steps, and this crate is
-the surface both land on.
+v0.1.0. `add` takes a URL or a name from the index (`add NAME[@VERSION]`),
+`update` moves entries to newer compatible versions, and `publish` and `yank`
+make the index's entries.
