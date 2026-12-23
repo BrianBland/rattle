@@ -10,6 +10,13 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// The handles that this program has open, as Windows counts them: a second program asks.
+fn handles() -> u32 {
+    let ask = format!("(Get-Process -Id {}).HandleCount", std::process::id());
+    let output = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ask]).output().unwrap();
+    text(&output.stdout).replace("<crlf>", "").trim().parse().unwrap()
+}
+
 fn kind<T>(answer: &Result<T, std::io::Error>) -> String {
     match answer {
         Ok(_) => String::from("ok"),
@@ -90,6 +97,15 @@ fn main() {
     let output = child().arg("--echo").arg("a b").arg("").arg("c").output().unwrap();
     println!("empty one: {}", text(&output.stdout));
 
+    // The list that Rust's own tests keep for the quoting (library/std/src/sys/process/windows/tests.rs): each word
+    // has to arrive as it was written.
+    let rust_list = [
+        "quote me", "C:\\", "2slashes\\\\", " C:\\", " 2slashes\\\\", "aa\"bb", "\" \\\" \\", "\\", "v*", "a b c",
+        "\u{3c0}\u{42f}\u{97f3}\u{e6}\u{221e}",
+    ];
+    let output = child().arg("--echo").args(rust_list).output().unwrap();
+    println!("rust list: {}", text(&output.stdout));
+
     // A zero byte is refused before anything starts.
     println!("nul argument: {}", kind(&child().arg("a\0b").output()));
     println!("nul program: {}", kind(&Command::new("a\0b").output()));
@@ -107,8 +123,10 @@ fn main() {
     println!("not a folder: {}", kind(&child().arg("--exit").arg("0").current_dir(work.join("plain.txt")).spawn()));
 
     // How a program ended.
+    // (`cmd` gives the child's code whole. The child of this program is not used for it: `process::exit` of Rattle's `std`
+    // keeps only the low 8 bits on Windows too, which is a matter of the child, not of `Command`.)
     for code in [0, 3, 255, 256, -1, 1000] {
-        let status = child().arg("--exit").arg(code.to_string()).status().unwrap();
+        let status = Command::new("cmd").args(["/c", "exit", &code.to_string()]).status().unwrap();
         println!("exit {code}: success={} code={:?} | {status}", status.success(), status.code());
     }
 
@@ -192,6 +210,10 @@ fn main() {
     let found = Command::new("cmd").args(["/c", "echo", "from cmd"]).output();
     println!("cmd /c echo: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
 
+    // The example of the issue: one argument with a space, and the bytes that come back.
+    let found = Command::new("cmd").args(["/c", "echo hi"]).output().unwrap();
+    println!("cmd /c \"echo hi\": {:?} {:?}", found.stdout, found.status.code());
+
     // A child that outlives its parent.
     let late = work.join("late.txt");
     let status = child().arg("--leave").arg(&late).status().unwrap();
@@ -199,12 +221,24 @@ fn main() {
     std::thread::sleep(Duration::from_millis(3000));
     println!("the child wrote it after: {}", late.exists());
 
-    // Many starts in a row leave nothing open.
-    for _ in 0..100 {
-        let status = child().args(["--exit", "0"]).status().unwrap();
-        assert!(status.success());
+    // Many starts in a row leave no handle open: the program counts its own, with pipes, with a child that is dropped
+    // and with a program that is not there.
+    let before = handles();
+    for round in 0..200 {
+        let mut command = child();
+        command.args(["--exit", "0"]);
+        if round % 3 == 0 {
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
+        if round % 5 == 0 {
+            drop(command.spawn().unwrap());
+        } else {
+            assert!(command.status().unwrap().success());
+        }
+        assert!(Command::new("C:\\no\\such\\program.exe").spawn().is_err());
     }
-    println!("100 starts: ok");
+    // (the children that were dropped may still be ending, which closes nothing of ours)
+    println!("200 starts: handles kept {}", handles() == before);
     std::env::set_current_dir(std::env::temp_dir()).unwrap();
     let _ = std::fs::remove_dir_all(&work);
 }

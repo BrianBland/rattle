@@ -1,5 +1,6 @@
 arguments: [a b][it's][say "x"][][\][trail\][trail\\][with\"quote][\\"][100%][%PATH%][^caret][a&b][a|b][<>][(x)][!bang!][日本語 äöü][tab	here][line<lf>break][*.rt][?][--echo][-x=1]["][ leading][trailing ]<lf>
 empty one: [a b][][c]<lf>
+rust list: [quote me][C:\][2slashes\\][ C:\][ 2slashes\\][aa"bb][" \" \][\][v*][a b c][πЯ音æ∞]<lf>
 nul argument: InvalidInput
 nul program: InvalidInput
 missing name: NotFound
@@ -64,6 +65,7 @@ tool.exe in the current folder: NotFound
 tool, child folder elsewhere: NotFound
 tool through the child's PATH: [path]<lf>
 cmd /c echo: "from cmd"<crlf>
+cmd /c "echo hi": [104, 105, 13, 10] Some(0)
 parent ended: Some(0); the file is there at once: false
 the child wrote it after: true
-100 starts: ok
+200 starts: handles kept true

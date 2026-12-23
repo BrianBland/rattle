@@ -9,7 +9,8 @@
 - `try_wait`, `kill` and `wait`;
 - `.bat` and `.cmd` files: Rust passes an argument on to them only if it can quote it, and refuses the others with `InvalidInput`;
 - a program that is looked up: Rust does not look in the current folder for a name with no folder, and neither must we;
-- a child that outlives its parent, and 100 starts in a row.
+- the list of arguments that Rust's own tests keep for the quoting;
+- a child that outlives its parent, and 200 starts in a row (with pipes, a dropped child and a program that is not there) after which the program has as many handles open as before.
 
 `expected.txt` is what Rust's own `std` printed for the same source (rustc 1.99.0-nightly, Windows Server 2025). Run it with an unpacked
 Windows package:

@@ -22,6 +22,7 @@ pub mod iphlpapi;
 pub mod kernel32;
 pub mod net;
 pub mod paths;
+pub mod process;
 pub mod streams;
 pub mod threads;
 pub mod types;
