@@ -171,8 +171,8 @@ CONTROLS = [
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     # Red tests hide the proofs.
-    (WF, "    needs: [plan, rattle-select, rattle-compiler]\n    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
-     "    needs: [plan, rattle-select, rattle-compiler, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+     "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # A shard has the same limit as every other, and the proofs that take hours are killed at two.
     (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
@@ -449,16 +449,43 @@ CONTROLS = [
     (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
+    # --- the compiler of main is found by the stamp of the base's trees, and nothing else is taken
+    # a pull request is judged by the newest compiler of main, whatever it was built from
+    (".github/actions/bazel/action.yml", "restore-keys: ${{ inputs.compiler-key == '' && format('rattle-compiler-{0}-', steps.pin.outputs.sha256) || '' }}",
+     "restore-keys: rattle-compiler-${{ steps.pin.outputs.sha256 }}-",
+     "test_workflow_rules", "test_tests_run_only_against_the_compiler_of_the_tree_they_judge"),
+    # no entry under the exact key: the tests go on with the seed, without a word
+    (".github/actions/bazel/action.yml", 'would judge nothing"\n        exit 1', 'would judge nothing"\n        exit 0',
+     "test_workflow_rules", "test_tests_run_only_against_the_compiler_of_the_tree_they_judge"),
+    # a stale or seed-only compiler is not rebuilt
+    (WF, "needs.rattle-stamp.outputs.fresh != 'true'", "false",
+     "test_workflow_rules", "test_tests_run_only_against_the_compiler_of_the_tree_they_judge"),
+    # main stores nothing
+    (".github/workflows/compiler.yml", "branches: [main]", "branches: [none]",
+     "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
+    # main stores the compiler under the commit, which no pull request ever asks for (or asks for any, with the prefix)
+    (".github/actions/compiler/action.yml", "        key: ${{ steps.key.outputs.key }}", "        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}",
+     "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
+    # the stamp does not look at what is in the files
+    (CI + "compiler.py", 'h.update(f"{blob} {path}\\n".encode())', 'h.update(f"{path}\\n".encode())',
+     "test_compiler", ("test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key",
+                      "test_a_tree_at_another_revision_is_read_from_git_not_from_the_files")),
+    # the key does not name the seed
+    (CI + "compiler.py", "return f\"rattle-compiler-{seed['binary_sha256']}-{stamp(rev, root)}\"", "return f\"rattle-compiler-{stamp(rev, root)}\"",
+     "test_compiler", ("test_seed_only_another_seed_is_another_key_and_the_key_names_it", "test_a_key_is_never_empty_and_an_unpinned_seed_has_none")),
+    # the stamp reads the files of the checkout, not the tree of the revision
+    (CI + "compiler.py", '["git", "ls-tree", "-r", "-z", rev, "--", "rattle"]', '["git", "ls-tree", "-r", "-z", "HEAD", "--", "rattle"]',
+     "test_compiler", "test_a_tree_at_another_revision_is_read_from_git_not_from_the_files"),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
                   "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is")),
     # A change to the library or to Bazel's rules is judged by an old compiler.
-    (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|',
+    (CI + "compiler.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|',
      "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",
                   "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip")),
     # A change to the compiler is judged by an old compiler.
-    (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compilerx/|',
+    (CI + "compiler.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compilerx/|',
      "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",
                   "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip")),
     # The Lean models are never required.

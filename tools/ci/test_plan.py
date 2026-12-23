@@ -222,9 +222,9 @@ class Workflow(unittest.TestCase):
         rest = self.text[self.text.index("\n  stage1-repo:\n"):]
         # only the gate falls back to the base branch (a gate from the change itself would judge the change), and only after tools_sha
         self.assertEqual(rest.count("pull_request.base.ref"), 1)
-        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 4)    # select, compiler, tests, proofs
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 5)    # select, stamp, compiler, tests, proofs
         self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)    # ci-ok
-        self.assertEqual(self.text.count("path: trusted"), 6)
+        self.assertEqual(self.text.count("path: trusted"), 7)
 
     def test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate(self):
         """Without this line the gate reads nothing and used to call it 0."""

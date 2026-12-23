@@ -80,8 +80,27 @@ that somebody built before. There are three sources, and each trusts something d
 | Source | Trusts | Used for |
 |---|---|---|
 | the seed: one release asset, named with its sha256 in `tools/ci/compiler.json` | whoever can publish a release of this repository and whoever reviewed the pull request that wrote the sum | the first build, and the fallback |
-| the cache that only `main` writes: the newest compiler that the nightly run built (`actions/cache`, key `rattle-compiler-SEED-COMMIT`) | the nightly workflow on `main`, which only a merged change can alter. A pull request run can read this cache and cannot write it: GitHub scopes what a pull request stores to its own merge ref | tests of a change that does not touch the compiler |
+| the cache that only `main` writes: the compiler that `compiler.yml` (every push to `main`) built from the trees of that commit (`actions/cache`, key `rattle-compiler-SEED-STAMP`) | that workflow on `main`, which only a merged change can alter. A pull request run can read this cache and cannot write it: GitHub scopes what a pull request stores to its own merge ref | tests of a change that does not touch the compiler |
 | built in the run: `bootstrap.sh` given the cache's compiler (or the seed), stages 4 and 5 compared byte for byte | the given compiler, and the tree under test | a change to `rattle/compiler`, `rattle/bootstrap` or `rattle/reference` (job `rattle-compiler`) |
+
+**Which compiler judges a pull request.** The stamp is the hash of the git blob ids of every file under `rattle/compiler`,
+`rattle/library`, `rattle/bazel`, `rattle/bootstrap`, `rattle/reference` and `rattle/bootstrap.sh`: `COMPILER_INPUTS` in
+`tools/ci/compiler.py`, the one list that also decides which change builds its own compiler (`plan.py` reads it from there).
+`python3 tools/ci/compiler.py key` prints the cache key, the seed's sum and the stamp. A push to `main` runs `compiler.yml`, which
+asks the cache for that key and builds and stores the compiler only if it is not there (a push that changes none of those files
+finds it, so that run takes a minute). A pull request's job `rattle-stamp` computes the key of the base's tip and looks it up,
+nothing more. Three cases, and the first line of the job summary says which:
+
+| Case | What the run does |
+|---|---|
+| fresh: an entry under the exact key | the tests and proofs restore it by that key |
+| stale: only entries of other trees, for instance main has moved on and `compiler.yml` has not finished | `rattle-compiler` builds one in this run, and the tests use that artifact |
+| seed only: no compiler of main yet | the same: built in this run |
+
+The tests never take "the newest compiler of main": a restore with `compiler-key` has no `restore-keys`, and a miss stops the
+job. Only `rattle-select`, which asks Bazel questions and runs no test, still takes the newest one. A change that touches those
+trees builds its own compiler in every case. The cache is dropped after seven days without a read, and a push to `main` that
+finds its compiler reads it again; `workflow_dispatch` on `compiler.yml` rebuilds after an eviction.
 
 No source is a proof: the compiler is not verified, like every build of it. The pin is read from the base of a change, so a
 pull request cannot name a compiler of its own for its own run. A download whose sha256 differs from the pin is refused.

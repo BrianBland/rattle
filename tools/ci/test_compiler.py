@@ -172,5 +172,78 @@ class Fetch(unittest.TestCase):
         self.assertEqual(C.main(["status", "--pin", str(f)]), 2)
 
 
+class Stamp(unittest.TestCase):
+    """A compiler of main is found by the hash of the trees it was built from: the same tree finds it, any other tree does not."""
+
+    def setUp(self):
+        import subprocess
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.run_git = lambda *a: subprocess.run(["git", *a], cwd=self.root, check=True, capture_output=True, text=True,
+                                                 env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                                                      "GIT_COMMITTER_EMAIL": "t@t"})
+        self.run_git("init", "-q")
+        self.write("rattle/compiler/a.rs", "one")
+        self.write("rattle/library/b.rs", "two")
+        self.write("docs/x.md", "doc")
+        self.commit("first")
+        self.seed = pin(b"seed")
+        self.seed["binary_sha256"] = hashlib.sha256(b"seed").hexdigest()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, path, text):
+        f = Path(self.root) / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+
+    def commit(self, msg):
+        self.run_git("add", "-A")
+        self.run_git("commit", "-q", "-m", msg)
+
+    def key(self):
+        return C.cache_key(self.seed, "HEAD", self.root)
+
+    def test_fresh_the_same_trees_have_the_same_key_whatever_else_changed(self):
+        before = self.key()
+        self.write("docs/x.md", "another doc")
+        self.write("antt/new.rs", "other tool")
+        self.commit("docs and antt")
+        self.assertEqual(self.key(), before)
+
+    def test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key(self):
+        before = self.key()
+        for path in ("rattle/compiler/a.rs", "rattle/library/b.rs", "rattle/bazel/new.bzl", "rattle/bootstrap.sh", "rattle/reference/r.antt"):
+            self.write(path, "changed " + path)
+            self.commit(path)
+            after = self.key()
+            self.assertNotEqual(after, before, path)
+            before = after
+
+    def test_seed_only_another_seed_is_another_key_and_the_key_names_it(self):
+        mine = self.key()
+        self.seed["binary_sha256"] = hashlib.sha256(b"newer seed").hexdigest()
+        self.assertNotEqual(self.key(), mine)
+        self.assertTrue(mine.startswith("rattle-compiler-" + hashlib.sha256(b"seed").hexdigest() + "-"))
+
+    def test_a_key_is_never_empty_and_an_unpinned_seed_has_none(self):
+        self.assertRegex(self.key(), r"^rattle-compiler-[0-9a-f]{64}-[0-9a-f]{64}$")
+        with self.assertRaises(SystemExit):
+            C.cache_key({"url": "", "sha256": ""}, "HEAD", self.root)
+
+    def test_the_list_is_the_one_that_decides_which_change_builds_its_own_compiler(self):
+        import plan
+        self.assertIs(plan.COMPILER_INPUTS, C.COMPILER_INPUTS)
+
+    def test_a_tree_at_another_revision_is_read_from_git_not_from_the_files(self):
+        before = self.key()
+        self.write("rattle/compiler/a.rs", "uncommitted")
+        self.assertEqual(self.key(), before)
+        self.commit("changed")
+        self.assertNotEqual(self.key(), before)
+        self.assertEqual(C.cache_key(self.seed, "HEAD~1", self.root), before)
+
+
 if __name__ == "__main__":
     unittest.main()
