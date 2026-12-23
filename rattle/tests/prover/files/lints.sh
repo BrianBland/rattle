@@ -125,3 +125,10 @@ if proving_step contracts app "$work/app.rt" --lint-contracts 2> "$work/errors" 
   cat "$work/errors"
   exit 1
 fi
+
+# An escaped quote in a reason does not end the string: the first two silence the lint, and the third silences
+# `always_true` only, so `unmet_requires` still warns.
+quiet "#[allow(always_true, reason = \"one \\\" quote\")] fn f(x: u8) -> u8 ensures { ⊤ } { x } $main"
+quiet "#[allow(always_true, reason = \"the \\\"]\\\" case\")] fn f(x: u8) -> u8 ensures { ⊤ } { x } $main"
+warns unmet_requires "#[allow(always_true, reason = \"a \\\", unmet_requires, \\\"\")] fn f(x: u8) -> u8 requires { x < x } { x } $main"
+
