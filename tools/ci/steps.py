@@ -97,6 +97,8 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "tools/packages", "-p", "test_*.py"])
     add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
         PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
+    add("tests-rust-bench", "scripts", "unit tests of the comparison with Rust",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/benchmarks/rust", "-p", "test_*.py"])
     add("tests-antt-bench", "scripts", "unit tests of AnTT's proof benchmark",
         PY + ["-m", "unittest", "discover", "-s", "antt/bench/proofs", "-p", "test_*.py"])
     add("tests-windows-std", "scripts", "unit tests of the comparison with Rust on Windows",
