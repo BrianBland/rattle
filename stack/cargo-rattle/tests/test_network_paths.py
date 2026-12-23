@@ -64,7 +64,8 @@ class NetworkPaths(unittest.TestCase):
     CHECKED = {"read_json", "_manifest_json"}
     NOT_A_MANIFEST = {"identity", "submit", "read_saved_samples", "read_listing", "read_install_record",
                       "_named_functions", "_load_record", "read_recipe", "load",
-                      "read_releases"}  # the list of releases, as it came over https
+                      "read_releases",  # the list of releases, as it came over https
+                      "restore"}  # the seal of a kept proof cache: written by `prove` itself, in the user's own folder
 
     def test_no_manifest_is_read_in_a_way_that_skips_the_check(self):
         import ast
