@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import io
+import lzma
 from pathlib import Path
 import stat
 import tarfile
@@ -20,9 +21,9 @@ class ComparisonTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
 
-    def tar_archive(self, names, binary=b"first\x00last"):
-        archive = self.directory / "release.tar.gz"
-        with tarfile.open(archive, "w:gz") as package:
+    def tar_archive(self, names, binary=b"first\x00last", compression="gz"):
+        archive = self.directory / f"release.tar.{compression}"
+        with tarfile.open(archive, f"w:{compression}") as package:
             for name in names:
                 member = tarfile.TarInfo(name)
                 member.size = len(binary)
@@ -48,6 +49,15 @@ class ComparisonTest(unittest.TestCase):
         archive = self.tar_archive(["notes/rattle", LINUX, "licenses/text"])
         self.assertEqual(compare_tar(archive, io.BytesIO(b"first\x00last")), (LINUX, None))
         self.assertEqual(compare_tar(archive, io.BytesIO(b"first\x00")), (LINUX, 6))
+
+    def test_matches_xz_linux_member_and_rejects_a_truncated_stream(self):
+        archive = self.tar_archive(["notes/rattle", LINUX, "licenses/text"], compression="xz")
+        self.assertEqual(compare_tar(archive, io.BytesIO(b"first\x00last")), (LINUX, None))
+        self.assertEqual(compare_tar(archive, io.BytesIO(b"first\x00")), (LINUX, 6))
+
+        archive.write_bytes(archive.read_bytes()[:-4])
+        with self.assertRaises((EOFError, lzma.LZMAError)):
+            compare_tar(archive, io.BytesIO(b"first\x00last"))
 
     def test_matches_exact_windows_member(self):
         archive = self.zip_archive(["docs/rattle.exe", WINDOWS, "rattle_host.dll"])

@@ -6,6 +6,7 @@
 
 import argparse
 import gzip
+import lzma
 import stat
 import sys
 import tarfile
@@ -34,7 +35,8 @@ def difference(released, rebuilt):
 
 
 def compare_tar(archive, rebuilt):
-    with gzip.open(archive, "rb") as compressed, tarfile.open(fileobj=compressed, mode="r|") as tar:
+    open_compressed = lzma.open if str(archive).endswith(".tar.xz") else gzip.open
+    with open_compressed(archive, "rb") as compressed, tarfile.open(fileobj=compressed, mode="r|") as tar:
         seen = False
         mismatch = None
         for member in tar:
@@ -47,7 +49,7 @@ def compare_tar(archive, rebuilt):
             seen = True
             with tar.extractfile(member) as released:
                 mismatch = difference(released, rebuilt)
-        # Finish reading the compressed stream so gzip checks its checksum.
+        # Finish reading the compressed stream so the decompressor checks its trailer.
         while compressed.read(CHUNK):
             pass
         if not seen:
@@ -74,19 +76,19 @@ def compare_zip(archive, rebuilt):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", help="official Linux .tar.gz or Windows .zip package")
+    parser.add_argument("archive", help="official Linux .tar.xz or .tar.gz, or Windows .zip package")
     parser.add_argument("rebuilt", help="locally rebuilt rattle or rattle.exe")
     args = parser.parse_args()
     try:
-        if args.archive.endswith(".tar.gz"):
+        if args.archive.endswith((".tar.xz", ".tar.gz")):
             compare = compare_tar
         elif args.archive.endswith(".zip"):
             compare = compare_zip
         else:
-            raise ValueError("archive must be .tar.gz or .zip")
+            raise ValueError("archive must be .tar.xz, .tar.gz, or .zip")
         with open(args.rebuilt, "rb") as rebuilt:
             member, mismatch = compare(args.archive, rebuilt)
-    except (OSError, EOFError, ValueError, RuntimeError, tarfile.TarError, zipfile.BadZipFile, zlib.error) as error:
+    except (OSError, EOFError, ValueError, RuntimeError, tarfile.TarError, zipfile.BadZipFile, zlib.error, lzma.LZMAError) as error:
         print(f"compare-compiler: {error}", file=sys.stderr)
         return 2
     if mismatch is not None:

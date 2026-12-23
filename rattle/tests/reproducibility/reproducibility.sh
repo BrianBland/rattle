@@ -2,7 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Check thread count and checkout path separately, using a fresh build for each cell.
+# Check thread count and fixture source path separately with fresh builds.
 set -euo pipefail
 
 here=$(dirname "$(realpath -s "$0")")
