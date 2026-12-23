@@ -623,6 +623,21 @@ CONTROLS = [
      'test_doctor_real', 'test_a_broken_compiler_gets_no_trial'),
     ("stack/cargo-rattle/cargo-rattle", '    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n', '    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n',
      'test_doctor_real', 'test_windows_says_where_proofs_run_even_without_a_compiler'),
+    # --- stack/cargo-rattle: `cargo rattle try` (what it sets aside, and what it counts)
+    ("stack/cargo-rattle/cargo-rattle", 'c if c in "\\r\\n" else " "', '" "',
+     "test_try", 'test_blanking_keeps_every_newline_and_the_length'),
+    ("stack/cargo-rattle/cargo-rattle", '                return not values[0] if values else True', '                return values[0] if values else True',
+     "test_try", ('test_cfg_attr_path_moves_a_module', 'test_cfg_conditions')),
+    ("stack/cargo-rattle/cargo-rattle", '            if _try_off(file, chain, crate.holds):', '            if False:',
+     "test_try", 'test_an_item_that_the_parser_refuses_but_cfg_leaves_out_does_not_count'),
+    ("stack/cargo-rattle/cargo-rattle", '        elif "default" in self.features and not no_default:', '        elif "default" in self.features:',
+     "test_try", ('test_a_manifest_chooses_features_as_cargo_does', 'test_default_features_are_on_unless_refused')),
+    ("stack/cargo-rattle/cargo-rattle", '                if name == "cfg" and args is not None and not _try_cfg(args, self.holds):\n                    off = True', '                if False:\n                    off = True',
+     "test_try", ('test_a_feature_that_is_asked_for_turns_them_on', 'test_a_feature_that_is_off_leaves_its_functions_out')),
+    ("stack/cargo-rattle/cargo-rattle", 'key=lambda c: (-len(c.fns), -c.sites, c.key))', 'key=lambda c: (len(c.fns), -c.sites, c.key))',
+     "test_try", 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first'),
+    ("stack/cargo-rattle/cargo-rattle", '        if best is not None:\n            lost[fn.key] = best["cause"]', '        if best is not None and False:\n            lost[fn.key] = best["cause"]',
+     "test_try", ('test_a_function_that_did_not_build_is_never_offered', 'test_a_type_that_is_set_aside_takes_its_users_with_it_and_they_are_counted_as_following', 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first')),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]

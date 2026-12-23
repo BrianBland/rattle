@@ -237,6 +237,40 @@ above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each comma
 A package is a `.zip` of source files with a manifest, `Rattle.json`, at the
 root of its one top folder. Nothing in it runs when it is fetched.
 
+## Try
+
+`cargo rattle try [FOLDER]` answers "how much of my own Rust project builds with Rattle, and what is in the way?"
+It reads `Cargo.toml` (a package, or the members of a workspace), and for each library and program makes a copy
+in `target/rattle-try` (`--target-dir` names another place) and runs the compiler's `interface`, `bodies` and
+`object` steps on it, in the Rust dialect. Your project is not changed. Nothing is fetched, no `build.rs` and no
+macro of another crate runs, and nothing is sent anywhere.
+
+The compiler reports the errors that it finds in one step, and an error can hide the ones behind it. So when it
+refuses an item, the copy loses that item (its text becomes blanks, so every line keeps its number) and the
+compiler is asked again, until it builds or the rounds (`--rounds`, 40) or the time (`--time-limit`, 900 seconds)
+run out. What was set aside is the answer:
+
+- how many files and functions were looked at, and how many functions the compiler made code for. "Builds" means
+  that the three steps passed on the copy. It does not mean that the function does what it does in rustc, nothing
+  was run or proved, and a generic function is only checked, since its code is made where it is used. Functions
+  that `cfg` leaves out (tests, other systems, features that are off) are counted apart. Functions that a macro
+  writes are not counted.
+- what stops the rest, grouped by cause, the most frequent first, with the number of places and functions, one place
+  of each, and what you can do. A place that only fails because something else was set aside is counted under that
+  cause as "following from it". The compiler's parser also refuses some items that `cfg` leaves out anyway (a union
+  behind a feature that is off); those are set aside, noted, and do not count.
+- the files that build as they are, the file that is nearest to building, and a function of numbers and slices
+  that is worth a proof first, with the commands.
+- walls: a `build.rs` (never run: what it writes is missing), a crate of proc macros, and the macros of other crates.
+  Rattle has no crates.io, so a dependency is named with where it comes from. A dependency by `path` is tried first
+  and used if it builds.
+
+A percentage is never printed: an error in one file can hide the ones behind it, so the counts are what the
+rounds gave, and they say so when the rounds did not finish ("not decided"). `--features`, `--no-default-features`
+and `--all-features` choose features as Cargo does, `-p NAME` picks a package of a workspace, and `--json` prints
+the whole answer for a tool (`"version": 1`, the set-aside items of each target included). The exit status is 0 when
+the report was made. Tests: `tests/test_try.py`, with a stand-in compiler.
+
 ## Doctor
 
 `cargo rattle doctor` says what is missing on this machine, one line for each thing, and the one

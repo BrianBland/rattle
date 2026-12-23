@@ -112,6 +112,22 @@ The same files always give the same bytes, whatever their times and whatever mac
 
 Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. If no crate there fits the repository's name (`rattle-json` with the crate `json`), the package gets the name of its crate.
 
+## Try your own Rust project
+
+Before you port anything by hand, ask how much of a Rust project builds with Rattle. In the folder with its
+`Cargo.toml`:
+
+```
+cargo rattle try
+```
+
+It works on a copy in `target/rattle-try` and leaves your project alone. The report says how many functions the
+compiler made code for, what stops the others (counted by cause, with one place of each and what you can do), and
+the smallest next step: the file that is nearest to building, and a function of numbers and slices that is worth
+proving first. `cargo rattle try --json` gives the same for a tool. "Builds" means that the compiler made code for
+it, not that it behaves as it does in rustc, and nothing is proved. Macros of other crates, proc macros and
+`build.rs` are a wall: they are named, and not run. See the README for what the numbers mean.
+
 ## Test and time it
 
 `test` and `bench` need a toolchain that this guide cannot give you in one line. Build the compiler first ([Rattle's README](../../rattle/README.md#building-from-source)).

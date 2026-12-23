@@ -8,6 +8,8 @@ The main difference is that Rattle asks for a proof wherever the type system can
 
 `cargo-rattle new` and `cargo-rattle init` make a package that `cargo-rattle build`, `run`, `check`, `fmt` and `prove` work on. These are the places where a Rust programmer is surprised in the first hour:
 
+To see how much of your own Rust project builds with Rattle before you port anything by hand, run `cargo rattle try` in its folder. It tries the project's `.rs` files in the Rust dialect on a copy, changes nothing in your project, and says how many functions the compiler made code for, what stops the others (grouped by cause, with a place of each), and which function is worth proving first. Macros and crates from other crates are a wall that it names plainly. The numbers say that the compiler made code for a function, not that it behaves as it does in rustc, and nothing is proved.
+
 | In Rust | In Rattle |
 |---|---|
 | `Cargo.toml` | `Rattle.json`. `cargo-rattle init` in a Cargo package adds one around your files, named after the folder. It does not read `Cargo.toml`, so the edition and the dependencies are not taken over. |
