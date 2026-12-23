@@ -6,12 +6,12 @@
   gen.py run --testfloat-gen PATH --antt PATH --tests DIR --work DIR [--level N] [--n N]
              [--every K] [--ops REGEX] [--chunk C] [--jobs J] [--fmod DIR]
       Makes the vectors with `testfloat_gen`, writes one theorem for each, checks them with
-      `antt check`, and prints a table: operation, vectors, agree, differ, limit, seconds.
+      `antt check`, and prints a table: operation, vectors, agree, differ, limit, other, seconds.
+      A vector counts as agreeing only where `antt` says it admitted it. If `antt` judged fewer vectors
+      than were written (it was killed, or could not read a file), `run` stops with an error.
       DIR of --tests is rattle/logic/semantics/ieee/tests; --work is a scratch folder.
       Each vector is its own theorem, so that a verdict is one per vector: TypeMismatch is a vector
       that differs, ResourceLimit is one that met the step limit (50 000 000 steps a theorem).
-  gen.py emit OUTDIR NAME FILE --op TFOP [--mode MODE] [--every K] [--skip S] [--limit N] [--chunk C] [--lists]
-      The step that `run` repeats: theorems of one vector file.
 
 What is compared, vector by vector. The model has no exception flags, so these are not compared.
   add sub mul div sqrt mulAdd  the result's bits; any NaN counts as any other NaN
@@ -269,66 +269,7 @@ def main():
         return
     if len(sys.argv) > 1 and sys.argv[1] == "run":
         return run(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == "emit":
-        sys.argv.pop(1)
-    ap = argparse.ArgumentParser()
-    ap.add_argument("outdir"); ap.add_argument("name"); ap.add_argument("file")
-    ap.add_argument("--op"); ap.add_argument("--mode", default="rnear_even")
-    ap.add_argument("--every", type=int, default=1); ap.add_argument("--skip", type=int, default=0)
-    ap.add_argument("--limit", type=int, default=10**9); ap.add_argument("--chunk", type=int, default=250)
-    ap.add_argument("--lists", action="store_true")
-    ap.add_argument("--pick", type=int, default=0, help="keep about N vectors: one of each set of flags, then evenly spread ones")
-    a = ap.parse_args()
-    op = a.op or a.name
-    rows = []
-    with open(a.file) as fh:
-        lines = fh.read().split("\n")
-    if lines and not lines[-1]:
-        lines.pop()
-    if a.pick:
-        chosen = set()
-        by_flags = {}
-        for i, line in enumerate(lines):
-            by_flags.setdefault(line.split()[-1], []).append(i)
-        for fl in sorted(by_flags):
-            idx = by_flags[fl]
-            chosen.update(idx[len(idx) * k // 3 + len(idx) // 6] for k in range(min(2, len(idx))))
-        step = max(1, len(lines) // max(1, a.pick - len(chosen)))
-        chosen.update(range(step // 2, len(lines), step))
-        for i in sorted(chosen):
-            rows.append((i, convert(op, a.mode, lines[i].split())))
-    else:
-        for i, line in enumerate(lines):
-            if i < a.skip or (i - a.skip) % a.every:
-                continue
-            if len(rows) >= a.limit:
-                break
-            rows.append((i, convert(op, a.mode, line.split())))
-    os.makedirs(a.outdir, exist_ok=True)
-    mods = []
-    for c in range(0, len(rows), a.chunk):
-        mod = "%s_%d" % (a.name.replace("-", "_"), c // a.chunk)
-        mods.append(mod)
-        part = rows[c:c + a.chunk]
-        fmt = part[0][1][0]
-        if a.lists:
-            extra = part[0][1][2]
-            fn = "all_extra" if extra else "all_agree"
-            items = ["%s" % t for _, (_, t, _) in part]
-            body_l = "f%d : %s %s\n    [ %s ]\n    \u2261 true\nf%d = refl\n" % (
-                c // a.chunk, fn, fmt, ",\n      ".join(items), c // a.chunk)
-            thms = [body_l]
-        else:
-            thms = []
-            for i, (fm, t, extra) in part:
-                fn = "agrees_extra" if extra else "agrees"
-                thms.append("v%d : %s %s (%s) \u2261 true\nv%d = refl\n" % (i, fn, fm, t, i))
-        text = "\n".join(thms)
-        if a.lists:
-            text = text.replace("[ ", "[ ")
-        with open(os.path.join(a.outdir, mod + ".antt"), "w", encoding="utf8", newline="\n") as o:
-            o.write(header(text, a.lists) + "\n" + text)
-    print(" ".join(mods))
+    sys.exit(__doc__)
 
 
 if __name__ == "__main__":
