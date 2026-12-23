@@ -285,6 +285,24 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(cargo_rattle._doctor_check_memory()[0], "skip")
 
 
+class StepEnvironmentTests(unittest.TestCase):
+    def test_the_trial_keeps_no_proof_cache_of_its_temporary_folder(self):
+        seen = {}
+
+        class Started:
+            pid, returncode = 1, 0
+
+            def communicate(self, timeout=None):
+                return b"", b""
+
+        def popen(command, **how):
+            seen.update(how["env"])
+            return Started()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cargo_rattle.subprocess, "Popen", popen):
+            cargo_rattle._doctor_step(["prove"], Path(tmp), _fake_compiler(tmp))
+        self.assertEqual(seen.get("CARGO_RATTLE_PROVE_CACHE"), "0")
+
+
 class TrialTests(unittest.TestCase):
     """_doctor_trial with the steps answered by a script: (status, line, output, seconds)."""
 

@@ -10029,7 +10029,8 @@ def _doctor_step(args, cwd, compiler):
     """One command of this script, started in `cwd` with `compiler`: (exit status, the line that says
     what went wrong, what it printed, seconds). A step that takes too long is stopped, with what it
     started, and has no status."""
-    env = dict(os.environ, RATTLE_COMPILER=str(compiler.exe))
+    # The trial folder is deleted at the end: a proof cache kept for it would never be used or removed.
+    env = dict(os.environ, RATTLE_COMPILER=str(compiler.exe), CARGO_RATTLE_PROVE_CACHE="0")
     start = time.time()
     try:
         proc = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, cwd=str(cwd), env=env,
