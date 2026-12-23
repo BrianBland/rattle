@@ -19,8 +19,9 @@
 //! * **Reduction.** The 255-bit product is folded back with `x^128 = x^7 + x^2 + x + 1`: the high half
 //!   is added in shifted by 0, 1, 2 and 7, and the few bits that overflow past `x^127` once more.
 //!
-//! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. Not
-//! proved, not measured for timing, no outside review.
+//! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. The
+//! three functions between the marks below are proved against `gcm/specs/Lib.antt`; the rest is not
+//! proved. Not measured for timing, no outside review.
 
 // BEGIN gcm/src/ghash.rt, without its clauses. The test `proved::text_is_that_of_ghash_rt` checks it.
 /// Reverses the order of the 64 bits.

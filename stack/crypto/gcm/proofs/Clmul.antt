@@ -219,7 +219,7 @@ shift i j a b p =
     rw (shift-a i a (bf (b * 2 ^ j)) p, shift-b j a b (p - i))
       (grind_qf (ap (λ t. cv a (bf b) t) n1))
 
--- ---- The count at place 4w is the count of digits (draft, unchecked)
+-- ---- The count at place 4w is the count of digits
 
 pub cv-four : (a : ℕ) (f : ℕ → ℕ) (p q : ℕ) → q ≡ suc (suc (suc (suc p))) → a % 16 ≤ 1 →
     cv a f q ≡ bf a 0 * f q + cv (a / 16) f p
