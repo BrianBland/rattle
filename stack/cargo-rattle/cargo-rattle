@@ -5469,6 +5469,8 @@ NOT_CHECKED = "note: nothing was proved: this read the code and checked its type
 _COMPILER_NOTE = re.compile(r"^note: this build checks no proof\b")
 _STD_NEEDED = ("core", "alloc", "std")  # the standard library crates that a library crate sees
 _STD_PROGRAM = ("core", "std")  # and a program
+_PROGRAM_SUFFIX = "_main"  # the program of a package that has src/main and src/lib
+_PROVE_TIME_SETTINGS = ("large", "threads", "proof_megabytes")  # also for such a program: they change time only
 _CRATE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 _BUILD_SECONDS = 3600  # a build that takes longer is a hang
 # What the compiler says of a program that calls the C library (rattle/compiler/cli/src/messages.rt,
@@ -5668,6 +5670,7 @@ class Crate:
         self.name, self.folder, self.root, self.kind = name, folder, root, kind
         self.deps, self.package = deps, package
         self.settings = settings or {}  # the other keys of its entry; `build` ignores them, `prove` does not
+        self.program_of = None  # the library that shares this program's folder (a package with src/lib and src/main)
 
 
 class Package:
@@ -5879,15 +5882,29 @@ def _read_crates(project, package, manifest, manifest_file):
         found = [(kind, folder / "src" / (kind_file + ext))
                  for kind, kind_file in (("bin", "main"), ("lib", "lib")) for ext in (".rt", ".rs")
                  if (folder / "src" / (kind_file + ext)).is_file()]
-        if len({kind for kind, _ in found}) > 1:
-            die("%s has both src/main and src/lib: give the program a crate of its own" % where)
         if not found:
             die("%s has no src/main.rt and no src/lib.rt in %s" % (where, folder))
         if name in project.crates:
             die("two crates are named `%s` (%s and %s): a crate is known by its name alone"
                 % (name, project.crates[name].package.name, package.name))
-        kind, root = found[0]
+        kinds = {}
+        for kind, root in found:
+            kinds.setdefault(kind, root)
         settings = {k: v for k, v in entry.items() if k not in ("path", "deps")}
+        if len(kinds) == 2:
+            # As in Cargo: the library is the crate, and the program is a crate above it, `NAME_main`, that
+            # names it. Both read the same src/. The proofs (specs/, lemmas/, proofs/) are the library's:
+            # a program has none of its own here, and `prove` checks it with the default tactic alone.
+            program = name + _PROGRAM_SUFFIX
+            if program in crates or program in project.crates:
+                die("%s has both src/main and src/lib, so its program is the crate `%s`, and a crate of "
+                    "that name exists: rename one" % (where, program))
+            project.crates[name] = Crate(name, folder, kinds["lib"], "lib", deps, package, settings)
+            project.crates[program] = Crate(program, folder, kinds["bin"], "bin", [name] + [d for d in deps if d != name],
+                                            package, {k: v for k, v in settings.items() if k in _PROVE_TIME_SETTINGS})
+            project.crates[program].program_of = name
+            continue
+        kind, root = found[0]
         project.crates[name] = Crate(name, folder, root, kind, deps, package, settings)
 
 
@@ -7310,11 +7327,12 @@ def _forget_record(project):
 _SUM = re.compile(r"[0-9a-f]{64}")
 
 
-def _proof_input_files(name, folder):
+def _proof_input_files(name, folder, program=False):
     """{"NAME:REL": path}: the files of a crate in FOLDER that a proof reads (what `snapshot` copies):
-    the sources, specs, lemmas and proofs. Links and other files are not read, so they are not here."""
+    the sources, specs, lemmas and proofs. Links and other files are not read, so they are not here.
+    A program that shares its folder with a library (`program`) reads the sources only."""
     found = {}
-    for part in ("src", "specs", "lemmas", "proofs"):
+    for part in (("src",) if program else ("src", "specs", "lemmas", "proofs")):
         base = Path(folder) / part
         if base.is_symlink() or not base.is_dir():
             continue
@@ -7483,7 +7501,7 @@ def status_report(project, target, everything=False, compiler=None):
             return "the features of `%s` differ from those that were proved" % name
         files = {}
         for b in below:
-            files.update(_proof_input_files(b, crates[b].folder))
+            files.update(_proof_input_files(b, crates[b].folder, crates[b].program_of is not None))
         found = _differs(entry["files"], files) or _differs(
             entry["manifests"], _manifest_files(project, below))
         if found:
@@ -7669,6 +7687,10 @@ def pick_targets(project, args, mode):
     bins = sorted(c.name for c in own if c.kind == "bin")
     libs = sorted(c.name for c in own if c.kind == "lib")
     if getattr(args, "bin", None):
+        # as in Cargo, the program of the package's library `NAME` can be asked for as `--bin NAME`
+        if args.bin not in bins and args.bin + _PROGRAM_SUFFIX in bins \
+                and project.crates[args.bin + _PROGRAM_SUFFIX].program_of == args.bin:
+            return [args.bin + _PROGRAM_SUFFIX]
         if args.bin not in bins:
             die("no program named `%s`%s" % (args.bin, "; the programs are: " + ", ".join(bins)
                                              if bins else " (this package has none)"))
@@ -8179,7 +8201,7 @@ class Prove:
                 die("%s is a symbolic link, which a crate cannot have" % walk)
         target = self.out / "in" / crate.name
         files = total = 0
-        for folder in ("specs", "lemmas", "proofs", "src"):
+        for folder in (("src",) if crate.program_of else ("specs", "lemmas", "proofs", "src")):
             base = crate.folder / folder
             if base.is_symlink():
                 die("%s is a symbolic link, which a crate cannot have" % base)
@@ -8213,6 +8235,11 @@ class Prove:
                     shutil.copyfile(path, copy)
                     self.read_sums[str(path)] = sha256_file(copy)
         self.read_folders.append(crate.folder)
+        if crate.program_of:
+            # The proofs of the folder are the library's. The program gets the default tactic, which can only
+            # find proofs (the checker still checks each one), and no spec: it is proved, and has no contract.
+            (target / "proofs").mkdir(parents=True, exist_ok=True)
+            (target / "proofs" / "Lib.antt").write_text(DEFAULT_TACTIC + "\n", encoding="utf-8")
         view = copy_module.copy(crate)
         view.folder = target
         view.root = target / crate.root.relative_to(crate.folder)
@@ -8422,6 +8449,18 @@ class Prove:
                       + [pc.theorem],
                       self.project.folder, "typing of `%s`" % name, [pc.typing])
 
+    def program_hint(self, crate):
+        """The one case that stays refused: a program that shares its folder with a library has the library's
+        `src/` and the default tactic, and nothing of its specs/, lemmas/ or proofs/: those name the library's
+        types and goals, and the program's own copy of a module has others."""
+        if crate.program_of and self.json is None:
+            print("help: `%s` is the program of the package's library `%s`, from src/main. It is proved with "
+                  "the default tactic and without the specs/, lemmas/ and proofs/ of the folder, which are "
+                  "the library's. If it needs them (it declares the library's modules again with `mod`, or "
+                  "says `specs.NAME`), or if its functions need contracts, give the program a crate of its "
+                  "own in Rattle.json: its own `path`, a `deps` that names `%s`, and its own specs/ and "
+                  "proofs/" % (crate.name, crate.program_of, crate.program_of), file=sys.stderr)
+
     def postorder_contracts(self, name):
         return self.postorder(name)
 
@@ -8506,7 +8545,11 @@ class Prove:
             self.prepare(self.project.crates[name])
         programs = []
         for name in order:
-            self.prove_crate(self.items[name])
+            try:
+                self.prove_crate(self.items[name])
+            except Refused:
+                self.program_hint(self.items[name]["crate"])
+                raise
         done = set()
         for name in wanted:
             if self.project.crates[name].kind == "bin":
@@ -8531,7 +8574,8 @@ class Prove:
             closure = [c for c in self.postorder(name) if c in self.items]
             files = {}
             for c in closure:
-                for key, path in _proof_input_files(c, self.items[c]["crate"].folder).items():
+                for key, path in _proof_input_files(c, self.items[c]["crate"].folder,
+                                                    self.items[c]["crate"].program_of is not None).items():
                     files[key] = _hash_file(path)
             manifests = {k: self.manifest_sums[k]
                          for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
