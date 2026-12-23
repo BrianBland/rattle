@@ -88,7 +88,8 @@ test ! -s "$out.tests.theorem"
 checked contracts contracts "${contract_args[@]}" --step-limit "$budget" --output "$out.contracts" "$source"
 test -s "$out.contracts"
 
-checked theorem theorem --threads 2 --output "$out.theorem" "${interfaces[@]}" \
+# A library's theorem needs the promise that its typing step follows, which it does below.
+checked theorem theorem --then-typing --threads 2 --output "$out.theorem" "${interfaces[@]}" \
   "${logic[@]}" "${contracts[@]}" --contracts "$out.contracts" "${tactic[@]}" --untracked --step-limit "$budget" "$source"
 test -s "$out.theorem"
 
