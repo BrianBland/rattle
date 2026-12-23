@@ -51,6 +51,8 @@ The script checks the SHA-256 of the download and unpacks it in your home folder
 
 Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and nobody has audited it, so use it only on code that you trust.
 
+For more practice, [Proofs All the Way Down](https://proofsallthewaydown.com/) by Justin Leitgeb is an independent book with exercises, solutions and proofs you can try in your browser.
+
 <details>
 <summary><b>Windows</b></summary>
 
