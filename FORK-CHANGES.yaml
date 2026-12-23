@@ -210,7 +210,8 @@ files:
   - {"path": "rattle/compiler/syntax/specs/Internal/Tests.antt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); `As` imported for `at_impl_generics` (#425); A clause word is a bound where a bound must start; `at_bound_without_plus` and `at_plus_bound` (#129)"}
   - {"path": "rattle/compiler/syntax/src/parser/hints.rt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); a hinted macro item may start with `crate`, `self`, `super`, `Self`, `::` or a path from a macro (#115)"}
   - {"path": "rattle/compiler/syntax/src/parser/types.rt", "change": "edited", "why": "Hint bracket before a char literal; `for` before a quoted token is not a bound (#210); The parser follows: a clause word is a bound where a bound must start, and `more_bounds` reads the bounds after the first (#129)"}
-  - {"path": "x86-model/x86-run/confine.c", "change": "edited", "why": "A zero-length socket address names no peer (#208)"}
+  - {"path": "x86-model/x86-run/confine.c", "change": "edited", "why": "A zero-length socket address names no peer (#208); a guest may not supply the code of an aimed signal"}
+  - {"path": "x86-model/x86-run/check.sh", "change": "edited", "why": "Builds and runs the test of the signals that a guest may send (confine_signals.c)"}
   - {"path": "antt/crates/antt-tactics/src/grind/equal.rs", "change": "edited", "why": "Grind peels char and text literals (#211)"}
   - {"path": "antt/crates/antt-tactics/src/grind/witness.rs", "change": "edited", "why": "Grind builds record witnesses field by field (#217)"}
   - {"path": "rattle/compiler/syntax/lemmas/Grammar/Items.antt", "change": "edited", "why": "impl blocks that start with a qualified path (#219); the fitting proof of `impl_item` follows its generics branch (#425)"}
