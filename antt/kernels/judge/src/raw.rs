@@ -45,6 +45,72 @@ mod libc {
     }
 }
 
+/// WebAssembly (WASI) has none of these calls: what the code asks of them is done here, with the
+/// memory the module grows by (`memory.grow`: zeroed pages that stay unbacked until touched). A
+/// mapping is never given back, since a module instance lives for one check. The module is
+/// told it may map `SPACE` bytes (as a process under `ulimit -v` is), so everything that sizes
+/// itself to the address space (the term arena above all) sizes itself to fit a browser tab.
+#[cfg(target_family = "wasm")]
+mod libc {
+    pub use std::ffi::{c_int, c_void};
+
+    pub const SPACE: u64 = 512 << 20;
+    pub const MAP_FAILED: *mut c_void = std::ptr::without_provenance_mut(usize::MAX);
+    pub const MAP_PRIVATE: c_int = 0;
+    pub const MAP_ANON: c_int = 0;
+    pub const MAP_NORESERVE: c_int = 0;
+    pub const PROT_READ: c_int = 0;
+    pub const PROT_WRITE: c_int = 0;
+    pub const MADV_FREE: c_int = 0;
+    pub const RLIMIT_AS: c_int = 0;
+    pub const RLIMIT_DATA: c_int = 0;
+    pub const _SC_PAGESIZE: c_int = 0;
+
+    #[expect(non_camel_case_types)]
+    pub struct rlimit {
+        pub rlim_cur: u64,
+        #[expect(dead_code)]
+        pub rlim_max: u64,
+    }
+
+    /// A new mapping, wherever the module's memory ends; none at a given address.
+    pub unsafe fn mmap(
+        at: *mut c_void,
+        bytes: usize,
+        _: c_int,
+        _: c_int,
+        _: c_int,
+        _: i64,
+    ) -> *mut c_void {
+        if !at.is_null() {
+            return MAP_FAILED;
+        }
+        let old = core::arch::wasm32::memory_grow::<0>(bytes.div_ceil(65536));
+        if old == usize::MAX {
+            return MAP_FAILED;
+        }
+        std::ptr::without_provenance_mut(old * 65536)
+    }
+
+    pub unsafe fn munmap(_: *mut c_void, _: usize) -> c_int {
+        0
+    }
+
+    pub unsafe fn madvise(_: *mut c_void, _: usize, _: c_int) -> c_int {
+        0
+    }
+
+    pub unsafe fn getrlimit(_: c_int, limit: *mut rlimit) -> c_int {
+        // SAFETY: the caller's.
+        unsafe { (*limit).rlim_cur = SPACE };
+        0
+    }
+
+    pub unsafe fn sysconf(_: c_int) -> i64 {
+        65536
+    }
+}
+
 /// Windows has not these five: what they do is done here with its own. It counts memory when it is committed, touched or
 /// not, so the limit on that stands for the limit on address space, and all that can grow begins small, as under one.
 #[cfg(all(windows, not(miri)))]

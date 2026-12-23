@@ -208,6 +208,49 @@ mod sys {
     }
 }
 
+/// WebAssembly (WASI): no `mmap`, no `mprotect`. A reservation is the memory the module itself
+/// grows by (`memory.grow`), which hands out zeroed pages that stay unbacked until they are
+/// touched. It is all accessible at once, so `commit` does nothing, and it is never given back:
+/// a page is 64 KiB, and a module instance lives for one check.
+#[cfg(target_family = "wasm")]
+mod sys {
+    const PAGE: usize = 65536;
+    const ENOMEM: i32 = 48; // WASI's errno
+
+    /// What the module is told it may map: the same as in the other two crates that reserve
+    /// (`antt-values`, `antt-judge`).
+    pub(super) fn address_space_limit() -> Option<usize> {
+        Some(512 << 20)
+    }
+
+    pub(super) fn is_address_space_errno(errno: i32) -> bool {
+        errno == ENOMEM
+    }
+
+    pub(super) fn reserve(len: usize, _accessible: bool) -> Result<*mut u8, i32> {
+        let pages = len.div_ceil(PAGE);
+        let old = core::arch::wasm32::memory_grow::<0>(pages);
+        if old == usize::MAX {
+            return Err(ENOMEM);
+        }
+        Ok((old * PAGE) as *mut u8)
+    }
+
+    /// # Safety
+    /// As for the other systems: the range lies inside one reservation.
+    pub(super) unsafe fn commit(_p: *mut u8, _len: usize) -> Result<(), i32> {
+        Ok(())
+    }
+
+    /// # Safety
+    /// As for the other systems; the pages stay with the module.
+    pub(super) unsafe fn release(_p: *mut u8, _len: usize) {}
+
+    pub(super) fn page_size() -> usize {
+        PAGE
+    }
+}
+
 /// kernel32's virtual-memory calls, declared here by hand so the crate takes no dependency
 /// beyond libc (antt/Cargo.toml: the dependency table is the allowlist).
 #[cfg(windows)]
@@ -468,6 +511,7 @@ fn page_size() -> usize {
     sys::page_size()
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
