@@ -47,7 +47,7 @@ class Winget(unittest.TestCase):
                 winget.manifests(TAG, sums)
 
     def test_bad_tags(self):
-        for tag in ("v0.1.0-preview.1", "0.1.0-preview.2", "main", "v0.1.0-preview.2/../x"):
+        for tag in ("v0.1.0-preview.1", "0.1.0-preview.2", "main", "v0.1.0-preview.2/../x", "v\u0661.1.0"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 winget.manifests(tag, SUMS)
 

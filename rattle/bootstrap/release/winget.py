@@ -42,7 +42,7 @@ def manifest(kind, version, body):
 
 def manifests(tag, sums):
     """The text of each manifest by its file name."""
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(-preview\.\d+)?", tag) or tag == "v0.1.0-preview.1":
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?", tag) or tag == "v0.1.0-preview.1":
         raise ValueError(f"not a tag of a release whose zip holds cargo-rattle.exe: {tag}")
     version = tag.removeprefix("v")
     # ArchiveBinariesDependOnPath puts the unpacked folder on PATH. Without it winget links each program into a folder of
