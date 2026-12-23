@@ -34,8 +34,14 @@ ORDER_BAD = "      - id: ask\n        env:\n          GH_TOKEN: ${{ github.token
 
 CONTROLS = [
     # --- plan.py: the mounts' source must select the AnTT proofs job
-    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.full),', '"lib": bool(self.antt_lib or self.full),',
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),', '"lib": bool(self.antt_lib or self.postgres or self.full),',
      "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
+    # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.full),',
+     "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
+                   "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip")),
+    (WF, '      - name: The proof about the first PostgreSQL message checks\n        run: ./target/release/antt check --no-cache ../stack/postgres/src/framing/src\n', "",
+     "test_plan", "test_the_antt_job_checks_the_framing_proof_with_the_checker_it_built"),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
@@ -586,7 +592,8 @@ CONTROLS = [
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
-                  "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is")),
+                  "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is",
+                  "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip")),
     # The Lean models are never required.
     (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
      "test_plan", "test_a_model_change_requires_the_lean_job"),
