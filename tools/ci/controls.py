@@ -582,9 +582,50 @@ CONTROLS = [
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
     ("rattle/bootstrap/steps.sh", "count = split(line, words)", "count = 1; words[1] = line",
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
+    # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
+    ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
+     'test_doctor_real', 'test_an_arm_processor_is_not_asked'),
+    ("stack/cargo-rattle/cargo-rattle", '        if any("avx2" in line.lower().split() for line in cpuinfo.splitlines()\n               if line.lower().startswith("flags")):', '        if "avx2" in cpuinfo.lower():',
+     'test_doctor_real', ('test_only_the_flags_line_counts', 'test_a_flag_is_a_whole_word')),
+    ("stack/cargo-rattle/cargo-rattle", 'print(json.dumps(_doctor_json(results), indent=2))', 'print(json.dumps(_doctor_json(results), indent=2, ensure_ascii=False))',
+     'test_doctor_real', 'test_json_is_valid_on_a_console_that_cannot_show_a_letter'),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:  # the folder was removed', '    except RuntimeError as e:  # the folder was removed',
+     'test_doctor_real', ('test_a_folder_that_is_gone', 'test_a_folder_that_cannot_be_read', 'test_the_real_folder_removed_under_it')),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:  # the folder was removed', '    except OSError as e:  # the folder was removed',
+     'test_doctor_real', 'test_no_home_folder'),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:\n        return "error", "Toolchain"', '    except RuntimeError as e:\n        return "error", "Toolchain"',
+     'test_doctor_real', 'test_the_toolchain_line_when_the_folder_is_gone'),
+    ("stack/cargo-rattle/cargo-rattle", '        return ("error", "Proof kit", str(e).replace(', '        return ("warning", "Proof kit", str(e).replace(',
+     'test_doctor test_doctor_real', ('test_kit_missing', 'test_a_kit_made_for_another_compiler_is_an_error', 'test_a_kit_with_garbage_in_it')),
+    ("stack/cargo-rattle/cargo-rattle", '    if not (done.stdout + done.stderr).strip():\n        return "error", "Compiler runs", "exit 0, but it printed nothing", again\n', '',
+     'test_doctor_real', 'test_a_compiler_that_prints_nothing'),
+    ("stack/cargo-rattle/cargo-rattle", '        if remedy and status != "ok":\n            lines.append', '        if remedy and status in ("error", "warning"):\n            lines.append',
+     'test_doctor_real', 'test_a_skip_with_a_note_shows_it_as_a_note'),
+    ("stack/cargo-rattle/cargo-rattle", '        if remedy and status != "ok":\n            entry["remedy"] = remedy', '        if remedy and status in ("error", "warning"):\n            entry["remedy"] = remedy',
+     'test_doctor', 'test_no_remedy_key_for_ok'),
+    ("stack/cargo-rattle/cargo-rattle", '_MIN_FREE_MEMORY = 1536 << 20', '_MIN_FREE_MEMORY = 0',
+     'test_doctor_real', ('test_less_than_the_smallest_proof_needs', 'test_a_limit_of_the_container_counts')),
+    ("stack/cargo-rattle/cargo-rattle", '                    used -= int(stat.get("inactive_file", 0)) + int(stat.get("active_file", 0))\n', '                    pass\n',
+     'test_doctor_real', 'test_the_file_cache_of_a_container_is_not_used_memory'),
+    ("stack/cargo-rattle/cargo-rattle", '            if limit.isdigit() and int(limit) < total:', '            if False:',
+     'test_doctor_real', ('test_a_limit_of_the_container_counts', 'test_the_file_cache_of_a_container_is_not_used_memory')),
+    ("stack/cargo-rattle/cargo-rattle", '            if status == 0 and args[0] == "run" and "42" not in out:', '            if False:',
+     'test_doctor_real', 'test_a_program_that_prints_garbage_is_no_pass'),
+    ("stack/cargo-rattle/cargo-rattle", '        if IS_WINDOWS:\n            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]', '        if False:\n            return []',
+     'test_doctor_real', 'test_on_windows_the_proof_is_left_out'),
+    ("stack/cargo-rattle/cargo-rattle", '        fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else\n               "run `cargo rattle new hello` and `cargo rattle prove`', '        fix = (_LOW_MEMORY if status in (-9, 137) else\n               "run `cargo rattle new hello` and `cargo rattle prove`',
+     'test_doctor_real', 'test_a_killed_proof_is_a_lack_of_memory'),
+    ("stack/cargo-rattle/cargo-rattle", '            os.killpg(proc.pid, 9)  # it has a process group of its own (start_new_session)', '            pass',
+     'test_doctor_real', 'test_a_compiler_that_hangs_is_stopped_with_what_it_started'),
+    ("stack/cargo-rattle/cargo-rattle", '        return "error", "Standard library", "missing: %s" % ", ".join(missing), again', '        return "error", "Standard library", "missing: %s" % ", ".join(missing), None',
+     'test_doctor_real', 'test_each_error_and_warning_has_a_remedy'),
+    ("stack/cargo-rattle/cargo-rattle", '    working = compiler is not None and all(', '    working = compiler is not None or all(',
+     'test_doctor_real', 'test_a_broken_compiler_gets_no_trial'),
+    ("stack/cargo-rattle/cargo-rattle", '    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n', '    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n',
+     'test_doctor_real', 'test_windows_says_where_proofs_run_even_without_a_compiler'),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]
 
 
 
@@ -616,7 +657,9 @@ def run(control):
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
         where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=where,
+        if rel.startswith("stack/cargo-rattle/"):
+            where = base / "stack" / "cargo-rattle" / "tests"
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
@@ -631,12 +674,14 @@ def names(test):
 
 
 def main(argv):
+    only = [a for a in argv if not a.startswith("--")]  # words: only the rows whose file or module has one
+    controls = [c for c in CONTROLS if not only or any(o in c[0] or o in c[3] for o in only)]
     if "--list" in argv:
-        for rel, _, _, module, test in CONTROLS:
+        for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = 0
-    for control in CONTROLS:
+    for control in controls:
         rel, _, _, module, test = control
         fails, errors = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
@@ -646,7 +691,7 @@ def main(argv):
         bad += 1
         why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
+    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
     return 1 if bad else 0
 
 
