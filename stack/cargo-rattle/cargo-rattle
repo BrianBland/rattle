@@ -59,6 +59,16 @@ Installed on PATH as `cargo-rattle`, Cargo runs it for `cargo rattle ...`, as it
 does every `cargo-NAME` program, and passes `rattle` as the first argument.
 """
 
+# Before anything else that an old Python could not read or run (`tomllib` is 3.11's): which Python this is,
+# what is needed and how to start the program with another one. The words are those of cargo-rattle.cmd.
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("cargo-rattle: this needs Python 3.11 or later, and this is Python %d.%d.%d (%s). Start it with a newer "
+             "one, as `python3.12 cargo-rattle ...` (`py -3.12 cargo-rattle ...` on Windows), after installing "
+             "one" % (sys.version_info[0], sys.version_info[1], sys.version_info[2],
+                                                    sys.executable or "python"))
+
 import argparse
 import base64
 import copy as copy_module
@@ -228,6 +238,17 @@ def write_plain(path, data):
     if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
         die("%s is not a plain file, so it is not written" % path)
     path.write_bytes(data.encode("utf-8") if type(data) is str else data)
+
+
+_MANIFEST_READS = {}  # {absolute path: SHA-256 of the bytes} of the manifests that a proof's project was made from
+
+
+def _read_manifest(file):
+    """The text of a manifest. Its SHA-256 is noted, the first time since `Prove` began: the record of a proof
+    holds the sum of what was read, never of what a later look at the file finds."""
+    raw = Path(file).read_bytes()
+    _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
+    return raw.decode("utf-8")
 
 
 def read_json(path):
@@ -5715,7 +5736,7 @@ def _package_entry(project, name, entry, args):
         die("the entry for `%s` in `packages` needs a `path`, or a `url` with its `sha256`" % name)
     file = folder / MANIFEST
     try:
-        manifest = _manifest_json(file.read_text(encoding="utf-8"))
+        manifest = _manifest_json(_read_manifest(file))
     except (OSError, ValueError) as e:
         die("the package `%s`: %s is not readable: %s" % (name, file, e))
     if type(manifest) is not dict or manifest.get("name") != name \
@@ -5824,7 +5845,7 @@ def target_dir(project, args, check=True):
 def load_project(args):
     file = find_manifest(getattr(args, "manifest_path", None))
     try:
-        manifest = _manifest_json(file.read_text(encoding="utf-8"))
+        manifest = _manifest_json(_read_manifest(file))
     except (OSError, ValueError) as e:
         die("%s is not readable: %s" % (file, e))
     if type(manifest) is not dict:
@@ -6339,11 +6360,12 @@ class Build:
 # (the crate's `macros` count says that macros are there).
 #
 # A verdict counts by contents, never by file times (`cp -p`, `tar x`, `git stash`, a clock that went
-# back and an edit in the same tick all make times lie). `prove` writes target/prove/record.json after
-# the verdicts exist: the SHA-256 of each verdict, of every file that the proof read, of the compiler
-# and of the proof kit's KIT.json. `status` says `proved` only if the record is whole and every sum
-# agrees now; the first thing that differs is named. A missing or damaged record counts for nothing.
-# It guards against a stale answer; it is not a signature: whoever can write target/ can write a record.
+# back and an edit in the same tick all make times lie). `prove` keeps a record in the user's own folder
+# (_record_folder) after the verdicts exist: the SHA-256 of each verdict, of every file that the proof
+# read, of the compiler and of the proof kit's KIT.json. `status` says `proved` only if that record is
+# whole, is this project's (its absolute path) and every sum agrees now; the first thing that differs is
+# named. A missing or damaged record counts for nothing. What a project brings (target/prove/record.json,
+# a copy to read) never counts: a project must not be able to say that it is proved.
 #
 # `proved` also comes only from what the proof names. A function under a `cfg` that is off (a `.rs`
 # file may have one; a `.rt` file takes only `cfg(test)`) is in the source and not in the compiler's.
@@ -6773,6 +6795,113 @@ def _under(file, folder):
 
 RECORD_FORMAT = 1
 RECORD_FILE = "record.json"  # in target/prove
+RECORD_HOME_ENV = "CARGO_RATTLE_HOME"
+NOT_PROVED_HERE = "not proved here: run `cargo rattle prove`"
+NO_HOME = "there is no home folder to keep proofs in: set CARGO_RATTLE_HOME to a folder of yours"
+
+
+def _project_key(folder, normcase=os.path.normcase):
+    """The absolute path of a project folder as one string, the name that its record is kept under
+    (where the system ignores case, the case is ignored too)."""
+    return normcase(str(Path(folder).resolve()))
+
+
+def _record_name(key):
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:40] + ".json"
+
+
+def _seal_of(key, record):
+    """The SHA-256 of a record together with the project path that it belongs to."""
+    text = json.dumps([key, record], sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _own_folder_problem(path, what, kind):
+    """Why PATH (a folder or a file of the user's records) cannot be trusted, or None: a link, not the
+    user's, or open to writes by others. Checked on the entry itself, with no link followed."""
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return "%s %s cannot be read: %s" % (what, path, e.strerror or e)
+    if is_link(path) or not (stat.S_ISDIR if kind == "dir" else stat.S_ISREG)(st.st_mode):
+        return "%s %s is a link or not a plain %s" % (what, path, "folder" if kind == "dir" else "file")
+    if hasattr(os, "geteuid"):
+        if st.st_uid != os.geteuid():
+            return "%s %s belongs to another user" % (what, path)
+        if st.st_mode & 0o022:
+            return "%s %s can be written by others" % (what, path)
+    return None
+
+
+def _record_folder(project, make=False):
+    """(folder, None) of the user's folder for the records of proofs, or (None, why not). It is
+    $CARGO_RATTLE_HOME/proved, else $XDG_CACHE_HOME/cargo-rattle/proved, else (on Windows)
+    %LOCALAPPDATA%\\cargo-rattle\\proved, else ~/.cache/cargo-rattle/proved. A project cannot bring such a
+    folder along, and none that leads into the project is used. MAKE creates it (mode 0700)."""
+    env = os.environ
+    try:
+        if env.get(RECORD_HOME_ENV):
+            base, name = Path(env[RECORD_HOME_ENV]), "$" + RECORD_HOME_ENV
+        elif IS_WINDOWS:
+            base, name = Path(env.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "cargo-rattle", "%LOCALAPPDATA%"
+        elif env.get("XDG_CACHE_HOME"):
+            base, name = Path(env["XDG_CACHE_HOME"]) / "cargo-rattle", "$XDG_CACHE_HOME"
+        else:
+            base, name = Path.home() / ".cache" / "cargo-rattle", "~/.cache"
+    except (RuntimeError, KeyError, OSError):  # no HOME and no passwd entry, as in a container run with --user 4242
+        return None, NO_HOME
+    if not base.is_absolute():
+        return None, "the folder of records (%s) is not an absolute path" % name
+    folder = base / "proved"
+    try:
+        if _under(folder.resolve(), Path(project.folder).resolve()):
+            return None, "the folder of records (%s) leads into the project" % name
+        if not os.path.lexists(folder):
+            if not make:
+                return None, NOT_PROVED_HERE
+            folder.mkdir(parents=True, mode=0o700)
+            if hasattr(os, "geteuid"):
+                os.chmod(folder, 0o700)  # the umask must not leave it open
+    except OSError as e:
+        return None, "the folder of records (%s) cannot be made: %s" % (name, e.strerror or e)
+    why = _own_folder_problem(folder, "the folder of records", "dir")
+    return (None, why) if why else (folder, None)
+
+
+def _keep_record(project, record):
+    """Keeps RECORD in the user's folder, sealed with the project's path. None, or why it could not be."""
+    folder, why = _record_folder(project, make=True)
+    if folder is None:
+        return why
+    key = _project_key(project.folder)
+    file = folder / _record_name(key)
+    tmp = folder / (file.name + ".tmp")
+    try:
+        if os.path.lexists(tmp):
+            tmp.unlink()
+        if is_link(file):
+            file.unlink()  # a link of the user's own folder is replaced, never written through
+        text = json.dumps({"project": key, "sha256": _seal_of(key, record), "record": record},
+                          indent=1, sort_keys=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, file)
+    except OSError as e:
+        return "the record cannot be kept in %s: %s" % (folder, e.strerror or e)
+    return None
+
+
+def _forget_record(project):
+    """Removes the kept record of PROJECT, when a proof starts: a proof that stops half way leaves none."""
+    folder, _ = _record_folder(project, make=False)
+    if folder is not None:
+        try:
+            file = folder / _record_name(_project_key(project.folder))
+            if os.path.lexists(file):
+                file.unlink()
+        except OSError:
+            pass
 _SUM = re.compile(r"[0-9a-f]{64}")
 
 
@@ -6833,14 +6962,24 @@ def _wording(slot):
     return "`%s`" % rel if where == "manifest" else "`%s` of the crate `%s`" % (rel, where)
 
 
-def _load_record(target):
-    """(record, None), or (None, why not): the record that `prove` left, if it is whole."""
-    file = target / "prove" / RECORD_FILE
-    if file.is_symlink() or not file.exists():
-        return None, "no proof has left a record in %s" % _shown(file, target.parent)
+def _load_record(project, target):
+    """(record, None), or (None, why not): the record that `prove` kept in the user's folder, if it is
+    whole and is this project's. What a project brings (target/prove/record.json) never counts."""
+    folder, why = _record_folder(project)
+    if folder is None:
+        return None, (NOT_PROVED_HERE + " (%s)" % why) if why == NO_HOME else why
+    file = folder / _record_name(_project_key(project.folder))
+    if not os.path.lexists(file):
+        return None, NOT_PROVED_HERE
+    why = _own_folder_problem(file, "the kept record", "file")
+    if why:
+        return None, why
     try:
-        data = json.loads(read_regular(file, _PROVE_KIT_TEXT).decode("utf-8"))
-        ok = (type(data) is dict and data["format"] == RECORD_FORMAT and type(data["programs"]) is dict
+        wrapper = json.loads(read_regular(file, _PROVE_KIT_TEXT).decode("utf-8"))
+        key = _project_key(project.folder)
+        data = wrapper["record"]
+        ok = (type(wrapper) is dict and wrapper["project"] == key and wrapper["sha256"] == _seal_of(key, data)
+              and type(data) is dict and data["format"] == RECORD_FORMAT and type(data["programs"]) is dict
               and all(type(data[k]) is str and _SUM.fullmatch(data[k]) for k in ("compiler_sha256", "kit_sha256")))
         for entry in (data["programs"].values() if ok else ()):
             ok = ok and type(entry) is dict and type(entry["verdict"]) is str and _SUM.fullmatch(entry["verdict"]) \
@@ -6851,10 +6990,10 @@ def _load_record(target):
             named = entry["named"] if ok else None  # null: the compiler gave no list, and nothing is taken from one
             ok = ok and (named is None or (type(named) is dict and all(
                 type(k) is str and type(v) is list and all(type(x) is str for x in v) for k, v in named.items())))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         ok = False
     if not ok:
-        return None, "the record of the last proof (%s) is damaged or cut short" % _shown(file, target.parent)
+        return None, "the record of the last proof (%s) is damaged, cut short or not this project's" % file
     return data, None
 
 
@@ -6916,7 +7055,7 @@ def status_report(project, target, everything=False, compiler=None):
     def problem_of(name):
         """Why no verdict of program NAME counts now, or None. By contents, never by file times."""
         if "record" not in shared:
-            shared["record"] = _load_record(target)
+            shared["record"] = _load_record(project, target)
         record, why = shared["record"]
         if record is None:
             return why
@@ -7385,6 +7524,7 @@ class Prove:
         self.args = args
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
+        _MANIFEST_READS.clear()
         self.project = load_project(args)
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
         if self.compiler.windows:
@@ -7844,10 +7984,14 @@ class Prove:
             self.out.unlink()  # the link, never what it leads to
         elif self.out.exists():
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
+        _forget_record(self.project)
         self.out.mkdir(parents=True)
         # the manifests as the proof reads them, before anything else is done (they are not copied)
-        self.manifest_sums = {k: _hash_file(p) for k, p in
-                              _manifest_files(self.project, list(self.project.crates)).items()}
+        # (the sums of the bytes that were read when the project was loaded; a manifest that was not read by
+        # then has none, and `status` takes it for one that was added)
+        self.manifest_sums = {k: _MANIFEST_READS[str(Path(p).resolve())] for k, p in
+                              _manifest_files(self.project, list(self.project.crates)).items()
+                              if str(Path(p).resolve()) in _MANIFEST_READS}
         if getattr(self.args, "recheck", False):
             self.recheck_library()
         for name in order:
@@ -7869,10 +8013,11 @@ class Prove:
         return order, results
 
     def write_record(self, programs, results):
-        """target/prove/record.json, only now that every verdict exists: the SHA-256 of each verdict and
+        """The record, kept in the user's folder (and copied to target/prove/record.json to read), only now
+        that every verdict exists: the SHA-256 of each verdict and
         of each file that its proof read, as the copies in target/prove/in held them, and of the compiler
         and the proof kit. `status` trusts a verdict only while all of them are as they were."""
-        entries = {}
+        entries = {}  # the files are hashed where the steps read them: in the copies that `snapshot` made
         for (name, _), verdict in zip(programs, results):
             closure = [c for c in self.postorder(name) if c in self.items]
             files = {}
@@ -7890,6 +8035,10 @@ class Prove:
         tmp = self.out / (RECORD_FILE + ".tmp")
         tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
         os.replace(tmp, self.out / RECORD_FILE)
+        why = _keep_record(self.project, record)  # this one counts for `status`; the copy above is to read
+        if why:
+            say("Note", ("`cargo rattle status` has no place to remember this proof: " + why) if why == NO_HOME
+                else "`cargo rattle status` will not count this proof: %s" % why, self.quiet)
 
     def finish(self, order, results):
         what = "rechecked from its texts" if self.recheck_dir else "taken from the proof kit, which was checked when it was made"
