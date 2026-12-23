@@ -10,9 +10,10 @@ pub mod Mul
 pub mod Bytes
 pub mod State
 pub mod Padded
+pub mod Finish
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -20,14 +21,15 @@ from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use be_num, block_of_words, mulh, reverse64, words_of_block
+from Rattle.gcm.specs use be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Finish use big-be, ghash-final
 from Rattle.gcm.crate.proofs.Padded use run-end-full, run-end-tail, run-step
 from Rattle.gcm.crate.proofs.State use Q-zero, bow-items, bow-lt, bow-wob, mulh-lt, step-words
 from Rattle.gcm.crate.proofs.Mul use Q
 from Prim.Native.Nat use bit_xor
 from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from native.List use drop, drop-replicate, get_or, length, replicate, take
+from native.List use take, drop, drop-replicate, get_or, length, replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
@@ -202,3 +204,28 @@ ghash-impl-GHash-update_padded-returns known =
           inv.2 way.update_block-then-i-len.ensures.value hb
     | inr way ↦
         way.end-self ∙ run-end-full _ _ _ _ _ inv.0 inv.1 (omega only (way.if-i-len.is, n2)) inv.2 ]
+
+pub ghash-impl-GHash-finish-returns {𝓁} : ghash-impl-GHash-finish-returns-goal {𝓁}
+ghash-impl-GHash-finish-returns known = λ aad ct la lc hy.
+    let first : known.checked_subslice.result.new ≡ be_bytes 8 (8 * length aad) =
+      known.copy_from_slice.ensures.value ∙ known.to_be_bytes.ensures.value ∙ big-be _
+      ∙ ap (be_bytes 8) (omega only la) in
+    let second : known.checked_subslice-2.result.new ≡ be_bytes 8 (8 * length ct) =
+      known.copy_from_slice-2.ensures.value ∙ known.to_be_bytes-2.ensures.value ∙ big-be _
+      ∙ ap (be_bytes 8) (omega only lc) in
+    let lens : known.borrow-checked_subslice-2.new ≡ be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct) =
+      known.checked_subslice-2.ensures.picks.1
+      ∙ ap₂ ◌++◌ (ap (take 8) known.checked_subslice.ensures.picks.1
+          ∙ take-eight _ _ (ap length known.copy_from_slice.ensures.value ∙ known.to_be_bytes.range-length) ∙ first) second in
+    let hnew = known.update_block.ensures.value
+      ∙ ap (λ b. (known.args.self.0, ghash_step known.args.self.0 known.args.self.1 (be_num b))) lens in
+    let eq : (block_of_words known.fields_of-self.h, block_of_words known.fields_of-self.y)
+        ≡ (known.args.self.0, ghash_step known.args.self.0 known.args.self.1
+            (be_num (be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct)))) =
+      sym known.fields_of-self.is ∙ hnew in
+    let hh : block_of_words known.fields_of-self.h ≡ known.args.self.0 = ap (λ s. s.0) eq in
+    let hy2 : block_of_words known.fields_of-self.y
+        ≡ ghash_step known.args.self.0 known.args.self.1
+            (be_num (be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct))) = ap (λ s. s.1) eq in
+    known.store.ensures.value ∙ ap (be_bytes 16) hy2
+      ∙ ghash-final known.args.self.0 known.args.self.1 aad ct (omega only (hh, bow-lt known.fields_of-self.h)) hy

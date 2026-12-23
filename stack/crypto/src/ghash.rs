@@ -126,10 +126,7 @@ impl GHash {
             self.update_block(&last);
         }
     }
-}
-// END gcm/src/ghash.rt
 
-impl GHash {
     /// The last block, the two lengths in bits as 64-bit big-endian numbers, additional data first,
     /// and the hash. The lengths are in bytes here and must be below 2^61.
     pub fn finish(mut self, aad_len: u64, text_len: u64) -> [u8; 16] {
@@ -140,6 +137,7 @@ impl GHash {
         store(self.y)
     }
 }
+// END gcm/src/ghash.rt
 
 #[cfg(test)]
 mod tests {

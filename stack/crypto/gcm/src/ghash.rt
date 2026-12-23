@@ -134,4 +134,22 @@ impl GHash {
             self.update_block(&last);
         }
     }
+
+    /// The last block, the two lengths in bits as 64-bit big-endian numbers, additional data first,
+    /// and the hash. The lengths are in bytes here and must be below 2^61.
+    pub fn finish(mut self, aad_len: u64, text_len: u64) -> [u8; 16]
+        requires { (aad_len < 2 ^ 61) × (text_len < 2 ^ 61) }
+        ensures {
+            (aad ct : List ℕ) → length aad ≡ aad_len → length ct ≡ text_len
+            → self.1 ≡ specs.ghash_run self.0 0 (aad ++ specs.zero_pad aad ++ ct ++ specs.zero_pad ct)
+                (length (aad ++ specs.zero_pad aad ++ ct ++ specs.zero_pad ct) / 16)
+            → result ≡ specs.ghash (specs.be_bytes 16 self.0) aad ct
+        }
+    {
+        let mut lengths = [0u8; 16];
+        lengths[..8].copy_from_slice(&(aad_len * 8).to_be_bytes());
+        lengths[8..].copy_from_slice(&(text_len * 8).to_be_bytes());
+        self.update_block(&lengths);
+        store(self.y)
+    }
 }
