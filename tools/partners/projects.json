@@ -20,6 +20,16 @@
         ["//core:cascabel_core"],
         ["//examples/hello:hello"]
       ]
+    },
+    {
+      "name": "merm",
+      "address": "https://github.com/apenugon/merm.git",
+      "commit": "3ea3c599021d2ae6e32ee9d5109e9f3924774c1e",
+      "layout": "module",
+      "targets": [
+        ["//crates/merm_core:merm_core"],
+        ["//:merm"]
+      ]
     }
   ]
 }
