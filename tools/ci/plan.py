@@ -167,6 +167,9 @@ class Plan:
             self.stack_files.append(path)
             return self.note(path, "stack")
         if path.startswith("rattle/"):
+            # its unit tests are in the scripts job (`tests-winget`)
+            if path.startswith("rattle/bootstrap/release/") and path.endswith("winget.py"):
+                self.scripts = True
             return self.add_rattle(path)
         for m in MODELS:
             if path.startswith(m + "/"):
