@@ -28,7 +28,7 @@ and a hole each give the compiler's message, no `Proved`, and exit status 101.
   `status`) of what the file system says of each file (size, modification time, change time, inode). The next runs
   take the hashes as still holding only if that list is the same, and look at the list again when the proof ends. A
   kit that was written a moment ago is not sealed. `--no-cache`, `--recheck` and `--check-kit` always read and hash
-  everything, and `CARGO_RATTLE_KIT_SEAL=0` turns the seal off. A missing, changed or extra file is an error. That shows the files are whole, and not who made them: the archive's
+  everything, and `CARGO_RATTLE_KIT_SEAL=0` turns the seal off. The seal sees what the file system reports, so a program that already has a kit file mapped for writing can change it without a new time, and a file system with stale attributes (NFS, FUSE) can show a changed file as it was; where that matters, use `--check-kit` or turn the seal off. A missing, changed or extra file is an error. That shows the files are whole, and not who made them: the archive's
   `SHA256SUMS` is only as good as where you got it.
 - A yes says that the contracts hold for the code; it does not say that the contracts are the ones you want. Read `specs/`.
 - To trust none of the prebuilt results: `cargo-rattle prove --recheck` checks the logic and the standard library

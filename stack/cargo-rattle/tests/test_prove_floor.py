@@ -125,6 +125,17 @@ class Sealing(SealBase):
         os.symlink(self.tmp / "heap-copy", self.kit / "prebuilt/library/heap")
         self.assertIn("link where a folder should be", self.die_text())
 
+    def test_a_file_replaced_by_a_hard_link_to_another_file_of_the_same_size_is_found(self):
+        self.load()
+        path = self.kit / "prebuilt/library/core/core.rti"
+        st = os.stat(path)
+        other = self.tmp / "elsewhere"
+        other.write_bytes(b"Q" * st.st_size)
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.remove(path)
+        os.link(other, path)
+        self.assertIn("differs from the proof kit's hash", self.die_text())
+
     def test_another_compiler_with_the_old_size_and_time_is_found(self):
         self.load()
         exe = self.compiler / cargo_rattle.compiler_names()[0]
@@ -190,6 +201,15 @@ class Sealing(SealBase):
         self.assertEqual(status, cargo_rattle._EXIT_EDITED, err)
         self.assertIn("changed while the proof ran", err)
         self.assertFalse((pkg / "target/prove/record.json").exists())
+
+    def test_a_proof_that_ends_with_a_changed_kit_leaves_no_program(self):
+        pkg = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+        self.prove(pkg)
+        first = len(self.exec.calls)
+        self.exec.after = lambda n: self.rewrite("prebuilt/library/core/core.rti", b"changed") if n == first + 5 else None
+        status, out, err = self.prove(pkg)
+        self.assertEqual(status, cargo_rattle._EXIT_EDITED, err)
+        self.assertFalse((pkg / "target/prove/bin/app").exists())
 
     def test_the_seal_can_be_turned_off(self):
         with mock.patch.dict(os.environ, {"CARGO_RATTLE_KIT_SEAL": "0"}):

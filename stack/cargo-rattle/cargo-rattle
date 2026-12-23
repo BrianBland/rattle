@@ -8113,7 +8113,7 @@ class _KitSeal:
             return None
         return _KitSeal(where / (hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:40] + ".json"))
 
-    def read(self):
+    def load(self):
         """The sealed facts, or None if there is no seal that can be trusted as a file."""
         try:
             if _own_folder_problem(self.path, "the seal of the proof kit", "file"):
@@ -8279,26 +8279,27 @@ class Kit:
             ok = False
         if not ok:
             die("%s is not a proof kit of this version of cargo-rattle" % file)
-        outside = [rel for rel in data["files"] if not _kit_path_ok(rel)]
-        if outside:
-            die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
-        kit = Kit(folder, data)
-        kit.json_sha = hashlib.sha256(text).hexdigest()
+        json_sha = hashlib.sha256(text).hexdigest()
         seal = _KitSeal.find(folder, project) if sealed else None
-        facts = seal.read() if seal is not None else None
+        facts = seal.load() if seal is not None else None
         start = time.time_ns()
         try:
-            kit.compiler_key = _stat_key(os.stat(compiler.exe))
+            compiler_key = _stat_key(os.stat(compiler.exe))
         except OSError as e:
             die("the compiler %s cannot be read: %s" % (compiler.exe, e.strerror or e))
         exe_real, want = os.path.realpath(compiler.exe), data.get("compiler_sha256")
-        if facts is not None and not (facts["kit_json"] == kit.json_sha and facts["compiler_path"] == exe_real
+        if facts is not None and not (facts["kit_json"] == json_sha and facts["compiler_path"] == exe_real
                                       and facts["compiler_sha256"] == want
-                                      and facts["compiler_stat"] == list(kit.compiler_key)):
+                                      and facts["compiler_stat"] == list(compiler_key)):
             facts = None
         if facts is None and want != _hash_file(compiler.exe):
             die("the proof kit in %s is for another compiler than %s (its hash differs)"
                 % (folder, compiler.exe))
+        outside = [rel for rel in data["files"] if not _kit_path_ok(rel)]
+        if outside:
+            die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
+        kit = Kit(folder, data)
+        kit.json_sha, kit.compiler_key = json_sha, compiler_key
         # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
         kit.compiler_path = compiler.exe
         kit.verify(say_to, facts)
@@ -9238,6 +9239,11 @@ class Prove:
             raise Refused("a step did not run")
         self.check_unedited()
         if not self.kit.still_whole():
+            for made in results:  # the program of a proof that is refused is not left to be run
+                try:
+                    os.unlink(made)
+                except OSError:
+                    pass
             raise Refused("the proof kit or the compiler changed while the proof ran", _EXIT_EDITED)
         self.write_record(programs, results)
         return order, results
