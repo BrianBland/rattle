@@ -17,7 +17,12 @@ Run: python3 -m unittest discover -s tests -v
 """
 
 import json
+import os
 import re
+import signal
+import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -185,6 +190,11 @@ class Signatures(unittest.TestCase):
 
 class Setup(JsonBase):
     """A package of one library crate, as `cargo rattle new --lib` makes it, with the source of a fixture."""
+
+    FLAGS = ("--run-values",)  # a run is only for the one who asks: the tests of the run ask
+
+    def prove(self, folder, *extra):
+        return super().prove(folder, *self.FLAGS, *extra)
 
     def lib(self, case, text=None):
         folder = self.work / "lib"
@@ -472,3 +482,80 @@ class Controls(Setup):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheCodeOfAPackageIsNotStartedByProve(Setup):
+    """`prove` on a package that came from somewhere must not start its functions: only --run-values does."""
+
+    FLAGS = ()
+
+    def test_without_the_flag_nothing_is_built_or_run_and_the_values_are_still_said(self):
+        self.lib("c04-clamp")
+        probe = self.probe("2\n")
+        line = said(self.human())[0]
+        self.assertEqual(probe.calls, [])
+        self.assertTrue(line.startswith("values at this goal:"), line)
+        self.assertNotIn("I ran", line)
+
+    def test_the_flag_is_what_starts_the_function(self):
+        self.lib("c04-clamp")
+        probe = self.probe("2\n")
+        line = said(self.human("--run-values"))[0]
+        self.assertTrue(line.startswith("broken by:"), line)
+        self.assertEqual(len(probe.calls), 2)
+
+    def test_a_target_that_is_a_link_gets_no_probe_folder(self):
+        folder = self.work / "linked"
+        (folder / "src").mkdir(parents=True)
+        elsewhere = self.work / "elsewhere"
+        elsewhere.mkdir()
+        try:
+            os.symlink(elsewhere, folder / "target", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        compiler = self.work / "compiler"
+        (compiler / "std").mkdir(parents=True)
+        (compiler / "rattle").write_bytes(b"")
+        by = cargo_rattle.BrokenBy(folder, compiler, lambda file, n: None, exec_=lambda command, seconds: (1, ""),
+                                   may_run=True)
+        made = []
+        real = tempfile.mkdtemp
+        sig = ("f", [("a", "u32", False)], "u32")
+        with mock.patch.object(cargo_rattle, "doc_crates", lambda f: [("c", folder / "src" / "lib.rt", [])]), \
+                mock.patch.object(tempfile, "mkdtemp", lambda *a, **k: made.append(k.get("dir")) or real(*a, **k)):
+            by.build_and_run("c", sig, {"a": 1})
+        self.assertEqual(len(made), 1)
+        self.assertNotEqual(str(made[0]), str(folder / "target"))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+@unittest.skipUnless(os.name == "posix", "groups and limits are the system's of Linux and macOS")
+class TheProbeIsHeldInCheck(unittest.TestCase):
+    def test_what_the_program_started_ends_with_it_when_time_is_up(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pid_file = Path(folder) / "pid"
+            code = ("import subprocess, sys, time\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+                    "time.sleep(60)\n")
+            status, text = cargo_rattle._bb_exec([sys.executable, "-c", code, str(pid_file)], 2)
+            self.assertIsNone(status)
+            pid = int(pid_file.read_text())
+            for _ in range(40):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                os.kill(pid, signal.SIGKILL)
+                self.fail("the program that the probe started was still running")
+
+    def test_what_it_prints_is_cut_at_a_size_and_never_held_in_memory_whole(self):
+        status, text = cargo_rattle._bb_exec(
+            [sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536); sys.stdout.flush()"], 20)
+        self.assertLessEqual(len(text), 1 << 20)
+        self.assertNotEqual(status, 0)  # the limit on what it writes stopped it
+
+    def test_a_normal_program_gives_its_status_and_its_text(self):
+        self.assertEqual(cargo_rattle._bb_exec([sys.executable, "-c", "print(7)"], 20), (0, "7\n"))

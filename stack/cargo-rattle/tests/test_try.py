@@ -45,9 +45,11 @@ class FakeRattle:
 
     def __init__(self):
         self.calls = []
+        self.limits = []
         self.fail_object = False
 
-    def __call__(self, command, cwd):
+    def __call__(self, command, cwd, limit=None):
+        self.limits.append(limit)
         self.calls.append((list(command), Path(cwd)))
         if command[1] == "--print":
             lines = ["unix", "debug_assertions", 'target_os="linux"', 'target_pointer_width="64"']
@@ -649,3 +651,110 @@ const N: usize = { 1 + 2 };
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AProjectThatNamesThingsOutsideItself(Base):
+    """A project is somebody else's text: what its Cargo.toml names must stay inside the project and the copy."""
+
+    def test_a_program_named_with_dots_and_slashes_makes_no_folder_and_deletes_none_outside(self):
+        victim = self.tmp / "work" / "victim"
+        write(victim / "keep.txt", "keep\n")
+        folder = self.project({"src/main.rs": "fn main() {}\n"},
+                              cargo=CARGO + '[[bin]]\nname = "../../../victim"\npath = "src/main.rs"\n')
+        code, out, err = self.try_(folder)
+        self.assertEqual(code, 0, err)
+        self.assertEqual((victim / "keep.txt").read_text(), "keep\n")
+        self.assertEqual(sorted(p.name for p in victim.iterdir()), ["keep.txt"])
+        self.assertEqual(sorted(p.name for p in (self.tmp / "work").iterdir()), ["rattle-try", "victim"])
+        for call, _ in self.fake.calls:
+            for word in call:
+                self.assertNotIn("..", word.replace("\\", "/").split("/"))
+
+    def test_a_root_file_that_is_outside_the_project_is_not_read_and_not_written(self):
+        outside = self.tmp / "outside.rs"
+        outside.write_text("pub union U { a: u32 }\n", encoding="utf-8")
+        before = outside.read_bytes()
+        way = "/".join([".."] * 40) + "/" + outside.as_posix().lstrip("/")
+        if os.name == "nt":
+            self.skipTest("a way up from any folder to a file is a way of Linux and macOS")
+        folder = self.project({}, cargo=CARGO + '[lib]\npath = "%s"\n' % way)
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(outside.read_bytes(), before)
+        self.assertEqual(data["files"]["read"], 0)
+        self.assertEqual(data["packages"][0]["targets"], [])
+
+    def test_an_absolute_root_file_is_no_crash(self):
+        outside = self.tmp / "abs.rs"
+        outside.write_text("pub fn f() {}\n", encoding="utf-8")
+        folder = self.project({}, cargo=CARGO + '[[bin]]\nname = "x"\npath = "%s"\n' % outside.as_posix())
+        code, out, err = self.try_(folder)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_path_dependency_outside_the_project_is_not_read_or_copied(self):
+        write(self.tmp / "other" / "Cargo.toml", '[package]\nname = "other"\nversion = "0.1.0"\n')
+        write(self.tmp / "other" / "src" / "lib.rs", "pub fn secret(x: u32) -> u32 { x }\n")
+        write(self.tmp / "other" / "data.txt", "private\n")
+        folder = self.project({"src/lib.rs": "pub fn f(x: u32) -> u32 { other::secret(x) }\n"},
+                              cargo=CARGO + '[dependencies]\nother = { path = "../other" }\n')
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([p["name"] for p in data["packages"]], ["demo"])
+        self.assertFalse(list((self.tmp / "work" / "rattle-try").glob("*other*")))
+        self.assertTrue(any("outside the project's folder" in n for n in data["notes"]), data["notes"])
+
+    def test_a_member_that_is_found_through_a_link_outside_the_project_is_not_read(self):
+        write(self.tmp / "mine" / "Cargo.toml", '[package]\nname = "mine"\nversion = "0.1.0"\n')
+        write(self.tmp / "away" / "home" / "Cargo.toml", '[package]\nname = "yours"\nversion = "1.0.0"\n')
+        write(self.tmp / "away" / "home" / "src" / "lib.rs", "pub fn private(x: u32) -> u32 { x }\n")
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["door/*"]\n')
+        try:
+            os.symlink(self.tmp / "away", self.tmp / "ws" / "door", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        code, out, err = self.try_(self.tmp / "ws")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no package found", err)
+        self.assertFalse(list((self.tmp / "work").rglob("*yours*")))
+
+    def test_a_path_dependency_inside_the_workspace_is_still_read(self):
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["app"]\n')
+        write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+        write(self.tmp / "ws" / "util" / "src" / "lib.rs", "pub fn helper() -> u32 { 1 }\n")
+        write(self.tmp / "ws" / "app" / "Cargo.toml",
+              '[package]\nname = "app"\nversion = "0.2.0"\n[dependencies]\nutil = { path = "../util" }\n')
+        write(self.tmp / "ws" / "app" / "src" / "lib.rs", "pub fn go() -> u32 { util::helper() }\n")
+        code, data, err = self.try_(self.tmp / "ws" / "app", json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([p["name"] for p in data["packages"]], ["util", "app"])
+
+
+class AProjectThatIsTooBig(Base):
+    def test_all_the_copies_of_a_run_together_stay_under_one_limit(self):
+        files = {"src/lib.rs": "pub fn f(x: u32) -> u32 { x }\n", "blob.bin": "x" * 4000}
+        for n in range(8):
+            files["src/bin/b%d.rs" % n] = "fn main() {}\n"
+        folder = self.project(files)
+        with mock.patch.object(cargo_rattle, "_TRY_MOST_TOTAL_BYTES", 10000):
+            code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        used = sum(p.stat().st_size for p in (self.tmp / "work" / "rattle-try").rglob("*") if p.is_file()
+                   and ".try-out" not in p.parts)
+        self.assertLess(used, 10000 + 4100)
+        self.assertTrue(any("reached" in n for n in data["notes"]), data["notes"])
+        self.assertTrue(any(t.get("why") for p in data["packages"] for t in p["targets"]))
+
+    def test_items_nested_deeper_than_python_reads_stop_one_crate_and_not_the_command(self):
+        folder = self.project({"src/lib.rs": "mod a{" * 3000 + "}" * 3000 + "\n"})
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(data["packages"][0]["targets"][0]["status"], "not tried")
+
+    def test_no_compiler_step_may_run_past_the_time_limit(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, out, err = self.try_(folder, "--time-limit", "5")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.fake.limits)
+        self.assertTrue(all(limit is not None and limit <= 65 for limit in self.fake.limits), self.fake.limits)

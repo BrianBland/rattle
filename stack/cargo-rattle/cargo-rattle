@@ -6631,20 +6631,22 @@ def _safe_streams():
                 pass
 
 
-def run_compiler(command, cwd):
+def run_compiler(command, cwd, limit=None):
     """Run the compiler: (status, stdout, stderr). Ctrl+C stops it, and then this raises
-    KeyboardInterrupt. Nothing goes through a shell."""
+    KeyboardInterrupt. Nothing goes through a shell. A step that takes longer than `limit` seconds
+    (default: _BUILD_SECONDS) is stopped."""
+    limit = min(limit or _BUILD_SECONDS, _BUILD_SECONDS)
     try:
         proc = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         die("could not start the compiler %s: %s" % (command[0], e))
     try:
-        out, err = proc.communicate(timeout=_BUILD_SECONDS)
+        out, err = proc.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.communicate()
-        die("the compiler took more than %d seconds" % _BUILD_SECONDS)
+        die("the compiler took more than %d seconds" % limit)
     except BaseException:  # Ctrl+C: the compiler has been sent it as well; make sure it ends
         proc.kill()
         proc.wait()
@@ -8842,7 +8844,8 @@ class Prove:
         self.current_crate = None
         self.broken = None
         if not getattr(args, "no_values", False):
-            self.broken = BrokenBy(self.project.folder, self.compiler.exe.parent, self.source_line)
+            self.broken = BrokenBy(self.project.folder, self.compiler.exe.parent, self.source_line,
+                                   may_run=bool(getattr(args, "run_values", False)))
             self.reporter.broken_by = self.broken_by_goal
         self.lines = {}
         # the hash of each source file as the steps read it (of its copy), and the crates' folders
@@ -10051,15 +10054,66 @@ def _bb_program(crate, signature, values):
 
 def _bb_exec(command, seconds):
     """(status, text) of a command, or (None, why) if it could not run or ran too long. The one place where the
-    probe is built and run: a test puts a stand-in here."""
+    probe is built and run: a test puts a stand-in here. The program that it starts is the package's own code, so
+    it gets a group of its own that is ended whole when time is up, and (where the system has them) limits on the
+    memory, the size of what it writes and the processor time. What it prints goes to a file that is read to
+    1 MiB, never to memory."""
+    kwargs = {}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+        kwargs["preexec_fn"] = _bb_limits(seconds)
     try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=seconds, check=False)
-    except subprocess.TimeoutExpired:
-        return None, "took more than %d seconds" % seconds
+        with tempfile.TemporaryFile() as out:
+            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **kwargs)
+            try:
+                code = proc.wait(timeout=seconds)
+            except subprocess.TimeoutExpired:
+                _bb_end(proc)
+                return None, "took more than %d seconds" % seconds
+            except BaseException:
+                _bb_end(proc)
+                raise
+            _bb_end(proc, wait=False)  # what the program started and left behind
+            if os.name == "posix" and code in (-24, -25):  # ended by our own limit (time, size): that says nothing
+                return None, "stopped by a limit"
+            out.seek(0)
+            return code, out.read(1 << 20).decode("utf-8", "replace")
     except OSError as e:
         return None, str(e)
-    return done.returncode, (done.stdout or b"").decode("utf-8", "replace")
+
+
+def _bb_limits(seconds):
+    """The function for `preexec_fn` that sets the limits of a probe, or None where there is no `resource`."""
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    def apply():
+        for name, value in (("RLIMIT_AS", 4 << 30), ("RLIMIT_FSIZE", 1 << 20), ("RLIMIT_CPU", seconds + 5)):
+            if hasattr(resource, name):
+                try:
+                    resource.setrlimit(getattr(resource, name), (value, value))
+                except (ValueError, OSError):
+                    pass
+    return apply
+
+
+def _bb_end(proc, wait=True):
+    """End the probe and every process that it started in its group."""
+    try:
+        if os.name == "posix":
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except (OSError, ProcessLookupError):
+        pass
+    if wait:
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def _bb_place(file, line):
@@ -10086,9 +10140,10 @@ def _bb_what(goal_name, message):
 class BrokenBy:
     """What one `prove` knows to build the line for a goal, and the runs that it has made."""
 
-    def __init__(self, project_folder, compiler_folder, read_line, enabled=True, exec_=None):
+    def __init__(self, project_folder, compiler_folder, read_line, enabled=True, exec_=None, may_run=False):
         self.folder, self.compiler = Path(project_folder), Path(compiler_folder)
         self.read_line, self.enabled = read_line, enabled
+        self.may_run = may_run  # only the user's own word (--run-values) lets the package's code run
         self.exec = exec_ or _bb_exec
         self.runs, self.cache, self.crates = 0, {}, None
 
@@ -10130,6 +10185,8 @@ class BrokenBy:
 
     # -- (a) the run
     def run(self, crate, function, declaration_at, goal, file, values, zero):
+        if not self.may_run:
+            return None  # `prove` never starts the code of a package by itself
         if goal["name"] != "returns" and not goal["name"].startswith("returns-"):
             return None
         sig = None
@@ -10212,8 +10269,9 @@ class BrokenBy:
         if crate not in self.crates:
             return None
         name, params, result = sig
-        work = Path(tempfile.mkdtemp(prefix="broken-by-", dir=str(self.folder / "target")
-                                     if (self.folder / "target").is_dir() else None))
+        target = self.folder / "target"
+        work = Path(tempfile.mkdtemp(prefix="broken-by-", dir=str(target)
+                                     if target.is_dir() and not is_link(target) else None))
         try:
             suffix = self.crates[crate][0].suffix
             example = work / ("probe" + suffix)
@@ -12208,6 +12266,29 @@ _TRY_MACRO_CRATES = frozenset("""serde_derive thiserror thiserror_impl derive_mo
     proc_macro2 syn quote paste strum_macros num_derive derive_builder pin_project_lite_macros
     proc_macro_error pyo3_macros wasm_bindgen_macro""".split())
 _TRY_STD_ROOTS = ("std", "core", "alloc")
+_TRY_MOST_TOTAL_BYTES = 1 << 30   # all the copies of one run together
+_TRY_MOST_TOTAL_FILES = 100000
+
+
+def _try_crate_name(name):
+    """A crate's name as a word of letters, digits and `_`: a manifest can name a program anything, and the
+    name becomes the name of a folder and of the compiler's output files."""
+    word = re.sub(r"[^A-Za-z0-9_]", "_", str(name))
+    return word if word and not word[0].isdigit() else "_" + word
+
+
+def _try_own_path(folder, rel):
+    """`rel` (a path that Cargo.toml gives for a crate's root) when it names a file that is inside `folder`:
+    no `..`, no drive or root, no backslash, and no link on the way; else None."""
+    rel = str(rel)
+    if not rel or rel.startswith(("/", "\\")) or "\\" in rel or ":" in rel or ".." in rel.split("/"):
+        return None
+    path = Path(folder) / rel
+    try:
+        inside = Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder))
+    except (OSError, ValueError):
+        return None
+    return rel if inside and path.is_file() else None
 
 
 class _TryAttr:
@@ -12504,7 +12585,14 @@ class _TryCrate:
         self._read(root, True, False)
 
     def _read(self, path, is_root, left_out, forced_dir=None):
-        rel = path.relative_to(self.workdir).as_posix()
+        try:
+            rel = path.relative_to(self.workdir).as_posix()
+            inside = Path(os.path.realpath(path)).is_relative_to(os.path.realpath(self.workdir))
+        except (OSError, ValueError):
+            rel, inside = None, False
+        if not inside:
+            self.notes.append("%s is not inside the folder of the package, so it was not read" % path.name)
+            return
         if rel in self.files:
             return
         data = read_regular(path, _TRY_MOST_FILE_BYTES)
@@ -12654,30 +12742,31 @@ class _TryPackage:
         self.proc_macro = lib.get("proc-macro") is True or lib.get("proc_macro") is True
         lib_path = lib.get("path") or "src/lib.rs"
         self.lib = None
-        if (self.folder / lib_path).is_file() or self.proc_macro:
-            self.lib = {"name": str(lib.get("name") or self.name).replace("-", "_"), "path": lib_path}
+        if _try_own_path(self.folder, lib_path) or (self.proc_macro and isinstance(lib_path, str)):
+            self.lib = {"name": _try_crate_name(lib.get("name") or self.name),
+                        "path": lib_path if _try_own_path(self.folder, lib_path) else "src/lib.rs"}
         self.bins = []
         seen = set()
         for entry in table.get("bin") or []:
             if isinstance(entry, dict) and entry.get("name"):
                 bin_name = str(entry["name"])
                 path = entry.get("path") or ("src/main.rs" if bin_name == self.name else "src/bin/%s.rs" % bin_name)
-                if (self.folder / path).is_file() and path not in seen:
+                if _try_own_path(self.folder, path) and path not in seen:
                     seen.add(path)
-                    self.bins.append({"name": bin_name.replace("-", "_"), "path": path})
+                    self.bins.append({"name": _try_crate_name(bin_name), "path": path})
         if (self.folder / "src/main.rs").is_file() and "src/main.rs" not in seen:
             seen.add("src/main.rs")
-            self.bins.append({"name": self.name.replace("-", "_"), "path": "src/main.rs"})
+            self.bins.append({"name": _try_crate_name(self.name), "path": "src/main.rs"})
         bin_dir = self.folder / "src" / "bin"
         if bin_dir.is_dir() and not is_link(bin_dir):
             for entry in sorted(os.listdir(bin_dir)):
                 path = "src/bin/" + entry
                 if entry.endswith(".rs") and path not in seen and (bin_dir / entry).is_file():
                     seen.add(path)
-                    self.bins.append({"name": entry[:-3].replace("-", "_"), "path": path})
+                    self.bins.append({"name": _try_crate_name(entry[:-3]), "path": path})
                 elif (bin_dir / entry / "main.rs").is_file() and path + "/main.rs" not in seen:
                     seen.add(path + "/main.rs")
-                    self.bins.append({"name": entry.replace("-", "_"), "path": path + "/main.rs"})
+                    self.bins.append({"name": _try_crate_name(entry), "path": path + "/main.rs"})
 
     def _target_applies(self, key):
         m = re.fullmatch(r"cfg\((.*)\)", key.strip(), re.S)
@@ -12759,6 +12848,7 @@ class _TryEnv:
         limit = getattr(args, "time_limit", None) or 900
         self.deadline = time.monotonic() + limit
         self.compiles = 0
+        self.copied_files = self.copied_bytes = 0  # all the copies of this run together
         self.packages = {}  # folder -> _TryPackageRun, the packages of this run (a path dependency is one)
         self.order = []
         self.holds_cache = {}
@@ -12769,13 +12859,23 @@ class _TryEnv:
     def run(self, command, cwd):
         """(status, text) of one compiler step. A step that dies or takes too long is a failure that says so."""
         self.compiles += 1
+        limit = max(60, int(self.deadline - time.monotonic()) + 60)
         if self.verbose:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
         try:
-            status, out, err = run_compiler(command, cwd)
+            status, out, err = run_compiler(command, cwd, limit)
         except SystemExit as e:
             return 101, "error: %s\n" % (e.code if isinstance(e.code, str) else "the compiler did not finish")
         return status, out + "\n" + err
+
+    def roots(self, folder):
+        """The folders that a path dependency of the package in `folder` may lie in: the project's own folder
+        and the workspace that holds the package."""
+        out = [Path(os.path.realpath(self.workspace))]
+        found = _try_workspace_root(folder)
+        if found is not None:
+            out.append(Path(os.path.realpath(found[0])))
+        return out
 
     def holds(self, crate, features):
         key = (crate, tuple(features))
@@ -13506,7 +13606,11 @@ class _TryPackageRun:
                     continue
                 if files >= _TRY_MOST_FILES or size >= _TRY_MOST_COPY_BYTES:
                     self.notes.append("the copy stopped at %d files: the rest of the folder is not read" % files)
-                    return
+                    return True
+                if self.env.copied_files >= _TRY_MOST_TOTAL_FILES or self.env.copied_bytes >= _TRY_MOST_TOTAL_BYTES:
+                    self.notes.append("all the copies of this run together reached %d MiB or %d files, so the "
+                                      "rest was not copied or tried" % (_TRY_MOST_TOTAL_BYTES >> 20, _TRY_MOST_TOTAL_FILES))
+                    return False
                 info = os.lstat(path)
                 if not stat.S_ISREG(info.st_mode) or info.st_size > _TRY_MOST_FILE_BYTES:
                     continue
@@ -13515,6 +13619,9 @@ class _TryPackageRun:
                 shutil.copyfile(path, target)
                 files += 1
                 size += info.st_size
+                self.env.copied_files += 1
+                self.env.copied_bytes += info.st_size
+        return True
 
     def run(self):
         self.prepare()
@@ -13523,13 +13630,18 @@ class _TryPackageRun:
                 t.skipped = self.skipped
             return
         for t in self.targets:
-            self.copy_into(t)
-            holds = self.env.holds(t.name, self.features)
-            t.crate = _TryCrate(t.workdir, t.root, holds, self.notes)
-            if not t.crate.files:
-                t.skipped = "its root file could not be read"
+            if not self.copy_into(t):
+                t.skipped = "the copies of this run reached the limit for the disk that one run may use"
                 continue
-            _try_peel(self, t)
+            holds = self.env.holds(t.name, self.features)
+            try:
+                t.crate = _TryCrate(t.workdir, t.root, holds, self.notes)
+                if not t.crate.files:
+                    t.skipped = "its root file could not be read"
+                    continue
+                _try_peel(self, t)
+            except RecursionError:
+                t.skipped = "a file nests its items deeper than this command reads"
 
 
 def _try_open_package(folder, holds):
@@ -13553,6 +13665,10 @@ def _try_prepare_package(env, pkg):
             continue
         base = pkg.folder
         folder = (base / dep["path"]).resolve()
+        if not any(folder.is_relative_to(root) for root in env.roots(pkg.folder)):
+            run.notes.append("the path dependency `%s` (%s) is outside the project's folder and its workspace, so "
+                             "it was not read" % (code_name, dep["path"]))
+            continue
         other = _try_open_package(folder, run_holds(env)) if (folder / "Cargo.toml").is_file() else None
         if other is None or other.lib is None or other.lib["name"] != code_name:
             continue
@@ -13864,7 +13980,9 @@ def _try_members(folder, table):
             if not isinstance(pattern, str) or pattern.startswith("/") or ".." in Path(pattern).parts:
                 continue
             for hit in sorted(folder.glob(pattern)):
+                # a link in the middle of the way (`link/*`) leads out of the project, and a member is inside it
                 if hit.is_dir() and not is_link(hit) and (hit / "Cargo.toml").is_file() \
+                        and Path(os.path.realpath(hit)).is_relative_to(os.path.realpath(folder)) \
                         and str(hit.resolve()) not in excluded and hit not in folders:
                     folders.append(hit)
     return folders
@@ -13941,7 +14059,7 @@ This is a Rattle package. Rattle looks like Rust, but its contracts (`requires`,
 ## Rules
 
 - Never weaken a contract, strengthen a `requires` or add `unproved` or `axioms` to get a `Proved`. If a claim cannot be proved, say which goal is open and why.
-- A contract can be too weak and still prove. Cover every case of the result, then break the code on purpose and check that `prove` refuses it.
+- A contract can be too weak and still prove. Cover every case of the result, then break the code on purpose, in a copy of the file or with a change that you undo at once, check that `prove` refuses it, and put the code back as it was before you go on.
 - Edit only the files of this package. The guide's examples show where each kind of file goes.
 '''
 GUIDE_MD = r'''# Writing and proving Rattle with cargo rattle
@@ -13971,7 +14089,7 @@ proofs/Invariants.antt the invariant of each loop
 
 Expect ten to twenty runs. Open goals are normal. Give every loop its invariant first, then look at what is left.
 
-**Never get a yes by weakening the contract, by a stronger `requires` than the callers can meet, or by adding `unproved`, `axioms` or `proved = False`.** If a claim cannot be proved, say which goal is open and why. A contract can also be too weak and still prove: make sure it covers every case of the result, then break the code on purpose and check that `prove` refuses it.
+**Never get a yes by weakening the contract, by a stronger `requires` than the callers can meet, or by adding `unproved`, `axioms` or `proved = False`.** If a claim cannot be proved, say which goal is open and why. A contract can also be too weak and still prove: make sure it covers every case of the result, then break the code on purpose, in a copy of the file or with a change that you undo at once, check that `prove` refuses it, and put the code back as it was before you go on.
 
 ## A first example: a loop over a slice
 
@@ -14161,7 +14279,7 @@ Operators: `≡` equals, `≢` differs, `×` and (`(k : ℕ) × P` is "some k wi
 | `is not in scope` | a name is missing | the message names the import to add |
 | a counterexample, `the goal fails ... at x = 5` | the goal is false | fix the code, the contract or the invariant |
 | `list a lemma about the terms that it did not look into` | the tactic lacks a fact | give a lemma as an argument, `grind (lemma)`, or prove it by cases and add it to the ruleset |
-| `mark the function #[unconfined]` | a function prints | `#[unconfined]` above it, with no contract on it |
+| `mark the function #[unconfined]` | a function prints | `#[unconfined]` above it, with no contract on it. That takes the function out of the proof: do it only for a function that prints, and tell the person that you did |
 | `loop-i is not a field of record` | the invariant has the wrong name | a loop is named after its `for` variable or the first variable of its condition; `f = record { zzz = tt }` lists the names |
 
 When a goal is left, read the facts printed above it. If it follows from them, add the lemma for the step. If the proof stops at the tactic's limit, cut the goal into typed steps: `let step : a ≡ b = grind_qf only (known.f.ensures.value) in grind only (step)`. `omega` decides linear facts about numbers. A fact is `known.STEP.FIELD`, exactly as printed: `known.requires`, `known.loop-i.invariant`, `known.push.ensures.value`.
@@ -14184,17 +14302,30 @@ When a goal is left, read the facts printed above it. If it follows from them, a
 AGENT_FILES = (("AGENTS.md", AGENTS_MD), ("CLAUDE.md", "@AGENTS.md\n"), ("GEMINI.md", "@AGENTS.md\n"))
 
 
+def create_only(path, content):
+    """Make the file `path` with `content` if nothing is there, and say whether it did. It asks the system to
+    make the name, and the system refuses where anything is: a file, a folder, a link (also one that leads
+    nowhere), or a file that came a moment ago. Nothing is ever opened for writing that was there."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags, 0o644)
+    except FileExistsError:
+        return False
+    except PermissionError:  # some systems say this for a folder or a link that is there
+        if os.path.lexists(path):
+            return False
+        raise
+    with os.fdopen(fd, "wb") as f:
+        f.write(content.encode("utf-8") if type(content) is str else content)
+    return True
+
+
 def write_agent_files(folder):
     """Write the files that coding agents read into `folder`, and leave alone every one that is there
     (a file of yours, a link, a folder). Returns the line that says what was done."""
     wrote, kept = [], []
     for name, content in AGENT_FILES:
-        path = Path(folder) / name
-        if os.path.lexists(path):
-            kept.append(name)
-        else:
-            write_plain(path, content)
-            wrote.append(name)
+        (wrote if create_only(Path(folder) / name, content) else kept).append(name)
     text = "%s for coding agents" % ", ".join(wrote) if wrote else "no file for coding agents"
     if kept:
         text += "; %s %s there already, so left as %s" % (
@@ -14213,8 +14344,8 @@ def cmd_guide(args):
         die("%s has no %s, so it is no package: run this in the package's folder, or start one with "
             "`cargo rattle init`" % (folder, MANIFEST))
     say("Wrote", write_agent_files(folder))
-    if os.path.lexists(folder / "CLAUDE.md") and (folder / "CLAUDE.md").read_text(
-            encoding="utf-8", errors="replace").find("AGENTS.md") < 0:
+    claude = read_regular(folder / "CLAUDE.md", 1 << 20)  # a link or a pipe there is not read
+    if claude is not None and claude.decode("utf-8", "replace").find("AGENTS.md") < 0:
         print("note: Claude Code reads CLAUDE.md before AGENTS.md: add the line `@AGENTS.md` to yours", file=sys.stderr)
 
 
@@ -15555,8 +15686,10 @@ def main():
     p.add_argument("--message-format", choices=("human", "json"), default="human",
                    help="json: one JSON object per line on standard output, a line for each open goal "
                    "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")
-    p.add_argument("--no-values", action="store_true", help="do not say the values that a refused goal shows, "
-                   "and do not build and run a function on them")
+    p.add_argument("--no-values", action="store_true", help="do not say the values that a refused goal shows")
+    p.add_argument("--run-values", action="store_true", help="also build the function and run it on the values "
+                   "of a refused goal, to say what it returns. This starts the package's own code: use it on "
+                   "a package that you wrote or have read")
     p.set_defaults(fn=cmd_prove)
 
     p = sub.add_parser(

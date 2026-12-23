@@ -459,10 +459,14 @@ values at this goal: in `midpoint` (src/lib.rt:10), "`+` stays in range" does no
 ```
 
 Such numbers are a hint that something is missing, and not always a run of your program: a weak loop invariant gives
-numbers that the program never reaches. So that line never says "counterexample". Where the function can be run on them,
-`prove` runs it. That is a plain `pub fn` at the top of a library crate, with whole numbers, bools and `&mut` of them
-as parameters, a number for each, a `requires` that computes true on them, and a goal of an `ensures`. `prove` builds a
-small program with `rattle build --unproved`, calls the function on the numbers, and says what came back:
+numbers that the program never reaches. So that line never says "counterexample". `prove` never starts a function of
+your package by itself, because a package that you only downloaded to check it is not code that you chose to run. With
+`--run-values` it runs the function on those numbers, where it can: a plain `pub fn` at the top of a library crate, with
+whole numbers, bools and `&mut` of them as parameters, a number for each, a `requires` that computes true on them, and a
+goal of an `ensures`. Use it on a package that you wrote or have read: the function can do anything that your user can
+(it gets a group of processes of its own that ends when the ten seconds are up, and limits on memory, on what it writes
+and on processor time, where the system has them, but no more). `prove --run-values` builds a small program with
+`rattle build --unproved`, calls the function on the numbers, and says what came back:
 
 ```text
 broken by: `distance` (src/lib.rt:8), the `ensures`: I ran distance(0, 1): it returns 4294967295, and the clause `result + min a b ≡ max a b` is false for that (4294967295 + min 0 1 ≡ max 0 1).
