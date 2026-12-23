@@ -234,6 +234,9 @@ tactic (a `proofs/Lib.antt` with `pub from Rattle.core.specs.Lemmas.Auto use aut
 a function that prints is not marked `#[unconfined]` (as a package from an older `new` has it), `prove` adds one
 `help:` line that says what to add. A program that starts another program (`std::process::Command`) is refused by `prove`, and below the compiler's own
 lines `prove` adds that `run` and `build` work for it.
+`help:` line that says what to add. It does the same for a `specs.NAME` that `specs/` does not define. When a step
+says no, the last line says to change the code, the contract or `proofs/`, and to run `prove` again. None of these
+lines is printed with `--message-format json`.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
 `lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that

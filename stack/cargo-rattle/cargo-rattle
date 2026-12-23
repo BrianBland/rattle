@@ -7383,6 +7383,8 @@ _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
 # What the compiler says of a program that starts another program (its own sentence, about `Command`).
 _STARTS_PROGRAM = re.compile(r"`Command` starts another program, which no proof covers yet")
+# A contract that names `specs.NAME` where specs/ does not define it: the compiler says only that the module has no NAME.
+_NO_SPEC = re.compile(r"module `Rattle\.[^`\n]*\.specs` has no `([^`\n]+)` that can be named from here")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -7602,9 +7604,13 @@ class Prove:
         self.unsnapped = []
         self.lock = None
         self.json = None
+        self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         if getattr(args, "message_format", "human") == "json":
             self.json = JsonReport(self.source_line, self.shown)
         self.lines = {}
+        # the hash of each source file as the steps read it (of its copy), and the crates' folders
+        self.read_sums = {}
+        self.read_folders = []
 
     # --- running the compiler
     def say(self, verb, text):
@@ -7625,7 +7631,17 @@ class Prove:
         text = out_text, err_text
         if status != 0:
             self.print_text(text)
+            if status == _STEP_LIMIT:
+                raise Refused("the %s met one of the compiler's limits (see what it says above, which names "
+                              "the limit and what to change)" % what, _EXIT_LIMIT)
+            if status == _STEP_EDITED:
+                raise Refused("the %s found a file that changed while it ran" % what, _EXIT_EDITED)
+            if status < 0 or status >= 128:
+                raise Refused("the %s crashed (%s): that is a fault of the compiler, or it ran out of stack "
+                              "or memory, and it is no refusal of your code. Report it with the crate that "
+                              "does it" % (what, exit_text(status)), _EXIT_CRASHED)
             self.hint(text)
+            self.step_failed = True
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
             raise Refused("the %s said that it checks no proof" % what)
@@ -7660,6 +7676,10 @@ class Prove:
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
+                  file=sys.stderr)
+        for name in dict.fromkeys(_NO_SPEC.findall(joined)):
+            print("help: define `%s` in specs/Lib.antt (make the folder specs/ if it is not there), as `above` "
+                  "is defined in the section \"A loop and its invariant\" of rattle/docs/FIRST-PROOF.md" % name,
                   file=sys.stderr)
 
     def source_line(self, path, number):
@@ -7786,6 +7806,8 @@ class Prove:
                     copy = target / path.relative_to(crate.folder)
                     copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, copy)
+                    self.read_sums[str(path)] = sha256_file(copy)
+        self.read_folders.append(crate.folder)
         view = copy_module.copy(crate)
         view.folder = target
         view.root = target / crate.root.relative_to(crate.folder)
@@ -7795,6 +7817,22 @@ class Prove:
         self.unsnapped.append((mine + "/", ("%s/" % self.path(crate.folder)) if self.path(crate.folder)
                                not in ("", ".") else ""))
         return view
+
+    def check_unedited(self):
+        """The steps read copies. If a file of a crate is another now (or is new, or gone), the verdict
+        would be about text that is no longer there, so there is none."""
+        now = {}
+        for crate_folder in self.read_folders:
+            for folder in ("specs", "lemmas", "proofs", "src"):
+                for dirpath, _, names in os.walk(crate_folder / folder):
+                    for name in names:
+                        path = Path(dirpath) / name
+                        if name.endswith(_PROVE_SOURCES) and path.is_file() and not path.is_symlink():
+                            now[str(path)] = sha256_file(path)
+        for path in sorted(set(now) | set(self.read_sums)):
+            if now.get(path) != self.read_sums.get(path):
+                raise Refused("%s changed while the proof ran (the steps read its earlier text)"
+                              % self.path(Path(path)), _EXIT_EDITED)
 
     def shown(self, text):
         """What a step printed, with the paths of the copies as the crate's own."""
@@ -7960,7 +7998,7 @@ class Prove:
                       [pc.contracts, Path(str(pc.contracts) + ".below"), Path(str(pc.contracts) + ".layouts"),
                        Path(str(pc.contracts) + ".records")])
         own = contract_words + ["--contracts", pc.contracts]
-        self.run_step(["theorem", "--crate-name", name, "--output", pc.theorem]
+        self.run_step(["theorem", "--crate-name", name, "--then-typing", "--output", pc.theorem]
                       + self.common(item) + iface + own + proof_words + ["--untracked", root],
                       self.project.folder, "theorem of `%s`" % name, [pc.theorem])
         below = []
@@ -8068,6 +8106,7 @@ class Prove:
             results.append(self.verdict(self.items[name]))
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
+        self.check_unedited()
         self.write_record(programs, results)
         return order, results
 
@@ -8114,8 +8153,16 @@ class Prove:
                   "library's contracts through a program that is proved.", file=sys.stderr)
 
 
+# What a step of the compiler ends with: 1 is a refusal, 3 a limit that it met, 4 a file that changed while it
+# ran; a signal, or a status of 128 and more, is a crash. `prove` ends with a status of its own for each.
+_STEP_LIMIT, _STEP_EDITED = 3, 4
+_EXIT_LIMIT, _EXIT_EDITED, _EXIT_CRASHED = 3, 4, 102
+
+
 class Refused(Exception):
-    pass
+    def __init__(self, why, code=None):
+        super().__init__(why)
+        self.code = FAILED if code is None else code
 
 
 class StepTimedOut(Exception):
@@ -8330,8 +8377,11 @@ def cmd_prove(args):
         sys.exit(_BUILD_INTERRUPTED)
     except Refused as why:
         print("error: %s, so nothing is proved" % why, file=sys.stderr)
-        _prove_json_end(job, wants_json, "refused", FAILED)
-        sys.exit(FAILED)
+        if job is not None and job.step_failed and job.json is None:
+            print("help: change the code, its contract or proofs/, then run `cargo rattle prove` again",
+                  file=sys.stderr)
+        _prove_json_end(job, wants_json, "refused", why.code)
+        sys.exit(why.code)
     except StepTimedOut as why:
         _prove_json_end(job, wants_json, "timed_out", 1, str(why))
         die(str(why))

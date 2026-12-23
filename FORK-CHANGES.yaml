@@ -1072,3 +1072,96 @@ files:
   - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "A section for people who come from Rust: where Cargo.toml, crates.io, cargo test, overflow checks and contract syntax differ in the first hour"}
+  - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
+  - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
+  - {"path": "rattle/library/alloc/src/vec/gap.rt", "change": "edited", "why": "`neighbors_mut` says which two values it lends and what writing through them changes (#87)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Slice/Lender.antt", "change": "edited", "why": "The by-hand proof of `give_back` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/proofs/Unsafe/MaybeUninit.antt", "change": "edited", "why": "The by-hand proof of `as_mut_ptr` answers its new clause (#87)"}
+  - {"path": "rattle/library/core/src/mem/maybe_uninit.rt", "change": "edited", "why": "`MaybeUninit::as_mut_ptr` says that the pointer it returns is the address of its argument (#87)"}
+  - {"path": "rattle/library/core/src/slice/disjoint/lender.rt", "change": "edited", "why": "`give_back` says that the lender it returns has no pieces left (#87)"}
+  - {"path": "antt/crates/antt-elab/src/session/rests.rs", "change": "edited", "why": "List what a module passes on whole as the module's own axioms, in one place (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/graph.rs", "change": "edited", "why": "Settle each report's list of axioms and verdict in one place, after it is closed over what the module passes on whole (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/checking.rs", "change": "edited", "why": "Carry the modules that a loaded module passes on whole, and settle every report again when a run ends (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/checks.rs", "change": "edited", "why": "A checked file lists the axioms of the modules that it passes on whole (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/entry.rs", "change": "edited", "why": "A host's entry lists the axioms of the modules that it passes on whole (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/reports.rs", "change": "edited", "why": "A module's report says which modules it passes on whole (C104)"}
+  - {"path": "antt/crates/antt-elab/src/scope/exports.rs", "change": "edited", "why": "Say which modules a table passes on whole, for the list of axioms (C104)"}
+  - {"path": "antt/crates/antt-elab/src/tests/interfaces.rs", "change": "edited", "why": "Test that a module that passes another on whole lists its axioms (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/standing.rs", "change": "edited", "why": "Carry the modules a loaded module passes on whole, from the lines of its file (C104)"}
+  - {"path": "antt/crates/antt-elab/src/session/standing/source.rs", "change": "edited", "why": "Read the rows of a loaded module that it passes on whole (C104)"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "Name the refusals of an attribute with a path, of `extern` without its ABI and of a name with a letter that is not ASCII (#6)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The messages of those three refusals say what to write (#6)"}
+  - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Test the message for a letter that is not ASCII in a name (#6)"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "Test the messages for an attribute with a path and for `extern` without an ABI (#6)"}
+  - {"path": "rattle/compiler/driver/src/outputs.rt", "change": "edited", "why": "A crate's `#![targets]` is checked against the session's target, not always Linux (#294); the bodies of a crate with a failed constant are checked and its errors put in source order (#11)"}
+  - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "Run the tests of the twin rule (#294), of a source's byte order mark (#291), of the Windows spelling of source roots (#291) and of `build` refusing the Windows target and of `link` taking it (#294); the tests of a failed constant that hides no body error (#11)"}
+  - {"path": "rattle/compiler/driver/src/constants.rt", "change": "edited", "why": "A failed constant no longer ends the resolution: the crate's bodies are checked too, and a constant or body that only fails because of another failed constant is not told again (#11)"}
+  - {"path": "rattle/compiler/driver/src/scope.rt", "change": "edited", "why": "When constants failed, the errors of the bodies are added in source order, and the crate stays unresolved so that nothing is made from it (#11)"}
+  - {"path": "rattle/compiler/driver/src/error.rt", "change": "edited", "why": "An error can say that it only follows from a failed constant (#11)"}
+  - {"path": "rattle/compiler/driver/specs/Allows.antt", "change": "edited", "why": "Allow the new function outputs::bodies_after_constants as its neighbours are"}
+  - {"path": "rattle/tests/errors/dialect/addresses.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/dialect/constants.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/operations/constant_reads_cell.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/tests/errors/traits/from_sized.stderr", "change": "edited", "why": "The errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "An unproved executable's `_overflow` says that the stack overflowed (`overflow.rt`); the proved runtime keeps `breakpoint` (#10)"}
+  - {"path": "rattle/compiler/backend/runtime/tests/src/stacks.rt", "change": "edited", "why": "Test that the proved `_overflow` is still `int3; ud2` and the unproved one reports (#10)"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Run `overflow_test`, the test of the stack overflow message of an unproved executable (#10)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What a stack overflow does in a proved and in an unproved executable, and why the status is 133 (#10)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Say that an unproved executable prints a message on a stack overflow and a proved one does not (#10)"}
+  - {"path": "antt/crates/antt-elab/src/elab/forms/grind/told.rs", "change": "edited", "why": "Say the counterexample first, as a sentence to follow"}
+  - {"path": "rattle/compiler/elaborate/src/walk/patterns/constants.rt", "change": "edited", "why": "A constant is refused as a pattern if any type inside it, in any variant, has an `==` that was written by hand, as rustc does"}
+  - {"path": "rattle/compiler/elaborate/src/walk/calls.rt", "change": "edited", "why": "Check a `transmute` of function pointers"}
+  - {"path": "rattle/compiler/elaborate/src/walk.rt", "change": "edited", "why": "Add the module that refuses such a `transmute`"}
+  - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "Add the error for it"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "Its message"}
+  - {"path": "rattle/compiler/resolve/src/collect/tests.rt", "change": "edited", "why": "The harness's name prefix is shared with the import check, and only a value can be a test's second name"}
+  - {"path": "rattle/compiler/resolve/src/names/imports/aliases.rt", "change": "edited", "why": "An import can't give a name that starts with `__test_`, which the test harness trusts"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Add the error for it"}
+  - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A call of a closure takes no hint from the expected type; a closure among the arguments keeps the expected type from deciding what it returns"}
+  - {"path": "rattle/compiler/typeck/src/checker/calls/arguments.rt", "change": "edited", "why": "A call asks `anticipate_call`, which leaves the expected type out where a closure decides the result"}
+  - {"path": "rattle/compiler/typeck/src/checker/forms.rt", "change": "edited", "why": "The hint for a path call's first argument asks `anticipate_call`"}
+  - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "`has_closure`, for a call to tell that a closure is written among its arguments"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a call's expected type reaching its closure's body"}
+  - {"path": "rattle/compiler/resolve/src/steps/derive.rt", "change": "edited", "why": "A derive asks its trait of a projection that a bound fixes to a type with no projection in it"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the clause about a derive and a projection that a bound fixes"}
+  - {"path": "rattle/compiler/resolve/proofs/Answers/Steps/Derive.antt", "change": "edited", "why": "Answer the goal for what push_open_parts returns, now that it can push after its loop"}
+  - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A call of a function pointer whose types are still open takes no hint from the expected type"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about a closure's own call and its expected type"}
+  - {"path": "rattle/compiler/cli/rattle/src/axioms.rt", "change": "edited", "why": "Start an .axioms file with the executable's length and hashes"}
+  - {"path": "rattle/compiler/cli/rattle/src/hosted.rt", "change": "edited", "why": "Remove the old .axioms file before the new one is written, and name the executable in it"}
+  - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "Remove the old .axioms file before the new one is written, and name the executable in it"}
+  - {"path": "rattle/compiler/driver/files/src/disk.rt", "change": "edited", "why": "Read each file again before answering, so that an edit during a step gives no answer"}
+  - {"path": "rattle/tests/deep/BUILD.bazel", "change": "edited", "why": "Builds a program from three folders with 1 and 16 threads and compares the bytes"}
+  - {"path": "rattle/tests/config/effort.sh", "change": "edited", "why": "A step that meets a limit ends with status 3, which is no refusal"}
+  - {"path": "rattle/tests/language/macros/asked_modules/edited.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "Two new tests: a file edited during a step, and --then-typing"}
+  - {"path": "rattle/tests/prover/assembly.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/cutoff.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/facts.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/hypotheses.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/imports.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/large.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/steps.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/swapped.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/axioms/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/bounds.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/cuts.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/damaged.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/layers.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/shared.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/files/trial.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/prover/scalars/width/refusals.sh", "change": "edited", "why": "The library's theorem step is given --then-typing"}
+  - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "errors_test expects status 3 where the expected text says that a limit was met"}
+  - {"path": "rattle/library/std/src/net/dns/message.rt", "change": "edited", "why": "A CNAME target must fill its record exactly, so a stray byte no longer passes"}
+  - {"path": "rattle/library/std/tests/system/dns/replies.rt", "change": "edited", "why": "A reply with a stray byte in a CNAME is served to the test"}
+  - {"path": "rattle/tests/language/ring/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order, and the cycle that the type error already tells is not told again"}
+  - {"path": "rattle/compiler/elaborate/tests/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/compiler/driver/files/specs/Allows.antt", "change": "edited", "why": "disk::edited reads files, so its allowances say which calls it makes"}
+  - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Calls.antt", "change": "edited", "why": "answers for call_pointer, whose loop keeps the site well formed"}
+  - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Forms.antt", "change": "edited", "why": "answer for the expected-type hint of a call that has a closure"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Calls.antt", "change": "edited", "why": "the loop invariant of call_pointer"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Patterns/Constants.antt", "change": "edited", "why": "answer for the loop of has_written_part"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Patterns/Constants.antt", "change": "edited", "why": "the loop invariants of has_written_part"}
+  - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "the list of raw looks names the function that tells what a module passes on whole"}
