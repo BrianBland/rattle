@@ -66,4 +66,6 @@ Four libFuzzer targets, built with rustc and linked with the libFuzzer of clang 
 | `encode` | header lists and table size changes | each block reads back as its list, with equal tables on both sides; blocks joined read as the lists joined |
 | `primitives` | any bytes as Huffman strings and integers | what is coded comes back; the Huffman reader takes only the coding its writer makes |
 
+**None of the four has run yet**, or been linked: they only type-check.
+
 rustc 1.100.1 crashes with the coverage flags of `run.sh`; `RUSTUP_TOOLCHAIN=1.90.0` works.
