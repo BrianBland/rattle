@@ -604,8 +604,8 @@ def run_linux_in_docker(docker_image: str, jobs: int) -> None:
     print(f"=== Launching native aarch64-linux suite inside Docker ({docker_image}) ===", flush=True)
     inner = (
         "set -eu\n"
-        "WORK=/tmp/rattle-inc-docker-suite\n"
-        "rm -rf \"$WORK\" && mkdir -p \"$WORK\"\n"
+        # Docker --rm discards the container's scratch space even if a test fails.
+        'WORK=$(mktemp -d "${TMPDIR:-/tmp}/rattle-inc.XXXXXXXXXX")\n'
         "cp -a /repo/build/linux-rattle \"$WORK/bin\"\n"
         "cp -a /repo/rattle/library \"$WORK/library\"\n"
         f"python3 /repo/rattle/bootstrap/macos/tests/arm64_incremental/run_tests.py "

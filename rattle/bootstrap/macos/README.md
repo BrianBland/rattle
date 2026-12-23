@@ -6,6 +6,10 @@ pinned in `antt`, and a trusted native xymoxy v0.1.3 compiler with its matching
 `libantt_facade.dylib` beside it. Commands below write to this checkout's
 ignored build directories. They do not install a system compiler.
 
+Run [`check_programs.py`](check_programs.py) only in a checkout you trust.
+It executes `BUILD.bazel` files as Python. Restricting the available builtins
+does not sandbox that code.
+
 ## Build a compiler and run the repository's hello world
 
 Set `SEED` to the absolute path of the existing native Rattle executable.
