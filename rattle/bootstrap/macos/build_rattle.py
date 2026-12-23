@@ -155,6 +155,26 @@ def compile_graph(
     return crates
 
 
+def facade_environment() -> dict[str, str]:
+    """The environment of the facade build: the same bytes from a checkout in any folder.
+
+    The folder of the checkout and the Cargo home are written into panic messages and debug
+    information, so they are mapped to fixed names. `--remap-path-prefix` given through RUSTFLAGS
+    does not change the hash that names a crate's symbols, so it does not change the code.
+    """
+    env = dict(os.environ)
+    cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
+    flags = [
+        f"--remap-path-prefix={REPO_DIR}=/rattle",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+        "-Clink-arg=-Wl,-install_name,@loader_path/libantt_facade.dylib",
+    ]
+    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), *flags]))
+    env["CARGO_INCREMENTAL"] = "0"
+    return env
+
+
 def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
     """Build native Apple Silicon `libantt_facade.dylib` exporting all `rattle_shim_*` symbols."""
     ws = REPO_DIR / "build" / "macos-facade-dylib"
@@ -178,7 +198,8 @@ def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
     shutil.copy2(shims_file, ws / "antt.shims")
 
     # Inner rlib package: `antt-facade` (exposed as `::antt_facade::*` to `antt.shims`!)
-    antt_crates = REPO_DIR / "antt" / "crates"
+    # Through the `antt` link of the workspace, so that the folder of the checkout is in no path of the build.
+    antt_crates = "../antt/crates"
     (facade_pkg / "Cargo.toml").write_text(
         f"""[package]
 name = "antt-facade"
@@ -220,6 +241,8 @@ members = [".", "facade-pkg"]
 [profile.release]
 lto = "thin"
 codegen-units = 4
+debug = 0
+strip = "debuginfo"
 overflow-checks = true
 package.antt-appendvec.debug-assertions = true
 """,
@@ -248,7 +271,7 @@ pub mod shims;
         "--target-dir",
         str(target_dir),
     ]
-    res = subprocess.run(cmd, cwd=REPO_DIR / "antt", capture_output=True, text=True)
+    res = subprocess.run(cmd, cwd=REPO_DIR / "antt", capture_output=True, text=True, env=facade_environment())
     if res.returncode != 0:
         raise RuntimeError(f"cargo build libantt_facade.dylib failed:\n{res.stdout}\n{res.stderr}")
 
@@ -377,6 +400,10 @@ def main() -> None:
     p_stage.add_argument("--dylib", type=Path, default=None)
     p_stage.add_argument("--skip-existing", action="store_true")
 
+    p_facade = sub.add_parser("facade", help="Build only libantt_facade.dylib from an antt.shims file")
+    p_facade.add_argument("shims", type=Path)
+    p_facade.add_argument("out_dylib", type=Path)
+
     p_self = sub.add_parser("self-host", help="Run Stage 2 -> Stage 3 -> Stage 4 fixed-point self-hosting")
     p_self.add_argument("stage1_bootstrap", type=Path)
     p_self.add_argument("-j", "--jobs", type=int, default=8)
@@ -402,6 +429,9 @@ def main() -> None:
             dylib_source=args.dylib.resolve() if args.dylib else None,
             skip_existing=args.skip_existing,
         )
+    elif args.cmd == "facade":
+        build_facade_dylib(args.shims.resolve(), args.out_dylib.resolve())
+
     elif args.cmd == "self-host":
         stage1 = args.stage1_bootstrap.resolve()
         s2_dir = REPO_DIR / "build" / "stage2"
