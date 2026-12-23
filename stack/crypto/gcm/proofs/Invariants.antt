@@ -5,9 +5,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from std.List use ◌++◌
+from std.List use [], ◌++◌
 from std.Path use ◌≡◌
-from Rattle.gcm.crate.given use gcm-impl-Gcm-C-apply_keystream-given, ghash-impl-GHash-update_padded-given
+from Rattle.gcm.crate.given use gcm-impl-Gcm-C-apply_keystream-given, gcm-impl-Gcm-C-tag-given, ghash-impl-GHash-update_padded-given
 from Rattle.gcm.crate.proofs.Stream use Ok, ks
 from Rattle.gcm.specs use ghash_run, xor_bytes, zero_pad
 from native.List use drop, length, take
@@ -38,3 +38,12 @@ gcm-impl-Gcm-C-apply_keystream generics = record {
     × (now.data.old ≡ xor_bytes (take now.i now.args.data.old) (ks (generics.C-BlockCipher.key now.fields_of-self.aes) now.args.nonce.now 2 (now.i / 16))
         ++ xor_bytes (take now.k (drop now.i now.args.data.old)) now.stream ++ drop (now.i + now.k) now.args.data.old);
 }
+
+-- `tag`: the first `j` bytes of the GHASH result are XORed with those of the mask.
+abbrev pub gcm-impl-Gcm-C-tag {𝓁} : (generics : _) → gcm-impl-Gcm-C-tag-given {𝓁, _} generics
+gcm-impl-Gcm-C-tag generics = record {
+  loop-j-measure = λ now. 16 - now.j;
+  loop-j = λ now. (now.j ≤ 16)
+    × (now.tag ≡ ([] ++ xor_bytes (take now.j (drop 0 now.tag-initial)) now.mask) ++ drop (0 + now.j) now.tag-initial);
+}
+

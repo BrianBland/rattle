@@ -4,6 +4,7 @@
 // `END gcm/src/gcm.rt`; gcm.rs's test `proved::text_is_that_of_gcm_rt` checks that. Change both together.
 
 use core::marker::Model;
+use crate::ghash::ghash_of;
 
 /// Bytes in the nonce.
 pub const NONCE_LEN: usize = 12;
@@ -70,6 +71,26 @@ impl<C: BlockCipher> Gcm<C> {
             counter = counter.wrapping_add(4);
             i += 64;
         }
+    }
+
+    /// The tag over the additional data and the ciphertext (section 7.1).
+    #[total]
+    fn tag(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_LEN]
+        requires {
+            (length aad.now < 2 ^ 61) × (length ciphertext.now < 2 ^ 61)
+                × ((self.now C-BlockCipher.key).1 ≡ specs.hash_key ((self.now C-BlockCipher.key).0))
+        }
+        ensures { result ≡ specs.gcm_tag ((self.now C-BlockCipher.key).0) nonce.now aad.now ciphertext.now }
+    {
+        let mut tag = ghash_of(&self.h, aad, ciphertext);
+        let j0 = counter_block(nonce, 1);
+        let mask = self.aes.encrypt_block(&j0);
+        let mut j = 0usize;
+        while j < 16 {
+            tag[j] ^= mask[j];
+            j += 1;
+        }
+        tag
     }
 }
 

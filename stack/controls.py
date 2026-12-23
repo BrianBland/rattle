@@ -5600,7 +5600,7 @@ CONTROLS = [
      "let mut counter = 2u32;", "let mut counter = 1u32;",
      ("the_gcm_spec_test_cases_for_aes_128_and_aes_256", "wycheproof_aes_gcm_valid_cases_are_accepted_and_invalid_ones_refused", "the_counter_goes_on_past_255_blocks_and_every_block_gets_its_own")),
     ("crypto", "crypto/src/gcm.rs",
-     "j0[15] = 1;", "j0[15] = 2;",
+     "let j0 = counter_block(nonce, 1);", "let j0 = counter_block(nonce, 2);",
      ("the_gcm_spec_test_cases_for_aes_128_and_aes_256", "wycheproof_aes_gcm_valid_cases_are_accepted_and_invalid_ones_refused")),
     ("crypto", "crypto/src/ghash.rs",
      "lengths[..8].copy_from_slice(&(aad_len * 8).to_be_bytes());\n        lengths[8..].copy_from_slice(&(text_len * 8).to_be_bytes());", "lengths[..8].copy_from_slice(&(text_len * 8).to_be_bytes());\n        lengths[8..].copy_from_slice(&(aad_len * 8).to_be_bytes());",

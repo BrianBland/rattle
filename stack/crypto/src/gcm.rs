@@ -76,6 +76,19 @@ impl<C: BlockCipher> Gcm<C> {
             i += 64;
         }
     }
+
+    /// The tag over the additional data and the ciphertext (section 7.1).
+    fn tag(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_LEN] {
+        let mut tag = ghash_of(&self.h, aad, ciphertext);
+        let j0 = counter_block(nonce, 1);
+        let mask = self.aes.encrypt_block(&j0);
+        let mut j = 0usize;
+        while j < 16 {
+            tag[j] ^= mask[j];
+            j += 1;
+        }
+        tag
+    }
 }
 
 /// The counter block of the nonce and a counter: `nonce || counter`, the counter as 4 big-endian bytes.
@@ -117,19 +130,6 @@ impl<C: BlockCipher> Gcm<C> {
             return Err(Error::TooLong);
         }
         Ok(())
-    }
-
-    /// The tag over the additional data and the ciphertext (section 7.1).
-    fn tag(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_LEN] {
-        let mut tag = ghash_of(&self.h, aad, ciphertext);
-        let mut j0 = [0u8; 16];
-        j0[..NONCE_LEN].copy_from_slice(nonce);
-        j0[15] = 1;
-        let mask = self.aes.encrypt_block(&j0);
-        for (t, m) in tag.iter_mut().zip(mask.iter()) {
-            *t ^= m;
-        }
-        tag
     }
 
     fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {

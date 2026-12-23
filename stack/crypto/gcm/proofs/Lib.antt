@@ -15,7 +15,7 @@ pub mod Counter
 pub mod Stream
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal, gcm-impl-Gcm-C-apply_keystream-returns-goal, gcm-counter_block-returns-goal, gcm-counter_blocks-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal, gcm-impl-Gcm-C-apply_keystream-returns-goal, gcm-impl-Gcm-C-tag-loop-j-preserved-goal, gcm-counter_block-returns-goal, gcm-counter_blocks-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use ◌≤◌, bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -33,7 +33,7 @@ from Rattle.gcm.crate.proofs.Mul use Q
 from Prim.Native.Nat use bit_xor
 from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from native.List use drop, drop-replicate, get_or, length, length-append, length-drop, length-take_of_le, replicate, take, take-add, take_of_length-le, drop_of_length-le
+from native.List use drop, drop-replicate, get_elem?, set, get_or, length, length-append, length-drop, length-take_of_le, replicate, take, take-add, take_of_length-le, drop_of_length-le
 from std.List use append-nil, List, [], ◌++◌, ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
 from std.Path use transport, ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
@@ -409,3 +409,19 @@ gcm-impl-Gcm-C-apply_keystream-returns generics known =
       ∙ append-nil (xor_bytes d0 (ks key n 2 (i / 16)))
       ∙ sym (gctr-xor key n d0 2 (i / 16) inv.3 (omega (lt, inv.0)))
       ∙ ap (λ kk. gctr kk n 2 d0) (sym ke)
+
+pub gcm-impl-Gcm-C-tag-loop-j-preserved {𝓁} : gcm-impl-Gcm-C-tag-loop-j-preserved-goal {𝓁}
+gcm-impl-Gcm-C-tag-loop-j-preserved generics known =
+    let inv = known.loop-j.invariant in
+    let j : ℕ = known.loop-j.j in
+    let Y : List ℕ = known.ghash_of-tag.result in
+    let e0 : 0 + j ≡ j = omega in
+    let e1 : j + 1 ≡ known.j.result = omega known.j.is in
+    let x = xor-set Y known.encrypt_block-mask.result [] known.loop-j.tag 0 j known.element-tag.value known.element-mask.value
+        refl (omega (known.ghash_of-tag.range-length, known.loop-j-test.is))
+        (omega (known.encrypt_block-mask.range-length, known.loop-j-test.is)) inv.1
+        (ap (λ n. get_elem? known.loop-j.tag n) e0 ∙ known.element-tag.is)
+        (known.element-mask.is) in
+    ( omega (known.loop-j-test.is, known.j.is)
+    , ap (λ n. set known.loop-j.tag n (bit_xor known.element-tag.value known.element-mask.value)) (sym e0) ∙ x
+        ∙ ap (λ n. ([] ++ xor_bytes (take n (drop 0 Y)) known.encrypt_block-mask.result) ++ drop (0 + n) Y) e1 )
