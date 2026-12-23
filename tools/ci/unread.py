@@ -32,8 +32,9 @@ STRING = re.compile(r"\"([^\"\n]*)\"|'([^'\n]*)'")
 # What, outside a string, makes a BUILD file compute a name instead of writing it: a loaded or defined macro, string
 # arithmetic, a comprehension, a select, a call that lists packages, a triple-quoted string. Any of them leaves the file in doubt.
 DOUBT = re.compile(r"[+%]|\b(?:load|def|lambda|for|select|subpackages|native|exec|eval|struct)\b|\.\s*(?:format|join)\b|\*\*")
-# The only words that may stand in a glob's argument besides strings: its parameters and booleans.
-GLOB_ARGUMENT = re.compile(r"(?:\s|,|\[|\]|=|S|\d|True|False|include|exclude|allow_empty|exclude_directories)*")
+# The only words that may stand in a glob's argument besides strings: these parameters and booleans. No `exclude_directories`, and no
+# number, which is how it is given by its place: with 0 a glob also returns folders, and Bazel reads all that is in them.
+GLOB_ARGUMENT = re.compile(r"(?:\s|,|\[|\]|=|S|True|False|include|exclude|allow_empty)*")
 
 
 def _pattern(text):
@@ -96,7 +97,7 @@ def _glob_arguments(code):
 
 def known(build_text):
     """True when the text of the root BUILD file only writes the names it reads, as plain strings: no macro, no arithmetic on
-    strings, no glob whose argument is anything but a list of strings (and `exclude=`, `allow_empty=`)."""
+    strings, no glob whose argument is anything but a list of strings (and `exclude=`, `allow_empty=`), none that may return folders."""
     if build_text is None:
         return False
     code = _code(build_text)
@@ -146,7 +147,7 @@ class Labels:
 
     def _load(self):
         names = set()
-        for line in self._grep("//:[^\"']*", "*.bazel", "*.bzl", "BUILD"):
+        for line in self._grep("//:[^\"']*", "*.bazel", "*.bzl", "BUILD", "*/BUILD"):
             label = line.partition(":")[2][3:]       # after "file:" and "//:"
             if not label.strip():
                 return False                       # `"//:" + name`: any file may be meant
