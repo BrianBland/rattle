@@ -765,6 +765,9 @@ CONTROLS = [
     # a shard that died is not noticed
     ("tools/packages/weekly.py", 'and e["name"] not in have)', 'and e["name"] in have)', "test_weekly",
      ("test_a_package_without_a_row_is_found", "test_the_command_says_one_when_a_shard_is_missing")),
+    # the name of a requirement is used as a path and as an address without a look at it
+    ("tools/packages/crater.py", "            if not isinstance(dep, str) or not NAME.fullmatch(dep):", "            if False:", "test_crater",
+     "test_a_requirement_that_is_not_a_name_is_unmet_and_nothing_is_asked_or_written_for_it"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),

@@ -298,6 +298,9 @@ def fetch(index, out, client, limit=None, log=print):
             if dep == entry["name"] or dep in deps or (dep, want) in seen:
                 continue
             seen.add((dep, want))
+            if not isinstance(dep, str) or not NAME.fullmatch(dep):  # a name of a package file, never a path or an address
+                unmet.append("%s %s" % (dep, want))
+                continue
             try:
                 record = satisfying(source.package(dep), want)
             except (urllib.error.URLError, ValueError, OSError):
