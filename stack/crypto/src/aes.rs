@@ -44,6 +44,8 @@ const fn row_mask(r: usize, from: usize, to: usize) -> u64 {
     mask
 }
 
+use crate::gcm::BlockCipher;
+
 // BEGIN aes/src/aes.rt, without its clauses. The test `proved::text_is_that_of_aes_rt` checks it.
 /// Bit `b` of each of the 64 state bytes, in word `b`.
 type Planes = [u64; 8];
@@ -418,6 +420,17 @@ impl Aes {
             j += 1;
         }
         one
+    }
+}
+
+/// What `Gcm` sees of an `Aes`: the blocks are encrypted under the key that the type invariant names.
+impl BlockCipher for Aes {
+    fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
+        Aes::encrypt_block(self, block)
+    }
+
+    fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
+        Aes::encrypt_blocks(self, input)
     }
 }
 // END aes/src/aes.rt

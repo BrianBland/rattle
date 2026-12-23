@@ -43,7 +43,7 @@ pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
 pub const MAX_AAD: u64 = (1 << 61) - 1;
 
 /// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
-trait BlockCipher {
+pub trait BlockCipher {
     /// One block.
     fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16];
 
@@ -155,16 +155,6 @@ fn counter_blocks(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 64] {
     blocks
 }
 // END gcm/src/gcm.rt
-
-impl BlockCipher for Aes {
-    fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
-        Aes::encrypt_block(self, block)
-    }
-
-    fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
-        Aes::encrypt_blocks(self, input)
-    }
-}
 
 macro_rules! gcm_type {
     ($(#[$doc:meta])* $name:ident, $key_len:expr, $new:ident) => {

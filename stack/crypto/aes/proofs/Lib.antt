@@ -71,6 +71,7 @@ from Rattle.aes.crate.needs use aes-impl-Aes-encrypt_blocks-cipher_planes-requir
 from Rattle.aes.crate.proofs.Cipher use eb-one, ecb-ok, enc-block
 from Rattle.aes.specs use pcipher
 from Rattle.aes.crate.needs use aes-impl-Aes-encrypt_block-loop-i-init-goal, aes-impl-Aes-encrypt_block-loop-i-preserved-goal, aes-impl-Aes-encrypt_block-loop-j-init-goal, aes-impl-Aes-encrypt_block-loop-j-preserved-goal, aes-impl-Aes-encrypt_block-returns-goal
+from Rattle.aes.crate.needs use aes-impl-BlockCipher-for-Aes-encrypt_block-returns-goal, aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns-goal
 
 pub aes-gf_mul-loop-t-init {𝓁} : aes-gf_mul-loop-t-init-goal {𝓁}
 aes-gf_mul-loop-t-init known = (omega, sym (zeros-rep 15))
@@ -886,3 +887,10 @@ aes-impl-Aes-encrypt_block-returns known =
     eb-one known.args.self.now known.loop-i.input known.args.block.now known.encrypt_blocks-out.result known.loop-j.one known.ranges-loop-i.input-length E.0 E.1 E.2 E.3 E.4
       (λ k hk. invi.1 k (omega (known.loop-i-test.is, hk))) known.ranges.block-length known.ranges-loop-j.one-length
       (λ k hk. invj.1 k (omega (known.loop-j-test.is, hk)))
+
+
+pub aes-impl-BlockCipher-for-Aes-encrypt_block-returns {𝓁} : aes-impl-BlockCipher-for-Aes-encrypt_block-returns-goal {𝓁}
+aes-impl-BlockCipher-for-Aes-encrypt_block-returns known = known.encrypt_block.ensures.value
+
+pub aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns {𝓁} : aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns-goal {𝓁}
+aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns known = known.encrypt_blocks.ensures.value
