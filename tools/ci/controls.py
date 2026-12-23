@@ -584,9 +584,24 @@ CONTROLS = [
                             "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     (CI + "workflow_rules.py", '        if not re.search(r"^\\s*(?:-\\s+)?shell:', '        if False and not re.search(r"^\\s*(?:-\\s+)?shell:',
      "test_workflow_rules", "test_a_run_step_without_a_shell_is_refused"),
+    # --- model_declaration.py: the label of the field and the line that a refusal shows
+    # only the label `Model(s):` is read, so a box with `Model:` is taken for one that is not ticked
+    (".github/scripts/model_declaration.py", 'Models?(?:\\(s\\))?\\s*\\**\\s*:', 'Model\\(s\\)\\s*\\**\\s*:',
+     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read")),
+    # a label in capitals is not read
+    (".github/scripts/model_declaration.py", "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\", re.I)",
+     "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\")",
+     "test_model_declaration", "test_every_form_of_the_label_is_read"),
+    # the refusal shows an example and not the models of the commits
+    (".github/scripts/model_declaration.py", 'named = ", ".join(dict.fromkeys(models)) or EXAMPLE.split(" or ")[0]',
+     'named = EXAMPLE.split(" or ")[0]', "test_model_declaration",
+     ("test_a_ticked_box_with_no_label_is_refused_and_shows_the_line", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy")),
+    # a declaration that is refused does not come with the line to write
+    (".github/scripts/model_declaration.py", "    return found + ([hint(models)] if found else [])", "    return found",
+     "test_model_declaration", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy"),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
 
 
 

@@ -9,6 +9,7 @@ A declaration is `Harness (model-with-version)`, for example
 It judges two things:
   - The PR description: when the "An LLM helped" box is ticked, the Model(s)
     text on that line must hold at least one declaration, and only declarations.
+    The label may be `Model(s):`, `Models:` or `Model:`, in any case, with or without bold.
   - Each commit of the PR made on or after CUTOFF: every `Assisted-by:` trailer
     is a declaration, and a commit with a `Co-authored-by:` from an AI address
     also carries an `Assisted-by:` declaration. A commit with an AI trailer needs
@@ -31,6 +32,18 @@ VAGUE = {"auto", "latest", "default", "unknown", "any", "best", "max", "fast", "
 AI_MAIL = re.compile(r"<[^>]*(anthropic\.com|openai\.com|cursor\.(com|sh)|copilot|codeium|windsurf|"
                      r"antigravity|gemini|google-labs|devin|aider|cognition)[^>]*>", re.I)
 EXAMPLE = "Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon)"
+TICKED = re.compile(r"^\s*[-*]\s*\[[xX]\]\s*An LLM helped\b(.*)$", re.M | re.I)
+LABEL = re.compile(r"^[\s.:,;-]*\**\s*Models?(?:\(s\))?\s*\**\s*:\s*\**", re.I)
+
+
+def wanted_line(models=()):
+    """The line to paste into the PR description, with the models of the commits' Assisted-by trailers when there are any."""
+    named = ", ".join(dict.fromkeys(models)) or EXAMPLE.split(" or ")[0]
+    return f"- [x] An LLM helped. Model(s): {named} and what it did: code, tests, docs"
+
+
+def hint(models=()):
+    return f"write the line `{wanted_line(models)}`"
 
 
 def declaration_problem(text):
@@ -55,15 +68,19 @@ def split_declarations(text):
     return [p for p in re.split(r"\s*(?:,|;|\band\b|\s\+\s)\s*(?![^()]*\))", text) if p.strip()]
 
 
-def body_problems(body):
+def body_problems(body, models=()):
     body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
-    m = re.search(r"^\s*[-*]\s*\[[xX]\]\s*An LLM helped\.\s*Model\(s\):(.*)$", body, flags=re.M)
+    m = TICKED.search(body)
     if not m:
         return None  # The box is not ticked.
-    field = re.split(r"\band what it did\b", m.group(1), maxsplit=1, flags=re.I)[0].strip()
+    label = LABEL.match(m.group(1))
+    if not label:
+        return [f"the PR ticks 'An LLM helped' but has no `Model(s):` field: {hint(models)}"]
+    field = re.split(r"\band what it did\b", m.group(1)[label.end():], maxsplit=1, flags=re.I)[0].strip()
     if not field:
-        return [f"the PR ticks 'An LLM helped' but names no model: write Harness (model), e.g. {EXAMPLE}"]
-    return [f"PR description: {p}" for d in split_declarations(field) if (p := declaration_problem(d))]
+        return [f"the PR ticks 'An LLM helped' but names no model: {hint(models)}"]
+    found = [f"PR description: {p}" for d in split_declarations(field) if (p := declaration_problem(d))]
+    return found + ([hint(models)] if found else [])
 
 
 def trailers(message, key):
@@ -93,16 +110,17 @@ def commits(base, head, cwd=ROOT):
 
 
 def problems(body, log):
-    out, used_ai = [], False
+    out, used_ai, models = [], False, []
     for sha, date, message in log:
         if date < CUTOFF:
             continue
         found, ai = commit_problems(sha, date, message)
         out += found
         used_ai |= ai
-    declared = body_problems(body)
+        models += [v.strip().rstrip(".;,") for v in trailers(message, "Assisted-by") if not declaration_problem(v)]
+    declared = body_problems(body, models)
     if declared is None and used_ai:
-        out.append("commits carry an AI trailer, but the PR does not tick 'An LLM helped' with Harness (model)")
+        out.append(f"commits carry an AI trailer, but the PR does not tick 'An LLM helped' with Harness (model): {hint(models)}")
     return out + (declared or [])
 
 
