@@ -10,7 +10,7 @@ Each target is built twice, each time with a new output volume and a new product
 | bob | `//:bob` | 0, 0 | 17, 18 | 1.1 GiB | 1.17 MB | yes | `49a6dd26898f` |
 | bob | `//:bob_proved` | 0, 0 | 540, 691 | 8.9 GiB | 1.59 MB | yes | `49a6dd26898f` |
 
-The run of this table: preview 2 as it was published (`rattle-x86_64-linux.tar.xz`), the whole list, on a machine that did other work beside it. So the seconds are rough, and the rest isn't.
+The run of this table: preview 2 as it was published (`rattle-x86_64-linux.tar.xz`), before Cascabel joined the list, on a machine that did other work beside it. So the seconds are rough, and the rest isn't.
 
 "Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether the two products of one target have the same SHA-256. The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
 
@@ -19,6 +19,9 @@ The run of this table: preview 2 as it was published (`rattle-x86_64-linux.tar.x
 | project | what it does | how it is checked |
 |---|---|---|
 | [Bob](https://github.com/Bndrwe/bob) | A 3D modeling, lighting and rendering engine for AI agents | Proved in part: its `BUILD.bazel` says that `//:bob_proved` proves every operator, index and float operation in `src/` safe, and the contracts of its `kernel`. The release binary `//:bob` is built with the proofs skipped |
+| [Cascabel](https://github.com/jsl/cascabel) by [Justin Leitgeb](https://github.com/jsl) | A web framework for Rattle | At the project's own compiler pin the [core contracts are proved](https://github.com/jsl/cascabel/blob/9c306294f909b70a8d8f114bd432158e3522557f/core/PROOF-STATUS.md). The notes app has a self-check that the partner build does not run. The server is experimental and has no whole-server proof. |
+
+[Cascabel's listing](https://github.com/rattle-foundation/rattle/issues/327) adds two targets for the next run. The `module` layout overrides the project's Rattle module with the release checkout during fetch, build and product lookup. For a target with several outputs, such as the core library, the byte comparison covers only the first file from `bazel cquery --output=files`. The build still checks the whole target.
 
 "Proved" means that AnTT checks a stated property, and only that property; "tested" means that tests run it; "experiment" means that its author does not offer it for use yet. The words about a project are about the pinned commit.
 
