@@ -1,42 +1,46 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Plants three bugs in the model, one at a time, and requires compare.py to find each.
+"""Plants four bugs in the model, one at a time, and requires compare.py to find each.
 
     plant.py [compare.py options, e.g. --cc CC --emulator CMD]
 
 A comparison that has never failed has not shown that it can. Each bug is one edit to
-`A64/Exec.lean` in a throwaway copy of the model, which is built and run through
+a file of `A64/` in a throwaway copy of the model, which is built and run through
 compare.py with the seed and counts below. The edit must make compare.py exit with 1 and
-print a difference in one of the forms the bug can reach. Exit status 0 when all three
+print a difference in one of the forms the bug can reach. Exit status 0 when all four
 are found, 1 when one is not."""
 import os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.dirname(HERE)
+# what the bug is, the file of A64/ that holds it, the text, its replacement, the forms that can show it
 BUGS = [
     ("the carry flag of ADDS and SUBS misses a sum of exactly 2^64",
-     "c := a.toNat + b.toNat + cin ≥ 2 ^ 64,", "c := a.toNat + b.toNat + cin > 2 ^ 64,",
+     "Exec.lean", "c := a.toNat + b.toNat + cin ≥ 2 ^ 64,", "c := a.toNat + b.toNat + cin > 2 ^ 64,",
      {"adds_imm", "adds_reg", "adds_ext", "subs_imm", "subs_reg", "subs_ext"}),
     ("B.GE and B.LT test N = V the wrong way round",
-     "| 5 => f.n == f.v ", "| 5 => f.n != f.v ",
+     "Exec.lean", "| 5 => f.n == f.v ", "| 5 => f.n != f.v ",
      {"b_cond"}),
     ("SXTW in an extended register is a zero extension",
-     "| 6 => (w.setWidth 32).signExtend 64", "| 6 => (w.setWidth 32).setWidth 64",
+     "Exec.lean", "| 6 => (w.setWidth 32).signExtend 64", "| 6 => (w.setWidth 32).setWidth 64",
      {"add_ext", "adds_ext", "sub_ext", "subs_ext"}),
+    ("LDR keeps only the low 8 bits of its 12-bit offset",
+     "Decode.lean", "some (.ldr rt rn (f 21 10))", "some (.ldr rt rn (f 17 10))",
+     {"ldr"}),
 ]
 
 
 def main():
     found = 0
-    for name, old, new, forms in BUGS:
+    for name, source, old, new, forms in BUGS:
         with tempfile.TemporaryDirectory() as t:
             copy = os.path.join(t, "arm64-model")
             shutil.copytree(MODEL, copy, ignore=shutil.ignore_patterns(".lake", "__pycache__"))
-            exec_lean = os.path.join(copy, "A64", "Exec.lean")
-            text = open(exec_lean, encoding="utf-8").read()
-            assert text.count(old) == 1, f"the bug `{old}` is not in Exec.lean exactly once"
-            open(exec_lean, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
+            path = os.path.join(copy, "A64", source)
+            text = open(path, encoding="utf-8").read()
+            assert text.count(old) == 1, f"the bug `{old}` is not in {source} exactly once"
+            open(path, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
             b = subprocess.run(["lake", "build", "a64-oracle"], cwd=copy, capture_output=True, text=True)
             if b.returncode:
                 sys.exit("the planted model did not build:\n" + b.stdout[-2000:] + b.stderr[-2000:])

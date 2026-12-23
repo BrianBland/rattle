@@ -178,7 +178,7 @@ def load_store(mnemonic, base):
         x = blank()
         rt, rn = rnd.choice(ANY), rnd.choice(USABLE)  # 31 as the base is SP, whose memory the model does not have
         at = rnd.choice([0, 8, 16, 248, rnd.randrange(249), rnd.randrange(31) * 8])  # also unaligned
-        off = rnd.randrange(at // 8 + 1) * 8 if rnd.random() < .7 else 0
+        off = rnd.choice([0, 1, 4095, 2048, rnd.randrange(4096)]) * 8  # the base may lie before the data, as in pair()
         x[rn] = f"D+{at - off}"
         return Case(mnemonic, base | off // 8 << 10 | rn << 5 | rt, f"{mnemonic} {xr(rt)}, [{xr(rn)}, #{off}]", x, rnd.randrange(16))
     return make
@@ -297,7 +297,7 @@ def build_cpu(cc, workdir):
     cmd += ["-o", out, os.path.join(HERE, "cpu.c")]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
-        sys.exit("cpu.c did not build:\n" + " ".join(cmd) + "\n" + r.stderr[-3000:])
+        raise HarnessError("cpu.c did not build:\n" + " ".join(cmd) + "\n" + r.stderr[-3000:])
     return out
 
 
@@ -318,7 +318,9 @@ def main():
     names = a.form or list(FORMS)
     for n in names:
         if n not in FORMS:
-            sys.exit(f"no form {n}; --list shows them")
+            raise HarnessError(f"no form {n}; --list shows them")
+    if not os.access(a.oracle, os.X_OK):
+        raise HarnessError(f"there is no model executable at {a.oracle}: lake build a64-oracle")
     rnd.seed(a.seed)
     cases = []
     for n in names:
@@ -394,5 +396,13 @@ def main():
     return 1 if bad else 0
 
 
+class HarnessError(Exception):
+    """The harness itself failed (not a case): exit status 2."""
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except HarnessError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)

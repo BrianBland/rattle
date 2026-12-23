@@ -10,7 +10,7 @@ states after. Issue #136. Where the code comes from: `NOTICE`.
     lake build a64-oracle                          # in arm64-model/
     python3 oracle/compare.py                      # 200 cases per form, seed 1
     python3 oracle/compare.py --form adds_ext --count 5000 --seed 7
-    python3 oracle/plant.py                        # three planted bugs, all must be found
+    python3 oracle/plant.py                        # four planted bugs, all must be found
 
 Run it on a machine whose processor is ARM64: Linux (`cc` builds `cpu.c`
 against `linux/libkern/OSCacheControl.h`, which stands in for the Mac header
@@ -36,7 +36,7 @@ forms; the count per form is printed after each run.
 | `add`, `adds`, `sub`, `subs` as `_imm`, `_reg`, `_ext` | Rn = 31 is SP in `_imm` and `_ext`; Rd = 31 is XZR where NZCV is set (`cmp`, `cmn`), and SP, which cannot be run, where it is not |
 | `and`, `orr`, `eor`, `ands` as `_reg`, `_imm` | LSL only; bitmask immediates that name a mask |
 | `movz`, `movk` | all four halfwords |
-| `ldr`, `str` | unsigned offset, 64-bit, aligned or not |
+| `ldr`, `str` | unsigned offset, 64-bit, aligned or not; the offset takes any of the 4096 values of `imm12`, the base lies before the data |
 | `ldp`, `stp` as `_post`, `_off`, `_pre` | writeback in the two indexed forms |
 | `b`, `bl`, `ret` | only the target is seen: `cpu.c` does not report X30 |
 | `b_cond`, `cbz`, `cbnz`, `tbz`, `tbnz` | taken and not taken, all sixteen conditions |
@@ -46,6 +46,13 @@ SP: `cpu.c` has no SP of its own, so every case that reads SP (`add x0, sp,
 instruction first and hands to the model. Nothing here writes SP, and no
 load or store uses it as its base: either would change the stack that
 `cpu.c` returns through.
+
+Branch distances are -200 to 200 instructions, because `cpu.c` has 512 slots of
+code and a branch must land in one. The higher bits of `imm14` (`tbz`, `tbnz`),
+`imm19` (`b.cond`, `cbz`, `cbnz`) and `imm26` (`b`, `bl`) are therefore only
+seen as copies of the sign: a bug in a high bit of one of these fields,
+which shows only for a far branch, is not found here. (Found in review by
+PrivacyOnion.)
 
 Not compared: 32-bit forms, shifts other than LSL, the inverted logical forms,
 other loads and stores, vectors, floating point, and sequences of more than
