@@ -1090,3 +1090,7 @@ files:
   - {"path": "antt/crates/antt-tree/tests/tree.rs", "change": "edited", "why": "Test that no other byte decodes as a bool (anthropics/rattle#1623)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "A section for people who come from Rust: where Cargo.toml, crates.io, cargo test, overflow checks and contract syntax differ in the first hour"}
   - {"path": "rattle/library/core/src/iter/until.rt", "change": "edited", "why": "A `None` that ends a `collect` or a `sum` drops the source before what was made, as Rust does, where the whole iterator is consumed"}
+  - {"path": "antt/crates/antt-elab/src/tests/words.rs", "change": "edited", "why": "Exercise instance and instances after spaces, qualified names and similar suffixes"}
+  - {"path": "antt/tools/words/words.json", "change": "edited", "why": "Record the lexer readings of those six instance examples"}
+  - {"path": "antt/tools/antt_words.py", "change": "edited", "why": "Match a whole let or pub before an instance keyword even across extra spaces"}
+  - {"path": "antt/editors/antt.tmLanguage.json", "change": "edited", "why": "Regenerate the TextMate rules for instance and instances"}
