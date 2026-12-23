@@ -16,7 +16,19 @@ Each command and each output below was run on a clean Ubuntu 24.04 with no netwo
 
 Windows can compile and run Rattle, but it cannot prove yet. [The last section](#on-windows) says what to do there.
 
-## 1. Unpack the download
+## 1. Install Rattle
+
+The quick way is one line. It downloads the release, checks its sha256, unpacks it in `~/.rattle` and puts it on your `PATH` in new terminals. It needs no root. Run the second line in the terminal that you have open, so that it finds Rattle too:
+
+```console
+$ curl -fsSL https://rattle-foundation.github.io/install.sh | sh
+$ . ~/.rattle/env
+$ cargo-rattle --version
+```
+
+If it stops with a message about Python, install Python 3.11 or later (on Ubuntu 24.04, `sudo apt install python3`) and run it again. With that done, go on at [section 2](#2-make-a-program-and-run-it). The rest of this section does by hand what the script does, and you can skip it.
+
+### By hand
 
 Download `rattle-x86_64-linux.tar.xz` from the [release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2) of the preview, together with `SHA256SUMS`. That file lists the sha256 checksum of the archive. Compute yours and compare the two:
 
@@ -43,7 +55,7 @@ The folder holds the compiler `rattle`, its standard library `std/`, the proof k
 
 ## 2. Make a program and run it
 
-Without Cargo, leave out the space: where this page says `cargo rattle new hello`, type `cargo-rattle new hello`. It is the same program, in every command.
+Without Cargo, leave out the space: where this page says `cargo rattle new hello`, type `cargo-rattle new hello`. It is the same program, in every command. The installer does not install Cargo, so after it you most likely have to type `cargo-rattle`: `cargo rattle` answers `cargo: command not found`.
 
 ```console
 $ cargo rattle new hello
