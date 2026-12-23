@@ -36,11 +36,39 @@ class Only(test_prove.ProveBase):
         (self.mine / "precious.txt").unlink()
         (self.mine / "sub/p2.txt").unlink()
         (self.mine / "sub").rmdir()
-        write(self.mine / "debug/x", "1")
+        write(self.mine / "debug/.fingerprint/x", "1")
         write(self.mine / "prove/record.json", "{}")
+        write(self.mine / "prove.lock", "")
+        (self.mine / "release").mkdir()  # an empty folder may go
         status, out, err = self.run_in(self.folder, "clean", "--target-dir", str(self.mine))
         self.assertEqual(status, 0, out + err)
         self.assertFalse((self.mine / "debug").exists())
+
+    def test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted(self):
+        for name in ("(only)", "(beside ours)"):
+            with self.subTest(name):
+                (self.mine / "precious.txt").unlink(missing_ok=True)
+                write(self.mine / "debug/mine.txt", "mine")
+                if name == "(beside ours)":
+                    write(self.mine / "release/.fingerprint/x", "1")
+                status, out, err = self.run_in(self.folder, "clean", "--target-dir", str(self.mine))
+                self.assertEqual(status, 1, out + err)
+                self.assertIn("debug", err)
+                self.assertEqual((self.mine / "debug/mine.txt").read_text(), "mine", err)
+                self.assertTrue((self.mine / "release/.fingerprint/x").exists() or name == "(only)", err)
+
+    def test_what_every_release_writes_has_the_sign(self):
+        """preview 1 to 3 write `.fingerprint` in check, debug and release, and record.json in prove."""
+        for name in ("check", "debug", "release"):
+            write(self.mine / name / ".fingerprint/a", "1")
+            write(self.mine / name / "a", "1")
+        write(self.mine / "prove/in/a/x", "1")
+        write(self.mine / "prove/crates/a/x", "1")
+        (self.mine / "precious.txt").unlink()
+        (self.mine / "sub/p2.txt").unlink()
+        (self.mine / "sub").rmdir()
+        status, out, err = self.run_in(self.folder, "clean", "--target-dir", str(self.mine))
+        self.assertEqual(status, 0, out + err)
 
     def test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing(self):
         write(self.mine / "release/precious.txt", "mine")

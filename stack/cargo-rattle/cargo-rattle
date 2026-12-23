@@ -6346,10 +6346,38 @@ def target_dir(project, args, check=True):
 
 
 # What `cargo rattle` makes at the top of a target folder, and in `target/prove`. A folder that the person named
-# with --target-dir is theirs until it holds only these: a command that deletes it first looks.
-_TARGET_NAMES = frozenset(("check", "debug", "release", "prove", "prove.lock", "watch", "watch.lock", "rattle-try",
-                           "CACHEDIR.TAG", ".rustc_info.json"))
+# with --target-dir is theirs until it holds only these, and each folder of ours holds what we always write into it
+# (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates` or `in` for a proof.
+_TARGET_SIGNS = {"check": (".fingerprint",), "debug": (".fingerprint",), "release": (".fingerprint",),
+                 "prove": ("record.json", "crates", "in")}
+_TARGET_FILES = frozenset(("prove.lock", "watch.lock"))
 _PROVE_FOLDER_NAMES = frozenset(("bin", "crates", "in", "recheck", "record.json", "record.json.tmp"))
+
+
+def refuse_foreign_target(folder, what, only=None):
+    """Stop (a `die`) unless every entry of FOLDER is one that cargo-rattle makes, and each of its folders has the
+    sign of ours (an empty one may go). ONLY names the one folder that is about to be deleted (`release`)."""
+    try:
+        names = sorted(os.listdir(folder))
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as e:
+        die("%s cannot be read, so `%s` does not know whether it is its own: %s" % (folder, what, e))
+    for name in names:
+        if only is not None and name != only:
+            continue
+        path = os.path.join(folder, name)
+        ours = False
+        if os.path.islink(path):
+            ours = name in _TARGET_SIGNS
+        elif name in _TARGET_FILES:
+            ours = os.path.isfile(path)
+        elif name in _TARGET_SIGNS and os.path.isdir(path):
+            inside = os.listdir(path)
+            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])
+        if not ours:
+            die("`%s` would delete %s, which holds %s that cargo-rattle did not make. Name another folder with "
+                "--target-dir, or remove the folder yourself if it is yours to remove" % (what, folder, q(name)))
 
 
 def refuse_foreign_folder(folder, allowed, what):
@@ -11667,11 +11695,10 @@ def cmd_clean(args):
     target = target_dir(project, args, check=False)
     doomed = target / "release" if args.release else target
     if getattr(args, "target_dir", None) and doomed.is_dir() and not is_link(doomed):
-        if args.release:  # a folder `release` of ours has the compiler's `.fingerprint` folder
-            if not (doomed / ".fingerprint").is_dir():
-                refuse_foreign_folder(doomed, frozenset(), "cargo rattle clean --release")
+        if args.release:  # `doomed` is the folder `release`: the sign is inside it
+            refuse_foreign_target(doomed.parent, "cargo rattle clean --release", only="release")
         else:
-            refuse_foreign_folder(doomed, _TARGET_NAMES, "cargo rattle clean")
+            refuse_foreign_target(doomed, "cargo rattle clean")
     # What is above the folder to remove must not be a link: the delete would go where it leads. The
     # folder itself may be one, and then only the link is removed.
     guard(project, doomed.parent)
