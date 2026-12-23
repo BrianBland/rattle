@@ -79,6 +79,12 @@ class Sentence(unittest.TestCase):
         ):
             self.assertEqual(M.body_problems(line(text)), [], text)
 
+    def test_what_it_did_ends_the_part_that_is_read_with_or_without_and(self):
+        for words in ("and what it did:", ", what it did:", ". What it did:", "; WHAT IT DID", " -\nwhat it did:"):
+            text = f"Model(s): Claude Code (claude-opus-5-5){words} Sonnet, Codex, max, and the parser (auto)"
+            self.assertEqual(M.body_problems(line(text)), [], words)
+            self.assertTrue(M.body_problems(line(f"Model(s): Codex {words} (claude-opus-5-5)")), words)
+
     def test_a_list_in_one_parenthesis_passes(self):
         self.assertEqual(M.body_problems(line("Model(s): Claude Code (claude-sonnet-5-5, claude-opus-5-6) and what it did: docs")), [])
         self.assertEqual(M.read_field("opencode (deepseek-v4.1-flash-free), Mistral Vibe (mistral-5-0-nano), Claude Code (Claude Sonnet 5.5)")[0],

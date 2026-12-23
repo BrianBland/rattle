@@ -1046,11 +1046,16 @@ CONTROLS = [
      "test_model_declaration", ("test_the_refusal_shows_the_models_of_the_commits_ready_to_copy",
                                          "test_what_is_refused_stays_refused")),
     # the words `and what it did` do not end the text that is read, so what was done can be refused
-    ('.github/scripts/model_declaration.py', '    field = re.split(r"\\band\\s+what\\s+it\\s+did\\b", field, maxsplit=1, flags=re.I)[0]\n', '',
-     "test_model_declaration", "test_only_what_stands_before_and_what_it_did_is_read"),
+    ('.github/scripts/model_declaration.py', '    field = re.split(r"\\b(?:and\\s+)?what\\s+it\\s+did\\b", field, maxsplit=1, flags=re.I)[0]\n', '',
+     "test_model_declaration", ("test_only_what_stands_before_and_what_it_did_is_read",
+                                "test_what_it_did_ends_the_part_that_is_read_with_or_without_and")),
+    # the words are found only with an `and` in front
+    ('.github/scripts/model_declaration.py', '(?:and\\s+)?what', 'and\\s+what',
+     "test_model_declaration", "test_what_it_did_ends_the_part_that_is_read_with_or_without_and"),
     # the words `and what it did` are found in lower case only
     ('.github/scripts/model_declaration.py', 'field, maxsplit=1, flags=re.I)[0]', 'field, maxsplit=1)[0]',
-     "test_model_declaration", "test_only_what_stands_before_and_what_it_did_is_read"),
+     "test_model_declaration", ("test_only_what_stands_before_and_what_it_did_is_read",
+                                "test_what_it_did_ends_the_part_that_is_read_with_or_without_and")),
     # the field takes what the trailer check refuses
     ('.github/scripts/model_declaration.py', '            if problem is None:', '            if True:',
      "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
