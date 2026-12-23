@@ -1341,18 +1341,18 @@ files:
   - {"path": "rattle/library/third_party/wyhash/core/src/hash/fold.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/logic/semantics/ieee/tests/src/Lib.antt", "change": "edited", "why": "Name the two new test modules, Extra and TestFloat (vectors of Berkeley TestFloat checked against the float model)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237); each collection's own `extend` says what it adds (#17)"}
-  - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need; a contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need; a contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); each collection's own `extend` says what it adds (#17)"}
-  - {"path": "rattle/library/third_party/rust/core/src/iter/order.rt", "change": "edited", "why": "`next_if_map` and `next_if_map_mut` (#881); `next_if_map` and `next_if_map_mut` say what they give and leave (#17)"}
-  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "what `next_if_map` promises (#881); what `extend` and `is_sorted_by` say (#17)"}
-  - {"path": "rattle/library/core/proofs/Invariants/Iter.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/src/iter/order.rt", "change": "edited", "why": "`next_if_map` and `next_if_map_mut` (#881); `next_if_map` and `next_if_map_mut` say what they give and leave (#17); `nth` and `nth_back` call the source as rustc's do (#17)"}
+  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "what `next_if_map` promises (#881); what `extend` and `is_sorted_by` say (#17); which adapters pass `count`, `last` and `nth` on (#17)"}
+  - {"path": "rattle/library/core/proofs/Invariants/Iter.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences/Array.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
-  - {"path": "rattle/library/core/proofs/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
-  - {"path": "rattle/library/core/specs/Lemmas/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/proofs/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
+  - {"path": "rattle/library/core/specs/Lemmas/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/core/specs/Lib.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/core/src/array/iter.rt", "change": "edited", "why": "`as_slice` and `as_mut_slice` of an array's iterator say what they lend (#17)"}
-  - {"path": "rattle/library/core/src/iter.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/iter.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
   - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/core/src/slice/sortedness.rt", "change": "edited", "why": "`is_sorted_by` and `is_sorted_by_key` say what they return (#17)"}
   - {"path": "rattle/library/std/proofs/Collections.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
@@ -1376,3 +1376,11 @@ files:
   - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`is_in_use` goes by `Version`, so an unproved build of plain Rattle keeps the library's own comparisons."}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`second_versions_test`: each method that the library has in two versions compiles in plain Rattle, with the checks at run time and without."}
   - {"path": "rattle/library/core/src/option/edit.rt", "change": "edited", "why": "`take_if` says what it takes and what it leaves (#17)"}
+  - {"path": "rattle/library/core/proofs/Traits/Jumping.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
+  - {"path": "rattle/library/core/proofs/Traits/Skipping.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
+  - {"path": "rattle/library/core/specs/Allows.antt", "change": "edited", "why": "Adapters ask their source for `count`, `last` and `nth` in the order of rustc's calls (#17)"}
+  - {"path": "rattle/library/core/specs/Lemmas/Traits/Listing.antt", "change": "edited", "why": "A lemma from `last` to the list (#17)"}
+  - {"path": "rattle/library/core/specs/Lemmas/Traits/Listing/Results.antt", "change": "edited", "why": "A lemma from `last` to the list (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/src/iter/counting.rt", "change": "edited", "why": "`nth` and `nth_back` call the source as rustc's do (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/src/iter/ending.rt", "change": "edited", "why": "`nth` and `nth_back` call the source as rustc's do (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/src/iter/joining.rt", "change": "edited", "why": "`nth` and `nth_back` call the source as rustc's do (#17)"}

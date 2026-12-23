@@ -35,6 +35,24 @@ impl<T, A: Iterator<Item = T> + Drop, B: Iterator<Item = T>> Iterator for Chain<
         }
     }
 
+    /// It walks the first iterator by `next`, and then the second one's `nth` takes over.
+    fn nth(&mut self, index: usize) -> Option<T>
+    where
+        T: Drop,
+    {
+        let mut left = index;
+        while let Some(item) = next_or_clear(&mut self.first) {
+            if left == 0 {
+                return Some(item);
+            }
+            left -= 1;
+        }
+        match &mut self.second {
+            Some(second) => B::nth(second, left),
+            None => None,
+        }
+    }
+
     fn size_hint(&self) -> (usize, Option<usize>) {
         hints::sum(hints::of_slot(&self.first), hints::of_slot(&self.second))
     }
@@ -59,6 +77,23 @@ where
         }
         match &mut self.first {
             Some(first) => A::next_back(first),
+            None => None,
+        }
+    }
+
+    fn nth_back(&mut self, index: usize) -> Option<T>
+    where
+        T: Drop,
+    {
+        let mut left = index;
+        while let Some(item) = next_back_or_clear(&mut self.second) {
+            if left == 0 {
+                return Some(item);
+            }
+            left -= 1;
+        }
+        match &mut self.first {
+            Some(first) => A::nth_back(first, left),
             None => None,
         }
     }
