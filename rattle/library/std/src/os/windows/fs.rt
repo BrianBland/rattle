@@ -1,0 +1,73 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `std::os::windows::fs`: what Rust's `std` has for files on Windows only. `MetadataExt`, `OpenOptionsExt` and
+//! `FileTypeExt` are not here yet.
+
+use crate::fs::{AsPath, File};
+use crate::io::{self, Error, Seek, SeekFrom};
+use crate::os::unix::fs::FileExt as At;
+use crate::os::windows::dirs::links::symlink_of_kind;
+
+/// A read or a write at an offset. Unlike `read_at` and `write_at` of Unix, these move the file's position, to the end of
+/// what was read or written.
+pub trait FileExt {
+    #[unconfined]
+    fn seek_read(&self, buffer: &mut [u8], offset: u64) -> io::Result<usize>;
+
+    #[unconfined]
+    fn seek_write(&self, bytes: &[u8], offset: u64) -> io::Result<usize>;
+}
+
+impl FileExt for File {
+    #[partial]
+    #[unconfined]
+    fn seek_read(&self, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+        let count = At::read_at(self, buffer, offset)?;
+        move_to(self, offset, count)
+    }
+
+    #[partial]
+    #[unconfined]
+    fn seek_write(&self, bytes: &[u8], offset: u64) -> io::Result<usize> {
+        let count = At::write_at(self, bytes, offset)?;
+        move_to(self, offset, count)
+    }
+}
+
+/// Windows moves the position itself, and leaves it where nothing was read.
+#[partial]
+#[unconfined]
+fn move_to(mut file: &File, offset: u64, count: usize) -> io::Result<usize> {
+    if count > 0 {
+        file.seek(SeekFrom::Start(offset + count as u64))?;
+    }
+    Ok(count)
+}
+
+/// Makes `link` a symbolic link to the file `original`. Windows has another kind of link for a directory
+/// (`symlink_dir`), and doesn't follow one of the wrong kind. Neither call looks whether `original` is there.
+///
+/// Needs Developer Mode or the right to make symbolic links, or the answer is `PermissionDenied`.
+#[partial]
+#[unconfined]
+pub fn symlink_file<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io::Result<()> {
+    make(original, link, false)
+}
+
+/// Makes `link` a symbolic link to the directory `original`. See `symlink_file`.
+#[partial]
+#[unconfined]
+pub fn symlink_dir<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q) -> io::Result<()> {
+    make(original, link, true)
+}
+
+#[partial]
+#[unconfined]
+fn make<P: AsPath + Drop, Q: AsPath + Drop>(original: P, link: Q, is_directory: bool) -> io::Result<()> {
+    let (text, name) = (original.as_ref().as_os_str(), link.as_ref().as_os_str());
+    match symlink_of_kind(text.as_encoded_bytes(), name.as_encoded_bytes(), is_directory) {
+        0 => Ok(()),
+        answer => Err(Error::from_raw_os_error(-answer as i32)),
+    }
+}
