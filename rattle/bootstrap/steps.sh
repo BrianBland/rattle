@@ -40,8 +40,8 @@ dependencies() {
 # Read the build files within one awk process instead of forking once per edge list.
 crates() {
   CRATE_DEP_PREFIX=$crate_dep_prefix CRATE_TARGET=${TARGET:-} awk -v root="$1" '
-    # The same list as the shell function of this name.
-    function dependencies(crate, edges,    folder, file, n, rc, line) {
+    # The same list as the shell function of this name (tools/ci/test_bootstrap_crates.py compares them).
+    function dependencies(crate, edges,    folder, file, n, rc, line, words, count, i) {
       folder = crate
       sub(/:[^:]*$/, "", folder)
       file = folder "/BUILD.bazel"
@@ -57,7 +57,11 @@ crates() {
       if (rc < 0) print "cannot read " file > "/dev/stderr"
       if (windows) {
         file = folder "/windows.deps"
-        while ((getline line < file) > 0) if (line != "") edges[++n] = line
+        # Split at blanks, as the shell does with what the function prints.
+        while ((getline line < file) > 0) {
+          count = split(line, words)
+          for (i = 1; i <= count; i++) edges[++n] = words[i]
+        }
         close(file)
       }
       return n
