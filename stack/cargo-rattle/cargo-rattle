@@ -8399,8 +8399,8 @@ def find_formatter(option):
             return built
     if compiler is None:
         compiler_or_die(option)  # says that there is no compiler, and where to get one
-    die("the compiler package in %s has no `%s`: it comes with the packages after preview 2 (preview 1 and "
-        "2 do not have it). Use a later package, or build `//tools/format/cli:rattle_format` in a checkout "
+    die("the compiler package in %s has no `%s`: it comes with the packages from preview 2 on (preview 1 "
+        "does not have it). Use a later package, or build `//tools/format/cli:rattle_format` in a checkout "
         "of the repository with `bazel build`" % (compiler.exe.parent, name))
 
 

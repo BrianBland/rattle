@@ -47,7 +47,7 @@ tar xzf rattle-x86_64-linux.tar.gz && export PATH="$PWD/rattle-x86_64-linux:$PAT
 cargo-rattle new hello && cd hello && cargo-rattle run
 ```
 
-Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and has known security bugs, so use it only on code that you trust.
+Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and nobody has audited it, so use it only on code that you trust.
 
 <details>
 <summary><b>Windows</b></summary>

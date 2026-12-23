@@ -443,8 +443,8 @@ class WhereTheFormatterIs(Base):
         code, _, err = self.fmt("--compiler", str(self.compiler))
         self.assertEqual(code, 1)
         self.assertIn("has no `%s`" % cargo_rattle.formatter_name(), err)
-        self.assertIn("packages after preview 2", err)
-        self.assertIn("preview 1 and 2 do not have it", err)
+        self.assertIn("packages from preview 2 on", err)
+        self.assertIn("preview 1 does not have it", err)
         self.assertEqual(self.formatter.calls, [])
         self.assertEqual((self.work / "free.rt").read_bytes(), MESSY.encode())
 

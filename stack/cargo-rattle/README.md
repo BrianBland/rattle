@@ -1166,7 +1166,7 @@ $ cargo rattle fmt --stdin         # text in on standard input, formatted text o
   file is formatted once.
 - **Where `rattle_format` is.** Beside `rattle` in the compiler package, found as for `build` (`--compiler`, `$RATTLE_COMPILER`, a
   toolchain, and so on). In a checkout of this repository, where `bazel build //tools/format/cli:rattle_format` puts it
-  (`rattle/bazel-bin/tools/format/cli`). The packages of preview 1 and 2 do not have it, and `fmt` then says so and changes nothing.
+  (`rattle/bazel-bin/tools/format/cli`). The package of preview 1 does not have it, and `fmt` then says so and changes nothing.
 - **Line ends are kept.** `rattle_format` gives a CRLF file mixed line ends, so it is never given one: `fmt` gives it the text with LF and
   puts the carriage returns back. A file that is CRLF throughout stays so, and a file that is LF throughout stays so. A file whose line
   ends are mixed (or that has a carriage return that ends no line) is not formatted: it is left as it is, named with a count of each kind,
