@@ -347,6 +347,15 @@ class Pin(Case):
         self.tc("install", "one", elsewhere, "--sha256", self.sha)
         self.assertEqual(self.left_over(), ["one"])
 
+    def test_a_pin_that_leaves_our_release_page_by_dots_downloads_nothing(self):
+        for up in ("../../..", "%2e%2e/%2E%2e/..", "%252e%252e/../..", "x/../../../..", "..\\..\\.."):
+            away = "%s/%s/someone/else/releases/download/v1/c.tar.gz" % (cargo_rattle.RELEASES, up)
+            self.served[away] = tar(FILES)
+            with self.subTest(up):
+                self.pin(self.text.replace("\"" + self.URL + "\"", "'" + away + "'"))
+                self.assertIn("not this project's release page", self.tc("install", code=1))
+                self.assertEqual(self.left_over(), [])
+
     def test_a_pin_on_the_release_page_still_installs_by_the_short_command(self):
         self.pin(self.text)
         self.tc("install")
