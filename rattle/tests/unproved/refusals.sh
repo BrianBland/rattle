@@ -64,6 +64,9 @@ says() {
 says target-list << 'END'
 x86_64-linux
 x86_64-windows
+arm64-macos
+aarch64-linux
+arm64-linux
 END
 says compiler-path <<< "$(realpath "$rattle")"
 says cfg --crate-name app --feature app/fast --feature other/slow --no-debug-assertions app --tests << 'END'

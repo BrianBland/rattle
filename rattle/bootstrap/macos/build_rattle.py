@@ -56,6 +56,8 @@ def run_step(
         "--output",
         str(out_file),
     ]
+    if crate == "compiler/cli":
+        cmd += ["--env", "cli/RATTLE_HOST_TARGET=arm64-macos"]
     if deps is not None:
         for d in deps:
             dn = crate_name(d)
