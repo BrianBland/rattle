@@ -64,6 +64,58 @@ pub(crate) fn atomic_width(bytes: u64) -> Result<Width, Stop> {
     Ok(Width::from_bytes(bytes))
 }
 
+/// Puts in X0 the index of the variant whose tag is at `[base + at]`, or that of the `untagged` one if no variant has
+/// that tag. `tags` holds the tag of each variant, and nothing if there is no tag to read. It uses X9, X11 and X15.
+/// An enum can have more than 2^16 variants, so an index doesn't always fit in one `movz`.
+#[partial]
+pub(crate) fn read_variant(
+    b: &mut CodeBuf,
+    base: u32,
+    at: i64,
+    size: u64,
+    untagged: Option<u32>,
+    tags: &[Option<u64>],
+) {
+    if tags.is_empty() {
+        b.load_imm(X0, untagged.unwrap_or(0) as u64);
+        return;
+    }
+    b.load_at(Width::from_bytes(size), X9, base, at);
+
+    // Fast path: identity mapping tag_of_variant(v) == Some(v) for all v
+    let mut is_identity = untagged.is_none();
+    let mut vi: usize = 0;
+    while vi < tags.len() {
+        if tags.get(vi).copied().flatten() != Some(vi as u64) {
+            is_identity = false;
+            break;
+        }
+        vi = vi.wrapping_add(1);
+    }
+    if is_identity {
+        b.emit(mov_reg(X0, X9));
+        return;
+    }
+
+    // General niche / explicit discriminant mapping
+    let done = b.new_label();
+    b.load_imm(X0, untagged.unwrap_or(0) as u64);
+    vi = 0;
+    while vi < tags.len() {
+        if let Some(Some(tv)) = tags.get(vi).copied() {
+            let next = b.new_label();
+            b.load_imm(X11, tv);
+            b.emit(cmp_reg(X9, X11));
+            b.b_cond(Cond::Ne, next);
+            b.load_imm(X0, vi as u64);
+            b.b(done);
+            b.bind(next);
+        }
+        vi = vi.wrapping_add(1);
+    }
+    b.bind(done);
+}
+
 /// The environment in a `WithWitness` body: what `env` has, the witness, then the terms.
 #[partial]
 fn open_environment(
@@ -620,48 +672,8 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             (vc, t.offset(), t.size(), shape.untagged(), ts)
         };
 
-        if vcount <= 1 || tag_sz == 0 {
-            self.b.emit(movz(X0, untagged.unwrap_or(0), 0));
-            return Ok(());
-        }
-
-        // Load raw tag bytes into X9
-        let w = Width::from_bytes(tag_sz);
-        self.b
-            .load_at(w, X9, base, base_off.wrapping_add(tag_off as i64));
-
-        // Fast path: identity mapping tag_of_variant(v) == Some(v) for all v
-        let mut is_identity = untagged.is_none();
-        let mut vi: usize = 0;
-        while vi < tags.len() {
-            if tags.get(vi).copied().flatten() != Some(vi as u64) {
-                is_identity = false;
-                break;
-            }
-            vi = vi.wrapping_add(1);
-        }
-        if is_identity {
-            self.b.emit(mov_reg(X0, X9));
-            return Ok(());
-        }
-
-        // General niche / explicit discriminant mapping
-        let done = self.b.new_label();
-        self.b.emit(movz(X0, untagged.unwrap_or(0), 0));
-        vi = 0;
-        while vi < tags.len() {
-            if let Some(Some(tv)) = tags.get(vi).copied() {
-                let next = self.b.new_label();
-                self.b.load_imm(X11, tv);
-                self.b.emit(cmp_reg(X9, X11));
-                self.b.b_cond(Cond::Ne, next);
-                self.b.emit(movz(X0, vi as u32, 0));
-                self.b.b(done);
-                self.b.bind(next);
-            }
-            vi = vi.wrapping_add(1);
-        }
-        self.b.bind(done);
+        let tags = if vcount <= 1 || tag_sz == 0 { Vec::new() } else { tags };
+        read_variant(&mut self.b, base, base_off.wrapping_add(tag_off as i64), tag_sz, untagged, &tags);
         Ok(())
     }
 

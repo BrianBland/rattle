@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the ARM64 backend refuses, so that it never writes code that is wrong or missing, and the numbers that
-//! Linux and Darwin give differently. None of this runs ARM64 code.
+//! Linux and Darwin give differently. None of this runs ARM64 code: `run` reads the few instructions that some tests
+//! need.
 
 use crate::arm64::Width;
 use crate::data::Interner;
-use crate::emit::{atomic_width, compile_function, refuse_missing};
+use crate::emit::{atomic_width, compile_function, read_variant, refuse_missing};
 use crate::arm64::{
-    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X10, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg, movk, movz,
-    str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
+    movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
 };
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
@@ -349,7 +350,8 @@ fn a_crossing_with_another_mark_is_none() {
     assert!(import(&[INT], &[4]).is_none());
 }
 
-/// Runs the few instructions that a stack check is made of, up to the first that is another one or the end of the code.
+/// Runs the few instructions that a stack check and `read_variant` are made of, up to the first that is another one
+/// or the end of the code.
 /// `x` holds the registers, and SP is the last. Gives where it stopped.
 fn run(words: &[u32], x: &mut [u64; 32]) -> usize {
     let mut pc = 0;
@@ -454,5 +456,49 @@ fn a_frame_that_is_larger_than_the_stack_does_not_fit() {
                 }
             }
         }
+    }
+}
+
+const VARIANTS: u32 = (1 << 16) + 2;
+
+/// The index that is read of the variant with this tag, where variant `i` has the tag `i + 5`.
+fn index_read(untagged: Option<u32>, tag: u64) -> u64 {
+    let mut tags = Vec::new();
+    for i in 0..VARIANTS {
+        tags.push(if untagged == Some(i) { None } else { Some(i as u64 + 5) });
+    }
+    let mut code = CodeBuf::new();
+    read_variant(&mut code, X10, 0, 4, untagged, &tags);
+    code.resolve_labels();
+    assert!(code.failure().is_none());
+
+    // The first instruction loads the tag.
+    let mut x = [0; 32];
+    x[X9 as usize] = tag;
+    let after_load = &code.words[1..];
+    assert_eq!(run(after_load, &mut x), after_load.len());
+    x[X0 as usize]
+}
+
+#[test]
+fn an_enum_may_have_more_than_65536_variants() {
+    for index in [0, 1, 65534, 65535, 65536, 65537] {
+        assert_eq!(index_read(None, index + 5), index);
+        assert_eq!(index_read(Some(2), index + 5), index);
+    }
+}
+
+#[test]
+fn so_may_the_one_with_no_tag_come_after_them() {
+    for index in [1, 65535, 65536, 65537] {
+        assert_eq!(index_read(Some(index), 3), index as u64);
+        assert_eq!(index_read(Some(index), 5), 0);
+
+        // There is nothing to read if no other variant has a value.
+        let mut code = CodeBuf::new();
+        read_variant(&mut code, X10, 0, 0, Some(index), &[]);
+        let mut x = [0; 32];
+        assert_eq!(run(&code.words, &mut x), code.words.len());
+        assert_eq!(x[X0 as usize], index as u64);
     }
 }
