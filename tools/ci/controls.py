@@ -642,6 +642,21 @@ CONTROLS = [
      'test_check_watch', ('test_a_broken_manifest_is_shown_and_the_session_goes_on', 'test_a_new_dependency_in_rattle_json_is_checked_and_then_watched')),
     ('stack/cargo-rattle/cargo-rattle', 'self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)', 'self.color = want == "always" or (want == "auto" and "NO_COLOR" not in os.environ)',
      'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+    # --- stack/cargo-rattle: `prove` and the seal of its proof kit, the review's decisions
+    ("stack/cargo-rattle/cargo-rattle", 'return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)', 'return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)',
+     'test_prove_floor', ('test_a_flipped_byte_with_the_old_size_and_time_is_found', 'test_another_compiler_with_the_old_size_and_time_is_found')),
+    ("stack/cargo-rattle/cargo-rattle", '        if not self.kit.still_whole():', '        if False:',
+     'test_prove_floor', ('test_a_kit_that_changes_while_the_proof_runs_gets_no_yes', 'test_a_proof_that_ends_with_a_changed_kit_leaves_no_program')),
+    ("stack/cargo-rattle/cargo-rattle", 'max(st.st_mtime_ns, st.st_ctime_ns) < listed - _KIT_SEAL_AGE_NS', 'True',
+     'test_prove_floor', 'test_a_file_of_the_kit_that_was_written_a_moment_ago_keeps_the_kit_from_being_sealed'),
+    ("stack/cargo-rattle/cargo-rattle", '        prctl(1, kill, 0, 0, 0)  # PR_SET_PDEATHSIG', '        pass',
+     'test_prove_floor', 'test_a_step_does_not_outlive_a_prove_that_is_killed'),
+    ("stack/cargo-rattle/cargo-rattle", 'n = max(1, -(-quota // period))', 'n = max(1, quota // period)',
+     'test_prove_floor', ('test_a_quota_of_a_cgroup_2_group_is_rounded_up', 'test_a_quota_of_cgroup_1')),
+    ("stack/cargo-rattle/cargo-rattle", 'if known_index(name) is not None and path != own and index != known_index(name):', 'if False:',
+     'test_known_indexes', 'test_a_project_may_name_a_new_index_but_not_point_a_known_name_elsewhere'),
+    ("stack/cargo-rattle/cargo-rattle", 'if source is not None and not source.startswith(RELEASES + "/"):', 'if False:',
+     'test_toolchain', 'test_a_pin_with_a_url_that_is_not_our_release_page_downloads_nothing_and_says_the_command'),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]

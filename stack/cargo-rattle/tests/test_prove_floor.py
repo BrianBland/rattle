@@ -160,6 +160,13 @@ class Sealing(SealBase):
             self.assertEqual(self.sealed(), [])
             self.assertTrue(self.loads_whole())
 
+    def test_a_file_of_the_kit_that_was_written_a_moment_ago_keeps_the_kit_from_being_sealed(self):
+        path = self.kit / "prebuilt/library/core/core.contracts"
+        path.write_bytes(path.read_bytes())  # same bytes, a new time: the compiler stays old
+        with mock.patch.object(cargo_rattle, "_KIT_SEAL_AGE_NS", int(AGE * 2)):
+            self.assertTrue(self.loads_whole())
+            self.assertEqual(self.sealed(), [])
+
     def test_a_seal_that_others_can_write_is_not_believed(self):
         self.load()
         os.chmod(self.sealed()[0], 0o666)
