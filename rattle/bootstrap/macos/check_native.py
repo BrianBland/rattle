@@ -130,6 +130,39 @@ def check_thread_stack(compiler, folder, args):
     print(f'thread_stack {args[0]} OK', flush=True)
 
 
+def check_thread_leak(compiler, folder, args):
+    """A thread that has ended gives its stack back: `vmmap` shows no stack region for it."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / 'thread_leak'
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+            f'app={TESTS}/thread_leak/src/main.rt,core,os,std'], cwd=folder, check=True, timeout=90)
+    threads = 3000
+    process = sp.Popen([binary, str(threads)], cwd=folder, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    try:
+        if process.stdout.readline().strip() != 'done':
+            raise SystemExit(f'thread_leak {args}: the program did not finish')
+        summary = sp.run(['vmmap', '-summary', str(process.pid)], capture_output=True, text=True,
+                         timeout=30).stdout
+        process.stdin.write('\n')
+        process.stdin.close()
+        code = process.wait(timeout=30)
+    finally:
+        process.kill()
+    rows = [line.split() for line in summary.splitlines() if line.startswith('Stack ') and 'Guard' not in line]
+    if code != 42 or len(rows) != 1:
+        raise SystemExit(f'thread_leak {args}: exit {code}, vmmap rows {rows}')
+    regions = int(rows[0][-1])
+    # Without the fix there is one region for every thread that has run (about 3000 here).
+    if regions > 100:
+        raise SystemExit(f'thread_leak {args}: {regions} stack regions are left after {threads} threads')
+    print(f'thread_leak {args[0]} OK ({regions} stack regions)', flush=True)
+
+
 def check_casts(compiler, folder, args):
     """Casts to and from 128 bits, in both dialects, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -176,6 +209,7 @@ def main():
             check_remainder(compiler, Path(temp), args)
             check_sockets(compiler, Path(temp), args)
             check_thread_stack(compiler, Path(temp), args)
+            check_thread_leak(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
 
 

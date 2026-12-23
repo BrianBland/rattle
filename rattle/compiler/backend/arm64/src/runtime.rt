@@ -365,6 +365,14 @@ pub fn emit_spawn() -> CodeBuf {
     b.call_import(IMP_PTHREAD_ATTR_SETSTACKSIZE);
     b.cbnz(X0, create_fail);
 
+    // Create the thread detached (PTHREAD_CREATE_DETACHED is 2 on macOS). Nobody calls pthread_join, so
+    // otherwise libSystem keeps every finished thread, about 16 KB of its stack, for as long as the
+    // process lives. The `join` in the library waits on its own, so it does not need the thread's handle.
+    b.emit(add_imm(X0, SP, 64));
+    b.emit(movz(X1, 2, 0));
+    b.call_import(IMP_PTHREAD_ATTR_SETDETACHSTATE);
+    b.cbnz(X0, create_fail);
+
     b.emit(add_imm(X0, SP, 128));
     b.emit(add_imm(X1, SP, 64));
     b.adr_label(X2, trampoline);
