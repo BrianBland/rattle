@@ -7,9 +7,10 @@ Each target is built twice, each time with a new output volume and a new product
 <!-- results: python3 tools/partners/check.py --table results.jsonl -->
 | project | target | exit | seconds (run 1, 2) | peak memory | size | same bytes twice | compiler |
 |---|---|---|---|---|---|---|---|
-| bob | `//:bob` | 0, 0 | 16, 24 | 0.9 GiB | 1.17 MB | yes | `bd05062ce7e9` |
+| bob | `//:bob` | 0, 0 | 17, 18 | 1.1 GiB | 1.17 MB | yes | `49a6dd26898f` |
+| bob | `//:bob_proved` | 0, 0 | 540, 691 | 8.9 GiB | 1.59 MB | yes | `49a6dd26898f` |
 
-The run of this table: preview 1 (the package repacked as `.tar.xz`), Bob only at `//:bob`; the whole list runs for every release.
+The run of this table: preview 2 as it was published (`rattle-x86_64-linux.tar.xz`), the whole list, on a machine that did other work beside it. So the seconds are rough, and the rest isn't.
 
 "Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether the two products of one target have the same SHA-256. The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
 
