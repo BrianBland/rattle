@@ -15,6 +15,17 @@ floating-point error bounds, following
 | `eval` | `eval_module`: `f64`/`i64` host evaluator for every op in the subset (see limitations below). |
 | `bounds` | Order-independent error bounds (`unit_roundoff`, `underflow_unit`, `gamma`, `dot_error_bound`, `dot_error_bound_with_underflow`, `within_bound`). |
 
+## Checking the text with XLA
+
+The program (`src/main.rs`) writes a few modules with the values of the reference evaluator, and `run.py`
+compiles each with XLA and compares (needs `jax`; the CI job `stablehlo-xla` does this on a CPU):
+
+```sh
+STACK_OUT=/tmp/stack stack/test.sh stablehlo
+/tmp/stack/stablehlo /tmp/cases
+python stack/stablehlo/run.py /tmp/cases cpu   # or: tpu
+```
+
 ## Scope and limitations
 
 - Runs on CPU with `rustc` alone (no Cargo or external dependencies).
