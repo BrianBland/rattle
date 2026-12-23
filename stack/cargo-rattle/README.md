@@ -33,7 +33,7 @@ $ cargo rattle uninstall NAME      # remove a program that install put there
 $ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep several compilers, choose one
 ```
 
-Short names for commands, and other indexes than the public one, go in
+Short names for commands, and the choice of an index, go in
 [`.rattle/config.toml`](#settings).
 
 New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference. New to proofs? [Your first proof](../../rattle/docs/FIRST-PROOF.md) goes from the download to a proved function in fifteen minutes. To go from a downloaded compiler to a running program, read [Start a program](#start-a-program).
@@ -288,8 +288,8 @@ folder (it makes the file if there is none). It takes either of two things.
 
 - **A URL** (`https://` or `file:///`): it downloads the archive, takes its sha256, reads
   the manifest inside, and writes the entry for that package and version.
-- **A name** from the index, `NAME` or `NAME@VERSION`: it reads the package's file in the
-  index (`--index`, a folder or an address, as for `search` and `update`) and writes the
+- **A name** from an index, `NAME` or `NAME@VERSION`: it reads the package's file in the
+  index you chose ([below](#choosing-an-index); a folder or an address) and writes the
   entry that the record gives, `version`, `url` and `sha256`. With no version it takes the
   newest that is not yanked. Nothing is downloaded: `vendor` and the build check the archive
   against the record's sha256. A yanked version that you name is added with a warning. A
@@ -298,10 +298,57 @@ folder (it makes the file if there is none). It takes either of two things.
   `cargo rattle update` adds what is missing.
 
 ```console
-$ cargo rattle add tiny
-cargo rattle: added tiny 0.1.1, from the index
-  sha256: d19c...
+$ cargo rattle add flac_codec --index maraca
+cargo rattle: added flac_codec 0.1.0, from the index
+  sha256: 04868de673d11d1bac47e68305e1aebcf5c64ebee3a148ce8b38db8200844340
+  wrote the entry into Rattle.json; nothing was downloaded, and `cargo rattle vendor` or the build checks the archive against this sha256
+$ cargo rattle lock
+cargo rattle: wrote Rattle.lock.json (1 package(s))
 ```
+
+`lock` is the step that downloads the archive, checks it against the sha256 and records
+what it found. If the record has `requires`, `add` says so:
+
+```console
+$ cargo rattle add json_checked
+cargo rattle: added json_checked 0.1.0, from the index
+  sha256: 8d6c42db4194bef4f867260228922920dcea5fe5da3921b97e8364c876f33fbd
+  note: it requires coilson 0.1.0; `cargo rattle update` adds what is missing
+  wrote the entry into Rattle.json; nothing was downloaded, and `cargo rattle vendor` or the build checks the archive against this sha256
+```
+
+### Choosing an index
+
+There is no default index. An index is run by somebody, and what it lists is what you add,
+so you pick one. Without a choice, `add`, `search` and `update` stop before they ask any
+address, and say what to do:
+
+```console
+$ cargo rattle add flac_codec
+cargo rattle: refused (index-none): no package index is chosen, and there is no default.
+  An index is run by somebody, and what it lists is what you add. The first `add` trusts it;
+  after that, the sha256 in Rattle.json holds what you got.
+  known indexes, run by others and not by this project:
+    maraca  https://maraca.dev/rattle-index/  (run by the maraca project)
+  any other index works too: a folder, or an https:// address, in the format of rfcs/0000-package-index.md
+  this once:  cargo rattle add flac_codec --index maraca
+  for good:   put this line into .rattle/config.toml, in this folder (for this project) or in
+              your home folder (for all of them):
+                registry.default = "maraca"
+```
+
+- **Once:** `--index maraca`, or `--registry maraca`. `maraca` is the name of a known index
+  (the table `KNOWN_INDEXES` in `cargo-rattle`); `--index` also takes a folder or an
+  `https://` address. A folder that is called `maraca` is taken as a folder.
+- **For good:** the line `registry.default = "maraca"` in `.rattle/config.toml`, in the
+  project's folder or in your home folder ([Settings](#settings)). From then on `add`,
+  `search` and `update` use it without another word. Your own `[registries.maraca]` there
+  beats the table.
+- **What you trust.** The index decides which name belongs to which archive, for the first
+  `add`. After it, `Rattle.json` and `Rattle.lock.json` hold the sha256 of the archive you
+  got, and a build checks it: an index cannot change the bytes of a version you already have.
+  `update` leaves an entry alone whose sha256 is not the index's for that version, and says
+  so; `add` of a name whose version is there already with other bytes prints a warning.
 
 ## Why this crate exists first
 
@@ -729,8 +776,11 @@ of the wrong type, ends the command; a key that is not read gets a warning.
   system. What follows the alias is kept. An alias may use another alias; one that goes round
   is refused. A real command always wins, so an alias cannot change what `publish` does.
 - **Registries** are other indexes, in the form of the public one (a checkout of it is one).
-  `publish`, `yank`, `unyank`, `search` and `update` take `--registry NAME`. `--index` beats
-  the default, and the two flags together are refused.
+  `add`, `publish`, `yank`, `unyank`, `search` and `update` take `--registry NAME`. A known
+  index (`maraca`) needs no entry here: `registry.default = "maraca"` is enough (the same
+  line, as one line of TOML). `--index` beats the default, and the two flags together are
+  refused. `add`, `search` and `update` have no default when this file names none
+  ([Choosing an index](#choosing-an-index)).
 - **`--submit` works for the public index only.** With another registry, by flag or by default,
   it is refused before anything is read or sent, so a private package is not shown to everyone.
   Without `--submit` you get the line to add to your index.
@@ -762,11 +812,9 @@ Where it follows `cargo search`: the output, `--limit` (10 by default, at most 1
 - **The index cannot be listed over HTTPS.** Its files can only be asked for by name (RFC,
   "Reading it"). For an address, `search` reads the `search.json` that the site builder
   (`.github/scripts/crate_site.py`) writes: one folder above `index/`, or beside the index
-  files when they are at the top of the site. The default is the top of the index repository,
-  `https://raw.githubusercontent.com/rattle-foundation/crates-index/main/`, so
-  `.../main/search.json`. That repository does not exist yet: until it does, `add NAME`,
-  `search`, `publish` and `install NAME` say that there is no package index yet, and what
-  works instead (`add --path DIR`, `add URL`). When the index is there but that file is not
+  files when they are at the top of the site (`maraca` serves it at
+  `https://maraca.dev/rattle-index/search.json`). There is no default index
+  ([Choosing an index](#choosing-an-index)). When the index is there but that file is not
   served, `search` says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
   package file by package file and needs no network.
 - **The search is by words in the name and the description**, done here, not by a server

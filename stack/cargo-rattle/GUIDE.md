@@ -158,7 +158,7 @@ cargo rattle: added tiny 0.1.0
 }
 ```
 
-A name from the index does the same without a download: `cargo rattle add tiny` writes the entry of the newest version that is not yanked, and `cargo rattle add tiny@0.1.0` that of one version.
+A name from an index does the same without a download: `cargo rattle add tiny --index maraca` writes the entry of the newest version that is not yanked, and `cargo rattle add tiny@0.1.0 --index maraca` that of one version. There is no default index: without `--index`, the command lists the known ones and shows the one line, `registry.default = "maraca"` in `.rattle/config.toml`, that chooses for good. [The README](README.md#choosing-an-index) has the output.
 
 That file is also the lock file: a build reads nothing else, and it checks the hash. A new release by someone else cannot change your build. While you work on a package and its user together, give a folder instead of a URL. `cargo rattle add --path ../tiny` writes `"tiny": {"version": "0.1.0", "path": "../tiny"}`, in place of the entry that was there.
 
@@ -288,7 +288,7 @@ $ cargo rattle uninstall NAME
 | `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
 | A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
-| A filled index | The repository `rattle-foundation/crates-index` does not exist yet. Until it does, `add NAME`, `search`, `publish` and `install NAME` stop with `refused (index-absent): there is no package index yet, ...` and name what works: `add --path DIR` and `add URL`. |
+| An index of our own | This project runs no index. `add NAME`, `search` and `update` read an index that you choose (`--index maraca`, run by others); `publish` and `yank` write for `rattle-foundation/crates-index`, which does not exist yet, and say so. |
 | `audit`, `review`, `owners` | Planned in the RFCs, not commands |
 | Lock file in the build | A build never reads `Rattle.lock.json` |
 | Test of one test | The unit is a Bazel target |
