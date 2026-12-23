@@ -77,8 +77,9 @@ options:
   --checks CRATE            make that crate's operators, indices, shifts and divisions check at run
                             time, as in the Rust dialect, and its `panic!`, `unwrap` and `expect`
                             print the message and the place; build does so for every crate that
-                            isn't in `--library-crates`, unless `--unchecked`. A step that makes or
-                            checks a proof refuses it
+                            isn't in `--library-crates`, unless `--unchecked`. A crate that is given
+                            as a built `.rti` stays as it was built. A step that makes or checks a
+                            proof refuses it
   --unchecked               only for build: leave those checks out of every crate, so that an
                             overflow wraps and an index past the end reads other memory
   --edition CRATE/YEAR      the edition of that crate's `.rs` files; before 2024, some temporaries
@@ -579,6 +580,13 @@ impl<'a> Arguments<'a> {
         }
         if self.is_unchecked && !self.checks.is_empty() {
             return Err(String::from("error: `--unchecked` doesn't go with `--checks`"));
+        }
+        for &krate in &self.checks {
+            if has_name(&self.library_crates, krate) {
+                return Err(format!(
+                    "error: `--checks {krate}` names a library crate, whose code is never checked"
+                ));
+            }
         }
         Ok(())
     }
