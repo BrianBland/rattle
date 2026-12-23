@@ -241,6 +241,9 @@ def action_problems(name, text):
             end += 1
         if not re.search(r"^\s*(?:-\s+)?shell:\s*\S", "\n".join(lines[start:end]), re.M):
             out.append(f"{name}:{n}: a run step of a composite action has no shell:")
+    for n, line in enumerate(text.splitlines(), 1):
+        if re.search(r"\[\s+-x\s", line):
+            out.append(f"{name}:{n}: tests a file with -x; an artifact does not keep the executable bit, ask with -f and use install -m 755")
     if "using: composite" not in text:
         out.append(f"{name}: not a composite action")
     return out

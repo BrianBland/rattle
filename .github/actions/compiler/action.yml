@@ -70,7 +70,7 @@ runs:
         # A compiler can build only a tree whose language it knows. The compiler that main built last is the nearest
         # one; the seed is older and is the fallback. If both fail, the change needs a newer seed (docs/ci.md).
         candidates=()
-        [ -x "$RUNNER_TEMP/given/rattle" ] && candidates+=("$RUNNER_TEMP/given/rattle")
+        [ -f "$RUNNER_TEMP/given/rattle" ] && candidates+=("$RUNNER_TEMP/given/rattle")
         candidates+=("$RUNNER_TEMP/seed/rattle")
         built=no
         for given in "${candidates[@]}"; do

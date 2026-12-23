@@ -157,6 +157,9 @@ CONTROLS = [
     # Brackets are not counted.
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
+    # A test for the executable bit passes (an artifact has lost it).
+    (CI + "workflow_rules.py", '        if re.search(r"\\[\\s+-x\\s", line):', '        if False:',
+     "test_workflow_rules", "test_a_test_for_the_executable_bit_is_refused"),
     # `permissions: write-all` and an inline map pass.
     (CI + "workflow_rules.py", '        if p and p.group(1) != "{}":', "        if False:",
      "test_workflow_rules", "test_write_all_and_an_inline_map_are_refused"),

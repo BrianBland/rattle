@@ -54,6 +54,8 @@ runs:
         # Large tools that no job here uses: about 25 GB on the Ubuntu image.
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
         df -h / | sed 's/^/after:  /'
+        # Ubuntu 24.04 refuses the user namespaces of Bazel's linux-sandbox; this runner is thrown away after the job.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
     - name: Install Bazel, checked by its sha256
       shell: bash
       env:
@@ -107,7 +109,9 @@ runs:
       run: |
         out="$ROOT/rattle/build/rattle"
         mkdir -p "$(dirname "$out")"
-        if [ -x "$RUNNER_TEMP/compiler/rattle" ]; then
+        ls -l "$RUNNER_TEMP/compiler" || true
+        # -f, not -x: an artifact does not keep the executable bit; install sets it
+        if [ -f "$RUNNER_TEMP/compiler/rattle" ]; then
           install -m 755 "$RUNNER_TEMP/compiler/rattle" "$out"
           source=$MODE
         else

@@ -156,6 +156,11 @@ class Actions(unittest.TestCase):
         for text in ("${{ inputs['a'] }}", "${{ format('{0}', inputs.a) }}", "${{ format('x') }}", "${{ toJSON(inputs) }}", "${{ fromJSON('{}').a || inputs.a }}"):
             self.assertTrue(any("env:" in p for p in action_problems(ACTION.replace('echo "$A"', "echo " + text))), text)
 
+    def test_a_test_for_the_executable_bit_is_refused(self):
+        bad = ACTION.replace('echo "$A"', 'if [ -x "$RUNNER_TEMP/compiler/rattle" ]; then echo "$A"; fi')
+        self.assertTrue(any("-x" in p for p in action_problems(bad)))
+        self.assertEqual(action_problems(ACTION.replace('echo "$A"', 'if [ -f "$RUNNER_TEMP/compiler/rattle" ]; then echo "$A"; fi')), [])
+
     def test_a_checkout_that_keeps_the_token_is_refused(self):
         bad = ACTION.replace("    - uses: actions/setup-python", f"    - uses: actions/checkout@{SHA} # v7.0.1\n    - uses: actions/setup-python")
         self.assertTrue(any("persist-credentials" in p for p in action_problems(bad)))
