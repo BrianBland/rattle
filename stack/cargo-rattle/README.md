@@ -334,6 +334,33 @@ none, and `clean` removes it.
 `--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
 output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
 
+**The numbers of a goal that does not follow.** When `grind_qf` or `omega` says that a goal does not follow, it prints
+numbers at which everything known holds and the goal fails, as terms of the prover (`known.args.a` = `2147483648`).
+`prove` reads them, puts your names on them (`a`, `balance.old`, `x.new`, `v.len()`, `now.i` for a loop's state) and says
+them in one line under the place of the function:
+
+```text
+values at this goal: in `midpoint` (src/lib.rt:10), "`+` stays in range" does not follow. a = 2147483648, b = 2147483648 fit everything that is known here, and the claim `(a + b) < (2 ^ 32)` is false for them ((2147483648 + 2147483648) < (2 ^ 32)). Either the code is wrong there, or an invariant or a `requires` is missing.
+```
+
+Such numbers are a hint that something is missing, and not always a run of your program: a weak loop invariant gives
+numbers that the program never reaches. So that line never says "counterexample". Where the function can be run on them,
+`prove` runs it. That is a plain `pub fn` at the top of a library crate, with whole numbers, bools and `&mut` of them
+as parameters, a number for each, a `requires` that computes true on them, and a goal of an `ensures`. `prove` builds a
+small program with `rattle build --unproved`, calls the function on the numbers, and says what came back:
+
+```text
+broken by: `distance` (src/lib.rt:8), the `ensures`: I ran distance(0, 1): it returns 4294967295, and the clause `result + min a b ≡ max a b` is false for that (4294967295 + min 0 1 ≡ max 0 1).
+```
+
+What speaks there is the run, not the prover's numbers. A build without proofs lets a sum wrap around, so a function whose
+proof asks about overflow returns the wrapped number. If the clause holds for the run, the line says that the numbers
+are no run of the program and that the facts lack something that the code never does; if `prove` cannot compute the
+clause (a list, a signed number, a function of your crate), it says so and shows nothing as false. A run is made at most
+four times in one `prove`, and a build that fails leaves the first kind of line. Many goals about lists get no line: the
+default tactic prints no numbers for them. `--no-values` prints the compiler's text as it was, and leaves `broken_by`
+null in the JSON ([PROVE-JSON.md](PROVE-JSON.md)).
+
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
 undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
