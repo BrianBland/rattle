@@ -6,8 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-sub_bytes-given
-from Rattle.aes.specs use aff_set, cps, pm, red, sqc, zeros8
+from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-shift_rows-given, aes-sub_bytes-given
+from Rattle.aes.specs use aff_set, cps, pm, psr_from, red, sqc, zeros8
 from native.List use length
 
 -- `gf_mul`: the pairs of coefficients that have been added so far.
@@ -33,4 +33,10 @@ aes-reduce = record {
 abbrev pub aes-sub_bytes {𝓁} : aes-sub_bytes-given {𝓁, _}
 aes-sub_bytes = record {
   loop-b = λ now. (now.b ≤ 8) × (now.q.old ≡ aff_set (2 ^ 64 - 1) now.x now.inv now.b);
+}
+
+-- `shift_rows`: the words shifted so far.
+abbrev pub aes-shift_rows {𝓁} : aes-shift_rows-given {𝓁, _}
+aes-shift_rows = record {
+  loop-i = λ now. (now.i ≤ 8) × (now.q.old ≡ psr_from now.args.q.old now.i);
 }

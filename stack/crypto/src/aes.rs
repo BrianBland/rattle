@@ -29,6 +29,7 @@ pub const BLOCK_LEN: usize = 16;
 pub const PARALLEL_BLOCKS: usize = 4;
 
 /// The lanes of row `r` (0 to 3) in the columns `from..to` of every block.
+#[cfg(test)]
 const fn row_mask(r: usize, from: usize, to: usize) -> u64 {
     let mut mask = 0u64;
     let mut block = 0;
@@ -42,14 +43,6 @@ const fn row_mask(r: usize, from: usize, to: usize) -> u64 {
     }
     mask
 }
-
-const ROW0: u64 = row_mask(0, 0, 4);
-const ROW1_STAY: u64 = row_mask(1, 0, 3);
-const ROW1_WRAP: u64 = row_mask(1, 3, 4);
-const ROW2_STAY: u64 = row_mask(2, 0, 2);
-const ROW2_WRAP: u64 = row_mask(2, 2, 4);
-const ROW3_STAY: u64 = row_mask(3, 0, 1);
-const ROW3_WRAP: u64 = row_mask(3, 1, 4);
 
 // BEGIN aes/src/aes.rt, without its clauses. The test `proved::text_is_that_of_aes_rt` checks it.
 /// Bit `b` of each of the 64 state bytes, in word `b`.
@@ -124,21 +117,35 @@ fn sub_bytes(q: &mut Planes) {
         b += 1;
     }
 }
-// END aes/src/aes.rt
+
+/// The lanes of row 0 (0 to 3) in every block: lane `16 * block + 4 * column + row`.
+const ROW0: u64 = 0x1111_1111_1111_1111;
+/// Row 1, columns 0 to 2, and column 3.
+const ROW1_STAY: u64 = 0x0222_0222_0222_0222;
+const ROW1_WRAP: u64 = 0x2000_2000_2000_2000;
+/// Row 2, columns 0 and 1, and columns 2 and 3.
+const ROW2_STAY: u64 = 0x0044_0044_0044_0044;
+const ROW2_WRAP: u64 = 0x4400_4400_4400_4400;
+/// Row 3, column 0, and columns 1 to 3.
+const ROW3_STAY: u64 = 0x0008_0008_0008_0008;
+const ROW3_WRAP: u64 = 0x8880_8880_8880_8880;
 
 /// ShiftRows (section 5.1.2): row `r` of the state moves left by `r` columns, so the byte of column `c`
 /// comes from column `c + r`, wrapping. A column `4 * r` lanes up is a shift right by `4 * r`; the
 /// columns that wrap come from `16 - 4 * r` lanes down.
 fn shift_rows(q: &mut Planes) {
-    for word in q.iter_mut() {
-        let x = *word;
+    let mut i = 0usize;
+    while i < 8 {
+        let x = q[i];
         let mut out = x & ROW0;
         out |= ((x >> 4) & ROW1_STAY) | ((x << 12) & ROW1_WRAP);
         out |= ((x >> 8) & ROW2_STAY) | ((x << 8) & ROW2_WRAP);
         out |= ((x >> 12) & ROW3_STAY) | ((x << 4) & ROW3_WRAP);
-        *word = out;
+        q[i] = out;
+        i += 1;
     }
 }
+// END aes/src/aes.rt
 
 /// The value of the next row down inside each column (a rotation of every group of 4 lanes).
 fn rotate_rows_1(x: u64) -> u64 {
@@ -598,7 +605,13 @@ mod tests {
             assert_eq!(stay & wrap, 0);
         }
         assert_eq!(all, u64::MAX);
-        assert_eq!(ROW0, 0x1111_1111_1111_1111);
+        assert_eq!(ROW0, row_mask(0, 0, 4));
+        assert_eq!(ROW1_STAY, row_mask(1, 0, 3));
+        assert_eq!(ROW1_WRAP, row_mask(1, 3, 4));
+        assert_eq!(ROW2_STAY, row_mask(2, 0, 2));
+        assert_eq!(ROW2_WRAP, row_mask(2, 2, 4));
+        assert_eq!(ROW3_STAY, row_mask(3, 0, 1));
+        assert_eq!(ROW3_WRAP, row_mask(3, 1, 4));
     }
 }
 

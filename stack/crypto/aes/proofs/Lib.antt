@@ -6,6 +6,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lane
 pub mod Loops
+pub mod Shift
+pub mod Blocks
 
 from Prim.Native.Nat use bit_xor, suc, ℕ, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.needs use aes-gf_mul-loop-t-init-goal, aes-gf_mul-loop-t-preserved-goal, aes-gf_mul-returns-goal
@@ -17,6 +19,9 @@ from native.List use get_or, set
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from std.List use List
 from std.Logic use inl, inr
+from Rattle.aes.crate.needs use aes-shift_rows-loop-i-init-goal, aes-shift_rows-loop-i-preserved-goal, aes-shift_rows-returns-goal
+from Rattle.aes.crate.proofs.Shift use psr-get
+from Rattle.aes.specs use psr, psr_from, srw
 
 pub aes-gf_mul-loop-t-init {𝓁} : aes-gf_mul-loop-t-init-goal {𝓁}
 aes-gf_mul-loop-t-init known = (omega, sym (zeros-rep 15))
@@ -140,3 +145,28 @@ aes-sub_bytes-returns known =
                   known.gf_square-x14.ensures.value, known.gf_mul-x15.ensures.value, known.gf_square.ensures.value, known.gf_square-2.ensures.value,
                   known.gf_square-x120.ensures.value, known.gf_mul-x127.ensures.value, known.gf_square-inv.ensures.value) in
     known.end-q ∙ inv.1 ∙ ap (λ m. aff_set (2 ^ 64 - 1) known.args.q.old known.gf_square-inv.result m) e ∙ ap (λ i. aff_set (2 ^ 64 - 1) known.args.q.old i 8) hinv
+
+
+pub aes-shift_rows-loop-i-init {𝓁} : aes-shift_rows-loop-i-init-goal {𝓁}
+aes-shift_rows-loop-i-init known = (omega, refl)
+
+pub aes-shift_rows-loop-i-preserved {𝓁} : aes-shift_rows-loop-i-preserved-goal {𝓁}
+aes-shift_rows-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i : ℕ = known.loop-i.i in
+    let e1 : known.i.result ≡ suc i = omega known.i.is in
+    let hx : get_or known.loop-i.q i 0 ≡ known.element-q.value =
+        elem-or known.loop-i.q i known.element-q.value (omega (known.ranges-loop-i.q-length, known.check_bound.ensures.value)) known.element-q.is in
+    let hs : srw known.element-q.value ≡ known.out-4.result =
+        grind_qf (known.out.is, known.out-2.is, known.out-3.is, known.out-4.is) in
+    let h0 : get_or known.loop-i.q i 0 ≡ get_or known.args.q.old i 0 = ap (λ l. get_or l i 0) inv.1 ∙ psr-get known.args.q.old i i (omega) in
+    (omega (known.loop-i-test.is, e1),
+     ap (λ l. set l i known.out-4.result) inv.1
+     ∙ ap (λ w. set (psr_from known.args.q.old i) i w) (sym hs ∙ ap srw (sym hx ∙ h0) ∙ refl)
+     ∙ sym (ap (λ m. psr_from known.args.q.old m) e1))
+
+pub aes-shift_rows-returns {𝓁} : aes-shift_rows-returns-goal {𝓁}
+aes-shift_rows-returns known =
+    let inv = known.loop-i.invariant in
+    let e : known.loop-i.i ≡ 8 = omega (inv.0, known.loop-i-test.is) in
+    known.end-q ∙ inv.1 ∙ ap (psr_from known.args.q.old) e

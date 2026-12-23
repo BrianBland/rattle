@@ -6,7 +6,7 @@
 -- ++ block 2 ++ block 3`. `unslice` reads the 64 bytes back. The statement that the code gets is at the end:
 -- `unslice` of the output is `ecb key (unslice of the input) 4`, which is what `BlockCipher` says of `encrypt_blocks`.
 
-from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, rounds_of, round_key, sbox, shift_rows, xor_bytes
 from native.Bool use eqb, ltb
 from native.List use get_or, length, set, take
@@ -180,3 +180,25 @@ sbox_small_ok (suc v) = cond (ltb (sbox v) 256) (sbox_small_ok v) false
 
 pub sbox-small-all : sbox_small_ok 256 ≡ true
 sbox-small-all = refl
+
+-- ---- ShiftRows on planes (src/aes.rs: `shift_rows`)
+
+-- ShiftRows of one word: the bits of lane 16 b + 4 c + r move to column c - r (mod 4), by shifts and masks.
+abbrev pub srw : ℕ → ℕ
+srw x =
+    let o1 : ℕ = bit_and x 0x1111111111111111 in
+    let o2 : ℕ = bit_or o1 (bit_or (bit_and (x / 2 ^ 4) 0x0222022202220222) (bit_and (x * 2 ^ 12 % 2 ^ 64) 0x2000200020002000)) in
+    let o3 : ℕ = bit_or o2 (bit_or (bit_and (x / 2 ^ 8) 0x0044004400440044) (bit_and (x * 2 ^ 8 % 2 ^ 64) 0x4400440044004400)) in
+    bit_or o3 (bit_or (bit_and (x / 2 ^ 12) 0x0008000800080008) (bit_and (x * 2 ^ 4 % 2 ^ 64) 0x8880888088808880))
+
+-- The first n words of the planes shifted.
+abbrev pub psr_from : (q : List ℕ) → ℕ → List ℕ
+psr_from q zero = q
+psr_from q (suc i) = set (psr_from q i) i (srw (get_or q i 0))
+
+abbrev pub psr : List ℕ → List ℕ
+psr q = psr_from q 8
+
+-- The lane that lane j takes its bit from: in each block of 16, column c of row r from column (c + r) mod 4.
+abbrev pub sr_src : ℕ → ℕ
+sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j % 4) % 4) + j % 4

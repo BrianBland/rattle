@@ -83,3 +83,34 @@ fn sub_bytes(q: &mut Planes)
         b += 1;
     }
 }
+
+/// The lanes of row 0 (0 to 3) in every block: lane `16 * block + 4 * column + row`.
+const ROW0: u64 = 0x1111_1111_1111_1111;
+/// Row 1, columns 0 to 2, and column 3.
+const ROW1_STAY: u64 = 0x0222_0222_0222_0222;
+const ROW1_WRAP: u64 = 0x2000_2000_2000_2000;
+/// Row 2, columns 0 and 1, and columns 2 and 3.
+const ROW2_STAY: u64 = 0x0044_0044_0044_0044;
+const ROW2_WRAP: u64 = 0x4400_4400_4400_4400;
+/// Row 3, column 0, and columns 1 to 3.
+const ROW3_STAY: u64 = 0x0008_0008_0008_0008;
+const ROW3_WRAP: u64 = 0x8880_8880_8880_8880;
+
+/// ShiftRows (section 5.1.2): row `r` of the state moves left by `r` columns, so the byte of column `c`
+/// comes from column `c + r`, wrapping. A column `4 * r` lanes up is a shift right by `4 * r`; the
+/// columns that wrap come from `16 - 4 * r` lanes down.
+fn shift_rows(q: &mut Planes)
+    ensures { q.new ≡ specs.psr q.old }
+{
+    let mut i = 0usize;
+    while i < 8 {
+        let x = q[i];
+        let mut out = x & ROW0;
+        out |= ((x >> 4) & ROW1_STAY) | ((x << 12) & ROW1_WRAP);
+        out |= ((x >> 8) & ROW2_STAY) | ((x << 8) & ROW2_WRAP);
+        out |= ((x >> 12) & ROW3_STAY) | ((x << 4) & ROW3_WRAP);
+        q[i] = out;
+        i += 1;
+    }
+}
+
