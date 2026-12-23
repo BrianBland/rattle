@@ -14,12 +14,12 @@
 # Each step prints `ok` or `FAILED`. The exit code is the number of steps that failed.
 # -Plant NAME breaks the test on purpose, so that a step that stays green is seen: sums (a file of the package is changed after it
 # was unpacked: step 1), greeting (the program is expected to print another line: step 4), broken (the program with a syntax error
-# is made valid: step 5). -SkipBuildCheck leaves out step 3, which takes two minutes, for a run that plants a fault.
+# is made valid: step 5), rts (the objects at -O3, std\core.rts, are taken out of the unpacked package: step 1). -SkipBuildCheck leaves out step 3, which takes two minutes, for a run that plants a fault.
 param(
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$Inputs,
     [string]$Work = (Join-Path $env:RUNNER_TEMP 'package-test'),
-    [ValidateSet('', 'sums', 'greeting', 'broken')][string]$Plant = '',
+    [ValidateSet('', 'sums', 'greeting', 'broken', 'rts')][string]$Plant = '',
     [switch]$SkipBuildCheck
 )
 $ErrorActionPreference = 'Continue'
@@ -46,7 +46,10 @@ Check "the zip is the one that $([IO.Path]::GetFileName($Zip)).sha256 names" ((G
 Expand-Archive -Path $Zip -DestinationPath "$Work\unpacked"
 $package = Join-Path "$Work\unpacked" 'rattle-x86_64-windows'
 if ($Plant -eq 'sums') { Add-Content -Encoding ASCII "$Work\unpacked\rattle-x86_64-windows\std\core.rtb" 'planted' }
+if ($Plant -eq 'rts') { Remove-Item "$package\std\core.rts" }
 Check 'the zip unpacks to one folder, rattle-x86_64-windows' (Test-Path -LiteralPath $package -PathType Container)
+$missing = @('core', 'os', 'access', 'heap', 'global', 'alloc', 'std' | Where-Object { -not (Test-Path -LiteralPath "$package\std\$_.rts") })
+Check "the objects at -O3 are in std\ (std\core.rts and the six more); missing: $($missing -join ' ')" ($missing.Count -eq 0)
 $bad = 0; $count = 0
 foreach ($line in Get-Content "$package\SHA256SUMS") {
     $hash, $name = $line -split ' \*', 2
@@ -72,6 +75,7 @@ foreach ($crate in 'core', 'os', 'access', 'heap', 'global', 'alloc', 'std') {
     Copy-Item "$package\std\$crate.rtc" "$build\std\$crate.codegen-interface"
     Copy-Item "$package\std\$crate.rto" "$build\std\$crate.object"
     Copy-Item "$package\std\$crate.rtb" "$build\std\$crate.bodies"
+    if (Test-Path "$package\std\$crate.rts") { Copy-Item "$package\std\$crate.rts" "$build\std\$crate.optimized" }
 }
 if (-not $SkipBuildCheck) { Timed 'tests\windows\build' {
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$Inputs\build\build_check.ps1" -Build $build -Programs "$Inputs\progs" -Library "$Inputs\lib" -Work "$Work\build-check"
@@ -100,10 +104,13 @@ try {
             $greeting = if ($Plant -eq 'greeting') { 'Hello, Rattle! Twice 21 is 43\.' } else { 'Hello, Rattle! Twice 21 is 42\.' }
             Check 'cargo-rattle run prints the greeting and exits with 0' ($LASTEXITCODE -eq 0 -and $said -match $greeting)
         }
+        $releaseStart = Get-Date
         Timed 'cargo-rattle build --release' {
             cmd /c 'cargo-rattle build --release 2>&1'
             Check 'cargo-rattle build --release exits with 0' ($LASTEXITCODE -eq 0)
         }
+        # With the objects at -O3 in std\ the library is not compiled again for a program: that is a few seconds. Without them it takes about a minute.
+        Check 'cargo-rattle build --release takes less than 20 s' (((Get-Date) - $releaseStart).TotalSeconds -lt 20)
         $exe = Get-ChildItem -Recurse -Filter 'hello.exe' target\release -ErrorAction SilentlyContinue | Select-Object -First 1
         Check 'the release build wrote hello.exe' ($null -ne $exe)
         if ($exe) {

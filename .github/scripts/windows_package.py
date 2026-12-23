@@ -36,8 +36,9 @@ ROOT = Path(os.environ.get("SOURCE_ROOT") or Path(__file__).resolve().parents[2]
 NAME = "rattle-x86_64-windows"
 CRATES = ("core", "os", "access", "heap", "global", "alloc", "std")
 PROGRAMS = ("grades", "game_of_life", "bank", "rpn", "word_frequency", "fraction_arithmetic", "sequences", "life")
-# What windows.sh calls each file of std/, and what the package calls it.
-STD_NAMES = (("interface", "rti"), ("codegen-interface", "rtc"), ("object", "rto"), ("bodies", "rtb"))
+# What windows.sh calls each file of std/, and what the package calls it. `optimized` is the object at -O3 that `rattle build -O3` links in
+# place of compiling the library again with every program (rts); without it `cargo rattle build --release` takes about a minute.
+STD_NAMES = (("interface", "rti"), ("codegen-interface", "rtc"), ("object", "rto"), ("bodies", "rtb"), ("optimized", "rts"))
 # What build.ps1 needs, below the checkout's root (the list of the release's own build, kept equal to it).
 HOST_SOURCES = (
     "antt/Cargo.toml", "antt/Cargo.lock", "antt/rust-toolchain.toml", "antt/rustfmt.toml", "antt/crates", "antt/kernels",

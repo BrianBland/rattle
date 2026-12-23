@@ -115,7 +115,7 @@ class Package(unittest.TestCase):
         self.assertEqual(check_says(self.zip), "")
         with zipfile.ZipFile(self.zip) as z:
             names = set(z.namelist())
-        for name in ("rattle.exe", "rattle_host.dll", "cargo-rattle.exe", "std/core.rti", "std/std.rtb", "std/os.rtc", "std/heap.rto"):
+        for name in ("rattle.exe", "rattle_host.dll", "cargo-rattle.exe", "std/core.rti", "std/std.rtb", "std/os.rtc", "std/heap.rto", "std/core.rts", "std/std.rts"):
             self.assertIn(f"{wp.NAME}/{name}", names)
         self.assertFalse(any("prove" in n for n in names), "the Windows package has no prove/")
 
@@ -145,6 +145,11 @@ class Package(unittest.TestCase):
             info = z.read(f"{wp.NAME}/BUILD-INFO.md").decode()
         self.assertIn("Not a release", info)
         self.assertIn("| Run | https://example.test/1 |", info)
+
+    def test_a_package_without_the_objects_at_o3_is_refused(self):
+        # std/NAME.rts is what makes `build --release` fast: a package that lacks it works, and nobody would see
+        rewrite(self.zip, lambda m: m.pop(f"{wp.NAME}/std/core.rts"))
+        self.assertIn("std/core.rts is missing", check_says(self.zip))
 
     def test_a_missing_standard_library_file_stops_the_pack(self):
         (self.run_.build / "std" / "core.bodies").unlink()

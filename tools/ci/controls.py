@@ -666,6 +666,9 @@ CONTROLS = [
     # A file that is no Windows program passes as one.
     (".github/scripts/windows_package.py", '        if exe in files and files[exe][:2] != b"MZ":', "        if False:",
      "test_windows_package", "test_a_program_that_is_not_a_windows_program_is_refused"),
+    # The package leaves out the objects at -O3, and `build --release` takes a minute again with nobody the wiser.
+    (".github/scripts/windows_package.py", ', ("bodies", "rtb"), ("optimized", "rts"))', ', ("bodies", "rtb"))',
+     "test_windows_package", ("test_a_package_is_laid_out_and_passes_its_own_check", "test_a_package_without_the_objects_at_o3_is_refused")),
     # A zip with a second folder at its top passes.
     (".github/scripts/windows_package.py", "        if tops != {NAME}:", "        if False:",
      "test_windows_package", "test_a_second_folder_at_the_top_is_refused"),
