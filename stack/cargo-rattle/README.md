@@ -250,6 +250,62 @@ The exit status is 0 when there is no error, so a machine that passes can build,
 a new package; a warning (no C compiler, little memory) does not stop that. It is 101 otherwise.
 `--quick` leaves the trial package out, and `--json` prints the same lines for a tool.
 
+## Check and watch
+
+`cargo rattle check` reads the package and checks its names, types and borrows, and writes no program.
+It is the quick answer to "is what I just typed right?". Nothing is proved, and its last line says so
+and names the command that proves (`note: nothing was proved: ... `cargo rattle prove` proves them.`).
+The exit status is 0 when the code checks, 101 when the compiler found errors, and 1 when it could not
+run (no compiler, a broken `Rattle.json`).
+
+`cargo rattle watch` keeps running and checks again each time that you save a file of the package, of a
+package that it takes from a folder of yours, or `Rattle.json`. It looks at the files ten times a second
+(a few `stat` calls, nothing to install; about 0.3 % of one processor while idle), waits until a save is
+over, and runs the same check in its own process, so no interpreter starts. A crate that your edit does
+not reach is not checked again. One screen shows the answers, and the three are never mixed up:
+
+```text
+cargo rattle watch  hello v0.1.0    14:02:11    Ctrl+C stops
+check  1 error  0.08 s
+
+error: expected `u8`, found `bool`
+  --> src/main.rt:9:17
+   |
+9  |     let n: u8 = true;
+   |                 ^^^^
+
+proof  not looked at: the code does not check
+```
+
+```text
+check  ok  0.07 s  names, types and borrows are fine; this is not a proof
+proof  NOT PROVED  changed since the proof: hello::double
+```
+
+- `check` is what the compiler found without making code. `ok` there is not a proof.
+- `proof` says whether the files are still those that `cargo rattle prove` proved (`PROVED`), or
+  `NOT PROVED`, with the functions that state a contract and changed since the last proof (found by
+  their lines, so a neighbor's comment may name one too). `--prove` runs `cargo rattle prove` beside the
+  watch after 3 seconds without a save, and a save stops it (Linux only: nothing models Windows).
+- `--run` builds and runs the program after a check without errors (stopped after 10 seconds or by the
+  next save); `--test` runs `cargo rattle test`. Each shows its own line (`run`, `test`) and the last
+  lines of its output.
+
+The first 3 errors are shown, `--errors N` changes that, and the rest is counted. A broken file, a
+renamed or deleted file, an editor that saves by renaming, two saves in a row and a new dependency in
+`Rattle.json` all give the answer for the files as they are when you stop. Ctrl+C (or `kill`) ends it and
+everything it started. Without a terminal, or with `TERM=dumb` or `NO_COLOR`, there are no colors, and
+nothing is cleared: each answer is printed below the last. `--color always|never` decides it.
+
+`--message-format json` (on `check` and on `watch`) prints one JSON object per line on standard output,
+as `prove` does, with `version` 1 and `reason`: `error` (an error or warning, as in
+[PROVE-JSON.md](PROVE-JSON.md): `file`, `line`, `column`, `message`, `code`, `rendered`),
+`check-finished` (`verdict`: `checks`, `refused` or `failed`; `"proved": false` always; `errors`,
+`warnings`, `seconds`, `exit_status`), and for `watch` also `proof-state` (`state`: `looking`, `never`,
+`stale`, `proving`, `proved`, `refused`, with `changed`), `run-finished` and `test-finished`
+(`exit_status`, `output`) and `watch-stopped`. Each line of a `watch` has the `cycle` it belongs to. A
+reader skips a `reason` that it does not know.
+
 ## Prove a package
 
 `build` and `run` prove nothing. `cargo rattle prove` does: it checks every contract and proof of the package

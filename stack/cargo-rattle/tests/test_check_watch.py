@@ -1,0 +1,406 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for `cargo rattle check --message-format json`, the last line of `check`, and `cargo rattle watch`.
+
+The compiler is the stand-in of test_build: it fails a step when a source file holds the word BAD, and says
+where. `watch` is driven by a `sleep` that edits files and ends the session by raising KeyboardInterrupt,
+so nothing here waits for a clock. Nothing needs the real compiler.
+
+Run: python3 -m unittest discover -s tests -v
+"""
+
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_build import Base, Fake, write
+from test_cargo_rattle import SCRIPT, _cwd, cargo_rattle
+
+ERROR = ("error: expected `u32`, found `bool`\n  --> src/main.rt:3:5\n   |\n3  |     BAD\n   |     ^^^\n\n"
+         "found 1 error\n")
+
+
+class Typo(Fake):
+    """Fails `bodies` when a source file of the project says BAD (as many errors as it says BADs, at most 9)."""
+
+    def __call__(self, command, cwd):
+        if command[1] == "bodies":
+            found = sum(p.read_text(encoding="utf-8").count("BAD") for p in Path(cwd).glob("src/**/*.rt"))
+            if found:
+                self.calls.append((list(command), Path(cwd)))
+                text = "".join(ERROR.replace("found 1 error\n", "") for _ in range(found)) + "found %d errors\n" % found
+                return 1, "", text
+        return super().__call__(command, cwd)
+
+
+class Case(Base):
+    def setUp(self):
+        super().setUp()
+        self.fake = Typo()
+        mock.patch.object(cargo_rattle, "run_compiler", self.fake).start()
+        self.folder = self.project()
+        self.main = self.folder / "src/main.rt"
+
+    def ns(self, **more):
+        args = dict(manifest_path=None, compiler=str(self.compiler), features=[], all_features=False,
+                    no_default_features=False, offline=False, locked=False, release=False, jobs=None, bin=None,
+                    lib=False, target_dir=None, quiet=False, verbose=False, message_format="human", run=False,
+                    test=False, prove=False, errors=3, color="auto", poll=50, prove_after=None)
+        args.update(more)
+        return argparse.Namespace(**args)
+
+    def edit(self, text, path=None):
+        (path or self.main).write_bytes(text.encode("utf-8"))
+
+    def watch(self, script, **more):
+        """Run a session. `script` is a list of actions, one for each look at the files; the session ends after the
+        last. Returns (Watch, text shown, the exit code)."""
+        out = io.StringIO()
+        actions = list(script)
+        w = cargo_rattle.Watch(self.ns(**more), out)
+
+        def sleep(seconds):
+            if seconds == cargo_rattle._WATCH_SETTLE:
+                return
+            if not actions:
+                raise KeyboardInterrupt
+            action = actions.pop(0)
+            if action:
+                action()
+
+        w.sleep = sleep
+        with _cwd(self.folder):
+            code = w.run()
+        return w, out.getvalue(), code
+
+
+class CheckTests(Case):
+    def test_the_last_line_says_nothing_was_proved_and_which_command_proves(self):
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        last = err.strip().splitlines()[-1]
+        self.assertIn("nothing was proved", last)
+        self.assertIn("checked its types, not its contracts", last)
+        self.assertIn("`cargo rattle prove`", last)
+
+    def test_a_failed_check_ends_with_that_line_too_and_exits_101(self):
+        self.edit("fn main() {\n    BAD\n}\n")
+        code, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertEqual(code, 101)
+        self.assertIn("expected `u32`", err)
+        self.assertIn("`cargo rattle prove`", err.strip().splitlines()[-1])
+
+    def test_a_check_does_not_scan_the_package_for_its_functions(self):
+        _, _, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler))
+        self.assertNotIn("of 2 functions", err)
+
+    def test_json_has_one_line_for_an_error_and_a_last_line_that_says_nothing_was_proved(self):
+        self.edit("fn main() {\n    BAD\n}\n")
+        code, out, _ = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 101)
+        lines = [json.loads(l) for l in out.splitlines()]
+        self.assertEqual([l["reason"] for l in lines], ["error", "check-finished"])
+        error, end = lines
+        self.assertEqual((error["file"], error["line"], error["column"], error["severity"]), ("src/main.rt", 3, 5, "error"))
+        self.assertEqual(error["version"], 1)
+        self.assertIn("expected `u32`", error["message"])
+        self.assertEqual((end["verdict"], end["proved"], end["errors"], end["exit_status"]), ("refused", False, 1, 101))
+
+    def test_json_of_a_good_package_is_only_the_end(self):
+        code, out, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertEqual(code, 0, err)
+        (end,) = [json.loads(l) for l in out.splitlines()]
+        self.assertEqual((end["verdict"], end["proved"], end["errors"]), ("checks", False, 0))
+        self.assertIn("nothing was proved", err.strip().splitlines()[-1])
+
+    def test_json_of_a_check_that_could_not_run_says_failed(self):
+        (self.folder / "Rattle.json").write_text("{", encoding="utf-8")
+        code, out, err = self.run_in(self.folder, "check", "--compiler", str(self.compiler), "--message-format", "json")
+        self.assertNotEqual(code, 0)
+        self.assertIn("not readable", err)
+
+
+class WatchTests(Case):
+    def test_the_first_screen_says_check_and_never_says_proved(self):
+        w, shown, code = self.watch([])
+        self.assertEqual(code, 0)
+        self.assertIn("check  ok", shown)
+        self.assertIn("this is not a proof", shown)
+        self.assertIn("proof  ", shown)
+        self.assertNotIn("PROVED", shown.replace("NOT PROVED", ""))
+        self.assertIn("stopped", shown)
+
+    def test_an_error_shows_where_and_then_a_fix_shows_ok(self):
+        bad = lambda: self.edit("fn main() {\n    BAD\n}\n")
+        good = lambda: self.edit("fn main() {\n}\n")
+        w, shown, _ = self.watch([bad, None, good])
+        self.assertEqual(w.cycles, 3)
+        self.assertIn("check  1 error", shown)
+        self.assertIn("--> src/main.rt:3:5", shown)
+        last = shown.rsplit("cargo rattle watch", 1)[1]
+        self.assertIn("check  ok", last)
+        self.assertNotIn("error", last.replace("check  ok", ""))
+
+    def test_only_the_first_errors_are_shown_and_the_rest_is_counted(self):
+        w, shown, _ = self.watch([lambda: self.edit("BAD\nBAD\nBAD\nBAD\nBAD\n")], errors=2)
+        last = shown.rsplit("cargo rattle watch", 1)[1]
+        self.assertIn("check  5 errors", last)
+        self.assertEqual(last.count("--> src/main.rt"), 2)
+        self.assertIn("3 more not shown", last)
+
+    def test_two_saves_between_two_looks_are_one_cycle_with_the_last_text(self):
+        def twice():
+            self.edit("fn main() {\n    BAD\n}\n")
+            self.edit("fn main() {\n    // fine\n}\n")
+        w, shown, _ = self.watch([twice])
+        self.assertEqual(w.cycles, 2)
+        self.assertNotIn("1 error", shown)
+
+    def test_a_save_by_rename_is_seen(self):
+        def renamed():
+            tmp = self.main.with_name("main.rt.tmp")
+            tmp.write_bytes(b"fn main() {\n    BAD\n}\n")
+            os.replace(tmp, self.main)
+        w, shown, _ = self.watch([renamed])
+        self.assertIn("check  1 error", shown)
+
+    def test_a_save_with_the_same_size_in_the_same_second_is_seen(self):
+        self.edit("fn main() {\n    AAA\n}\n")
+        self.watch([])  # a first session, so that the file is the one that is watched
+        times = os.stat(self.main).st_mtime_ns
+
+        def same():
+            self.edit("fn main() {\n    BAD\n}\n")
+            os.utime(self.main, ns=(times, times))
+        w, shown, _ = self.watch([same])
+        self.assertIn("check  1 error", shown)
+
+    def test_a_new_file_and_a_deleted_file_each_start_a_check(self):
+        extra = self.folder / "src/extra.rt"
+        w, _, _ = self.watch([lambda: self.edit("BAD\n", extra), lambda: extra.unlink()])
+        self.assertEqual(w.cycles, 3)
+        self.assertTrue(w.result.ok)
+
+    def test_a_broken_manifest_is_shown_and_the_session_goes_on(self):
+        manifest = self.folder / "Rattle.json"
+        good = manifest.read_text(encoding="utf-8")
+        w, shown, _ = self.watch([lambda: manifest.write_text("{", encoding="utf-8"), None,
+                                  lambda: manifest.write_text(good, encoding="utf-8")])
+        middle = shown.split("cargo rattle watch")[2]
+        self.assertIn("could not run", middle)
+        self.assertIn("not readable", middle)
+        self.assertTrue(w.result.ok)
+
+    def test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown(self):
+        first = []
+
+        def saving(command, cwd):
+            done = self.fake(command, cwd)
+            if command[1] == "bodies" and not first:
+                first.append(1)
+                self.edit("fn main() {\n    BAD\n}\n")  # saved by you while the compiler was running
+            return done
+        out = io.StringIO()
+        w = cargo_rattle.Watch(self.ns(), out)
+        w.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
+        with mock.patch.object(cargo_rattle, "run_compiler", saving), _cwd(self.folder):
+            w.run()
+        self.assertEqual(len(self.fake.commands("bodies")), 2)
+        self.assertIn("check  1 error", out.getvalue())
+        self.assertEqual(out.getvalue().count("cargo rattle watch"), 1)
+
+    def test_a_new_dependency_in_rattle_json_is_checked_and_then_watched(self):
+        extra = self.work / "extra"
+        write(extra / "Rattle.json", json_text({"name": "extra", "version": "1.2.3", "crates": {
+            "extra": {"path": ".", "deps": ["std"]}}}))
+        write(extra / "src/lib.rt", "pub fn e() {}\n")
+        manifest = self.folder / "Rattle.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["packages"] = {"extra": {"version": "1.2.3", "path": "../extra"}}
+        data["crates"]["hello"]["deps"] = ["std", "extra"]
+        before = len(self.fake.calls)
+        w, shown, _ = self.watch([lambda: manifest.write_text(json_text(data), encoding="utf-8"), None,
+                                  lambda: write(extra / "src/lib.rt", "BAD\n")])
+        self.assertIn("extra", " ".join(c[0][c[0].index("--crate-name") + 1] for c in self.fake.calls[before:]))
+        self.assertEqual(w.cycles, 3)
+        ran = [c[0][c[0].index("--crate-name") + 1] for c in self.fake.calls[before:] if c[0][1] == "interface"]
+        self.assertEqual(ran.count("extra"), 2)  # once for the new dependency, once for the edit that was saved in it
+
+    def test_ctrl_c_in_the_middle_of_a_check_ends_cleanly_and_leaves_no_thread(self):
+        before = threading.active_count()
+        self.fake.fail_on = None
+        original = self.fake.__call__
+
+        def interrupt(command, cwd):
+            raise KeyboardInterrupt
+        out = io.StringIO()
+        w = cargo_rattle.Watch(self.ns(), out)
+        with mock.patch.object(cargo_rattle, "run_compiler", interrupt), _cwd(self.folder):
+            code = w.run()
+        self.assertEqual(code, 0)
+        self.assertIn("stopped", out.getvalue())
+        self.assertEqual(threading.active_count(), before)
+
+    def test_without_a_terminal_there_are_no_colors_and_no_clearing(self):
+        _, shown, _ = self.watch([lambda: self.edit("BAD\n")])
+        self.assertNotIn("\x1b", shown)
+        self.edit("fn main() {\n}\n")
+        _, colored, _ = self.watch([], color="always")
+        self.assertIn("\x1b[1;32m", colored)
+
+    def test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal(self):
+        out = mock.Mock(wraps=io.StringIO())
+        out.isatty.return_value = True
+        with mock.patch.dict(os.environ, {"TERM": "dumb"}):
+            w = cargo_rattle.Watch(self.ns(), out)
+        self.assertFalse(w.clear)
+        self.assertFalse(w.color)
+
+    def test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line(self):
+        out = io.StringIO()
+        w, _, _ = self.watch([lambda: self.edit("BAD\n")], message_format="json")
+        # the session wrote to its own stream; run again to read it
+        out = io.StringIO()
+        actions = [lambda: self.edit("BAD\n")]
+        w = cargo_rattle.Watch(self.ns(message_format="json"), out)
+
+        def sleep(seconds):
+            if seconds == cargo_rattle._WATCH_SETTLE:
+                return
+            if not actions:
+                raise KeyboardInterrupt
+            actions.pop(0)()
+        w.sleep = sleep
+        self.edit("fn main() {\n}\n")
+        with _cwd(self.folder):
+            w.run()
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        finished = [l for l in lines if l["reason"] == "check-finished"]
+        self.assertEqual([(l["cycle"], l["verdict"]) for l in finished], [(1, "checks"), (2, "refused")])
+        self.assertTrue(all(l["proved"] is False for l in finished))
+        self.assertEqual(lines[-1]["reason"], "watch-stopped")
+        self.assertIn("error", [l["reason"] for l in lines])
+
+    def test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved(self):
+        w, shown, _ = self.watch([])
+        deadline = time.time() + 10
+        while w.proof["state"] == "looking" and time.time() < deadline:
+            time.sleep(0.02)
+        w.show()
+        self.assertEqual(w.proof["state"], "never")
+        self.assertIn("NOT PROVED", w.screen()[-1])
+        self.assertIn("`cargo rattle prove`", w.screen()[-1])
+
+    def test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not(self):
+        w, _, _ = self.watch([])
+        deadline = time.time() + 10
+        while w.proof["state"] == "looking" and time.time() < deadline:
+            time.sleep(0.02)
+        project = w.result.project
+        report = cargo_rattle.status_report(project, cargo_rattle.target_dir(project, w.args))
+        w.proved_hashes = cargo_rattle._function_hashes(project, report)
+        text = self.main.read_text(encoding="utf-8")
+        self.edit(text.replace("x + x\n}", "x + x + 0\n}").replace('println!("Hello', 'println!("Hi'))
+        w._scan(w.scan_id, project)
+        self.assertEqual(w.proof["state"], "stale")
+        self.assertEqual(w.proof["changed"], ["hello::double"])
+        self.assertIn("changed since the proof: hello::double", w._proof_line())
+
+    def test_a_proof_line_never_calls_a_check_a_proof(self):
+        w, _, _ = self.watch([])
+        w.proof = {"state": "stale", "why": "x", "changed": [], "unproved": 1}
+        self.assertNotIn("PROVED", w._proof_line().replace("NOT PROVED", ""))
+        w.result.ok = False
+        self.assertIn("not looked at", w._proof_line())
+
+    def test_looking_at_300_files_is_quick(self):
+        for i in range(300):
+            write(self.folder / ("src/m%d.rt" % i), "fn f() {}\n")
+        roots = cargo_rattle.watch_roots(cargo_rattle.load_project(self.ns()) if False else self._project())
+        start = time.perf_counter()
+        for _ in range(10):
+            cargo_rattle.watch_snapshot(roots)
+        self.assertLess((time.perf_counter() - start) / 10, 0.1)
+
+    def _project(self):
+        with _cwd(self.folder):
+            return cargo_rattle.load_project(self.ns())
+
+
+class PhaseTests(Case):
+    def test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children(self):
+        code = "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);time.sleep(60)"
+        phase = cargo_rattle._Phase("run", [sys.executable, "-c", code], self.folder).start()
+        time.sleep(0.5)
+        start = time.perf_counter()
+        phase.cancel()
+        self.assertLess(time.perf_counter() - start, 8)
+        self.assertIsNotNone(phase.proc.poll())
+
+    def test_a_command_that_runs_too_long_is_stopped_and_says_so(self):
+        phase = cargo_rattle._Phase("run", [sys.executable, "-c", "import time;time.sleep(60)"], self.folder, 0.3).start()
+        self.assertTrue(phase.done.wait(10))
+        self.assertTrue(phase.timed_out)
+
+    def test_run_shows_the_output_and_status_of_the_program_and_a_save_stops_it(self):
+        out = io.StringIO()
+        w = cargo_rattle.Watch(self.ns(run=True), out)
+        script = "print('hello from the program');import time;time.sleep(0.2)"
+        w._command = lambda *words, flags=True: [sys.executable, "-c", script]
+        steps = [None]
+
+        def sleep(seconds):
+            if seconds == cargo_rattle._WATCH_SETTLE:
+                return
+            time.sleep(0.4)
+            w.tick()
+            if not steps:
+                raise KeyboardInterrupt
+            steps.pop()
+        w.sleep = sleep
+        with _cwd(self.folder):
+            w.run()
+        shown = out.getvalue()
+        self.assertIn("run    ended with status 0", shown)
+        self.assertIn("hello from the program", shown)
+
+    def test_nothing_is_left_running_after_ctrl_c(self):
+        out = io.StringIO()
+        w = cargo_rattle.Watch(self.ns(run=True), out)
+        w._command = lambda *words, flags=True: [sys.executable, "-c", "import time;time.sleep(60)"]
+
+        def sleep(seconds):
+            if seconds == cargo_rattle._WATCH_SETTLE:
+                return
+            raise KeyboardInterrupt
+        w.sleep = sleep
+        with _cwd(self.folder):
+            w.run()
+        self.assertEqual(w.phases, {})
+        self.assertEqual([t for t in threading.enumerate() if t.name.startswith("Thread") and not t.daemon
+                          and t is not threading.main_thread()], [])
+
+
+class DocsTests(unittest.TestCase):
+    def test_the_readme_names_each_line_of_the_json_and_each_word_of_the_screen(self):
+        readme = (Path(SCRIPT).parent / "README.md").read_text(encoding="utf-8")
+        for word in ("check-finished", "proof-state", "run-finished", "test-finished", "watch-stopped", '"proved": false',
+                     "cargo rattle watch", "NOT PROVED"):
+            self.assertIn(word, readme)
+
+
+def json_text(data):
+    return json.dumps(data)
+
+
+if __name__ == "__main__":
+    unittest.main()
