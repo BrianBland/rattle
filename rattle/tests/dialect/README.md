@@ -1,3 +1,5 @@
+<!-- Modified by the Open Rattle contributors, 2026. -->
+
 # The Rust dialect
 
 In a module that has `#![dialect(Rust)]`, integer overflow, division by zero, a shift that is out of range and a bad index all panic, and a panic aborts. A cast between integers truncates, and one from a float to an integer saturates. A float may be a NaN, and types are dropped with no `derive`. The module's submodules are in the dialect too, unless one says `#![dialect(Rattle)]`.
@@ -274,6 +276,8 @@ Moving a field out of a `Box` moves the others to the stack and frees the box, s
 A `Display` impl's `fmt` is gathered whole before your own `fmt::Write` sees it, as one piece. So a writer that caps its output can't stop that impl, and endless or huge text fills memory. One that acts on each write, as an indenter does, gives other output.
 
 Each use of a constant that isn't a scalar, and has no loop or call, runs its body. So a long chain of them, where each names the one before twice or more, can take exponential time to run.
+
+`{:?}` of a `PhantomData<T>` is only `PhantomData`, where rustc writes `T`'s name after it, as in `PhantomData<u8>`. So a derived `Debug` of a type that holds one differs too. ([`phantom_data_text`](phantom_data_text/src/main.rs))
 
 `#[track_caller]` does nothing on an `unsafe`, `async`, `asm` or `extern` function, or on a trait's or its impl's method outside the library. If a macro calls a function that has it by a name that it was passed, the location is that name's, and not the macro call's.
 
