@@ -241,7 +241,8 @@ A whole night is about 900 runner minutes (without the compiler job). The first 
 30 minutes on the clock; the plan has 20 jobs at once, so a pull request that was opened meanwhile waited for slots.
 
 - **The scheduled night (02:23 UTC) always runs.** It takes at most 8 of the 20 jobs (`max-parallel: 4` for the tests and 4 for
-  the proofs, shards of 90 minutes), so pull requests keep at least 12. Estimate, not measured: 900 runner minutes at 8 at a time
+  the proofs, shards of 90 minutes), and 4 more while the planted bugs of `stack/` run (`stack-controls`, `max-parallel: 4`, 14 parts
+  of about 9 minutes, so about 125 runner minutes more), so pull requests keep at least 8, and at least 12 outside that hour. Estimate, not measured: 900 runner minutes at 8 at a time
   is about two hours, plus the compiler (35 to 48 minutes) and the selection, so it should be through by about 06:00 UTC, well
   before the morning.
 - **A night started by hand looks first.** The job `changed` asks `lanes.py busy` whether a pull request that changes `rattle/`
@@ -381,6 +382,6 @@ A job may run 6 hours. An organization on the Team plan may run 60 jobs at once,
 
 **Packages.** One job fetches `search.json` and each package file and archive once, with a pause of a second between requests and the client name `openrattle-crater/1` (`tools/packages/crater.py fetch`), and hands the archives on as plain files. Twenty jobs each take every twentieth package by name, put the newest release's compiler into a Docker volume (checked against the release's `SHA256SUMS`), and run `cargo-rattle check`, `build` and `prove` for each package in a container with no network, no capability, no new privileges, 2 CPUs, 6 GB and 15 minutes. The jobs that run these packages have `permissions: {}`, no token, no secret and no cache; nothing from an earlier run or another workflow is executed, only the archives of this run, which the container unpacks with Python and which are checked against the index's sum first. The last job joins the rows, compares with the last run that left its numbers (`packages-merged`, 90 days) and lists by name what passed then and does not now. A failure listed there may well be ours, and the text says so.
 
-**Giving way.** Both start by counting the runs of other workflows that wait for a runner. At 4 or more they stop with a note in the summary and are green (`tools/ci/free_night.py queue`); the fuzz asks again after every 40 programs. Each has a concurrency group of its own. A pull request starts neither: when its own files change, only `selftest` runs (one job, 5 minutes). On a Sunday they overlap for a while and use about 40 of the 60 jobs; the nightly Rattle run (`nightly.yml`, 03:23 UTC) takes 8 more, and a pull request's own plan has up to 20.
+**Giving way.** Both start by counting the runs of other workflows that wait for a runner. At 4 or more they stop with a note in the summary and are green (`tools/ci/free_night.py queue`); the fuzz asks again after every 40 programs. Each has a concurrency group of its own. A pull request starts neither: when its own files change, only `selftest` runs (one job, 5 minutes). On a Sunday they overlap for a while and use about 40 of the 60 jobs; the nightly Rattle run (`nightly.yml`, 02:23 UTC) takes 8 more, and a pull request's own plan has up to 20.
 
 `tools/ci/test_free_night.py` tests the script and reads the two workflows (shapes, guards, permissions); `tools/packages/test_*.py` test the runner and the weekly summary; their planted bugs are in `tools/ci/controls.py`.
