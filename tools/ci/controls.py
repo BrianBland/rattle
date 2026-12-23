@@ -76,8 +76,8 @@ CONTROLS = [
     (CI + "plan.py", '            jobs += ["landing", "macos"]', '            jobs += ["macos"]',
      "test_plan", "test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests"),
     # The merge queue runs only the controls that a pull request would.
-    (CI + "plan.py", '        return event == "merge_group" and bool(self.stack_files)', "        return False",
-     "test_plan", "test_the_merge_queue_runs_every_control_when_stack_changed"),
+    (CI + "plan.py", '        return event == "merge_group" and bool(self.stack_files or self.rows_changed)', "        return False",
+     "test_plan", ("test_the_merge_queue_runs_every_control_when_stack_changed", "test_a_change_that_only_adds_a_control_runs_the_controls_of_its_crate")),
     # An unreadable dependency graph no longer selects everything.
     (CI + "plan.py", '        p.full.append("the antt dependency graph could not be read")\n', "        pass\n",
      "test_plan", "test_an_unreadable_graph_selects_everything"),
@@ -92,7 +92,38 @@ CONTROLS = [
      "test_plan", "test_a_change_to_ci_requires_its_controls"),
     # --- stack_scope.py
     (CI + "stack_scope.py", "        if folder not in reach and deps & reach:", "        if folder not in reach and deps & changed:",
-     "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),
+     "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls",
+                       "test_extra_crates_run_without_the_crates_built_on_them")),
+    # A folder that a Rust source includes a file from is quiet again: the lsp tests would run on a changed page unseen.
+    (CI + "stack_scope.py", "    return path not in included_files\n", "    return True\n",
+     "test_stack_scope", ("test_a_file_that_a_rust_source_includes_is_never_quiet",)),
+    # A folder in which a control plants a bug is quiet: that control would never run for a change to it.
+    (CI + "stack_scope.py", "or parts[1] in planted_in:", ":",
+     "test_stack_scope", "test_a_folder_that_a_control_plants_a_bug_in_is_never_quiet"),
+    # test.sh may name a folder and the plan still calls it quiet.
+    (CI + "stack_scope.py", '    if re.search(r"(?<![\\w.-])" + re.escape(parts[1]) + r"(?![\\w.-])", test_sh):\n        return False\n', "",
+     "test_stack_scope", "test_a_folder_that_test_sh_names_is_never_quiet"),
+    # A change to the code around the list is taken for a change of rows.
+    (CI + "stack_scope.py", "        if [ast.dump(n) for n in rest_old] != [ast.dump(n) for n in rest_new]:\n            return None\n", "",
+     "test_stack_scope", "test_a_change_to_the_code_around_the_list_runs_everything"),
+    # A row counts as new only when its planted file is new: an altered row is not seen.
+    (CI + "stack_scope.py", "crates = {r[0] for r in rows_new if repr(r) not in seen}", "crates = {r[0] for r in rows_new if r[1] not in {q[1] for q in rows_old}}",
+     "test_stack_scope", "test_an_altered_row_names_its_crate"),
+    # A row of a crate that test.sh does not build is accepted.
+    (CI + "stack_scope.py", "    return crates if crates <= set(folders) else None\n", "    return crates\n",
+     "test_stack_scope", "test_a_row_of_a_folder_that_test_sh_does_not_build_runs_everything"),
+    # The merge queue takes a rows-only change of controls.py for a small one.
+    (CI + "plan.py", "bool(self.stack_files or self.rows_changed)", "bool(self.stack_files)",
+     "test_plan", "test_a_change_that_only_adds_a_control_runs_the_controls_of_its_crate"),
+    # The night runs the controls of a list of crates, not of every crate.
+    (".github/workflows/nightly.yml", '        run: python3 -B stack/controls.py --shard "$PART/$PARTS"\n', '        run: python3 -B stack/controls.py --shard "$PART/$PARTS" log\n',
+     "test_stack_scope", "test_the_night_runs_every_planted_bug_of_stack"),
+    # The report of the night does not wait for the planted bugs.
+    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean]", "proofs, lean]",
+     "test_stack_scope", "test_a_red_part_makes_the_night_red"),
+    # A folder becomes quiet by itself, without being named in QUIET.
+    (CI + "stack_scope.py", "parts[1] not in QUIET or ", "",
+     "test_stack_scope", "test_a_new_folder_is_not_quiet_by_itself"),
     # controls.py is run, not read.
     (CI + "stack_scope.py", "            return ast.literal_eval(node.value)\n",
      "            ns = {\"__name__\": \"x\", \"__file__\": str(path)}\n            exec(Path(path).read_text(encoding=\"utf-8\"), ns)\n            return ns[\"CONTROLS\"]\n",
