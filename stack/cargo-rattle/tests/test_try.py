@@ -110,9 +110,19 @@ class FakeRattle:
                     m = re.search(r"\bnosuch_fn\(", line)
                     if m:
                         found.append(("nothing named `nosuch_fn` is in scope", rel, n, m.start() + 1))
+                    m = re.search(r"needs_(\w+)\(\)", line)
+                    if m:
+                        found.append(("`%s` doesn't implement `Copy`" % m.group(1), rel, n, m.start() + 1))
                     m = re.search(r"\.nosuch\(\)", line)
                     if m:
                         found.append(("`Vec<u8, Global>` has no method `nosuch` in scope", rel, n, m.start() + 2))
+                    # a member of a type, and `turn`, which only an impl of `Turns` gives
+                    for m in re.finditer(r"\b(Own|Vec|i128)::(\w+)", line):
+                        if not re.search(r"\b(?:fn|const) %s\b" % m.group(2), all_text):
+                            found.append(("this type or trait has no member `%s`" % m.group(2), rel, n, m.start(2) + 1))
+                    m = re.search(r"\bown\.(turn)\(", line)
+                    if m and "for Own { fn step" not in all_text:
+                        found.append(("`&Own` has no method `turn` in scope", rel, n, m.start(1) + 1))
         if step == "object" and self.fail_object:
             return [("the code generator gave up", None, 0, 0)]
         return found
@@ -266,6 +276,54 @@ pub fn plain() -> u32 { 2 }
         self.assertGreaterEqual(union["knock_on_places"], 1)
         self.assertEqual(len(data["causes"]), 1)
         self.assertEqual(data["functions"]["built"], 1)
+
+    def test_a_member_that_went_with_an_item_that_was_set_aside_is_no_cause_of_its_own(self):
+        lib = """\
+pub union Strange { a: u32 }
+pub struct Own { x: u32 }
+pub trait Turns<T> { fn step(&self) -> u32; }
+impl Own {
+    pub fn made(from: Strange) -> Own { Own { x: 1 } }
+}
+impl Turns<Strange> for Own { fn step(&self) -> u32 { 1 } }
+macro_rules! sizes { ($t:ident) => { impl Size for $t { const MOST: Strange = 1; } } }
+pub fn a() -> u32 { Own::made(1).x }
+pub fn b() -> u32 { i128::MOST }
+pub fn c(own: &Own) -> u32 { own.turn() }
+pub fn plain() -> u32 { 2 }
+"""
+        folder = self.project({"src/lib.rs": lib})
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        cause, = data["causes"]  # no `no-member` and no `method:Own::turn`: Rattle lacks none of them
+        self.assertEqual((cause["key"], cause["places"]), ("union", 1))
+        self.assertEqual(data["functions"]["built"], 1)
+
+    def test_a_member_that_the_library_lacks_stays_a_cause_even_if_one_of_that_name_was_set_aside(self):
+        lib = """\
+pub union Strange { a: u32 }
+pub struct Own { x: u32 }
+impl Own { pub fn made(from: Strange) -> Own { Own { x: 1 } } }
+pub fn a() -> u32 { Vec::made(1) }
+"""
+        folder = self.project({"src/lib.rs": lib})
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual({c["key"]: c["places"] for c in data["causes"]}, {"union": 1, "no-member": 1}, err)
+
+    def test_a_message_of_one_kind_is_the_title_and_of_two_kinds_leaves_the_names_out(self):
+        one = self.project({"src/lib.rs": "pub fn a() { needs_Own() }\n"}, name="one")
+        code, data, _ = self.try_(one, json_out=True)
+        self.assertEqual([c["title"] for c in data["causes"]], ["`Own` doesn't implement `Copy`"])
+        two = self.project({"src/lib.rs": "pub fn a() { needs_Own() }\npub fn b() { needs_Other() }\n"}, name="two")
+        code, data, _ = self.try_(two, json_out=True)
+        self.assertEqual([(c["title"], c["places"]) for c in data["causes"]], [("`_` doesn't implement `_`", 2)])
+
+    def test_the_text_names_the_folder_of_the_copy(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, out, _ = self.try_(folder)
+        self.assertIn("The copy is in %s\n" % (self.tmp / "work" / "rattle-try"), out)
+        code, out, _ = run_cargo_rattle("try", str(folder), "--compiler", str(self.compiler))
+        self.assertIn("The copy is in target/rattle-try\n", out)
 
     def test_the_set_aside_items_are_listed_in_json(self):
         folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})

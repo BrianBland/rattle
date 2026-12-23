@@ -12851,6 +12851,7 @@ class _TryTarget:
         self.removed_names = {}
         self.removed_methods = {}
         self.removed_traits = {}
+        self.removed_impls = {}  # the types that lost an impl of a trait, and with it methods that nobody can name
         self.cfg_off = []  # items that the parser refused and `cfg` leaves out anyway
         self.outputs = None
         self.skipped = None  # why it was not tried
@@ -13044,8 +13045,9 @@ _TRY_HINTS = {
                       "method.",
     "types": "The type checker reads this differently from rustc. Look at the place: often a cast or a "
              "conversion that Rust allows and Rattle spells another way.",
-    "size": "Rattle does not take a pointer to a slice or a string (a value with no size) as a plain pointer. Keep "
-            "the reference as a reference, and don't cast it through a raw pointer.",
+    "size": "In Rattle `str` and `[T]` stand only behind a shared reference (a slice also behind `&mut`) or in a type "
+            "such as `Box`. Where `Self` or a type parameter is one of them, write the type out (`String` for "
+            "`Self::Owned`). A struct can't end in a slice, and a raw pointer can't point to one.",
     "borrow": "Rattle's borrow checker refuses this. Read the message; where rustc accepts it too, tell us.",
     "own-lib": "That library was tried first, and this part of it did not build. Fix its causes first: they are in this "
                "list too.",
@@ -13089,8 +13091,18 @@ def _try_classify(run, tgt, err, file, item, k):
     toks = file.parser.toks if file is not None else []
     tok = toks[k][0] if (k is not None and k < len(toks)) else ""
     m = re.match(r"`(.+)` has no method `([^`]+)`", msg)
-    if m and m.group(2) in tgt.removed_methods:
-        return None, None, None, None, tgt.removed_methods[m.group(2)]
+    if m:
+        lost = tgt.removed_methods.get(m.group(2)) or tgt.removed_impls.get(re.sub(r"<.*", "", m.group(1)).strip("&* ")
+                                                                            .rpartition(" ")[2])
+        if lost:
+            return None, None, None, None, lost
+    if re.match(r"this type or trait has no member", msg) and k is not None:
+        owner = (_try_path_left(toks, k)[-2:-1] or [None])[0]  # `Type` in `Type::member`; the error is at the member
+        # A type of the library has a capital, and the crate doesn't define it: there the member is really missing.
+        if owner is None or owner == "Self" or not owner[:1].isupper() or owner in tgt.crate.defined:
+            lost = tgt.removed_methods.get(tok) or tgt.removed_impls.get(owner)
+            if lost:
+                return None, None, None, None, lost
     m = re.search(r"(?:needs an impl of|doesn't implement) `([A-Za-z_][A-Za-z0-9_]*)", msg)
     if m and m.group(1) in tgt.removed_traits:
         return None, None, None, None, tgt.removed_traits[m.group(1)]
@@ -13168,7 +13180,7 @@ def _try_classify(run, tgt, err, file, item, k):
     if re.match(r"expected `.*`, found `.*`$", msg):
         return "types", "types", "types that the checker reads differently", _TRY_HINTS["types"], None
     if re.match(r"this has no size", msg):
-        return "size", "types", "a pointer to a value with no size", _TRY_HINTS["size"], None
+        return "size", "types", "a `str` or a slice where Rattle needs a value with a size", _TRY_HINTS["size"], None
     if code and code.startswith("borrow"):
         return "borrow:" + code, "borrow", "the borrow checker refuses (%s)" % code, _TRY_HINTS["borrow"], None
     if re.match(r"expected (another token|an item|a pattern|an expression|a type|a statement|an identifier)", msg) \
@@ -13185,8 +13197,12 @@ def _try_classify(run, tgt, err, file, item, k):
     if msg.startswith("not supported yet"):
         return "message:" + norm[:160], "unsupported", msg if len(msg) < 110 else msg[:107] + "...", \
             "Rattle does not support this yet. Rewrite the place in another way, or leave the item out.", None
-    short = re.split(r"(?<=[a-z`])[.:] ", norm)[0]
-    return "message:" + norm[:160], "other", short if len(short) < 80 else short[:77] + "...", _TRY_HINTS["other"], None
+    return "message:" + norm[:160], "other", _try_short(norm), _TRY_HINTS["other"], None
+
+
+def _try_short(message):
+    short = re.split(r"(?<=[a-z`])[.:] ", message)[0]
+    return short if len(short) < 80 else short[:77] + "..."
 
 
 def _try_snippet(file, lo):
@@ -13198,6 +13214,7 @@ class _TryCause:
     def __init__(self, key, kind, title, hint):
         self.key, self.kind, self.title, self.hint = key, kind, title, hint
         self.message = None
+        self.said = set()  # the compiler's messages that were given this key; the title says `_` where they differ
         self.sites, self.knock_ons, self.errors, self.places, self.fns = 0, 0, 0, [], set()
 
 
@@ -13342,6 +13359,7 @@ def _try_peel(run, tgt):
             have.extend(spans)
             this_round.append(removal)
             if root:
+                cause.said.add(err["message"])
                 cause.sites += 1
                 if len(cause.places) < 5:
                     cause.places.append((file.shown, removal["line"], removal["snippet"]))
@@ -13406,6 +13424,21 @@ def _try_register(tgt, file, item, what, cause, k, chain):
     names, methods, traits = tgt.removed_names, tgt.removed_methods, tgt.removed_traits
     toks = file.parser.toks
 
+    def walk_macro(it):
+        """What a macro, or the text that a macro call is given, would have defined. It isn't parsed: a word after
+        `fn` or `struct` is a name, unless the macro makes it (`$name`)."""
+        for j in range(it.kw + 1, it.last):
+            word, name = toks[j][0], toks[j + 1][0]
+            if word == "impl":
+                t, of = _try_impl_trait(toks, j, it.last)
+                if t in tgt.crate.defined:
+                    traits.setdefault(t, cause)
+                if t and of in tgt.crate.defined:
+                    tgt.removed_impls.setdefault(of, cause)
+            elif word in ("fn", "const", "type", "static", "struct", "enum", "union", "trait", "mod") \
+                    and _TRY_IDENT.match(name) and name not in ("fn", "unsafe", "extern", "async", "mut"):
+                (methods if word in ("fn", "const", "type") else names).setdefault(name, cause)
+
     def walk(it, inside):
         if it.kind == "fn" and it.name:
             (methods if inside else names).setdefault(it.name, cause)
@@ -13415,9 +13448,13 @@ def _try_register(tgt, file, item, what, cause, k, chain):
             for n in _try_leaves(toks, it.kw, it.last):
                 names.setdefault(n, cause)
         if it.kind == "impl":
-            t = _try_impl_trait(toks, it)
+            t, of = _try_impl_trait(toks, it.kw, it.last)
             if t:
                 traits.setdefault(t, cause)
+                if of in tgt.crate.defined:
+                    tgt.removed_impls.setdefault(of, cause)
+        if it.kind in ("macro", "macro-call"):
+            walk_macro(it)
         for child in it.children:
             walk(child, it.kind in ("impl", "trait"))
 
@@ -13429,9 +13466,9 @@ def _try_register(tgt, file, item, what, cause, k, chain):
         walk(item, any(c.kind in ("impl", "trait") for c in chain[:-1]))
 
 
-def _try_impl_trait(toks, item):
-    """The name of the trait in `impl .. Trait for Type`, or None."""
-    j, stop = item.kw + 1, item.last
+def _try_impl_trait(toks, kw, stop):
+    """(the trait's name, the type's) in `impl .. Trait for Type`, or (None, None). `kw` is the token `impl`."""
+    j = kw + 1
     if j < stop and toks[j][0] == "<":
         depth = 0
         while j < stop:
@@ -13449,7 +13486,12 @@ def _try_impl_trait(toks, item):
         j += 1
     while j < stop and toks[j][0] not in ("{", "for"):
         j += 1
-    return last if j < stop and toks[j][0] == "for" else None
+    if j >= stop or toks[j][0] != "for":
+        return None, None
+    j += 1
+    while j + 2 < stop and _TRY_IDENT.match(toks[j][0]) and toks[j + 1][0] == "::":
+        j += 2
+    return last, (toks[j][0] if j < stop and _TRY_IDENT.match(toks[j][0]) else None)
 
 
 def _try_attribute(run, tgt):
@@ -13722,6 +13764,7 @@ def _try_build_report(env, runs, folder):
                 m = causes[key] = _TryCause(c.key, c.kind, c.title, c.hint)
             if m.message is None:
                 m.message = c.message
+            m.said |= c.said
             m.sites += c.sites
             m.knock_ons += c.knock_ons
             m.errors += c.errors
@@ -13796,7 +13839,8 @@ def _try_build_report(env, runs, folder):
         "causes": [], "walls": sorted(set(walls)), "notes": sorted(set(notes)), "compiler_runs": env.compiles}
     for c in ordered:
         result["causes"].append({
-            "key": c.key, "kind": c.kind, "title": c.title, "what_to_do": c.hint, "compiler_says": c.message,
+            "key": c.key, "kind": c.kind, "title": _try_short(next(iter(c.said))) if len(c.said) == 1 and "`_`" in c.title else c.title,
+            "what_to_do": c.hint, "compiler_says": c.message,
             "places": c.sites, "functions": len(c.fns), "knock_on_places": c.knock_ons, "errors": c.errors,
             "example": ({"file": c.places[0][0], "line": c.places[0][1], "text": c.places[0][2]} if c.places else None),
             "more": [{"file": p[0], "line": p[1], "text": p[2]} for p in c.places[1:]]})
@@ -13917,8 +13961,9 @@ def _try_text(result):
     p("")
     p(_try_wrap("How to read this: the compiler stops at the errors that it finds in one pass, and an error can hide "
                 "the ones behind it. So each item that it refused was set aside in the copy, and the compiler was "
-                "asked again (%d runs). The counts are what that gave, not a promise that the rest is right. Your "
-                "project was not changed: the copy is in target/rattle-try." % result["compiler_runs"], ""))
+                "asked again (%d runs). The counts are what that gave, not a promise that the rest is right."
+                % result["compiler_runs"], ""))
+    p("Your project was not changed. The copy is in " + result["copy"])  # not wrapped: a path has to stay whole
     return "\n".join(out)
 
 
@@ -13980,6 +14025,7 @@ def cmd_try(args):
         run.run()
     shown = [r for r in env.order]
     result = _try_build_report(env, shown, folder)
+    result["copy"] = str(work) if getattr(args, "target_dir", None) else "target/rattle-try"
     if getattr(args, "json", False):
         print(json.dumps(result, indent=2))
     else:
