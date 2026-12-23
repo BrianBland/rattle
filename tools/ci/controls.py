@@ -826,6 +826,21 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '        if best is not None:\n            lost[fn.key] = best["cause"]', '        if best is not None and False:\n            lost[fn.key] = best["cause"]',
      "test_try", ('test_a_function_that_did_not_build_is_never_offered', 'test_a_type_that_is_set_aside_takes_its_users_with_it_and_they_are_counted_as_following', 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first')),
 
+    ("stack/cargo-rattle/cargo-rattle", '    return name == "target" and ((parent / "Cargo.toml").is_file() or (parent / name / "CACHEDIR.TAG").is_file())', '    return name == "target"',
+     "test_try", 'test_a_module_called_target_is_copied_and_the_folder_where_cargo_builds_is_not'),
+    ("stack/cargo-rattle/cargo-rattle", '    _try_modules_with_no_file(run, tgt, ranges)\n', '',
+     "test_try", 'test_a_module_with_no_file_is_set_aside_and_the_rest_is_still_tried'),
+    ("stack/cargo-rattle/cargo-rattle", '    if len(members) > _TRY_MOST_PACKAGES:', '    if False:',
+     "test_try", 'test_a_workspace_with_more_packages_than_are_tried_says_so'),
+    ("stack/cargo-rattle/cargo-rattle", '            return path.relative_to(self.env.workspace).as_posix()', '            return rel',
+     "test_try", 'test_the_files_of_a_workspace_are_named_from_its_folder'),
+    ("stack/cargo-rattle/cargo-rattle", '                if t["status"] == "did not end":\n', '                if False:\n',
+     "test_try", ('test_a_limit_on_the_rounds_leaves_the_rest_undecided_and_says_so', 'test_an_error_that_names_no_place_ends_the_rounds_without_a_claim')),
+
+    # --- stack/cargo-rattle: a shared object with no checks is not taken for one that has them
+    ("stack/cargo-rattle/cargo-rattle", 'self.key(order, ["shared", crate.name] + (["unchecked"] if self.unchecked else []))', 'self.key(order, ["shared", crate.name])',
+     "test_shared", 'test_unchecked_and_checked_are_two_builds_and_the_note_says_which_one_it_is'),
+
     # --- stack/cargo-rattle: the numbers that `prove` says under a refused goal (broken by)
     ('stack/cargo-rattle/cargo-rattle', '            left = self.number(left) + right if op == "+" else max(self.number(left) - right, 0)  # ℕ stops at 0', '            left = self.number(left) + right if op == "+" else self.number(left) - right',
      'test_broken_by', 'test_arithmetic_stops_at_zero_and_binds_as_written'),
@@ -1019,7 +1034,7 @@ CONTROLS = [
      "test_weekly", ("test_only_a_package_that_passed_and_does_not_now_newly_fails",
                      "test_a_name_with_an_underscore_stays_as_it_is_and_a_hash_failure_says_so")),
     # text of a package can mention somebody
-    ("tools/packages/weekly.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
+    ("tools/packages/crater.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
      "test_text_from_a_package_cannot_make_markup_or_a_mention"),
     # a shard that died is not noticed
     ("tools/packages/weekly.py", 'and e["name"] not in have)', 'and e["name"] in have)', "test_weekly",
@@ -1151,6 +1166,20 @@ CONTROLS = [
      'test_delete_only_ours', 'test_prove_with_a_prove_folder_of_the_person_deletes_nothing'),
     ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])', '            ours = True',
      'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing')),
+    # one odd record of the index ends the whole weekly fetch
+    ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
+     "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
+    # the words of a package reach the public summary as they are
+    ("tools/packages/crater.py", '(len(v), clean(k), ', '(len(v), k, ',
+     "test_crater", "test_the_words_of_a_package_make_no_markup_in_the_report"),
+    ("tools/packages/crater.py", '(clean(cx), clean(cy))', '(cx, cy)',
+     "test_crater", "test_the_words_of_a_package_make_no_markup_in_the_report"),
+    # a run of a pull request, or one by hand with a few names, becomes the baseline of the week
+    (".github/workflows/nightly-packages.yml", "--event schedule ", "",
+     "test_free_packages", "test_the_week_compares_with_the_last_run_and_keeps_numbers_only_of_a_whole_run"),
+    # tee hides what the sum of the night answers
+    (".github/workflows/nightly-fuzz.yml", "        shell: bash    # with pipefail", "        # with pipefail",
+     "test_free_night", "test_a_command_whose_answer_goes_through_a_pipe_runs_with_pipefail"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]

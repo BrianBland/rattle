@@ -434,6 +434,13 @@ class FuzzWorkflow(NightShape, unittest.TestCase):
         self.assertEqual(self.text.count("free_night.py install"), 2)
         self.assertIn("SHA256", self.text)
 
+    def test_a_command_whose_answer_goes_through_a_pipe_runs_with_pipefail(self):
+        steps = re.split(r"(?m)^      - ", self.text)
+        piped = [s for s in steps if "| tee " in s]
+        self.assertTrue(piped)
+        for step in piped:
+            self.assertRegex(step, r"(?m)^        shell: bash\b")
+
     def test_it_never_runs_the_package_runner(self):
         self.assertNotIn("crater.py", self.text)
 

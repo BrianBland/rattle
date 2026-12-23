@@ -7002,7 +7002,7 @@ class Build:
                   file=sys.stderr)
             return False
         final = self.out / ("lib%s.so" % crate.name)
-        key = self.key(order, ["shared", crate.name])
+        key = self.key(order, ["shared", crate.name] + (["unchecked"] if self.unchecked else []))
         if self.is_fresh(final.name, key, [final]):
             return True
         libs, std, name = self.libraries(), self.compiler.std, crate.name
@@ -7042,9 +7042,14 @@ class Build:
             self.fail(crate)
             return False
         self.remember(final.name, key, [final])
-        print("note: no verdict covers `%s`, and its code has no bounds or overflow checks of its own, so "
-              "a call that breaks a `requires` is not refused: it reads or writes whatever it points at"
-              % self.path(final), file=sys.stderr)
+        if self.unchecked:
+            says = ("and it has no check of an index, a sum, a division or a shift, so a call that breaks a "
+                    "`requires` is not refused: it reads or writes whatever it points at")
+        else:
+            says = ("and a call that breaks a `requires` is not refused: the library's code checks each index, sum, "
+                    "division and shift as it runs, and a check that fails ends the whole process, but nothing "
+                    "checks a pointer or a length that the caller gives")
+        print("note: no verdict covers `%s`, %s" % (self.path(final), says), file=sys.stderr)
         return True
 
     # a library, or a check: the steps of the compiler, each crate after its dependencies
@@ -12381,7 +12386,8 @@ _TRY_MOST_FILES = 20000
 _TRY_MOST_COPY_BYTES = 256 << 20
 _TRY_MOST_FILE_BYTES = 16 << 20
 _TRY_MOST_ROUNDS = 60
-_TRY_SKIP_DIRS = frozenset(["target", "node_modules", "__pycache__"])
+_TRY_MOST_PACKAGES = 60
+_TRY_SKIP_DIRS = frozenset(["node_modules", "__pycache__"])
 _TRY_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_.]*|::|\S")
 _TRY_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _TRY_HEAD = re.compile(r"^error(?:\[([^\]]+)\])?: (.*)$")
@@ -12667,8 +12673,9 @@ def _try_cfg(text, holds):
 class _TryFile:
     """One source file of a crate, as it was read: its text, its items, and where its children are."""
 
-    def __init__(self, path, rel, text, parser, child_dir):
+    def __init__(self, path, rel, text, parser, child_dir, shown=None):
         self.path, self.rel, self.text, self.parser, self.child_dir = path, rel, text, parser, child_dir
+        self.shown = shown or rel  # its name for the user, from the folder that they gave
         self.line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
         self.left_out = False
 
@@ -12705,8 +12712,8 @@ class _TryFn:
 class _TryCrate:
     """The files and functions of one crate target, followed from its root through `mod NAME;`."""
 
-    def __init__(self, workdir, root_rel, holds, notes):
-        self.workdir, self.holds, self.notes = Path(workdir), holds, notes
+    def __init__(self, workdir, root_rel, holds, notes, shown=None):
+        self.workdir, self.holds, self.notes, self.shown = Path(workdir), holds, notes, shown
         self.files, self.fns, self.defined, self.macros, self.left_out_fns = {}, [], set(), 0, 0
         self.not_found = []
         root = self.workdir / root_rel
@@ -12737,7 +12744,7 @@ class _TryCrate:
             child_dir = path.parent
         else:
             child_dir = path.parent / path.stem
-        file = _TryFile(path, rel, text, parser, child_dir)
+        file = _TryFile(path, rel, text, parser, child_dir, self.shown(rel) if self.shown else None)
         self.files[rel] = file
         inner_off = any(it.kind == "attr" and self._off(file, it) for it in parser.items)
         file.left_out = left_out or inner_off
@@ -12796,8 +12803,12 @@ class _TryCrate:
                     moved = m.group(1)
         found = []
         if moved is not None:
-            if moved and not moved.startswith("/") and ".." not in moved.split("/") and "\\" not in moved:
-                found = [file.path.parent / moved]
+            if not moved or moved.startswith("/") or ".." in moved.split("/") or "\\" in moved:
+                if not off:
+                    self.notes.append("`mod %s;` in %s names a file outside its folder (`#[path]`), and what is in it "
+                                      "is not counted" % (name, file.shown))
+                return
+            found = [file.path.parent / moved]
         else:
             found = [child_dir / (name + ".rs"), child_dir / name / "mod.rs"]
         found = [p for p in found if p.is_file() and not is_link(p)]
@@ -12805,7 +12816,7 @@ class _TryCrate:
             self.notes.append("`mod %s;` in %s has two files, which the compiler refuses" % (name, file.rel))
         if not found:
             if not off:
-                self.not_found.append((file.rel, name))
+                self.not_found.append((file, item))
             return
         forced = found[0].parent if moved is not None else None
         self._read(found[0], False, off, forced)
@@ -12978,6 +12989,7 @@ class _TryEnv:
         self.compiles = 0
         self.copied_files = self.copied_bytes = 0  # all the copies of this run together
         self.packages = {}  # folder -> _TryPackageRun, the packages of this run (a path dependency is one)
+        self.notes = []
         self.order = []
         self.holds_cache = {}
         self.wanted = [f for text in (getattr(args, "features", None) or []) for f in re.split(r"[\s,]+", text) if f]
@@ -13260,6 +13272,8 @@ _TRY_HINTS = {
     "own-lib": "The library of this package is set out above and does not build whole, so its programs can't use "
                "it yet. Fix its causes first.",
     "other": "Read the message at the place; it says what the compiler wants.",
+    "no-file": "Rustc needs this file too. If a build script writes it, build the project with Cargo first and copy the "
+               "file into the source; if it was left out of the folder, put it back.",
     "crate-name": "Name the crate in `Cargo.toml` as a dependency, and note that Rattle has no crates.io.",
 }
 
@@ -13465,6 +13479,7 @@ def _try_peel(run, tgt):
     crate = tgt.crate
     causes = run.causes
     ranges = {}
+    _try_modules_with_no_file(run, tgt, ranges)
     for rnd in range(1, env.rounds + 1):
         tgt.rounds = rnd
         passed, errors, timed_out = _try_compile(run, tgt)
@@ -13549,7 +13564,7 @@ def _try_peel(run, tgt):
             if root:
                 cause.sites += 1
                 if len(cause.places) < 5:
-                    cause.places.append((rel, removal["line"], removal["snippet"]))
+                    cause.places.append((file.shown, removal["line"], removal["snippet"]))
             else:
                 cause.knock_ons += 1
             cause.errors += 1
@@ -13560,11 +13575,35 @@ def _try_peel(run, tgt):
             return
         tgt.unplaced = unplaced
         for rel in {r["rel"] for r in this_round}:
-            file = crate.files[rel]
-            new_text = _try_blank_ranges(file.text, ranges[rel])
-            with open(file.path, "w", encoding="utf-8", newline="") as f:
-                f.write(new_text)
-    tgt.stopped = "%d rounds were not enough" % env.rounds
+            _try_write_copy(crate.files[rel], ranges[rel])
+    tgt.stopped = "%d round%s not enough" % (env.rounds, " was" if env.rounds == 1 else "s were")
+
+
+def _try_write_copy(file, ranges):
+    with open(file.path, "w", encoding="utf-8", newline="") as f:
+        f.write(_try_blank_ranges(file.text, ranges))
+
+
+def _try_modules_with_no_file(run, tgt, ranges):
+    """Set aside each `mod NAME;` that has no file, before the compiler is asked: it says that it cannot read
+    the file and names no place, so the whole crate would stay undecided for one module."""
+    for file, item in tgt.crate.not_found:
+        cause = run.causes.get("no-file")
+        if cause is None:
+            cause = run.causes["no-file"] = _TryCause("no-file", "no-file", "a module that has no file", _TRY_HINTS["no-file"])
+            cause.message = "`mod %s;` has no file" % item.name
+        line = file.line_of(item.sig[0])
+        _try_register(tgt, file, item, "mod", "no-file", None, [item])
+        tgt.removals.append({"rel": file.rel, "lo": item.lo, "hi": item.hi, "what": "mod", "name": item.name,
+                             "cause": "no-file", "root": True, "round": 0, "errors": 1, "line": line,
+                             "snippet": _try_snippet(file, item.sig[0]), "message": cause.message})
+        ranges.setdefault(file.rel, []).append((item.lo, item.hi))
+        cause.sites += 1
+        cause.errors += 1
+        if len(cause.places) < 5:
+            cause.places.append((file.shown, line, _try_snippet(file, item.sig[0])))
+    for rel in {file.rel for file, _ in tgt.crate.not_found}:
+        _try_write_copy(tgt.crate.files[rel], ranges[rel])
 
 
 def _try_leaves(toks, kw, last):
@@ -13649,6 +13688,11 @@ def _try_attribute(run, tgt):
     return lost
 
 
+def _try_is_cargos_target(parent, name):
+    """Whether the folder is where Cargo builds, and not a module that is called `target` too."""
+    return name == "target" and ((parent / "Cargo.toml").is_file() or (parent / name / "CACHEDIR.TAG").is_file())
+
+
 class _TryPackageRun:
     """One package, tried: its copies (one for each library or program), and what came of them."""
 
@@ -13667,6 +13711,14 @@ class _TryPackageRun:
         self.edition = pkg.edition
         self.deps_in_code = set(pkg.deps) | set(pkg.dev_deps) | set(pkg.build_deps)
         self.path_failed = []
+
+    def shown(self, rel):
+        """A file of the package as the user finds it: from the folder that they gave, if it lies below that."""
+        path = self.pkg.folder / rel
+        try:
+            return path.relative_to(self.env.workspace).as_posix()
+        except ValueError:
+            return str(path)
 
     def lib_target(self):
         return next((t for t in self.targets if t.kind == "lib"), None)
@@ -13727,7 +13779,8 @@ class _TryPackageRun:
         for here, dirs, names in os.walk(src):
             here_p = Path(here)
             dirs[:] = sorted(d for d in dirs if d not in _TRY_SKIP_DIRS and not d.startswith(".")
-                             and not is_link(here_p / d) and (here_p / d) != self.env.work)
+                             and not is_link(here_p / d) and (here_p / d) != self.env.work
+                             and not _try_is_cargos_target(here_p, d))
             for name in sorted(names):
                 path = here_p / name
                 if is_link(path):
@@ -13763,7 +13816,7 @@ class _TryPackageRun:
                 continue
             holds = self.env.holds(t.name, self.features)
             try:
-                t.crate = _TryCrate(t.workdir, t.root, holds, self.notes)
+                t.crate = _TryCrate(t.workdir, t.root, holds, self.notes, self.shown)
                 if not t.crate.files:
                     t.skipped = "its root file could not be read"
                     continue
@@ -13882,7 +13935,7 @@ def _try_prove_candidate(states):
 def _try_build_report(env, runs, folder):
     """The whole answer as plain data, which the human text and --json both come from."""
     causes, packages, fn_totals = {}, [], {"built": 0, "set aside": 0, "unknown": 0, "left out": 0}
-    all_states, files_ok, files_bad, notes, walls = {}, [], [], [], []
+    all_states, files_ok, files_bad, notes, walls = {}, [], [], list(env.notes), []
     for run in runs:
         states = _try_function_states(run)
         counts = {k: 0 for k in fn_totals}
@@ -13942,8 +13995,8 @@ def _try_build_report(env, runs, folder):
                                  "they do not count, and they will stop the build if that `cfg` is turned on"
                                  % (len(t.cfg_off), "" if len(t.cfg_off) == 1 else "s", t.cfg_off[0]["file"],
                                     t.cfg_off[0]["line"], t.cfg_off[0]["text"]))
-                for n in t.crate.not_found:
-                    notes.append("`mod %s;` in %s has no file, so the compiler is not given one" % (n[1], n[0]))
+                for file, item in t.crate.not_found:
+                    notes.append("`mod %s;` in %s has no file, so it was set aside" % (item.name, file.shown))
             targets.append(entry)
         walls += run.walls
         notes += run.notes
@@ -13978,7 +14031,7 @@ def _try_build_report(env, runs, folder):
             "places": c.sites, "functions": len(c.fns), "knock_on_places": c.knock_ons, "errors": c.errors,
             "example": ({"file": c.places[0][0], "line": c.places[0][1], "text": c.places[0][2]} if c.places else None),
             "more": [{"file": p[0], "line": p[1], "text": p[2]} for p in c.places[1:]]})
-    result["files_unchanged"] = sorted(f.rel for _, f, _ in files_ok)
+    result["files_unchanged"] = sorted(f.shown for _, f, _ in files_ok)
     # the file that is nearest to building: the fewest places that stop it
     near = None
     for run, f, t in files_bad:
@@ -13992,10 +14045,10 @@ def _try_build_report(env, runs, folder):
     if near is not None and near[0][1] > 0 and near[0][1] <= 6:
         _, f, mine, knock, t = near
         first = (mine or knock)[0]
-        result["nearest"] = {"file": f.rel, "places": len(mine), "knock_on_places": len(knock),
+        result["nearest"] = {"file": f.shown, "places": len(mine), "knock_on_places": len(knock),
                              "first": {"line": first["line"], "text": first["snippet"], "cause": first["cause"]}}
     if pure is not None:
-        result["prove_first"] = {"file": pure.file.rel, "line": pure.line, "function": pure.name,
+        result["prove_first"] = {"file": pure.file.shown, "line": pure.line, "function": pure.name,
                                  "signature": pure.signature}
     return result
 
@@ -14039,8 +14092,12 @@ def _try_text(result):
       % (fns["built"], fns["looked_at"], sum(c["places"] + c["knock_on_places"] for c in result["causes"]),
          "" if sum(c["places"] + c["knock_on_places"] for c in result["causes"]) == 1 else "s"))
     if fns["unknown"]:
-        p(_try_wrap("%d more were not decided: the compiler had not finished when the rounds or the time ran out, so "
-                    "these numbers are at most that." % fns["unknown"], "            "))
+        p(_try_wrap("%d more were not decided, so these numbers are at most that:" % fns["unknown"], "            "))
+        for x in packages:
+            for t in x["targets"]:
+                if t["status"] == "did not end":
+                    said = ": " + t["unplaced"][0] if t.get("unplaced", [t["why"]])[0] != t["why"] else ""
+                    p(_try_wrap("`%s` (%s): %s%s" % (t["name"], x["name"], t["why"], said), "              "))
     p(_try_wrap("Nothing was run or proved, and \"builds\" does not say that the function does what it does in "
                 "rustc.", "            "))
     if result["causes"]:
@@ -14143,7 +14200,10 @@ def cmd_try(args):
     refuse_links(target, work, "remove the link")
     env = _TryEnv(compiler, args, work, folder)
     runs = []
-    for member in members[:60]:
+    if len(members) > _TRY_MOST_PACKAGES:
+        env.notes.append("this workspace has %d packages, and only the first %d were tried: name others with `-p NAME`"
+                         % (len(members), _TRY_MOST_PACKAGES))
+    for member in members[:_TRY_MOST_PACKAGES]:
         pkg = _try_open_package(member, run_holds(env))
         if pkg is not None:
             runs.append(_try_prepare_package(env, pkg))
@@ -15865,7 +15925,7 @@ def main():
                    "~/.rattle or beside this script)")
     p.add_argument("--target-dir", metavar="DIR", help="where the copy goes (default: target, in the folder)")
     p.add_argument("--rounds", type=int, metavar="N", help="at most N rounds of setting aside and asking again "
-                   "(default: 40)")
+                   "(default: 40, and never more than %d)" % _TRY_MOST_ROUNDS)
     p.add_argument("--time-limit", type=int, metavar="SECONDS", help="stop asking the compiler after this long "
                    "(default: 900)")
     p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")

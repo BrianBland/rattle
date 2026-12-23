@@ -216,6 +216,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           TAG: ${{ needs.gate.outputs.tag }}
           SAID: ${{ needs.gate.outputs.said }}
+        shell: bash    # with pipefail: what fuzz-sum answers is not hidden by tee
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           [ -n "$SAID" ] && echo "$SAID" >> "$GITHUB_STEP_SUMMARY"

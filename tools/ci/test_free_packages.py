@@ -42,6 +42,9 @@ class PackagesWorkflow(NightShape, unittest.TestCase):
     def test_the_week_compares_with_the_last_run_and_keeps_numbers_only_of_a_whole_run(self):
         self.assertIn("weekly.py summary --current", self.text)
         self.assertIn("--name packages-merged", self.text)
+        for line in self.text.splitlines():
+            if "gh run list" in line:  # a run of a pull request, or one by hand with a few names, is no baseline
+                self.assertIn("--workflow nightly-packages.yml --event schedule ", line)
         self.assertIn("env.flag != 'red'", self.text)
 
 

@@ -163,7 +163,7 @@ def pack(args):
     shutil.copyfile(release / "hello-windows.rt", package / "hello.rt")
     for example in sorted((release / "examples-windows").glob("*.rt")):
         shutil.copyfile(example, package / "examples" / example.name)
-    script = (root / "stack/cargo-rattle/cargo-rattle").read_text(encoding="utf-8", newline="")
+    script = (root / "stack/cargo-rattle/cargo-rattle").read_bytes().decode("utf-8")  # the line ends as they are
     (package / "cargo-rattle").write_bytes(stamp_cargo_rattle(script, f"{args.version}+{short}").encode("utf-8"))
     shutil.copyfile(root / "stack/cargo-rattle/cargo-rattle.cmd", package / "cargo-rattle.cmd")
     for text in ("LICENSE", "NOTICE"):

@@ -77,6 +77,13 @@ class FakeRattle:
 
     def errors(self, step, cwd):
         found = []
+        for rel, lines in self.files(cwd):  # the real one names no place in the source for this
+            for m in re.finditer(r"(?m)^(?:pub )?mod (\w+);", "\n".join(lines)):
+                root = Path(rel).parent if Path(rel).name in ("lib.rs", "main.rs", "mod.rs") else Path(rel).with_suffix("")
+                if "#[path" not in "\n".join(lines) and "path =" not in "\n".join(lines) and not any(
+                        (cwd / root / p).is_file() for p in (m.group(1) + ".rs", m.group(1) + "/mod.rs")):
+                    return [("can't read %s: No such file or directory (os error 2)"
+                             % (root / (m.group(1) + ".rt")).as_posix(), None, 0, 0)]
         all_text = "\n".join("\n".join(lines) for _, lines in self.files(cwd))
         for rel, lines in self.files(cwd):
             for n, line in enumerate(lines, 1):
@@ -282,6 +289,7 @@ pub fn plain() -> u32 { 2 }
         code, out, _ = self.try_(folder, "--rounds", "1")
         self.assertIn("were not decided", out)
         self.assertIn("at most that", out)
+        self.assertIn("`demo` (demo): 1 round was not enough", out)
         code, data, _ = self.try_(folder, "--rounds", "1", json_out=True)
         self.assertEqual(data["functions"]["built"], 0)
         self.assertEqual(data["functions"]["unknown"], 2)
@@ -301,6 +309,10 @@ pub fn plain() -> u32 { 2 }
         self.assertEqual(target["compiler_step"], "bodies")
         self.assertEqual(data["functions"]["built"], 0)
         self.assertIn("code generator", target["unplaced"][0])
+        code, out, _ = self.try_(folder)
+        self.assertIn("`demo` (demo): the compiler's message names no place that can be set aside: the code generator "
+                      "gave up", " ".join(out.split()))
+        self.assertNotIn("time", out)
 
 
 class WhatIsLeftOut(Base):
@@ -514,11 +526,56 @@ class Layout(Base):
         code, data, _ = self.try_(folder, json_out=True)
         self.assertEqual((data["files"]["read"], data["functions"]["looked_at"]), (4, 3))
 
-    def test_a_module_with_no_file_is_a_note_and_not_a_crash(self):
-        folder = self.project({"src/lib.rs": "mod missing;\npub fn f() -> u32 { 1 }\n"})
+    def test_a_module_with_no_file_is_set_aside_and_the_rest_is_still_tried(self):
+        folder = self.project({"src/lib.rs": "mod missing;\nuse missing::Thing;\npub fn f() -> u32 { 1 }\n"})
         code, data, _ = self.try_(folder, json_out=True)
         self.assertEqual(code, 0)
         self.assertTrue(any("`mod missing;`" in n for n in data["notes"]))
+        self.assertEqual((data["functions"]["built"], data["functions"]["unknown"]), (1, 0))
+        cause, = data["causes"]
+        self.assertEqual((cause["key"], cause["places"], cause["example"]["line"]), ("no-file", 1, 1))
+
+    def test_a_module_called_target_is_copied_and_the_folder_where_cargo_builds_is_not(self):
+        folder = self.project({"src/lib.rs": "mod target;\npub fn f() -> u32 { 1 }\n",
+                               "src/target/mod.rs": "pub fn g() -> u32 { 2 }\n",
+                               "target/debug/build/x.rs": "pub fn old() {}\n",
+                               "elsewhere/target/CACHEDIR.TAG": "Signature: 8a477f597d28d172789f06886806bc55\n",
+                               "elsewhere/target/debug/y.rs": "pub fn old() {}\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual((data["functions"]["built"], data["causes"], data["notes"]), (2, [], []))
+        copy = next((self.tmp / "work" / "rattle-try").glob("*-lib-demo"))
+        self.assertFalse((copy / "target").exists())
+        self.assertFalse((copy / "elsewhere" / "target").exists())
+
+    def test_a_path_that_leaves_its_folder_is_left_to_the_compiler_and_named(self):
+        folder = self.project({"src/lib.rs": '#[path = "../shared/one.rs"]\nmod one;\npub fn f() -> u32 { 1 }\n',
+                               "shared/one.rs": "pub fn g() -> u32 { 2 }\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual((data["functions"]["built"], data["causes"]), (1, []))
+        self.assertTrue(any("`mod one;`" in n and "is not counted" in n for n in data["notes"]))
+
+    def test_the_files_of_a_workspace_are_named_from_its_folder(self):
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["a", "b"]\n')
+        for n, text in (("a", "pub fn f(x: u32) -> u32 { x }\n"), ("b", "pub union U { a: u32 }\n")):
+            write(self.tmp / "ws" / n / "Cargo.toml", '[package]\nname = "%s"\nversion = "0.1.0"\n' % n)
+            write(self.tmp / "ws" / n / "src" / "lib.rs", text)
+        code, data, _ = self.try_(self.tmp / "ws", json_out=True)
+        self.assertEqual(data["files_unchanged"], ["a/src/lib.rs"])
+        self.assertEqual(data["causes"][0]["example"]["file"], "b/src/lib.rs")
+        self.assertEqual(data["nearest"]["file"], "b/src/lib.rs")
+        self.assertEqual(data["prove_first"]["file"], "a/src/lib.rs")
+
+    def test_a_workspace_with_more_packages_than_are_tried_says_so(self):
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["p*"]\n')
+        for n in ("p1", "p2", "p3"):
+            write(self.tmp / "ws" / n / "Cargo.toml", '[package]\nname = "%s"\nversion = "0.1.0"\n' % n)
+            write(self.tmp / "ws" / n / "src" / "lib.rs", "pub fn f() -> u32 { 1 }\n")
+        with mock.patch.object(cargo_rattle, "_TRY_MOST_PACKAGES", 2):
+            code, out, _ = self.try_(self.tmp / "ws")
+            self.assertIn("this workspace has 3 packages, and only the first 2 were tried", out)
+            code, out, _ = self.try_(self.tmp / "ws", "-p", "p3")
+        self.assertIn("p3 0.1.0", out)
+        self.assertNotIn("were tried", out)
 
 
 class TheNextStep(Base):

@@ -149,6 +149,21 @@ class FetchTests(unittest.TestCase):
         self.assertEqual([p for p, _ in Handler.seen if "escape" in p or "Bad" in p or "%20" in p], [])
         self.assertEqual(sorted(p.name for p in self.out.rglob("*") if p.is_file()), ["app-1.0.0.zip", "app.json", "manifest.jsonl"])
 
+    def test_an_odd_record_costs_one_package_and_not_the_run(self):
+        port = self.server.server_port
+        fields = dict(url="http://127.0.0.1:%d/idx/a/good-0.2.0.zip" % port, sha256=hashlib.sha256(b"x").hexdigest(), size=1, requires={})
+        Handler.files["/idx/search.json"] = json.dumps([{"name": "good"}, {"name": "odd"}]).encode()
+        for odd, said in (({"size": "12"}, "size"), ({"size": True}, "size"), ({"url": 7}, "url"), ({"sha256": None}, "sha256"),
+                          ({"requires": ["lib"]}, "requires"), ({"requires": {"lib": 1}}, "requires")):
+            with self.subTest(odd=odd), tempfile.TemporaryDirectory() as out:
+                Handler.files["/idx/packages/od/odd.json"] = (json.dumps(version("0.2.0", **dict(fields, **odd))) + "\n").encode()
+                try:
+                    manifest = {e["name"]: e for e in crater.fetch(self.base, out, crater.Client(pause=0), log=lambda m: None)}
+                except Exception as e:
+                    self.fail("one odd record ended the whole fetch: %r" % e)
+                self.assertIn("record: `%s`" % said, manifest["odd"]["error"])
+                self.assertNotIn("error", manifest["good"])
+
     def test_missing_archive_is_recorded(self):
         del Handler.files["/idx/a/good-0.2.0.zip"]
         manifest = {e["name"]: e for e in crater.fetch(self.base, self.out, crater.Client(pause=0, tries=1), log=lambda m: None)}
@@ -274,6 +289,15 @@ class CompareTests(unittest.TestCase):
         text = crater.report(a, a, ("p2", "p3"))
         self.assertIn("| tried | 1 | 1 |", text)
         self.assertIn("Differences (0)", text)
+
+    def test_the_words_of_a_package_make_no_markup_in_the_report(self):
+        said = "`@someone <img src=x> [x](http://evil) | **b**\n# title"
+        a, b = [self.row("a", "ok/ok/ok")], [self.row("a", "ok/ok/refused", said)]
+        text = crater.report(a, b)
+        self.assertIn("someone", text)
+        for bad in ("@", "<", "[", "**", "# title", "\n#"):
+            self.assertNotIn(bad, text)
+        self.assertEqual([line.count("`") for line in text.splitlines() if "someone" in line], [2, 2])
 
 
 class SelectTests(unittest.TestCase):
