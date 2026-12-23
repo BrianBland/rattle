@@ -8509,6 +8509,11 @@ def _write_new(folder, name, library):
 def cmd_new(args):
     folder = Path(args.path)
     if folder.exists():
+        if (folder / MANIFEST).exists():
+            die("`%s` is a package already (it has a %s): choose another name for the new one, or work in "
+                "this one" % (folder, MANIFEST))
+        if not folder.is_dir():
+            die("`%s` is a file, so no package can be made there: choose another name" % folder)
         die("destination `%s` already exists: use `cargo rattle init` to make a package in it"
             % folder)
     name = args.name or folder.resolve().name

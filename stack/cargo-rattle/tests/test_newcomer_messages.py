@@ -146,5 +146,35 @@ class NameHint(Base):
         self.assertNotIn("try `", err)
 
 
+class NewInAPackage(Base):
+    def test_a_folder_that_is_a_package_says_so_and_does_not_send_to_init(self):
+        self.run_in(self.work, "new", "hello")
+        code, _, err = self.run_in(self.work, "new", "hello")
+        self.assertEqual(code, 1)
+        self.assertIn("`hello` is a package already (it has a Rattle.json)", err)
+        self.assertNotIn("cargo rattle init", err)
+        self.assertIn("another name", err)
+
+    def test_the_folder_you_are_in_is_that_package_too(self):
+        self.run_in(self.work, "new", "hello")
+        code, _, err = self.run_in(self.work / "hello", "new", ".")
+        self.assertEqual(code, 1)
+        self.assertIn("is a package already", err)
+        self.assertNotIn("cargo rattle init", err)
+
+    def test_a_folder_without_a_package_still_gets_init(self):
+        (self.work / "plain").mkdir()
+        code, _, err = self.run_in(self.work, "new", "plain")
+        self.assertEqual(code, 1)
+        self.assertIn("use `cargo rattle init` to make a package in it", err)
+
+    def test_a_file_of_that_name_is_called_a_file(self):
+        write(self.work / "thing", "x")
+        code, _, err = self.run_in(self.work, "new", "thing")
+        self.assertEqual(code, 1)
+        self.assertIn("is a file", err)
+        self.assertNotIn("cargo rattle init", err)
+
+
 if __name__ == "__main__":
     unittest.main()
