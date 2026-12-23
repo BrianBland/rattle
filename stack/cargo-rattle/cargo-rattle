@@ -5803,7 +5803,7 @@ def which_on_path(name):
         if not entry or not os.path.isabs(entry):
             continue
         candidate = Path(entry) / name
-        if candidate.is_file():
+        if os.path.isfile(candidate):  # not `candidate.is_file()`, which raises where a folder cannot be searched
             return candidate
     return None
 
