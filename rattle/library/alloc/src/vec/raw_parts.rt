@@ -18,8 +18,9 @@ impl<T> Vec<T> {
         Vec { header: Header { buffer: unsafe { intrinsics::retype(buffer) }, capacity, len }, alloc: Global }
     }
 
-    /// Its buffer, length and capacity, which `from_raw_parts` takes back. It says nothing of who
-    /// owns the elements, so a proof that goes on to use them calls `into_parts`.
+    /// Its buffer, length and capacity. A program can give them to `from_raw_parts` again, as in Rust.
+    /// A proof cannot yet: the contract below says nothing of who owns the buffer and its elements, so
+    /// a proved caller has nothing that `from_raw_parts` asks for. One that needs them calls `into_parts`.
     #[inline]
     pub fn into_raw_parts(self) -> (*mut T, usize, usize)
     where

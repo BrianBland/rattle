@@ -94,6 +94,9 @@ impl<'a, T> MutSlice<'a, T> {
     /// # Safety
     ///
     /// `N` isn't 0, and the length is a multiple of `N`.
+    ///
+    /// The contract says what the chunks hold and nothing of the slice once they end, as for
+    /// `as_chunks_mut`: `group_mut` has no clause for that yet, where `as_flattened_mut` has `after`.
     #[inline]
     pub unsafe fn as_chunks_unchecked_mut<const N: usize>(self) -> &'a mut [[T; N]]
         requires { (0 < N) × (length self.old % N ≡ 0) }
