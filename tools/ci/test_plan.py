@@ -381,6 +381,56 @@ class Rattle(unittest.TestCase):
             n[skipped]["result"] = "skipped"
             self.assertTrue(any(skipped in t for t in gate.judge(n)), skipped)
 
+    def test_a_new_folder_with_no_build_file_under_rattle_selects_no_bazel_target(self):
+        from test_unread import make_repo
+        root_build = 'genrule(name = "b", srcs = ["build/rattle"], outs = ["r"], cmd = "cp $< $@")\n'
+        tmp, root = make_repo({"rattle/BUILD.bazel": root_build, "rattle/library/std/BUILD.bazel": "", "rattle/library/std/a.rt": "1"})
+        with tmp:
+            def bazel(files, base="HEAD^1"):
+                return P.build(files, "pull_request", GRAPH, root=root, timings=TIMINGS, pinned=True, base=base)
+            p = bazel(["rattle/benchmarks/rust/bench.py", "rattle/benchmarks/rust/Dockerfile"])
+            self.assertFalse(p["bazel"]["run"] or p["bazel"]["all"] or p["bazel"]["packages"], p["bazel"])
+            self.assertFalse([j for j in p["required"] if j.startswith("rattle-")])
+            self.assertIn("no target reads it", p["areas"]["rattle/benchmarks/rust/bench.py"])
+            # a file of a package, and the files every rule reads, still select
+            self.assertEqual(bazel(["rattle/library/std/a.rt"])["bazel"]["packages"], ["rattle/library/std"])
+            self.assertTrue(bazel(["rattle/bootstrap/steps.sh"])["bazel"]["all"])
+            self.assertTrue(bazel(["rattle/bootstrap/release/pack.py"])["bazel"]["all"])
+            # Bazel's own files are never skipped, deleted or not
+            for f in ("rattle/gone/BUILD.bazel", "rattle/gone/rules.bzl", "rattle/gone/MODULE.bazel"):
+                self.assertTrue(bazel([f])["bazel"]["run"], f)
+            # a change that also edits a file Bazel loads may change what is read: nothing is skipped
+            for other in ("rattle/library/std/BUILD.bazel", "rattle/x/rules.bzl", "rattle/.bazelignore", "rattle/new/BUILD"):
+                p = bazel(["rattle/benchmarks/rust/bench.py", other])
+                self.assertTrue(p["bazel"]["run"], other)
+                self.assertNotIn("no target reads it", p["areas"]["rattle/benchmarks/rust/bench.py"], other)
+            # the prose of the bootstrap folder is read by none
+            self.assertFalse(bazel(["rattle/bootstrap/release/README-linux.md"])["bazel"]["run"])
+            # without a base nothing is known, so nothing is skipped
+            self.assertTrue(bazel(["rattle/benchmarks/rust/bench.py"], base=None)["bazel"]["run"])
+            # a root BUILD file that reads the folder brings the selection back
+            (root / "rattle/BUILD.bazel").write_text('filegroup(name = "f", srcs = glob(["benchmarks/**"]))\n', encoding="utf-8")
+            self.assertTrue(bazel(["rattle/benchmarks/rust/bench.py"])["bazel"]["run"])
+            # no root BUILD file at all: in doubt, selected
+            (root / "rattle/BUILD.bazel").unlink()
+            self.assertTrue(bazel(["rattle/benchmarks/rust/bench.py"])["bazel"]["run"])
+
+    def test_the_target_of_a_link_and_a_file_of_a_deleted_package_are_selected(self):
+        from test_unread import make_repo
+        root_build = 'genrule(name = "b", srcs = ["build/rattle"], outs = ["r"], cmd = "cp $< $@")\n'
+        base = {"rattle/BUILD.bazel": root_build, "rattle/library/alloc/BUILD.bazel": "", "rattle/x/BUILD.bazel": "", "rattle/x/src/a.rt": "1",
+                "rattle/library/third_party/rust/alloc/src/vec/buffer.rt": "1", "rattle/library/third_party/rust/alloc/src/vec/raw.rt": "1"}
+        head = {k: v for k, v in base.items() if not k.startswith("rattle/x/")}
+        link = {"rattle/library/alloc/src/vec/buffer.rt": "../../../third_party/rust/alloc/src/vec/buffer.rt"}
+        tmp, root = make_repo(base, head, links=link, base_links=link)
+        with tmp:
+            def bazel(f):
+                return P.build([f], "pull_request", GRAPH, root=root, timings=TIMINGS, pinned=True, base="HEAD^1")["bazel"]
+            self.assertTrue(bazel("rattle/library/third_party/rust/alloc/src/vec/buffer.rt")["run"])
+            self.assertFalse(bazel("rattle/library/third_party/rust/alloc/src/vec/raw.rt")["run"])
+            self.assertTrue(bazel("rattle/x/BUILD.bazel")["run"])
+            self.assertTrue(bazel("rattle/x/src/a.rt")["run"])
+
     def test_a_change_that_reaches_no_bazel_package_requires_none_of_them(self):
         p = P.build(["docs/a.md"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
         self.assertFalse([j for j in p["required"] if j.startswith("rattle-")])
