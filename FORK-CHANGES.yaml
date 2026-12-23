@@ -1250,3 +1250,4 @@ files:
   - {"path": "rattle/docs/windows.md", "change": "edited", "why": "A build with no proof checks at run time on Windows too."}
   - {"path": "rattle/bootstrap/release/README-windows.md", "change": "edited", "why": "A build with no proof checks at run time on Windows too."}
   - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "A link that finds a function changed says how to get round the private const fn that a build with checks refuses."}
+  - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Export KeyedRefCell, the keyed cell that lends its value to a closure"}
