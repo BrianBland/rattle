@@ -864,3 +864,27 @@ fn a_long_patch_of_small_changes_is_not_too_much_work() {
     let result = apply(&document, &vec![add; 10_000]).expect("fits");
     assert_eq!(result.get("a"), Some(&Value::Array(vec![Value::Null; 11_000])));
 }
+
+#[test]
+fn small_operations_that_compare_long_keys_again_and_again_are_refused() {
+    // The keys differ only at their end, so finding the last one reads them all.
+    let (entries, length) = (MAX_BYTES / 4 / 256, 256);
+    let key = |n: usize| format!("{}{n:09}", "k".repeat(length - 9));
+    let object = Value::Object((0..entries).map(|n| (key(n), Value::Null)).collect());
+    let last = Operation::Replace { path: format!("/{}", key(entries - 1)), value: Value::Null };
+    let most = MAX_WORK / (entries * length / 64);
+    assert!(refused_for_work(&object, &vec![last; most + 1]) <= most);
+}
+
+#[test]
+fn a_long_patch_at_the_end_of_a_large_array_is_not_too_much_work() {
+    let rows = 100_000;
+    let document = obj(vec![("a", Value::Array(vec![Value::Null; rows]))]);
+    let append = Operation::Add { path: "/a/-".into(), value: Value::Bool(true) };
+    let replace = |n| Operation::Replace { path: format!("/a/{n}"), value: Value::Bool(true) };
+    let patch: Vec<Operation> = (0..10_000).flat_map(|n| [append.clone(), replace(n)]).collect();
+    let result = apply(&document, &patch).expect("fits");
+    let Some(Value::Array(items)) = result.get("a") else { panic!("an array") };
+    assert_eq!(items.len(), rows + 10_000);
+    assert_eq!(items.iter().filter(|item| **item == Value::Bool(true)).count(), 20_000);
+}

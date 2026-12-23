@@ -19,7 +19,6 @@
 use crate::decode::MAX_DEPTH;
 use crate::pointer;
 use crate::Value;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The most nodes `apply` will build in one document.
@@ -43,9 +42,10 @@ pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// The size of the document does not bound the time: `copy` onto a member
 /// that is there leaves the document as large as it was, and thousands of
 /// such operations fit in a megabyte. One unit is a value measured or
-/// copied, 64 bytes of strings and keys, or 16 entries of an object or an
-/// array that are searched or shifted. Building the document's own copy and
-/// reading the patch's values is not counted: both cost what was sent.
+/// copied, 64 bytes of strings and keys that are copied or compared, or 16
+/// entries of an object or an array that are searched or shifted. Building
+/// the document's own copy and reading the patch's values is not counted:
+/// both cost what was sent.
 pub const MAX_WORK: usize = 16 * MAX_SIZE;
 
 /// One operation of a JSON Patch.
@@ -214,40 +214,182 @@ impl Document {
         Ok(())
     }
 
-    /// Counts what an operation at `path` searches and shifts, and the value
-    /// there, which it takes out, copies or puts another in the place of.
-    fn charge_path(&mut self, path: &str) -> Result<(), &'static str> {
-        let (entries, there) = searched(&self.root, path);
-        self.charge(entries / 16 + there.map_or(0, |value| weight(measure(value))) + 1)
+    /// The way to the value that `tokens` name: its position in each array or
+    /// object from the root on. Each object is searched once, and what the
+    /// search reads is counted; from then on the operation goes by position.
+    fn way(&mut self, tokens: &[String]) -> Result<Vec<usize>, &'static str> {
+        let mut way = Vec::with_capacity(tokens.len());
+        let mut current = &self.root;
+        let mut read = 0;
+        for token in tokens {
+            let at = match current {
+                Value::Object(entries) => {
+                    let (at, cost) = search(entries, token);
+                    read += cost;
+                    at
+                }
+                Value::Array(_) if token == "-" => return Err("'-' does not name an array element"),
+                Value::Array(_) => Some(pointer::index(token).map_err(|e| e.0)?),
+                _ => None,
+            };
+            let next = at.and_then(|at| child(current, at).map(|next| (at, next)));
+            let (at, next) = next.ok_or("no value at this token")?;
+            way.push(at);
+            current = next;
+        }
+        self.charge(read / 64 + 1)?;
+        Ok(way)
+    }
+
+    /// Where `add` puts a value for `path`.
+    fn spot(&mut self, path: &str) -> Result<Spot, &'static str> {
+        let mut tokens = pointer::parse(path).map_err(|e| e.0)?;
+        let depth = tokens.len();
+        let Some(last) = tokens.pop() else {
+            return Ok(Spot { way: Vec::new(), depth, place: Place::There });
+        };
+        let mut way = self.way(&tokens)?;
+        let (place, cost) = match follow(&self.root, &way) {
+            Value::Object(entries) => match search(entries, &last) {
+                (Some(at), cost) => {
+                    way.push(at);
+                    (Place::There, cost / 64)
+                }
+                (None, cost) => (Place::Key(last), cost / 64),
+            },
+            Value::Array(items) => {
+                let at = if last == "-" { items.len() } else { pointer::index(&last).map_err(|e| e.0)? };
+                if at > items.len() {
+                    return Err("array index out of bounds");
+                }
+                (Place::Element(at), (items.len() - at) / 16)
+            }
+            _ => return Err("cannot add a child to a scalar"),
+        };
+        self.charge(cost)?;
+        Ok(Spot { way, depth, place })
+    }
+
+    /// Makes room at `spot` for a value with the measure `added`: refuses it if
+    /// the document would be too large or too deep, and else counts it in. Takes
+    /// the measure and not the value, so the caller can ask before it copies.
+    fn make_room(&mut self, spot: &Spot, added: (usize, usize, usize)) -> Result<(), &'static str> {
+        let (nodes, bytes, depth) = added;
+        let (old, key_bytes) = match &spot.place {
+            Place::There => (measure(follow(&self.root, &spot.way)), 0),
+            Place::Key(key) => ((0, 0, 0), key.len()),
+            Place::Element(_) => ((0, 0, 0), 0),
+        };
+        self.charge(weight(old))?;
+        let size = self.size - old.0 + nodes;
+        let total = self.bytes - old.1 + bytes + key_bytes;
+        if size > MAX_SIZE || total > MAX_BYTES {
+            return Err("document is too large");
+        }
+        if spot.depth + depth > MAX_DEPTH {
+            return Err("document is too deep");
+        }
+        (self.size, self.bytes) = (size, total);
+        Ok(())
+    }
+
+    /// Puts `value` at `spot`, which has room for it.
+    fn store(&mut self, spot: Spot, value: Value) {
+        let there = follow_mut(&mut self.root, &spot.way);
+        match (spot.place, there) {
+            (Place::There, there) => *there = value,
+            (Place::Key(key), Value::Object(entries)) => entries.push((key, value)),
+            (Place::Element(at), Value::Array(items)) => items.insert(at, value),
+            _ => unreachable!("`spot` saw what is there"),
+        }
+    }
+
+    /// Takes the value at `path` out, and gives it with its measure.
+    fn take(&mut self, path: &str) -> Result<(Value, (usize, usize, usize)), &'static str> {
+        let mut tokens = pointer::parse(path).map_err(|e| e.0)?;
+        let Some(last) = tokens.pop() else {
+            return Err("cannot remove the whole document");
+        };
+        let way = self.way(&tokens)?;
+        let (key, value, cost) = match follow_mut(&mut self.root, &way) {
+            Value::Object(entries) => {
+                let (at, cost) = search(entries, &last);
+                let at = at.ok_or("no such key to remove")?;
+                let shifted = entries.len() - at;
+                let (key, value) = entries.remove(at);
+                (key, value, cost / 64 + shifted / 16)
+            }
+            Value::Array(items) => {
+                if last == "-" {
+                    return Err("'-' does not name an array element");
+                }
+                let at = pointer::index(&last).map_err(|e| e.0)?;
+                if at >= items.len() {
+                    return Err("array index out of bounds");
+                }
+                let shifted = items.len() - at;
+                (String::new(), items.remove(at), shifted / 16)
+            }
+            _ => return Err("cannot remove a child of a scalar"),
+        };
+        let measured = measure(&value);
+        self.size -= measured.0;
+        self.bytes -= measured.1 + key.len();
+        self.charge(cost + weight(measured))?;
+        Ok((value, measured))
     }
 }
 
-/// How many entries an operation at `path` searches or shifts at most (those
-/// of each object on the way, and those of an array at the end), and the value
-/// there. A path that does not resolve counts as far as it goes and has no
-/// value; the operation itself reports it.
-fn searched<'a>(root: &'a Value, path: &str) -> (usize, Option<&'a Value>) {
-    let tokens = pointer::parse(path).unwrap_or_default();
-    let mut current = root;
-    let mut entries = 0;
-    for (at, token) in tokens.iter().enumerate() {
-        let next = match current {
-            Value::Object(members) => {
-                entries += members.len();
-                members.iter().find(|(k, _)| k == token).map(|(_, v)| v)
-            }
-            Value::Array(items) => {
-                if at + 1 == tokens.len() {
-                    entries += items.len();
-                }
-                pointer::index(token).ok().and_then(|index| items.get(index))
-            }
-            _ => None,
-        };
-        let Some(next) = next else { return (entries, None) };
-        current = next;
+/// Where a value goes.
+struct Spot {
+    /// To the value itself for `There`, else to what will hold it.
+    way: Vec<usize>,
+    /// How many arrays and objects will be around the value.
+    depth: usize,
+    place: Place,
+}
+
+enum Place {
+    /// In the place of the value there.
+    There,
+    /// As a new member with this key.
+    Key(String),
+    /// Before the element of this index, or at the end.
+    Element(usize),
+}
+
+/// The position of `key`, and what finding it reads, in bytes: 4 for each entry
+/// looked at, and the whole of each key that has the length of this one, since
+/// only those are compared.
+fn search(entries: &[(String, Value)], key: &str) -> (Option<usize>, usize) {
+    let mut read = 0;
+    let at = entries.iter().position(|(k, _)| {
+        read += if k.len() == key.len() { 4 + k.len() } else { 4 };
+        k == key
+    });
+    (at, read)
+}
+
+/// The value at a position of an array or an object.
+fn child(value: &Value, at: usize) -> Option<&Value> {
+    match value {
+        Value::Object(entries) => entries.get(at).map(|(_, value)| value),
+        Value::Array(items) => items.get(at),
+        _ => None,
     }
-    (entries, Some(current))
+}
+
+/// The value at the end of a way that `Document::way` gave for this document.
+fn follow<'a>(root: &'a Value, way: &[usize]) -> &'a Value {
+    way.iter().fold(root, |value, &at| child(value, at).expect("the way was found in this document"))
+}
+
+fn follow_mut<'a>(root: &'a mut Value, way: &[usize]) -> &'a mut Value {
+    way.iter().fold(root, |value, &at| match value {
+        Value::Object(entries) => &mut entries[at].1,
+        Value::Array(items) => &mut items[at],
+        _ => unreachable!("the way was found in this document"),
+    })
 }
 
 /// The units of `MAX_WORK` that a value with this `measure` counts.
@@ -297,8 +439,9 @@ fn measure(value: &Value) -> (usize, usize, usize) {
 }
 
 /// Refuse a patch value too large or too deep to clone or compare: the
-/// result could never come back within the bounds `apply` keeps.
-fn bounded_value(value: &Value) -> Result<(), &'static str> {
+/// result could never come back within the bounds `apply` keeps. Gives its
+/// measure.
+fn bounded_value(value: &Value) -> Result<(usize, usize, usize), &'static str> {
     let (size, bytes, depth) = measure(value);
     if size > MAX_SIZE || bytes > MAX_BYTES {
         return Err("value is too large");
@@ -306,57 +449,59 @@ fn bounded_value(value: &Value) -> Result<(), &'static str> {
     if depth > MAX_DEPTH {
         return Err("value is too deep");
     }
-    Ok(())
+    Ok((size, bytes, depth))
 }
 
 fn apply_one(doc: &mut Document, op: &Operation) -> Result<(), &'static str> {
     match op {
         Operation::Add { path, value } => {
-            bounded_value(value)?;
-            doc.charge_path(path)?;
-            add(doc, path, Cow::Borrowed(value))
+            let added = bounded_value(value)?;
+            let spot = doc.spot(path)?;
+            doc.make_room(&spot, added)?;
+            doc.store(spot, value.clone());
         }
         Operation::Remove { path } => {
-            doc.charge_path(path)?;
-            remove(doc, path).map(drop)
+            doc.take(path)?;
         }
         Operation::Replace { path, value } => {
-            bounded_value(value)?;
-            doc.charge_path(path)?;
-            replace(doc, path, Cow::Borrowed(value))
+            let added = bounded_value(value)?;
+            let tokens = pointer::parse(path).map_err(|e| e.0)?;
+            // The target must exist, so `-` and a missing key fail here.
+            let spot = Spot { way: doc.way(&tokens)?, depth: tokens.len(), place: Place::There };
+            doc.make_room(&spot, added)?;
+            doc.store(spot, value.clone());
         }
         Operation::Move { from, path } => {
             if is_child(from, path) {
                 return Err("cannot move into a child of the from location");
             }
-            doc.charge_path(from)?;
-            let value = remove(doc, from)?;
-            doc.charge_path(path)?;
-            add(doc, path, Cow::Owned(value))
+            let (value, added) = doc.take(from)?;
+            let spot = doc.spot(path)?;
+            doc.make_room(&spot, added)?;
+            doc.store(spot, value);
         }
         Operation::Copy { from, path } => {
-            doc.charge_path(from)?;
-            doc.charge_path(path)?;
-            // Measure the source where it lies and refuse before cloning it:
-            // a copy that does not fit must not first build the copy.
-            let source = pointer::resolve(&doc.root, from).map_err(|e| e.0)?;
-            let (old, key_bytes) = slot(&doc.root, path);
-            let (nodes, bytes, depth) = measure(source);
-            grown((doc.size, doc.bytes), path, (nodes, bytes + key_bytes, depth), old)?;
-            let value = source.clone();
-            add(doc, path, Cow::Owned(value))
+            let from = doc.way(&pointer::parse(from).map_err(|e| e.0)?)?;
+            let added = measure(follow(&doc.root, &from));
+            doc.charge(weight(added))?;
+            // The size is judged first, also of a copy that has no place to go to.
+            let too_large = doc.size + added.0 > MAX_SIZE || doc.bytes + added.1 > MAX_BYTES;
+            let spot = doc.spot(path).map_err(|why| if too_large { "document is too large" } else { why })?;
+            // A copy that does not fit is refused before it is made.
+            doc.make_room(&spot, added)?;
+            let value = follow(&doc.root, &from).clone();
+            doc.store(spot, value);
         }
         Operation::Test { path, value } => {
             bounded_value(value)?;
             // (The value there is read only as far as the patch's own goes.)
-            doc.charge(searched(&doc.root, path).0 / 16 + 1)?;
-            let actual = pointer::resolve(&doc.root, path).map_err(|e| e.0)?;
-            if !json_eq(actual, value) {
+            let way = doc.way(&pointer::parse(path).map_err(|e| e.0)?)?;
+            if !json_eq(follow(&doc.root, &way), value) {
                 return Err("test operation failed");
             }
-            Ok(())
         }
     }
+    Ok(())
 }
 
 /// True when `child` is `parent` plus at least one more token.
@@ -364,152 +509,6 @@ fn is_child(parent: &str, child: &str) -> bool {
     child.len() > parent.len()
         && child.starts_with(parent)
         && child.as_bytes()[parent.len()] == b'/'
-}
-
-/// Split `path` into the pointer to its parent and its last token (unescaped).
-fn split_path(path: &str) -> Result<(String, String), &'static str> {
-    if path.is_empty() {
-        return Err("path must not be empty");
-    }
-    let Some(slash) = path.rfind('/') else {
-        return Err("path must start with /");
-    };
-    let parent = &path[..slash];
-    let last = pointer::unescape(&path[slash + 1..]).map_err(|e| e.0)?;
-    Ok((parent.to_string(), last))
-}
-
-/// What adding at `path` would replace, and the bytes of the key it would
-/// add: the root (no key), the member of an object with that key (the key
-/// stays), or nothing: a new key of an object adds its own bytes, and an
-/// array insert or a path that does not resolve adds none (the add itself
-/// reports a bad path).
-fn slot<'a>(root: &'a Value, path: &str) -> (Option<&'a Value>, usize) {
-    if path.is_empty() {
-        return (Some(root), 0);
-    }
-    let Ok((parent_path, last)) = split_path(path) else {
-        return (None, 0);
-    };
-    match pointer::resolve(root, &parent_path) {
-        Ok(Value::Object(entries)) => match entries.iter().find(|(k, _)| *k == last) {
-            Some((_, old)) => (Some(old), 0),
-            None => (None, last.len()),
-        },
-        _ => (None, 0),
-    }
-}
-
-/// The size and bytes of the document once a value of weight `added` (as
-/// `measure` gives it) takes the place of `old`, if they and the depth stay
-/// within bounds. `path` is where the value goes: each of its tokens is one
-/// array or object around it. Takes the measure and not the value, so the
-/// caller can ask before it copies anything.
-fn grown(
-    have: (usize, usize),
-    path: &str,
-    added: (usize, usize, usize),
-    old: Option<&Value>,
-) -> Result<(usize, usize), &'static str> {
-    let (nodes, bytes, depth) = added;
-    let (removed_nodes, removed_bytes, _) = old.map_or((0, 0, 0), measure);
-    let size = have.0 - removed_nodes + nodes;
-    let total = have.1 - removed_bytes + bytes;
-    if size > MAX_SIZE || total > MAX_BYTES {
-        return Err("document is too large");
-    }
-    if path.matches('/').count() + depth > MAX_DEPTH {
-        return Err("document is too deep");
-    }
-    Ok((size, total))
-}
-
-fn add(doc: &mut Document, path: &str, value: Cow<'_, Value>) -> Result<(), &'static str> {
-    // The check comes first, on the value where it lies: `into_owned` copies
-    // a borrowed value, and only after the document has room for it.
-    let have = (doc.size, doc.bytes);
-    let weight = measure(&value);
-    if path.is_empty() {
-        (doc.size, doc.bytes) = grown(have, path, weight, Some(&doc.root))?;
-        doc.root = value.into_owned();
-        return Ok(());
-    }
-    let (parent_path, last) = split_path(path)?;
-    let parent = pointer::resolve_mut(&mut doc.root, &parent_path).map_err(|e| e.0)?;
-    match parent {
-        Value::Object(entries) => {
-            if let Some((_, old)) = entries.iter_mut().find(|(k, _)| *k == last) {
-                (doc.size, doc.bytes) = grown(have, path, weight, Some(old))?;
-                *old = value.into_owned();
-            } else {
-                let key_added = (weight.0, weight.1 + last.len(), weight.2);
-                (doc.size, doc.bytes) = grown(have, path, key_added, None)?;
-                entries.push((last, value.into_owned()));
-            }
-            Ok(())
-        }
-        Value::Array(items) => {
-            let index = if last == "-" { items.len() } else { pointer::index(&last).map_err(|e| e.0)? };
-            if index > items.len() {
-                return Err("array index out of bounds");
-            }
-            (doc.size, doc.bytes) = grown(have, path, weight, None)?;
-            items.insert(index, value.into_owned());
-            Ok(())
-        }
-        _ => Err("cannot add a child to a scalar"),
-    }
-}
-
-/// Takes the value at `path` out of the document and returns it.
-fn remove(doc: &mut Document, path: &str) -> Result<Value, &'static str> {
-    if path.is_empty() {
-        return Err("cannot remove the whole document");
-    }
-    let (parent_path, last) = split_path(path)?;
-    let parent = pointer::resolve_mut(&mut doc.root, &parent_path).map_err(|e| e.0)?;
-    let mut key_bytes = 0;
-    let value = match parent {
-        Value::Object(entries) => {
-            let Some(pos) = entries.iter().position(|(k, _)| *k == last) else {
-                return Err("no such key to remove");
-            };
-            let (key, value) = entries.remove(pos);
-            key_bytes = key.len();
-            value
-        }
-        Value::Array(items) => {
-            if last == "-" {
-                return Err("'-' does not name an array element");
-            }
-            let index = pointer::index(&last).map_err(|e| e.0)?;
-            if index >= items.len() {
-                return Err("array index out of bounds");
-            }
-            items.remove(index)
-        }
-        _ => return Err("cannot remove a child of a scalar"),
-    };
-    let (nodes, bytes, _) = measure(&value);
-    doc.size -= nodes;
-    doc.bytes -= bytes + key_bytes;
-    Ok(value)
-}
-
-fn replace(doc: &mut Document, path: &str, value: Cow<'_, Value>) -> Result<(), &'static str> {
-    let have = (doc.size, doc.bytes);
-    let weight = measure(&value);
-    if path.is_empty() {
-        (doc.size, doc.bytes) = grown(have, path, weight, Some(&doc.root))?;
-        doc.root = value.into_owned();
-        return Ok(());
-    }
-    // The target must exist, so `-` and a missing key fail here.
-    pointer::resolve(&doc.root, path).map_err(|e| e.0)?;
-    let target = pointer::resolve_mut(&mut doc.root, path).map_err(|e| e.0)?;
-    (doc.size, doc.bytes) = grown(have, path, weight, Some(target))?;
-    *target = value.into_owned();
-    Ok(())
 }
 
 /// RFC 6902 equality: objects compare without regard to key order.
