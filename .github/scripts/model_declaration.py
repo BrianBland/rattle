@@ -92,11 +92,11 @@ def harness_before(text):
 
 
 def read_field(field):
-    """(declarations, problems) of the field of a ticked box. Only what stands before `and what it did` is read. A declaration
+    """(declarations, problems) of the field of a ticked box. Only what stands before `what it did` is read. A declaration
     is a `Harness (model)` that declaration_problem takes, the same call as for an `Assisted-by` trailer, wherever it stands in
     the text; the harness is the words in front of the parenthesis. A parenthesis after a tool of TOOLS that holds a vague word
     (`opencode (auto)`, `Cursor (composer)`) is a problem, and so is a tool named alone between two commas or an `and`."""
-    field = re.split(r"\band\s+what\s+it\s+did\b", field, maxsplit=1, flags=re.I)[0]
+    field = re.split(r"\b(?:and\s+)?what\s+it\s+did\b", field, maxsplit=1, flags=re.I)[0]
     found, bad = [], []
     for m in re.finditer(r"\(([^()]*)\)", field):
         harness = harness_before(field[:m.start()])
