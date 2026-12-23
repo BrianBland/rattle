@@ -37,6 +37,10 @@ pub use crate::aead::Error;
 pub const NONCE_LEN: usize = 12;
 /// Bytes in the tag that `seal` appends.
 pub const TAG_LEN: usize = 16;
+/// The longest message in bytes: 2^36 - 32 (SP 800-38D section 5.2.1.1).
+pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
+/// The longest additional data in bytes: below 2^64 bits.
+pub const MAX_AAD: u64 = (1 << 61) - 1;
 
 /// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
 pub trait BlockCipher {
@@ -89,6 +93,48 @@ impl<C: BlockCipher> Gcm<C> {
         }
         tag
     }
+
+    fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error> {
+        if text > MAX_PLAINTEXT || aad.len() as u64 > MAX_AAD {
+            return Err(Error::TooLong);
+        }
+        Ok(())
+    }
+
+    /// Encrypts the message in `buf` and appends the tag: `buf` becomes `ciphertext || tag`, 16 bytes longer.
+    /// On an error `buf` is not changed.
+    fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
+        match Self::check_lengths(aad, buf.len() as u64) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+        self.apply_keystream(nonce, buf.as_mut_slice());
+        let t = self.tag(nonce, aad, buf.as_slice());
+        buf.extend_from_slice(&t);
+        Ok(())
+    }
+
+    /// Checks the tag of the `ciphertext || tag` in `buf`; only if it is right, decrypts, removes the tag and
+    /// leaves the plaintext in `buf`. On any error `buf` is exactly as it was: nothing is decrypted before the tag
+    /// has been compared.
+    fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
+        let text_len = match buf.len().checked_sub(TAG_LEN) {
+            Some(n) => n,
+            None => return Err(Error::TooShort),
+        };
+        match Self::check_lengths(aad, text_len as u64) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+        let (ciphertext, given) = buf.as_slice().split_at(text_len);
+        let expected = self.tag(nonce, aad, ciphertext);
+        if !ct::eq(&expected, given) {
+            return Err(Error::Forged);
+        }
+        buf.truncate(text_len);
+        self.apply_keystream(nonce, buf.as_mut_slice());
+        Ok(())
+    }
 }
 
 /// The counter block of the nonce and a counter: `nonce || counter`, the counter as 4 big-endian bytes.
@@ -117,42 +163,6 @@ impl BlockCipher for Aes {
 
     fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
         Aes::encrypt_blocks(self, input)
-    }
-}
-/// The longest message in bytes: 2^36 - 32 (SP 800-38D section 5.2.1.1).
-pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
-/// The longest additional data in bytes: below 2^64 bits.
-pub const MAX_AAD: u64 = (1 << 61) - 1;
-
-impl<C: BlockCipher> Gcm<C> {
-    fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error> {
-        if text > MAX_PLAINTEXT || aad.len() as u64 > MAX_AAD {
-            return Err(Error::TooLong);
-        }
-        Ok(())
-    }
-
-    fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
-        Self::check_lengths(aad, buf.len() as u64)?;
-        self.apply_keystream(nonce, buf);
-        let t = self.tag(nonce, aad, buf);
-        buf.extend_from_slice(&t);
-        Ok(())
-    }
-
-    fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
-        let Some(text_len) = buf.len().checked_sub(TAG_LEN) else {
-            return Err(Error::TooShort);
-        };
-        Self::check_lengths(aad, text_len as u64)?;
-        let (ciphertext, given) = buf.split_at(text_len);
-        let expected = self.tag(nonce, aad, ciphertext);
-        if !ct::eq(&expected, given) {
-            return Err(Error::Forged);
-        }
-        buf.truncate(text_len);
-        self.apply_keystream(nonce, buf);
-        Ok(())
     }
 }
 

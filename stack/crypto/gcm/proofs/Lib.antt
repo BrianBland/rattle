@@ -1,7 +1,7 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, true
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bits
@@ -11,11 +11,12 @@ pub mod Bytes
 pub mod State
 pub mod Padded
 pub mod Finish
+pub mod Open
 pub mod Counter
 pub mod Stream
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal, gcm-impl-Gcm-C-apply_keystream-returns-goal, gcm-impl-Gcm-C-tag-loop-j-preserved-goal, gcm-counter_block-returns-goal, gcm-counter_blocks-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal, gcm-impl-Gcm-C-apply_keystream-returns-goal, gcm-impl-Gcm-C-tag-loop-j-preserved-goal, gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed-goal, gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened-goal, gcm-impl-Gcm-C-open_in_place-returns-clause-failed-goal, gcm-counter_block-returns-goal, gcm-counter_blocks-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use ◌≤◌, bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -23,7 +24,9 @@ from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use gctr, xor_bytes, aes_encrypt, block, counter_block, ecb, ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.gcm.crate.proofs.Open use bytes-eq-same, bytes-eq-true, open-is, open-some
+from Rattle.gcm.specs use bytes_eq, gcm_tag, gctr, xor_bytes, aes_encrypt, block, counter_block, ecb, ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
 from Rattle.gcm.crate.proofs.Stream use Ok, cb-eq, cb-len, ks, gctr-xor, ks-add, ks-len, ks4, ok-plus4, ok4, xor-app, xor-len, xor-set
 from Rattle.gcm.crate.proofs.Counter use big-be4, cb-wrap, take-n, write-mid
 from Rattle.gcm.crate.proofs.Finish use big-be, chain-all, ghash-final, ghash-key
@@ -425,3 +428,52 @@ gcm-impl-Gcm-C-tag-loop-j-preserved generics known =
     ( omega (known.loop-j-test.is, known.j.is)
     , ap (λ n. set known.loop-j.tag n (bit_xor known.element-tag.value known.element-mask.value)) (sym e0) ∙ x
         ∙ ap (λ n. ([] ++ xor_bytes (take n (drop 0 Y)) known.encrypt_block-mask.result) ++ drop (0 + n) Y) e1 )
+
+pub gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed {𝓁} : gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed-goal {𝓁}
+gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed generics known =
+    λ h1 h2.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let b1 : known.borrow-as_mut_slice.new ≡ gctr key n 2 known.args.buf.old =
+      known.as_mut_slice.ensures.after ∙ known.end-value ∙ known.apply_keystream.ensures.value
+        ∙ ap (gctr key n 2) known.as_mut_slice.ensures.before in
+    ( refl
+    , equal_appends known.extend_from_slice.ensures.value
+        ∙ ap₂ ◌++◌ b1 (known.tag-t.ensures.value ∙ ap (gcm_tag key n aad) (known.as_slice.ensures.value ∙ b1)) )
+
+pub gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened {𝓁} : gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened-goal {𝓁}
+gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened generics known =
+    λ p h1 h2 hs.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let s = known.args.buf.old in
+    let os = open-some key n aad s p hs in
+    let be = bytes-eq-true _ _ os.1 in
+    let hm : known.in-Some.field-0 ≡ length s - 16 = grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value) in
+    let tc : known.split_at-ciphertext.result.0.now ≡ take (length s - 16) s =
+        known.split_at-ciphertext.ensures.front ∙ ap₂ take hm known.as_slice.ensures.value in
+    let gv : known.split_at-ciphertext.result.1.now ≡ drop (length s - 16) s =
+        known.split_at-ciphertext.ensures.rest ∙ ap₂ drop hm known.as_slice.ensures.value in
+    let same : known.tag-expected.result ≡ known.split_at-ciphertext.result.1.now =
+        known.tag-expected.ensures.value ∙ ap (gcm_tag key n aad) tc ∙ sym be ∙ sym gv in
+    let eqt : known.eq.result ≡ true = known.eq.ensures.same same in
+    grind_qf (eqt, known.if-not-eq.is)
+
+pub gcm-impl-Gcm-C-open_in_place-returns-clause-failed {𝓁} : gcm-impl-Gcm-C-open_in_place-returns-clause-failed-goal {𝓁}
+gcm-impl-Gcm-C-open_in_place-returns-clause-failed generics known =
+    λ hn.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let s = known.args.buf.old in
+    let hm : known.in-Some.field-0 ≡ length s - 16 = grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value) in
+    let tc : known.split_at-ciphertext.result.0.now ≡ take (length s - 16) s =
+        known.split_at-ciphertext.ensures.front ∙ ap₂ take hm known.as_slice.ensures.value in
+    let gv : known.split_at-ciphertext.result.1.now ≡ drop (length s - 16) s =
+        known.split_at-ciphertext.ensures.rest ∙ ap₂ drop hm known.as_slice.ensures.value in
+    let same : drop (length s - 16) s ≡ gcm_tag key n aad (take (length s - 16) s) =
+        sym gv ∙ sym (known.eq.ensures.different known.if-not-eq.is) ∙ known.tag-expected.ensures.value ∙ ap (gcm_tag key n aad) tc in
+    let op = open-is key n aad s (grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value)) (ap (λ t. bytes_eq (drop (length s - 16) s) t) (sym same) ∙ bytes-eq-same (drop (length s - 16) s)) in
+    grind_qf (op, hn)
