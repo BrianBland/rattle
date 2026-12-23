@@ -5597,6 +5597,8 @@ PLAIN_DIALECT_NOTE = ("note: this is plain Rattle: a build with no proof checks 
                       "shift as the program runs, as Rust's debug build does. To show that none of them can "
                       "fail, run `cargo rattle prove`; to leave the checks out of a build, add `--unchecked`. "
                       "Code of the standard library is never checked here.")
+UNCHECKED_NOTE = ("note: `--unchecked` left out the checks of each index, sum, division and shift, so an overflow wraps "
+                  "and an index past the end reads or writes other memory.")
 RUST_DIALECT_NOTE = ("note: this package is in the Rust dialect: `Proved` says that it has no undefined "
                      "behavior. It may still panic (an overflow, an index past the end, an `unwrap` of "
                      "`None`) unless a function says `#[total]` or `#[never_panics]`.")
@@ -6670,6 +6672,7 @@ class Build:
         self.quiet = getattr(args, "quiet", False)
         self.verbose = getattr(args, "verbose", False)
         self.release = getattr(args, "release", False)
+        self.unchecked = bool(getattr(args, "unchecked", False))
         self.project = load_project(args)
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
         if self.release and self.compiler.windows:
@@ -6784,15 +6787,14 @@ class Build:
         order = crate_order(self.project, [crate.name])
         suffix = ".exe" if self.compiler.windows else ""
         final = self.out / (crate.name + suffix)
-        unchecked = bool(getattr(self.args, "unchecked", False))
-        key = self.key(order, ["program", crate.name] + (["unchecked"] if unchecked else []))
+        key = self.key(order, ["program", crate.name] + (["unchecked"] if self.unchecked else []))
         if self.is_fresh(crate.name, key, [final]):
             return final
         self.out.mkdir(parents=True, exist_ok=True)
         part = self.out / (".%s.part%s" % (crate.name, suffix))
         libraries = self.libraries()
         command = [str(self.compiler.exe), "build", "--unproved"]
-        if unchecked:
+        if self.unchecked:
             command.append("--unchecked")
         if self.compiler.windows:
             command += ["-O3" if self.release else "--baseline"] + self.target_flags()
@@ -6995,7 +6997,7 @@ class Build:
             crate = self.project.crates[name]
             below = [n for n in crate_order(self.project, [name]) if n != name]
             outs = {ext: self.out / (name + ext) for ext in (".rti", ".rtc", ".rtb", ".rtg", ".rto")}
-            key = self.key(below + [name], [upto, "steps"])
+            key = self.key(below + [name], [upto, "steps"] + (["unchecked"] if self.unchecked else []))
             wanted = [path for ext, path in outs.items() if ext != ".rto" or upto == "object"]
             if self.is_fresh(name, key, wanted):
                 continue
@@ -7010,7 +7012,10 @@ class Build:
                                "--codegen-interface", self.path(self.out / (dep + ".rtc"))]
             root = self.path(crate.root)
             exe = str(self.compiler.exe)
-            feats = self.project.feature_flags([name])
+            # `build` turns these on by itself for a crate that is not the library's, and a step only where it is told.
+            feats = self.project.feature_flags([name]) + ["--lossy-casts", name]
+            if not self.unchecked:
+                feats += ["--checks", name]
             commands = [
                 [exe, "interface"] + common + feats + ["--output", self.path(outs[".rti"]),
                                                        "--codegen-output", self.path(outs[".rtc"])]
@@ -7061,7 +7066,7 @@ class Build:
         if not self.quiet and self.mode != "check":  # the summary scans every file: a check is for speed, `status` lists
             print_status_summary(self.project, self.args)
         if self.mode != "check" and not self.quiet and source_dialect(self.project.folder) == "plain":
-            print(PLAIN_DIALECT_NOTE, file=sys.stderr)
+            print(UNCHECKED_NOTE if self.unchecked else PLAIN_DIALECT_NOTE, file=sys.stderr)
 
 
 # --- status: what each function of a package stands on -----------------------------------------
@@ -15057,6 +15062,13 @@ def _list_available(_args):
         print("install one with: cargo rattle toolchain install VERSION", file=sys.stderr)
 
 
+def _is_on_release_page(url):
+    """Whether URL is below RELEASES. The server follows `..` in a path, also as `%2e%2e`, so an address that
+    starts with RELEASES and has one can lead to another project."""
+    path = urllib.parse.unquote(url[len(RELEASES):]).replace("\\", "/")
+    return url.startswith(RELEASES + "/") and "%" not in path and not {".", ".."} & set(re.split(r"[/?#;]", path))
+
+
 def cmd_toolchain_install(args):
     if args.name is None:
         pin = read_toolchain_file(Path.cwd().resolve())
@@ -15066,7 +15078,7 @@ def cmd_toolchain_install(args):
         if args.sha256:
             die("--sha256 belongs to an ARCHIVE; %s has its own" % pin[0])
         path, name, source, sha256 = pin
-        if source is not None and not source.startswith(RELEASES + "/"):
+        if source is not None and not _is_on_release_page(source):
             import shlex
             die("%s asks to download the toolchain %s from %s, which is not this project's release page "
                 "(%s), with the sha256 %s. Nothing is downloaded from a folder's say-so. If you trust that "

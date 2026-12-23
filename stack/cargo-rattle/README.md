@@ -415,7 +415,8 @@ a setting of the wrong type is refused, as Bazel refuses it.
 
 **What a "yes" rests on.** The compiler's own checker, which is not itself verified; the logic and the standard
 library's proofs; and the files of the kit. The kit's results were made by Bazel's steps when the package was made,
-and `prove` checks each of the kit's files against the size and sha256 in its `KIT.json` before it starts. A file
+and `prove` checks each of the kit's files against the size and sha256 in its `KIT.json` before it starts. Once they
+have passed, a later run compares only what the file system says of them ([the limits](PROVE-PACKAGE.md)); `--check-kit` reads them all again. A file
 that is missing, changed or added is an error, never a yes. That says the files are whole, and not who made them:
 compare the archive's own `SHA256SUMS` with the release page. To trust nothing of the kit, run
 `cargo rattle prove --recheck`: it checks the logic and the standard library again from their texts, which the kit
@@ -1399,7 +1400,8 @@ sha256 = "988fe8..."                    # optional
   `bench` and `fuzz`. With nothing chosen, `build`, `run` and `check` look on `PATH` and in the
   folders of a downloaded package, as before. A Bazel build does not use it: it uses the
   compiler that its module names.
-- **`install` with no name** installs what the file pins: its `url` and `sha256`, or, for a
+- **`install` with no name** installs what the file pins: its `url` and `sha256` if the `url` is on this project's
+  release page (for another address it downloads nothing and prints the command that would), or, for a
   channel that is a published version such as `0.1.0-preview.2`, that version. `install`,
   `update` and `list --available` are the only commands that download, so entering a folder
   with a pin fetches nothing; a pinned version that is missing says the command to run. With a
