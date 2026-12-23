@@ -258,7 +258,10 @@ mod sys {
     /// # Safety
     /// As for the other systems; the pages stay with the module.
     pub(super) unsafe fn release(p: *mut u8, len: usize) {
-        FREED.lock().unwrap_or_else(|e| e.into_inner()).push((p as usize, len.div_ceil(PAGE) * PAGE));
+        FREED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((p as usize, len.div_ceil(PAGE) * PAGE));
     }
 
     pub(super) fn page_size() -> usize {

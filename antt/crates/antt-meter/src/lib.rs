@@ -372,9 +372,9 @@ pub fn run<T: Send + 'static>(
 ) -> std::io::Result<std::thread::Result<T>> {
     // WebAssembly has no second thread to watch from, and no resident size to watch: the work
     // runs here, and what it may hold is bounded by the memory the module may grow by.
-    Ok(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        work(Hold::default())
-    })))
+    Ok(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || work(Hold::default()),
+    )))
 }
 
 #[cfg(not(target_family = "wasm"))]

@@ -73,7 +73,6 @@ mod libc {
         pub rlim_max: u64,
     }
 
-
     /// Memory of the module cannot be given back, so a range that was released is kept here and handed out again, cleared, to the next request of the same size.
     /// Without it a run that opens several sessions one after another would use up the module's memory with their tables.
     static FREED: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
@@ -110,7 +109,10 @@ mod libc {
     }
 
     pub unsafe fn munmap(at: *mut c_void, bytes: usize) -> c_int {
-        FREED.lock().unwrap_or_else(|e| e.into_inner()).push((at as usize, bytes));
+        FREED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((at as usize, bytes));
         0
     }
 

@@ -76,7 +76,9 @@ impl StackBudget {
         let stack_bytes = std::env::var("ANTT_STACK_KIB")
             .ok()
             .and_then(|kib| kib.parse::<usize>().ok())
-            .map_or(stack_bytes, |kib| kib.saturating_mul(1024).max(2 * Self::MARGIN));
+            .map_or(stack_bytes, |kib| {
+                kib.saturating_mul(1024).max(2 * Self::MARGIN)
+            });
         let here = stack_address();
         StackBudget {
             floor: here

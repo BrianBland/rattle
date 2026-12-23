@@ -780,7 +780,10 @@ pub(crate) const CARRIED: &str = "carried";
 fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let now = now.map_or(0, |since| since.as_nanos());
-    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", crate::artifact::process_id()))
+    dir.join(format!(
+        "{CARRIED}.{which}.{}.{now:x}",
+        crate::artifact::process_id()
+    ))
 }
 
 /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files. An error means that it lies there still:
