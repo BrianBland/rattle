@@ -12,12 +12,13 @@
       `antt --version` printed), NOTES (a text file with the facts of the build, put into BUILD-INFO.md), SOURCE_DATE_EPOCH.
       Runs `cargo metadata` in antt/ for the crates whose licenses go with the programs (TRIPLE names another target).
 
+The sources are those of the checkout that this script lies in, or of SOURCE_ROOT; the package's README lies beside the script.
 Standard library only. The same input gives the same bytes: members sorted, owner root, times set to SOURCE_DATE_EPOCH, gzip header time 0.
 `--target NAME` (default aarch64-macos) names the package; a test on Linux uses it to run this script with Linux programs."""
 import gzip, hashlib, io, json, os, pathlib, re, shutil, subprocess, sys, tarfile
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-TEXT = ROOT / ".github/release/antt-macos"
+ROOT = pathlib.Path(os.environ.get("SOURCE_ROOT") or pathlib.Path(__file__).resolve().parents[2])
+TEXT = pathlib.Path(__file__).resolve().parents[1] / "release/antt-macos"
 
 
 def patch(antt, version):

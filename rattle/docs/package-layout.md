@@ -49,7 +49,8 @@ library, with its `antt-project.json`), `examples/`, `licenses/`, `LICENSE`, `NO
 
 The macOS package is made on GitHub's runner, not on the machines of the other packages: its `BUILD-INFO.md` names the run. Its programs are built for macOS 11
 and later and tested on macOS 15 only. They carry the signature that the linker writes, and Apple has not notarized them. After a download with a browser (not
-with `curl`), `xattr -dr com.apple.quarantine antt-aarch64-macos` takes the mark away that stops the first start. There is no Rattle package for macOS yet.
+with `curl`), `xattr -dr com.apple.quarantine antt-aarch64-macos` takes the mark away that stops the first start
+(from the notes of Apple and others, not tried on a Mac yet). There is no Rattle package for macOS yet.
 
 ## Version and integrity
 
