@@ -67,17 +67,24 @@ link_windows=$out/linux/link_windows
 
 # 3. std and the compiler for Windows. `step` is steps.sh's, with the target added: each step then reads NAME.windows.rt.
 # TARGET makes `dependencies` list the crates that a crate needs on Windows only (compiler/cli/windows.deps).
+# rattle.exe is built at -O3, as the Linux compiler is (bootstrap.sh, the last stage): `optimize` compiles the bodies of every crate and then
+# each crate at -O3 over the bodies of those below it. A dev build of the compiler ran a build of a small program in 1.0 s on Windows, and
+# the same at -O3 takes less. The library for programs that are built with --baseline is another product: its dev objects are made apart in
+# $out/baseline (step 5 takes them from there). THREADS (default: all processors) says how many crates `optimize` works on at once, and
+# how many threads each of them uses; the bytes do not depend on it.
 echo "std and compiler crates for $target"
 if [ -z "${REUSE:-}" ] || [ ! -f "$out/objects/rattle.object" ]; then
-  rm -rf "$out/objects"
-  mkdir -p "$out/objects"
+  rm -rf "$out/objects" "$out/baseline"
+  mkdir -p "$out/objects" "$out/baseline"
   (
     step() {
       "$1" "$4" --target $target --library-crates "$libraries" \
         --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
     }
+    nproc() { echo "${THREADS:-$(command nproc)}"; }
     export TARGET=$target
-    compile "$compiler" "$out/objects" compiler/cli/rattle
+    optimize "$compiler" "$out/objects" -O3 --threads "$(nproc)" --profile compiler/cli/rattle/profile.txt
+    compile "$compiler" "$out/baseline" library/std
   )
 fi
 
@@ -164,7 +171,7 @@ PYTHON
 rm -rf "$out/std"
 mkdir -p "$out/std"
 for crate in core os access heap global alloc std; do
-  cp "$out"/objects/$crate.interface "$out"/objects/$crate.codegen-interface "$out"/objects/$crate.object "$out/std/"
+  cp "$out"/baseline/$crate.interface "$out"/baseline/$crate.codegen-interface "$out"/baseline/$crate.object "$out/std/"
 done
 
 # The bodies are what `rattle build -O3` compiles again with the program (the `.object` files are for `--baseline`). The step needs no
