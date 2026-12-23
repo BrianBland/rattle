@@ -380,7 +380,7 @@ class CompilerCache(unittest.TestCase):
         self.assertIn("uses: ./.github/actions/publish", self.read(".github/actions/compiler/action.yml"))
         workflow = self.read(".github/workflows/compiler.yml")
         self.assertIn("uses: ./.github/actions/publish", workflow)
-        self.assertIn("if: ${{ steps.said.outputs.published == 'false' }}", workflow)
+        self.assertEqual(workflow.count("if: ${{ steps.said.outputs.published == 'false' }}"), 2, "both the restore and the publishing wait for the answer")
 
 
 class CommandLine(unittest.TestCase):
