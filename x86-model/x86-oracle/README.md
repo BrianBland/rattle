@@ -1,20 +1,20 @@
 # The x86 model against a processor
 
 Runs single x86-64 instructions on the processor of this machine and in the Lean model, and compares the
-status flags and the registers after them. Anyone can run it, and the report names the processor. Issue
+status flags, the registers and 32 bytes of memory after them. Anyone can run it, and the report names the processor. Issue
 [#137](https://github.com/rattle-foundation/rattle/issues/137).
 
     lake build                                          # in x86-model/x86-oracle/
     python3 compare.py                                  # 500 cases for each form, seed 1
     python3 compare.py --form sar_i --count 5000 --seed 7
-    python3 plant.py                                    # six planted bugs in the model, all must be found
+    python3 plant.py                                    # ten planted bugs in the model, all must be found
 
 It needs Lean (through elan), Python 3.10 or later and a C compiler that takes GNU assembly (`gcc` or `clang`),
 on Linux or Windows. On Windows, git must check out symbolic links, since parts of the model are links.
 
 | File | Contents |
 |---|---|
-| `cpu.c` | Sets the flags and registers, runs one instruction, and prints them after it |
+| `cpu.c` | Sets the flags, registers and memory, runs one instruction, and prints them after it |
 | `Main.lean` | Decodes the same bytes with the model, runs them in 64-bit user mode, and prints what it allows |
 | `compare.py` | Makes the cases, runs both, compares, and reports by form |
 | `plant.py` | Checks that a wrong model is noticed |
@@ -34,8 +34,8 @@ such a processor, so a difference there is no bug.
 
 ## What is compared
 
-All six status flags, and all 16 registers except RSP, for 22 mnemonics in 47 forms and in 8, 16, 32 and 64
-bits. `--list` names the forms.
+All six status flags, all 16 registers except RSP, and 32 bytes of memory, for 22 mnemonics in 120 forms and in
+8, 16, 32 and 64 bits. `--list` names the forms.
 
 | Forms | Operands |
 |---|---|
@@ -44,12 +44,26 @@ bits. `--list` names the forms.
 | `rol` `ror` `rcl` `rcr` `shl` `shr` `sar` | `_1` by one, `_i` by a constant, `_cl` by CL; counts above the width too |
 | `mul` `imul` | `_r` into RDX:RAX; `imul_rr`; `imul_rri` |
 
+Each of these but `imul_rr` also has its operand in memory, with an `m` in place of an `r`, or before the count of
+a shift: `add_mr`, `add_rm`, `add_mi`, `inc_m`, `sar_mcl`. `_lock` is the same with the LOCK prefix, for the
+instructions that may have it.
+
 Registers include AH, CH, DH and BH, and R8 to R15. Values are often at an edge: 0, all ones, the sign bit,
 and pairs that carry, overflow or cancel exactly.
 
+The memory is 16 bytes at the end of a page and 16 at the start of the next, and an operand is anywhere in it, so
+many are misaligned or lie in both pages. With LOCK they stay inside one page, since Linux may slow down or stop a
+program that locks across two cache lines. The address is a base, an index with a scale, both, a constant or relative
+to RIP, with a displacement of no, one or four bytes, in 64 and in 32 bits. The registers of the address may be
+operands too. `cpu.c` also checks that nothing else in the two pages changed.
+
+The model may do a misaligned access in pieces, in many orders. Only two ways are tried: whole, and in as many
+pieces as the model admits, the last first. A way that is left out can show as a difference, but can't hide one.
+
 ## What is not
 
-Memory operands, RSP, instructions that fault (so DIV too), jumps, vectors, sequences, 16- and 32-bit code, and
-the order of memory accesses. RIP is not compared, but an instruction has to be as long for the processor as it
-is for the model, or the next bytes stop the run. The model starts from the decoded bytes, so its fetch and its
-page walks are not reached.
+RSP, FS and GS, instructions that fault (so DIV too), jumps, vectors, sequences, 16- and 32-bit code, and the
+order of memory accesses. That LOCK is atomic can't be seen either, since nothing else uses the memory. RIP is not
+compared, but an instruction has to be as long for the processor as it is for the model, or the next bytes stop the
+run. The model starts from the decoded bytes, and each address is its own translation, so its fetch and its page
+walks are not reached.

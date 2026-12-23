@@ -57,5 +57,5 @@ jobs:
           for seed in 1 2 3; do
             python3 -I x86-model/x86-oracle/compare.py --seed "$seed" --count 2000
           done
-      - name: Plant six bugs in the model, each must be found
+      - name: Plant bugs in the model, each must be found
         run: python3 -I x86-model/x86-oracle/plant.py

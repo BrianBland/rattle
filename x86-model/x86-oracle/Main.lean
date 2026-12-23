@@ -4,14 +4,15 @@ import X86.Chip.Claim
 import X86.Cycle
 import X86.Decode.Encodable
 
-/-! Runs single instructions on the model, for `compare.py`. An input line is `CODE FLAGS R0 .. R15` in
-hexadecimal: the bytes of one instruction, RFLAGS, and the registers in the order of their numbers.
+/-! Runs single instructions on the model, for `compare.py`. An input line is `CODE FLAGS R0 .. R15 M0 .. M3`
+in hexadecimal: the bytes of one instruction, RFLAGS, the registers in the order of their numbers, and 32 bytes
+of memory from `window` on as four little-endian numbers.
 
 The argument says what the model is held to, as `Evidence` does. A vendor (`intel`, `amd`) means its
 manual, which leaves some flags open. A chip (`zen3`) means that chip as `Chip/Standing` and `Chip/Results`
 describe it, which leaves nothing open here.
 
-The output line is `FLAGS R0 .. R15 FLAGS R0 .. R15`. The first half has the bits that are 1 in every
+The output line is `FLAGS R0 .. M3 FLAGS R0 .. M3`. The first half has the bits that are 1 in every
 outcome that the model allows, the second those that are 1 in at least one, so a bit on which they differ is
 open. How open bits depend on each other is lost. If the model has no answer, the line is `!` and why.
 
@@ -54,11 +55,17 @@ def held (name : String) : Option Held :=
   | "amd" => some (manual .amd)
   | _ => (chips.lookup name).map measured
 
+/-- Where `cpu.c` puts the instruction. -/
+def codeStart : Nat := 0x20000000
+
+/-- The data that a case has: 16 bytes at the end of one page and 16 at the start of the next. -/
+def window : Loc := List.range' 0x20010FF0 32
+
 /-- User code in 64-bit mode. -/
 def registers (gpr : List (Bits 64)) (rflags : Bits 64) : Regs :=
   let data := Segment.flatData (.ofBits 0x2B#16) ring3
   { gpr := gpr.zipIdx.foldl (fun t x => t.set (.ofNumber x.2) x.1) (.const 0#64)
-    vec := .const 0#512, mask := .const 0#64, rip := 0#64, flags := .ofBits rflags
+    vec := .const 0#512, mask := .const 0#64, rip := Bits.ofNat 64 codeStart, flags := .ofBits rflags
     systemFlags := .ofBits 0x202#64
     mxcsr := .initial, pkru := 0#32, ssp := 0#64, x87 := .initial, tiles := .initial
     cs := .flatCode64 (.ofBits 0x33#16) ring3
@@ -75,20 +82,48 @@ def registers (gpr : List (Bits 64)) (rflags : Bits 64) : Regs :=
     cet := .initial, fred := .initial
     pat := 0x0007040600070406#64, hidden := .initial }
 
-/-- The registers at the end, for each way to answer that the profile admits. The processor's own function
-gives an undefined flag, so that a result is `free` is never taken up: `manual` tries both values anyway.
-An instruction that asks for memory or anything else gets no answer. -/
-def outcomes (p : Profile) : Prog Regs → Except String (List Regs)
-  | .ret r => .ok [r]
+/-- Whether a choice is only about the pieces of a memory access and their order. -/
+def aboutPieces : Choice → Bool
+  | .tearInLine | .tearAligned16 | .tearUnpromised | .tearInsideLine | .storeTearsMidLine | .tearInsideWord
+  | .tearIntoBytes | .accessesReorder | .loadsReorder | .storesReorder | .laterFaultFirst
+  | .linesTranslatedApart | .pagesTranslatedTwice => true
+  | _ => false
+
+/-- The registers and the memory at the end, for each way to answer that the profile admits. The processor's
+own function gives an undefined flag, so that a result is `free` is never taken up: `manual` tries both values
+anyway. An address is its own translation, and nothing else uses the memory, so a store lands at once. An
+instruction that asks for other memory or anything else gets no answer.
+
+The ways to cut an access into pieces and to order them are too many to try, so `torn` picks one of two: whole
+and in order, or as many pieces as the profile admits, the last first. A way left out here can show as a
+difference, but can't hide one. -/
+def outcomes (p : Profile) (torn : Bool) (m : Contents) : Prog Regs → Except String (List (Regs × Contents))
+  | .ret r => .ok [(r, m)]
   | .exit (.raise _) => .error "it raises an exception"
   | .exit (.stuck _) => .error "the model makes no claim about it"
   | .exit _ => .error "it stops the processor"
   | .ask (.choice d) k => do
-    let no ← if (p d).admits false then outcomes p (k false) else pure []
+    if aboutPieces d then return ← outcomes p torn m (k (if (p d).admits torn then torn else !torn))
+    let no ← if (p d).admits false then outcomes p torn m (k false) else pure []
     let taken := (p d).admits true && !(d matches .free _ && (p d).admits false)
-    let yes ← if taken then outcomes p (k true) else pure []
+    let yes ← if taken then outcomes p torn m (k true) else pure []
     return no ++ yes
-  | .ask _ _ => .error "it asks for more than registers"
+  | .ask (.any bound) k => outcomes p torn m (k (if torn then bound else 0))
+  | .ask (.translate la _) k => outcomes p torn m (k (.ok la.toNat))
+  | .ask (.load loc) k => do
+    inWindow loc
+    outcomes p torn m (k (m.read _ loc))
+  | .ask (.store _ bytes) k => do
+    inWindow bytes.loc
+    outcomes p torn (m.write bytes) (k ())
+  | .ask (.rmw _ loc f) k => do
+    inWindow loc
+    let old := m.read _ loc
+    outcomes p torn (m.write (loc.place (f old))) (k old)
+  | .ask _ _ => .error "it asks for more than registers and memory"
+where
+  inWindow (loc : Loc) : Except String Unit :=
+    if loc.all window.contains then .ok () else .error "it reaches memory outside the window"
 
 def parseHex (s : String) : Option Nat :=
   if s.isEmpty then none else
@@ -106,22 +141,32 @@ def parseBytes : List Char → Option (List Byte)
 
 def hex (x : Bits 64) : String := .ofList (Nat.toDigits 16 x.toNat)
 
-def numbers (r : Regs) : List (Bits 64) :=
-  r.flags.toBits :: (List.range 16).map fun n => r.gpr.get (.ofNumber n)
+/-- The window as four numbers. -/
+def words (m : Contents) : List (Bits 64) :=
+  (List.range 4).map fun n => m.read 64 ((window.drop (8 * n)).take 8)
 
-def runOn (h : Held) (code : List Byte) (r : Regs) (cpu : CpuModel) : Except String (List Regs) := do
+def filled (words : List (Bits 64)) : Contents :=
+  words.zipIdx.foldl (fun m x => m.write (Loc.place ((window.drop (8 * x.2)).take 8) x.1)) (.const 0#8)
+
+def numbers (x : Regs × Contents) : List (Bits 64) :=
+  x.1.flags.toBits :: ((List.range 16).map fun n => x.1.gpr.get (.ofNumber n)) ++ words x.2
+
+def runOn (h : Held) (code : List Byte) (r : Regs) (m : Contents) (cpu : CpuModel) :
+    Except String (List (Regs × Contents)) := do
   let some i := decodeBytes { cpu, mode := r.mode, apxEnabled := false, allSegments := false } code
     | .error "the model does not decode it"
   let past := { r with rip := r.rip + Bits.ofNat 64 code.length }
-  outcomes h.profile ((i.runWithTraps r).run cpu past)
+  let run := (i.runWithTraps r).run cpu past
+  return (← outcomes h.profile false m run) ++ (← outcomes h.profile true m run)
 
 def answer (h : Held) (line : String) : Except String String := do
   let code :: rest := line.splitOn " " | .error "an empty line"
   let some code := parseBytes code.toList | .error "the bytes cannot be read"
-  let some (flags :: gpr) := rest.mapM parseHex | .error "a number cannot be read"
-  if gpr.length != 16 then .error "not 16 registers"
-  let r := registers (gpr.map (Bits.ofNat 64)) (Bits.ofNat 64 flags)
-  let first :: more := (← h.cpus.mapM (runOn h code r)).flatten.map numbers | .error "no outcome"
+  let some (flags :: state) := rest.mapM parseHex | .error "a number cannot be read"
+  if state.length != 20 then .error "not 16 registers and 4 numbers of memory"
+  let (gpr, memory) := (state.map (Bits.ofNat 64)).splitAt 16
+  let r := registers gpr (Bits.ofNat 64 flags)
+  let first :: more := (← h.cpus.mapM (runOn h code r (filled memory))).flatten.map numbers | .error "no outcome"
   let both := more.foldl (·.zipWith (· &&& ·) ·) first
   let either := more.foldl (·.zipWith (· ||| ·) ·) first
   return " ".intercalate ((both ++ either).map hex)

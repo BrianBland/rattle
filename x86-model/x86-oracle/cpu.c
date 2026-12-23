@@ -1,9 +1,10 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Runs single x86-64 instructions on this processor, for compare.py. An input line is `CODE FLAGS R0 .. R15` in
-// hexadecimal: the bytes of one instruction, RFLAGS, and the registers in the order of their numbers. The output
-// line is `FLAGS R0 .. R15` after it. The first line of output names the processor.
+// Runs single x86-64 instructions on this processor, for compare.py. An input line is `CODE FLAGS R0 .. R15 M0 .. M3`
+// in hexadecimal: the bytes of one instruction, RFLAGS, the registers in the order of their numbers, and the 32
+// bytes of memory at WINDOW as four little-endian numbers. The output line is `FLAGS R0 .. M3` after it. The first
+// line of output names the processor.
 //
 // RSP (R4) stays the processor's own and is printed as 0, so no case may use it.
 #include <cpuid.h>
@@ -18,6 +19,10 @@
 #endif
 
 enum { STATUS = 0x8D5 };  // CF, PF, AF, ZF, SF and OF
+
+// The same addresses as in Main.lean and compare.py. The window is 16 bytes at the end of one page and 16 at the
+// start of the next, and nothing else in the two pages may change.
+enum { CODE = 0x20000000, DATA = 0x20010000, PAGE = 4096, WINDOW = PAGE - 16, WORDS = 4, NUMBERS = 17 + WORDS };
 
 struct state {
   uint64_t r[16];
@@ -66,15 +71,21 @@ static void name_processor(void) {
   printf("%s, %s, signature %x%s\n", vendor, (char *)brand, a, c >> 31 ? ", under a hypervisor" : "");
 }
 
-int main(void) {
-  size_t size = 4096;
+// Memory at exactly this address, or the end of the program.
+static uint8_t *pages(uintptr_t address, size_t size, int executable) {
+  void *want = (void *)address;
 #ifdef _WIN32
-  uint8_t *page = VirtualAlloc(0, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-  if (!page) { fprintf(stderr, "no executable page\n"); return 1; }
+  void *got = VirtualAlloc(want, size, MEM_COMMIT | MEM_RESERVE, executable ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE);
 #else
-  uint8_t *page = mmap(0, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (page == MAP_FAILED) { perror("mmap"); return 1; }
+  void *got = mmap(want, size, PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0), MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
+  if (got != want) { fprintf(stderr, "no memory at %#llx\n", (unsigned long long)address); exit(1); }
+  return got;
+}
+
+int main(void) {
+  uint8_t *page = pages(CODE, PAGE, 1), *data = pages(DATA, 2 * PAGE, 0);
+  static uint8_t before[2 * PAGE];
   name_processor();
   char line[1024];
   while (fgets(line, sizeof line, stdin)) {
@@ -91,20 +102,28 @@ int main(void) {
     char *to = leave;
     memcpy(page + length, "\xFF\x25\0\0\0\0", 6);
     memcpy(page + length + 6, &to, 8);
-    uint64_t number[17];
-    for (int i = 0; i < 17; i++) {
+    uint64_t number[NUMBERS];
+    for (int i = 0; i < NUMBERS; i++) {
       char *t = strtok(0, " \r\n");
-      if (!t) { fprintf(stderr, "not 17 numbers\n"); return 1; }
+      if (!t) { fprintf(stderr, "not %d numbers\n", NUMBERS); return 1; }
       number[i] = strtoull(t, 0, 16);
     }
     memcpy(state.r, number + 1, sizeof state.r);
     state.flags = (number[0] & STATUS) | 0x202;
     state.target = page;
+    memset(before, 0xA5, sizeof before);
+    memcpy(data, before, sizeof before);
+    memcpy(data + WINDOW, number + 17, 8 * WORDS);
     fflush(stdout);  // so that compare.py can tell which case stopped the processor
     enter();
     state.r[4] = 0;
+    uint64_t words[WORDS];
+    memcpy(words, data + WINDOW, sizeof words);
+    memcpy(data + WINDOW, before + WINDOW, sizeof words);
+    if (memcmp(data, before, sizeof before)) { fprintf(stderr, "it wrote outside the window\n"); return 1; }
     printf("%llx", (unsigned long long)(state.flags & STATUS));
     for (int i = 0; i < 16; i++) printf(" %llx", (unsigned long long)state.r[i]);
+    for (int i = 0; i < WORDS; i++) printf(" %llx", (unsigned long long)words[i]);
     printf("\n");
   }
   return 0;
