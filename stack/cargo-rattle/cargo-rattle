@@ -3520,8 +3520,8 @@ _DOC_LIBRARIES = ("core", "os", "access", "heap", "global", "alloc", "std")  # t
 _DOC_BUILD_SECONDS = 600
 _DOC_RUN_SECONDS = 60
 # A panic aborts a Rattle program with an illegal instruction: the shell says 132 (stack/rattle.sh),
-# and Python says -4, the signal.
-_PANICKED = (132, -4)
+# Python says -4, the signal, and Windows ends it with the exception code 0xC000001D.
+_PANICKED = (132, -4, 0xC000001D)
 
 # The words of a fence's info string that rustdoc understands, and what each one does.
 _FENCE_RUNS = {"rust", "rattle"}  # the code is Rattle (a bare fence is too)
@@ -3815,9 +3815,11 @@ def find_compiler(option):
         if active is None:
             return None
         folder = active[1]
-    if not (folder / "rattle").is_file() or not (folder / "std" / "std.rti").is_file():
-        die("%s has no `rattle` and `std/std.rti`: --compiler names the folder of a compiler "
-            "package (see stack/rattle.sh)" % folder)
+    exe = compiler_names()[0]  # `rattle.exe` on Windows; `toolchain` still looks for `rattle` there
+    if (not any((folder / name).is_file() for name in (exe, "rattle"))
+            or not (folder / "std" / "std.rti").is_file()):
+        die("%s has no `%s` and `std/std.rti`: --compiler names the folder of a compiler "
+            "package (see stack/rattle.sh)" % (folder, exe))
     return folder.resolve()
 
 
@@ -3863,6 +3865,8 @@ def app_command(compiler, crates, direct, example, output, features=None):
         command.append("%s=%s" % (crate, ",".join([str(crates[crate][0]), "core", "alloc", "std"]
                                                    + below)))
     command.append("app=%s" % ",".join([str(example), "core", "std"] + direct))
+    if IS_WINDOWS:  # as `build` does for a dev build: without these it looks for a Linux std
+        command[3:3] = ["--baseline", "--target", compiler_names()[2]]
     return command
 
 
