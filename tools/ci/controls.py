@@ -526,7 +526,8 @@ CONTROLS = [
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
-                  "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is")),
+                  "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is",
+                  "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip")),
     # The Lean models are never required.
     (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
      "test_plan", "test_a_model_change_requires_the_lean_job"),
