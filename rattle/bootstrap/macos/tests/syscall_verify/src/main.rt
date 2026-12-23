@@ -1,0 +1,256 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Verify Darwin syscall translation through both high-level `std` and raw `std::os::linux`:
+//!
+//! - `getcwd`        — via `std::env::current_dir()` (openat → getcwd)
+//! - `pipe`          — via `linux::pipe` + `linux::write` / `linux::read` (no std wrapper)
+//! - `clock_gettime` — via `std::time::SystemTime::now()` (CLOCK_REALTIME)
+//! - `lseek`         — via `linux::lseek` with `SEEK_DATA` / `SEEK_HOLE` (no std wrapper)
+//!
+//! - `clock_gettime` with other clocks, `kill` with signals that Darwin numbers differently, and `nanosleep` with a
+//!   time that is refused: the numbers of the table in `rattle/bootstrap/macos/README.md`.
+//!
+//! The lseek test creates a 1 MB sparse file (ftruncate, one byte at the end)
+//! so that SEEK_DATA from 0 must skip the hole and SEEK_HOLE from 0 must land
+//! at 0.  Darwin has SEEK_DATA=4 and SEEK_HOLE=3 (Linux: 3 and 4).  If the
+//! runtime passes them without swapping, the two values come back reversed.
+
+#![targets("x86_64-linux")]
+
+use std::env;
+use std::os::linux;
+use std::os::unproved;
+use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SEEK_SET:  u32 = 0;
+const SEEK_DATA: u32 = 3;
+const SEEK_HOLE: u32 = 4;
+
+/// O_RDWR | O_CREAT | O_TRUNC (Linux: 0o2 | 0o100 | 0o1000)
+const O_RW_CT: u32 = 0x242;
+
+// ---------------------------------------------------------------------------
+// 1. getcwd — through std::env::current_dir()
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_getcwd() -> Result<(), u8> {
+    let dir = match env::current_dir() {
+        Ok(d) => d,
+        Err(_) => { eprintln!("FAIL: getcwd (current_dir returned Err)"); return Err(1); }
+    };
+    let path = dir.as_path();
+    if !path.is_absolute() {
+        eprintln!("FAIL: getcwd (path is not absolute)");
+        return Err(2);
+    }
+    println!("PASS: getcwd (dir={path:?})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 2. pipe — no std wrapper, raw linux:: calls
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_pipe() -> Result<(), u8> {
+    let mut fds = [0u8; 8];
+    if linux::pipe(&mut fds) != 0 {
+        eprintln!("FAIL: pipe (pipe() returned non-zero)");
+        return Err(10);
+    }
+    let r = fds[0] as u32 | (fds[1] as u32) << 8 | (fds[2] as u32) << 16 | (fds[3] as u32) << 24;
+    let w = fds[4] as u32 | (fds[5] as u32) << 8 | (fds[6] as u32) << 16 | (fds[7] as u32) << 24;
+
+    let sent = linux::write(w, b"abcd");
+    let mut got = [0u8; 4];
+    let received = linux::read(r, &mut got);
+    let _ = unsafe { linux::close(r) };
+    let _ = unsafe { linux::close(w) };
+
+    if sent != 4 || received != 4 || &got != b"abcd" {
+        eprintln!("FAIL: pipe (sent={sent} received={received})");
+        return Err(11);
+    }
+    println!("PASS: pipe (4 bytes round-tripped)");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 3. clock_gettime — through std::time::SystemTime
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_clock() -> Result<(), u8> {
+    let now = SystemTime::now();
+    let since_epoch = match now.duration_since(UNIX_EPOCH) {
+        Ok(d) => d,
+        Err(_) => { eprintln!("FAIL: clock (time before epoch)"); return Err(20); }
+    };
+    let secs = since_epoch.as_secs();
+    // Any time after 2023-11-14 is reasonable.
+    if secs <= 1_700_000_000 {
+        eprintln!("FAIL: clock (seconds={secs}, expected >1_700_000_000)");
+        return Err(21);
+    }
+    println!("PASS: clock (seconds={secs})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 4. lseek SEEK_DATA / SEEK_HOLE — no std wrapper for DATA/HOLE
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_lseek() -> Result<(), u8> {
+    let path = b"/tmp/rattle_seek_test\0";
+    let one_mb: usize = 1024 * 1024;
+
+    let fd = linux::open(path, O_RW_CT, 0o600);
+    if fd < 0 { eprintln!("FAIL: lseek (open={fd})"); return Err(30); }
+    let f = fd as u32;
+
+    // Sparse file: 1 MB hole, one byte at the end.
+    if linux::ftruncate(f, one_mb) != 0 {
+        eprintln!("FAIL: lseek (ftruncate failed)");
+        let _ = unsafe { linux::close(f) };
+        let _ = linux::unlink(path);
+        return Err(31);
+    }
+    let _ = linux::lseek(f, one_mb - 1, SEEK_SET);
+    let _ = linux::write(f, b"X");
+
+    let data_off = linux::lseek(f, 0, SEEK_DATA);
+    let hole_off = linux::lseek(f, 0, SEEK_HOLE);
+
+    let _ = unsafe { linux::close(f) };
+    let _ = linux::unlink(path);
+
+    println!("  lseek detail: SEEK_DATA(3) from 0 = {data_off}");
+    println!("  lseek detail: SEEK_HOLE(4) from 0 = {hole_off}");
+
+    // SEEK_DATA from 0 on a sparse file must skip the hole: offset > 0.
+    // SEEK_HOLE from 0 must be 0 (the file starts with a hole).
+    // If swapped, data_off == 0 and hole_off > 0.
+    if data_off <= 0 {
+        eprintln!("FAIL: lseek SEEK_DATA (offset={data_off}, expected >0 — constants swapped?)");
+        return Err(32);
+    }
+    println!("PASS: lseek SEEK_DATA (offset={data_off})");
+
+    if hole_off != 0 {
+        eprintln!("FAIL: lseek SEEK_HOLE (offset={hole_off}, expected 0 — constants swapped?)");
+        return Err(33);
+    }
+    println!("PASS: lseek SEEK_HOLE (offset={hole_off})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 5. Other clocks, signals and a refused sleep: numbers that Linux and Darwin give differently
+// ---------------------------------------------------------------------------
+
+fn seconds(bytes: &[u8; 16]) -> u64 {
+    let mut value: u64 = 0;
+    let mut i: usize = 0;
+    while i < 6 {
+        value |= (bytes[i] as u64) << (8 * i);
+        i += 1;
+    }
+    value
+}
+
+#[unconfined]
+fn clock(id: u32) -> (isize, u64) {
+    let mut bytes = [0u8; 16];
+    let answer = linux::clock_gettime(id, &mut bytes);
+    (answer, seconds(&bytes))
+}
+
+/// Linux numbers its clocks 0 realtime, 1 monotonic, 2 and 3 CPU time, 5 realtime (coarse), and has no clock that
+/// Darwin's 8 would be. Darwin's own 2 and 3 are no clocks, and its 5 is a monotonic one.
+#[unconfined]
+fn check_other_clocks() -> Result<(), u8> {
+    let (answer, first) = clock(1);
+    if answer != 0 { eprintln!("FAIL: clock 1 (answer={answer})"); return Err(40); }
+    let (answer, second) = clock(1);
+    if answer != 0 || second < first { eprintln!("FAIL: clock 1 goes back"); return Err(41); }
+    let (answer, real) = clock(0);
+    if answer != 0 || real < 1_600_000_000 { eprintln!("FAIL: clock 0 (answer={answer})"); return Err(42); }
+    let (answer, _) = clock(2);
+    if answer != 0 { eprintln!("FAIL: clock 2 PROCESS_CPUTIME_ID (answer={answer})"); return Err(43); }
+    let (answer, _) = clock(3);
+    if answer != 0 { eprintln!("FAIL: clock 3 THREAD_CPUTIME_ID (answer={answer})"); return Err(44); }
+    let (answer, coarse) = clock(5);
+    if answer != 0 || coarse + 5 < real || real + 5 < coarse {
+        eprintln!("FAIL: clock 5 REALTIME_COARSE (answer={answer}, seconds={coarse}, realtime={real})");
+        return Err(45);
+    }
+    let (answer, _) = clock(8);
+    if answer >= 0 { eprintln!("FAIL: clock 8 should be refused (answer={answer})"); return Err(46); }
+    println!("PASS: clocks 0, 1, 2, 3, 5 read, 8 refused");
+    Ok(())
+}
+
+/// 0 only asks whether the process is there. 16 is Linux's SIGSTKFLT and 30 its SIGPWR, and Darwin has neither
+/// (its 16 is SIGURG, which is ignored, and its 30 is SIGUSR1, which ends this program).
+#[unconfined]
+fn check_signals() -> Result<(), u8> {
+    let me = linux::getpid() as i32;
+    if unproved::kill(me, 0) != 0 { eprintln!("FAIL: kill 0"); return Err(50); }
+    if unproved::kill(me, 16) != -22 { eprintln!("FAIL: kill 16 (SIGSTKFLT) should be EINVAL"); return Err(51); }
+    if unproved::kill(me, 30) != -22 { eprintln!("FAIL: kill 30 (SIGPWR) should be EINVAL"); return Err(52); }
+    println!("PASS: kill 0 answers, 16 and 30 are refused");
+    Ok(())
+}
+
+/// 2,000,000,000 nanoseconds are refused with EINVAL, and 1 ms goes by.
+#[unconfined]
+fn check_sleep() -> Result<(), u8> {
+    let mut bad = [0u8; 16];
+    bad[9] = 0x94; // 2,000,000,000 = 0x77359400, so bytes 8 to 11 are 00 94 35 77
+    bad[10] = 0x35;
+    bad[11] = 0x77;
+    let mut left = [0u8; 16];
+    let answer = linux::nanosleep(Some(&bad), Some(&mut left));
+    if answer != -22 { eprintln!("FAIL: nanosleep of 2 s in the nanoseconds (answer={answer})"); return Err(60); }
+    let mut short = [0u8; 16];
+    short[8] = 0x40; // 1,000,000 = 0x0F4240
+    short[9] = 0x42;
+    short[10] = 0x0F;
+    let answer = linux::nanosleep(Some(&short), Some(&mut left));
+    if answer != 0 { eprintln!("FAIL: nanosleep of 1 ms (answer={answer})"); return Err(61); }
+    println!("PASS: nanosleep refuses a bad time and sleeps a short one");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn main() -> ExitCode {
+    if let Err(code) = check_getcwd() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_pipe() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_clock() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_lseek() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_other_clocks() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_signals() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_sleep() {
+        return ExitCode::from(code);
+    }
+    println!("syscall_verify ok");
+    ExitCode::SUCCESS
+}

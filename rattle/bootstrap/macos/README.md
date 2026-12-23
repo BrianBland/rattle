@@ -1,0 +1,121 @@
+# Running Rattle on Apple Silicon
+
+These commands run from the Foundation repository root in a native arm64 shell.
+Use Python 3.11 or newer, Xcode command line tools, Rust with the toolchain
+pinned in `antt`, and a trusted native xymoxy v0.1.3 compiler with its matching
+`libantt_facade.dylib` beside it. Commands below write to this checkout's
+ignored build directories. They do not install a system compiler.
+
+## Build a compiler and run the repository's hello world
+
+Set `SEED` to the absolute path of the existing native Rattle executable.
+The seed is a trust assumption. The architecture and ad hoc signature checks
+below cannot establish who built a binary.
+
+```sh
+mac=rattle/bootstrap/macos
+(cd antt && cargo build --release --locked -p antt -p antt-core)
+python3 -B "$mac/generate_mounts.py"
+python3 -B "$mac/generate_sources.py"
+python3 -IB "$mac/bootstrap_from_seed.py" --seed "$SEED" -j 4
+build/stage1/hello
+```
+
+The old parser predates three language items and the Windows target name.
+For the first compiler build only, the helper removes those annotations in
+temporary copies. It dereferences source symlinks while copying them and
+discards the copies before the smoke test. It keeps the seed installation
+and the tracked sources unchanged. To repeat just the test, pass
+`--smoke-only` in place of `--seed "$SEED"`.
+
+Stage 1 compiles the seven original library crates and
+[hello world](../../examples/hello-world-timing/rattle/src/main.rt) to MIR,
+then emits and signs an ARM64 Mach-O. The test checks the file type, signature,
+exit status, standard output and standard error. The use of `--unproved` for
+the native link is explicit.
+
+## Rebuild the full compiler and test it
+
+```sh
+python3 -B "$mac/build_rattle.py" self-host build/stage1/bootstrap -j 4
+cmp build/stage2/rattle build/stage3/rattle
+cmp build/stage3/rattle build/stage4/rattle
+python3 -B "$mac/check_native.py" build/rattle
+```
+
+Stage 1 builds the full compiler in stage 2. Stages 2 and 3 each build their
+successor from the same sources. The latter two builds share the Rust AnTT
+facade built for stage 2. The builder compares the compiler executables and
+copies the result to `build/rattle` on a match. The comparison checks
+reproducibility for that configuration. It cannot establish compiler correctness.
+Use a fresh worktree for independent builds since the builder shares a Cargo
+workspace and the generated logic tables within one checkout.
+
+The raw compiler retains the original target default. Pass `--target arm64-macos`
+explicitly or use this wrapper, which selects it by default.
+
+```sh
+python3 -B "$mac/rattle-macos" build rattle/examples/hello-world-timing/rattle/src/main.rt -o build/hello
+build/hello
+```
+
+Use the whole-program `build` command above for ARM64. The low-level
+`object`, `imports` and `link` commands implement the x86-64 pipeline. In this
+revision they can accept an ARM64 target and emit the wrong format. A separate
+driver change rejects those requests and checks the target of `arm64-link`.
+
+## Numbers that Linux and Darwin give differently
+
+A program for this port is written for Linux: it calls `std::os::linux`, with Linux's numbers, structures and error
+numbers. `rattle/compiler/backend/arm64/src/runtime.rt` turns each call into Darwin's, and `darwin.rt` lists which
+call becomes which import of `libSystem`. Each row says the Linux value, the Darwin value and where the change is
+made. "Not reachable" means that the call has no entry in `lookup_syscall`, so it answers ENOSYS and no number
+passes. The rows were compared with `sys/` headers of both systems and with the code; they have not been run on a Mac
+except where a test is named. On a Mac, `python3 rattle/bootstrap/macos/check_native.py rattle/build/rattle` runs
+`tests/syscall_verify` with the others, and says which check a wrong value breaks.
+
+| Number | Linux | Darwin | Where it changes |
+|---|---|---|---|
+| `lseek` origin SET, CUR, END | 0, 1, 2 | 0, 1, 2 | none needed |
+| `lseek` origin DATA, HOLE | 3, 4 | 4, 3 | `CallKind::Lseek`, from `darwin_value(Whence)`. Test `seek_data_and_seek_hole_change_places`, and `tests/syscall_verify` on a Mac |
+| Signal number of `kill` | BUS 7, USR1 10, USR2 12, STKFLT 16, CHLD 17, CONT 18, STOP 19, TSTP 20, URG 23, IO 29, PWR 30, SYS 31 | BUS 10, USR1 30, USR2 31, (none), CHLD 20, CONT 19, STOP 17, TSTP 18, URG 16, IO 23, (none), SYS 12 | `CallKind::Kill`, from `darwin_value(Signal)`. STKFLT and PWR give EINVAL. 1 to 6, 8, 9, 11, 13 to 15, 21, 22, 24 to 28 are the same |
+| Clock of `clock_gettime` | REALTIME 0, MONOTONIC 1, PROCESS_CPUTIME_ID 2, THREAD_CPUTIME_ID 3, MONOTONIC_RAW 4, REALTIME_COARSE 5, MONOTONIC_COARSE 6, BOOTTIME 7 | 0, 6, 12, 16, 4, 0, 6, 6 | `CallKind::Clock`, from `darwin_value(Clock)`. A Linux clock of 8 or more gives EINVAL, since Darwin's 8 is another clock |
+| Error numbers | Linux's | Darwin's 1 to 107 | `map_errno` and `LINUX_ERRORS`, in `runtime.rt`. All 107 were compared by name; 18 Darwin errors have no Linux name and become the nearest (EPROCLIM to EAGAIN, EFTYPE to EINVAL, ENOATTR to ENODATA, ENOPOLICY to ENOSYS, and so on). Only this direction exists: no call takes an error number as an argument. SO_ERROR is mapped the same way |
+| `open` flags | CREAT 0x40, EXCL 0x80, NOCTTY 0x100, TRUNC 0x200, APPEND 0x400, NONBLOCK 0x800, DSYNC 0x1000, DIRECTORY 0x10000, NOFOLLOW 0x20000, CLOEXEC 0x80000, SYNC 0x101000 | CREAT 0x200, EXCL 0x800, NOCTTY 0x20000, TRUNC 0x400, APPEND 0x8, NONBLOCK 0x4, DSYNC 0x400000, DIRECTORY 0x100000, NOFOLLOW 0x100, CLOEXEC 0x1000000, SYNC 0x80 | `emit_openat_body`. Access mode 0, 1, 2 is the same. A flag that Darwin has no use for (PATH, TMPFILE, NOATIME, DIRECT, ASYNC) is dropped without a word, and TMPFILE's directory bit then opens a directory |
+| `fcntl` | DUPFD 0, GETFD 1, SETFD 2, GETFL 3, DUPFD_CLOEXEC 1030 | 0, 1, 2, 3, 67 | One name for each (`fcntl_dupfd_cloexec`, ...). The flags that GETFL gives are turned back to Linux's. SETFL and the locks have no name: not reachable |
+| `AT_FDCWD`, `AT_REMOVEDIR`, `AT_SYMLINK_NOFOLLOW`, `AT_SYMLINK_FOLLOW` | -100, 0x200, 0x100, 0x400 | -2, 0x80, 0x20, 0x40 | `fix_dirfd`, `Unlinkat`, `Newfstatat`, `Linkat`, `Utimensat`. `AT_EMPTY_PATH` (0x1000) has no Darwin flag: a call with it becomes `fstat` or `futimens` |
+| `rename` flags | NOREPLACE 1, EXCHANGE 2 | EXCL 4, SWAP 2 | `Renameat2`. Other flags give EINVAL |
+| `UTIME_NOW`, `UTIME_OMIT` | 0x3FFFFFFF, 0x3FFFFFFE | -1, -2 | `copy_file_time` |
+| Socket family, level, options | AF_INET6 10, SOL_SOCKET 1, SO_* of Linux | 30, 0xFFFF, SO_* of Darwin | `Socket`, `map_sockaddr`, one name for each option (`setsockopt_reuseaddr`, ...) with Darwin's number written in `darwin.rt` |
+| `MSG_` flags | DONTWAIT 0x40, EOR 0x80, WAITALL 0x100, TRUNC 0x20, CTRUNC 8, NOSIGNAL 0x4000 | 0x80, 8, 0x40, 0x10, 0x20, (none) | `map_message_flags`, and the other way in `Recvmsg`. NOSIGNAL is dropped, since a TCP socket here has `SO_NOSIGPIPE` |
+| `ioctl` requests | FIONBIO 0x5421, FIONREAD 0x541B, TIOCGWINSZ 0x5413, TIOCOUTQ 0x5411, TCGETS 0x5401 | 0x8004667E, 0x4004667F, 0x40087468, 0x40047473, TIOCGETA 0x40487413 | One name for each. TCGETS only says whether it is a terminal: the buffer of the program is not filled |
+| `poll` events | IN 1, PRI 2, OUT 4, ERR 8, HUP 0x10, NVAL 0x20 | the same | none needed. WRNORM, RDBAND, WRBAND and RDHUP differ, and `std` uses none of them |
+| `mmap`, `munmap` | | PROT 3, MAP_PRIVATE and MAP_ANON 0x1002 (Linux has 0x22) | Only the runtime's own page calls. A program has no `mmap`: not reachable |
+| `uname`, `getrlimit`, `prlimit64`, `getrusage`, `statfs`, `getgroups`, `getresuid` | | | Not reachable. Darwin's `utsname` has 5 fields of 256 bytes, 1,280 in all, and Linux's 390 |
+| Structures | `stat` 144 bytes, `dirent64`, `sockaddr_in6` 28 bytes | `stat` 144 bytes of another order, `dirent` with a 64-bit inode, `sockaddr_in6` with a length byte | `emit_translate_stat_buf`, `Getdents64`, `map_sockaddr`. `timespec` (16 bytes) and `pollfd` (8) are the same |
+
+A call that returns an `int` returns it in the low half of `x0` when it is C code in `libSystem`, and a stub that is
+assembly sets all of `x0` to -1. `check_int_error` reads only the low half, and `check_posix_error` the whole
+register: use the first for a function of C (`clock_gettime`, `nanosleep`, `fcntl`, `ioctl`).
+
+## Proof boundary
+
+The native build and smoke test use `--unproved`. An AnTT verdict for
+ARM64 covers the program's MIR. The ARM64 emitter, Darwin runtime, Mach-O
+writer and machine execution are outside that verdict.
+
+## Source and credit
+
+* [xy](https://github.com/xymoxy/rattle) developed the Apple Silicon port.
+  Its history includes bthnmrgz's code generation optimizations and Daniel
+  Morris's work on incremental builds, target support and Darwin system calls.
+  The imported backend and bootstrap share files with revision
+  `c31dc415a7a11cd810da9801f97f4546e52d647e` of that fork.
+* noler-projects adapted the port in the two source snapshots recorded in
+  the import commits, `f5b1ec59ccf4bdf346f729c8390dedcf26f7c04f` and
+  `7527ef25f3069820cd50935c19c8e32686b2ed33`. ABOY-lm corrected the
+  proof scope and Python compatibility. The corresponding commits preserve
+  author and assistance credits.
+* The Foundation integration reconciles the CLI, Windows handling, host
+  identity and bootstrap sources. It adds the temporary seed compatibility
+  step and the native hello-world check.
