@@ -359,6 +359,8 @@ impl Stated {
                         break;
                     }
                 }
+                // (one before the `head` line was read by an earlier call, which `stood_once` does not know)
+                "digest" if h.digest.is_some() => return Err("two digest lines".into()),
                 "digest" => h.digest = Some(val.to_string()),
                 "why" => h.why = val.to_string(),
                 "body" => {

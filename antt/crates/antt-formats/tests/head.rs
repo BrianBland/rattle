@@ -156,6 +156,26 @@ fn a_key_that_may_repeat_may_repeat() {
     }
 }
 
+/// A reader may stop at the `head` line and go on from there with `parsed_on`: a `digest` line
+/// that it read before the stop still counts.
+#[test]
+fn a_second_digest_line_behind_the_head_line_is_refused() {
+    let (head, digest) = (header(), line("digest"));
+    let at = head.find(&line("head")).expect("a head line");
+    let first = format!("{}{digest}{}", &head[..at], line("head"));
+    let stated = Stated::default()
+        .parsed_on(None, first.as_bytes(), 0, (true, true), &mut ())
+        .expect("a head");
+    let whole = format!("{first}{digest}{}", line("body"));
+    let (version, how) = (Some(FORMAT.to_string()), (false, true));
+    assert_eq!(
+        stated
+            .parsed_on(version, whole.as_bytes(), first.len(), how, &mut ())
+            .unwrap_err(),
+        "two digest lines"
+    );
+}
+
 /// The header of the report: two `module` lines and two `content` lines, which parsed as the
 /// second module and the second content hash.
 #[test]
