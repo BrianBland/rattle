@@ -1165,3 +1165,6 @@ files:
   - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "the list of raw looks names the function that tells what a module passes on whole"}
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`build -O3` for Windows links a built crate's O3 object (NAME.rts) in place of compiling the crate again (#310)"}
   - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` leaves out the crates that already have an object (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`workers` takes the most that the build can use, so that a small crate does not reserve the tables of every thread (#313)"}
+  - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "`workers` is called with no limit on the count (#313)"}
+  - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` asks for no more workers than the crates it compiles have work for (#313)"}
