@@ -3,6 +3,8 @@
 // `BEGIN gcm/src/ghash.rt` and `END gcm/src/ghash.rt`, once the clauses are taken out; ghash.rs's test
 // `proved::text_is_that_of_ghash_rt` checks that. Change both together. Only what has been proved so far is in it.
 
+use core::marker::Model;
+
 /// Reverses the order of the 64 bits.
 fn reverse_bits(mut x: u64) -> u64
     ensures { result ≡ specs.reverse64 x }
@@ -63,7 +65,7 @@ fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2]
 
 /// A block as the two words of `mul`.
 fn load(block: &[u8; 16]) -> [u64; 2]
-    ensures { result ≡ specs.words_of_block (specs.be_num block.now) }
+    ensures { (result ≡ specs.words_of_block (specs.be_num block.now)) × (specs.be_num block.now < 2 ^ 128) }
 {
     let mut a = [0u8; 8];
     let mut b = [0u8; 8];
@@ -80,4 +82,34 @@ fn store(words: [u64; 2]) -> [u8; 16]
     block[..8].copy_from_slice(&reverse_bits(words[0]).to_be_bytes());
     block[8..].copy_from_slice(&reverse_bits(words[1]).to_be_bytes());
     block
+}
+
+/// GHASH under the hash key `H`, fed block by block.
+#[derive(Clone)]
+pub struct GHash {
+    h: [u64; 2],
+    y: [u64; 2],
+}
+
+/// What a contract sees of it: the key `H` and the state `Y`, each as a number of the standard.
+impl Model for GHash {
+    ghost Value = { ℕ × ℕ };
+    ghost GHash = { λ h y. (specs.block_of_words h, specs.block_of_words y) };
+}
+
+impl GHash {
+    /// A new hash with `H` (the block that is the encryption of zeros under the AES key).
+    pub fn new(h: &[u8; 16]) -> GHash
+        ensures { result ≡ (specs.be_num h.now, 0) }
+    {
+        GHash { h: load(h), y: [0, 0] }
+    }
+
+    /// `Y = (Y ^ block) * H`.
+    pub fn update_block(&mut self, block: &[u8; 16])
+        ensures { self.new ≡ (self.old.0, specs.ghash_step self.old.0 self.old.1 (specs.be_num block.now)) }
+    {
+        let b = load(block);
+        self.y = mul([self.y[0] ^ b[0], self.y[1] ^ b[1]], self.h);
+    }
 }

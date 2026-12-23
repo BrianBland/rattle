@@ -90,7 +90,6 @@ fn store(words: [u64; 2]) -> [u8; 16] {
     block[8..].copy_from_slice(&reverse_bits(words[1]).to_be_bytes());
     block
 }
-// END gcm/src/ghash.rt
 
 /// GHASH under the hash key `H`, fed block by block.
 #[derive(Clone)]
@@ -110,7 +109,10 @@ impl GHash {
         let b = load(block);
         self.y = mul([self.y[0] ^ b[0], self.y[1] ^ b[1]], self.h);
     }
+}
+// END gcm/src/ghash.rt
 
+impl GHash {
     /// All of `data`, the last block padded with zeros if it is short. GCM pads the additional data
     /// and the ciphertext each on its own (SP 800-38D section 7.1), so this is called once for each.
     pub fn update_padded(&mut self, data: &[u8]) {
