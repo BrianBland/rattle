@@ -134,7 +134,7 @@ class WatchTests(Case):
         w, shown, code = self.watch([])
         self.assertEqual(code, 0)
         self.assertIn("check  ok", shown)
-        self.assertIn("this is not a proof", shown)
+        self.assertIn("not a proof", shown)
         self.assertIn("proof  ", shown)
         self.assertNotIn("PROVED", shown.replace("NOT PROVED", ""))
         self.assertIn("stopped", shown)
@@ -195,10 +195,26 @@ class WatchTests(Case):
         good = manifest.read_text(encoding="utf-8")
         w, shown, _ = self.watch([lambda: manifest.write_text("{", encoding="utf-8"), None,
                                   lambda: manifest.write_text(good, encoding="utf-8")])
-        middle = shown.split("cargo rattle watch")[2]
+        middle = " ".join(shown.split("cargo rattle watch")[2].split())
         self.assertIn("could not run", middle)
         self.assertIn("not readable", middle)
         self.assertTrue(w.result.ok)
+
+    def test_a_second_watch_in_the_same_package_is_refused_and_a_first_that_ended_leaves_no_lock(self):
+        with _cwd(self.folder):
+            first = cargo_rattle.watch_lock(self.ns())
+            with self.assertRaises(SystemExit) as caught:
+                cargo_rattle.watch_lock(self.ns())
+            self.assertIn("another `cargo rattle watch` is running in this package", str(caught.exception))
+            first.close()
+            cargo_rattle.watch_lock(self.ns()).close()  # the lock went with the file; nothing was removed by hand
+
+    def test_a_watch_in_another_target_folder_runs_beside_it(self):
+        with _cwd(self.folder):
+            first = cargo_rattle.watch_lock(self.ns())
+            second = cargo_rattle.watch_lock(self.ns(target_dir=str(self.tmp / "other")))
+            first.close()
+            second.close()
 
     def test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown(self):
         first = []
@@ -297,8 +313,9 @@ class WatchTests(Case):
             time.sleep(0.02)
         w.show()
         self.assertEqual(w.proof["state"], "never")
-        self.assertIn("NOT PROVED", w.screen()[-1])
-        self.assertIn("`cargo rattle prove`", w.screen()[-1])
+        text = " ".join(w.screen()[-3:])
+        self.assertIn("NOT PROVED", text)
+        self.assertIn("`cargo rattle prove`", text)
 
     def test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not(self):
         w, _, _ = self.watch([])
@@ -334,6 +351,67 @@ class WatchTests(Case):
     def _project(self):
         with _cwd(self.folder):
             return cargo_rattle.load_project(self.ns())
+
+
+class ScreenTests(Case):
+    """What the screen is made of, for a window of any size."""
+
+    def session(self, text, width, height):
+        self.edit(text)
+        w, _, _ = self.watch([])
+        w.width, w.height = (lambda: width), (lambda: height)
+        return w
+
+    def test_the_screen_is_never_higher_than_the_terminal(self):
+        w = self.session("BAD\nBAD\nBAD\nBAD\nBAD\n", 80, 12)
+        lines = w.screen()
+        self.assertLessEqual(len(lines), 11)
+        self.assertIn("check  5 errors", lines[1])
+        self.assertTrue(lines[-1].startswith("proof"))
+        self.assertIn("more not shown", "\n".join(lines))
+
+    def test_the_first_error_is_always_there_even_in_a_very_small_window(self):
+        lines = self.session("BAD\n", 80, 6).screen()
+        self.assertIn("expected `u32`", "\n".join(lines))
+
+    def test_a_narrow_window_keeps_the_words_and_the_mark_that_points_at_the_error(self):
+        code = "pub fn a_function_with_a_name_that_goes_on_and_on_and_on(first: u32, second: u32) -> u32 { true }"
+        at = code.index("true")
+        block = ["error: expected `u32`, found `bool`", "  --> src/main.rt:17:%d" % (at + 1), "   |",
+                 "17 | " + code, "   | " + " " * at + "^^^^"]
+        for width in (40, 60, 80):
+            lines = cargo_rattle._fit_block(block, width)
+            for line in lines:
+                self.assertLessEqual(cargo_rattle._cells(line), width, line)
+            code_line, mark_line = lines[3], lines[4]
+            self.assertEqual(code_line[mark_line.index("^"):][:4], "true", (code_line, mark_line))  # the mark is under the word
+
+    def test_a_good_check_says_not_a_proof_in_a_window_of_40_columns(self):
+        w = self.session("fn main() {\n}\n", 40, 20)
+        self.assertIn("not a proof", w.screen()[1])
+        self.assertLessEqual(max(cargo_rattle._cells(l) for l in w.screen()), 40)
+
+    def test_wide_and_combining_characters_count_as_the_cells_they_take(self):
+        self.assertEqual(cargo_rattle._cells("\u65e5\u672c"), 4)
+        self.assertEqual(cargo_rattle._cells("gr\u00f6\u00dfe"), 5)
+        self.assertEqual(cargo_rattle._cells("o\u0308"), 1)
+        self.assertLessEqual(cargo_rattle._cells(cargo_rattle._fit("\u65e5" * 30, 21)), 21)
+
+    def test_each_draw_goes_over_the_old_screen_and_never_blanks_it(self):
+        out = mock.Mock(wraps=io.StringIO())
+        out.isatty.return_value = True
+        with mock.patch.dict(os.environ, {"TERM": "xterm"}), mock.patch.object(cargo_rattle, "_enable_vt", return_value=True):
+            w = cargo_rattle.Watch(self.ns(), out)
+        text = io.StringIO()
+        w.out = text
+        w.result = cargo_rattle.CheckResult()
+        w.result.ok = True
+        w.proof = {"state": "unknown"}
+        w.show()
+        drawn = text.getvalue()
+        self.assertTrue(drawn.startswith("\x1b[H"))
+        self.assertNotIn("\x1b[2J", drawn)
+        self.assertTrue(drawn.endswith("\x1b[J"))
 
 
 class PhaseTests(Case):

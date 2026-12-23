@@ -278,7 +278,7 @@ proof  not looked at: the code does not check
 ```
 
 ```text
-check  ok  0.07 s  names, types and borrows are fine; this is not a proof
+check  ok  0.07 s  not a proof  (names, types and borrows are fine)
 proof  NOT PROVED  changed since the proof: hello::double
 ```
 
@@ -291,7 +291,11 @@ proof  NOT PROVED  changed since the proof: hello::double
   next save); `--test` runs `cargo rattle test`. Each shows its own line (`run`, `test`) and the last
   lines of its output.
 
-The first 3 errors are shown, `--errors N` changes that, and the rest is counted. A broken file, a
+The first 3 errors are shown, `--errors N` changes that, and the rest is counted. The screen is never
+higher or wider than the window: fewer errors are shown in a low window (the first is always there), a
+long line of code is cut around the mark that points at the error, and the `check` and `proof` lines
+stay whole down to 40 columns. One `watch` runs for a package at a time: a second one says so and stops
+(`--target-dir` gives it a folder of its own). A broken file, a
 renamed or deleted file, an editor that saves by renaming, two saves in a row and a new dependency in
 `Rattle.json` all give the answer for the files as they are when you stop. Ctrl+C (or `kill`) ends it and
 everything it started. Without a terminal, or with `TERM=dumb` or `NO_COLOR`, there are no colors, and
