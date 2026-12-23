@@ -7777,8 +7777,12 @@ _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
 _NO_SPEC = re.compile(r"module `Rattle\.[^`\n]*\.specs` has no `([^`\n]+)` that can be named from here")
 # What the compiler says of a program that starts another program (its own sentence, about `Command`).
 _STARTS_PROGRAM = re.compile(r"`Command` starts another program, which no proof covers yet")
+# The compiler's words for a constant whose type no codegen interface describes. They name a Bazel attribute.
+_NEEDS_CODEGEN = re.compile(r"the codegen interfaces don't describe `([^`]*)`")
 KIT_FORMAT = 1
-_PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
+# They change time and memory only, or (`const_eval`) are what every crate has here already: see `Prove.prove_crate`.
+_PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes", "const_eval")
+_PROVE_BOOLEAN_SETTINGS = ("large", "const_eval")
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
 # In lowercase, as crates.bzl lists them: a disk that ignores case finds BUILD.bazel as build.bazel.
 _PROVE_BAZEL_FILES = ("build", "build.bazel", "module.bazel", "repo.bazel", "workspace", "workspace.bazel")
@@ -8068,6 +8072,12 @@ class Prove:
             print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
                   file=sys.stderr)
         explain_missing_main(self.project, joined)
+        found = _NEEDS_CODEGEN.search(joined)
+        if found:
+            print("help: `prove` gives each crate what the crates in its `deps` describe, and `%s` is in none of "
+                  "them. Name the crate that has it in `deps` of this crate in Rattle.json, or leave this "
+                  "constant out of the code. (Ignore the words `const_eval = True`: they are for Bazel, "
+                  "and `prove` sets that for every crate.)" % found.group(1), file=sys.stderr)
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
@@ -8131,12 +8141,12 @@ class Prove:
         for key in sorted(crate.settings):
             if key in _PROVE_SETTINGS_IGNORED:
                 value = crate.settings[key]
-                # as crates.bzl: `large` is a boolean, the others whole numbers from 1 to 2^20
-                good = type(value) is bool if key == "large" else (
+                # as crates.bzl: `large` and `const_eval` are booleans, the others whole numbers from 1 to 2^20
+                good = type(value) is bool if key in _PROVE_BOOLEAN_SETTINGS else (
                     type(value) is int and 1 <= value <= _PROVE_MOST)
                 if not good:
                     die("`%s` of the crate `%s` has to be a %s, not %s"
-                        % (key, crate.name, "boolean" if key == "large" else "whole number from 1 to %d"
+                        % (key, crate.name, "boolean" if key in _PROVE_BOOLEAN_SETTINGS else "whole number from 1 to %d"
                            % _PROVE_MOST, json.dumps(value)))
                 continue
             die("the crate `%s` sets `%s`, which `cargo rattle prove` does not support yet, and so "
@@ -8366,8 +8376,10 @@ class Prove:
             if d in self.project.crates and self.contracts_of(d) not in direct:
                 direct.append(self.contracts_of(d))
         contract_words = [w for c in direct for w in ("--contracts", c)]
-        iface = self.interface_words(item, codegen=False)
-        compile_ifaces = self.interface_words(item, codegen=True)
+        # Every step of the crate reads the codegen interfaces of its dependencies too: it is what Bazel
+        # gives a crate with `const_eval = True`, and what a constant of type `&str` or `Option<..>` needs.
+        # Bazel leaves it off for the crates that need none, to spare their rebuilds; a proof run loses nothing.
+        iface = compile_ifaces = self.interface_words(item, codegen=True)
         proof_words = self.antt_words(crate, "--antt", "proofs", proofs)
         spec_option = specs + impls
         self.say("Proving", "%s v%s (%s)" % (name, crate.package.version, self.path(item["own"].folder) or "."))
