@@ -22,7 +22,10 @@ class TestWheel(unittest.TestCase):
             dist_dir = tmp_path / "dist"
             install_dir = tmp_path / "site"
 
-            whl = build_wheel(dist_dir, source_root=here)
+            # RATTLE_PY_LIBRARY: the library that the Rattle compiler built (//examples/python:shared).
+            # Without it, rustc builds the same source.
+            library = os.environ.get("RATTLE_PY_LIBRARY")
+            whl = build_wheel(dist_dir, source_root=here, library=library)
             self.assertTrue(whl.is_file())
             self.assertIn("-cp311-abi3-", whl.name)
             self.assertTrue(whl.name.endswith(".whl"))
