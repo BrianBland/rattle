@@ -7311,10 +7311,10 @@ def status_lines(report):
     s = report["summary"]
     total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign", "not-compiled"))
     proved = s["proved"] + s["proved-up-to"]
-    first = ("note: of %d functions, %d are proved, %d state a contract that nothing checked, "
-             "%d state none, and %d are foreign" % (total, proved, s["unproved"] + s["not-compiled"],
-                                                     s["no-contract"],
-                                                     s["foreign"]))
+    first = ("note: of %d function%s: %d proved by `cargo rattle prove`, %d with a contract that no "
+             "proof covers, %d with no contract, %d foreign"
+             % (total, "" if total == 1 else "s", proved, s["unproved"] + s["not-compiled"],
+                s["no-contract"], s["foreign"]))
     foreign = report["assumptions"]
     second = ("note: assumed and not proved: %s, and %s"
               % ("%d foreign function%s (%s)" % (len(foreign), "" if len(foreign) == 1 else "s",
