@@ -31,4 +31,5 @@ scripts:
   skill_models.py: Checks that the shipped skills keep their specialist step.
   tracked_binaries.py: Refuses an executable build output or a file over 8 MB in the index.
   trusted_base.py: Fails a trusted-base change with no soundness section.
+  windows_package.py: Lays out, zips and checks the Windows package that windows-package.yml builds on GitHub's runners (windows_package_test.ps1 tests it on Windows).
   windows_paths.py: Refuses paths Git for Windows cannot check out.

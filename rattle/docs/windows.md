@@ -1,15 +1,26 @@
 # Rattle on Windows
 
-This page says how to get the Rattle compiler onto a Windows machine today, how to build and run a first program with it, and what does not work yet. Every step comes from a script or test in this repository, and each one names it. Read [What is missing](#what-is-missing) before you start: **there is no download.**
+This page says how to get the Rattle compiler onto a Windows machine today, how to build and run a first program with it, and what does not work yet. Every step comes from a script or test in this repository, and each one names it. Read [What is missing](#what-is-missing) before you start.
 
 Short version:
 
-- There is no Windows installer and no prebuilt `rattle.exe` anywhere. On 21 December 2026 the repository had no release and no tag.
-- You build `rattle.exe` yourself. That takes a Linux x86-64 machine (hours) and a Windows x86-64 machine (about 20 minutes).
+- Every release has a package for Windows, `rattle-x86_64-windows.zip` on the [releases page](https://github.com/rattle-foundation/rattle/releases): `rattle.exe`, `rattle_host.dll`, the standard library, `cargo-rattle`, `build.cmd` and examples. There is no installer.
+- GitHub also builds that package from a commit once a week, and tests it on a Windows runner ([how](../../docs/ci.md#the-packages-that-github-builds)). That zip is an artifact of the run, for testing, and not a release.
+- To build `rattle.exe` yourself takes a Linux x86-64 machine and a Windows x86-64 machine.
 - The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it.
 - It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" and "Compile programs for Windows x86-64 and ARM64" ([#30](https://github.com/rattle-foundation/rattle/issues/30)) as `No`.
 
-## What you need
+## Download `rattle.exe`
+
+Take `rattle-x86_64-windows.zip` and `SHA256SUMS` from the release page, check the sum, and unpack the zip anywhere:
+
+    certutil -hashfile rattle-x86_64-windows.zip SHA256
+
+Open a Command Prompt in the folder it made and run `build.cmd hello.rt hello.exe`, then `hello.exe`. For a project, put the folder on your `PATH` and run `cargo-rattle new hello` (it needs Python 3.11 or later), then `cargo-rattle run` and `cargo-rattle build --release` in `hello`. [`cargo-rattle.exe`](../../stack/cargo-rattle/windows/launcher.rs) is what lets `cargo rattle ...` find the script. `cargo-rattle prove` says that nothing is proved on Windows and exits with 1.
+
+The package has the layout that [the layout page](package-layout.md) describes. The workflow `windows-package.yml` makes the same layout from the tree: it unpacks the zip, runs [`tests/windows/build`](../tests/windows/build/README.md), and runs `cargo-rattle new`, `run` and `build --release` with it.
+
+## What building it yourself needs
 
 | Machine | Needs | Why |
 |---|---|---|
@@ -20,7 +31,7 @@ Windows ARM64 is not covered. The compiler targets x86-64 Windows only (`x86_64-
 
 On the Windows machine, use a checkout in which `antt/` holds real files and not symlinks. `build.ps1` stops and says so if it finds a symlink that was checked out as a small text file. Three tracked paths of this repository are refused by Git for Windows; a copy made on Linux with `cp -rL` works too.
 
-## Get `rattle.exe`
+## Build `rattle.exe` yourself
 
 The compiler is written in Rattle, so a Windows build starts from a Linux one. The steps below are those of [`bootstrap/windows.sh`](../bootstrap/windows.sh) and [`bootstrap/image/windows`](../bootstrap/image/windows/README.md). Run the Linux steps in `rattle/`.
 
@@ -124,7 +135,7 @@ Taken from the pages named in each row. The numbers are those of the day they we
 
 | Gap | What is true today |
 |---|---|
-| A download | None. You build everything, and the Linux half takes hours |
+| An installer | None. The release has a zip, and GitHub builds one of the tree each week for testing. Neither is signed, so Windows may warn you |
 | Proofs | None for Windows. `--unproved` is required, and a step that makes or checks a proof refuses `--target x86_64-windows`, since nothing models Windows. A `rattle.exe` has no verdict. This is the roadmap's A2 level for a target: calls into the OS would be stated assumptions, and even that model is not written |
 | The compiler on Windows | A preview, built by cross-compiling. The checklist says `No` |
 | The standard library | Most system calls have no Windows body yet and answer `-38` (`ENOSYS`). Programs that reach one can fail to link and say which |
@@ -136,7 +147,7 @@ Taken from the pages named in each row. The numbers are those of the day they we
 Other pieces that run on Windows:
 
 - **AnTT** is being ported. Its CI lanes build it on Windows and run its tests there every day (`platforms.yml`, `windows-tests.yml`). They are experimental and not required checks. The checklist lists "AnTT runs on Windows" as `No`. [How its cache tells builds apart on Windows](../../antt/docs/windows-build-id.md).
-- **`cargo rattle`** is a Python script. Cargo looks for `cargo-rattle.exe` on Windows, so run it as `python path\to\cargo-rattle`. [Its README](../../stack/cargo-rattle/README.md#install) says how. Its `test` and `install` commands need Bazel and a Linux compiler.
+- **`cargo rattle`** is a Python script. The package has `cargo-rattle.exe`, which Cargo finds on Windows and which starts the script with the Python on your machine; from a checkout, run it as `python path\to\cargo-rattle`. [Its README](../../stack/cargo-rattle/README.md#install) says how. Its `test` and `install` commands need Bazel and a Linux compiler.
 
 ## Where to read more
 

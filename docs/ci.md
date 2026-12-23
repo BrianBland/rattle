@@ -273,6 +273,24 @@ compares the two compilers byte for byte; if they differ, the pull request says 
 changes only `compiler.json`, so that the diff is the address and the sum. A seed is never taken from a cache or from a pull
 request run.
 
+## The Windows package
+
+A workflow that runs by hand and once a week on `main`, not on a pull request (it tests a commit, not a change, and the queue of pull requests is full). It has `permissions: {}` at the top, `contents: read` in each job, no secret, and a test job that plants faults, so that a test that can no longer fail is seen. `tools/ci/test_windows_package_workflow.py` keeps this shape, and `tools/ci/controls.py` plants a bug against each part of it.
+
+**`windows-package.yml` builds `rattle-x86_64-windows.zip` from the tree and uses it.** It is four jobs in a chain, because the compiler is written in
+Rattle and has a Rust half for Windows ([`rattle/docs/windows.md`](../rattle/docs/windows.md)):
+
+| Job | Runs on | What it does | Measured, 4 CPUs and 16 GB |
+|---|---|---|---|
+| `compiler` | `ubuntu-24.04` | builds the compiler as `rattle-compiler` does (`.github/actions/compiler`), writes the shims and the sources that the DLL is built from (symlinks resolved, so nothing is checked out on Windows), and hands `windows.sh` what it reads of the build | the compiler 37 min from the preview 2 compiler, 9.6 GB of memory at most (stages 4 and 5 equal); the shims 5 s; the hand-over 197 MB |
+| `host` | `windows-2025` | `build.ps1` builds `rattle_host.dll` and checks it against the shims; `rustc` builds the launcher `cargo-rattle.exe` | 19 min on 4 of the processors of a loaded Windows Server 2025 |
+| `package` | `ubuntu-24.04` | `bootstrap/windows.sh` cross-builds `rattle.exe` and the library, `.github/scripts/windows_package.py` lays out the package, zips it and checks its layout and sums | `windows.sh` 31 s, 2.7 GB of memory; the zip is 51 MB |
+| `test` | `windows-2025` | `.github/scripts/windows_package_test.ps1` unpacks the zip as a person would: the sums, `rattle.exe --version`, `rattle/tests/windows/build` (the eight first programs at `--baseline` and `-O3`), `cargo-rattle new`, `run` and `build --release`, a program with an error that must be refused, and then three planted faults that the test must refuse | 2.8 min |
+
+The zip and its sha256 are an artifact of the run (30 days). It is a build of one commit for testing: it has no `rattle_format.exe` and no licenses of the
+Rust crates that are linked in, and its `BUILD-INFO.md` names the run. It is not a release and nothing publishes it: a release package is made and published by the
+maintainers. Signing the zip, and a release page that takes its Windows file from a run, need a package that GitHub builds, and this is the first step to one.
+
 ## The nightly run, and the lanes that run by themselves
 
 `nightly.yml` runs on `main` once a night, only if `main` changed since its last green run: the compiler built from the tree
