@@ -195,6 +195,17 @@ class Run(unittest.TestCase):
         self.assertEqual(calls[0][:2], ["bazel", "build"])
         self.assertNotIn("--test_output=errors", calls[0])
 
+    def test_the_build_of_a_library_workspace_really_builds(self):
+        """`--nobuild` would load and analyze and prove nothing, and stay green."""
+        calls = []
+        sh = {"proofs": [{"ws": "stack/crypto", "labels": ["//a:b"], "seconds": 5}], "tests": []}
+        with tempfile.TemporaryDirectory() as t:
+            B.run_shard(sh, "proofs", 1, t, runner=lambda cmd, cwd: calls.append(cmd) or 0)
+        for flag in ("--nobuild", "--nobuild_runfile_links", "--check_up_to_date"):
+            self.assertNotIn(flag, calls[0])
+        for flag in B.BUILD_FLAGS + B.BAZEL_FLAGS + B.TEST_FLAGS:
+            self.assertNotIn("nobuild", flag)
+
     def test_a_status_that_is_not_zero_is_the_shards_status_in_every_workspace(self):
         sh = {"proofs": [{"ws": "stack/http", "labels": ["//a:b"], "seconds": 5}], "tests": []}
         with tempfile.TemporaryDirectory() as t:

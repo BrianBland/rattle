@@ -165,6 +165,28 @@ CONTROLS = [
     # Brackets are not counted.
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
+    # The bazel action looks for the tree where no job has it.
+    (".github/actions/bazel/action.yml", "    default: .\n  artifact:", "    default: subject\n  artifact:",
+     "test_workflow_rules", "test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise"),
+    # A run started by hand has no base and still passes one.
+    (".github/workflows/ci.yml", 'if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', 'range=(--base "$BASE" --head HEAD)',
+     "test_workflow_rules", "test_a_run_of_ci_started_by_hand_selects_everything_because_it_has_no_base"),
+    # A build that proves nothing.
+    (CI + "bazel_select.py", 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going"]', 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going", "--nobuild"]',
+     "test_bazel_select", "test_the_build_of_a_library_workspace_really_builds"),
+    # The shards of the night are skipped with their compiler.
+    (".github/workflows/nightly.yml", "    needs: select\n    if: ${{ !cancelled() && needs.select.result == 'success' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
+     "    needs: select\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
+     "test_lanes", "test_the_shards_of_the_night_run_whenever_their_targets_were_selected"),
+    # Only the first level of a stack workspace is left out.
+    (CI + "plan.py", 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto)/)")', 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")',
+     "test_plan", ("test_every_file_of_a_stack_workspace_that_reach_py_says_reaches_a_proof_is_named_as_left_out",
+                   "test_a_change_that_reaches_every_proof_but_selects_no_job_says_so")),
+    # A night that tested nothing is green, and a red night leaves its run green.
+    (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
+     "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
+    (".github/workflows/nightly.yml", '          if [ "$state" = red ]; then exit 1; fi\n', "",
+     "test_lanes", "test_a_red_night_makes_the_run_red_too"),
     # A cache entry is restored from another path than the one it was saved from.
     (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
      "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),

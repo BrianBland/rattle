@@ -175,6 +175,25 @@ class Actions(unittest.TestCase):
         for d in used:
             self.assertTrue((ROOT / d / "action.yml").is_file(), d)
 
+    def test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise(self):
+        """Every job of ci.yml checks the change out at the workspace root; `subject/` exists nowhere."""
+        path = ROOT / ".github/actions/bazel/action.yml"
+        if not path.is_file():
+            self.skipTest("this tree has no bazel action")
+        import re
+        text = path.read_text(encoding="utf-8")
+        default = re.search(r"\n  root:\n(?:    [^\n]*\n)*?    default:\s*(\S+)", text)
+        self.assertIsNotNone(default)
+        self.assertEqual(default.group(1), ".")
+
+    def test_a_run_of_ci_started_by_hand_selects_everything_because_it_has_no_base(self):
+        path = ROOT / ".github/workflows/ci.yml"
+        text = path.read_text(encoding="utf-8")
+        if "bazel_select.py" not in text:
+            self.skipTest("this tree has no Bazel jobs")
+        self.assertIn('if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', text)
+        self.assertNotIn('--base "$BASE" --head HEAD --budget', text)
+
     def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
         """actions/cache makes the path a part of the version of an entry: another path is always a miss."""
         import re

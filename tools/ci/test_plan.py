@@ -281,8 +281,24 @@ class Rattle(unittest.TestCase):
         p = P.build(["rattle/compiler/a.rt", "x86-model/x86/a.lean"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True, draft=True)
         self.assertFalse([j for j in p["required"] if j.startswith("rattle-") or j == "lean"])
 
+    def test_every_file_of_a_stack_workspace_that_reach_py_says_reaches_a_proof_is_named_as_left_out(self):
+        """A made-up tree, so that the answer does not depend on the checkout; the real one is read by reach.py the same way."""
+        sys.path.insert(0, str(ROOT / "tools/proofs"))
+        import reach
+        files = ["stack/crypto/MODULE.bazel", "stack/crypto/BUILD.bazel", "stack/crypto/aead/BUILD.bazel", "stack/crypto/aead/src/aead.rt",
+                 "stack/crypto/aead/proofs/Ct.antt", "stack/crypto/aead/specs/Spec.antt", "stack/crypto/src/lib.rs", "stack/crypto/README.md",
+                 "stack/http/MODULE.bazel", "stack/http/framing/BUILD.bazel", "stack/http/framing/proofs/Framing.antt",
+                 "stack/http/proofs/Lib.antt", "stack/http/BUILD.bazel", "stack/cloud/Containerfile"]
+        builds = {f.rsplit("/", 1)[0] for f in files if f.endswith("BUILD.bazel")}
+        for path in files:
+            reached = reach.make_plan([path], files, lambda d: d in builds)
+            is_reached = bool(reached.full or any(reached.packages[w] for w in reached.workspaces if w != "rattle"))
+            self.assertEqual(path in plan([path])["bazel"]["left_out"], is_reached and path.startswith(("stack/http/", "stack/crypto/")), path)
+        self.assertIn("stack/crypto/aead/src/aead.rt", plan(["stack/crypto/aead/src/aead.rt"])["bazel"]["left_out"])
+
     def test_a_change_that_reaches_every_proof_but_selects_no_job_says_so(self):
-        for path in ("antt/crates/core/src/lib.rs", "x86-model/x86/Main.lean", "stack/http/proofs/Lib.antt"):
+        for path in ("antt/crates/core/src/lib.rs", "x86-model/x86/Main.lean", "stack/http/proofs/Lib.antt",
+                     "stack/crypto/aead/src/aead.rt", "stack/crypto/aead/proofs/Ct.antt", "stack/http/framing/proofs/Framing.antt"):
             self.assertTrue(any("left to the nightly run" in t for t in plan([path])["not_run"]), path)
         self.assertEqual([t for t in plan(["antt/README.md"])["not_run"] if "nightly" in t], [])
         self.assertEqual([t for t in plan(["rattle/library/core/a.rt"])["not_run"] if "nightly" in t], [])

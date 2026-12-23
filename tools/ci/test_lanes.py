@@ -132,6 +132,32 @@ class Workflows(unittest.TestCase):
                 found.append((name, job[:job.index("steps:")], job))
         return found
 
+    def nightly(self):
+        path = self.ROOT / ".github/workflows/nightly.yml"
+        if not path.is_file():
+            self.skipTest("this tree has no nightly.yml")
+        return path.read_text(encoding="utf-8")
+
+    def test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned(self):
+        text = self.nightly()
+        job = text[text.index("\n  report:\n"):]
+        self.assertIn("PINNED: ${{ needs.changed.outputs.pinned }}", job)
+        self.assertIn('if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi', job)
+
+    def test_a_red_night_makes_the_run_red_too(self):
+        text = self.nightly()
+        job = text[text.index("\n  report:\n"):]
+        self.assertIn('if [ "$state" = red ]; then exit 1; fi', job)
+        self.assertLess(job.index("lanes.py report"), job.index('if [ "$state" = red ]; then exit 1; fi'))
+
+    def test_the_shards_of_the_night_run_whenever_their_targets_were_selected(self):
+        text = self.nightly()
+        for name in ("tests", "proofs"):
+            job = text[text.index(f"\n  {name}:\n"):]
+            head = job[:job.index("steps:")]
+            self.assertIn("needs.select.result == 'success'", head, name)
+            self.assertNotIn("if: false", head, name)
+
     def test_there_is_a_report_job_to_look_at(self):
         self.assertTrue(self.reports())
 
