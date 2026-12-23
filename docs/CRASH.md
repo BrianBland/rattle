@@ -49,6 +49,8 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one. It doesn't refuse the file. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
 | P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
 
+P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
+
 P5 has premises beyond the rules. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
 
 P10 has two premises about the record that was on its way:
@@ -75,6 +77,7 @@ On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs`
 | T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
 | T6 | After a flush that fails, a queue answers no more calls. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
 | T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
+| T8 | After a commit that says it may not be durable, the file has the new tables and the handle the old ones. Until a write has gone through whole, every COMMIT, every statement outside BEGIN that changes something, and every ROLLBACK writes its tables, even when nothing changed in memory, and says `Ok` only when that write went through. A ROLLBACK that can't write ends the transaction and gives an error. | `a_commit_after_a_commit_that_may_not_be_durable_writes_the_file`, `a_commit_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_statement_after_one_that_may_not_be_durable_writes_the_file`, `a_statement_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_rollback_after_a_commit_that_may_not_be_durable_undoes_the_file`, `a_rollback_that_cant_undo_the_file_says_so_and_ends_the_transaction` and `a_write_that_goes_through_ends_the_rewriting` in `stack/db/src/crash_tests.rs` |
 
 A killed process isn't a power cut: the system keeps what was written, flushed or not. T1 and T2 test the order of the calls, and not the disk. No test here cuts the power, or replays what a real file system wrote.
 
