@@ -270,8 +270,9 @@ impl Durable {
         Ok(())
     }
 
-    /// Writes the next records to `file`, to see what a failure does.
-    #[cfg(test)]
+    /// Writes the next records to `file`, to see what a failure does. Only the
+    /// test that uses it builds it, and that one runs on Linux alone.
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn write_to(&mut self, file: File) {
         self.file = file;
     }
