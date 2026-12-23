@@ -8263,9 +8263,12 @@ def _toolchain_url_ok(url):
     """https, or http to this computer: a mirror for tests, named by $RATTLE_SITE or
     $RATTLE_DOWNLOAD_BASE. Nothing that a server says can lead to an http address: a redirect
     has to stay on https."""
-    parts = urlsplit(url)
-    return parts.scheme == "https" or (parts.scheme == "http"
-                                       and parts.hostname in ("127.0.0.1", "localhost", "::1"))
+    try:
+        parts = urlsplit(url)
+        return parts.scheme == "https" or (parts.scheme == "http"
+                                           and parts.hostname in ("127.0.0.1", "localhost", "::1"))
+    except ValueError:  # such as "https://["
+        return False
 
 
 def _toolchain_stream(url, out, most):
@@ -8324,15 +8327,19 @@ class _Stage:
     def __init__(self, stage):
         self.stage, self.seen, self.total, self.count = stage, set(), 0, 0
 
+    def charge(self, size):
+        """Count `size` more bytes that will be written; ValueError past the limits."""
+        self.total += size
+        if self.count > MOST_TOOLCHAIN_ENTRIES or self.total > MOST_TOOLCHAIN_UNPACKED:
+            raise ValueError("it has more than %d entries or %d bytes"
+                             % (MOST_TOOLCHAIN_ENTRIES, MOST_TOOLCHAIN_UNPACKED))
+
     def target(self, name, is_dir, size):
         """The path in `stage` for the entry `name`; ValueError if it may not be written."""
         if not _toolchain_path_ok(name):
             raise ValueError("the entry %s has a path that is not allowed" % q(name))
         self.count += 1
-        self.total += size
-        if self.count > MOST_TOOLCHAIN_ENTRIES or self.total > MOST_TOOLCHAIN_UNPACKED:
-            raise ValueError("it has more than %d entries or %d bytes"
-                             % (MOST_TOOLCHAIN_ENTRIES, MOST_TOOLCHAIN_UNPACKED))
+        self.charge(size)
         if not is_dir:
             if name.lower() in self.seen:
                 raise ValueError("the entry %s is there twice" % q(name))
@@ -8383,6 +8390,7 @@ def _unpack_tar(archive, stage):
         if source.lower() not in files:
             raise ValueError("the link %s points to %s, which is not a file of the archive"
                              % (q(name), q(source)))
+        state.charge(files[source.lower()].stat().st_size)  # a copy is written too
         target = stage / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(files[source.lower()], target)

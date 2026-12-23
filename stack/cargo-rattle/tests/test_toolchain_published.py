@@ -260,6 +260,18 @@ class Install(Case):
         self.assertEqual(copy.read_bytes(), b"object")
         self.assertFalse(copy.is_symlink())
 
+    def test_copies_of_links_count_against_the_limit_on_what_is_unpacked(self):
+        big = b"x" * 1000
+        links = [special("std/l%d" % n, tarfile.SYMTYPE, "big") for n in range(5)]
+        entries = [*FILES, ("std/big", big, 0o644), *links]
+        self.publish("0.1.0-preview.2", tar_xz(entries))
+        with mock.patch.object(cargo_rattle, "MOST_TOOLCHAIN_UNPACKED", 3000):
+            err = self.tc("install", "0.1.0-preview.2", code=1)
+        self.assertIn("more than", err)
+        self.assertEqual(self.left_over(), [])
+        with mock.patch.object(cargo_rattle, "MOST_TOOLCHAIN_UNPACKED", 6100):  # 6 times 1000, and a bit
+            self.tc("install", "0.1.0-preview.2")
+
     def test_a_folder_in_the_archive_is_stripped_like_the_install_scripts_do(self):
         top = tar_xz([("rattle-x86_64-linux/" + n, d, m) for n, d, m in FILES])
         self.publish("0.1.0-preview.2", top)
@@ -404,6 +416,15 @@ class Refused(Case):
         self.publish("0.1.0-preview.2", needs=["python>=99.1"])
         self.assertIn("needs Python 99.1 or newer", self.tc("install", "0.1.0-preview.2", code=1))
         self.assertEqual(self.server.downloads(), [])
+
+    def test_an_address_that_does_not_parse_is_refused_plainly(self):
+        for url in ("https://[", "http://[::1", "https://[x]:99999999/y"):
+            with self.subTest(url=url):
+                self.assertFalse(cargo_rattle._toolchain_url_ok(url))
+                err = self.tc("install", "one", url, "--sha256", "0" * 64, code=1)
+                self.assertIn("address has to start with https://", err)
+                self.assertNotIn("Traceback", err)
+        self.assertEqual(self.left_over(), [])
 
     def test_only_this_computer_may_be_reached_without_https(self):
         for url, ok in (("https://github.com/x", True), ("http://127.0.0.1:5/x", True),
