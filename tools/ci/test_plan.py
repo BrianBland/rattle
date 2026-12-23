@@ -303,7 +303,14 @@ class Rattle(unittest.TestCase):
     def test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change(self):
         for path, built in (("rattle/compiler/elaborate/a.rt", True), ("rattle/bootstrap/steps.sh", True), ("rattle/bootstrap.sh", True),
                             ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", True), ("rattle/library/std/src/a.rt", True),
-                            ("rattle/bazel/rules.bzl", True), ("rattle/tests/x/a.rt", False)):
+                            ("rattle/bazel/rules.bzl", True), ("rattle/tests/x/a.rt", False),
+                            # antt/ is linked into the compiler, and its libraries and rattle's logic are hashed into it
+                            ("antt/crates/antt-elab/src/lib.rs", True), ("antt/Cargo.lock", True), ("antt/lib/std/a.antt", True),
+                            ("antt/port/seplogic/a.antt", True), ("rattle/logic/semantics/a.antt", True), ("x86-model/X86/a.lean", True),
+                            ("antt/kernels/judge/src/lib.rs", True), ("antt/tools/cfg/recheck.toml", True),
+                            # what no Cargo target of the linked crates compiles
+                            ("antt/docs/a.md", False), ("antt/fixtures/accept/a.antt", False), ("antt/crates/antt-elab/tests/t.rs", False),
+                            ("antt/mathlib/A.antt", False), ("antt/tools/words/words.py", False), ("antt/bench/a.rs", False)):
             p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
             self.assertEqual("rattle-compiler" in p["required"], built, path)
 

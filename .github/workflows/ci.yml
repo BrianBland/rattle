@@ -552,7 +552,7 @@ jobs:
   rattle-tests:
     name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}
     needs: [plan, rattle-select, rattle-compiler, rattle-stamp]
-    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
+    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.limit }}
     permissions:
@@ -593,7 +593,7 @@ jobs:
     name: Rattle proofs, shard ${{ matrix.index }} of ${{ matrix.of }}
     # Not after the tests: the proofs that need the whole compiler's proofs take hours, and red tests must not hide them either.
     needs: [plan, rattle-select, rattle-compiler, rattle-stamp]
-    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
+    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.limit }}
     permissions:

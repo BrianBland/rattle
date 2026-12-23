@@ -204,6 +204,7 @@ class Actions(unittest.TestCase):
             job = job[:job.index("\n\n", 5)] if "\n\n" in job[5:] else job
             self.assertIn("compiler-key: ${{ needs.rattle-stamp.outputs.key }}", job, name)
             self.assertIn("rattle-stamp", job[:job.index("steps:")], name)
+            self.assertIn("needs.rattle-stamp.result == 'success'", job[:job.index("steps:")], name)
         stamp = text[text.index("\n  rattle-stamp:\n"):]
         stamp = stamp[:stamp.index("\n  rattle-compiler:")]
         self.assertIn("lookup-only: true", stamp)

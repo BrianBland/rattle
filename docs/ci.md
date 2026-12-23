@@ -83,9 +83,20 @@ that somebody built before. There are three sources, and each trusts something d
 | the cache that only `main` writes: the compiler that `compiler.yml` (every push to `main`) built from the trees of that commit (`actions/cache`, key `rattle-compiler-SEED-STAMP`) | that workflow on `main`, which only a merged change can alter. A pull request run can read this cache and cannot write it: GitHub scopes what a pull request stores to its own merge ref | tests of a change that does not touch the compiler |
 | built in the run: `bootstrap.sh` given the cache's compiler (or the seed), stages 4 and 5 compared byte for byte | the given compiler, and the tree under test | a change to `rattle/compiler`, `rattle/bootstrap` or `rattle/reference` (job `rattle-compiler`) |
 
-**Which compiler judges a pull request.** The stamp is the hash of the git blob ids of every file under `rattle/compiler`,
-`rattle/library`, `rattle/bazel`, `rattle/bootstrap`, `rattle/reference` and `rattle/bootstrap.sh`: `COMPILER_INPUTS` in
-`tools/ci/compiler.py`, the one list that also decides which change builds its own compiler (`plan.py` reads it from there).
+**Which compiler judges a pull request.** The stamp is the hash of the git blob ids of every file that can change the compiler's
+executable (`is_input` in `tools/ci/compiler.py`, the one rule that also decides which change builds its own compiler; `plan.py`
+calls it). That is `rattle/compiler`, `library`, `bazel`, `bootstrap`, `reference`, `logic`, `antt` (the Bazel package) and
+`rattle/bootstrap.sh`; `x86-model/`, which `steps.sh` reads; and `antt/`, because stage 0 builds it, the image links its crates and
+its libraries are hashed into the compiler. Of `antt/` these are left out, because no Cargo target of the linked crates compiles
+them: `docs`, `editors`, `bench`, `fixtures`, `mathlib`, `third_party`, `tools` (but not `tools/cfg` and `tools/workspace`, which
+the build reads), the top-level documents, and the `tests`, `examples` and `benches` of a crate or kernel. A test reads
+`bootstrap.sh` and `steps.sh` and fails when one names a folder that is not an input, and another reads every non-test Rust
+source of antt and fails when one includes a file from a folder that is left out.
+
+A change that touches an input builds its own compiler (`rattle-compiler`, 35 to 48 minutes on a runner, beside the shards,
+once per push), and the plan says so in its summary. For `antt/` that is many pull requests; it is what keeps a fix to the
+checker from being judged by a compiler that does not have it.
+
 `python3 tools/ci/compiler.py key` prints the cache key, the seed's sum and the stamp. A push to `main` runs `compiler.yml`, which
 asks the cache for that key and builds and stores the compiler only if it is not there (a push that changes none of those files
 finds it, so that run takes a minute). A pull request's job `rattle-stamp` computes the key of the base's tip and looks it up,

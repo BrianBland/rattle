@@ -17,8 +17,8 @@ that changes the pin is judged by the old one until it is merged.
 The asset is a `.tar.gz` that holds the compiler as one member (`member`), or the bare executable. Only that
 member is unpacked, never a link, never a path outside `--out`.
 
-The stamp: a compiler that main built is stored under the hash of the files it was built from (the git blob ids of every file that
-`COMPILER_INPUTS` (here) matches, the very list that decides which pull requests build their own compiler). A job that wants "main's
+The stamp: a compiler that main built is stored under the hash of the files it was built from (the git blob ids of every file for which
+`is_input` (here) is true, the very rule that decides which pull requests build their own compiler). A job that wants "main's
 compiler" asks for the stamp of its own tree and takes nothing else: no entry with that exact stamp means that no compiler of main
 knows this tree, which is said and then built, never "the newest one".
 
@@ -43,7 +43,24 @@ DEFAULT_PIN = HERE / "compiler.json"
 URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.%+-]+/[\w.%+-]+$")
 SUM = re.compile(r"^[0-9a-f]{64}$")
 # What a compiler is built from: one list for "this change needs a compiler of its own" (plan.py) and for the stamp below.
-COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|bootstrap/|reference/|bootstrap\.sh$)")
+# What the compiler's executable is made of: the folders of rattle/ that bootstrap.sh and bootstrap/steps.sh read, the model
+# of x86 (steps.sh: X86_MODEL), and antt/, which stage 0 builds and the image links (antt's libraries are hashed into the
+# compiler as well: `hash_logic`). test_compiler.py reads the scripts and fails when one names a folder that is not here.
+INPUT_PREFIXES = ("rattle/compiler/", "rattle/library/", "rattle/bazel/", "rattle/bootstrap/", "rattle/reference/", "rattle/logic/",
+                  "rattle/antt/", "x86-model/", "antt/")
+INPUT_FILES = ("rattle/bootstrap.sh",)
+# What of antt/ no Cargo target of the linked crates compiles: documents, editor and benchmark files, the fixtures and the
+# mathlib port (data that `antt check` reads), third-party sources, helper tools (but not tools/cfg and tools/workspace, which
+# the build reads), and the `tests`, `examples` and `benches` targets of a crate (the release build has none of them). No
+# non-test source of a crate or kernel includes anything from these folders (a test of test_compiler.py scans for that).
+NOT_COMPILED = re.compile(
+    r"^antt/(docs|editors|bench|fixtures|mathlib|third_party)/|^antt/tools/(?!cfg/|workspace/)|^antt/[^/]*\.md$|^antt/LICENSE$"
+    r"|^antt/(crates/[^/]+|kernels/(judge|proved|proved/(kernel|store|wide)))/(tests|examples|benches)/")
+
+
+def is_input(path):
+    """True when a change to this file (a path from the root of the repository) can change the compiler's executable."""
+    return (path.startswith(INPUT_PREFIXES) or path in INPUT_FILES) and not NOT_COMPILED.match(path)
 
 
 def load(path=DEFAULT_PIN):
@@ -143,7 +160,7 @@ def fetch(seed, out, fetcher=download, cache=None):
 
 def tree_entries(rev, root="."):
     """[(blob id, path)] of every file of the tree at `rev` that a compiler is built from."""
-    done = subprocess.run(["git", "ls-tree", "-r", "-z", rev, "--", "rattle"], cwd=root, capture_output=True, text=True,
+    done = subprocess.run(["git", "ls-tree", "-r", "-z", rev, "--", "rattle", "antt", "x86-model"], cwd=root, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", check=True)
     out = []
     for entry in done.stdout.split("\0"):
@@ -151,7 +168,7 @@ def tree_entries(rev, root="."):
             continue
         meta, _, path = entry.partition("\t")
         parts = meta.split()
-        if len(parts) == 3 and parts[1] == "blob" and COMPILER_INPUTS.match(path):
+        if len(parts) == 3 and parts[1] == "blob" and is_input(path):
             out.append((parts[2], path))
     return sorted(out, key=lambda e: e[1])
 

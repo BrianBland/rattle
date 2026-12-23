@@ -208,13 +208,18 @@ class Stamp(unittest.TestCase):
     def test_fresh_the_same_trees_have_the_same_key_whatever_else_changed(self):
         before = self.key()
         self.write("docs/x.md", "another doc")
-        self.write("antt/new.rs", "other tool")
-        self.commit("docs and antt")
+        for path in ("antt/docs/a.md", "antt/fixtures/f.antt", "antt/crates/antt-elab/tests/t.rs", "antt/tools/words/w.py", "antt/mathlib/M.antt",
+                     "antt/kernels/judge/examples/e.rs", "rattle/tests/x/a.rt", "rattle/docs/a.md"):
+            self.write(path, "other")
+        self.commit("docs and the rest")
         self.assertEqual(self.key(), before)
 
     def test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key(self):
         before = self.key()
-        for path in ("rattle/compiler/a.rs", "rattle/library/b.rs", "rattle/bazel/new.bzl", "rattle/bootstrap.sh", "rattle/reference/r.antt"):
+        for path in ("rattle/compiler/a.rs", "rattle/library/b.rs", "rattle/bazel/new.bzl", "rattle/bootstrap.sh", "rattle/reference/r.antt",
+                     "rattle/logic/l.antt", "rattle/antt/BUILD.bazel", "antt/crates/antt-elab/src/lib.rs", "antt/crates/antt-elab/build.rs",
+                     "antt/Cargo.lock", "antt/lib/std/s.antt", "antt/port/seplogic/p.antt", "antt/kernels/proved/kernel/src/lib.rs",
+                     "antt/tools/cfg/recheck.toml", "x86-model/X86/a.lean"):
             self.write(path, "changed " + path)
             self.commit(path)
             after = self.key()
@@ -232,9 +237,62 @@ class Stamp(unittest.TestCase):
         with self.assertRaises(SystemExit):
             C.cache_key({"url": "", "sha256": ""}, "HEAD", self.root)
 
-    def test_the_list_is_the_one_that_decides_which_change_builds_its_own_compiler(self):
+    def test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp(self):
+        """A list by hand was wrong twice. The folders that bootstrap.sh and bootstrap/steps.sh name (inside rattle/, or beside it
+        as ../NAME) must be inputs, so that a script that starts to read one more makes this fail."""
+        import re
+        repo = Path(__file__).resolve().parents[2]
+        scripts = [repo / "rattle/bootstrap.sh", repo / "rattle/bootstrap/steps.sh"]
+        if not all(s.is_file() for s in scripts):
+            self.skipTest("this tree has no bootstrap scripts")
+        text = "\n".join(line for s in scripts for line in s.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+        # `x86-model` is named through `${X86_MODEL:-../x86-model}`; build/ is what the script writes
+        beside = set(re.findall(r"(?<![\w./])\.\./([A-Za-z][\w-]*)", text))
+        inside = set(re.findall(r"(?<![\w./-])([a-z][\w-]*)/", text)) - {"build", "release"}
+        self.assertIn("antt", beside)
+        self.assertIn("x86-model", beside)
+        for name in sorted(beside):
+            self.assertTrue(C.is_input(f"{name}/src/probe.rs"), f"../{name} is read by the bootstrap scripts")
+        # the folders of rattle/ (a copy of the scripts alone, as the planted bugs run in, has none: then the known ones)
+        folders = {d.name for d in (repo / "rattle").iterdir() if d.is_dir()} if (repo / "rattle/compiler").is_dir() else \
+            {"compiler", "library", "bazel", "bootstrap", "reference", "logic", "antt", "docs", "tests", "examples", "third_party", "tools"}
+        for name in sorted(inside & folders):
+            self.assertTrue(C.is_input(f"rattle/{name}/probe"), f"{name}/ is read by the bootstrap scripts")
+
+    def test_the_stamp_and_the_plan_use_one_rule(self):
         import plan
-        self.assertIs(plan.COMPILER_INPUTS, C.COMPILER_INPUTS)
+        for path, built in (("antt/crates/antt-elab/src/lib.rs", True), ("rattle/logic/a.antt", True), ("antt/docs/a.md", False)):
+            self.assertEqual(plan.build([path], "pull_request", {}, root=Path(__file__).resolve().parents[2], timings={}, pinned=True)["bazel"]["compiler"],
+                             C.is_input(path), path)
+
+    def test_no_source_of_a_linked_crate_includes_a_folder_that_the_stamp_leaves_out(self):
+        """The rule says that no Cargo target compiles those folders. A non-test source that include_str!s or #[path]s one would
+        break it; this reads every such file of the crates for the names of the excluded folders."""
+        import re
+        repo = Path(__file__).resolve().parents[2]
+        antt = repo / "antt"
+        if not (antt / "crates").is_dir():
+            self.skipTest("this tree has no antt")
+        left_out = re.compile(r"(fixtures|mathlib|third_party|(?<![\w])docs|editors|bench|tools)/")
+        call = re.compile(r'(?:include_(?:str|bytes)!|include!|#\[path\s*=)\s*\(?\s*"([^"]*)"')
+        bad = []
+        for root in ("crates", "kernels"):
+            for f in (antt / root).rglob("*.rs"):
+                rel = f.relative_to(antt).as_posix()
+                if {"tests", "examples", "benches"} & set(rel.split("/")):    # test targets, and the test modules `src/**/tests/`
+                    continue
+                for target in call.findall(f.read_text(encoding="utf-8", errors="replace")):
+                    if target.count("../") >= 2 and left_out.search(target):
+                        bad.append(f"{rel}: {target}")
+        self.assertEqual(bad, [])
+
+    def test_a_path_is_an_input_only_by_the_rule(self):
+        for path in ("rattle/compiler/x", "rattle/bootstrap.sh", "antt/crates/antt-elab/src/lib.rs", "antt/crates/antt-elab/src/tests/mod.rs",
+                     "antt/Cargo.toml", "x86-model/a", "rattle/logic/a"):
+            self.assertTrue(C.is_input(path), path)
+        for path in ("docs/a.md", "rattle/docs/a.md", "rattle/tests/a.rt", "antt/README.md", "antt/docs/x.md", "stack/http/a.rt", ".github/a.yml",
+                     "antt/crates/antt-elab/tests/a.rs", "antt/fixtures/a", "tools/ci/a.py"):
+            self.assertFalse(C.is_input(path), path)
 
     def test_a_tree_at_another_revision_is_read_from_git_not_from_the_files(self):
         before = self.key()
