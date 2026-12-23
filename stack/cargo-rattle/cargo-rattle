@@ -13,6 +13,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle new PATH         start a package in a new folder (--lib for a library)
   cargo rattle init [PATH]      start a package in the folder you are in
   cargo rattle build            build the package with its dependencies (no proofs)
+                                (--lib --shared: also a shared object of a library)
   cargo rattle run [-- ARGS]    build the program and run it
   cargo rattle prove            prove the package with the compiler package's proof kit
   cargo rattle check            check the package and make no program
@@ -5972,6 +5973,70 @@ class Build:
             self.fail(crate)
         return ok
 
+    def build_shared(self, crate, order):
+        """Link a library into a shared object that other code loads, as `rattle_exports` and
+        `rattle_join` do under Bazel: `imports` writes an object with the library's exports and the
+        C functions that its code calls, a C compiler makes a shared object of it, and
+        `link --image` puts the library's code into that. Nothing covers the result: no verdict
+        exists for a library, and the compiler is told `--unproved`. The file is `lib NAME .so` in
+        the output folder. True when it is written."""
+        if self.compiler.windows:
+            print("error: --shared needs an image, and `cargo rattle` makes none for Windows yet",
+                  file=sys.stderr)
+            return False
+        cc = find_c_compiler()
+        if cc is None:
+            print("error: --shared needs a C compiler (`cc`, `gcc` or `clang`) to make the shared "
+                  "object, and none is in PATH\nhelp: install one (Debian and Ubuntu: `apt install "
+                  "gcc`; Fedora: `dnf install gcc`; Alpine: `apk add gcc musl-dev`) and build again",
+                  file=sys.stderr)
+            return False
+        final = self.out / ("lib%s.so" % crate.name)
+        key = self.key(order, ["shared", crate.name])
+        if self.is_fresh(final.name, key, [final]):
+            return True
+        libs, std, name = self.libraries(), self.compiler.std, crate.name
+        objects = [str(self.out / (n + ".rto")) for n in reversed(order)]
+        objects += [str(std / (lib + ".rts")) for lib in libs]
+        missing = [o for o in objects if not Path(o).is_file()]
+        if missing:
+            print("error: %s is missing from the compiler package" % missing[0], file=sys.stderr)
+            return False
+        say("Linking", "`%s` as a shared object through %s" % (name, cc.name), self.quiet)
+        exe = str(self.compiler.exe)
+        common = ["--library-crates", ",".join(libs), "--crate-name", name]
+        if getattr(self.args, "jobs", None):
+            common += ["--threads", str(self.args.jobs)]
+        imports = self.out / (".%s.shared.imports.o" % name)
+        image = self.out / (".%s.shared.image.so" % name)
+        part = self.out / (".%s.shared.part" % name)
+        try:
+            ok = self.compile([exe, "imports"] + common + ["--output", str(imports)] + objects)
+            if ok:
+                status, out, err = self.run([str(cc), "-shared", "-fPIC", "-Wl,-z,nodelete", "-o",
+                                             str(image), str(imports), "-lc"], self.out)
+                self.show_output(out, err)
+                ok = status == 0
+                if not ok:
+                    print("error: %s could not make a shared object of `%s` and libc" % (cc.name, name),
+                          file=sys.stderr)
+            ok = ok and self.compile([exe, "link", "--unproved"] + common
+                                     + ["--image", str(image), "--output", self.path(part)] + objects)
+            if ok:
+                os.replace(part, final)
+        finally:
+            for file in (imports, image, part):
+                if file.exists():
+                    file.unlink()
+        if not ok:
+            self.fail(crate)
+            return False
+        self.remember(final.name, key)
+        print("note: no verdict covers `%s`, and its code has no bounds or overflow checks of its own, so "
+              "a call that breaks a `requires` is not refused: it reads or writes whatever it points at"
+              % self.path(final), file=sys.stderr)
+        return True
+
     # a library, or a check: the steps of the compiler, each crate after its dependencies
     def steps(self, order, upto):
         """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate.
@@ -6881,6 +6946,9 @@ def run_build(args, mode):
     _safe_streams()
     job = Build(args, mode)
     wanted = pick_targets(job.project, args, mode)
+    if getattr(args, "shared", False) and not any(job.project.crates[n].kind == "lib" for n in wanted):
+        die("--shared makes a shared object of a library, and this package has none "
+            "(a crate with src/lib.rt)")
     try:
         if mode == "check":
             order = crate_order(job.project, wanted)
@@ -6895,7 +6963,10 @@ def run_build(args, mode):
                     ok = ok and made is not None
                     programs.append(made)
                 else:
-                    ok = job.steps(crate_order(job.project, [name]), "object") and ok
+                    order = crate_order(job.project, [name])
+                    ok = job.steps(order, "object") and ok
+                    if ok and getattr(args, "shared", False):
+                        ok = job.build_shared(crate, order)
                 if not ok:
                     break
     except KeyboardInterrupt:
@@ -8832,6 +8903,9 @@ def main():
                     "Nothing is proved: the compiler packages hold no proofs, and the build "
                     "says so. A build whose sources did not change is not run again.")
     build_flags(p)
+    p.add_argument("--shared", action="store_true", help="also link each library into "
+                   "target/debug/libNAME.so, a shared object that C or Rust code can load. It "
+                   "needs a C compiler, and no verdict covers it")
     p.set_defaults(fn=cmd_build)
 
     p = sub.add_parser(
