@@ -9,6 +9,7 @@ from native.Nat use
     mod-mul-mod, mod_self, mul-le-mul, mul-le-mul_left, mul-lt-mul_of_pos_right, mul-mod-mod,
     mul-one, mul-pos, mul-zero, mul_assoc, mul_comm, mul_right_comm, one-le-pow, pow-succ',
     pow-zero, zero-mul
+from Rattle.core.specs.Numbers.Unsigned use div_ceil, next_multiple_of
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
@@ -20,6 +21,17 @@ up_to_multiple x y = (
   λ none. ap (λ it. it % y) (let goal : y - x % y ≡ y = omega in goal) ∙ mod_self y,
   λ some positive. mod-eq_of_lt omega,
 )
+
+-- ---- Rounded division and the next multiple
+
+pub div_ceil_ge : (x y : ℕ) → x / y ≤ div_ceil x y
+div_ceil_ge x y = omega
+
+pub div_ceil_le : (x y : ℕ) → 0 < y → div_ceil x y ≤ x / y + 1
+div_ceil_le x y positive = omega
+
+pub next_multiple_of_ge : (x y : ℕ) → x ≤ next_multiple_of x y
+next_multiple_of_ge x y = omega
 
 -- ---- Powers, by squaring
 
