@@ -55,6 +55,10 @@ reproducibility for that configuration. It cannot establish compiler correctness
 Use a fresh worktree for independent builds since the builder shares a Cargo
 workspace and the generated logic tables within one checkout.
 
+`check_native.py` checks that `--print compiler-path` resolves a symlink to
+the compiler. To run the separate [refusal tests](../../tests/unproved/refusals.sh),
+put GNU `realpath` on `PATH`. They use `realpath -s`, which macOS lacks.
+
 The raw compiler retains the original target default. Pass `--target arm64-macos`
 explicitly or use this wrapper, which selects it by default.
 

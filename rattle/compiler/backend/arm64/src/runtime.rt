@@ -796,10 +796,68 @@ fn map_family(b: &mut CodeBuf, addr: u32, room: u32, len: u32) {
     b.bind(done);
 }
 
+/// Linux's current_exe reads this link. Darwin has no procfs, so ask the
+/// kernel for the running executable. Every other path goes to readlink.
+#[partial]
+fn emit_readlink(b: &mut CodeBuf) {
+    let ordinary = b.new_label();
+    let copy = b.new_label();
+    let check = b.new_label();
+    let done = b.new_label();
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+
+    // The fourth argument is the size of the path, including the NUL.
+    let path = b"/proc/self/exe\0";
+    b.emit(cmp_imm(X3, path.len() as u32));
+    b.b_cond(Cond::Ne, ordinary);
+    for (i, &byte) in path.iter().enumerate() {
+        b.emit(ldr_uoff(Width::B8, X9, X0, i as u32));
+        b.emit(cmp_imm(X9, byte as u32));
+        b.b_cond(Cond::Ne, ordinary);
+    }
+
+    // proc_pidpath needs at least MAXPATHLEN even for a short path. Save
+    // the caller's buffer and count and use PROC_PIDPATHINFO_MAXSIZE here.
+    b.emit(uxt(Width::B32, X2, X2));
+    b.emit(stp_pre(X1, X2, SP, -2));
+    b.emit(sub_imm12(SP, SP, 1)); // 4096 bytes
+    b.call_import(IMP_GETPID);
+    b.emit(mov_sp(X1, SP));
+    b.emit(movz(X2, 4096, 0));
+    b.call_import(IMP_PROC_PIDPATH);
+    b.emit(sxt(Width::B32, X0, X0));
+    b.emit(cmp_imm(X0, 0));
+    b.b_cond(Cond::Gt, copy);
+    b.emit(movn(X0, 0, 0)); // proc_pidpath sets errno and returns zero on failure
+    b.b(check);
+
+    // Both calls return a count excluding the NUL. readlink truncates
+    // to the requested byte count and never appends a terminator.
+    b.bind(copy);
+    b.emit(ldp_off(X10, X12, FP, -2));
+    b.emit(cmp_reg(X0, X12));
+    b.emit(csel(X0, X0, X12, Cond::Lo));
+    b.emit(mov_sp(X11, SP));
+    b.emit(mov_reg(X12, X0));
+    b.emit_memcpy_up(X10, X11, X12);
+    b.b(done);
+
+    b.bind(ordinary);
+    b.call_import(IMP_READLINK);
+    b.bind(check);
+    check_posix_error(b);
+    b.bind(done);
+    b.emit(mov_sp(SP, FP));
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+}
+
 #[partial]
 pub fn emit_syscall(name: &str) -> CodeBuf {
     let mut b = CodeBuf::new();
     match lookup_syscall(name) {
+        CallKind::Readlink => emit_readlink(&mut b),
         CallKind::Direct(slot) => {
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));

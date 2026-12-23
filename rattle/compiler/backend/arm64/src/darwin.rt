@@ -3,7 +3,7 @@
 
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
-pub const LIBSYSTEM_IMPORTS: [&str; 95] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 96] = [
     "__exit",                                //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -99,6 +99,7 @@ pub const LIBSYSTEM_IMPORTS: [&str; 95] = [
     "_utimensat",                            // 92
     "_renameatx_np",                         // 93
     "_signal",                               // 94
+    "_proc_pidpath",                         // 95
 ];
 
 pub const IMP_EXIT: u32 = 0;
@@ -193,6 +194,7 @@ pub const IMP_FUTIMENS: u32 = 91;
 pub const IMP_UTIMENSAT: u32 = 92;
 pub const IMP_RENAMEATX_NP: u32 = 93;
 pub const IMP_SIGNAL: u32 = 94;
+pub const IMP_PROC_PIDPATH: u32 = 95;
 
 pub const F_GETFL: u32 = 3;
 
@@ -210,6 +212,7 @@ pub enum CallKind {
     Dirfd(u32),
     Dirfd2(u32),
     Symlinkat,
+    Readlink,
     Unlink,
     Unlinkat,
     Rename,
@@ -380,7 +383,7 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "report" => CallKind::Report,
         "symlink" => CallKind::Direct(IMP_SYMLINK),
         "link" => CallKind::Direct(IMP_LINK),
-        "readlink" => CallKind::Direct(IMP_READLINK),
+        "readlink" => CallKind::Readlink,
         "truncate" => CallKind::Direct(IMP_TRUNCATE),
         "chown" => CallKind::Direct(IMP_CHOWN),
         "fchown" => CallKind::Direct(IMP_FCHOWN),
