@@ -55,6 +55,15 @@ pub(crate) fn refuse_missing(op: BinaryOp) -> Result<(), Stop> {
     }
 }
 
+/// The width of an atomic access. Sixteen bytes need `ldxp`/`stxp` or `casp`, which nothing here writes, and
+/// `Width::from_bytes` would make them eight, so the high half would be neither read nor written.
+pub(crate) fn atomic_width(bytes: u64) -> Result<Width, Stop> {
+    if bytes > 8 {
+        return Err(unsupported("arm64: an atomic access of more than eight bytes is not implemented"));
+    }
+    Ok(Width::from_bytes(bytes))
+}
+
 /// The environment in a `WithWitness` body: what `env` has, the witness, then the terms.
 #[partial]
 fn open_environment(
@@ -1603,7 +1612,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let sz = self.types.layout(c).map(|l| l.size()).unwrap_or(8);
                 if let Some(&ptr) = ops.get(0) {
                     self.load_word(ptr, X1);
-                    emit_atomic_load(&mut self.b, Width::from_bytes(sz));
+                    emit_atomic_load(&mut self.b, atomic_width(sz)?);
                     self.store_word(to, X0);
                 }
             }
@@ -1613,7 +1622,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let (Some(&ptr), Some(&val)) = (ops.get(0), ops.get(1)) {
                     self.load_word(ptr, X1);
                     self.load_word(val, X2);
-                    emit_atomic_store(&mut self.b, Width::from_bytes(sz));
+                    emit_atomic_store(&mut self.b, atomic_width(sz)?);
                 }
             }
             Intrinsic::Swap(_, ty) => {
@@ -1622,7 +1631,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let (Some(&ptr), Some(&val)) = (ops.get(0), ops.get(1)) {
                     self.load_word(ptr, X1);
                     self.load_word(val, X2);
-                    emit_atomic_swap(&mut self.b, Width::from_bytes(sz), self.armv80_atomics);
+                    emit_atomic_swap(&mut self.b, atomic_width(sz)?, self.armv80_atomics);
                     self.store_word(to, X0);
                 }
             }
@@ -1634,12 +1643,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     self.load_word(ptr, X1);
                     self.load_word(exp, X0);
                     self.load_word(new_val, X2);
-                    emit_atomic_cas(&mut self.b, Width::from_bytes(sz), self.armv80_atomics);
+                    emit_atomic_cas(&mut self.b, atomic_width(sz)?, self.armv80_atomics);
                     self.store_word(to, X0);
                 }
             }
             Intrinsic::Fetch(bop, _, ty) => {
                 let c = self.resolve_ty(*ty)?;
+                atomic_width(self.types.layout(c).map(|l| l.size()).unwrap_or(8))?;
                 let ity = match self.scalar_ty_of(c) {
                     Ty::Int(i) => i,
                     Ty::Bool => IntTy::U8,
