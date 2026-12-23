@@ -261,3 +261,12 @@ pmc_from q (suc n) = set (pmc_from q n) n (mix_val q n)
 
 abbrev pub pmc : List ℕ → List ℕ
 pmc q = pmc_from q 8
+
+-- ---- add_round_key (src/aes.rs)
+
+abbrev pub pxk_from : (q k : List ℕ) → ℕ → List ℕ
+pxk_from q k zero = q
+pxk_from q k (suc n) = set (pxk_from q k n) n (bit_xor (get_or q n 0) (get_or k n 0))
+
+abbrev pub pxk : List ℕ → List ℕ → List ℕ
+pxk q k = pxk_from q k 8

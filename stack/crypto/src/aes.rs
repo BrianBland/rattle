@@ -259,13 +259,16 @@ fn mix_columns(q: &mut Planes) {
     q[6] = t5 ^ r6;
     q[7] = t6 ^ r7;
 }
-// END aes/src/aes.rt
 
+/// AddRoundKey (section 5.1.4): the round key goes into all four states at once, because it is in all four slots.
 fn add_round_key(q: &mut Planes, key: &Planes) {
-    for i in 0..8 {
+    let mut i = 0usize;
+    while i < 8 {
         q[i] ^= key[i];
+        i += 1;
     }
 }
+// END aes/src/aes.rt
 
 /// SubWord of the key schedule: the S-box of 4 bytes, through the sliced code.
 fn sub_word(word: [u8; 4]) -> [u8; 4] {

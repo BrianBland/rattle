@@ -6,8 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-from_planes-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
-from Rattle.aes.specs use aff_set, cps, pm, psr_from, red, sqc, want, zeros8
+from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-add_round_key-given, aes-from_planes-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
+from Rattle.aes.specs use aff_set, cps, pm, psr_from, pxk_from, red, sqc, want, zeros8
 from native.Bits use test_bit
 from native.List use get_or, length
 from std.Bool use Bool, cond, false
@@ -69,4 +69,10 @@ aes-from_planes = record {
   loop-r = λ now. (now.r ≤ 8) × (now.k < 8)
     × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k + now.r)) (test_bit (get_or now.args.q.now c 0) j) false)
     × ((i : ℕ) → i < 64 → test_bit now.o i ≡ test_bit (get_or now.args.q.now (i % 8) 0) (8 * now.k + i / 8));
+}
+
+-- `add_round_key`: the words that have the key in them so far.
+abbrev pub aes-add_round_key {𝓁} : aes-add_round_key-given {𝓁, _}
+aes-add_round_key = record {
+  loop-i = λ now. (now.i ≤ 8) × (now.q.old ≡ pxk_from now.args.q.old now.args.key.now now.i);
 }
