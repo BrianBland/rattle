@@ -3,6 +3,7 @@
 """free_night.py, and the two workflows that use it (nightly-fuzz.yml, nightly-packages.yml). No network, no compiler."""
 import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import re
@@ -276,6 +277,35 @@ class Shard(unittest.TestCase):
 
     def test_the_table_of_run_py_is_read(self):
         self.assertEqual(F.parse_run(table(same=5, differs=1, o3=1)), {("baseline", "same"): 5, ("baseline", "differs"): 1, ("-O3", "same"): 1})
+
+
+class Levels(unittest.TestCase):
+    """The table that tools/fuzz/run.py prints names a level in its first column: every level it can name must be read, or a night
+    counts nothing for it (the plain build of a seed is `default`, and `-O3 --whole-program` has a space)."""
+
+    def run_py(self):
+        spec = importlib.util.spec_from_file_location("fuzz_run", ROOT / "tools/fuzz/run.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_every_level_that_run_py_can_name_is_read_and_counted(self):
+        levels = list(self.run_py().LEVELS)
+        self.assertIn("-O3 --whole-program", levels)
+        for level in levels:
+            text = f"\nseeds 0..7; 0 of the programs panic under rustc\n  {level:8} {'differs':9} 1\n  {level:8} {'same':9} 3\n"
+            self.assertEqual(F.parse_run(text), {(level, "differs"): 1, (level, "same"): 3}, level)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t, "fuzz-result-0")
+            d.mkdir()
+            result = F.empty_result(0, datetime.date(2026, 12, 24), 0)
+            result.update(seeds=8, counts={"default same": 2, "-O3 --whole-program same": 3, "-O3 --whole-program differs": 1})
+            (d / "result.json").write_text(json.dumps(result), encoding="utf-8")
+            text, red = F.fuzz_sum(t, "v1", "success")
+        self.assertTrue(red)
+        self.assertIn("8 programs, 6 builds compared", text)
+        self.assertIn("5 same, 1 differ", text)
+        self.assertIn("| 0 | linux | 0 | 8 | 5 | 1 | 0 |", text)
 
 
 class Summary(unittest.TestCase):
