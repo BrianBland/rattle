@@ -615,9 +615,27 @@ CONTROLS = [
     # the queue and release job also starts on a pull request
     (".github/workflows/nightly-fuzz.yml", "    name: the queue and the release\n    if: ${{ github.event_name != 'pull_request' }}\n",
      "    name: the queue and the release\n", "test_free_night", "test_nothing_but_the_selftest_starts_on_a_pull_request_and_it_takes_five_minutes"),
+    # --- the nights on free runners: free_night.py, the two workflows, tools/packages
+    # the part jobs get a token
+    (".github/workflows/nightly-packages.yml", "    timeout-minutes: 120\n    permissions: {}\n",
+     "    timeout-minutes: 120\n    permissions:\n      contents: read\n", "test_free_packages",
+     "test_foreign_code_runs_only_in_the_part_jobs_and_they_hold_no_permission_no_token_and_no_artifact_of_another_run"),
+    # a package that passed is not noticed when it fails
+    ("tools/packages/weekly.py", 'if old and old["verdict"] == "ok" and row["verdict"] != "ok"', 'if old and old["verdict"] != "ok" and row["verdict"] != "ok"',
+     "test_weekly", ("test_only_a_package_that_passed_and_does_not_now_newly_fails",
+                     "test_a_name_with_an_underscore_stays_as_it_is_and_a_hash_failure_says_so")),
+    # text of a package can mention somebody
+    ("tools/packages/weekly.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
+     "test_text_from_a_package_cannot_make_markup_or_a_mention"),
+    # a shard that died is not noticed
+    ("tools/packages/weekly.py", 'and e["name"] not in have)', 'and e["name"] in have)', "test_weekly",
+     ("test_a_package_without_a_row_is_found", "test_the_command_says_one_when_a_shard_is_missing")),
+    # the parts overlap or leave packages out
+    ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
+     "test_shards_are_every_package_exactly_once"),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "tools/packages"]
 
 
 
@@ -648,7 +666,7 @@ def run(control):
                 shutil.copy2(src, dst)
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
-        where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
+        where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
