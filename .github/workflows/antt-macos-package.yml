@@ -84,7 +84,7 @@ jobs:
       # The same build twice, one after the other in the same folders (the paths that a program remembers are then the same),
       # to see whether the same bytes come out. The first build is the one that ships.
       # mimalloc, the allocator, writes the time of its build into the program (`__DATE__`, `__TIME__`). SOURCE_DATE_EPOCH makes that the
-      # time of the commit, and without it 84 bytes of `antt` differed.
+      # time of the commit, and without it 84 bytes differed in each program.
       - name: Build, first time
         working-directory: antt
         run: |
@@ -161,7 +161,7 @@ jobs:
             echo "| Made on | **GitHub's runner**, not on a Mac of the project: \`macos-15\` (arm64), image \`${ImageOS:-?} ${ImageVersion:-?}\` |"
             echo "| Run | $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT), workflow \`antt-macos-package\` |"
             echo "| Packed by | \`.github/scripts/antt_macos_package.py\` of commit \`$GITHUB_SHA\` |"
-            echo "| Build command | \`cargo build --release --locked -p antt -p antt-core\` in \`antt/\`, with \`MACOSX_DEPLOYMENT_TARGET=11.0\` and \`RUSTFLAGS\` that only remap the paths of the source, \`~/.cargo\` and \`~/.rustup\` |"
+            echo "| Build command | \`cargo build --release --locked -p antt -p antt-core\` in \`antt/\`, with \`MACOSX_DEPLOYMENT_TARGET=11.0\`, \`SOURCE_DATE_EPOCH=$epoch\` (the time of the commit) and \`RUSTFLAGS\` that only remap the paths of the source, \`~/.cargo\` and \`~/.rustup\` |"
             echo "| Oldest macOS | the programs ask for macOS **11.0** (\`minos\` in their load commands); the package was tested only on the macOS of the runner |"
             echo "| Signature | the ad hoc signature that Apple's linker writes (\`Signature=adhoc\`); not signed by a developer, not notarized |"
             echo "| Libraries | only Apple's own (\`/usr/lib\`, \`/System/Library\`) |"
