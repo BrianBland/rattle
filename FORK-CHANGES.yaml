@@ -1217,3 +1217,4 @@ files:
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "An unproved build checks indexes and arithmetic of the crates that it is given, and still not a `requires`."}
   - {"path": "rattle/docs/language/integers.md", "change": "edited", "why": "An unproved build checks the goals of an operator as the program runs."}
   - {"path": "rattle/docs/language/slices-and-vectors.md", "change": "edited", "why": "An unproved build checks an index as the program runs."}
+  - {"path": "skills/rattle/SKILL.md", "change": "edited", "why": "A build with no proof checks the integer operators and an index as the program runs."}
