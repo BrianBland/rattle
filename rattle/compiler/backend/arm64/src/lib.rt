@@ -122,6 +122,11 @@ pub(crate) fn extract_crossing(id: ItemId, st: &Static<'_>) -> Option<Crossing> 
     None
 }
 
+/// Calls that cross between Rattle and C go through an adapter, in either direction.
+pub(crate) fn has_adapter(crossing: &Crossing) -> bool {
+    matches!(crossing.role(), Role::Import | Role::ShimImport | Role::Entry)
+}
+
 /// Compile a full program's MIR [`Unit`]s into a self-signed native Apple Silicon ARM64 Mach-O binary.
 #[partial]
 pub fn compile_program(
@@ -292,7 +297,7 @@ fn emit_program(
             item_map.insert(d.id(), &decl);
             if let Declaration::Static(st) = &decl {
                 if let Some(crossing) = extract_crossing(d.id(), st) {
-                    if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                    if has_adapter(&crossing) {
                         let adapter = foreign::adapter_name(crossing.name().as_str());
                         let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
                         if foreign_adapter_ids.insert(adapter_bits) {
@@ -315,7 +320,7 @@ fn emit_program(
                 Declaration::Static(st) => {
                     statics.insert(d.id().to_bits(), d.item());
                     if let Some(crossing) = extract_crossing(d.id(), st) {
-                        if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                        if has_adapter(&crossing) {
                             let adapter = foreign::adapter_name(crossing.name().as_str());
                             let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
                             if foreign_adapter_ids.insert(adapter_bits) {
@@ -340,10 +345,12 @@ fn emit_program(
         }
         ci = ci.wrapping_add(1);
     }
+    // The adapter that C calls for each `extern "C" fn`.
+    let mut entry_adapters: HashMap<u64, ItemId> = HashMap::new();
     ci = 0;
     while ci < extra_crossings.len() {
         if let Some(&crossing) = extra_crossings.get(ci) {
-            if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+            if has_adapter(crossing) {
                 let adapter = foreign::adapter_name(crossing.name().as_str());
                 let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
                 foreign_adapter_ids.insert(adapter_bits);
@@ -351,6 +358,13 @@ fn emit_program(
             }
         }
         ci = ci.wrapping_add(1);
+    }
+
+    for crossing in foreign_adapters.values() {
+        if matches!(crossing.role(), Role::Entry) {
+            let adapter = foreign::adapter_name(crossing.name().as_str());
+            entry_adapters.insert(crossing.function().to_bits(), object::foreign_id(adapter.as_str()));
+        }
     }
 
     let main_id = ItemId::root(main_crate).child("main");
@@ -418,6 +432,8 @@ fn emit_program(
     let mut data_items: Vec<(ItemKey, EncodedData)> = Vec::new();
     let mut bss_items: Vec<(ItemKey, u64, u64)> = Vec::new();
     let mut local_items: Vec<(ItemKey, u64, u64)> = Vec::new();
+    // `extern "C" fn` pointers: the constant that holds each one, and the adapter that C calls.
+    let mut entry_redirects: Vec<(ItemKey, ItemKey)> = Vec::new();
     let mut linux_start_idx: Option<usize> = None;
     let mut linux_spawn_idx: Option<usize> = None;
 
@@ -518,6 +534,18 @@ fn emit_program(
             let decl = pd.get();
             if let Declaration::Static(st) = decl {
                 let enc = data::encode_static(&mut types, &st, &mut interner)?;
+                // Only the constant of an `extern "C" fn` pointer has one plain pointer to
+                // such a function. See `redirect` in `adapters/src/pointers.rt`.
+                if enc.relocs.len() == 1
+                    && let Some(r) = enc.relocs.get(0)
+                    && r.target.kind == KIND_DESCRIPTOR
+                    && let Some(callee) = interner.callees.get(r.target.id as usize)
+                    && let Some(&adapter) = entry_adapters.get(&callee.id.to_bits())
+                {
+                    let id = interner.intern_foreign(adapter);
+                    entry_redirects.push((key, ItemKey { kind: KIND_FOREIGN_ADAPTER, id, extra: 0 }));
+                    continue;
+                }
                 if !enc.relocs.is_empty() {
                     data_items.push((key, enc));
                 } else if enc.writable {
@@ -613,6 +641,8 @@ fn emit_program(
                 bss_items.push((key, 32, 8));
             } else if key.id == RT_BOUNDS {
                 bss_items.push((key, 48, 8));
+            } else if key.id == RT_LIB_INIT {
+                code_items.push((key, runtime::emit_lib_init()));
             }
         } else if key.kind == KIND_SYSCALL {
             let Some(name) = interner.syscalls.get(key.id as usize) else {
@@ -631,6 +661,25 @@ fn emit_program(
             let Some(&crossing) = foreign_adapters.get(&adapter_id.to_bits()) else {
                 return Err(String::from("arm64: internal missing foreign crossing"));
             };
+            if matches!(crossing.role(), Role::Entry) {
+                if is_linux {
+                    linux_dynamic = true;
+                }
+                if !funcs.contains_key(&crossing.function().to_bits()) {
+                    return Err(format!(
+                        "error: callback function `{}` has no MIR body",
+                        crossing.name().as_str()
+                    ));
+                }
+                let id = interner.intern_callee(crossing.function(), Vec::new());
+                let target = ItemKey { kind: KIND_FUNCTION, id, extra: 0 };
+                interner.enqueue(rt_key(RT_LIB_INIT));
+                let buf = runtime::emit_export_trampoline(
+                    crossing, target, &mut types, is_linux, short_branches,
+                )?;
+                code_items.push((key, buf));
+                continue;
+            }
             let Some(sym) = crossing.symbol() else {
                 return Err(format!(
                     "arm64: foreign function `{}` has no symbol",
@@ -864,6 +913,17 @@ fn emit_program(
     while i < local_items.len() {
         if let (Some(&(k, _, _)), Some(&rel)) = (local_items.get(i), locals_rel.get(i)) {
             offsets.insert(k, layout.locals_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+
+    i = 0;
+    while i < entry_redirects.len() {
+        if let Some(&(constant, adapter)) = entry_redirects.get(i) {
+            let Some(&off) = offsets.get(&adapter) else {
+                return Err(String::from("arm64: unresolved callback adapter"));
+            };
+            offsets.insert(constant, off);
         }
         i = i.wrapping_add(1);
     }
