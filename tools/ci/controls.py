@@ -1022,28 +1022,46 @@ CONTROLS = [
      ("test_a_ticked_box_with_no_label_is_refused_and_shows_the_line", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy")),
     # a declaration that is refused does not come with the line to write
     (".github/scripts/model_declaration.py", '        return [f"PR description: {p}" for p in bad] + [hint(models)]', '        return [f"PR description: {p}" for p in bad]',
-     "test_model_declaration", "test_what_is_refused_stays_refused"),
+     "test_model_declaration", ("test_the_refusal_shows_the_models_of_the_commits_ready_to_copy",
+                                         "test_what_is_refused_stays_refused")),
     # only what stands before the words 'and what it did' is read, so a sentence with the declaration after them is refused
     ('.github/scripts/model_declaration.py', '    field = m.group(1)[label.end():].strip()\n', '    field = re.split(r"\\band what it did\\b", m.group(1)[label.end():], maxsplit=1, flags=re.I)[0].strip()\n',
      "test_model_declaration", "test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass"),
     # a parenthesis that is no model (x86-64, 3 files, see #12) counts as one
-    ('.github/scripts/model_declaration.py', '    if tokens[0].lower() in NOT_MODEL or not (re.fullmatch(r"[A-Za-z]{3,}", tokens[0]) or re.fullmatch(r"o\\d+", tokens[0])):\n        return False\n', '',
+    ('.github/scripts/model_declaration.py', '    if any(re.match(r"[a-z]*", x.lower()).group() in NOT_MODEL or x.lower() in NOT_MODEL for x in tokens):\n        return False\n', '',
      "test_model_declaration", ('test_a_parenthesis_that_is_no_model_neither_counts_nor_fails', 'test_models_are_told_from_other_words_by_their_shape')),
     # a model with no version in a parenthesis, like `Cursor (auto)`, is passed over and not refused
-    ('.github/scripts/model_declaration.py', '        if not models and harness[0].isupper() and', '        if False and',
-     "test_model_declaration", ("test_ticked_needs_every_declaration_exact", "test_what_is_refused_stays_refused")),
+    ('.github/scripts/model_declaration.py', '        if not models and attempt(harness, parts):', '        if False:',
+     "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+                                         "test_ticked_needs_every_declaration_exact",
+                                         "test_what_is_refused_stays_refused")),
     # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
     ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
-     "test_model_declaration", ('test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more', 'test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass')),
+     "test_model_declaration", ("test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass",
+                                         "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+                                         "test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field",
+                                         "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
     # a sentence with no declaration in it is taken for one
     ('.github/scripts/model_declaration.py', '    if not found:\n        why =', '    if False:\n        why =',
-     "test_model_declaration", ("test_a_parenthesis_that_is_no_model_neither_counts_nor_fails", "test_every_form_of_the_label_is_read",
+     "test_model_declaration", ("test_a_parenthesis_that_is_no_model_neither_counts_nor_fails",
                                          "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem",
-                                         "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy", "test_ticked_needs_every_declaration_exact",
+                                         "test_ticked_needs_every_declaration_exact",
                                          "test_what_is_refused_stays_refused")),
     # the placeholder `Assisted-by: Harness (model)` of the template is read as a declaration that has no version
     (".github/scripts/model_declaration.py", ' or (harness.lower(), m.group(1).strip().lower()) == ("harness", "model"):', ':',
      "test_model_declaration", "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem"),
+    # a lower-case tool or a tool that is not capitalized is not asked for a version (`opencode (auto)`)
+    ('.github/scripts/model_declaration.py', '    return plain and (known or (harness[0].isupper() and', '    return plain and (False or (harness[0].isupper() and',
+     "test_model_declaration", "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one"),
+    # a digit in the family word (`qwen3-coder-30b`) is not a version
+    ('.github/scripts/model_declaration.py', '([A-Za-z]{3,})(\\d[\\d.]*)?|(o\\d+)', '([A-Za-z]{3,})()|(o\\d+)',
+     "test_model_declaration", ("test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field")),
+    # a `provider/` in front of a model is cut at the slash and refused
+    ('.github/scripts/model_declaration.py', 're.split(r"[\\s_/:-]+", text)', 're.split(r"[\\s_:-]+", text)',
+     "test_model_declaration", "test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field"),
+    # a tool named alone beside a valid declaration is passed over
+    ('.github/scripts/model_declaration.py', '.lower() in BARE:', '.lower() in set():',
+     "test_model_declaration", "test_a_tool_named_alone_in_the_list_is_refused_but_a_word_in_a_sentence_is_not"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
