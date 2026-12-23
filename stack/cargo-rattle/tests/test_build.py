@@ -1191,6 +1191,11 @@ fn main() {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     if args.first().map_or(false, |a| a == "-3") { args.remove(0); }
     let real = env::var_os("STANDIN_PYTHON").expect("STANDIN_PYTHON");
+    if let Some(log) = env::var_os("STANDIN_LOG") {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().append(true).create(true).open(log).unwrap();
+        writeln!(file, "{}", args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")).unwrap();
+    }
     exit(Command::new(real).args(args).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1));
 }
 """
@@ -1220,6 +1225,11 @@ fn main() {
             shutil.copy(source, folder / (program + ".exe"))
         return folder
 
+    def before_system(self, *folders):
+        """A PATH with the stand-in folders in front of System32 and SystemRoot, so that a py.exe installed there for
+        all users cannot be found before them."""
+        return ";".join([str(f) for f in folders] + [self.path])
+
     def whoami(self):
         return os.environ.get("SystemRoot", "C:\\Windows") + "\\System32\\whoami.exe"
 
@@ -1232,11 +1242,11 @@ fn main() {
         python = Path(sys.executable).parent
         nopy = self.folder("nopy", py=self.whoami())
         for starter in self.starters():
-            self.assertStarted(self.start(starter, ";".join([self.path, str(nopy), str(python)]), cwd=self.tool),
+            self.assertStarted(self.start(starter, self.before_system(nopy, python), cwd=self.tool),
                                starter.name + ": ")
             # a py that is only a python of its own (it answers `-3` with an error) is passed over the same way
             wrong = self.folder("wrong" + starter.suffix[1:], py=sys.executable)
-            self.assertStarted(self.start(starter, ";".join([self.path, str(wrong), str(python)]), cwd=self.tool),
+            self.assertStarted(self.start(starter, self.before_system(wrong, python), cwd=self.tool),
                                starter.name + ": ")
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
@@ -1246,10 +1256,34 @@ fn main() {
         self.rustc('fn main() { eprintln!("py-says: no installed Python found"); std::process::exit(103) }', says)
         nopy = self.folder("nopy", py=says)
         for starter in self.starters():
-            done = self.start(starter, ";".join([self.path, str(nopy)]), cwd=self.tool)
+            done = self.start(starter, self.before_system(nopy), cwd=self.tool)
             self.assertEqual(done.returncode, 103, starter.name + ": " + done.stderr)
             self.assertIn("py-says: no installed Python found", done.stderr, starter.name)
             self.assertNotIn("cargo rattle 0", done.stdout)
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build stand-ins")
+    def test_py_is_started_as_often_as_it_must_be_and_no_more(self):
+        # Each start of py is logged. A py that works is probed (one start) and then runs the script (a second one),
+        # but only when there is a python.exe to fall back to, and a python.exe of the Store's folder is found out
+        # to be one (it is started) only when no python.exe outside that folder is there.
+        py = self.tmp / "py-standin.exe"
+        self.rustc(self.PY_FORWARD, py)
+        good = self.folder("good", py=py)
+        stub, real = self.store_folders()
+        python = Path(sys.executable).parent
+        log = self.tmp / "py-log.txt"
+        cases = [("py alone", [good], 1),
+                 ("py and a python.exe", [good, python], 2),
+                 ("py and the Store's stand-in only", [good, stub], 1),
+                 ("py and a Python from the Store only", [good, real], 2)]
+        for starter in self.starters():
+            for name, folders, starts in cases:
+                log.unlink(missing_ok=True)
+                done = self.start(starter, self.before_system(*folders), cwd=self.tool,
+                                  STANDIN_PYTHON=sys.executable, STANDIN_LOG=str(log))
+                self.assertStarted(done, starter.name + ", " + name + ": ")
+                self.assertEqual(len(log.read_text().splitlines()), starts,
+                                 starter.name + ", " + name + ": " + log.read_text())
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build stand-ins")
     def test_a_python_exe_in_windowsapps_is_started_only_when_py_has_failed(self):
@@ -1267,12 +1301,12 @@ fn main() {
         python = Path(sys.executable).parent
         for starter in self.starters():
             mark.unlink(missing_ok=True)
-            self.assertStarted(self.start(starter, ";".join([self.path, str(good), str(store), str(python)]),
+            self.assertStarted(self.start(starter, self.before_system(good, store, python),
                                           cwd=self.tool, STANDIN_PYTHON=sys.executable, STANDIN_MARK=str(mark)),
                                starter.name + ": ")
             self.assertFalse(mark.exists(), starter.name + ": the Store's python.exe was started although py worked")
             # and it is looked at when py fails, which is when a fall-back is needed
-            self.assertStarted(self.start(starter, ";".join([self.path, str(broken), str(store), str(python)]),
+            self.assertStarted(self.start(starter, self.before_system(broken, store, python),
                                           cwd=self.tool, STANDIN_MARK=str(mark)), starter.name + ": ")
             self.assertTrue(mark.exists(), starter.name + ": the Store's python.exe was not looked at")
 
@@ -1285,7 +1319,7 @@ fn main() {
         broken = self.folder("broken", python=self.whoami())
         for starter in self.starters():
             self.assertStarted(
-                self.start(starter, ";".join([self.path, str(good), str(broken)]), cwd=self.tool,
+                self.start(starter, self.before_system(good, broken), cwd=self.tool,
                            STANDIN_PYTHON=sys.executable), starter.name + ": ")
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in that crashes")
@@ -1299,9 +1333,9 @@ fn main() {
         store.mkdir(parents=True)
         shutil.copy(crash, store / "python.exe")
         for starter in self.starters():
-            self.assertStarted(self.start(starter, ";".join([self.path, str(bad_py), str(python)]), cwd=self.tool),
+            self.assertStarted(self.start(starter, self.before_system(bad_py, python), cwd=self.tool),
                                starter.name + ", py: ")
-            self.assertStarted(self.start(starter, ";".join([self.path, str(store), str(python)]), cwd=self.tool),
+            self.assertStarted(self.start(starter, self.before_system(store, python), cwd=self.tool),
                                starter.name + ", WindowsApps: ")
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
@@ -1319,7 +1353,7 @@ fn main() {
         for starter in self.starters():
             for name, folders in cases.items():
                 (self.tool / "cargo-rattle.count").unlink(missing_ok=True)
-                done = self.start(starter, ";".join([self.path] + [str(f) for f in folders]), cwd=self.tool,
+                done = self.start(starter, self.before_system(*folders), cwd=self.tool,
                                   STANDIN_PYTHON=sys.executable)
                 self.assertEqual(done.returncode, 103, starter.name + " " + name + ": " + done.stderr)
                 self.assertEqual((self.tool / "cargo-rattle.count").read_text(), "x",

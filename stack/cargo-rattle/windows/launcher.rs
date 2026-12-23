@@ -12,9 +12,10 @@
 // argument on. A `py` that knows no Python, or none from 3.11 on, is passed over for a `python.exe` when
 // there is one. That is decided by a probe (`py -3 -c ...`) before the real run, never by the exit code of
 // the run: `cargo-rattle run` hands on the exit code of the user's program, which must run once. The probe is
-// made only when there is a `python.exe` to fall back to (found by its name, with nothing started), and that
-// `python.exe` is checked only if the probe fails. Only an exit code of 0 counts as a pass (a crash ends with
-// a negative code). Python's own Ctrl+C handling does the work, so this program ignores Ctrl+C and waits.
+// made only when there is a `python.exe` to fall back to. One outside `WindowsApps` is known by its name,
+// with nothing started. If there is none, the one in `WindowsApps` is started to see whether it is a Python,
+// and `py` is probed only if it is. Only an exit code of 0 counts as a pass (a crash ends with a negative
+// code). Python's own Ctrl+C handling does the work, so this program ignores Ctrl+C and waits.
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
@@ -59,9 +60,17 @@ fn runs_python(file: &Path, first: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-// `check` false only asks whether such a file is there; it starts nothing. True also starts a program in a
-// `WindowsApps` folder to see whether it is a Python.
-fn on_path(name: &str, first: &[&str], check: bool) -> Option<PathBuf> {
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// Is such a file there? Starts nothing.
+    Name,
+    /// The same, but not in a `WindowsApps` folder. Starts nothing.
+    NameOutsideStore,
+    /// Also starts a program in a `WindowsApps` folder, to see whether it is a Python.
+    Run,
+}
+
+fn on_path(name: &str, first: &[&str], look: Look) -> Option<PathBuf> {
     let paths = env::var_os("PATH")?;
     for folder in env::split_paths(&paths) {
         // An empty or relative entry means the current folder, where a cloned project could put
@@ -72,7 +81,12 @@ fn on_path(name: &str, first: &[&str], check: bool) -> Option<PathBuf> {
         let file = folder.join(name);
         // The Microsoft Store's stand-in for python.exe only opens the Store: it is no Python. A Python that was
         // installed from the Store is in the same folder, so a program there is taken only if it runs code.
-        if file.is_file() && (!check || !is_store_folder(&file) || runs_python(&file, first)) {
+        let taken = match look {
+            Look::Name => true,
+            Look::NameOutsideStore => !is_store_folder(&file),
+            Look::Run => !is_store_folder(&file) || runs_python(&file, first),
+        };
+        if file.is_file() && taken {
             return Some(file);
         }
     }
@@ -84,13 +98,16 @@ fn python(here: &Path) -> Option<(PathBuf, Vec<&'static str>)> {
     if own.is_file() {
         return Some((own, vec![]));
     }
-    let Some(py) = on_path("py.exe", &["-3"], true) else {
-        return on_path("python.exe", &[], true).map(|p| (p, vec![]));
+    let Some(py) = on_path("py.exe", &["-3"], Look::Run) else {
+        return on_path("python.exe", &[], Look::Run).map(|p| (p, vec![]));
     };
-    // With no python.exe to fall back to, `py` is taken without a probe. Whether there is one is asked without
-    // starting anything, so that a python.exe in `WindowsApps` is run only when `py` has failed its probe.
-    if on_path("python.exe", &[], false).is_some() && !runs_python(&py, &["-3"]) {
-        if let Some(plain) = on_path("python.exe", &[], true) {
+    // `py` is probed only when there is a python.exe to fall back to, and a python.exe is started only when that
+    // is needed to know. One outside `WindowsApps` is known by its name. If there is none, the one in `WindowsApps`
+    // is started to see whether it is a Python (the Store's stand-in is not), as before the probe existed.
+    let has_fallback = on_path("python.exe", &[], Look::NameOutsideStore).is_some()
+        || on_path("python.exe", &[], Look::Run).is_some();
+    if has_fallback && !runs_python(&py, &["-3"]) {
+        if let Some(plain) = on_path("python.exe", &[], Look::Run) {
             return Some((plain, vec![]));
         }
     }
