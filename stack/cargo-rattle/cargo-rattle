@@ -11922,7 +11922,7 @@ def _doctor_check_antt(compiler):
     found = None
     if compiler is not None:
         beside = compiler.exe.parent / antt_name
-        if beside.is_file():
+        if os.path.isfile(str(beside)):
             found = beside
     if found is None:
         found = which_on_path(antt_name)
@@ -12111,7 +12111,7 @@ def _run_doctor_checks(quick=False):
     compiler_error = None
     try:
         compiler = locate_compiler(None)
-    except SystemExit as e:
+    except (SystemExit, OSError) as e:
         compiler = None
         compiler_error = str(e)
     except (OSError, RuntimeError) as e:  # the folder was removed, or cannot be read; no home folder
@@ -12180,7 +12180,7 @@ def _doctor_json(results):
             entry["remedy"] = remedy
         checks.append(entry)
     errors = sum(1 for r in results if r[0] == "error")
-    return {"checks": checks, "errors": errors, "ok": errors == 0}
+    return {"schema_version": 1, "checks": checks, "errors": errors, "ok": errors == 0}
 
 
 def cmd_doctor(args):
