@@ -1,9 +1,10 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! A process killed while it commits. The system goes on, so this tests what
-//! each call leaves for the next, and not what a power cut leaves of the
-//! disk: `docs/CRASH.md` says what is known of that.
+//! A process killed while it commits, and a commit whose folder can't be
+//! flushed. The system goes on after a kill, so that tests what each call
+//! leaves for the next, and not what a power cut leaves of the disk:
+//! `docs/CRASH.md` says what is known of that.
 
 use crate::store::Database;
 use crate::value::Value;
@@ -70,4 +71,67 @@ fn a_kill_leaves_the_old_or_the_new_tables() {
         assert_eq!(rows, wanted, "round {round}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Lets the folder's files be made and renamed, but not the folder be opened,
+/// and so not flushed. Gives false where that stops nobody, as for root.
+#[cfg(unix)]
+fn stop_opening(folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o300)).unwrap();
+    std::fs::File::open(folder).is_err()
+}
+
+/// `Ok` says that a commit is durable, so a folder that can't be flushed is an
+/// error, for a path with a folder part and for one with none.
+#[cfg(unix)]
+#[test]
+fn a_commit_whose_folder_cant_be_flushed_is_an_error() {
+    if let Some(path) = std::env::var_os("DB_NO_FLUSH_CHILD") {
+        // The folder of the path, or the one that this process runs in.
+        let mut db = Database::open(Path::new(&path)).unwrap();
+        let error = db.execute("CREATE TABLE b (x INTEGER)", &[]).unwrap_err();
+        assert!(error.contains("may not be durable"), "{error}");
+        // This handle has the old tables still.
+        assert!(db.execute("SELECT x FROM b", &[]).is_err());
+        println!("done 1");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("db-flush-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let absolute = dir.join("a.db");
+    let paths = [absolute.as_path(), Path::new("bare.db"), Path::new("./dot.db")];
+    for path in paths {
+        let mut db = Database::open(&dir.join(path)).unwrap();
+        db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    }
+    if stop_opening(&dir) {
+        for path in paths {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture", "crash_tests::a_commit_whose_folder_cant_be_flushed_is_an_error"])
+                .env("DB_NO_FLUSH_CHILD", path)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && said.contains("done 1"), "{}: {said}", path.display());
+        }
+    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // The new file was in place by then. It is whole: the old tables or the new.
+    for path in paths {
+        let mut db = Database::open(&dir.join(path)).unwrap();
+        assert!(db.execute("SELECT x FROM a", &[]).is_ok());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A path with no folder part is in the folder that the process runs in.
+#[test]
+fn a_bare_path_is_in_the_folder_dot() {
+    use crate::store::folder_of;
+    assert_eq!(folder_of(Path::new("x.db")), Path::new("."));
+    assert_eq!(folder_of(Path::new("a/x.db")), Path::new("a"));
+    assert_eq!(folder_of(Path::new("/x.db")), Path::new("/"));
 }
