@@ -320,4 +320,3 @@ keyed rounds rks =
     (10 ≤ rounds) × (rounds ≤ 14) × (rounds % 4 ≡ 2) × (length rks ≡ 15)
     × ((r : ℕ) → r ≤ rounds → (length (pget rks r) ≡ 8)
          × ((b : ℕ) → b < 4 → block (unslice (pget rks r)) b ≡ round_key (words_of (keyof rounds rks)) r))
-

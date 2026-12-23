@@ -80,4 +80,3 @@ keyof-key key rounds rks h1 h2 h3 hr b0 b1 =
                    ∙ ap (λ x. get_or W x 0) (omega (hm16, l0))
                    ∙ kw-pre key nk nk (4 * (rounds_of key + 1)) m omega omega omega (grind_qf only (hm, hN, h3, hr))
                    ∙ kw-key key nk nk omega omega omega m (grind_qf only (hm, hN, h3)) ] refl))
-

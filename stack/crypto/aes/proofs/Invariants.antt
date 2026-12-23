@@ -108,4 +108,3 @@ aes-impl-Aes-encrypt_block = record {
   loop-i = λ now. (now.i ≤ 16) × ((k : ℕ) → k < now.i → get_or now.input k 0 ≡ get_or now.args.block.now k 0);
   loop-j = λ now. (now.j ≤ 16) × ((k : ℕ) → k < now.j → get_or now.one k 0 ≡ get_or now.out k 0);
 }
-

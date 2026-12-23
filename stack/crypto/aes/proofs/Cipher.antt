@@ -166,4 +166,3 @@ eb-one K input blk out one hin e0 l0 l1 l2 l3 hblk hbl hone hjn =
          ∙ ap (λ j. get_or (aes_encrypt K (block input j)) (k % 16) 0) c1
          ∙ ap (λ i. get_or (aes_encrypt K (block input 0)) i 0) c2
          ∙ ap (λ b. get_or (aes_encrypt K b) k 0) hb)
-
