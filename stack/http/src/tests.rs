@@ -839,7 +839,7 @@ fn a_decoder_ends_exactly_the_bodies_of_the_grammar() {
 }
 
 #[test]
-fn skipped_extensions_leave_the_next_message_intact_and_are_never_written_back() {
+fn skipped_extensions_leave_the_next_message_intact() {
     let next = "GET /next HTTP/1.1\r\nHost: example.org\r\n\r\n";
     for (suffix, valid) in [
         ("", true), (";foo", true), (";foo=bar", true), (";foo=\"a b\"", true),
@@ -856,9 +856,6 @@ fn skipped_extensions_leave_the_next_message_intact_and_are_never_written_back()
                 assert_eq!(body, b"0123456789", "{wire:?}");
                 assert_eq!(consumed, wire.len(), "{wire:?}");
                 assert_eq!(&input[consumed..], next, "{wire:?}");
-                let mut encoded = chunk(&body);
-                encoded.extend_from_slice(LAST_CHUNK);
-                assert_eq!(encoded, b"a\r\n0123456789\r\n0\r\n\r\n", "{wire:?}");
             }
         }
     }
@@ -922,6 +919,7 @@ fn streamed_responses_are_chunked_or_until_close_and_never_have_a_length() {
     out.extend_from_slice(LAST_CHUNK);
     assert_eq!(out, b"2\r\nab\r\n1\r\nc\r\n0\r\n\r\n");
     assert!(streamed.next_piece().is_none());
+    assert_eq!(chunk(b"0123456789"), b"a\r\n0123456789\r\n");
     assert!(chunk(&[7; 17]).starts_with(b"11\r\n"));
     // What the writer produces, the decoder reads back.
     assert_eq!(decode(&out, limits()).map(|r| r.0), Ok(b"abc".to_vec()));
