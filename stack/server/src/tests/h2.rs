@@ -749,16 +749,19 @@ impl Write for Dripping {
     }
 }
 
-/// Sends one malformed request every `every`, until `limit`.
-struct Malformed {
+/// Sends the start of one more request every `every`, until `limit`.
+struct Asking {
     first: Cursor<Vec<u8>>,
     stream: u32,
+    /// The flags of its HEADERS frame, and its fields.
+    flags: u8,
+    fields: &'static [u8],
     every: Duration,
     born: Instant,
     limit: Duration,
 }
 
-impl Read for Malformed {
+impl Read for Asking {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.first.read(buf)?;
         if n > 0 {
@@ -770,13 +773,13 @@ impl Read for Malformed {
         std::thread::sleep(self.every);
         let [a, b, c, d] = self.stream.to_be_bytes();
         self.stream += 2;
-        let frame = [0, 0, 1, 1, 5, a, b, c, d, 0x82];
+        let frame = [&[0, 0, self.fields.len() as u8, 1, self.flags, a, b, c, d], self.fields].concat();
         buf[..frame.len()].copy_from_slice(&frame);
         Ok(frame.len())
     }
 }
 
-impl Write for Malformed {
+impl Write for Asking {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         Ok(buf.len())
     }
@@ -819,15 +822,75 @@ fn a_client_that_reads_steadily_gets_an_answer_that_takes_longer_than_the_timeou
 }
 
 #[test]
-fn requests_that_are_malformed_do_not_hold_the_connection() {
-    let (_, router) = counted();
-    // One field, `:method: GET`, by its index: a request with no path. A new stream each time.
-    let mut client = Malformed { first: Cursor::new(Client::new().sent.clone()), stream: 1, every: SHORT / 4, born: Instant::now(), limit: 10 * SHORT };
+fn requests_that_never_reach_a_handler_do_not_hold_the_connection() {
+    const END_HEADERS: u8 = 4;
+    const END_STREAM: u8 = 1;
+    // By their index, `:method: GET` alone, which is malformed; and `POST http /`, with a body that never comes.
+    for (flags, fields) in [(END_HEADERS | END_STREAM, &[0x82][..]), (END_HEADERS, &[0x83, 0x86, 0x84])] {
+        let (_, router) = counted();
+        let mut client = Asking { first: Cursor::new(Client::new().sent.clone()), stream: 1, flags, fields, every: SHORT / 2, born: Instant::now(), limit: 12 * SHORT };
+        let never = AtomicBool::new(false);
+        let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
+        let start = Instant::now();
+        let _ = run(&mut client, &router, &life);
+        assert!(start.elapsed() < 6 * SHORT, "{fields:?}: {:?}", start.elapsed());
+    }
+}
+
+#[test]
+fn an_answer_in_many_pieces_gives_a_slow_client_no_more_time() {
+    let all = || pieces((0..40).map(|_| Ok(vec![b'x'; 100])).collect());
+    let router = Router::new().route("GET", "/s", Box::new(move |_: &Call| Response::streaming(200, all())) as Handler);
+    // The window opens for one piece just within each timeout.
+    let mut sent = Client::new();
+    sent.frame(Frame::Settings { ack: false, params: vec![(setting::INITIAL_WINDOW_SIZE, 0)] });
+    let mut drip = Vec::new();
+    frame::encode(&Frame::WindowUpdate { stream: 1, increment: 100 }, &mut drip);
+    let mut client = Dripping { first: Cursor::new(sent.get(1, "/s").sent.clone()), drip, every: SHORT / 2, output: Vec::new(), born: Instant::now(), limit: 12 * SHORT };
     let never = AtomicBool::new(false);
     let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
     let start = Instant::now();
     let _ = run(&mut client, &router, &life);
-    assert!(start.elapsed() < 5 * SHORT, "{:?}", start.elapsed());
+    assert!(start.elapsed() < 6 * SHORT, "{:?}", start.elapsed());
+}
+
+/// Has all its windows open, and takes each write in `every`.
+struct Slow {
+    first: Cursor<Vec<u8>>,
+    every: Duration,
+    output: Vec<u8>,
+}
+
+impl Read for Slow {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.first.read(buf)
+    }
+}
+
+impl Write for Slow {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        std::thread::sleep(self.every);
+        self.output.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_client_with_a_wide_window_that_reads_steadily_gets_all_of_a_long_answer() {
+    const LONG: usize = 1 << 20;
+    let router = Router::new().route("GET", "/long", Box::new(|_: &Call| Response::text(200, &"x".repeat(LONG))) as Handler);
+    let mut sent = Client::new();
+    sent.frame(Frame::Settings { ack: false, params: vec![(setting::INITIAL_WINDOW_SIZE, 1 << 24)] });
+    sent.frame(Frame::WindowUpdate { stream: 0, increment: 1 << 24 }).get(1, "/long");
+    let mut client = Slow { first: Cursor::new(sent.sent.clone()), every: SHORT / 6, output: Vec::new() };
+    let never = AtomicBool::new(false);
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: SHORT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
+    let start = Instant::now();
+    let _ = run(&mut client, &router, &life);
+    assert_eq!(Out::new(&client.output).on(1).body.len(), LONG, "cut after {:?}", start.elapsed());
+    assert!(start.elapsed() > SHORT, "{:?}", start.elapsed());
 }
 
 #[test]

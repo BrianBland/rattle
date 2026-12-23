@@ -37,11 +37,12 @@
 //! connection goes on.
 //!
 //! A connection ends with GOAWAY when the client breaks the protocol, when
-//! the server stops, and after `life.timeout` with no request in progress. A
-//! request that is not complete within `life.timeout` of its first frame is
-//! reset with CANCEL. A client that opens its window for less than
-//! `MIN_WINDOW_RATE` bytes a second on average, once `life.timeout` is over,
-//! ends the connection, however often it opens it a little.
+//! the server stops, after `life.timeout` with no request in progress, and
+//! after twice that with none complete. A request that is not complete within
+//! `life.timeout` of its first frame is reset with CANCEL. A client that takes
+//! less than `MIN_RATE` bytes a second of an answer on average, once it has
+//! kept the server waiting for `life.timeout`, ends the connection, however
+//! often it takes a little and however many pieces the answer has.
 
 use crate::{before_read, pull, put, Call, Handler, Life, IDLE_TICK, MAX_BODY};
 use http::request::{Request, MAX_HEADERS};
@@ -61,6 +62,9 @@ use std::time::{Duration, Instant};
 /// body of up to `MAX_BODY`, so this bounds what one connection can make the
 /// server keep.
 pub const MAX_STREAMS: u32 = 16;
+
+/// The most of a body that is written before the time it took is looked at.
+const PART: usize = 64 * 1024;
 
 /// How many bytes are parsed before what they say is looked at.
 const PIECE: usize = 1024;
@@ -218,7 +222,10 @@ impl<S: Read + Write> Session<'_, S> {
                 return Ok(());
             }
             let stopping = self.life.stopping.load(Ordering::SeqCst);
-            if quiet && (stopping || self.active.elapsed() >= self.life.timeout) {
+            // A client that begins a request before the last one runs out of time, and completes none, is
+            // never quiet.
+            let patience = if quiet { self.life.timeout } else { self.life.timeout * 2 };
+            if (quiet && stopping) || self.active.elapsed() >= patience {
                 self.conn.go_away();
                 return self.flush();
             }
@@ -399,8 +406,9 @@ impl<S: Read + Write> Session<'_, S> {
         if bodyless {
             return self.flush();
         }
+        let mut pace = Pace::default();
         if !streamed {
-            self.send_body(stream, &response.body, true)?;
+            self.send_body(stream, &response.body, true, &mut pace)?;
             return Ok(());
         }
         let promised = response.promised_length();
@@ -412,12 +420,12 @@ impl<S: Read + Write> Session<'_, S> {
                     if promised.is_some_and(|promised| sent > promised) {
                         break;
                     }
-                    if !piece.is_empty() && !self.send_body(stream, &piece, false)? {
+                    if !piece.is_empty() && !self.send_body(stream, &piece, false, &mut pace)? {
                         return Ok(());
                     }
                 }
                 None if !promised.is_some_and(|promised| sent != promised) => {
-                    self.send_body(stream, &[], true)?;
+                    self.send_body(stream, &[], true, &mut pace)?;
                     return Ok(());
                 }
                 // A body that fails or is not as long as promised is cut.
@@ -436,28 +444,31 @@ impl<S: Read + Write> Session<'_, S> {
     }
 
     /// Sends `data` on `stream`, waiting for the client's windows as long as
-    /// they are short, but not past `life.timeout` and the time that what the
-    /// client made room for since takes at `MIN_WINDOW_RATE`. False when the
-    /// stream or the connection ended before all of it went.
-    fn send_body(&mut self, stream: u32, data: &[u8], end: bool) -> io::Result<bool> {
+    /// they are short and `pace`, which is the whole answer's, allows it. False
+    /// when the stream or the connection ended before all of it went.
+    fn send_body(&mut self, stream: u32, data: &[u8], end: bool, pace: &mut Pace) -> io::Result<bool> {
         let mut sent = 0;
-        let began = Instant::now();
-        // What the windows had room for at the start: it says nothing of how fast the client reads.
-        let mut at_once = None;
         loop {
             if !self.live(stream) || self.conn.is_closed() {
                 return Ok(false);
             }
-            let n = self.conn.send_data(stream, &data[sent..], end).map_err(broken)?;
+            let part = &data[sent..data.len().min(sent + PART)];
+            let is_last = sent + part.len() == data.len();
+            let n = self.conn.send_data(stream, part, end && is_last).map_err(broken)?;
             sent += n;
+            pace.sent(n);
+            // (each part has `life.timeout` to go out, as `put` has it)
             self.flush()?;
-            if sent == data.len() {
-                return Ok(true);
+            if n == part.len() {
+                if is_last {
+                    return Ok(true);
+                }
+                continue;
             }
-            let since = sent - *at_once.get_or_insert(sent);
-            let patience = self.life.timeout + Duration::from_secs_f64(since as f64 / MIN_WINDOW_RATE);
-            before_read(self.life, began.checked_add(patience))?;
+            let since = Instant::now();
+            before_read(self.life, since.checked_add(pace.left(self.life)?))?;
             self.read()?;
+            pace.waited += since.elapsed();
             if self.eof {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
@@ -465,10 +476,35 @@ impl<S: Read + Write> Session<'_, S> {
     }
 }
 
+/// How fast a client takes one answer. What the handler takes to make it does
+/// not count.
+#[derive(Default)]
+struct Pace {
+    /// How long the server has waited for the client's windows.
+    waited: Duration,
+    /// The bytes that they had room for since the first wait. What they had
+    /// room for before it says nothing of how fast the client reads.
+    taken: usize,
+}
+
+impl Pace {
+    fn sent(&mut self, bytes: usize) {
+        if !self.waited.is_zero() {
+            self.taken += bytes;
+        }
+    }
+
+    /// How much longer the client may take, or `TimedOut` if it is too slow.
+    fn left(&self, life: &Life) -> io::Result<Duration> {
+        let patience = life.timeout + Duration::from_secs_f64(self.taken as f64 / MIN_RATE);
+        patience.checked_sub(self.waited).filter(|left| !left.is_zero()).ok_or_else(|| ErrorKind::TimedOut.into())
+    }
+}
+
 /// The bytes a second that a client has to take of an answer, on average. A
 /// phone on a bad line is faster, and a client that opens its window a byte at
 /// a time, to hold a connection, is not.
-const MIN_WINDOW_RATE: f64 = 4096.0;
+const MIN_RATE: f64 = 4096.0;
 
 /// Fields that HTTP/2 does not carry (section 8.2.2).
 const CONNECTION_FIELDS: [&str; 5] = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"];
