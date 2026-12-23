@@ -2856,7 +2856,7 @@ def choose_index(args, config):
     if args.index is not None:
         if args.registry is not None:
             die("--index and --registry cannot be used together")
-        if known_index(args.index) and not Path(args.index).exists():
+        if known_index(args.index):  # a folder of that name here (a clone may bring one) is not it: ./NAME is
             args.registry, args.index = args.index, known_index(args.index)
         return
     name = args.registry if args.registry is not None else config["default"]
@@ -8003,6 +8003,8 @@ KIT_FOLDER = "prove"
 # What the compiler says when a package has no default tactic, and when a function prints with no mark.
 _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
+# What a compiler says of a flag that this cargo-rattle gives it and it does not have: it is an older package's.
+_UNKNOWN_OPTION = re.compile(r"^error: unknown option `(--[a-z][a-z0-9-]*)`", re.M)
 # A contract that names `specs.NAME` where specs/ does not define it: the compiler says only that the module has no NAME.
 _NO_SPEC = re.compile(r"module `Rattle\.[^`\n]*\.specs` has no `([^`\n]+)` that can be named from here")
 _NEEDS_BOUND = re.compile(r"^\s*goal (?:overflow_|in_bounds-)", re.M)
@@ -8592,7 +8594,10 @@ class ProveCache:
         empty one, a very large one."""
         source = Path(source)
         entry = self.entry(crate, step)
+        tmp = Path("%s.new-%d" % (entry, os.getpid()))  # one of ours: another run may keep at the same time
+        old = Path("%s.old-%d" % (entry, os.getpid()))
         try:
+            self.sweep(entry)
             if not source.is_dir() or source.is_symlink():
                 return
             found = _prove_cache_walk(source)
@@ -8602,7 +8607,6 @@ class ProveCache:
             self.store.mkdir(parents=True, exist_ok=True, mode=0o700)
             if hasattr(os, "geteuid"):
                 os.chmod(self.store, 0o700)
-            tmp = Path("%s.new-%d" % (entry, os.getpid()))  # one of ours: another run may keep at the same time
             if os.path.lexists(tmp):
                 shutil.rmtree(tmp)
             (tmp / "files").mkdir(parents=True)
@@ -8630,7 +8634,6 @@ class ProveCache:
             seal = {"format": PROVE_CACHE_FORMAT, "crate": crate, "step": step, "context": context,
                     "files": {rel: [found[rel].st_size, sums[rel]] for rel in sorted(found)}}
             (tmp / _PROVE_CACHE_SEAL).write_text(json.dumps(seal, sort_keys=True), encoding="utf-8")
-            old = Path("%s.old-%d" % (entry, os.getpid()))
             if os.path.lexists(old):
                 shutil.rmtree(old)
             if os.path.lexists(entry):
@@ -8642,6 +8645,20 @@ class ProveCache:
         except (OSError, shutil.Error) as e:
             self.notes.append("the proof cache of `%s` was not kept: %s" % (crate, e.strerror or e))
             self.drop(entry)
+        finally:  # a disk that is full, or Ctrl+C, must not leave half a copy of the cache behind
+            self.drop(tmp)
+            self.drop(old)
+
+    def sweep(self, entry):
+        """Removes what a run that was killed in the middle of `keep` left beside ENTRY a day ago or more
+        (`ENTRY.new-PID`, `ENTRY.old-PID`): nothing else would."""
+        try:
+            for left in list(self.store.glob(entry.name + ".new-*")) + list(self.store.glob(entry.name + ".old-*")):
+                if time.time() - os.lstat(left).st_mtime > 24 * 3600:
+                    self.drop(left)
+        except OSError:
+            pass
+
 
 class Prove:
     def __init__(self, args):
@@ -8673,6 +8690,8 @@ class Prove:
         self.items = {}
         self.unsnapped = []
         self.lock = None
+        self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
+        self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
         self.json = None
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         if getattr(args, "message_format", "human") == "json":
@@ -8764,6 +8783,12 @@ class Prove:
         if self.json is not None:
             return
         joined = "\n".join(text)
+        unknown = _UNKNOWN_OPTION.search(joined)
+        if unknown:
+            self.older_compiler = unknown.group(1)
+            print("help: this compiler does not know `%s`, which this cargo-rattle gives it: the compiler is older. "
+                  "Use the `cargo-rattle` and the `rattle` of one package (%s), or `cargo rattle toolchain` for "
+                  "another compiler" % (unknown.group(1), INSTALL_PAGE), file=sys.stderr)
         if _NEEDS_TACTIC.search(joined):
             print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
         if _STARTS_PROGRAM.search(joined):
@@ -9205,9 +9230,21 @@ class Prove:
                 "name another folder with --target-dir" % self.target)
 
     def run(self):
+        """The whole proof. A run that ends in anything but a record leaves no program in `target/prove/bin`:
+        it would stand there like a proved one (the last steps, which look for a file that changed meanwhile,
+        come after the program is copied)."""
+        try:
+            return self.run_steps()
+        except BaseException:
+            if self.owns_out:  # not when another `prove` holds the lock: that is its folder
+                shutil.rmtree(self.out / "bin", ignore_errors=True)
+            raise
+
+    def run_steps(self):
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
         self.take_lock()
+        self.owns_out = True
         if self.out.is_symlink():
             self.out.unlink()  # the link, never what it leads to
         elif self.out.exists():
@@ -9548,7 +9585,7 @@ def cmd_prove(args):
         sys.exit(_BUILD_INTERRUPTED)
     except Refused as why:
         print("error: %s, so nothing is proved" % why, file=sys.stderr)
-        if job is not None and job.step_failed and job.json is None:
+        if job is not None and job.step_failed and job.json is None and not job.older_compiler:
             print("help: change the code, its contract or proofs/, then run `cargo rattle prove` again",
                   file=sys.stderr)
         _prove_json_end(job, wants_json, "refused", why.code)
@@ -10935,21 +10972,24 @@ def _doctor_step(args, cwd, compiler):
     """One command of this script, started in `cwd` with `compiler`: (exit status, the line that says
     what went wrong, what it printed, seconds). A step that takes too long is stopped, with what it
     started, and has no status."""
-    # The trial folder is deleted at the end: a proof cache kept for it would never be used or removed.
-    env = dict(os.environ, RATTLE_COMPILER=str(compiler.exe), CARGO_RATTLE_PROVE_CACHE="0")
-    start = time.time()
-    try:
-        proc = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, cwd=str(cwd), env=env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=not IS_WINDOWS)
-    except OSError as e:
-        return -1, "cannot start %s: %s" % (sys.executable, e), "", 0.0
-    try:
-        out, err = proc.communicate(timeout=_DOCTOR_SECONDS)
-    except subprocess.TimeoutExpired:
-        _stop_tree(proc)
-        proc.communicate()
-        return None, "it took more than %d seconds" % _DOCTOR_SECONDS, "", time.time() - start
+    # The trial folder is deleted at the end: a proof cache kept for it would never be used or removed, and
+    # neither would the record that `prove` keeps for `status`. Both go to a folder of the trial's own.
+    with tempfile.TemporaryDirectory(prefix="rattle-doctor-home-", ignore_cleanup_errors=True) as home:
+        env = dict(os.environ, RATTLE_COMPILER=str(compiler.exe), CARGO_RATTLE_PROVE_CACHE="0",
+                   **{RECORD_HOME_ENV: home})
+        start = time.time()
+        try:
+            proc = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, cwd=str(cwd), env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    start_new_session=not IS_WINDOWS)
+        except OSError as e:
+            return -1, "cannot start %s: %s" % (sys.executable, e), "", 0.0
+        try:
+            out, err = proc.communicate(timeout=_DOCTOR_SECONDS)
+        except subprocess.TimeoutExpired:
+            _stop_tree(proc)
+            proc.communicate()
+            return None, "it took more than %d seconds" % _DOCTOR_SECONDS, "", time.time() - start
     out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
     said = [l.strip() for l in (err + "\n" + out).splitlines() if l.strip()]
     errors = [l for l in said if l.startswith(("error", "cargo rattle:"))]
@@ -11061,6 +11101,9 @@ def _doctor_text(results):
         lines.append("  %d warning%s, no errors." % (warnings, "" if warnings == 1 else "s"))
     else:
         lines.append("  All checks passed.")
+    if not errors and any(r[0] == "skip" and r[1] == "Trial build" and "--quick" in (r[2] or "") for r in results):
+        lines.append("  The trial was left out (--quick): without it, `cargo rattle doctor` shows that a new "
+                     "package builds, runs and is proved.")
     return "\n".join(lines)
 
 

@@ -625,6 +625,15 @@ class DoctorTextOutputTests(unittest.TestCase):
         for _, label, _, _ in results:
             self.assertIn(label, text)
 
+    def test_a_quick_run_says_that_the_trial_was_left_out(self):
+        results = _doctor_results(
+            **{"Trial build": ("skip", "Trial build", "left out by --quick", None),
+               "Trial proof": ("skip", "Trial proof", "left out by --quick", None)})
+        text = cargo_rattle._doctor_text(results)
+        self.assertIn("All checks passed", text)
+        self.assertIn("The trial was left out", text)
+        self.assertNotIn("The trial was left out", cargo_rattle._doctor_text(_doctor_results()))
+
     def test_one_error_shows_remedy(self):
         results = _doctor_results(
             Compiler=("error", "Compiler", "not found", "download the compiler"))

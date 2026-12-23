@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -186,6 +187,50 @@ class Keeping(CacheBase):
             status, err = self.again(pkg)
         self.assertEqual(status, 0, err)
         self.assertEqual(self.exec.restored(), [True, True, True])
+
+    def test_a_copy_that_runs_out_of_room_leaves_no_half_copy_behind(self):
+        pkg = self.program()
+        copy = shutil.copyfile
+        copied = []
+
+        def copyfile(source, target, **how):
+            if ".new-" in str(target) and copied:  # the second file of a copy does not fit
+                raise OSError(28, "No space left on device")
+            copied.append(target) if ".new-" in str(target) else None
+            return copy(source, target, **how)
+        with mock.patch.object(os, "link", side_effect=OSError("cross-device")), \
+                mock.patch.object(shutil, "copyfile", copyfile):
+            status, err = self.again(pkg)
+        self.assertEqual(status, 0, err)  # a cache that is not kept never fails a proof
+        self.assertIn("was not kept: No space left on device", err)
+        self.assertEqual([p.name for p in self.store.rglob("*") if ".new-" in p.name or ".old-" in p.name], [])
+        self.assertEqual(self.entries(), [])
+
+    def test_what_a_killed_run_left_beside_an_entry_is_removed_a_day_later(self):
+        pkg = self.program()
+        self.again(pkg)
+        entry = self.entries()[0]
+        stale, fresh = Path(str(entry) + ".new-4242"), Path(str(entry) + ".old-4243")
+        for left in (stale, fresh):
+            (left / "files").mkdir(parents=True)
+        long_ago = time.time() - 2 * 24 * 3600
+        os.utime(stale, (long_ago, long_ago))
+        self.again(pkg)
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())  # a run that is keeping at this moment
+
+    def test_a_run_that_ends_in_a_refusal_after_the_verdict_leaves_no_proved_program(self):
+        pkg = self.program()
+        status, err = self.again(pkg)
+        self.assertEqual(status, 0, err)
+        self.assertTrue((pkg / "target/prove/bin/app").is_file())
+        refusal = cargo_rattle.Refused("a file changed while the proof ran", 4)
+        with mock.patch.object(cargo_rattle.Prove, "check_unedited", side_effect=refusal):
+            status, err = self.again(pkg)
+        self.assertEqual(status, 4, err)
+        self.assertIn("changed while the proof ran", err)
+        self.assertFalse((pkg / "target/prove/bin").exists())
+        self.assertFalse((pkg / "target/prove/record.json").exists())
 
     def test_another_target_folder_still_finds_it(self):
         pkg = self.program()

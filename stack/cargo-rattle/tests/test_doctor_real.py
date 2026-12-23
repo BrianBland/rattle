@@ -302,6 +302,27 @@ class StepEnvironmentTests(unittest.TestCase):
             cargo_rattle._doctor_step(["prove"], Path(tmp), _fake_compiler(tmp))
         self.assertEqual(seen.get("CARGO_RATTLE_PROVE_CACHE"), "0")
 
+    def test_the_trial_keeps_no_record_of_its_proof_in_the_users_folder(self):
+        """`prove` keeps a record for `status` of every proof, and nothing would remove the trial's."""
+        seen = {}
+
+        class Started:
+            pid, returncode = 1, 0
+
+            def communicate(self, timeout=None):
+                return b"", b""
+
+        def popen(command, **how):
+            home = how["env"][cargo_rattle.RECORD_HOME_ENV]
+            seen.update(home=home, existed=os.path.isdir(home))
+            return Started()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {cargo_rattle.RECORD_HOME_ENV: "/users/own"}), \
+                mock.patch.object(cargo_rattle.subprocess, "Popen", popen):
+            cargo_rattle._doctor_step(["prove"], Path(tmp), _fake_compiler(tmp))
+        self.assertNotEqual(seen["home"], "/users/own")
+        self.assertTrue(seen["existed"] and os.path.isabs(seen["home"]))
+        self.assertFalse(os.path.exists(seen["home"]))  # and it is gone when the step is
+
 
 class TrialTests(unittest.TestCase):
     """_doctor_trial with the steps answered by a script: (status, line, output, seconds)."""
