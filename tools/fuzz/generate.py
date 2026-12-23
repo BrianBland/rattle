@@ -418,8 +418,8 @@ class Generator:
             lines.append(f"    let mut tmp = {self.struct_value(scope, by_ref)};")
             refs = ["&mut tmp"]
         for i, arg in enumerate(args):
-            lines.append(f"    let a{i} = {arg};")
-        passed = ", ".join([f"a{i}" for i in range(len(args))] + [self.rng.choice(refs)])
+            lines.append(f"    let arg{i} = {arg};")
+        passed = ", ".join([f"arg{i}" for i in range(len(args))] + [self.rng.choice(refs)])
         text, t = self.rng.choice(mutable)
         lines.append(f"    let got = {name}({passed});")
         lines.append(f"    {text} = got as {t};")

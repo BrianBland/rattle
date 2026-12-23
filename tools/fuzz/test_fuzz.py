@@ -7,6 +7,7 @@
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -46,10 +47,18 @@ class Generate(unittest.TestCase):
                      ".push(", ".iter_mut()", "return ", "break 'l", "continue 'l", ".unwrap()"):
             self.assertIn(part, text)
 
+    def test_the_arguments_of_a_call_hide_no_name_of_the_state(self):
+        # Seed 1760 passed a struct as `a4`, which hid the array `a4` that the next statement indexed (rustc: E0608).
+        for seed in list(range(300)) + [1760]:
+            text = generate.generate(seed)
+            state = set(re.findall(r"\blet mut ([a-z]+\d+)\b", text))
+            for name in re.findall(r"\blet ([a-z]+\d+) =", text):
+                self.assertNotIn(name, state, f"seed {seed}")
+
     @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
     def test_rustc_accepts_the_programs_and_they_end(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
-            for seed in range(6):
+            for seed in [1760] + list(range(6)):
                 Path(work, "p.rs").write_text(generate.generate(seed), encoding="utf-8")
                 built = run.limited(["rustc", *run.RUSTC_FLAGS, "p.rs", "-o", "p" + run.EXE], work, 300)
                 self.assertEqual(built.status, 0, built.err.decode())
