@@ -227,9 +227,11 @@ feature set is another program). A feature selects optional dependencies and `cf
 in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
 would change the language and needs an RFC.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `test_deps`, workspaces for `build`, a build of a program
-and a library in one crate, a cache across crates (each build compiles the crates below the program
+Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `test_deps`, workspaces for `build`, a cache across crates (each build compiles the crates below the program
 again; for a small program that is 0.3 seconds), and a dependency's `requires`.
+
+A package with both `src/lib` and `src/main` is two crates, as in Cargo: the library `NAME`, and the program `NAME_main`
+above it, which reads the same `src/` ([GUIDE.md](GUIDE.md) says what each command does with it).
 
 A package is a `.zip` of source files with a manifest, `Rattle.json`, at the
 root of its one top folder. Nothing in it runs when it is fetched.
@@ -310,6 +312,11 @@ python3 rattle/tests/prover/many_functions_package.py "$work/manyfunctions"
   --offline --lib -j 2 --step-limit 50000000)
 ```
 
+`prove` keeps what AnTT checked, sealed, in your own folder (`proof-cache`, beside the records that `status` reads), so that a run
+after a small edit checks again only what the edit reaches. [PROVE-PACKAGE.md](PROVE-PACKAGE.md) says what is kept and when it is
+not used. `--no-cache` starts every step from nothing, which is the way to make a verdict that others rely on, `--recheck` uses
+none, and `clean` removes it.
+
 `--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
 output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
 
@@ -318,8 +325,10 @@ undefined behavior). It says nothing about whether the contracts say enough (`en
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
 contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
 
-**What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `const_eval`, `test_deps` or
+**What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
+(`const_eval` is accepted, as a boolean: `prove` gives every crate the codegen interfaces of its dependencies, which
+is what a constant of a type from another crate needs.)
 Programs that call foreign code, and Windows (nothing models it), are refused too. A crate of the library other
 than `core`, `os`, `access`, `global`, `alloc`, `heap` and `std` is not in the kit.
 
