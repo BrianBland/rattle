@@ -49,6 +49,7 @@ jobs:
         with:
           sparse-checkout: |
             tools/ci
+            tools/fuzz
             tools/packages
             .github/workflows
           persist-credentials: false
