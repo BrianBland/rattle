@@ -1,5 +1,5 @@
 //! Tests for `durable`: replay across restarts, a torn last record dropped
-//! at every byte of it, refused corruption, the limits, the dead list,
+//! at every byte of it or with any of its bytes zero, refused corruption, the limits, the dead list,
 //! compaction and the lock.
 
 use crate::durable::{Durable, Error, MAX_KIND, MAX_PENDING, MAX_PAYLOAD};
@@ -197,14 +197,6 @@ fn corruption_is_refused() {
     std::fs::write(&path, &flipped).unwrap();
     assert!(matches!(open(&path), Err(Error::Corrupt)));
 
-    // A flipped byte in the last record: the record is complete but its
-    // checksum fails, which is corruption rather than a tear.
-    let mut flipped = bytes.clone();
-    let last = flipped.len() - 1;
-    flipped[last] ^= 0xFF;
-    std::fs::write(&path, &flipped).unwrap();
-    assert!(matches!(open(&path), Err(Error::Corrupt)));
-
     // A damaged length in the first record, which would otherwise look like a
     // record cut short and lose the ones after it.
     let mut longer = bytes.clone();
@@ -228,6 +220,141 @@ fn corruption_is_refused() {
         std::fs::write(&path, &case).unwrap();
         assert!(matches!(open(&path), Err(Error::Corrupt)), "{case:?}");
     }
+}
+
+/// A crash during a write can leave the last record at its full length with
+/// some bytes zero, so a last record that is damaged is taken for a torn one.
+#[test]
+fn a_damaged_last_record_is_cut_and_reported() {
+    let dir = tempdir("damaged-last");
+    let path = dir.join("queue.log");
+    let first = enqueue_record(1, 2, "a", b"1");
+    let last = enqueue_record(2, 2, "b", b"2");
+    let full = [first.clone(), last.clone()].concat();
+    std::fs::write(&path, &full).unwrap();
+    assert_eq!(open(&path).unwrap().cut_bytes(), 0);
+
+    for at in 8..last.len() {
+        let mut flipped = full.clone();
+        flipped[first.len() + at] ^= 0xFF;
+        std::fs::write(&path, &flipped).unwrap();
+        let q = open(&path).unwrap();
+        assert_eq!(q.pending(), 1, "byte {at}");
+        assert_eq!(q.cut_bytes(), last.len() as u64, "byte {at}");
+        drop(q);
+        assert_eq!(std::fs::read(&path).unwrap(), first, "byte {at}");
+        // The cut is made once.
+        assert_eq!(open(&path).unwrap().cut_bytes(), 0);
+
+        // The same damage with a record after it is refused.
+        flipped.extend_from_slice(&enqueue_record(3, 2, "c", b"3"));
+        std::fs::write(&path, &flipped).unwrap();
+        assert!(matches!(open(&path), Err(Error::Corrupt)), "byte {at}");
+        assert_eq!(std::fs::read(&path).unwrap(), flipped, "a refused file is left as it was");
+    }
+}
+
+/// Any part of the record that was on its way may be missing, its length too.
+#[test]
+fn a_last_record_with_any_bytes_zero_is_cut() {
+    let dir = tempdir("holes");
+    let path = dir.join("queue.log");
+    let first = enqueue_record(1, 2, "a", b"1");
+    let last = enqueue_record(2, 2, "kind", &[7; 300]);
+    let check = |tail: &[u8], what: &str| {
+        std::fs::write(&path, [first.as_slice(), tail].concat()).unwrap();
+        let q = open(&path).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let whole = tail == last;
+        assert_eq!(q.pending(), if whole { 2 } else { 1 }, "{what}");
+        assert_eq!(q.cut_bytes(), if whole { 0 } else { tail.len() as u64 }, "{what}");
+    };
+    // Each choice of the header's length bytes, with the rest there, gone or short.
+    for lost in 0..256u32 {
+        let mut torn = last.clone();
+        for at in (0..8).filter(|at| lost >> at & 1 == 1) {
+            torn[at] = 0;
+        }
+        check(&torn, &format!("length bytes {lost:08b}"));
+        check(&torn[..100], &format!("length bytes {lost:08b}, short"));
+        torn[200..].fill(0);
+        check(&torn, &format!("length bytes {lost:08b}, no end"));
+    }
+    for from in (0..last.len()).step_by(7) {
+        for to in (from..=last.len()).step_by(11) {
+            let mut torn = last.clone();
+            torn[from..to].fill(0);
+            check(&torn, &format!("zeros at {from}..{to}"));
+        }
+    }
+}
+
+/// A length with zeros in it is only a tear if no record comes after it.
+#[test]
+fn a_damaged_length_before_other_records_is_refused() {
+    let dir = tempdir("damaged-length");
+    let path = dir.join("queue.log");
+    let records = [enqueue_record(1, 2, "a", b"1"), enqueue_record(2, 2, "b", b"2")].concat();
+    for lost in 1..256u32 {
+        let mut bytes = records.clone();
+        for at in (0..8).filter(|at| lost >> at & 1 == 1) {
+            bytes[at] = 0;
+        }
+        if bytes == records {
+            continue;
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(matches!(open(&path), Err(Error::Corrupt)), "length bytes {lost:08b}");
+    }
+    // Longer than any record, so not one record that is torn.
+    let mut long = vec![0u8; 12 + 17 + MAX_KIND + MAX_PAYLOAD + 1];
+    *long.last_mut().unwrap() = 1;
+    std::fs::write(&path, &long).unwrap();
+    assert!(matches!(open(&path), Err(Error::Corrupt)));
+    long.remove(0);
+    std::fs::write(&path, &long).unwrap();
+    assert_eq!(open(&path).unwrap().cut_bytes(), long.len() as u64);
+}
+
+/// After a failed flush nobody knows what is on the disk, so the queue
+/// answers no call until it is opened again.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_flush_ends_the_queue() {
+    let refuses_all = |q: &mut Durable, id: u64| {
+        assert!(matches!(q.enqueue("a", b"", 1), Err(Error::Io(_))));
+        assert!(matches!(q.done(id), Err(Error::Io(_))));
+        assert!(matches!(q.fail(id), Err(Error::Io(_))));
+        assert!(matches!(q.release(id), Err(Error::Io(_))));
+        assert!(matches!(q.forget(id), Err(Error::Io(_))));
+        assert!(matches!(q.compact(), Err(Error::Io(_))));
+        assert!(q.take().is_none(), "`take` has no error to give, so it hands out nothing");
+    };
+    let dir = tempdir("failed-flush");
+    let null = || std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
+    // It takes a write and refuses a flush.
+    assert!(std::io::Write::write_all(&mut null(), b"1").is_ok() && null().sync_all().is_err());
+
+    let path = dir.join("append.log");
+    let mut q = open(&path).unwrap();
+    let id = q.enqueue("a", b"1", 2).unwrap();
+    q.enqueue("b", b"2", 2).unwrap();
+    q.take().unwrap();
+    q.write_to(null());
+    assert!(matches!(q.done(id), Err(Error::Io(_))));
+    refuses_all(&mut q, id);
+    drop(q);
+    assert_eq!(open(&path).unwrap().pending(), 2);
+
+    let path = dir.join("compact.log");
+    let mut q = open(&path).unwrap();
+    let id = q.enqueue("a", b"1", 2).unwrap();
+    q.enqueue("b", b"2", 2).unwrap();
+    q.take().unwrap();
+    std::os::unix::fs::symlink("/dev/null", dir.join("compact.log.compact")).unwrap();
+    assert!(matches!(q.compact(), Err(Error::Io(_))));
+    refuses_all(&mut q, id);
+    drop(q);
+    assert_eq!(open(&path).unwrap().pending(), 2);
 }
 
 #[test]
