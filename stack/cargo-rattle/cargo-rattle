@@ -6633,7 +6633,7 @@ def _safe_streams():
                 pass
 
 
-def run_compiler(command, cwd):
+def run_compiler(command, cwd, seconds=_BUILD_SECONDS):
     """Run the compiler: (status, stdout, stderr). Ctrl+C stops it, and then this raises
     KeyboardInterrupt. Nothing goes through a shell."""
     try:
@@ -6642,11 +6642,11 @@ def run_compiler(command, cwd):
     except OSError as e:
         die("could not start the compiler %s: %s" % (command[0], e))
     try:
-        out, err = proc.communicate(timeout=_BUILD_SECONDS)
+        out, err = proc.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.communicate()
-        die("the compiler took more than %d seconds" % _BUILD_SECONDS)
+        die("the compiler took more than %d seconds" % seconds)
     except BaseException:  # Ctrl+C: the compiler has been sent it as well; make sure it ends
         proc.kill()
         proc.wait()
@@ -12789,7 +12789,8 @@ class _TryEnv:
         if self.verbose:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
         try:
-            status, out, err = run_compiler(command, cwd)
+            left = max(1, min(self.deadline - time.monotonic(), _BUILD_SECONDS))  # a long step ends with the time limit
+            status, out, err = run_compiler(command, cwd, left)
         except SystemExit as e:
             return 101, "error: %s\n" % (e.code if isinstance(e.code, str) else "the compiler did not finish")
         return status, out + "\n" + err
@@ -13046,8 +13047,8 @@ _TRY_HINTS = {
     "size": "Rattle does not take a pointer to a slice or a string (a value with no size) as a plain pointer. Keep "
             "the reference as a reference, and don't cast it through a raw pointer.",
     "borrow": "Rattle's borrow checker refuses this. Read the message; where rustc accepts it too, tell us.",
-    "own-lib": "The library of this package is set out above and does not build whole, so its programs can't use "
-               "it yet. Fix its causes first.",
+    "own-lib": "That library was tried first, and this part of it did not build. Fix its causes first: they are in this "
+               "list too.",
     "other": "Read the message at the place; it says what the compiler wants.",
     "no-file": "Rustc needs this file too. If a build script writes it, build the project with Cargo first and copy the "
                "file into the source; if it was left out of the folder, put it back.",
@@ -13130,7 +13131,7 @@ def _try_classify(run, tgt, err, file, item, k):
             path = [name]
         path = [p for p in path if p]
         if path[:1] == ["crate"] or path[:1] == ["self"] or path[:1] == ["super"]:
-            return ("name:" + name, "name", "a name that is not found", _TRY_HINTS["other"], None)
+            return ("name:" + name, "name", "the name `%s`, which is not found" % name, _TRY_HINTS["other"], None)
         root = path[0] if path else name
         if root in _TRY_STD_ROOTS and len(path) > 1:
             text = "::".join(path)
@@ -13140,7 +13141,7 @@ def _try_classify(run, tgt, err, file, item, k):
             return "library:" + text, "library", "uses `%s`" % text, _TRY_HINTS["library"].format(text), None
         own = tgt.run.own_libs.get(root)
         if own is not None:
-            return "own-lib:" + root, "own-lib", "needs the library `%s` of this package" % root, \
+            return "own-lib:" + root, "own-lib", "needs a part of the library `%s` that was set aside there" % root, \
                 _TRY_HINTS["own-lib"], None
         if root in tgt.run.deps_in_code or (root not in tgt.crate.defined and (
                 (item is not None and item.kind in ("use", "extern-crate")) or
@@ -13150,7 +13151,7 @@ def _try_classify(run, tgt, err, file, item, k):
                     _TRY_HINTS["macro-crate"].format(root), None
             return "dependency:" + root, "dependency", "depends on the crate `%s`" % root, \
                 _TRY_HINTS["dependency"].format(root), None
-        return "name:" + name, "name", "a name that is not found", _TRY_HINTS["other"], None
+        return "name:" + name, "name", "the name `%s`, which is not found" % name, _TRY_HINTS["other"], None
     if re.match(r"unknown attribute", msg):
         name = tok or "?"
         if name == "feature":
@@ -13241,6 +13242,8 @@ def _try_compile(run, tgt):
         if status == 0:
             passed = phase
             continue
+        if time.monotonic() > env.deadline:  # the step was cut off, or its answer comes too late to act on
+            return passed, [{"code": None, "message": "the time limit ran out", "path": None, "line": 0, "col": 0}], True
         errors = _try_parse_errors(text)
         if not errors:
             first = next((l.strip() for l in text.splitlines() if l.strip()), "the step failed")
@@ -13490,11 +13493,12 @@ class _TryPackageRun:
         self.path_failed = []
 
     def shown(self, rel):
-        """A file of the package as the user finds it: from the folder that they gave, if it lies below that."""
+        """A file of the package as the user finds it: from the folder that they gave (`../util/src/lib.rs` for a
+        dependency beside it)."""
         path = self.pkg.folder / rel
         try:
-            return path.relative_to(self.env.workspace).as_posix()
-        except ValueError:
+            return Path(os.path.relpath(path, self.env.workspace)).as_posix()
+        except ValueError:  # another drive of Windows
             return str(path)
 
     def lib_target(self):
@@ -13555,6 +13559,10 @@ class _TryPackageRun:
         src = self.pkg.folder
         for here, dirs, names in os.walk(src):
             here_p = Path(here)
+            for name in sorted(dirs + [n for n in names if n.endswith(".rs")]):
+                if is_link(here_p / name) and not name.startswith("."):
+                    self.notes.append("%s is a link, and links are not copied: what it leads to is missing here"
+                                      % self.shown((here_p / name).relative_to(src)))
             dirs[:] = sorted(d for d in dirs if d not in _TRY_SKIP_DIRS and not d.startswith(".")
                              and not is_link(here_p / d) and (here_p / d) != self.env.work
                              and not _try_is_cargos_target(here_p, d))
