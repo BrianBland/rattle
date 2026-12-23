@@ -4,7 +4,7 @@
 
     PATH=/path/to/rattle-x86_64-linux:$PATH cargo run
 
-On Linux, with a C compiler. `build.rs` runs `cargo rattle build --lib --shared`, which makes `libframes.so`, and Cargo links the Rust program to it. `cd frames && cargo rattle prove` proves the contract.
+Needs Linux, Cargo and a C compiler. `build.rs` runs `cargo rattle build --lib --shared`, which makes `libframes.so`, and Cargo links the Rust program to it. `cd frames && cargo rattle prove` proves the contract.
 
 **Proved.** For any bytes, `frame_len` doesn't panic and reads nothing past the slice. A result other than 0 is the length byte plus 1, and fits in the slice.
 

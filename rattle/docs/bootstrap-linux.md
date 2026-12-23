@@ -118,12 +118,17 @@ To compare your own build with the package, unpack the package and run, in
 sha256sum build/rattle /path/to/rattle-x86_64-linux/rattle
 ```
 
-The two lines must show the same sum, which is also the one that the package's
-`SHA256SUMS` lists for `rattle`. `BUILD-INFO.md` in the package names the
+The two lines must show the same sum, which is also the one that the `SHA256SUMS`
+inside the unpacked package lists for `rattle` (the one on the release page lists only
+the archives). `BUILD-INFO.md` in the package names the
 commit that its compiler was built from, `c737249749778e66bc1b32b00922e893c8e2624a`.
 Nothing under `rattle/compiler`, `rattle/library`, `rattle/bootstrap`,
 `rattle/bazel` or `antt` differs between that commit and `28fcb798e`, so the same sources give the same
-bytes.
+bytes. The version and the commit are compiled into `rattle` (the README says how). This
+bootstrap had `RATTLE_VERSION` and `RATTLE_COMMIT` unset, since a `git archive` has no
+history to read the commit from, and it gave the sum of the package, so the package was
+built the same way. Run `rattle --version` of a package first: if it names a version and a
+commit, export those two values before you bootstrap, or the sums differ for that reason alone.
 
 I repeated the whole bootstrap, again with no compiler given and no cache, in
 another folder (`/o/place/rattle` instead of `/w/tree/rattle`), on 32 threads and
