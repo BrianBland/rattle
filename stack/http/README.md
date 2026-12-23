@@ -125,3 +125,20 @@ python3 stack/http/heads.py --write    # then: antt check examples/http/grammar/
 For example, `Request::framing` still answers `Unsupported` (501) for `Transfer-Encoding: gzip` alone. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) calls for 400 and closing the connection when a request's final coding is not chunked. This change deliberately preserves the existing behavior. For an otherwise valid HTTP/1.1 request with gzip alone, `parse` falls back to `parse_by_lines`, which calls `framing` and returns `Unsupported`.
 
 No request is in two of these classes ([`Classes.antt`](framing/proofs/Classes.antt)), so the contract leaves one answer to each. [`Agreement.antt`](framing/proofs/Agreement.antt) ties the contract to `Framed`: a reading whose length fits in a `usize` is the answer of `Request::framing`, for any request. The other way round, `Length(n)` is a reading for any request, and `Chunked` is one if the version is 1.0 or 1.1 and the fields are field lines of the grammar. `parse` makes only such requests, but that is plain Rust, which copies what `read` found, and not part of the proof. [`Outside.antt`](framing/proofs/Outside.antt) has requests for which the two differ: `Framed` has no upper bound on a length, and a request made by hand can be chunked with ` chunked` (a blank in front) or in a version such as 2.0. Which status a server sends for a refusal (400 or 501) is code of [`server`](../server/README.md), not proved. `header` is proved to give the value of the first field with that name, or `None` if there is none.
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh request 1200   # or chunked; from this folder
+```
+
+Two libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate). Each checks more than
+the absence of a panic: what is read, written and read again is the same, and a chunked body cut into any pieces
+reads as it does in one.
+
+| Target | Run |
+|---|---|
+| `request` | 20 minutes, 41 million inputs, nothing found (Colab, 2 vCPUs of an Intel Xeon at 2.20 GHz) |
+| `chunked` | **no complete run yet**: a run cut short on the same kind of machine had read 11 million inputs without a crash |
+
+rustc 1.100.1 crashes with the coverage flags of `run.sh`; `RUSTUP_TOOLCHAIN=1.90.0` works.
