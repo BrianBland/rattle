@@ -81,6 +81,7 @@ import json
 import lzma
 import math
 import os
+import platform as _platform
 import posixpath
 import random
 import re
@@ -8769,6 +8770,302 @@ def _bytes(count):
         count /= 1024.0
 
 
+# --- doctor: check the system is ready to build and prove ------------------
+#
+# Each check is a function that returns (status, label, detail, remedy). status is
+# "ok", "warning", "error" or "skip". The output looks like `say`: the label is
+# right-aligned, the detail follows. --json gives one object with every result.
+
+
+def _doctor_check_python():
+    """The Python version. cargo-rattle needs 3.11 (tomllib, ExceptionGroup), but on an older
+    Python the script stops before it reaches doctor, so this line only shows the version."""
+    v = sys.version_info
+    return "ok", "Python", "%d.%d.%d" % (v.major, v.minor, v.micro), None
+
+
+def _doctor_check_os():
+    """The operating system and version."""
+    system = _platform.system()
+    if system == "Darwin":
+        return "ok", "macOS", _platform.mac_ver()[0] or "unknown", None
+    if system == "Linux":
+        try:
+            info = _platform.freedesktop_os_release()
+            detail = "%s %s" % (info.get("NAME", "Linux"), info.get("VERSION_ID", ""))
+        except (OSError, AttributeError):
+            detail = _platform.release()
+        return "ok", "Linux", detail.strip(), None
+    if system == "Windows":
+        return "ok", "Windows", _platform.version(), None
+    return "warning", "OS", "%s (untested)" % system, None
+
+
+def _doctor_check_arch():
+    """CPU architecture."""
+    machine = _platform.machine().lower()
+    known = {"x86_64", "amd64", "arm64", "aarch64"}
+    label = machine
+    if machine in ("x86_64", "amd64"):
+        label = "x86_64"
+    elif machine in ("arm64", "aarch64"):
+        label = "arm64"
+    if machine not in known:
+        return "warning", "Architecture", "%s (untested)" % machine, None
+    # On arm64 there is no compiler package yet.
+    if label == "arm64":
+        system = _platform.system()
+        if system == "Linux":
+            return ("warning", "Architecture", label,
+                    "no compiler package for arm64 Linux yet (see #31)")
+        if system == "Darwin":
+            return "ok", "Architecture", label, None  # macOS: see Compiler line
+    return "ok", "Architecture", label, None
+
+
+_INSTALL_URL = "https://rattle-foundation.github.io/install/"
+
+
+def _doctor_check_compiler(compiler, compiler_error=None):
+    """A Rattle compiler, found the same way build and run find one."""
+    if compiler is None:
+        if compiler_error:
+            # die() had the right reason (broken toolchain, bad sha256, …).
+            return "error", "Compiler", "configuration error", compiler_error
+        system = _platform.system()
+        if system == "Darwin":
+            return ("error", "Compiler", "not found",
+                    "no compiler package for macOS yet (see #32): %s" % _INSTALL_URL)
+        machine = _platform.machine().lower()
+        if machine in ("arm64", "aarch64"):
+            return ("error", "Compiler", "not found",
+                    "no compiler package for arm64 yet (see #31): %s" % _INSTALL_URL)
+        return ("error", "Compiler", "not found",
+                "download the compiler from %s" % _INSTALL_URL)
+    return "ok", "Compiler", str(compiler.exe), None
+
+
+def _doctor_check_compiler_runs(compiler):
+    """The compiler answers --help."""
+    if compiler is None:
+        return "skip", "Compiler runs", "no compiler", None
+    try:
+        done = subprocess.run([str(compiler.exe), "--help"], capture_output=True,
+                              text=True, timeout=10)
+        if done.returncode == 0:
+            return "ok", "Compiler runs", "exit 0", None
+        return "error", "Compiler runs", "exit %d" % done.returncode, None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "error", "Compiler runs", str(e), None
+
+
+def _doctor_check_stdlib(compiler):
+    """The standard library beside the compiler: at least core, alloc, std."""
+    if compiler is None:
+        return "skip", "Standard library", "no compiler", None
+    missing = []
+    for crate in ("core", "alloc", "std"):
+        if not (compiler.std / (crate + ".rti")).is_file():
+            missing.append(crate)
+    if missing:
+        return "error", "Standard library", "missing: %s" % ", ".join(missing), None
+    count = sum(1 for f in compiler.std.iterdir()
+                if f.is_file() and f.suffix == ".rti")
+    return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
+
+
+def _doctor_check_prove_kit(compiler):
+    """The proof kit (prove/KIT.json) beside the compiler, needed for `cargo rattle prove`."""
+    if compiler is None:
+        return "skip", "Proof kit", "no compiler", None
+    if IS_WINDOWS:
+        return "skip", "Proof kit", "proofs need Linux or WSL", None
+    kit_file = compiler.exe.parent / KIT_FOLDER / "KIT.json"
+    if kit_file.is_file():
+        return "ok", "Proof kit", str(compiler.exe.parent / KIT_FOLDER), None
+    return "warning", "Proof kit", "not found (proving will not work)", \
+        "use a compiler package that ships %s/" % KIT_FOLDER
+
+
+def _doctor_check_avx2():
+    """AVX2 support on Linux, which the compiler package requires."""
+    if _platform.system() != "Linux":
+        return "skip", "AVX2", "not Linux", None
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+        if "avx2" in cpuinfo.lower():
+            return "ok", "AVX2", "supported", None
+        return "error", "AVX2", "not found in /proc/cpuinfo", \
+            "the compiler package needs AVX2; this CPU does not have it"
+    except OSError:
+        return "skip", "AVX2", "cannot read /proc/cpuinfo", None
+
+
+def _doctor_check_c_compiler():
+    """A C compiler for linking programs that call foreign code."""
+    if IS_WINDOWS:
+        return "skip", "C compiler", "not needed on Windows yet", None
+    found = find_c_compiler()
+    if found is not None:
+        try:
+            done = subprocess.run([str(found), "--version"], capture_output=True,
+                                  text=True, timeout=5)
+            if done.returncode != 0:
+                return ("warning", "C compiler", "%s exits %d" % (found.name, done.returncode),
+                        "check that %s works" % found)
+            version = done.stdout.split("\n")[0].strip() or str(found)
+        except (OSError, subprocess.TimeoutExpired):
+            return ("warning", "C compiler", "%s found but cannot run" % found.name,
+                    "check that %s works" % found)
+        return "ok", "C compiler", version, None
+    system = _platform.system()
+    if system == "Darwin":
+        return "warning", "C compiler", "not found", "xcode-select --install"
+    return "warning", "C compiler", "not found", "install gcc or clang"
+
+
+def _doctor_check_antt(compiler):
+    """The AnTT proof checker (optional). Look beside the compiler first, then on PATH."""
+    antt_name = "antt.exe" if IS_WINDOWS else "antt"
+    found = None
+    if compiler is not None:
+        beside = compiler.exe.parent / antt_name
+        if beside.is_file():
+            found = beside
+    if found is None:
+        found = which_on_path(antt_name)
+    if found is not None:
+        try:
+            done = subprocess.run([str(found), "--version"], capture_output=True,
+                                  text=True, timeout=5)
+            if done.returncode != 0:
+                return ("warning", "AnTT", "%s exits %d" % (found.name, done.returncode),
+                        "check that %s works" % found)
+            version = done.stdout.strip() or str(found)
+        except (OSError, subprocess.TimeoutExpired):
+            return ("warning", "AnTT", "%s found but cannot run" % found.name,
+                    "check that %s works" % found)
+        return "ok", "AnTT", version, None
+    return "skip", "AnTT", "not found (optional)", None
+
+
+def _doctor_check_toolchain(compiler_error):
+    """An active toolchain (from rattle-toolchain.toml or `toolchain default`).
+    When *compiler_error* is set, the Compiler line already shows the reason."""
+    if compiler_error:
+        # The Compiler line has the error; repeating it here would confuse.
+        return "skip", "Toolchain", "see Compiler above", None
+    try:
+        active = active_toolchain(Path.cwd().resolve())
+    except (OSError, SystemExit) as e:
+        # die() had the right reason (broken toolchain, bad sha256, …).
+        return "error", "Toolchain", "configuration error", str(e)
+    if active is None:
+        return "skip", "Toolchain", "none active (use `cargo rattle toolchain`)", None
+    name, path, why = active
+    if name is None:
+        # $RATTLE_COMPILER: show the path, not "None".
+        return "ok", "Toolchain", "%s (%s)" % (path, why), None
+    return "ok", "Toolchain", "%s (%s)" % (name, why), None
+
+
+def _doctor_check_home_dir():
+    """~/.rattle is writable, or can be created."""
+    home = _home()
+    if home is None:
+        return "warning", "Home directory", "cannot determine home", None
+    rattle_dir = Path(home) / ".rattle"
+    # os.path.isdir returns False instead of raising PermissionError when the
+    # parent cannot be searched (0o444), unlike Path.is_dir on Python 3.13+.
+    if os.path.isdir(rattle_dir):
+        if os.access(rattle_dir, os.W_OK):
+            return "ok", "Home directory", str(rattle_dir), None
+        return "error", "Home directory", "%s is not writable" % rattle_dir, \
+            "chmod u+w %s" % rattle_dir
+    # The parent must be writable so .rattle can be created.
+    if os.access(home, os.W_OK):
+        return "ok", "Home directory", "%s (will be created)" % rattle_dir, None
+    return "warning", "Home directory", "home is not writable", None
+
+
+def _run_doctor_checks():
+    """All checks, in order. Returns a list of (status, label, detail, remedy)."""
+    results = []
+    results.append(_doctor_check_python())
+    results.append(_doctor_check_os())
+    results.append(_doctor_check_arch())
+
+    # Look up the compiler once; every compiler-dependent check reuses it.
+    compiler_error = None
+    try:
+        compiler = locate_compiler(None)
+    except SystemExit as e:
+        compiler = None
+        compiler_error = str(e)
+    results.append(_doctor_check_compiler(compiler, compiler_error))
+    results.append(_doctor_check_compiler_runs(compiler))
+    results.append(_doctor_check_stdlib(compiler))
+    results.append(_doctor_check_prove_kit(compiler))
+    results.append(_doctor_check_avx2())
+    results.append(_doctor_check_c_compiler())
+    results.append(_doctor_check_antt(compiler))
+    results.append(_doctor_check_toolchain(compiler_error))
+    results.append(_doctor_check_home_dir())
+    return results
+
+
+def _doctor_text(results):
+    """Human-readable output for doctor."""
+    lines = []
+    errors = 0
+    warnings = 0
+    for status, label, detail, remedy in results:
+        if status == "ok":
+            tag = "ok"
+        elif status == "warning":
+            tag = "warning"
+            warnings += 1
+        elif status == "error":
+            tag = "ERROR"
+            errors += 1
+        else:
+            tag = "-"
+        lines.append("  %-18s %-8s %s" % (label, tag, detail))
+        if remedy and status in ("error", "warning"):
+            lines.append("  %-18s          fix: %s" % ("", remedy))
+    lines.append("")
+    if errors:
+        lines.append("  %d error%s found." % (errors, "" if errors == 1 else "s"))
+    elif warnings:
+        lines.append("  %d warning%s, no errors." % (warnings, "" if warnings == 1 else "s"))
+    else:
+        lines.append("  All checks passed.")
+    return "\n".join(lines)
+
+
+def _doctor_json(results):
+    """JSON output for tools."""
+    checks = []
+    for status, label, detail, remedy in results:
+        entry = {"name": label, "status": status, "detail": detail}
+        if remedy and status in ("error", "warning"):
+            entry["remedy"] = remedy
+        checks.append(entry)
+    errors = sum(1 for r in results if r[0] == "error")
+    return {"checks": checks, "errors": errors, "ok": errors == 0}
+
+
+def cmd_doctor(args):
+    _safe_streams()
+    results = _run_doctor_checks()
+    if getattr(args, "json", False):
+        print(json.dumps(_doctor_json(results), indent=2, ensure_ascii=False))
+    else:
+        print(_doctor_text(results))
+    if any(r[0] == "error" for r in results):
+        sys.exit(FAILED)
+
+
 # --- new and init ----------------------------------------------------------
 
 MAIN_RT = """\
@@ -9763,6 +10060,15 @@ def main():
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the output folder to remove")
     p.set_defaults(fn=cmd_clean)
+
+    p = sub.add_parser(
+        "doctor", help="check that the system is ready to build and prove",
+        description="Check the system for a working Rattle setup: Python version, compiler, "
+                    "standard library, proof kit, AVX2, C linker, AnTT proof checker, "
+                    "toolchain and home directory. "
+                    "Exit 0 when everything is in order, 101 when a required part is missing.")
+    p.add_argument("--json", action="store_true", help="print the results as JSON")
+    p.set_defaults(fn=cmd_doctor)
 
     p = sub.add_parser(
         "toolchain", help="install, link, list and choose compilers, as rustup does",
