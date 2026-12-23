@@ -1301,3 +1301,5 @@ first files (see `NOTE.txt` there).
 v0.1.0. `add` takes a URL or a name from the index (`add NAME[@VERSION]`),
 `update` moves entries to newer compatible versions, and `publish` and `yank`
 make the index's entries.
+
+`status` takes the same `--features`, `--all-features` and `--no-default-features` as `prove`: it says what stands for that set.

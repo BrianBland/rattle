@@ -435,6 +435,25 @@ class StatusTests(ProveBase):
         file.write_text(json.dumps(record), encoding="utf-8")
         self.assert_unproved("damaged or cut short")
 
+    def test_a_record_without_features_stands_for_no_features_only(self):
+        self.stand()
+        file = self.dir / "target/prove/record.json"
+        record = json.loads(file.read_text(encoding="utf-8"))
+        del record["programs"]["app"]["features"]
+        file.write_text(json.dumps(record), encoding="utf-8")
+        self.assertEqual(self.states()["app::main"], "proved")
+        manifest = self.dir / "Rattle.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["features"] = {"default": ["fast"], "fast": []}
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        # the manifest is one of the proved files, so write its new sum into the old record
+        for key in list(record["programs"]["app"]["manifests"]):
+            path = self.dir / "Rattle.json"
+            if key.endswith("Rattle.json"):
+                record["programs"]["app"]["manifests"][key] = cargo_rattle._hash_file(path)
+        file.write_text(json.dumps(record), encoding="utf-8")
+        self.assert_unproved("the features of `app` differ")
+
     def test_a_verdict_file_replaced_is_unproved(self):
         self.stand()
         (self.dir / "target/prove/bin/app").write_bytes(b"not the verdict")

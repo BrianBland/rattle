@@ -7057,7 +7057,8 @@ def status_report(project, target, everything=False, compiler=None):
             return "%s is not the verdict that the proof made" % _shown(verdict, project.folder)
         if sorted(entry["crates"]) != sorted(below):
             return "the crates below `%s` are not those that were proved" % name
-        if "features" in entry and entry["features"] != {b: project.crate_features(b) for b in below}:
+        # A record with no `features` was made by a `cargo rattle` that knew none: it proved without any.
+        if (entry.get("features") or {b: [] for b in below}) != {b: project.crate_features(b) for b in below}:
             return "the features of `%s` differ from those that were proved" % name
         files = {}
         for b in below:
@@ -8916,6 +8917,7 @@ def main():
                     "which functions the tests run: nothing here can know that.")
     p.add_argument("--json", action="store_true", help="the same as JSON, with `format` 1")
     p.add_argument("--all", action="store_true", help="also list the crates of dependencies")
+    _feature_flags(p)
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the folder that `prove` wrote to")
     p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` that `prove` "
