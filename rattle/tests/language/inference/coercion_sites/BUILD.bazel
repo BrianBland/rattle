@@ -8,8 +8,6 @@ program_test(
     name = "coercion_sites",
     srcs = ["main.rs"],
     output = "main.stdout",
-    # It has forms that proofs don't support yet.
-    proved = False,
     root = "main.rs",
     deps = ["//library/std"],
 )
