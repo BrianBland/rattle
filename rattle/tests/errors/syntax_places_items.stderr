@@ -1,0 +1,13 @@
+error: expected `}`
+ --> syntax_places_items.rt:7:10
+  |
+7 |     a: u8
+  |          ^
+
+error: expected `;`
+  --> syntax_places_items.rt:11:18
+   |
+11 | struct Unfinished
+   |                  ^
+
+found 2 errors

@@ -58,3 +58,54 @@ fn a_letter_that_is_not_ascii_is_named() {
     check("{ a → b }", "→", Error::UnknownCharacter);
     check("{ a ≤ b }", "≤", Error::UnknownCharacter);
 }
+
+/// The error is at the end of `before`, which is a prefix of the text, and covers nothing.
+fn check_after(before: &str, rest: &str, expected: Error) {
+    let text = format!("{before}{rest}");
+    let Err((span, error)) = syntax::parse_body(&text) else {
+        panic!("{text} parses")
+    };
+    assert_eq!(error, expected, "{text}");
+    assert_eq!((span.start() as usize, span.len()), (before.len(), 0), "{text}");
+}
+
+#[test]
+fn a_missing_semicolon_is_behind_the_token_before() {
+    let semicolon = Error::Expected(TokenKind::Semicolon);
+    check_after("{\n    let x = 1", "\n    let y = 2;\n}", semicolon);
+    check_after("{\n    let x = 1", "\n}", semicolon);
+    check_after("{\n    let x = 1", "\n    f(x);\n}", semicolon);
+    check_after("{\n    let x = 1", " // note\n    let y = 2;\n}", semicolon);
+    check_after("{\n    let x = 1", "\n\n    let y = 2;\n}", semicolon);
+    check_after("{\n    let x = 1", " /* one\n two */ let y = 2;\n}", semicolon);
+    check_after("{\n    let x: u8", "\n    x = 1;\n}", semicolon);
+    // On the same line the next token is where the mark is missing from, as it was.
+    check("{ a b }", "b", Error::Expected(TokenKind::Semicolon));
+    check("{ let x = 1 let y = 2; }", "let", Error::Expected(TokenKind::Semicolon));
+}
+
+#[test]
+fn a_missing_comma_or_closer_is_behind_the_token_before() {
+    let comma = Error::Expected(TokenKind::Comma);
+    let paren = Error::Expected(TokenKind::CloseParen);
+    check_after("{\n    f(a,\n      b", "\n      c)\n}", paren);
+    check_after("{\n    f(a", "\n    let y = 2;\n}", paren);
+    check_after("{\n    let a = [1,\n        2", "\n        3];\n}", Error::Expected(TokenKind::CloseBracket));
+    check_after("{\n    let s = S { a: 1", "\n        b: 2 };\n}", Error::Expected(TokenKind::CloseBrace));
+    let _ = comma;
+    check("{ f(a b) }", "b", paren);
+    check("{ let s = S { a: 1 b: 2 }; }", "b", Error::Expected(TokenKind::CloseBrace));
+}
+
+#[test]
+fn a_missing_mark_at_the_end_of_the_text_is_behind_the_last_token() {
+    check_after("{\n    let x = 1", "\n", Error::Expected(TokenKind::Semicolon));
+    check_after("{ let x = 1", "   ", Error::Expected(TokenKind::Semicolon));
+}
+
+#[test]
+fn an_error_of_another_kind_stays_at_the_next_token() {
+    check("{\n    a +\n}", "}", Error::ExpectedExpression);
+    check("{\n    let x = 1;\n    let +\n}", "+", Error::ExpectedPattern);
+    check("{\n    a as\n    1 }", "1", Error::ExpectedType);
+}

@@ -1203,3 +1203,7 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` asks for no more workers than the crates it compiles have work for (#313)"}
   - {"path": "rattle/compiler/backend/link/versions/src/lib.rt", "change": "edited", "why": "`first_not_made_from` tells whether an object was made from the files that the build has read (#310)"}
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`link_optimized` refuses an `.rts` that was not made from the `.rti`, `.rtc` and `.rtb` beside it (#310)"}
+  - {"path": "rattle/compiler/syntax/src/lexer.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
+  - {"path": "rattle/compiler/syntax/src/parser.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
+  - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Tests for the place of a missing `;`, `,` or closing bracket"}
