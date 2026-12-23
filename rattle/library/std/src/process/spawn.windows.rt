@@ -260,18 +260,23 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
     };
 
     // A batch file runs through `cmd.exe`. The test is on the full name, since Windows cuts the dots and spaces at the
-    // end of a name, and `x.bat ` is a batch file too.
-    let script: Vec<u16> = found.as_slice().split_at(found.len() - 1).0.to_vec();
-    let is_batch = if search::is_verbatim(script.as_slice()) {
-        has_batch_extension(script.as_slice())
+    // end of a name, and `x.bat ` is a batch file too. `cmd.exe` gets the full name as well: it starts in the folder of
+    // the child, and would look for a relative one there. A name that Windows can't make full is refused, since nobody
+    // knows then whether it is a batch file.
+    let name: Vec<u16> = found.as_slice().split_at(found.len() - 1).0.to_vec();
+    let script = if search::is_verbatim(name.as_slice()) {
+        let plain = search::without_prefix(name.as_slice());
+        found = plain.as_slice().to_vec();
+        found.push(0);
+        plain
     } else {
-        match search::full_path(script.as_slice()) {
-            Some(full) => has_batch_extension(full.as_slice()),
-            None => false,
+        match search::full_path(name.as_slice()) {
+            Some(full) => full,
+            None => return Err(Error::with_message(message!(InvalidInput, "program path is not a path"))),
         }
     };
     let mut line: Vec<u16>;
-    if is_batch {
+    if has_batch_extension(script.as_slice()) {
         line = match make_batch_command_line(script.as_slice(), arguments.as_slice(), false) {
             Some(line) => line,
             None => {

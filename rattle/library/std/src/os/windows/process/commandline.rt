@@ -16,8 +16,10 @@
 //! * A `.bat` or `.cmd` file is run by `cmd.exe`, which reads the line by other rules than the C runtime. Anything that
 //!   `cmd.exe` would take for its own syntax would let an argument start another command (CVE-2024-24576, "BatBadBut").
 //!   So an argument of such a file is quoted by `cmd`'s rules, a `%` is hidden from the expansion of variables, and
-//!   a line break, which cuts the line, is refused. So is a script name that holds a quote, a `^` or a `%`, or ends in
-//!   a backslash. A caller that gets `None` says `InvalidInput`.
+//!   a line break, which cuts the line, is refused. The script's name is always in quotes, where `^` and `&` mean
+//!   nothing to `cmd.exe`, and its `%` is hidden too (Rust leaves that one as it is). A name with a quote or a control
+//!   character, which no file has, or with a backslash at its end is refused. A caller that gets `None` says
+//!   `InvalidInput`.
 
 use crate::vec::Vec;
 
@@ -180,29 +182,30 @@ fn append_batch_arg(cmd: &mut Vec<u16>, arg: &[u16], force_quotes: bool) {
     }
 }
 
-/// The command line that runs the batch file `script` (its path, without a zero) through `cmd.exe`, or `None` if
-/// the script's name or an argument can't be passed safely. `args` are the arguments as given.
+/// The command line that runs the batch file `script` (its full path, without a zero) through `cmd.exe`, or `None` if
+/// the script's name or an argument can't be passed safely. `args` are the arguments as given. The path has to be full
+/// because `cmd.exe` starts in the folder of the child: it would take a relative one from there, and could run another
+/// script than the one that was found.
 #[partial]
 pub fn make_batch_command_line(script: &[u16], args: &[Vec<u16>], force_quotes: bool) -> Option<Vec<u16>> {
     let mut cmd: Vec<u16> = Vec::new();
     push_ascii(&mut cmd, BATCH_PREFIX);
     cmd.push(QUOTE);
-    // A file name holds no quote and does not end in a backslash. `^` and `%` are refused, so that the name can't
-    // escape anything or expand a variable.
-    let mut at = 0;
-    while at < script.len() {
-        let unit = script[at];
-        if unit == QUOTE || unit == 0x5E || unit == 0x25 {
-            return None;
-        }
-        at += 1;
-    }
+    // A file name holds no quote and no control character, and does not end in a backslash. Without a quote the
+    // name stays inside the pair around it.
     if script.len() > 0 && script[script.len() - 1] == BACKSLASH {
         return None;
     }
-    at = 0;
+    let mut at = 0;
     while at < script.len() {
-        cmd.push(script[at]);
+        let unit = script[at];
+        if unit == QUOTE || unit < 0x20 {
+            return None;
+        }
+        if unit == 0x25 {
+            push_ascii(&mut cmd, PERCENT_DEVICE);
+        }
+        cmd.push(unit);
         at += 1;
     }
     cmd.push(QUOTE);

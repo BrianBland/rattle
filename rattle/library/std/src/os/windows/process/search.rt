@@ -307,6 +307,61 @@ pub fn full_path(path: &[u16]) -> Option<Vec<u16>> {
     }
 }
 
+/// The longest path, with its zero, that every program takes without the `\\?\` form.
+const PLAIN_PATH: usize = 260;
+
+/// `path` (UTF-16, without a zero) without the `\\?\` in front, as Rust gives it to Windows: `C:\...` for
+/// `\\?\C:\...` and `\\server\...` for `\\?\UNC\server\...`, if Windows reads that as the same path and it is not too
+/// long. Any other path is given back as it is. `canonicalize` gives such paths, `cmd.exe` finds no script by one, and
+/// a program that is started by one sees it as its own path.
+#[partial]
+#[unconfined]
+pub fn without_prefix(path: &[u16]) -> Vec<u16> {
+    if !is_verbatim(path) {
+        return copy_of(path);
+    }
+    let rest = path.split_at(4).1;
+    let is_drive = rest.len() >= 3 && rest[1] == 0x3A && rest[2] == BACKSLASH;
+    let is_server =
+        rest.len() >= 4 && rest[0] == 0x55 && rest[1] == 0x4E && rest[2] == 0x43 && rest[3] == BACKSLASH;
+    let mut plain: Vec<u16> = Vec::with_capacity(path.len());
+    let mut at = if is_drive {
+        0
+    } else if is_server {
+        plain.push(BACKSLASH);
+        3
+    } else {
+        return copy_of(path);
+    };
+    while at < rest.len() {
+        plain.push(rest[at]);
+        at += 1;
+    }
+    if plain.len() >= PLAIN_PATH {
+        return copy_of(path);
+    }
+    // A name such as `x.` or `NUL` means another file without the prefix, and then the full form differs.
+    match full_path(plain.as_slice()) {
+        Some(full) => if is_same(full.as_slice(), plain.as_slice()) { plain } else { copy_of(path) },
+        None => copy_of(path),
+    }
+}
+
+#[partial]
+fn is_same(a: &[u16], b: &[u16]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < a.len() {
+        if a[at] != b[at] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
 /// The path of `cmd.exe`, with a zero: the system folder and `\cmd.exe`. It runs the batch files.
 #[partial]
 #[unconfined]

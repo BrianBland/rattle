@@ -43,6 +43,7 @@ fn child_mode() -> bool {
         }
         Some("--exit") => std::process::exit(words[2].parse::<i32>().unwrap()),
         Some("--env") => println!("{:?}", std::env::var(&words[2]).ok()),
+        Some("--prefix") => println!("{}", std::env::current_exe().unwrap().to_string_lossy().starts_with("\\\\?\\")),
         Some("--cwd") => println!("{}", std::env::current_dir().unwrap().file_name().unwrap().to_string_lossy()),
         Some("--fill") => {
             let size: usize = words[2].parse().unwrap();
@@ -191,8 +192,28 @@ fn main() {
             println!("{name} {:?}: {shown}", args);
         }
     }
-    // Without the extension: `Command::new("show")` looks for `show.exe` only.
+    // Which script runs: the one that this program finds, also if the child starts in a folder that has another one by
+    // the same name, and also by the form of the path that `canonicalize` gives.
     std::env::set_current_dir(&work).unwrap();
+    for (folder, word) in [("other", "other"), ("a^b & c", "caret"), ("100% done", "percent")] {
+        std::fs::create_dir_all(work.join(folder)).unwrap();
+        std::fs::write(work.join(folder).join("which.bat"), format!("@echo off\r\necho {word} [%~1]\r\n")).unwrap();
+    }
+    std::fs::write(work.join("which.bat"), "@echo off\r\necho mine [%~1]\r\n").unwrap();
+    let which = |name: &str, command: &mut Command| {
+        let shown = match command.arg("a b").output() {
+            Ok(o) => format!("{} {:?}", text(&o.stdout), o.status.code()),
+            Err(e) => format!("{:?}", e.kind()),
+        };
+        println!("which.bat, {name}: {shown}");
+    };
+    which("relative", &mut Command::new(".\\which.bat"));
+    which("relative, child folder elsewhere", Command::new(".\\which.bat").current_dir(work.join("other")));
+    which("canonicalized", &mut Command::new(std::fs::canonicalize("which.bat").unwrap()));
+    which("a folder with ^ and &", &mut Command::new(work.join("a^b & c").join("which.bat")));
+    which("a folder with %", &mut Command::new(work.join("100% done").join("which.bat")));
+
+    // Without the extension: `Command::new("show")` looks for `show.exe` only.
     println!("bat without extension: {}", kind(&Command::new("show").output()));
 
     // A program found in the current folder, and one found only through `PATH`.
@@ -203,6 +224,8 @@ fn main() {
     println!("tool.exe in the current folder: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new(".\\tool").args(["--echo", "dotted"]).output();
     println!(".\\tool: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
+    let found = Command::new(std::fs::canonicalize("tool.exe").unwrap()).arg("--prefix").output();
+    println!("tool, canonicalized, sees \\\\?\\ in its path: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new("tool").args(["--echo", "other"]).current_dir(std::env::temp_dir()).output();
     println!("tool, child folder elsewhere: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new("tool").args(["--echo", "path"]).env("PATH", &work).current_dir(std::env::temp_dir()).output();

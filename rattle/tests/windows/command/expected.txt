@@ -58,10 +58,16 @@ show.cmd ["x\ny"]: InvalidInput
 show.cmd [""]: [""] []<crlf> Some(5)
 show.cmd ["trail\\"]: ["trail\\"] []<crlf> Some(5)
 show.cmd ["äö"]: [äö] []<crlf> Some(5)
+which.bat, relative: mine [a b]<crlf> Some(0)
+which.bat, relative, child folder elsewhere: mine [a b]<crlf> Some(0)
+which.bat, canonicalized: mine [a b]<crlf> Some(0)
+which.bat, a folder with ^ and &: caret [a b]<crlf> Some(0)
+which.bat, a folder with %: percent [a b]<crlf> Some(0)
 bat without extension: NotFound
 tool in the current folder: NotFound
 tool.exe in the current folder: NotFound
 .\tool: [dotted]<lf>
+tool, canonicalized, sees \\?\ in its path: false<lf>
 tool, child folder elsewhere: NotFound
 tool through the child's PATH: [path]<lf>
 cmd /c echo: "from cmd"<crlf>
