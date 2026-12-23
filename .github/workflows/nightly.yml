@@ -37,6 +37,24 @@ jobs:
         with:
           sparse-checkout: tools/ci
           persist-credentials: false
+      # The scheduled night always runs. It takes at most 8 of the 20 jobs of the plan (max-parallel 4 for the tests and 4 for the
+      # proofs below), so pull requests keep at least 12. A night started by hand first looks whether a pull request that
+      # touches rattle/ or antt/ is running (or whether GitHub cannot say), and then ENDS RED instead of starting: a green run
+      # would count as "checked" for this commit, and the scheduled night would skip it. It comes BEFORE `ask`: a step that stops the job
+      # leaves no `changed` output, and `report` starts only on `changed == 'true'` (the output of a failed job is still read).
+      - id: busy
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          said=$(python3 -B tools/ci/lanes.py busy --repo "$REPO" --workflow ci.yml --prefix rattle/ --prefix antt/ --github-output "$GITHUB_OUTPUT")
+          echo "$said"
+          case "$said" in
+            busy=true*)
+              echo "**The night did not start** ($said). The run is red on purpose; start it again when the pull requests are through." >> "$GITHUB_STEP_SUMMARY"
+              exit 1;;
+          esac
       - id: ask
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,7 +122,7 @@ jobs:
           TOOLS: ${{ steps.bazel.outputs.tools }}
         run: |
           mkdir -p "$RUNNER_TEMP/shards"
-          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . --all --budget 14400 --max-shards 10 --out "$RUNNER_TEMP/shards" \
+          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . --all --budget 5400 --max-shards 10 --shard-limit 350 --out "$RUNNER_TEMP/shards" \
             --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,11 +136,12 @@ jobs:
     needs: select
     if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.select.outputs.tests) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,7 +161,8 @@ jobs:
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
           INDEX: ${{ matrix.index }}
-        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind tests --index "$INDEX" --root .
+          LIMIT: ${{ matrix.limit }}
+        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind tests --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
 
   # One full Bazel proof run writes about 81 GB and a runner has 14 GB, so a shard runs one package at a time and runs
   # `bazel clean` when less than 6 GB are free (tools/ci/bazel_select.py). Each package prints how much it wrote.
@@ -151,11 +171,12 @@ jobs:
     needs: select
     if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.select.outputs.proofs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,7 +196,8 @@ jobs:
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
           INDEX: ${{ matrix.index }}
-        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind proofs --index "$INDEX" --root .
+          LIMIT: ${{ matrix.limit }}
+        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
 
   lean:
     name: Lean model ${{ matrix.model }}

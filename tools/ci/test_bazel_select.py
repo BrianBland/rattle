@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """bazel_select.py: a change reaches the targets it can break, they are cut into even shards, and what does not fit is said."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bazel_select as B  # noqa: E402
@@ -24,7 +27,16 @@ USERS = {"library/core": ["library/std", "tests/x"], "library/std": ["tests/x"]}
 PROVED = {"//compiler:lemmas_test"}
 
 
+def fake_graph(expr, cwd, bazel="bazel"):
+    return 'digraph mygraph {\n}\n'
+
+
+VERDICTS = set()     # what `kind("_verdict_test rule", ...)` answers
+
+
 def fake_query(expr, cwd, bazel="bazel"):
+    if expr.startswith('kind("_verdict_test rule"'):
+        return set(VERDICTS), []
     if expr.startswith("tests(//compiler:proved)"):
         return set(PROVED), []
     every = {l for ls in TESTS.values() for l in ls}
@@ -58,7 +70,7 @@ def repo(changed):
 def selection(changed, **kw):
     tmp, root = repo(changed)
     with tmp:
-        return B.select(root, "HEAD~1", "HEAD", query=fake_query, timings={}, **kw)
+        return B.select(root, "HEAD~1", "HEAD", query=fake_query, graph=fake_graph, timings={}, **kw)
 
 
 class Selection(unittest.TestCase):
@@ -86,7 +98,7 @@ class Selection(unittest.TestCase):
     def test_a_full_run_selects_everything_and_says_why(self):
         tmp, root = repo(["rattle/tests/x/t.rt"])
         with tmp:
-            sel = B.select(root, None, "HEAD", everything=True, query=fake_query, timings={})
+            sel = B.select(root, None, "HEAD", everything=True, query=fake_query, graph=fake_graph, timings={})
         self.assertEqual(len(sel["tests"]) + len(sel["proofs"]), 7)
         self.assertIn("full run", sel["reason"])
 
@@ -97,7 +109,7 @@ class Selection(unittest.TestCase):
             (root / "docs/a.md").write_text("x")
             subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)
             subprocess.run(GIT + ["commit", "-qm", "docs"], cwd=root, check=True)
-            sel = B.select(root, "HEAD~1", "HEAD", query=fake_query, timings={})
+            sel = B.select(root, "HEAD~1", "HEAD", query=fake_query, graph=fake_graph, timings={})
         self.assertEqual((sel["tests"], sel["proofs"]), ([], []))
         self.assertTrue(any("docs/a.md" in n for n in sel["notes"]))
 
@@ -108,6 +120,181 @@ class Selection(unittest.TestCase):
         with tmp:
             sel = B.select(root, "HEAD~1", "HEAD", query=broken, timings={})
         self.assertTrue(sel["errors"])
+
+
+def chain_graph(heavy, small):
+    """A fake `--output=graph` text: each heavy target reaches 60 packages, each small one 3, and all share the first 3."""
+    lines = ["digraph mygraph {"]
+    for i in range(3):
+        lines.append(f'  "//base{i}:x" -> "//base{i + 1}:x";')
+    for h in heavy:
+        lines.append(f'  "{h}" -> "//base0:x";')
+        prev = h
+        for i in range(60):
+            lines.append(f'  "{prev}" -> "//deep{i}:x";')
+    for s in small:
+        lines.append(f'  "{s}" -> "//base0:x";')
+    lines.append("}")
+    return "\n".join(lines)
+
+
+class Heavy(unittest.TestCase):
+    """The targets that need the proofs of the whole compiler are found in the dependency graph, never by name."""
+    SMALL = [f"//small{i}:small{i}_test" for i in range(12)]
+
+    def found(self, heavy, small=None, extra=()):
+        small = self.SMALL if small is None else small
+        return B.heavy_targets(chain_graph(heavy, small), list(heavy) + list(small) + list(extra))
+
+    def test_a_verdict_that_reaches_much_of_the_graph_is_heavy_by_its_dependencies(self):
+        big = ["//compiler/cli/rattle:rattle_verdict_test"]
+        h, sizes, whole = B.heavy_targets(chain_graph(big, self.SMALL), big + self.SMALL, candidates=big)
+        self.assertEqual(h, big)
+        self.assertGreater(sizes[h[0]], 60)
+
+    def test_a_new_verdict_lands_there_whatever_it_is_called(self):
+        big = ["//somewhere/new:odd_name", "//compiler/cli/rattle:rattle_verdict_test"]
+        h, _, _ = B.heavy_targets(chain_graph(big, self.SMALL), big + self.SMALL, candidates=big)
+        self.assertEqual(h, sorted(big))
+
+    def test_a_theorem_test_with_as_large_a_closure_as_a_verdict_is_not_heavy(self):
+        """driver_tests_test reaches as many packages as bootstrap_verdict_test, and costs a third (run 51236800267)."""
+        both = ["//compiler/driver/tests:driver_tests_test", "//compiler/cli/bootstrap:bootstrap_verdict_test"]
+        h, sizes, _ = B.heavy_targets(chain_graph(both, self.SMALL), both + self.SMALL, candidates=[both[1]])
+        self.assertEqual(sizes[both[0]], sizes[both[1]])
+        self.assertEqual(h, [both[1]])
+
+    def test_a_verdict_that_reaches_less_than_a_third_of_the_packages_is_not_heavy(self):
+        graph = chain_graph(["//big:big_verdict_test"], []) + "\n"
+        graph = graph.replace("}", "".join(f'  "//mid:mid_verdict_test" -> "//mid{i}:x";\n' for i in range(60)) + "}")
+        graph = graph.replace("}", "".join(f'  "//big:big_verdict_test" -> "//more{i}:x";\n' for i in range(100)) + "}")
+        labels = ["//big:big_verdict_test", "//mid:mid_verdict_test"]
+        h, sizes, whole = B.heavy_targets(graph, labels, candidates=labels)
+        self.assertGreaterEqual(sizes[labels[1]], 50)
+        self.assertLess(sizes[labels[1]], whole / 3)
+        self.assertEqual(h, ["//big:big_verdict_test"])
+
+    def test_a_verdict_test_with_a_small_closure_is_not_heavy(self):
+        small = self.SMALL + ["//tiny:tiny_verdict_test"]
+        h, _, _ = B.heavy_targets(chain_graph([], small), small, candidates=small)
+        self.assertEqual(h, [])
+
+    def test_nothing_is_heavy_when_the_closures_are_small(self):
+        h, _, _ = B.heavy_targets("digraph mygraph {\n  \"//a:a\" -> \"//b:b\";\n}", ["//a:a", "//b:b"])
+        self.assertEqual(h, [])
+
+    def test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first(self):
+        ws = "rattle"
+        heavy = [(ws, "//compiler/cli/rattle:rattle_verdict_test"), (ws, "//compiler/cli/bootstrap:bootstrap_verdict_test")]
+        sel = {"tests": [], "proofs": heavy + [(ws, f"//p{i:03}:t") for i in range(60)],
+               "heavy": heavy, "notes": [], "errors": [], "reason": "", "full": {}}
+        sh = B.split(sel, {"defaults": {"proofs": 100}}, budget=2700, cap=16)
+        self.assertLessEqual(len(sh["proofs"]), 16)
+        self.assertLessEqual(len(B.split(sel, {"defaults": {"proofs": 100}}, budget=100, cap=3)["proofs"]), 3)    # the heavy one counts
+        first = sh["proofs"][0]
+        self.assertTrue(first.get("heavy"))
+        self.assertEqual(sorted(first["labels"]), sorted(l for _, l in heavy))
+        self.assertEqual(first["limit"], 300)
+        self.assertEqual(B.matrix(sh, "proofs")["include"][0], {"index": 1, "of": len(sh["proofs"]), "limit": 300})
+        self.assertTrue(all(not s.get("heavy") and s["limit"] == 120 for s in sh["proofs"][1:]))
+        self.assertFalse(any(l in s["labels"] for s in sh["proofs"][1:] for _, l in heavy))
+        self.assertIn("One shard of its own", B.render(sh))
+
+    def test_select_asks_the_graph_and_hands_the_heavy_ones_on(self):
+        calls = []
+
+        def graph(expr, cwd, bazel="bazel"):
+            calls.append(expr)
+            return chain_graph(["//compiler:lemmas_test"], [])
+        tmp, root = repo(["rattle/library/core/a.rt"])
+        with tmp:
+            VERDICTS.add("//compiler:lemmas_test")
+            try:
+                sel = B.select(root, None, "HEAD", everything=True, query=fake_query, graph=graph, timings={})
+            finally:
+                VERDICTS.clear()
+            self.assertEqual(sel["heavy"], [("rattle", "//compiler:lemmas_test")])
+            # the same closure, but the target is no verdict: nothing is heavy
+            sel = B.select(root, None, "HEAD", everything=True, query=fake_query, graph=graph, timings={})
+        self.assertEqual(sel["heavy"], [])
+        self.assertTrue(calls and calls[0].startswith("deps(set(//compiler:lemmas_test"))
+
+    def test_the_graph_is_asked_unfactored_and_a_failing_or_empty_answer_stops_the_run(self):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return types.SimpleNamespace(returncode=self.rc, stdout=self.out, stderr="boom")
+        with mock.patch.object(B.subprocess, "run", fake_run), tempfile.TemporaryDirectory() as t:
+            self.rc, self.out = 0, "digraph mygraph {\n}\n"
+            self.assertIn("digraph", B.graph_query("deps(//a:b)", t))
+            for flag in ("--output=graph", "--nograph:factored", "--noimplicit_deps"):
+                self.assertIn(flag, calls[0])
+            for self.rc, self.out in ((0, ""), (3, "digraph mygraph {\n}\n"), (1, "")):
+                with self.assertRaises(RuntimeError):
+                    B.graph_query("deps(//a:b)", t)
+
+
+class Warning(unittest.TestCase):
+    """A shard that nears its limit says which targets are done and which are left."""
+
+    def test_the_text_names_the_done_and_the_left_targets(self):
+        text = B.warning_text(["//a:a", "//b:b", "//c:c"], {"//a:a"}, 120)
+        self.assertIn("80 percent of its limit of 120", text)
+        self.assertIn("1 of 3 target(s) have a result; 2 are left: `//b:b`, `//c:c`", text)
+        self.assertIn("Done: `//a:a`", text)
+
+    def test_finished_targets_are_read_from_the_event_file_even_when_its_last_line_is_cut(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "bep.json"
+            f.write_text('{"id":{"testSummary":{"label":"//a:a"}}}\n{"id":{"targetCompleted":{"label":"//b:b"}}}\n{"id":{"progress":{}}}\n{"id":{"testSumm',
+                         encoding="utf-8")
+            self.assertEqual(B.finished_targets([f, Path(t) / "missing.json"]), {"//a:a", "//b:b"})
+
+    def test_a_shard_that_reaches_80_percent_of_its_limit_writes_the_warning_to_the_summary(self):
+        import time
+        sh = {"proofs": [{"ws": "rattle", "labels": ["//a:a", "//b:b"], "seconds": 10, "limit": 0.01}], "tests": []}
+        with tempfile.TemporaryDirectory() as t:
+            summary = Path(t) / "summary.md"
+
+            def slow(cmd, cwd):
+                bep = [c for c in cmd if str(c).startswith("--build_event_json_file=")][0].split("=", 1)[1]
+                Path(bep).write_text('{"id":{"targetCompleted":{"label":"//a:a"}}}\n', encoding="utf-8")
+                time.sleep(1.2)
+                return 0
+            with mock.patch.dict(os.environ, {"RUNNER_TEMP": t}):
+                B.run_shard(sh, "proofs", 1, t, runner=slow, free=lambda p: 100.0, summary=str(summary))
+            self.assertTrue(summary.exists(), "no warning was written")
+            text = summary.read_text(encoding="utf-8")
+        self.assertIn("1 of 2 target(s) have a result; 1 are left: `//b:b`", text)
+
+    def test_a_test_that_is_only_built_is_not_done(self):
+        """For tests only `testSummary` is a result; `targetCompleted` comes when the test is built, before it runs."""
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "bep.json"
+            f.write_text('{"id":{"targetCompleted":{"label":"//a:a"}}}\n{"id":{"testSummary":{"label":"//b:b"}}}\n', encoding="utf-8")
+            self.assertEqual(B.finished_targets([f], ("testSummary",)), {"//b:b"})
+            sh = {"tests": [{"ws": "rattle", "labels": ["//a:a", "//b:b"], "seconds": 10, "limit": 0.01}], "proofs": []}
+            summary = Path(t) / "summary.md"
+
+            def slow(cmd, cwd):
+                import time
+                bep = [c for c in cmd if str(c).startswith("--build_event_json_file=")][0].split("=", 1)[1]
+                Path(bep).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+                time.sleep(1.2)
+                return 0
+            with mock.patch.dict(os.environ, {"RUNNER_TEMP": t}):
+                B.run_shard(sh, "tests", 1, t, runner=slow, free=lambda p: 100.0, summary=str(summary))
+            self.assertTrue(summary.exists(), "no warning was written")
+            self.assertIn("1 of 2 target(s) have a result; 1 are left: `//a:a`", summary.read_text(encoding="utf-8"))
+
+    def test_a_shard_that_ends_in_time_says_nothing(self):
+        sh = {"proofs": [{"ws": "rattle", "labels": ["//a:a"], "seconds": 10, "limit": 120}], "tests": []}
+        with tempfile.TemporaryDirectory() as t:
+            summary = Path(t) / "summary.md"
+            with mock.patch.dict(os.environ, {"RUNNER_TEMP": t}):
+                B.run_shard(sh, "proofs", 1, t, runner=lambda c, cwd: 0, free=lambda p: 100.0, summary=str(summary))
+            self.assertFalse(summary.exists())
 
 
 class Shards(unittest.TestCase):
@@ -155,7 +342,7 @@ class Shards(unittest.TestCase):
     def test_the_matrix_has_at_least_one_entry_per_kind(self):
         sh = B.split({"tests": [], "proofs": [], "notes": [], "errors": [], "reason": "", "full": {}}, {})
         for kind in ("tests", "proofs"):
-            self.assertEqual(B.matrix(sh, kind), {"include": [{"index": 1, "of": 1}]})
+            self.assertEqual(B.matrix(sh, kind), {"include": [{"index": 1, "of": 1, "limit": 120}]})
 
     def test_the_summary_names_what_was_left_out(self):
         sh = B.split({"tests": self.labels(40), "proofs": [], "notes": [], "errors": [], "reason": "", "full": {}},
@@ -249,6 +436,21 @@ class Run(unittest.TestCase):
         def never(cmd, cwd):
             raise AssertionError("bazel was called")
         self.assertEqual(B.run_shard({"tests": [], "proofs": []}, "tests", 1, ".", runner=never), 0)
+
+    def test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer(self):
+        """Both jobs always start (the matrix has one entry): the kind without targets passes by saying so, the other runs."""
+        for have, empty in (("proofs", "tests"), ("tests", "proofs")):
+            sel = {"tests": [], "proofs": [], "notes": [], "errors": [], "reason": "", "full": {}}
+            sel[have] = [("rattle", f"//p{i}:t") for i in range(3)]
+            sh = B.split(sel, {})
+            for kind in ("tests", "proofs"):
+                self.assertEqual(B.matrix(sh, kind), {"include": [{"index": 1, "of": 1, "limit": 120}]}, kind)
+            calls = []
+            with tempfile.TemporaryDirectory() as t:
+                self.assertEqual(B.run_shard(sh, empty, 1, t, runner=lambda c, cwd: calls.append(c) or 1, free=lambda p: 100.0), 0)
+                self.assertEqual(calls, [], f"no {empty} target: bazel must not be called")
+                B.run_shard(sh, have, 1, t, runner=lambda c, cwd: calls.append(c) or 0, free=lambda p: 100.0)
+                self.assertTrue(calls, f"the {have} must run")
 
     def test_a_shard_that_the_file_does_not_have_is_a_failure(self):
         sh = {"tests": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}], "proofs": []}

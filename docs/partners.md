@@ -13,6 +13,26 @@ The run of this table: preview 1 (the package repacked as `.tar.xz`), Bob only a
 
 "Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether the two products of one target have the same SHA-256. The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
 
+## The projects
+
+| project | what it does | how it is checked |
+|---|---|---|
+| [Bob](https://github.com/Bndrwe/bob) | A 3D modeling, lighting and rendering engine for AI agents | Proved in part: its `BUILD.bazel` says that `//:bob_proved` proves every operator, index and float operation in `src/` safe, and the contracts of its `kernel`. The release binary `//:bob` is built with the proofs skipped |
+
+"Proved" means that AnTT checks a stated property, and only that property; "tested" means that tests run it; "experiment" means that its author does not offer it for use yet. The words about a project are about the pinned commit.
+
+The [README](../README.md#working-with) also names projects that we work with and that this check does not build. Elsewhere, [rattlebell](https://rattlebell.com) is an independent registry of Rattle packages, not run by this project.
+
+## Ask to be listed
+
+[Open an issue](https://github.com/rattle-foundation/rattle/issues/new/choose) as the author of the project, or with its author's yes written in the issue. Give its name, its address, what it does, whether it is proved, tested or an experiment, the commit to pin and the Bazel targets to build.
+
+A listing is no review and no recommendation. Nobody here has audited a listed project, and a build that passes says that it builds, not that it is correct or safe. The author can ask to be taken off at any time.
+
+## We use this in earnest
+
+Nobody is listed here yet. The [README](../README.md#status) advises against production use today.
+
 ## Repeat it
 
 You need Docker, Python 3.9 or newer, and the package of a release (`rattle-x86_64-linux`, as a `.tar.xz` or a `.tar.gz`):
