@@ -82,8 +82,8 @@ CONTROLS = [
     (CI + "plan.py", '            jobs += ["landing", "macos"]', '            jobs += ["macos"]',
      "test_plan", "test_the_merge_queue_adds_the_landing_gate_and_drops_the_pull_request_tests"),
     # The merge queue runs only the controls that a pull request would.
-    (CI + "plan.py", '        return event == "merge_group" and bool(self.stack_files)', "        return False",
-     "test_plan", "test_the_merge_queue_runs_every_control_when_stack_changed"),
+    (CI + "plan.py", '        return event == "merge_group" and bool(self.stack_files or self.rows_changed)', "        return False",
+     "test_plan", ("test_the_merge_queue_runs_every_control_when_stack_changed", "test_a_change_that_only_adds_a_control_runs_the_controls_of_its_crate")),
     # An unreadable dependency graph no longer selects everything.
     (CI + "plan.py", '        p.full.append("the antt dependency graph could not be read")\n', "        pass\n",
      "test_plan", "test_an_unreadable_graph_selects_everything"),
@@ -128,7 +128,38 @@ CONTROLS = [
      "test_bazel_select", "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so"),
     # --- stack_scope.py
     (CI + "stack_scope.py", "        if folder not in reach and deps & reach:", "        if folder not in reach and deps & changed:",
-     "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),
+     "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls",
+                       "test_extra_crates_run_without_the_crates_built_on_them")),
+    # A folder that a Rust source includes a file from is quiet again: the lsp tests would run on a changed page unseen.
+    (CI + "stack_scope.py", "    return path not in included_files\n", "    return True\n",
+     "test_stack_scope", ("test_a_file_that_a_rust_source_includes_is_never_quiet",)),
+    # A folder in which a control plants a bug is quiet: that control would never run for a change to it.
+    (CI + "stack_scope.py", "or parts[1] in planted_in:", ":",
+     "test_stack_scope", "test_a_folder_that_a_control_plants_a_bug_in_is_never_quiet"),
+    # test.sh may name a folder and the plan still calls it quiet.
+    (CI + "stack_scope.py", '    if re.search(r"(?<![\\w.-])" + re.escape(parts[1]) + r"(?![\\w.-])", test_sh):\n        return False\n', "",
+     "test_stack_scope", "test_a_folder_that_test_sh_names_is_never_quiet"),
+    # A change to the code around the list is taken for a change of rows.
+    (CI + "stack_scope.py", "        if [ast.dump(n) for n in rest_old] != [ast.dump(n) for n in rest_new]:\n            return None\n", "",
+     "test_stack_scope", "test_a_change_to_the_code_around_the_list_runs_everything"),
+    # A row counts as new only when its planted file is new: an altered row is not seen.
+    (CI + "stack_scope.py", "crates = {r[0] for r in rows_new if repr(r) not in seen}", "crates = {r[0] for r in rows_new if r[1] not in {q[1] for q in rows_old}}",
+     "test_stack_scope", "test_an_altered_row_names_its_crate"),
+    # A row of a crate that test.sh does not build is accepted.
+    (CI + "stack_scope.py", "    return crates if crates <= set(folders) else None\n", "    return crates\n",
+     "test_stack_scope", "test_a_row_of_a_folder_that_test_sh_does_not_build_runs_everything"),
+    # The merge queue takes a rows-only change of controls.py for a small one.
+    (CI + "plan.py", "bool(self.stack_files or self.rows_changed)", "bool(self.stack_files)",
+     "test_plan", "test_a_change_that_only_adds_a_control_runs_the_controls_of_its_crate"),
+    # The night runs the controls of a list of crates, not of every crate.
+    (".github/workflows/nightly.yml", '        run: python3 -B stack/controls.py --shard "$PART/$PARTS"\n', '        run: python3 -B stack/controls.py --shard "$PART/$PARTS" log\n',
+     "test_stack_scope", "test_the_night_runs_every_planted_bug_of_stack"),
+    # The report of the night does not wait for the planted bugs.
+    (".github/workflows/nightly.yml", "proofs, stack-plan, stack-controls, lean]", "proofs, lean]",
+     "test_stack_scope", "test_a_red_part_makes_the_night_red"),
+    # A folder becomes quiet by itself, without being named in QUIET.
+    (CI + "stack_scope.py", "parts[1] not in QUIET or ", "",
+     "test_stack_scope", "test_a_new_folder_is_not_quiet_by_itself"),
     # controls.py is run, not read.
     (CI + "stack_scope.py", "            return ast.literal_eval(node.value)\n",
      "            ns = {\"__name__\": \"x\", \"__file__\": str(path)}\n            exec(Path(path).read_text(encoding=\"utf-8\"), ns)\n            return ns[\"CONTROLS\"]\n",
@@ -476,7 +507,12 @@ CONTROLS = [
      "test_bazel_select", "test_a_verdict_that_reaches_less_than_a_third_of_the_packages_is_not_heavy"),
     # A large workspace takes every shard, and the targets of the small ones are left out.
     (CI + "bazel_select.py", "min(room - later, math.ceil(total / budget))", "min(room, math.ceil(total / budget))",
-     "test_bazel_select", "test_a_large_workspace_leaves_a_shard_for_each_small_one"),
+     "test_bazel_select", ("test_a_large_workspace_leaves_a_shard_for_each_small_one",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
+    # Only Rattle keeps shards back for the workspaces after it: one in the middle takes them, and the last is left out.
+    (CI + "bazel_select.py", "min(room - later, math.ceil(total / budget))",
+     "min(room - later if ws == reach.RATTLE else room, math.ceil(total / budget))",
+     "test_bazel_select", "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last"),
     # The heavy shard is not counted in the cap of the shards.
     (CI + "bazel_select.py", "max(0, cap_kind - len(first))", "cap_kind",
      "test_bazel_select", "test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first"),
@@ -576,12 +612,14 @@ CONTROLS = [
      "test_bazel_select", "test_no_clean_while_the_disk_is_roomy_and_a_failure_does_not_stop_the_next_package"),
     # What does not fit a shard is dropped without a word.
     (CI + "bazel_select.py", "            else:\n                left.append((ws, l))\n", "            else:\n                pass\n",
-     "test_bazel_select", ("test_the_summary_names_what_was_left_out", "test_what_does_not_fit_is_left_out_and_never_dropped_silently")),
+     "test_bazel_select", ("test_the_summary_names_what_was_left_out", "test_what_does_not_fit_is_left_out_and_never_dropped_silently",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
     # A target that was never timed is free, so one shard takes everything.
     (CI + "bazel_select.py", '    return float(timings.get("defaults", {}).get(kind, DEFAULT_SECONDS[kind]))', "    return 0.0",
      "test_bazel_select", ("test_a_target_that_was_never_timed_is_not_free", "test_the_longest_measured_prefix_wins",
                            "test_what_does_not_fit_is_left_out_and_never_dropped_silently", "test_the_summary_names_what_was_left_out",
-                           "test_a_large_workspace_leaves_a_shard_for_each_small_one")),
+                           "test_a_large_workspace_leaves_a_shard_for_each_small_one",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
     # The proofs of the compiler are run as plain tests.
     (CI + "bazel_select.py", "                tests += [(ws, l) for l in labels if l not in proved]", "                tests += [(ws, l) for l in labels]",
      "test_bazel_select", ("test_the_members_of_the_proved_set_are_proofs_not_tests", "test_a_change_to_a_build_input_selects_everything",
@@ -595,14 +633,17 @@ CONTROLS = [
      "test_bazel_select", "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer"),
     # A path that git quotes (non-ASCII) is in no workspace, so its tests are not selected.
     (CI + "bazel_select.py", '"--name-only", "-z", "--no-renames", base, head]', '"--name-only", "--no-renames", base, head]',
-     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything")),
+     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything",
+                           "test_a_change_that_also_edits_a_bzl_file_skips_no_file", "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so")),
     (CI + "bazel_select.py", '["git", "ls-files", "-z"]', '["git", "ls-files"]',
      "test_bazel_select", ("test_a_file_in_a_package_with_a_non_ascii_name_reaches_that_package", "test_a_changed_file_with_a_non_ascii_name_reaches_its_tests",
                            "test_select_asks_the_graph_and_hands_the_heavy_ones_on", "test_the_members_of_the_proved_set_are_proofs_not_tests",
                            "test_a_change_to_the_compiler_also_builds_the_verdicts", "test_a_change_to_a_leaf_reaches_only_its_own_tests",
                            "test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it", "test_a_full_run_selects_everything_and_says_why",
                            "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer", "test_a_change_to_a_build_input_selects_everything",
-                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so")),
+                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so",
+                           "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
+                           "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached")),
     # --- no_secrets.py: a name that git quotes is skipped
     (".github/scripts/no_secrets.py", "                name = name[1:-1]\n", "                pass\n",
      "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read",
@@ -850,9 +891,87 @@ CONTROLS = [
     # A link that loops is taken for a link that ends.
     ('tools/ci/unread.py', '            steps.add("\\0loop")', '            pass',
      'test_unread', 'test_a_link_that_loops_is_in_doubt'),
+    # a night that gives way only above the limit
+    (CI + "free_night.py", "return count is not None and count >= limit", "return count is not None and count > limit",
+     "test_free_night", ("test_the_night_gives_way_at_the_limit_and_not_below",)),
+    # every shard of every night gets the same seeds
+    (CI + "free_night.py", "return (day * SHARDS + shard) * STRIDE", "return (day * SHARDS) * STRIDE",
+     "test_free_night", "test_each_date_and_shard_has_a_range_of_its_own"),
+    # the night's own runs count as a queue
+    (CI + "free_night.py", 'if not str(p).endswith(tuple("/" + f for f in own))', "if True",
+     "test_free_night", "test_the_nights_own_runs_do_not_count"),
+    # a draft is taken for the release
+    (CI + "free_night.py", 'done = [r for r in releases if not r.get("draft") and r.get("published_at")]',
+     'done = [r for r in releases if r.get("published_at")]', "test_free_night",
+     "test_the_newest_published_release_wins_and_a_draft_is_never_taken"),
+    # a package that does not match its sum is installed
+    (CI + "free_night.py", "    if got != sha256:", "    if False:", "test_free_night", "test_a_package_is_checked_against_its_sum_and_unpacked"),
+    # an archive may leave its folder
+    (CI + "free_night.py", ' or ".." in name.split("/")', "", "test_free_night", "test_names_that_leave_the_folder_are_refused"),
+    # no -O3 build at all
+    (CI + "free_night.py", '"--o3-every", str(O3_EVERY)', '"--o3-every", "0"', "test_free_night", "test_every_fourth_program_is_built_with_o3"),
+    # a shard that compared nothing is green
+    (CI + "free_night.py", "    if not compared(result):\n", "    if False:\n", "test_free_night", "test_a_run_that_compared_nothing_is_not_green"),
+    # an untrusted chunk hides a difference
+    (CI + "free_night.py", "    return 1 if 1 in (a, b) else max(a, b)", "    return max(a, b)", "test_free_night",
+     "test_a_difference_stays_red_among_chunks_that_were_only_untrusted"),
+    # a program that rustc refused turns the night red every night
+    (CI + "free_night.py", "        if status == 2 and compared_in(got) and", "        if False and", "test_free_night",
+     "test_a_program_that_rustc_refuses_is_told_and_not_red_but_a_slow_build_is"),
+    # the folders are kept in the order of their names as text: seed-10 before seed-2
+    (CI + "free_night.py", 'key=lambda p: int(p.name.split("-")[1]))', "key=lambda p: p.name)", "test_free_night",
+     "test_a_fault_that_hits_every_program_keeps_only_the_first_few"),
+    # the queue is never asked while the shard runs
+    (CI + "free_night.py", "        if queue is not None and result[\"chunks\"]", "        if False and result[\"chunks\"]", "test_free_night",
+     "test_a_long_queue_stops_the_shard_politely_and_it_is_green"),
+    # a difference does not make the night red
+    (CI + "free_night.py", 'or kinds["differs"] > 0 or kinds["crashed"] > 0', 'or kinds["crashed"] > 0', "test_free_night",
+     "test_a_difference_is_red_and_says_how_to_repeat_it"),
+    # a fourth Windows job
+    (".github/workflows/nightly-fuzz.yml", "index: [12, 13, 14]", "index: [12, 13, 14, 15]", "test_free_night",
+     "test_it_has_at_most_12_jobs_on_linux_and_3_on_windows_and_one_hour_each"),
+    # the queue and release job also starts on a pull request
+    (".github/workflows/nightly-fuzz.yml", "    name: the queue and the release\n    if: ${{ github.event_name != 'pull_request' }}\n",
+     "    name: the queue and the release\n", "test_free_night", "test_nothing_but_the_selftest_starts_on_a_pull_request_and_it_takes_five_minutes"),
+    # --- the nights on free runners: free_night.py, the two workflows, tools/packages
+    # the part jobs get a token
+    (".github/workflows/nightly-packages.yml", "    timeout-minutes: 120\n    permissions: {}\n",
+     "    timeout-minutes: 120\n    permissions:\n      contents: read\n", "test_free_packages",
+     "test_foreign_code_runs_only_in_the_part_jobs_and_they_hold_no_permission_no_token_and_no_artifact_of_another_run"),
+    # a package that passed is not noticed when it fails
+    ("tools/packages/weekly.py", 'if old and old["verdict"] == "ok" and row["verdict"] != "ok"', 'if old and old["verdict"] != "ok" and row["verdict"] != "ok"',
+     "test_weekly", ("test_only_a_package_that_passed_and_does_not_now_newly_fails",
+                     "test_a_name_with_an_underscore_stays_as_it_is_and_a_hash_failure_says_so")),
+    # text of a package can mention somebody
+    ("tools/packages/weekly.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
+     "test_text_from_a_package_cannot_make_markup_or_a_mention"),
+    # a shard that died is not noticed
+    ("tools/packages/weekly.py", 'and e["name"] not in have)', 'and e["name"] in have)', "test_weekly",
+     ("test_a_package_without_a_row_is_found", "test_the_command_says_one_when_a_shard_is_missing")),
+    # the name of a requirement is used as a path and as an address without a look at it
+    ("tools/packages/crater.py", "            if not isinstance(dep, str) or not NAME.fullmatch(dep):", "            if False:", "test_crater",
+     "test_a_requirement_that_is_not_a_name_is_unmet_and_nothing_is_asked_or_written_for_it"),
+    # --- model_declaration.py: the label of the field and the line that a refusal shows
+    # only the label `Model(s):` is read, so a box with `Model:` is taken for one that is not ticked
+    (".github/scripts/model_declaration.py", 'Models?(?:\\(s\\))?\\s*\\**\\s*:', 'Model\\(s\\)\\s*\\**\\s*:',
+     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read")),
+    # a label in capitals is not read
+    (".github/scripts/model_declaration.py", "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\", re.I)",
+     "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\")",
+     "test_model_declaration", "test_every_form_of_the_label_is_read"),
+    # the refusal shows an example and not the models of the commits
+    (".github/scripts/model_declaration.py", 'named = ", ".join(dict.fromkeys(models)) or EXAMPLE.split(" or ")[0]',
+     'named = EXAMPLE.split(" or ")[0]', "test_model_declaration",
+     ("test_a_ticked_box_with_no_label_is_refused_and_shows_the_line", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy")),
+    # a declaration that is refused does not come with the line to write
+    (".github/scripts/model_declaration.py", "    return found + ([hint(models)] if found else [])", "    return found",
+     "test_model_declaration", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy"),
+    # the parts overlap or leave packages out
+    ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
+     "test_shards_are_every_package_exactly_once"),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
 
 
 
@@ -883,7 +1002,7 @@ def run(control):
                 shutil.copy2(src, dst)
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
-        where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
+        where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
