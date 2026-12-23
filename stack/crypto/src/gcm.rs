@@ -59,6 +59,41 @@ impl<C: BlockCipher> Gcm<C> {
         let h = aes.encrypt_block(&[0u8; 16]);
         Gcm { aes, h }
     }
+
+    /// XORs the keystream `E(nonce || 2), E(nonce || 3), ...` into `data`, 4 blocks at a time.
+    fn apply_keystream(&self, nonce: &[u8; NONCE_LEN], data: &mut [u8]) {
+        let mut counter = 2u32;
+        let mut i = 0usize;
+        while i < data.len() {
+            let blocks = counter_blocks(nonce, counter);
+            let stream = self.aes.encrypt_blocks(&blocks);
+            let mut k = 0usize;
+            while k < 64 && i + k < data.len() {
+                data[i + k] ^= stream[k];
+                k += 1;
+            }
+            counter = counter.wrapping_add(4);
+            i += 64;
+        }
+    }
+}
+
+/// The counter block of the nonce and a counter: `nonce || counter`, the counter as 4 big-endian bytes.
+fn counter_block(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 16] {
+    let mut block = [0u8; 16];
+    block[..NONCE_LEN].copy_from_slice(nonce);
+    block[NONCE_LEN..].copy_from_slice(&counter.to_be_bytes());
+    block
+}
+
+/// The counter blocks of four counters in a row, which wrap at 2^32 (`inc32`, section 6.2).
+fn counter_blocks(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 64] {
+    let mut blocks = [0u8; 64];
+    blocks[..16].copy_from_slice(&counter_block(nonce, counter));
+    blocks[16..32].copy_from_slice(&counter_block(nonce, counter.wrapping_add(1)));
+    blocks[32..48].copy_from_slice(&counter_block(nonce, counter.wrapping_add(2)));
+    blocks[48..].copy_from_slice(&counter_block(nonce, counter.wrapping_add(3)));
+    blocks
 }
 // END gcm/src/gcm.rt
 
@@ -82,24 +117,6 @@ impl<C: BlockCipher> Gcm<C> {
             return Err(Error::TooLong);
         }
         Ok(())
-    }
-
-    /// XORs the keystream `E(nonce || 2), E(nonce || 3), ...` into `data`, 4 blocks at a time.
-    fn apply_keystream(&self, nonce: &[u8; NONCE_LEN], data: &mut [u8]) {
-        let mut counter = 2u32;
-        for chunk in data.chunks_mut(64) {
-            let mut blocks = [0u8; 64];
-            for slot in 0..4 {
-                let block = &mut blocks[16 * slot..16 * slot + 16];
-                block[..NONCE_LEN].copy_from_slice(nonce);
-                block[NONCE_LEN..].copy_from_slice(&counter.to_be_bytes());
-                counter = counter.wrapping_add(1);
-            }
-            let stream = self.aes.encrypt_blocks(&blocks);
-            for (d, s) in chunk.iter_mut().zip(stream.iter()) {
-                *d ^= s;
-            }
-        }
     }
 
     /// The tag over the additional data and the ciphertext (section 7.1).

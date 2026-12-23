@@ -5594,7 +5594,7 @@ CONTROLS = [
      "if !ct::eq(&expected, given) {", "if !ct::eq(&expected[..15], &given[..15]) {",
      ("the_whole_tag_is_compared_and_a_short_message_is_too_short", "every_single_flipped_bit_of_the_tag_ciphertext_additional_data_nonce_and_key_is_refused", "wycheproof_aes_gcm_valid_cases_are_accepted_and_invalid_ones_refused")),
     ("crypto", "crypto/src/gcm.rs",
-     "counter = counter.wrapping_add(1);", "counter = (counter & !0xff) | (counter.wrapping_add(1) & 0xff);",
+     "counter = counter.wrapping_add(4);", "counter = (counter & !0xff) | (counter.wrapping_add(4) & 0xff);",
      "the_counter_goes_on_past_255_blocks_and_every_block_gets_its_own"),
     ("crypto", "crypto/src/gcm.rs",
      "let mut counter = 2u32;", "let mut counter = 1u32;",
