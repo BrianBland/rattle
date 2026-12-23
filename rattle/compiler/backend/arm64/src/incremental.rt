@@ -618,7 +618,11 @@ fn ensure_opt_slot<T: Drop>(v: &mut Vec<Option<T>>, idx: usize) {
 /// Convert a hand-written runtime `CodeBuf` (which references only `KIND_RUNTIME` and
 /// optionally one function, `function_ccid`) into a `CachedCode`.
 #[partial]
-fn encode_runtime_buf(buf: &CodeBuf, function_ccid: u32) -> CachedCode {
+pub(crate) fn encode_runtime_buf(buf: &CodeBuf, function_ccid: u32) -> Result<CachedCode, String> {
+    // A routine whose branches did not resolve is no code to link, whichever way it is built.
+    if let Some(why) = buf.failure() {
+        return Err(String::from(why));
+    }
     let bytes = words_to_le_bytes(&buf.words);
     let mut fixups = Vec::with_capacity(buf.fixups.len());
     let mut i: usize = 0;
@@ -637,16 +641,20 @@ fn encode_runtime_buf(buf: &CodeBuf, function_ccid: u32) -> CachedCode {
         }
         i = i.wrapping_add(1);
     }
-    CachedCode {
+    Ok(CachedCode {
         bytes,
         fixups,
         extra_deps: Vec::new(),
-    }
+    })
 }
 
 /// Convert a syscall or foreign adapter `CodeBuf` (which references only `KIND_RUNTIME`).
 #[partial]
-fn encode_plain_stub(buf: &CodeBuf) -> CachedCode {
+pub(crate) fn encode_plain_stub(buf: &CodeBuf) -> Result<CachedCode, String> {
+    // A routine whose branches did not resolve is no code to link, whichever way it is built.
+    if let Some(why) = buf.failure() {
+        return Err(String::from(why));
+    }
     let bytes = words_to_le_bytes(&buf.words);
     let mut fixups = Vec::with_capacity(buf.fixups.len());
     let mut i: usize = 0;
@@ -660,11 +668,11 @@ fn encode_plain_stub(buf: &CodeBuf) -> CachedCode {
         }
         i = i.wrapping_add(1);
     }
-    CachedCode {
+    Ok(CachedCode {
         bytes,
         fixups,
         extra_deps: Vec::new(),
-    }
+    })
 }
 
 #[partial]
@@ -1758,15 +1766,15 @@ impl Arm64Incremental {
                             runtime::emit_start(dummy_main_key, false)
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
+                        ephemeral_code.push(encode_runtime_buf(&buf, main_ccid)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_PANIC {
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&runtime::emit_panic()));
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_panic())?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_OVERFLOW {
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&runtime::emit_overflow()));
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_overflow())?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_MAP_PAGES {
                         let buf = if is_linux {
@@ -1775,7 +1783,7 @@ impl Arm64Incremental {
                             runtime::emit_map_pages()
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_UNMAP_PAGES {
                         let buf = if is_linux {
@@ -1784,7 +1792,7 @@ impl Arm64Incremental {
                             runtime::emit_unmap_pages()
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_REMAP_PAGES {
                         let buf = if is_linux {
@@ -1793,7 +1801,7 @@ impl Arm64Incremental {
                             runtime::emit_remap_pages()
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_WAIT {
                         let buf = if is_linux {
@@ -1802,7 +1810,7 @@ impl Arm64Incremental {
                             runtime::emit_wait()
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_WAKE {
                         let buf = if is_linux {
@@ -1811,7 +1819,7 @@ impl Arm64Incremental {
                             runtime::emit_wake()
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_SPAWN {
                         spawn_idx = Some(code_items.len());
@@ -1821,7 +1829,7 @@ impl Arm64Incremental {
                             runtime::emit_spawn(false)
                         };
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&buf));
+                        ephemeral_code.push(encode_plain_stub(&buf)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_SETTINGS {
                         bss_items.push((target, 4208, 16));
@@ -1831,7 +1839,7 @@ impl Arm64Incremental {
                         bss_items.push((target, 48, 8));
                     } else if rt_id == RT_ENTER {
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&runtime::emit_enter(is_linux)));
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_enter(is_linux))?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_THREAD_END {
                         let mut destroy: Option<ItemKey> = None;
@@ -1843,7 +1851,7 @@ impl Arm64Incremental {
                         }
                         let buf = runtime::emit_thread_end(destroy, is_linux);
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_runtime_buf(&buf, destroy_ccid));
+                        ephemeral_code.push(encode_runtime_buf(&buf, destroy_ccid)?);
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_LOCALS_KEY {
                         bss_items.push((target, 8, 8));
@@ -1861,7 +1869,7 @@ impl Arm64Incremental {
                             runtime::emit_syscall(name.as_str())
                         };
                         if let Some(slot) = self.syscall_cache.get_mut(csid as usize) {
-                            *slot = Some(encode_plain_stub(&buf));
+                            *slot = Some(encode_plain_stub(&buf)?);
                         }
                     }
                     code_items.push((target, CodeSource::CachedSyscall(csid)));
@@ -1888,7 +1896,7 @@ impl Arm64Incremental {
                             let buf = runtime::emit_export_trampoline(
                                 crossing, dummy_main_key, &mut types, is_linux, short_branches,
                             )?;
-                            self.adapter_cache.insert(cache_key, encode_runtime_buf(&buf, ccid));
+                            self.adapter_cache.insert(cache_key, encode_runtime_buf(&buf, ccid)?);
                         }
                         work.enqueue(CanonTarget::Function(ccid));
                         work.enqueue(CanonTarget::Runtime(RT_ENTER));
@@ -1955,7 +1963,7 @@ impl Arm64Incremental {
                     if !self.adapter_cache.contains_key(&cache_key) {
                         let buf =
                             runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?;
-                        self.adapter_cache.insert(cache_key, encode_plain_stub(&buf));
+                        self.adapter_cache.insert(cache_key, encode_plain_stub(&buf)?);
                     }
                     code_items.push((target, CodeSource::CachedAdapter(adapter_bits, got_slot)));
                 }
@@ -1972,7 +1980,7 @@ impl Arm64Incremental {
                 } else {
                     runtime::emit_start(dummy_main_key, has_callbacks)
                 };
-                ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
+                ephemeral_code.push(encode_runtime_buf(&buf, main_ccid)?);
                 if let Some(slot) = code_items.get_mut(idx) {
                     slot.1 = CodeSource::Ephemeral(eidx);
                 }
@@ -1984,7 +1992,7 @@ impl Arm64Incremental {
                 } else {
                     runtime::emit_spawn(has_callbacks)
                 };
-                ephemeral_code.push(encode_plain_stub(&buf));
+                ephemeral_code.push(encode_plain_stub(&buf)?);
                 if let Some(slot) = code_items.get_mut(idx) {
                     slot.1 = CodeSource::Ephemeral(eidx);
                 }
