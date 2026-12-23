@@ -958,3 +958,5 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}
   - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "Ignore document notifications after shutdown"}
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
+  - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "`front` passes `--lossy-casts`, since `build --unproved` keeps the low bits of each `as` and the steps do so only when told"}
+  - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "The steps give the executable of `build --unproved --baseline` only with `--lossy-casts` for each crate"}
