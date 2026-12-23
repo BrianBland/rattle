@@ -618,10 +618,12 @@ class Layout(Base):
         self.assertEqual(data["functions"]["built"], 2)
 
     def test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder(self):
-        write(self.tmp / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
-        write(self.tmp / "util" / "src" / "lib.rs", "pub union U { a: u32 }\n")
-        folder = self.project({"src/lib.rs": "pub fn go() -> u32 { 1 }\n"}, CARGO + '[dependencies]\nutil = { path = "../util" }\n')
-        code, data, _ = self.try_(folder, json_out=True)
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["demo"]\n')  # a dependency outside the workspace is not read
+        write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+        write(self.tmp / "ws" / "util" / "src" / "lib.rs", "pub union U { a: u32 }\n")
+        write(self.tmp / "ws" / "demo" / "Cargo.toml", CARGO + '[dependencies]\nutil = { path = "../util" }\n')
+        write(self.tmp / "ws" / "demo" / "src" / "lib.rs", "pub fn go() -> u32 { 1 }\n")
+        code, data, _ = self.try_(self.tmp / "ws" / "demo", json_out=True)
         self.assertEqual(data["causes"][0]["example"]["file"], "../util/src/lib.rs")
 
     def test_a_package_of_a_workspace_can_be_named(self):
