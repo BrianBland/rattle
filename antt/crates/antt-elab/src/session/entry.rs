@@ -4540,7 +4540,12 @@ impl<'t> Entry<'t> {
         }
         // (what the entry passes on whole is not among its items: C104)
         let passes = exports.modules_passed_on_whole();
-        let rests_on = super::rests::with_what_is_passed_on_whole(&self.imported, &self.module, rests_on, &passes);
+        let rests_on = super::rests::with_what_is_passed_on_whole(
+            &self.imported,
+            &self.module,
+            rests_on,
+            &passes,
+        );
         super::audit_what_came_on_trust(&self.admit.globals, &self.admit.table);
         let (all, from) = (&self.admit.decls, &self.reports_from);
         let upto = from.iter().skip(1).copied().chain([all.len()]);

@@ -1958,10 +1958,7 @@ fn a_false_goal_is_refuted_at_values_that_the_kernel_has_checked() {
         ),
         ("(c : Color) → code c < 2", "`c` = `blue`"),
         ("(c : Below) → c.n ≤ 3", "`c.n` = `4`"),
-        (
-            "(f : ℕ → ℕ) (a b : ℕ) → f a ≡ f b → a ≡ b",
-            "Take `a` = ",
-        ),
+        ("(f : ℕ → ℕ) (a b : ℕ) → f a ≡ f b → a ≡ b", "Take `a` = "),
         (
             "(x y : ℕ) → evenb x ≡ evenb y",
             "since `evenb x ≡ evenb y` does not hold",
@@ -3875,7 +3872,10 @@ long {name} k = grind_qf arith
     assert_eq!((left("tried"), left("asked")), (None, None));
     // (a print that is cut is still shown computed in the message)
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains(&format!("since `k ≤ {name} k` does not hold")), "{said}");
+    assert!(
+        said.contains(&format!("since `k ≤ {name} k` does not hold")),
+        "{said}"
+    );
 }
 
 /// To compare the 24 functions takes 100,000 steps. `needed` rests on a pair that is far from the goal.

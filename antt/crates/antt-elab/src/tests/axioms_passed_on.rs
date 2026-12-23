@@ -53,7 +53,10 @@ const TRAVELS: &[Travel] = &[
     },
     Travel {
         way: "a facade of a facade",
-        more: &[("Mid", "pub use Low as L\n"), ("Face", "pub use Mid as M\n")],
+        more: &[
+            ("Mid", "pub use Low as L\n"),
+            ("Face", "pub use Mid as M\n"),
+        ],
         expect: &["Low.a", "Low.Sub.s"],
     },
     Travel {
@@ -82,16 +85,29 @@ const TRAVELS: &[Travel] = &[
     },
     Travel {
         way: "no axiom (control: a facade of a free module says none)",
-        more: &[("Free", "pub data U : Type 0 where\n  u : U\n"), ("Face", "pub use Free as F\n")],
+        more: &[
+            ("Free", "pub data U : Type 0 where\n  u : U\n"),
+            ("Face", "pub use Free as F\n"),
+        ],
         expect: &[],
     },
 ];
 
 /// How a check is asked: nothing is accepted, so that a verdict shows what a list holds.
-fn run(texts: &[(&str, String)], roots: &[&str], cache: Option<&std::path::Path>) -> LibraryChecked {
-    let map: Map<String, String> = texts.iter().map(|(n, s)| (n.to_string(), s.clone())).collect();
+fn run(
+    texts: &[(&str, String)],
+    roots: &[&str],
+    cache: Option<&std::path::Path>,
+) -> LibraryChecked {
+    let map: Map<String, String> = texts
+        .iter()
+        .map(|(n, s)| (n.to_string(), s.clone()))
+        .collect();
     let roots: Vec<String> = roots.iter().map(|r| r.to_string()).collect();
-    let cache = cache.map(|dir| Cache { dir: dir.to_path_buf(), threads: 0 });
+    let cache = cache.map(|dir| Cache {
+        dir: dir.to_path_buf(),
+        threads: 0,
+    });
     antt_terms::with_large_stack(move |stack| {
         let opts = CheckOptions {
             axioms: AcceptedAxioms::Only(Vec::new()),
@@ -119,11 +135,17 @@ fn names(list: &[crate::session::RestedOn]) -> Vec<String> {
 fn holds(listed: &[String], expect: &[&str], what: &str) {
     for axiom in expect {
         if !listed.iter().any(|l| l == axiom) {
-            FAULTS.with(|f| f.borrow_mut().push(format!("{what}: {axiom} is not listed in {listed:?}")));
+            FAULTS.with(|f| {
+                f.borrow_mut()
+                    .push(format!("{what}: {axiom} is not listed in {listed:?}"))
+            });
         }
     }
     if expect.is_empty() && !listed.is_empty() {
-        FAULTS.with(|f| f.borrow_mut().push(format!("{what}: {listed:?} is listed where none is")));
+        FAULTS.with(|f| {
+            f.borrow_mut()
+                .push(format!("{what}: {listed:?} is listed where none is"))
+        });
     }
 }
 
@@ -149,30 +171,73 @@ fn each_way_that_a_name_travels_lists_its_axioms_in_each_verdict() {
         let fresh = run(&all, &["Face", "Low.Sub"], Some(&room.0));
         let face = fresh.module("Face").expect("reported");
         for m in &fresh.modules {
-            let first = m.stopped.iter().chain(m.decls.iter().flat_map(|d| &d.errors)).next();
-            says(first.is_none(), format!("{}: {} is refused: {:?}", who("the texts"), m.name, first.map(|e| e.words().into_owned())));
+            let first = m
+                .stopped
+                .iter()
+                .chain(m.decls.iter().flat_map(|d| &d.errors))
+                .next();
+            says(
+                first.is_none(),
+                format!(
+                    "{}: {} is refused: {:?}",
+                    who("the texts"),
+                    m.name,
+                    first.map(|e| e.words().into_owned())
+                ),
+            );
         }
         holds(&names(&face.rests_on), travel.expect, &who("fresh"));
         match travel.expect.is_empty() {
             true => says(face.verdict() == Verdict::Accepted, who("fresh verdict")),
             false => {
-                says(face.verdict() == Verdict::RejectedUser, format!("{}: {:?}", who("fresh verdict"), face.verdict()));
+                says(
+                    face.verdict() == Verdict::RejectedUser,
+                    format!("{}: {:?}", who("fresh verdict"), face.verdict()),
+                );
                 let said = crate::report::axioms_not_accepted_among(&fresh.modules).join("\n");
                 for axiom in travel.expect {
-                    says(said.contains(axiom), format!("{}: {axiom} in {said}", who("the words")));
+                    says(
+                        said.contains(axiom),
+                        format!("{}: {axiom} in {said}", who("the words")),
+                    );
                 }
             }
         }
         // the same, over the files that it wrote
         let again = run(&all, &["Face", "Low.Sub"], Some(&room.0));
         let face = again.module("Face").expect("reported");
-        let seen: Vec<String> = again.modules.iter().map(|m| format!("{} from its file: {}", m.name, m.origin.taken_from_its_file().is_some())).collect();
+        let seen: Vec<String> = again
+            .modules
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} from its file: {}",
+                    m.name,
+                    m.origin.taken_from_its_file().is_some()
+                )
+            })
+            .collect();
 
-        says(face.origin.taken_from_its_file().is_some(), who("it is taken from its file"));
-        holds(&names(&face.rests_on), travel.expect, &format!("{} {seen:?}", who("from its file")));
-        says((face.verdict() == Verdict::Accepted) == travel.expect.is_empty(), who("verdict from its file"));
+        says(
+            face.origin.taken_from_its_file().is_some(),
+            who("it is taken from its file"),
+        );
+        holds(
+            &names(&face.rests_on),
+            travel.expect,
+            &format!("{} {seen:?}", who("from its file")),
+        );
+        says(
+            (face.verdict() == Verdict::Accepted) == travel.expect.is_empty(),
+            who("verdict from its file"),
+        );
         // a file alone, over modules of a host
-        let face_text = travel.more.iter().find(|m| m.0 == "Face").expect("a face").1;
+        let face_text = travel
+            .more
+            .iter()
+            .find(|m| m.0 == "Face")
+            .expect("a face")
+            .1;
         let others = all.iter().filter(|(n, _)| *n != "Face");
         let map: Map<String, String> = others.map(|(n, s)| (n.to_string(), s.clone())).collect();
         let checked = antt_terms::with_large_stack(move |stack| {
@@ -183,14 +248,31 @@ fn each_way_that_a_name_travels_lists_its_axioms_in_each_verdict() {
             check_with(face_text, "Face", &mut MemoryModules(map), opts)
         });
         // (a file opens what its imports reach: a child that nothing names is not among them)
-        let reached: Vec<&str> = travel.expect.iter().copied().filter(|a| !a.starts_with("Low.Sub.")).collect();
+        let reached: Vec<&str> = travel
+            .expect
+            .iter()
+            .copied()
+            .filter(|a| !a.starts_with("Low.Sub."))
+            .collect();
         if !reached.is_empty() || travel.expect.is_empty() {
-            holds(&names(&checked.axioms_rested_on()), &reached, &who("a file"));
-            says((checked.verdict() == Verdict::Accepted) == travel.expect.is_empty(), who("file verdict"));
+            holds(
+                &names(&checked.axioms_rested_on()),
+                &reached,
+                &who("a file"),
+            );
+            says(
+                (checked.verdict() == Verdict::Accepted) == travel.expect.is_empty(),
+                who("file verdict"),
+            );
         }
     }
     let faults = FAULTS.with(|f| f.take());
-    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
 
 /// Today's behavior, pinned: C104 is narrowed, not closed. A project that only passes a library on (`pub use FacC as X`), where `FacC` has a child `C` that passes `Low` on and `Low` holds an axiom, is accepted and lists none. `C` is never opened in that run, so no report is there to close over. When this is mended, this test fails: change it to expect `Low.bad`.
