@@ -43,7 +43,9 @@ CONTROLS = [
      "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
     # --- steps.py: a folder of tests that no job runs is not noticed, as those of cargo-rattle were not
     (CI + "steps.py", "    left = folders - run - set(BY_HAND)\n", "    left = set()\n",
-     "test_steps", "test_a_folder_of_tests_that_nobody_runs_is_found"),
+     "test_steps", ("test_a_folder_of_tests_that_nobody_runs_is_found", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests")),
+    (CI + "steps.py", 'r"test_[\\w-]*\\.py", workflows)', 'r"", workflows)',
+     "test_steps", "test_a_workflow_that_only_names_the_folder_does_not_run_its_tests"),
     # --- gate.py: the one required check
     # A required job that was skipped passes.
     (CI + "gate.py", "        elif job in required and result != PASSED:", "        elif job in required and result == \"failure\":",
