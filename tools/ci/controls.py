@@ -590,7 +590,7 @@ CONTROLS = [
     (".github/workflows/compiler.yml", "branches: [main]", "branches: [none]",
      "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
     # main stores the compiler under the commit, which no pull request ever asks for (or asks for any, with the prefix)
-    (".github/actions/compiler/action.yml", "        key: ${{ steps.key.outputs.key }}", "        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}",
+    (".github/actions/compiler/action.yml", "        path: ${{ runner.temp }}/compiler\n        key: ${{ steps.key.outputs.key }}", "        path: ${{ runner.temp }}/compiler\n        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}",
      "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
     # the stamp does not look at what is in the files
     (CI + "compiler.py", 'h.update(f"{blob} {path}\\n".encode())', 'h.update(f"{path}\\n".encode())',
