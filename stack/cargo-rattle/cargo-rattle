@@ -48,7 +48,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
                                 build the program of a Bazel module, install it into
                                 ROOT/bin; --list shows what is installed
   cargo rattle uninstall NAME   remove a program that install put there
-  cargo rattle toolchain install|link|list|default|show|which|uninstall
+  cargo rattle toolchain install|update|link|list|default|show|which|uninstall
                                 keep several compilers and choose one, as rustup does;
                                 rattle-toolchain.toml pins one for a folder
   cargo rattle fuzz list|run|tmin   fuzz the programs in fuzz/fuzz_targets/, as `cargo fuzz` does
@@ -8908,10 +8908,10 @@ def cmd_init(args):
 
 
 # toolchain: keep several compilers and pick one, as rustup does. A toolchain is
-# the folder that --compiler names: `rattle` and `std/`. No compiler is published
-# yet, so `install` takes an archive (a file or an https:// URL) with its sha256,
-# and `link` takes a folder that you built. Nothing of an archive runs here; it is
-# checked before anything is written, and the folder appears whole or not at all.
+# the folder that --compiler names: `rattle` and `std/`. `install` takes a published
+# version (`0.1.0-preview.2`, `latest`), or an archive (a file or an https:// URL) with
+# its sha256, and `link` takes a folder that you built. Nothing of an archive runs here;
+# it is checked before anything is written, and the folder appears whole or not at all.
 
 TOOLCHAIN_FILE = "rattle-toolchain.toml"  # rustup's is rust-toolchain.toml
 TOOLCHAIN_RECORD = ".rattle-toolchain.json"  # in an installed toolchain: where it is from
@@ -9039,11 +9039,20 @@ def installed_sha256(folder):
     return data["sha256"]
 
 
+def _compiler_exe(folder):
+    """The compiler in a compiler package: `rattle`, or `rattle.exe` on Windows."""
+    for name in (("rattle.exe", "rattle") if IS_WINDOWS else ("rattle",)):
+        if (folder / name).is_file():
+            return folder / name
+    return None
+
+
 def _compiler_problem(folder):
     """Why `folder` is not a compiler package, or None."""
-    if not (folder / "rattle").is_file() or not (folder / "std" / "std.rti").is_file():
+    exe = _compiler_exe(folder)
+    if exe is None or not (folder / "std" / "std.rti").is_file():
         return "it has no `rattle` and `std/std.rti`"
-    if not os.access(folder / "rattle", os.X_OK):
+    if not os.access(exe, os.X_OK):
         return "its `rattle` is not executable"
     return None
 
@@ -9069,7 +9078,9 @@ def active_toolchain(start):
     if not folder.is_dir():
         die("the toolchain %s (%s) is not installed; %s" % (name, why, (
             "`cargo rattle toolchain install` installs what the file names"
-            if pin and pin[2] else "see `cargo rattle toolchain --help`")))
+            if pin and pin[2] else
+            "install it with `cargo rattle toolchain install %s`" % name
+            if _PUBLISHED_VERSION.fullmatch(name) else "see `cargo rattle toolchain --help`")))
     if pin and pin[3] is not None:
         have = installed_sha256(folder)
         if have != pin[3]:
@@ -9079,30 +9090,60 @@ def active_toolchain(start):
     return name, folder, why
 
 
-def _toolchain_download(url, file):
-    """Write what an https:// URL serves to `file`, by the rules of `fetch`."""
+def _toolchain_url_ok(url):
+    """https, or http to this computer: a mirror for tests, named by $RATTLE_SITE or
+    $RATTLE_DOWNLOAD_BASE. Nothing that a server says can lead to an http address: a redirect
+    has to stay on https."""
+    try:
+        parts = urlsplit(url)
+        return parts.scheme == "https" or (parts.scheme == "http"
+                                           and parts.hostname in ("127.0.0.1", "localhost", "::1"))
+    except ValueError:  # such as "https://["
+        return False
+
+
+def _toolchain_stream(url, out, most):
+    """Write what `url` serves to the binary file `out`, at most `most` bytes, by the rules of
+    `fetch`. A download that stops, or is longer than `most`, is a Refusal."""
+    from http.client import HTTPException
     if _offline:
         raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
+    if not _toolchain_url_ok(url):
+        raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url, 80))
     request = urllib.request.Request(url, headers={
         "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     size = 0
     try:
-        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply, \
-                open(file, "wb") as out:
+        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
+            announced = getattr(reply, "headers", {}).get("Content-Length", "")
             while True:
                 part = reply.read(1 << 20)
                 if not part:
+                    if announced.isdigit() and size < int(announced):
+                        raise Refusal("dl-stopped", "%s stopped after %d of %s bytes"
+                                      % (q(url, 80), size, announced))
                     return
                 size += len(part)
-                if size > MOST_TOOLCHAIN_ARCHIVE:
-                    raise Refusal("dl-too-big", "%s has more than %d bytes"
-                                  % (q(url, 80), MOST_TOOLCHAIN_ARCHIVE))
-                out.write(part)
+                if size > most:
+                    raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
+                try:
+                    out.write(part)
+                except OSError as error:
+                    raise Refusal("dl-write", "could not write the download: %s" % error) from None
     except urllib.error.HTTPError as error:
+        error.close()
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
+    except HTTPException as error:  # the server stopped before the end: IncompleteRead
+        raise Refusal("dl-stopped", "%s stopped after %d bytes (%s)"
+                      % (q(url, 80), size, type(error).__name__)) from None
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise Refusal("dl-unreachable", "%s could not be read: %s"
                       % (q(url, 80), getattr(error, "reason", error))) from None
+
+
+def _toolchain_download(url, file, most=None):
+    with open(file, "wb") as out:
+        _toolchain_stream(url, out, MOST_TOOLCHAIN_ARCHIVE if most is None else most)
 
 
 def _toolchain_path_ok(name):
@@ -9131,39 +9172,119 @@ def _windows_device(part):
         re.match(r"(com|lpt)[\u00b9\u00b2\u00b3]", part.split(".")[0].rstrip(" ").lower()))
 
 
+class _Stage:
+    """What an unpacking has seen so far, and the rules for the next entry."""
+
+    def __init__(self, stage):
+        self.stage, self.seen, self.total, self.count = stage, set(), 0, 0
+
+    def charge(self, size):
+        """Count `size` more bytes that will be written; ValueError past the limits."""
+        self.total += size
+        if self.count > MOST_TOOLCHAIN_ENTRIES or self.total > MOST_TOOLCHAIN_UNPACKED:
+            raise ValueError("it has more than %d entries or %d bytes"
+                             % (MOST_TOOLCHAIN_ENTRIES, MOST_TOOLCHAIN_UNPACKED))
+
+    def target(self, name, is_dir, size):
+        """The path in `stage` for the entry `name`; ValueError if it may not be written."""
+        if not _toolchain_path_ok(name):
+            raise ValueError("the entry %s has a path that is not allowed" % q(name))
+        self.count += 1
+        self.charge(size)
+        if not is_dir:
+            if name.lower() in self.seen:
+                raise ValueError("the entry %s is there twice" % q(name))
+            self.seen.add(name.lower())
+        return self.stage / name
+
+
+def _link_source(name, link):
+    """The path in the archive that the symbolic link `name` points to, if that is a path inside
+    the archive's folder; ValueError if it leaves it."""
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+    if not link or link.startswith("/") or "\\" in link or _WINDOWS_CHARACTERS.search(link) \
+            or resolved in (".", "..") or resolved.startswith("../"):
+        raise ValueError("the link %s points to %s, which is not inside the archive"
+                         % (q(name), q(link)))
+    return resolved
+
+
+def _unpack_tar(archive, stage):
+    """Files and folders are written as they come. A symbolic link to a file of the archive is
+    written as a copy of that file, after the others: nothing that is a link is on the disk."""
+    state, links, files = _Stage(stage), [], {}
+    with tarfile.open(archive, "r:*") as tar:
+        for member in tar:
+            name = member.name.removeprefix("./")
+            if member.isdir() and name in ("", "."):
+                continue
+            if name.rpartition("/")[2].startswith("._"):
+                continue  # macOS's tar writes a file's attributes as an entry ._NAME
+            if not _toolchain_path_ok(name):
+                raise ValueError("the entry %s has a path that is not allowed" % q(name))
+            if member.issym():
+                state.target(name, False, 0)
+                links.append((name, _link_source(name, member.linkname)))
+                continue
+            if not member.isdir() and (not member.isreg() or member.issparse()):
+                raise ValueError("the entry %s is not a plain file or a folder" % q(name))
+            target = state.target(name, member.isdir(), member.size)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile(member) as source, open(target, "xb") as out:
+                shutil.copyfileobj(source, out, 1 << 20)
+            os.chmod(target, 0o755 if member.mode & 0o100 else 0o644)
+            files[name.lower()] = target
+    for name, source in links:
+        if source.lower() not in files:
+            raise ValueError("the link %s points to %s, which is not a file of the archive"
+                             % (q(name), q(source)))
+        state.charge(files[source.lower()].stat().st_size)  # a copy is written too
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(files[source.lower()], target)
+        os.chmod(target, files[source.lower()].stat().st_mode & 0o777)
+
+
+def _unpack_zip(archive, stage):
+    state = _Stage(stage)
+    with zipfile.ZipFile(archive) as zipped:
+        for info in zipped.infolist():
+            name = info.filename.removeprefix("./")
+            is_dir = name.endswith("/")
+            name = name.rstrip("/") if is_dir else name
+            if is_dir and name in ("", "."):
+                continue
+            if name.rpartition("/")[2] == ".DS_Store" or name.startswith("__MACOSX/"):
+                continue  # what the zip of macOS adds
+            kind = (info.external_attr >> 16) & 0o170000
+            if info.flag_bits & 0x1:
+                raise ValueError("the entry %s is encrypted" % q(name))
+            if not is_dir and kind not in (0, stat.S_IFREG):
+                raise ValueError("the entry %s is not a plain file or a folder" % q(name))
+            target = state.target(name, is_dir, info.file_size)
+            if is_dir:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zipped.open(info) as source, open(target, "xb") as out:
+                shutil.copyfileobj(source, out, 1 << 20)
+            os.chmod(target, 0o755 if (info.external_attr >> 16) & 0o100 else 0o644)
+
+
 def unpack_toolchain(archive, stage):
-    """Write the files of a .tar.gz, .tar.xz or .tar.bz2 archive into the new folder `stage`.
-    Only files and folders, each at a path below `stage`, each once: a link or a device is
-    refused. Returns the compiler's folder: `stage`, or the one folder in it."""
-    seen, total = set(), 0
+    """Write the files of a .tar.gz, .tar.xz, .tar.bz2 or .zip archive into the new folder
+    `stage`. Only files and folders, each at a path below `stage`, each once. A symbolic link to
+    a file of the archive becomes a copy of it; any other link, and a device, is refused.
+    Returns the compiler's folder: `stage`, or the one folder in it."""
     try:
-        with tarfile.open(archive, "r:*") as tar:
-            for count, member in enumerate(tar, 1):
-                name = member.name.removeprefix("./")
-                if member.isdir() and name in ("", "."):
-                    continue
-                if name.rpartition("/")[2].startswith("._"):
-                    continue  # macOS's tar writes a file's attributes as an entry ._NAME
-                if not _toolchain_path_ok(name):
-                    raise ValueError("the entry %s has a path that is not allowed" % q(name))
-                if not member.isdir() and (not member.isreg() or member.issparse()):
-                    raise ValueError("the entry %s is not a plain file or a folder" % q(name))
-                total += member.size
-                if count > MOST_TOOLCHAIN_ENTRIES or total > MOST_TOOLCHAIN_UNPACKED:
-                    raise ValueError("it has more than %d entries or %d bytes"
-                                     % (MOST_TOOLCHAIN_ENTRIES, MOST_TOOLCHAIN_UNPACKED))
-                target = stage / name
-                if member.isdir():
-                    target.mkdir(parents=True, exist_ok=True)
-                    continue
-                if name.lower() in seen:
-                    raise ValueError("the entry %s is there twice" % q(name))
-                seen.add(name.lower())
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with tar.extractfile(member) as source, open(target, "xb") as out:
-                    shutil.copyfileobj(source, out, 1 << 20)
-                os.chmod(target, 0o755 if member.mode & 0o100 else 0o644)
-    except (tarfile.TarError, OSError, ValueError, EOFError, lzma.LZMAError, zlib.error) as e:
+        with open(archive, "rb") as f:
+            zipped = f.read(4) == b"PK\x03\x04"
+        (_unpack_zip if zipped else _unpack_tar)(archive, stage)
+    except (tarfile.TarError, zipfile.BadZipFile, OSError, ValueError, EOFError, lzma.LZMAError,
+            zlib.error, NotImplementedError) as e:
         die("the archive cannot be unpacked, and nothing was installed: %s" % e)
     inside = list(stage.iterdir())
     folder = inside[0] if len(inside) == 1 and inside[0].is_dir() else stage
@@ -9173,42 +9294,325 @@ def unpack_toolchain(archive, stage):
     return folder
 
 
-def install_toolchain(name, source, sha256, force):
-    """Install the archive `source` (a path or an https:// URL) as `name`."""
+def _remove_stale_installs(parent):
+    """The `.install-*` folders of runs that were killed, a day or more ago. A run that
+    ends or is interrupted removes its own."""
+    try:
+        for old in parent.glob(".install-*"):
+            if old.is_dir() and time.time() - old.stat().st_mtime > 24 * 3600:
+                shutil.rmtree(old, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def install_toolchain(name, source, sha256, force, size=None, sha512=None, record=None,
+                      need_free=None):
+    """Install the archive `source` (a path or an https:// URL) as `name`. `size`, `sha512`
+    and `need_free` (bytes of free disk that it takes) come from a published release; `record`
+    is added to the toolchain's record."""
     dest = toolchain_folder(name)
     if os.path.lexists(dest) and not force:
         die("the toolchain %s is installed already; --force replaces it" % name)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    _remove_stale_installs(dest.parent)
+    if need_free is not None:
+        free = shutil.disk_usage(dest.parent).free
+        if free < need_free:
+            die("not enough free disk in %s: %s are needed (the download and what it unpacks "
+                "to), %s are free. Nothing was installed."
+                % (dest.parent, _human_bytes(need_free), _human_bytes(free)))
     with tempfile.TemporaryDirectory(dir=str(dest.parent), prefix=".install-") as work:
         work = Path(work)
-        if source.startswith("https://"):
+        if _toolchain_url_ok(source):
             archive = work / "archive"
-            print("cargo rattle: downloading %s" % source, file=sys.stderr)
-            _toolchain_download(source, archive)
+            print("cargo rattle: downloading %s%s" % (
+                source, "" if size is None else " (%s)" % _human_bytes(size)), file=sys.stderr)
+            _toolchain_download(source, archive, size)
         else:
             archive = Path(source)
             if not archive.is_file():
                 die("%s is not a file, and an address has to start with https://" % q(source, 200))
+        if size is not None and archive.stat().st_size != size:
+            die("the download has %d bytes, not the %d that the release lists; nothing was "
+                "installed" % (archive.stat().st_size, size))
         have = sha256_file(archive)
         if have != sha256:
             die("the archive has the sha256 %s, not %s; nothing was installed" % (have, sha256))
+        if sha512 is not None:
+            digest = hashlib.sha512()
+            with open(archive, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != sha512:
+                die("the archive has the sha512 %s, not %s; nothing was installed"
+                    % (digest.hexdigest(), sha512))
         (work / "new").mkdir()
         folder = unpack_toolchain(archive, work / "new")
         (folder / TOOLCHAIN_RECORD).write_text(json.dumps(
-            {"format_version": TOOLCHAIN_FORMAT_VERSION, "sha256": sha256, "source": source},
-            indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        if os.path.lexists(dest):  # --force; the old one goes with `work`
+            {**(record or {}), "format_version": TOOLCHAIN_FORMAT_VERSION, "sha256": sha256,
+             "source": source}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if force and os.path.lexists(dest):  # the old one goes with `work`
             os.rename(dest, work / "old")
         try:
             os.rename(folder, dest)
-        except OSError:
+        except OSError as e:
             if os.path.lexists(work / "old"):
                 os.rename(work / "old", dest)
-            raise
+            elif os.path.isdir(dest) and not force:
+                # Another run installed the same name meanwhile; its folder is whole, because
+                # a folder appears by one rename. Ours goes with `work`.
+                print("cargo rattle: the toolchain %s was installed by another run meanwhile"
+                      % name)
+                return
+            raise Refusal("install-rename", "could not put the toolchain in place: %s" % e) \
+                from None
     print("cargo rattle: installed the toolchain %s" % name)
     if read_default_toolchain() is None:  # as rustup does for the first one
         write_default_toolchain(name)
         print("cargo rattle: %s is the default now" % name)
+
+
+# The published releases. The list is releases.json on the project's site; the files are on
+# GitHub, in the release of the same tag, with a SHA256SUMS beside them. Both come over https,
+# and both have to agree on the sha256 of a file, as the install scripts of the site demand.
+
+RELEASES_SITE = "https://rattle-foundation.github.io"
+RELEASES_DOWNLOAD = RELEASES + "/download"
+RELEASES_PAGE = RELEASES + "/tag"
+MOST_RELEASES_FILE = 1 << 20  # bytes of releases.json and of a SHA256SUMS
+_PUBLISHED_VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-[0-9A-Za-z.-]{1,40})?")
+_RELEASE_FILE = re.compile(r"rattle-[a-z0-9_]{1,16}-[a-z0-9_]{1,16}\.(?:tar\.xz|tar\.gz|zip)")
+_SHA512 = re.compile(r"[0-9a-f]{128}")
+
+
+def _human_bytes(count):
+    return "%.1f GB" % (count / 1e9) if count >= 1e9 else "%d MB" % ((count + 999_999) // 10**6)
+
+
+def _release_system():
+    """(os, arch) in the words of releases.json: ("linux", "x86_64"), ("macos", "aarch64"), ..."""
+    import platform
+    system = "windows" if IS_WINDOWS else "macos" if sys.platform == "darwin" \
+        else "linux" if sys.platform.startswith("linux") else sys.platform
+    machine = platform.machine().lower()
+    arch = {"amd64": "x86_64", "x86_64": "x86_64", "x64": "x86_64", "arm64": "aarch64",
+            "aarch64": "aarch64"}.get(machine, machine)
+    return system, arch
+
+
+def _release_key(version):
+    """Sorts versions as semver does: 0.1.0-preview.2 < 0.1.0-preview.10 < 0.1.0."""
+    core, _, pre = version.partition("-")
+    ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split(".")) if pre else ()
+    return tuple(int(n) for n in core.split(".")), not pre, ids
+
+
+def read_releases():
+    """The releases that the site lists, newest first. Each has `version`, `tag`, `date`,
+    `preview` and `artifacts`."""
+    site = (os.environ.get("RATTLE_SITE") or RELEASES_SITE).rstrip("/")
+    url = site + "/releases.json"
+    body = io.BytesIO()
+    try:
+        _toolchain_stream(url, body, MOST_RELEASES_FILE)
+    except Refusal as refusal:
+        raise Refusal(refusal.code, "the list of published releases cannot be read, so nothing "
+                      "was installed: %s. Are you online? A version that is installed needs "
+                      "no list" % refusal.detail) from None
+    try:
+        data = json.loads(body.getvalue().decode("utf-8"))
+        if type(data) is not dict or data.get("schema") != 1 or type(data.get("releases")) is not list:
+            raise ValueError("it is not a list of schema 1; does this cargo-rattle need an "
+                             "update?")
+        releases = []
+        for release in data["releases"]:
+            version = release.get("version")
+            if type(version) is not str or not _PUBLISHED_VERSION.fullmatch(version) \
+                    or release.get("tag") != "v" + version \
+                    or type(release.get("artifacts")) is not list:
+                raise ValueError("an entry has no usable version, tag and artifacts: %s"
+                                 % q(release, 80))
+            releases.append(release)
+    except (ValueError, AttributeError, UnicodeDecodeError, RecursionError) as e:
+        raise Refusal("releases-invalid", "%s is not a usable list of releases: %s"
+                      % (q(url, 80), e)) from None
+    return sorted(releases, key=lambda r: _release_key(r["version"]), reverse=True)
+
+
+def pick_release(releases, spec):
+    """The release that `spec` names: `latest`, or a version with or without a leading v."""
+    if spec == "latest":
+        if not releases:
+            raise Refusal("no-release", "no release is published yet")
+        return releases[0]
+    version = spec[1:] if spec[:1] == "v" else spec
+    for release in releases:
+        if release["version"] == version:
+            return release
+    raise Refusal("no-such-version", "%s is not a published version. Published: %s. "
+                  "`cargo rattle toolchain list --available` shows them; a compiler that you "
+                  "built is linked with `toolchain link`" % (
+                      q(spec), ", ".join(r["version"] for r in releases) or "none"))
+
+
+def _release_download(release, system):
+    """The facts about the file of `release` for `system`: dict with file, bytes, unpacked,
+    sha256, sha512 (or None) and needs. A Refusal says what exists instead if there is none."""
+    chosen = [a for a in release["artifacts"] if type(a) is dict and a.get("product") == "rattle"
+              and (a.get("os"), a.get("arch")) == system]
+    tag = release["tag"]
+    if not chosen:
+        word = re.compile(r"[a-z0-9_]{1,16}")  # what the list says is printed only if it is a word
+        have = sorted({"%s %s" % (a["os"], a["arch"]) for a in release["artifacts"]
+                       if type(a) is dict and a.get("product") == "rattle"
+                       and all(type(a.get(k)) is str and word.fullmatch(a[k]) for k in ("os", "arch"))})
+        more = ""
+        if system[0] == "macos":
+            more = (" The proof checker AnTT runs on a Mac with Apple silicon: %s/install/. The "
+                    "Mac port of Rattle is issue 192: %s." % (
+                        RELEASES_SITE, RELEASES.removesuffix("/releases") + "/issues/192"))
+        raise Refusal("no-download", "Rattle %s has no download for %s %s, so nothing was "
+                      "installed. It has: %s (%s/%s).%s" % (
+                          release["version"], system[0], system[1], ", ".join(have) or "nothing",
+                          RELEASES_PAGE, tag, more))
+    artifact = chosen[0]
+    file = artifact.get("file")
+    bytes_, unpacked = artifact.get("bytes"), artifact.get("unpacked_bytes", 0)
+    sha256, sha512 = artifact.get("sha256"), artifact.get("sha512")
+    needs = artifact.get("needs", [])
+    problems = []
+    if type(file) is not str or not _RELEASE_FILE.fullmatch(file):
+        problems.append("the file name")
+    if type(bytes_) is not int or not 0 < bytes_ <= MOST_TOOLCHAIN_ARCHIVE:
+        problems.append("the size")
+    if type(unpacked) is not int or not 0 <= unpacked <= MOST_TOOLCHAIN_UNPACKED:
+        problems.append("the unpacked size")
+    if type(sha256) is not str or not _SHA256.fullmatch(sha256):
+        problems.append("the sha256")
+    if sha512 is not None and (type(sha512) is not str or not _SHA512.fullmatch(sha512)):
+        problems.append("the sha512")
+    if type(needs) is not list or not all(type(n) is str and len(n) <= 40 for n in needs):
+        problems.append("what it needs")
+    if problems:
+        raise Refusal("releases-invalid", "the list has a bad entry for %s %s %s (%s)"
+                      % (release["version"], system[0], system[1], ", ".join(problems)))
+    return {"file": file, "bytes": bytes_, "unpacked": unpacked, "sha256": sha256,
+            "sha512": sha512, "needs": needs}
+
+
+def _unmet_needs(needs, system):
+    """What of `needs` this computer lacks, as words; unknown needs are left out."""
+    lacking = []
+    for need in needs:
+        match = re.fullmatch(r"python>=(\d+)\.(\d+)", need)
+        if match and sys.version_info[:2] < (int(match[1]), int(match[2])):
+            lacking.append("Python %s.%s or newer" % match.groups())
+        elif need == "avx2" and system[0] == "linux":
+            try:
+                if "avx2" not in Path("/proc/cpuinfo").read_text(errors="replace").split():
+                    lacking.append("a processor with AVX2")
+            except OSError:
+                pass  # cannot look: the compiler itself will say
+    return lacking
+
+
+def _installed_is_the_release(name):
+    """A toolchain of this name is there. It counts as the published release only if this
+    command installed it from that release; one from an archive or a link may be anything."""
+    folder = toolchain_folder(name)
+    if folder.is_symlink():
+        came = "a linked folder"
+    else:
+        installed_sha256(folder)  # refuses a damaged record
+        record = read_json(folder / TOOLCHAIN_RECORD)
+        if record.get("version") == name and type(record.get("tag")) is str:
+            return
+        came = "an archive"
+    die("the toolchain %s is installed already, from %s and not from the published release; "
+        "--force replaces it" % (name, came))
+
+
+def install_published(spec, force):
+    """Install the published version that `spec` names. Returns its name."""
+    version = spec[1:] if spec[:1] == "v" else spec
+    if spec != "latest" and _PUBLISHED_VERSION.fullmatch(version) \
+            and os.path.lexists(toolchain_folder(version)) and not force:
+        _installed_is_the_release(version)
+        print("cargo rattle: the toolchain %s is installed (unchanged)" % version)
+        return version
+    release = pick_release(read_releases(), spec)
+    name = release["version"]
+    if os.path.lexists(toolchain_folder(name)) and not force:
+        _installed_is_the_release(name)
+        print("cargo rattle: the toolchain %s is installed (unchanged)" % name)
+        return name
+    system = _release_system()
+    got = _release_download(release, system)
+    lacking = _unmet_needs(got["needs"], system)
+    if lacking:
+        die("Rattle %s needs %s, so nothing was installed" % (name, " and ".join(lacking)))
+    base = (os.environ.get("RATTLE_DOWNLOAD_BASE") or RELEASES_DOWNLOAD).rstrip("/")
+    sums = io.BytesIO()
+    try:
+        _toolchain_stream("%s/%s/SHA256SUMS" % (base, release["tag"]), sums, MOST_RELEASES_FILE)
+    except Refusal as refusal:
+        raise Refusal(refusal.code, "the checksums of the release cannot be read, so nothing "
+                      "was installed: %s" % refusal.detail) from None
+    listed = None
+    for line in sums.getvalue().decode("utf-8", "replace").splitlines():
+        digest, _, file = line.strip().partition(" ")
+        if file.lstrip(" *") == got["file"]:
+            listed = digest
+    if listed is None or not _SHA256.fullmatch(listed):
+        die("SHA256SUMS of %s does not list %s, so nothing was installed" % (release["tag"],
+                                                                              got["file"]))
+    if listed != got["sha256"]:
+        die("the sha256 of %s differs between the site (%s) and the release (%s). Nothing was "
+            "downloaded." % (got["file"], got["sha256"], listed))
+    install_toolchain(
+        name, "%s/%s/%s" % (base, release["tag"], got["file"]), got["sha256"], force,
+        size=got["bytes"], sha512=got["sha512"], need_free=got["bytes"] + got["unpacked"],
+        record={"version": name, "tag": release["tag"]})
+    return name
+
+
+def cmd_toolchain_update(_args):
+    """Install the newest published version if it is missing, and make it the default."""
+    name = install_published("latest", False)
+    previous = read_default_toolchain()
+    if previous != name:
+        write_default_toolchain(name)
+        print("cargo rattle: %s is the default now" % name)
+        if previous is not None:
+            print("cargo rattle: %s is kept; `cargo rattle toolchain uninstall %s` removes it"
+                  % (previous, previous))
+    else:
+        print("cargo rattle: %s is the newest published version, and the default" % name)
+
+
+def _list_available(_args):
+    system = _release_system()
+    installed = set(installed_toolchains())
+    releases = read_releases()
+    if not releases:
+        print("no release is published yet")
+    for number, release in enumerate(releases):
+        date = release.get("date")
+        marks = [date if type(date) is str and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else "-"]
+        if release.get("preview") is True:
+            marks.append("preview")
+        if number == 0:
+            marks.append("latest")
+        if release["version"] in installed:
+            marks.append("installed")
+        try:
+            _release_download(release, system)
+        except Refusal as refusal:
+            marks.append("no download for %s %s" % system if refusal.code == "no-download"
+                         else "listed wrongly")
+        print("  ".join([release["version"]] + marks))
+    if releases:
+        print("install one with: cargo rattle toolchain install VERSION", file=sys.stderr)
 
 
 def cmd_toolchain_install(args):
@@ -9225,18 +9629,40 @@ def cmd_toolchain_install(args):
                 and (sha256 is None or installed_sha256(folder) == sha256):
             print("cargo rattle: the toolchain %s is installed (unchanged)" % name)
             return
-        if source is None:
-            die("%s names the toolchain %s and no url to install it from" % (path, name))
+        if sha256 is not None and os.path.lexists(folder) and not args.force:
+            have = installed_sha256(folder)
+            die("the toolchain %s is installed already, %s, and %s wants the sha256 %s; "
+                "--force replaces it" % (name, "linked, so it has none" if have is None
+                                         else "with the sha256 " + have, path, sha256))
+        if source is None:  # a version that the project published
+            if not _PUBLISHED_VERSION.fullmatch(name):
+                die("%s names the toolchain %s and no url to install it from; only a "
+                    "published version, such as 0.1.0-preview.2, installs by its name"
+                    % (path, name))
+            if sha256 is not None:
+                _check_pinned_release(path, name, sha256)
+            install_published(name, args.force)
+            return
     else:
         if args.archive is None:
-            die("no compiler is published by name yet: give the archive too, as "
-                "`toolchain install NAME ARCHIVE --sha256 HEX`, or link a folder that you "
-                "built with `toolchain link NAME DIR`")
+            if args.sha256:
+                die("--sha256 belongs to an ARCHIVE; a published version has its own")
+            install_published(args.name, args.force)
+            return
         if args.sha256 is None:
             die("--sha256 is required: the hash that whoever made the archive gives you")
         name, source = args.name, args.archive
         sha256 = _sha256_flag(args.sha256, "--sha256")
     install_toolchain(name, source, sha256, args.force)
+
+
+def _check_pinned_release(path, name, sha256):
+    """A pin that names a published version and its sha256: the list has to agree."""
+    release = pick_release(read_releases(), name)
+    got = _release_download(release, _release_system())
+    if got["sha256"] != sha256:
+        die("%s wants the toolchain %s with the sha256 %s, and the release has %s"
+            % (path, name, sha256, got["sha256"]))
 
 
 def cmd_toolchain_link(args):
@@ -9271,9 +9697,26 @@ def cmd_toolchain_uninstall(args):
         if read_default_toolchain() == name:
             write_default_toolchain(None)
             print("cargo rattle: there is no default toolchain now", file=sys.stderr)
+    _tidy_toolchains_home()
 
 
-def cmd_toolchain_list(_args):
+def _tidy_toolchains_home():
+    """After an uninstall, take away the folders and the empty settings that are left over, so
+    that nothing of ours stays. A folder that holds anything else is not touched."""
+    home = _toolchains_home()
+    try:
+        settings = home / "settings.toml"
+        if settings.is_file() and settings.stat().st_size == 0:
+            settings.unlink()
+        for folder in (home / "toolchains", home):
+            folder.rmdir()  # only if empty
+    except OSError:
+        pass
+
+
+def cmd_toolchain_list(args):
+    if args.available:
+        return run_refusals(_list_available, args)
     default, names = read_default_toolchain(), installed_toolchains()
     if not names:
         print("no installed toolchains")
@@ -9312,7 +9755,8 @@ def cmd_toolchain_show(_args):
 
 
 def cmd_toolchain_which(_args):
-    print(_active_or_die()[1].resolve() / "rattle")
+    folder = _active_or_die()[1].resolve()
+    print(_compiler_exe(folder) or folder / "rattle")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -9769,20 +10213,29 @@ def main():
         description="Keep several compilers in ~/.rattle/toolchains and choose one. A command that "
                     "needs a compiler (build, run, check, test --doc, bench, fuzz) takes --compiler, else +NAME (cargo "
                     "rattle +NAME bench), else $RATTLE_COMPILER, else the channel of the nearest "
-                    "rattle-toolchain.toml, else the default. No compiler is published yet, so "
-                    "`install` takes an archive and `link` a folder that you built. Bazel does not "
+                    "rattle-toolchain.toml, else the default. `install 0.1.0-preview.2` (or `latest`) "
+                    "fetches a published compiler, `update` moves to the newest, `install NAME "
+                    "ARCHIVE --sha256 HEX` takes an archive, and `link` a folder that you "
+                    "built. Bazel does not "
                     "read any of this: a module's build uses the compiler that the module names.")
     tc = p.add_subparsers(dest="toolchain_cmd", required=True)
-    q = tc.add_parser("install", help="install a compiler from an archive, or the pinned one",
-                      description="Install ARCHIVE as the toolchain NAME, after checking its sha256. "
-                                  "With no NAME, install what the nearest rattle-toolchain.toml "
-                                  "pins by its url and sha256.")
-    q.add_argument("name", nargs="?", metavar="NAME")
-    q.add_argument("archive", nargs="?", metavar="ARCHIVE", help="a .tar.gz, .tar.xz or .tar.bz2 "
-                   "with `rattle` and `std/`: a file or an https:// URL")
+    q = tc.add_parser("install", help="install a published version, an archive, or the pinned one",
+                      description="Install a published version: NAME is 0.1.0-preview.2 (with or "
+                                  "without a v) or latest. It is fetched for this system, and "
+                                  "its size and sha256 are checked before anything is unpacked. "
+                                  "With ARCHIVE, install that as the toolchain NAME, after "
+                                  "checking its sha256. With no NAME, install what the nearest "
+                                  "rattle-toolchain.toml pins.")
+    q.add_argument("name", nargs="?", metavar="NAME|VERSION")
+    q.add_argument("archive", nargs="?", metavar="ARCHIVE", help="a .tar.gz, .tar.xz, .tar.bz2 "
+                   "or .zip with `rattle` and `std/`: a file or an https:// URL")
     q.add_argument("--sha256", metavar="HEX", help="the sha256 of ARCHIVE (required with it)")
     q.add_argument("--force", action="store_true", help="replace a toolchain of that name")
+    q.add_argument("--offline", action="store_true", help="never open a network connection")
     q.set_defaults(fn=lambda a: run_refusals(cmd_toolchain_install, a))
+    q = tc.add_parser("update", help="install the newest published version and make it the default")
+    q.add_argument("--offline", action="store_true", help="never open a network connection")
+    q.set_defaults(fn=lambda a: run_refusals(cmd_toolchain_update, a))
     q = tc.add_parser("link", help="use a compiler folder that you built, under a name")
     q.add_argument("name", metavar="NAME")
     q.add_argument("folder", metavar="DIR", help="the folder with `rattle` and `std/`; it stays "
@@ -9791,7 +10244,10 @@ def main():
     q = tc.add_parser("uninstall", help="remove toolchains (of a linked one, only the link)")
     q.add_argument("name", nargs="+", metavar="NAME")
     q.set_defaults(fn=cmd_toolchain_uninstall)
-    q = tc.add_parser("list", help="the installed toolchains")
+    q = tc.add_parser("list", help="the installed toolchains, or with --available the published ones")
+    q.add_argument("--available", action="store_true", help="list the published versions "
+                   "instead, and say which ones this system has a download for")
+    q.add_argument("--offline", action="store_true", help="never open a network connection")
     q.set_defaults(fn=cmd_toolchain_list)
     q = tc.add_parser("default", help="show the default toolchain, or set it to NAME")
     q.add_argument("name", nargs="?", metavar="NAME")
