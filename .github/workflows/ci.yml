@@ -437,6 +437,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
     outputs:
       tests: ${{ steps.select.outputs.tests }}
       proofs: ${{ steps.select.outputs.proofs }}
@@ -491,8 +492,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
-      fresh: ${{ steps.look.outputs.cache-hit }}
+      fresh: ${{ steps.said.outputs.fresh }}
       key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -519,10 +521,34 @@ jobs:
           path: ${{ runner.temp }}/compiler
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
+      - id: said
+        name: Did main itself publish that compiler
+        # The cache says there is an entry under the key; it does not say who stored it (an earlier run of this very pull request may have).
+        # Fresh is only an entry that main published the sum of (tools/ci/compiler.py main-sums); otherwise this run builds one.
+        shell: bash
+        env:
+          HIT: ${{ steps.look.outputs.cache-hit }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          fresh=false
+          if [ "$HIT" = true ]; then
+            if [ ! -f trusted/tools/ci/compiler.py ] || ! grep -q '"main-sums"' trusted/tools/ci/compiler.py; then
+              # the base cannot ask yet: the change that brings the question is judged as before, once
+              echo "::warning::the base's compiler.py cannot ask what main published: the entry is not verified (this change brings it)"
+              fresh=true
+            elif python3 -B trusted/tools/ci/compiler.py main-sums --key "$KEY" --repo "$REPO" > "$RUNNER_TEMP/sums"; then
+              fresh=true
+            else
+              echo "An entry is stored under $KEY, but main published no sum for it: it may be one that this pull request stored. It is not used." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
       - name: Say which
         shell: bash
         env:
-          FRESH: ${{ steps.look.outputs.cache-hit }}
+          FRESH: ${{ steps.said.outputs.fresh }}
           KEY: ${{ steps.key.outputs.key }}
           BUILDS: ${{ fromJSON(needs.plan.outputs.plan).bazel.compiler }}
         run: |
@@ -542,6 +568,7 @@ jobs:
     timeout-minutes: 300
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -565,6 +592,7 @@ jobs:
     timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}
@@ -606,6 +634,7 @@ jobs:
     timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}
