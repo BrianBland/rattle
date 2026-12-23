@@ -13,6 +13,7 @@ pub mod Planes
 pub mod Mix
 pub mod Round
 pub mod Cipher
+pub mod Keys
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, ℕ, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.needs use aes-gf_mul-loop-t-init-goal, aes-gf_mul-loop-t-preserved-goal, aes-gf_mul-returns-goal
@@ -23,7 +24,7 @@ from native.List use length, length-set
 from native.List use get_or, set
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from RattleGenerated.Prelude use ◌≢◌
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from Rattle.aes.crate.needs use aes-shift_rows-loop-i-init-goal, aes-shift_rows-loop-i-preserved-goal, aes-shift_rows-returns-goal
 from Rattle.aes.crate.proofs.Shift use psr-get
@@ -48,6 +49,18 @@ from Rattle.aes.specs use pxk, pxk_from
 from Rattle.aes.crate.needs use aes-cipher_planes-loop-round-init-goal, aes-cipher_planes-loop-round-preserved-goal, aes-cipher_planes-returns-goal
 from Rattle.aes.crate.proofs.Round use elem-or2
 from Rattle.aes.specs use pcipher, pget, pround, prounds, psub
+from Rattle.aes.crate.needs use aes-rcon-returns-goal, aes-sub_word-returns-goal
+from Rattle.aes.crate.proofs.Keys use bytes4-0, bytes4-1, bytes4-2, bytes4-3, ext4, sb4, sw-get
+from Rattle.gcm.specs use gpow, sbox, sub_word
+from native.List use length-replicate, replicate
+from Rattle.aes.crate.needs use aes-xor4-returns-goal, aes-schedule_temp-rcon-requires-goal, aes-schedule_temp-returns-goal
+from Rattle.aes.crate.needs use aes-expand_key-loop-j-init-goal, aes-expand_key-loop-j-preserved-goal, aes-expand_key-loop-i-init-goal, aes-expand_key-schedule_temp-requires-goal, aes-expand_key-loop-i-preserved-goal, aes-expand_key-returns-goal
+from Rattle.aes.crate.proofs.Keys use ext4, kw-key, kw-len, ks-step, ks-word, lst4, rc-ok, temp-A, temp-B, temp-C1, temp-C2
+from Rattle.aes.crate.proofs.Round use xb-get, xb-len
+from Rattle.aes.specs use firsts, temp_of, words_of
+from Rattle.gcm.specs use key_words, next_word, rcon, rot_word, rounds_of, xor_bytes
+from native.Bits use bit_xor-zero
+from native.List use get_or-take, length-take_of_le
 
 pub aes-gf_mul-loop-t-init {𝓁} : aes-gf_mul-loop-t-init-goal {𝓁}
 aes-gf_mul-loop-t-init known = (omega, sym (zeros-rep 15))
@@ -477,3 +490,221 @@ aes-cipher_planes-returns known =
     let e : known.loop-round.round ≡ known.args.rounds = omega (inv.1, known.loop-round-test.is) in
     known.add_round_key-3.ensures.value
     ∙ grind_qf only (known.shift_rows-2.ensures.value, known.sub_bytes-2.ensures.value, inv.2, hk, e)
+
+
+pub aes-rcon-returns {𝓁} : aes-rcon-returns-goal {𝓁}
+aes-rcon-returns known =
+    elim known.match-j.branch [
+    | inl way ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_1.is)
+    | inr (inl way) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_2.is)
+    | inr (inr (inl way)) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_3.is)
+    | inr (inr (inr (inl way))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_4.is)
+    | inr (inr (inr (inr (inl way)))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_5.is)
+    | inr (inr (inr (inr (inr (inl way))))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_6.is)
+    | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_7.is)
+    | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_8.is)
+    | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) way.in_9.is)
+    | inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))) ↦
+        let d = way.in_default.is in
+        let e : known.args.j ≡ 10 = omega (known.requires.unnamed-1, known.requires.unnamed-2, d.0, d.1.0, d.1.1.0, d.1.1.1.0, d.1.1.1.1.0, d.1.1.1.1.1.0, d.1.1.1.1.1.1.0, d.1.1.1.1.1.1.1.0, d.1.1.1.1.1.1.1.1.0) in
+        way.value-is ∙ sym (ap (λ x. gpow 2 (x - 1)) e) ]
+
+pub aes-sub_word-returns {𝓁} : aes-sub_word-returns-goal {𝓁}
+aes-sub_word-returns known =
+    let hq : length known.to_planes-q.result ≡ 8 = known.to_planes-q.range-length in
+    let bs = set (set (set (set (replicate 64 0) 0 known.element-word.value) 1 known.element-word-2.value) 2 known.element-word-3.value) 3 known.element-word-4.value in
+    let g : (i : ℕ) → i < 4 → get_or known.from_planes-out.result i 0 ≡ sbox (get_or bs i 0) =
+        λ i hi. sw-get bs known.to_planes-q.result known.borrow-sub_bytes.new known.from_planes-out.result i (omega) hq known.to_planes-q.ensures.value known.sub_bytes.ensures.value known.from_planes-out.ensures.value in
+    let z : ℕ = 0 in
+    let rep : 4 ≤ length (replicate 64 z) = grind_qf only (length-replicate 64 z) in
+    let w0 : get_or known.args.word 0 0 ≡ known.element-word.value = elem-or known.args.word 0 known.element-word.value omega known.element-word.is in
+    let w1 : get_or known.args.word 1 0 ≡ known.element-word-2.value = elem-or known.args.word 1 known.element-word-2.value omega known.element-word-2.is in
+    let w2 : get_or known.args.word 2 0 ≡ known.element-word-3.value = elem-or known.args.word 2 known.element-word-3.value omega known.element-word-3.is in
+    let w3 : get_or known.args.word 3 0 ≡ known.element-word-4.value = elem-or known.args.word 3 known.element-word-4.value omega known.element-word-4.is in
+    let o0 = elem-or known.from_planes-out.result 0 known.element-out.value omega known.element-out.is in
+    let o1 = elem-or known.from_planes-out.result 1 known.element-out-2.value omega known.element-out-2.is in
+    let o2 = elem-or known.from_planes-out.result 2 known.element-out-3.value omega known.element-out-3.is in
+    let o3 = elem-or known.from_planes-out.result 3 known.element-out-4.value omega known.element-out-4.is in
+    let b0 = bytes4-0 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
+    let b1 = bytes4-1 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
+    let b2 = bytes4-2 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
+    let b3 = bytes4-3 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
+    sym (sb4 known.args.word known.ranges.word-length
+         ∙ ap₂ (λ a b. [ a, b, sbox (get_or known.args.word 2 0), sbox (get_or known.args.word 3 0) ])
+             (ap sbox (w0 ∙ sym b0) ∙ sym (g 0 omega) ∙ o0) (ap sbox (w1 ∙ sym b1) ∙ sym (g 1 omega) ∙ o1)
+         ∙ ap₂ (λ a b. [ known.element-out.value, known.element-out-2.value, a, b ])
+             (ap sbox (w2 ∙ sym b2) ∙ sym (g 2 omega) ∙ o2) (ap sbox (w3 ∙ sym b3) ∙ sym (g 3 omega) ∙ o3))
+
+
+pub aes-xor4-returns {𝓁} : aes-xor4-returns-goal {𝓁}
+aes-xor4-returns known =
+    let a = known.args.a in
+    let b = known.args.b in
+    let ha : length a ≡ 4 = known.ranges.a-length in
+    let hb : length b ≡ 4 = known.ranges.b-length in
+    let a0 = elem-or a 0 known.element-a.value omega known.element-a.is in
+    let a1 = elem-or a 1 known.element-a-2.value omega known.element-a-2.is in
+    let a2 = elem-or a 2 known.element-a-3.value omega known.element-a-3.is in
+    let a3 = elem-or a 3 known.element-a-4.value omega known.element-a-4.is in
+    let b0 = elem-or b 0 known.element-b.value omega known.element-b.is in
+    let b1 = elem-or b 1 known.element-b-2.value omega known.element-b-2.is in
+    let b2 = elem-or b 2 known.element-b-3.value omega known.element-b-3.is in
+    let b3 = elem-or b 3 known.element-b-4.value omega known.element-b-4.is in
+    sym (ext4 (xor_bytes a b) (bit_xor known.element-a.value known.element-b.value) (bit_xor known.element-a-2.value known.element-b-2.value)
+           (bit_xor known.element-a-3.value known.element-b-3.value) (bit_xor known.element-a-4.value known.element-b-4.value)
+           (xb-len a b 4 ha hb)
+           (xb-get a b 0 (ha ∙ sym hb) omega ∙ ap₂ bit_xor a0 b0)
+           (xb-get a b 1 (ha ∙ sym hb) omega ∙ ap₂ bit_xor a1 b1)
+           (xb-get a b 2 (ha ∙ sym hb) omega ∙ ap₂ bit_xor a2 b2)
+           (xb-get a b 3 (ha ∙ sym hb) omega ∙ ap₂ bit_xor a3 b3))
+
+pub aes-schedule_temp-rcon-requires {𝓁} : aes-schedule_temp-rcon-requires-goal {𝓁}
+aes-schedule_temp-rcon-requires known =
+    let r = known.requires in
+    let p = rc-ok known.args.i known.args.nk r.unnamed-1 r.unnamed-2 r.unnamed-3 r.unnamed-4 r.unnamed-5 in
+    record { unnamed-1 = p.0; unnamed-2 = p.1 }
+
+pub aes-schedule_temp-returns {𝓁} : aes-schedule_temp-returns-goal {𝓁}
+aes-schedule_temp-returns known =
+    let prev = known.args.prev in
+    let i = known.args.i in
+    let nk = known.args.nk in
+    let r = known.requires in
+    elim known.if-rem-eq0.branch [
+    | inl way ↦
+        let e0 : eqb (i % nk) 0 ≡ true = grind_qf only (way.if-rem-eq0.is) in
+        let p1 = elem-or prev 1 way.element-prev.value omega way.element-prev.is in
+        let p2 = elem-or prev 2 way.element-prev-2.value omega way.element-prev-2.is in
+        let p3 = elem-or prev 3 way.element-prev-3.value omega way.element-prev-3.is in
+        let p0 = elem-or prev 0 way.element-prev-4.value omega way.element-prev-4.is in
+        let s = way.sub_word-s.result in
+        let hs = way.sub_word-s.ensures.value in
+        let s0 : way.element-s.value ≡ sbox way.element-prev.value =
+            sym (elem-or s 0 way.element-s.value omega way.element-s.is) ∙ ap (λ l. get_or l 0 0) hs in
+        let s1 : way.element-s-2.value ≡ sbox way.element-prev-2.value =
+            sym (elem-or s 1 way.element-s-2.value omega way.element-s-2.is) ∙ ap (λ l. get_or l 1 0) hs in
+        let s2 : way.element-s-3.value ≡ sbox way.element-prev-3.value =
+            sym (elem-or s 2 way.element-s-3.value omega way.element-s-3.is) ∙ ap (λ l. get_or l 2 0) hs in
+        let s3 : way.element-s-4.value ≡ sbox way.element-prev-4.value =
+            sym (elem-or s 3 way.element-s-4.value omega way.element-s-4.is) ∙ ap (λ l. get_or l 3 0) hs in
+        way.value-is
+        ∙ lst4 _ _ _ _ _ _ _ _
+            (ap₂ bit_xor (s0 ∙ ap sbox (sym p1)) way.rcon.ensures.value)
+            (s1 ∙ ap sbox (sym p2) ∙ sym (bit_xor-zero _))
+            (s2 ∙ ap sbox (sym p3) ∙ sym (bit_xor-zero _))
+            (s3 ∙ ap sbox (sym p0) ∙ sym (bit_xor-zero _))
+        ∙ sym (temp-A prev i nk e0)
+    | inr way ↦
+        let e0 : eqb (i % nk) 0 ≡ false = grind_qf only (way.if-rem-eq0.is) in
+        elim way.after-if-nk-gt6.branch [
+        | inl w2 ↦
+            let e8 : nk ≡ 8 = omega (r.unnamed-1, r.unnamed-2, r.unnamed-3, w2.if-nk-gt6.is) in
+            let e1 : eqb nk 8 ≡ true = grind_qf only (e8) in
+            let m8 : i % 8 ≡ 4 = omega (ap (λ x. i % x) e8, w2.if-rem-eq4.is) in
+            let e2 : eqb (i % 8) 4 ≡ true = grind_qf only (m8) in
+            way.value-is ∙ w2.value-is ∙ w2.sub_word.ensures.value ∙ sym (temp-B prev i nk e0 e1 e2)
+        | inr w2 ↦
+            elim w2.not-then-nk-gt6.branch [
+            | inl w3 ↦
+                let e1 : eqb nk 8 ≡ false = grind_qf only (r.unnamed-1, r.unnamed-2, r.unnamed-3, w3.if-nk-gt6.is) in
+                way.value-is ∙ w2.value-is ∙ sym (temp-C1 prev i nk e0 e1)
+            | inr w3 ↦
+                let e8 : nk ≡ 8 = omega (r.unnamed-1, r.unnamed-2, r.unnamed-3, w3.if-nk-gt6.is) in
+                let e1 : eqb nk 8 ≡ true = grind_qf only (e8) in
+                let m8 : ¬ (i % 8 ≡ 4) = λ h. w3.if-rem-eq4.is (omega (ap (λ x. i % x) e8, h)) in
+                let e2 : eqb (i % 8) 4 ≡ false = grind_qf only (m8) in
+                way.value-is ∙ w2.value-is ∙ sym (temp-C2 prev i nk e0 e1 e2) ] ] ]
+
+pub aes-expand_key-loop-j-init {𝓁} : aes-expand_key-loop-j-init-goal {𝓁}
+aes-expand_key-loop-j-init known = (omega, λ m hm. absurd (omega hm))
+
+pub aes-expand_key-loop-j-preserved {𝓁} : aes-expand_key-loop-j-preserved-goal {𝓁}
+aes-expand_key-loop-j-preserved known =
+    let inv = known.loop-j.invariant in
+    let j : ℕ = known.loop-j.j in
+    let key = known.args.key.now in
+    let hk : get_or key j 0 ≡ known.element-key.value =
+        elem-or key j known.element-key.value known.check_bound.ensures.value known.element-key.is in
+    let hj : j < length known.loop-j.w = omega (known.loop-j-test.is, known.len-n.ensures.value, known.requires.unnamed-2, known.ranges-loop-j.w-length) in
+    (omega (known.loop-j-test.is, known.j.is),
+     λ m hm. elim (ltb m j) as (λ c. ltb m j ≡ c → get_or (set known.loop-j.w j known.element-key.value) m 0 ≡ get_or key m 0)
+       [ true ↦ λ e. get_or-set-ne known.loop-j.w j m known.element-key.value 0 (λ x. absurd (grind_qf only (e, x))) ∙ inv.1 m (grind_qf only (e))
+       | false ↦ λ e.
+           let em : m ≡ j = grind_qf only (e, hm, known.j.is) in
+           ap (λ x. get_or (set known.loop-j.w j known.element-key.value) x 0) em
+           ∙ get_or-set_same known.loop-j.w j known.element-key.value 0 hj
+           ∙ sym hk ∙ ap (λ x. get_or key x 0) (sym em) ] refl)
+
+pub aes-expand_key-loop-i-init {𝓁} : aes-expand_key-loop-i-init-goal {𝓁}
+aes-expand_key-loop-i-init known =
+    let inv = known.loop-j.invariant in
+    let nk = known.nk.result in
+    let key = known.args.key.now in
+    let hn : 4 * nk ≡ length key = omega (known.nk.is, known.requires.unnamed-3, known.len-n.ensures.value) in
+    (omega, omega (known.total.is),
+     λ m hm. inv.1 m (omega (inv.0, known.loop-j-test.is, hn, hm, known.len-n.ensures.value))
+             ∙ sym (kw-key key nk nk omega (omega hn) omega m hm))
+
+pub aes-expand_key-schedule_temp-requires {𝓁} : aes-expand_key-schedule_temp-requires-goal {𝓁}
+aes-expand_key-schedule_temp-requires known =
+    let inv = known.loop-i.invariant in
+    let hn : 4 * known.nk.result ≡ length known.args.key.now = omega (known.nk.is, known.requires.unnamed-3, known.len-n.ensures.value) in
+    record { unnamed-1 = omega (hn, known.requires.unnamed-1); unnamed-2 = omega (hn, known.requires.unnamed-2); unnamed-3 = omega (hn, known.requires.unnamed-3); unnamed-4 = inv.0; unnamed-5 = omega (known.loop-i-test.is, known.total.is) }
+
+pub aes-expand_key-loop-i-preserved {𝓁} : aes-expand_key-loop-i-preserved-goal {𝓁}
+aes-expand_key-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i : ℕ = known.loop-i.i in
+    let nk = known.nk.result in
+    let key = known.args.key.now in
+    let w = known.loop-i.w in
+    let hn : 4 * nk ≡ length key = omega (known.nk.is, known.requires.unnamed-3, known.len-n.ensures.value) in
+    let ws = key_words key nk i in
+    let hl : length ws ≡ 4 * i = kw-len key nk i omega (omega hn) in
+    let o1 = elem-or w (4 * i - 4) known.element-w.value (omega (known.check_bound-3.ensures.value, known.ranges-loop-i.w-length)) known.element-w.is in
+    let o2 = elem-or w (4 * i - 3) known.element-w-2.value (omega (known.check_bound-4.ensures.value, known.ranges-loop-i.w-length)) known.element-w-2.is in
+    let o3 = elem-or w (4 * i - 2) known.element-w-3.value (omega (known.check_bound-5.ensures.value, known.ranges-loop-i.w-length)) known.element-w-3.is in
+    let o4 = elem-or w (4 * i - 1) known.element-w-4.value (omega (known.check_bound-6.ensures.value, known.ranges-loop-i.w-length)) known.element-w-4.is in
+    let a5 = elem-or w (4 * (i - nk)) known.element-w-5.value (omega (known.check_bound-7.ensures.value, known.ranges-loop-i.w-length)) known.element-w-5.is in
+    let a6 = elem-or w (4 * (i - nk) + 1) known.element-w-6.value (omega (known.check_bound-8.ensures.value, known.ranges-loop-i.w-length)) known.element-w-6.is in
+    let a7 = elem-or w (4 * (i - nk) + 2) known.element-w-7.value (omega (known.check_bound-9.ensures.value, known.ranges-loop-i.w-length)) known.element-w-7.is in
+    let a8 = elem-or w (4 * (i - nk) + 3) known.element-w-8.value (omega (known.check_bound-10.ensures.value, known.ranges-loop-i.w-length)) known.element-w-8.is in
+    let ea = lst4 _ _ _ _ _ _ _ _ (sym a5) (sym a6) (sym a7) (sym a8) in
+    let ep = lst4 _ _ _ _ _ _ _ _ (sym o1) (sym o2) (sym o3) (sym o4) in
+    let v : List ℕ = known.xor4-v.result in
+    let ev : v ≡ next_word ws nk i =
+        ks-word ws w _ _ known.schedule_temp.result v nk i omega inv.0 hl inv.2 ea ep known.schedule_temp.ensures.value known.xor4-v.ensures.value in
+    let hv : length v ≡ 4 = known.xor4-v.range-length in
+    let ev4 : v ≡ [ known.element-v.value, known.element-v-2.value, known.element-v-3.value, known.element-v-4.value ] =
+        ext4 v _ _ _ _ hv
+          (elem-or v 0 known.element-v.value omega known.element-v.is)
+          (elem-or v 1 known.element-v-2.value omega known.element-v-2.is)
+          (elem-or v 2 known.element-v-3.value omega known.element-v-3.is)
+          (elem-or v 3 known.element-v-4.value omega known.element-v-4.is) in
+    let e : known.i.result ≡ suc i = omega known.i.is in
+    (omega (inv.0, e), omega (known.loop-i-test.is, e),
+     λ m hm. ks-step key nk i w v known.element-v.value known.element-v-2.value known.element-v-3.value known.element-v-4.value
+               omega inv.0 (omega hn) (omega (known.ranges-loop-i.w-length, known.loop-i-test.is, known.total.is, hn, known.requires.unnamed-2, known.len-n.ensures.value))
+               inv.2 ev ev4 m (omega (hm, e))
+             ∙ ap (λ x. get_or (key_words key nk x) m 0) (sym e))
+
+pub aes-expand_key-returns {𝓁} : aes-expand_key-returns-goal {𝓁}
+aes-expand_key-returns known =
+    let inv = known.loop-i.invariant in
+    let nk = known.nk.result in
+    let key = known.args.key.now in
+    let w = known.loop-i.w in
+    let hn : 4 * nk ≡ length key = omega (known.nk.is, known.requires.unnamed-3, known.len-n.ensures.value) in
+    let ei : known.loop-i.i ≡ known.total.result = omega (inv.1, known.loop-i-test.is) in
+    let N : ℕ = 16 * (rounds_of key + 1) in
+    let hN : N ≡ 4 * known.total.result = omega (known.total.is, hn) in
+    let e1 : nk ≡ length key / 4 = omega (known.nk.is, known.len-n.ensures.value) in
+    let e2 : known.loop-i.i ≡ 4 * (rounds_of key + 1) = omega (ei, known.total.is, e1) in
+    let hl : length (firsts N w) ≡ N = length-take_of_le N w (omega (known.ranges-loop-i.w-length, known.requires.unnamed-2, hn, known.nk.is, known.total.is)) in
+    let t4 : 4 * (4 * (rounds_of key + 1)) ≡ N = omega in
+    let hw : length (words_of key) ≡ N = kw-len key (length key / 4) (4 * (rounds_of key + 1)) omega omega ∙ t4 in
+    ext_get_or 0 (firsts N w) (words_of key) (hl ∙ sym hw)
+      (λ m hm.
+         get_or-take N w m 0 (omega (hm, hl))
+         ∙ inv.2 m (omega (hm, hl, ei, hN))
+         ∙ ap₂ (λ a b. get_or (key_words key a b) m 0) e1 e2)

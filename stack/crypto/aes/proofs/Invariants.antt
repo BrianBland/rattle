@@ -6,13 +6,14 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-add_round_key-given, aes-cipher_planes-given, aes-from_planes-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
+from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
 from Rattle.aes.specs use aff_set, cps, pm, prounds, psr_from, pxk, pxk_from, pget, red, sqc, want, zeros8
 from native.Bits use test_bit
 from native.List use get_or, length
 from std.Bool use Bool, cond, false
 from Prim.Native.Nat use ◌*◌
 from native.Bool use ltb
+from Rattle.gcm.specs use key_words
 
 -- `gf_mul`: the pairs of coefficients that have been added so far.
 abbrev pub aes-gf_mul {𝓁} : aes-gf_mul-given {𝓁, _}
@@ -82,4 +83,12 @@ abbrev pub aes-cipher_planes {𝓁} : aes-cipher_planes-given {𝓁, _}
 aes-cipher_planes = record {
   loop-round = λ now. (1 ≤ now.round) × (now.round ≤ now.args.rounds)
     × (now.q.old ≡ prounds now.args.round_keys.now (pxk now.args.q.old (pget now.args.round_keys.now 0)) (now.round - 1));
+}
+
+-- `expand_key`: the key is copied to the front, then word i is the one of the schedule.
+abbrev pub aes-expand_key {𝓁} : aes-expand_key-given {𝓁, _}
+aes-expand_key = record {
+  loop-j = λ now. (now.j ≤ now.n) × ((m : ℕ) → m < now.j → get_or now.w m 0 ≡ get_or now.args.key.now m 0);
+  loop-i = λ now. (now.nk ≤ now.i) × (now.i ≤ now.total)
+    × ((m : ℕ) → m < 4 * now.i → get_or now.w m 0 ≡ get_or (key_words now.args.key.now now.nk now.i) m 0);
 }

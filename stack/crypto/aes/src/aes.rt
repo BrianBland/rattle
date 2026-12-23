@@ -272,3 +272,97 @@ fn cipher_planes(rounds: usize, round_keys: &[Planes; 15], q: &mut Planes)
     shift_rows(q);
     add_round_key(q, &round_keys[rounds]);
 }
+
+/// SubWord of the key schedule (FIPS 197 section 5.2): the S-box of 4 bytes, through the sliced code.
+fn sub_word(word: [u8; 4]) -> [u8; 4]
+    ensures { result ≡ specs.sub_word word }
+{
+    let mut bytes = [0u8; 64];
+    bytes[0] = word[0];
+    bytes[1] = word[1];
+    bytes[2] = word[2];
+    bytes[3] = word[3];
+    let mut q = to_planes(&bytes);
+    sub_bytes(&mut q);
+    let out = from_planes(&q);
+    [out[0], out[1], out[2], out[3]]
+}
+
+/// Round constant `j` of the key schedule (FIPS 197 section 5.2): `x^(j-1)` in GF(2^8), for the first 10. It is a public
+/// number and never a secret.
+fn rcon(j: usize) -> u8
+    requires { 1 ≤ j }
+    requires { j ≤ 10 }
+    ensures { result ≡ specs.gpow 2 (j - 1) }
+{
+    match j {
+        1 => 0x01,
+        2 => 0x02,
+        3 => 0x04,
+        4 => 0x08,
+        5 => 0x10,
+        6 => 0x20,
+        7 => 0x40,
+        8 => 0x80,
+        9 => 0x1b,
+        _ => 0x36,
+    }
+}
+
+/// The XOR of two words.
+fn xor4(a: [u8; 4], b: [u8; 4]) -> [u8; 4]
+    ensures { result ≡ specs.xor_bytes a b }
+{
+    [a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3]]
+}
+
+/// The `temp` of word `i` of the schedule (FIPS 197 section 5.2, Algorithms 2 and 3), from the word before it. `nk` is 4 or 8.
+fn schedule_temp(prev: [u8; 4], i: usize, nk: usize) -> [u8; 4]
+    requires { 4 ≤ nk }
+    requires { nk ≤ 8 }
+    requires { nk % 4 ≡ 0 }
+    requires { nk ≤ i }
+    requires { i < 4 * (nk + 7) }
+    ensures { result ≡ specs.temp_of prev i nk }
+{
+    if i % nk == 0 {
+        // RotWord, SubWord, then the round constant.
+        let s = sub_word([prev[1], prev[2], prev[3], prev[0]]);
+        [s[0] ^ rcon(i / nk), s[1], s[2], s[3]]
+    } else if nk > 6 && i % nk == 4 {
+        sub_word(prev)
+    } else {
+        prev
+    }
+}
+
+/// The expanded key (FIPS 197 section 5.2) as 4 bytes a word, 4 * (nk + 7) words of it (176 or 240 bytes), the rest zero.
+/// `key.len()` is 16 or 32.
+fn expand_key(key: &[u8]) -> [u8; 240]
+    requires { 16 ≤ length key.now }
+    requires { length key.now ≤ 32 }
+    requires { length key.now % 16 ≡ 0 }
+    ensures { specs.firsts (16 * (specs.rounds_of key.now + 1)) result ≡ specs.words_of key.now }
+{
+    let n = key.len();
+    let nk = n / 4;
+    let total = 4 * (nk + 7);
+    let mut w = [0u8; 240];
+    let mut j = 0usize;
+    while j < n {
+        w[j] = key[j];
+        j += 1;
+    }
+    let mut i = nk;
+    while i < total {
+        let prev = [w[4 * i - 4], w[4 * i - 3], w[4 * i - 2], w[4 * i - 1]];
+        let back = [w[4 * (i - nk)], w[4 * (i - nk) + 1], w[4 * (i - nk) + 2], w[4 * (i - nk) + 3]];
+        let v = xor4(back, schedule_temp(prev, i, nk));
+        w[4 * i] = v[0];
+        w[4 * i + 1] = v[1];
+        w[4 * i + 2] = v[2];
+        w[4 * i + 3] = v[3];
+        i += 1;
+    }
+    w
+}

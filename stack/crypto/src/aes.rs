@@ -284,55 +284,81 @@ fn cipher_planes(rounds: usize, round_keys: &[Planes; 15], q: &mut Planes) {
     shift_rows(q);
     add_round_key(q, &round_keys[rounds]);
 }
-// END aes/src/aes.rt
 
-/// SubWord of the key schedule: the S-box of 4 bytes, through the sliced code.
+/// SubWord of the key schedule (FIPS 197 section 5.2): the S-box of 4 bytes, through the sliced code.
 fn sub_word(word: [u8; 4]) -> [u8; 4] {
     let mut bytes = [0u8; 64];
-    bytes[..4].copy_from_slice(&word);
+    bytes[0] = word[0];
+    bytes[1] = word[1];
+    bytes[2] = word[2];
+    bytes[3] = word[3];
     let mut q = to_planes(&bytes);
     sub_bytes(&mut q);
     let out = from_planes(&q);
     [out[0], out[1], out[2], out[3]]
 }
 
-/// Multiplication by `x` in GF(2^8). The input is a public round constant, never a secret.
-fn xtime(a: u8) -> u8 {
-    (a << 1) ^ (0x1b & 0u8.wrapping_sub(a >> 7))
+/// Round constant `j` of the key schedule (FIPS 197 section 5.2): `x^(j-1)` in GF(2^8), for the first 10. It is a public
+/// number and never a secret.
+fn rcon(j: usize) -> u8 {
+    match j {
+        1 => 0x01,
+        2 => 0x02,
+        3 => 0x04,
+        4 => 0x08,
+        5 => 0x10,
+        6 => 0x20,
+        7 => 0x40,
+        8 => 0x80,
+        9 => 0x1b,
+        _ => 0x36,
+    }
 }
 
-/// The round keys (FIPS 197 section 5.2) as 16 bytes each: `rounds + 1` of them. `key.len()` is 16 or 32.
-fn expand_key(key: &[u8]) -> Vec<[u8; 16]> {
-    let nk = key.len() / 4;
-    let rounds = nk + 6;
-    let mut w: Vec<[u8; 4]> = Vec::with_capacity(4 * (rounds + 1));
-    for i in 0..nk {
-        w.push([key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3]]);
-    }
-    let mut rcon = 1u8;
-    for i in nk..4 * (rounds + 1) {
-        let mut t = w[i - 1];
-        if i % nk == 0 {
-            // RotWord, SubWord, then the round constant.
-            t = sub_word([t[1], t[2], t[3], t[0]]);
-            t[0] ^= rcon;
-            rcon = xtime(rcon);
-        } else if nk > 6 && i % nk == 4 {
-            t = sub_word(t);
-        }
-        let p = w[i - nk];
-        w.push([p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]]);
-    }
-    let mut keys = Vec::with_capacity(rounds + 1);
-    for r in 0..=rounds {
-        let mut k = [0u8; 16];
-        for c in 0..4 {
-            k[4 * c..4 * c + 4].copy_from_slice(&w[4 * r + c]);
-        }
-        keys.push(k);
-    }
-    keys
+/// The XOR of two words.
+fn xor4(a: [u8; 4], b: [u8; 4]) -> [u8; 4] {
+    [a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3]]
 }
+
+/// The `temp` of word `i` of the schedule (FIPS 197 section 5.2, Algorithms 2 and 3), from the word before it. `nk` is 4 or 8.
+fn schedule_temp(prev: [u8; 4], i: usize, nk: usize) -> [u8; 4] {
+    if i % nk == 0 {
+        // RotWord, SubWord, then the round constant.
+        let s = sub_word([prev[1], prev[2], prev[3], prev[0]]);
+        [s[0] ^ rcon(i / nk), s[1], s[2], s[3]]
+    } else if nk > 6 && i % nk == 4 {
+        sub_word(prev)
+    } else {
+        prev
+    }
+}
+
+/// The expanded key (FIPS 197 section 5.2) as 4 bytes a word, 4 * (nk + 7) words of it (176 or 240 bytes), the rest zero.
+/// `key.len()` is 16 or 32.
+fn expand_key(key: &[u8]) -> [u8; 240] {
+    let n = key.len();
+    let nk = n / 4;
+    let total = 4 * (nk + 7);
+    let mut w = [0u8; 240];
+    let mut j = 0usize;
+    while j < n {
+        w[j] = key[j];
+        j += 1;
+    }
+    let mut i = nk;
+    while i < total {
+        let prev = [w[4 * i - 4], w[4 * i - 3], w[4 * i - 2], w[4 * i - 1]];
+        let back = [w[4 * (i - nk)], w[4 * (i - nk) + 1], w[4 * (i - nk) + 2], w[4 * (i - nk) + 3]];
+        let v = xor4(back, schedule_temp(prev, i, nk));
+        w[4 * i] = v[0];
+        w[4 * i + 1] = v[1];
+        w[4 * i + 2] = v[2];
+        w[4 * i + 3] = v[3];
+        i += 1;
+    }
+    w
+}
+// END aes/src/aes.rt
 
 /// An AES key, expanded. AES-128 and AES-256 are the two that TLS 1.3 uses.
 #[derive(Clone)]
@@ -354,16 +380,17 @@ impl Aes {
     }
 
     fn new(key: &[u8]) -> Aes {
-        let keys = expand_key(key);
+        let w = expand_key(key);
+        let rounds = key.len() / 4 + 6;
         let mut round_keys = [[0u64; 8]; 15];
-        for (r, k) in keys.iter().enumerate() {
+        for r in 0..=rounds {
             let mut four = [0u8; 64];
             for slot in 0..PARALLEL_BLOCKS {
-                four[16 * slot..16 * slot + 16].copy_from_slice(k);
+                four[16 * slot..16 * slot + 16].copy_from_slice(&w[16 * r..16 * r + 16]);
             }
             round_keys[r] = to_planes(&four);
         }
-        Aes { rounds: keys.len() - 1, round_keys }
+        Aes { rounds, round_keys }
     }
 
     /// Encrypts 4 independent blocks, one after the other in `input` (FIPS 197 section 5.1).
@@ -382,6 +409,12 @@ impl Aes {
         one.copy_from_slice(&out[..16]);
         one
     }
+}
+
+/// Multiplication by `x` in GF(2^8), for the tests' own reference code.
+#[cfg(test)]
+fn xtime(a: u8) -> u8 {
+    (a << 1) ^ (0x1b & 0u8.wrapping_sub(a >> 7))
 }
 
 #[cfg(test)]
@@ -439,11 +472,15 @@ mod tests {
     /// `i % 8 == 4`, section 5.2) changes every key after the 4th word.
     #[test]
     fn fips_197_key_schedule_words() {
-        let k128 = expand_key(&unhex("2b7e151628aed2a6abf7158809cf4f3c"));
+        let round_keys = |key: &[u8]| -> Vec<Vec<u8>> {
+            let w = expand_key(key);
+            (0..key.len() / 4 + 7).map(|r| w[16 * r..16 * r + 16].to_vec()).collect()
+        };
+        let k128 = round_keys(&unhex("2b7e151628aed2a6abf7158809cf4f3c"));
         assert_eq!(k128.len(), 11);
         assert_eq!(k128[1][..4], unhex("a0fafe17")[..], "w4");
         assert_eq!(k128[10].to_vec(), unhex("d014f9a8c9ee2589e13f0cc8b6630ca6"));
-        let k256 = expand_key(&unhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"));
+        let k256 = round_keys(&unhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"));
         assert_eq!(k256.len(), 15);
         assert_eq!(k256[2].to_vec(), unhex("9ba354118e6925afa51a8b5f2067fcde"), "w8..w11");
         assert_eq!(k256[14].to_vec(), unhex("fe4890d1e6188d0b046df344706c631e"), "w56..w59");

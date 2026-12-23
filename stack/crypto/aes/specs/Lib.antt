@@ -7,7 +7,9 @@
 -- `unslice` of the output is `ecb key (unslice of the input) 4`, which is what `BlockCipher` says of `encrypt_blocks`.
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, rounds_of, round_key, sbox, shift_rows, xor_bytes
+pub from Rattle.gcm.specs use gpow, rounds_of, sub_word, xor_bytes
+from Rattle.gcm.specs use rcon, rot_word
+from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, round_key, sbox, shift_rows
 from native.Bits use test_bit
 from native.Bool use eqb, ltb
 from native.List use get_or, length, set, take
@@ -288,3 +290,19 @@ prounds rks q (suc n) = pround rks (prounds rks q n) (suc n)
 abbrev pub pcipher : (rounds : ℕ) (rks : List (List ℕ)) (q : List ℕ) → List ℕ
 pcipher rounds rks q =
     pxk (psr (psub (2 ^ 64 - 1) (prounds rks (pxk q (pget rks 0)) (rounds - 1)))) (pget rks rounds)
+
+-- ---- expand_key (src/aes.rs)
+
+-- All the words of the expanded key of `key`, as a flat list of bytes.
+abbrev pub words_of : List ℕ → List ℕ
+words_of key = key_words key (length key / 4) (4 * (rounds_of key + 1))
+
+-- The first n of a list.
+abbrev pub firsts : ℕ → List ℕ → List ℕ
+firsts n l = take n l
+
+-- The `temp` of word i of the schedule that `next_word` uses, from the word before it.
+abbrev pub temp_of : (prev : List ℕ) (i nk : ℕ) → List ℕ
+temp_of prev i nk =
+    cond (eqb (i % nk) 0) (xor_bytes (sub_word (rot_word prev)) (rcon (i / nk)))
+      (cond (eqb nk 8) (cond (eqb (i % 8) 4) (sub_word prev) prev) prev)
