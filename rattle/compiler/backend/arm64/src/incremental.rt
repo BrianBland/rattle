@@ -316,7 +316,7 @@ struct CanonPtrReloc {
 }
 
 #[derive(Drop)]
-struct CachedCode {
+pub(crate) struct CachedCode {
     bytes: Vec<u8>,
     fixups: Vec<CanonFixup>,
     extra_deps: Vec<CanonTarget>,
