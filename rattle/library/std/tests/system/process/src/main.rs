@@ -180,11 +180,10 @@ fn main() {
     println!("signals: {}", text(&output.stdout));
 
     // The parent keeps no descriptor after many starts, and a dropped child is no harm.
-    let list = || {
-        let pid = std::process::id();
-        let output = sh(&format!("ls /proc/{pid}/fd | wc -l")).output().unwrap();
-        text(&output.stdout).trim().to_string()
-    };
+    // The parent counts its own descriptors. A second process that lists them would also see the end of the pipe
+    // that tells the parent that the start worked, for as long as the parent has not closed it, so its count
+    // would depend on which of the two runs first.
+    let list = || std::fs::read_dir("/proc/self/fd").unwrap().count();
     let before = list();
     for round in 0..200 {
         let mut command = Command::new("true");
