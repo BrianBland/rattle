@@ -72,6 +72,7 @@ from Rattle.aes.crate.proofs.Cipher use eb-one, ecb-ok, enc-block
 from Rattle.aes.specs use pcipher
 from Rattle.aes.crate.needs use aes-impl-Aes-encrypt_block-loop-i-init-goal, aes-impl-Aes-encrypt_block-loop-i-preserved-goal, aes-impl-Aes-encrypt_block-loop-j-init-goal, aes-impl-Aes-encrypt_block-loop-j-preserved-goal, aes-impl-Aes-encrypt_block-returns-goal
 from Rattle.aes.crate.needs use aes-impl-BlockCipher-for-Aes-encrypt_block-returns-goal, aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns-goal
+from Rattle.aes.crate.needs use aes-impl-BlockCipher-for-Aes-duplicate-returns-goal
 
 pub aes-gf_mul-loop-t-init {𝓁} : aes-gf_mul-loop-t-init-goal {𝓁}
 aes-gf_mul-loop-t-init known = (omega, sym (zeros-rep 15))
@@ -894,3 +895,7 @@ aes-impl-BlockCipher-for-Aes-encrypt_block-returns known = known.encrypt_block.e
 
 pub aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns {𝓁} : aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns-goal {𝓁}
 aes-impl-BlockCipher-for-Aes-encrypt_blocks-returns known = known.encrypt_blocks.ensures.value
+
+
+pub aes-impl-BlockCipher-for-Aes-duplicate-returns {𝓁} : aes-impl-BlockCipher-for-Aes-duplicate-returns-goal {𝓁}
+aes-impl-BlockCipher-for-Aes-duplicate-returns known = known.clone.ensures.value.1 tt

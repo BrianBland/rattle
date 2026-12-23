@@ -52,7 +52,7 @@ fn without_clauses(rt: &str) -> Vec<String> {
             after_attribute = true;
             continue;
         }
-        if text == "#[total]" || text == "#[never_panics]" {
+        if text == "#[total]" || text == "#[never_panics]" || text.starts_with("#[keyed_by(") {
             continue;
         }
         if after_attribute && line.is_empty() {

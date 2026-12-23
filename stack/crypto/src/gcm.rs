@@ -47,15 +47,23 @@ pub trait BlockCipher {
     /// One block.
     fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16];
 
+    /// A copy of the cipher that has the same key.
+    fn duplicate(&self) -> Self;
+
     /// Four blocks, one after the other.
     fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64];
 }
 
 /// The cipher key and `H`, the encryption of the zero block.
-#[derive(Clone)]
 struct Gcm<C: BlockCipher> {
     aes: C,
     h: [u8; 16],
+}
+
+impl<C: BlockCipher> Clone for Gcm<C> {
+    fn clone(&self) -> Gcm<C> {
+        Gcm { aes: self.aes.duplicate(), h: self.h }
+    }
 }
 
 impl<C: BlockCipher> Gcm<C> {

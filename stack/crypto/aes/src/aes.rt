@@ -1,7 +1,7 @@
 // The bit-sliced AES of aes.rs, with the contracts that Rattle proves: `bazel build //:aes` in stack/crypto checks them
 // against specs/Lib.antt here and the specification of //gcm, which is FIPS 197. Below this header, the file is the text that
 // aes.rs has between its marks `BEGIN aes/src/aes.rt` and `END aes/src/aes.rt`, once the clauses are taken out;
-// aes.rs's test `proved::text_is_that_of_aes_rt` checks that. Change both together. Only what has been proved so far is in it.
+// aes.rs's test `proved::text_is_that_of_aes_rt` checks that. Change both together.
 
 use core::marker::Model;
 use gcm::gcm::BlockCipher;
@@ -460,6 +460,10 @@ impl Aes {
 /// What `Gcm` sees of an `Aes`: the blocks are encrypted under the key that the type invariant names.
 impl BlockCipher for Aes {
     ghost key = { λ key. key };
+
+    fn duplicate(&self) -> Aes {
+        self.clone()
+    }
 
     fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         Aes::encrypt_block(self, block)

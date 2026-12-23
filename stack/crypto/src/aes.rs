@@ -425,6 +425,10 @@ impl Aes {
 
 /// What `Gcm` sees of an `Aes`: the blocks are encrypted under the key that the type invariant names.
 impl BlockCipher for Aes {
+    fn duplicate(&self) -> Aes {
+        self.clone()
+    }
+
     fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         Aes::encrypt_block(self, block)
     }
