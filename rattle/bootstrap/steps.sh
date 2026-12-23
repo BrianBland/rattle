@@ -158,9 +158,20 @@ step() {
     --crate-name "$(name "$3")" --output "$2/$(name "$3").$4" "${@:5}"
 }
 
+# What `rattle --version` says. A build that is given neither says `unknown`. The commit is the checkout's, and a tree
+# with changes that are not committed says so, since the commit would not name what was built.
+if [ -z "${RATTLE_COMMIT:-}" ] && git rev-parse HEAD > /dev/null 2>&1; then
+  RATTLE_COMMIT=$(git rev-parse HEAD)
+  [ -z "$(git status --porcelain --untracked-files=no 2> /dev/null)" ] || RATTLE_COMMIT=$RATTLE_COMMIT-dirty
+fi
+
 # source_step COMPILER FOLDER CRATE STEP
 source_step() {
   local dependency options=()
+  if [ "$(name "$3")" = cli ]; then
+    [ -z "${RATTLE_VERSION:-}" ] || options+=(--env "cli/RATTLE_VERSION=$RATTLE_VERSION")
+    [ -z "${RATTLE_COMMIT:-}" ] || options+=(--env "cli/RATTLE_COMMIT=$RATTLE_COMMIT")
+  fi
   for dependency in $(dependencies "$3"); do
     dependency=$2/$(name "$dependency")
     options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")

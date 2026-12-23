@@ -17,7 +17,7 @@ use cli::arguments::{Arguments, name_and_path};
 use cli::disk::Summed;
 use cli::header::{self, Kind};
 use cli::steps::{open_summed, whole_crate};
-use cli::{disk, messages, render};
+use cli::{disk, lints, messages, render};
 use driver::{Session, Tests};
 use elaborate::Elaborated;
 use encoding::{Encode, SharedBytes};
@@ -327,6 +327,11 @@ pub fn theorem(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String>
             panics_only_if { ⊥ }
         { render::errors(&session, &errors) },
     )?;
+
+    // A warning never changes what is proved, so this comes before the proving and returns nothing of it.
+    if arguments.lints_contracts {
+        lints::report(&session, arguments.lints_more)?;
+    }
 
     let mir = whole_crate(&batches);
     let mut written = with_bodies(&mir, session.items());
