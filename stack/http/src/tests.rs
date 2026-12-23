@@ -838,6 +838,32 @@ fn a_decoder_ends_exactly_the_bodies_of_the_grammar() {
     assert!(rfc > 5_000 && lenient > 5_000 && others > 5_000, "{rfc} {lenient} {others}");
 }
 
+#[test]
+fn skipped_extensions_leave_the_next_message_intact_and_are_never_written_back() {
+    let next = "GET /next HTTP/1.1\r\nHost: example.org\r\n\r\n";
+    for (suffix, valid) in [
+        ("", true), (";foo", true), (";foo=bar", true), (";foo=\"a b\"", true),
+        (" ; foo = bar", true), (" ", false), (";", false), (";;;=", false),
+    ] {
+        for (data, last) in [(suffix, ""), ("", suffix)] {
+            let wire = format!("A{data}\r\n0123456789\r\n0{last}\r\n\r\n");
+            let input = format!("{wire}{next}");
+            let (reference, end, strict) = body_by_lines(input.as_bytes()).unwrap();
+            assert_eq!(strict, valid, "{wire:?}");
+            let (decoded, used, complete) = at_every_division(limits(), &input).unwrap();
+            assert!(complete);
+            for (body, consumed) in [(reference, end), (decoded, used)] {
+                assert_eq!(body, b"0123456789", "{wire:?}");
+                assert_eq!(consumed, wire.len(), "{wire:?}");
+                assert_eq!(&input[consumed..], next, "{wire:?}");
+                let mut encoded = chunk(&body);
+                encoded.extend_from_slice(LAST_CHUNK);
+                assert_eq!(encoded, b"a\r\n0123456789\r\n0\r\n\r\n", "{wire:?}");
+            }
+        }
+    }
+}
+
 /// What all of `input` at once does to a decoder, which has to be what it does in two pieces and a byte at a time.
 fn at_every_division(limits: Limits, input: &str) -> Result<(Vec<u8>, usize, bool), Error> {
     let input = input.as_bytes();
