@@ -1138,3 +1138,6 @@ files:
   - {"path": "rattle/tests/language/ring/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order, and the cycle that the type error already tells is not told again"}
   - {"path": "rattle/compiler/elaborate/tests/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order among those of the bodies"}
   - {"path": "rattle/compiler/driver/files/specs/Allows.antt", "change": "edited", "why": "disk::edited reads files, so its allowances say which calls it makes"}
+  - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Calls.antt", "change": "edited", "why": "answers for call_pointer, whose loop keeps the site well formed"}
+  - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Forms.antt", "change": "edited", "why": "answer for the expected-type hint of a call that has a closure"}
+  - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Calls.antt", "change": "edited", "why": "the loop invariant of call_pointer"}

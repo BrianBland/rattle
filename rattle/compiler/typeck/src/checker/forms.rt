@@ -94,8 +94,8 @@ impl<'src> Checker<'src> {
         ensures { Grows self.old.cx self.new.cx × HasAnyTy self.new.cx result }
     {
         let signature = SmallVec::from_slice(self.cx.children(sketch.signature));
-        if let Some(parameters) = signature.as_slice().get(1..) {
-            self.anticipate_call(sketch.result, expected, parameters, arguments);
+        if !signature.is_empty() {
+            self.anticipate_call(sketch.result, expected, &signature.as_slice()[1..], arguments);
         }
         if let Some(wanted) = expected {
             self.pass_to_parameters(signature.as_slice(), 1, sketch.result, wanted);
