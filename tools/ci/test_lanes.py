@@ -147,6 +147,10 @@ class Busy(unittest.TestCase):
     def test_nothing_running_is_not_busy(self):
         self.assertEqual(self.run_with({}, {}), [])
 
+    def test_an_answer_that_is_not_json_counts_as_busy_and_is_said(self):
+        garbled = lambda cmd, **kw: types.SimpleNamespace(returncode=0, stdout="<html>rate limited</html>", stderr="")  # noqa: E731
+        self.assertIn(-1, L.busy("o/r", "ci.yml", ["rattle/"], runner=garbled))
+
     def test_a_question_that_github_cannot_answer_counts_as_busy_and_is_said(self):
         down = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="boom")  # noqa: E731
         self.assertIn(-1, L.busy("o/r", "ci.yml", ["rattle/"], runner=down))
@@ -200,6 +204,13 @@ class Workflows(unittest.TestCase):
         for name in ("tests", "proofs"):
             job = text[text.index(f"\n  {name}:\n"):]
             self.assertIn("max-parallel: 4", job[:job.index("steps:")], name)
+
+    def test_busy_comes_before_ask_so_that_a_night_that_waits_has_no_changed_output_and_opens_no_issue(self):
+        text = self.nightly()
+        self.assertLess(text.index("      - id: busy\n"), text.index("      - id: ask\n"))
+        job = text[text.index("\n  report:\n"):]
+        self.assertIn("needs.changed.outputs.changed == 'true'", job[:job.index("steps:")])
+        self.assertNotIn("changed != ''", job)
 
     def test_a_night_by_hand_that_waits_ends_red_and_the_scheduled_night_never_waits(self):
         text = self.nightly()

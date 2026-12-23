@@ -216,6 +216,7 @@ class Workflow(unittest.TestCase):
         # one variable, and a stop when it is empty: an empty ref would check out the change's own tools
         self.assertIn('sha=$(git -C trusted rev-parse HEAD)', plan_job)
         self.assertIn('[ -n "$sha" ] || { echo "the commit of the tools is unknown"; exit 1; }', plan_job)
+        self.assertIn('echo "tools_sha=$sha" >> "$GITHUB_OUTPUT"', plan_job)    # not an empty value written by hand
         gate_ref = self.text[self.text.index("\n  ci-ok:\n"):]
         self.assertIn("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}", gate_ref)
         rest = self.text[self.text.index("\n  stage1-repo:\n"):]

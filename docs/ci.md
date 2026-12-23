@@ -166,8 +166,9 @@ sat in a shard of 102 proofs that took 134 minutes.
 `bazel_timings.json` comes from the time of whole shards, and it falls when a shard holds more targets (the closures are shared
 inside a shard): a proof costs 120 seconds in a shard of 19, 56 to 114 in a shard of 77 to 102; a test 8 to 12 seconds in a shard of
 156 and 5 to 6.6 in a shard of 552. The defaults (100 seconds a proof, 7 a test) are scaled to the shard sizes that a pull request
-cuts and are not a measurement of one target; `packages` stays empty because no per-target time exists yet. A per-target profile
-of a run on a larger machine can fill it.
+cuts and are not a measurement of one target; `packages` stays empty because no per-target time exists yet. A profile of another run, on a larger machine
+shared with other work, gives the own time of each theorem check (the longest: 651, 603, 368 and 334 seconds), but five theorems were
+red there, so it has no verdict test, and its seconds are inflated by the sharing: it was not used for weights.
 
 **Heavy proofs.** `select` asks Bazel for the dependency graph of the proofs it selected (one `bazel query`, nothing is built) and
 counts, for each proof target, the packages that its dependencies reach. A target that reaches at least a third of all the
@@ -201,6 +202,19 @@ A whole night is about 900 runner minutes (without the compiler job). The first 
   `actions: read` and `contents: read` read the files of a pull request, so no more permission is asked for). If so, the night does not start, the summary says so, and the run
   ends **red on purpose**. A green run would count as the night of this commit, and the scheduled night would find it and skip.
   Start it again when the pull requests are through.
+
+What each way of starting does (the steps of the job `changed` run with bash and a fake `gh` in
+`tools/ci/test_lanes.py`, class `Chain`, so this table is tested; change one and the other):
+
+| Start | A pull request that touches `rattle/` runs | Colour of the run | `changed` output | `report` (the issue) | What the next scheduled night sees |
+|---|---|---|---|---|---|
+| by hand | yes | **red** (step `busy` stops the job) | none | does not start: no issue | no green run for this commit: it runs |
+| by hand | no | green when the night is | `true` | starts, reports the real result | this commit is checked: it says "not changed" |
+| scheduled | yes | green when the night is | `true` | starts, reports the real result | as above |
+| scheduled, main unchanged since the last green night | either | green (every other job is skipped) | `false` | does not start | still "not changed" |
+
+The step `busy` stands **before** `ask`. The runner reads the outputs of a job that failed too, so if `ask` had written
+`changed=true` first, a night that waits would start `report` and open the issue "CI lane red: nightly".
 
 ## Renewing the seed
 
