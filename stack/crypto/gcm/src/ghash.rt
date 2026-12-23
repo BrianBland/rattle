@@ -100,7 +100,7 @@ impl Model for GHash {
 impl GHash {
     /// A new hash with `H` (the block that is the encryption of zeros under the AES key).
     pub fn new(h: &[u8; 16]) -> GHash
-        ensures { result ≡ (specs.be_num h.now, 0) }
+        ensures { (result ≡ (specs.be_num h.now, 0)) × (specs.be_num h.now < 2 ^ 128) }
     {
         GHash { h: load(h), y: [0, 0] }
     }
@@ -152,4 +152,15 @@ impl GHash {
         self.update_block(&lengths);
         store(self.y)
     }
+}
+
+/// GHASH of the additional data and the ciphertext, as the tag of GCM has it (SP 800-38D section 7.1, step 4).
+pub fn ghash_of(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16]
+    requires { (length aad.now < 2 ^ 61) × (length ciphertext.now < 2 ^ 61) }
+    ensures { result ≡ specs.ghash h.now aad.now ciphertext.now }
+{
+    let mut hash = GHash::new(h);
+    hash.update_padded(aad);
+    hash.update_padded(ciphertext);
+    hash.finish(aad.len() as u64, ciphertext.len() as u64)
 }

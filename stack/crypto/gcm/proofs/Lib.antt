@@ -13,7 +13,7 @@ pub mod Padded
 pub mod Finish
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -21,8 +21,8 @@ from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
-from Rattle.gcm.crate.proofs.Finish use big-be, ghash-final
+from Rattle.gcm.specs use ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Finish use big-be, chain-all, ghash-final, ghash-key
 from Rattle.gcm.crate.proofs.Padded use run-end-full, run-end-tail, run-step
 from Rattle.gcm.crate.proofs.State use Q-zero, bow-items, bow-lt, bow-wob, mulh-lt, step-words
 from Rattle.gcm.crate.proofs.Mul use Q
@@ -152,7 +152,8 @@ ghash-store-returns known =
 pub ghash-impl-GHash-new-returns {𝓁} : ghash-impl-GHash-new-returns-goal {𝓁}
 ghash-impl-GHash-new-returns known =
     let e = known.load.ensures.value in
-    ap₂ (λ a b. (a, b)) (ap block_of_words e.0 ∙ bow-wob _ e.1) (bw 0 0 ∙ ap₂ (λ u v. u * 2 ^ 64 + v) Q-zero Q-zero ∙ omega)
+    ( ap₂ (λ a b. (a, b)) (ap block_of_words e.0 ∙ bow-wob _ e.1) (bw 0 0 ∙ ap₂ (λ u v. u * 2 ^ 64 + v) Q-zero Q-zero ∙ omega)
+    , e.1 )
 
 pub ghash-impl-GHash-update_block-returns {𝓁} : ghash-impl-GHash-update_block-returns-goal {𝓁}
 ghash-impl-GHash-update_block-returns known =
@@ -229,3 +230,24 @@ ghash-impl-GHash-finish-returns known = λ aad ct la lc hy.
             (be_num (be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct))) = ap (λ s. s.1) eq in
     known.store.ensures.value ∙ ap (be_bytes 16) hy2
       ∙ ghash-final known.args.self.0 known.args.self.1 aad ct (omega only (hh, bow-lt known.fields_of-self.h)) hy
+
+pub ghash-ghash_of-returns {𝓁} : ghash-ghash_of-returns-goal {𝓁}
+ghash-ghash_of-returns known =
+    let s0 = known.new-hash.ensures.value in
+    let u1 = known.update_padded.ensures.value in
+    let u2 = known.update_padded-2.ensures.value in
+    let st0 : known.new-hash.result ≡ (be_num known.args.h.now, 0) = s0.0 in
+    let st1 : known.borrow-update_padded.new
+        ≡ (be_num known.args.h.now, ghash_run (be_num known.args.h.now) 0 (known.args.aad.now ++ zero_pad known.args.aad.now)
+            ((length known.args.aad.now + 15) / 16)) =
+      u1 ∙ ap (λ s. (s.0, ghash_run s.0 s.1 (known.args.aad.now ++ zero_pad known.args.aad.now) ((length known.args.aad.now + 15) / 16))) st0 in
+    let st2 : known.borrow-update_padded-2.new
+        ≡ (be_num known.args.h.now, ghash_run (be_num known.args.h.now)
+            (ghash_run (be_num known.args.h.now) 0 (known.args.aad.now ++ zero_pad known.args.aad.now) ((length known.args.aad.now + 15) / 16))
+            (known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) ((length known.args.ciphertext.now + 15) / 16)) =
+      u2 ∙ ap (λ s. (s.0, ghash_run s.0 s.1 (known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now)
+            ((length known.args.ciphertext.now + 15) / 16))) st1 in
+    known.finish.ensures.value known.args.aad.now known.args.ciphertext.now (sym known.len.ensures.value) (sym known.len-2.ensures.value)
+      (ap (λ s. s.1) st2 ∙ chain-all _ known.args.aad.now known.args.ciphertext.now ∙ sym (ap (λ s. ghash_run s.0 0 (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) (length (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) / 16)) st2))
+      ∙ ap (λ s. ghash (be_bytes 16 s) known.args.aad.now known.args.ciphertext.now) (ap (λ s. s.0) st2)
+      ∙ ghash-key known.args.h.now known.args.aad.now known.args.ciphertext.now s0.1

@@ -137,6 +137,14 @@ impl GHash {
         store(self.y)
     }
 }
+
+/// GHASH of the additional data and the ciphertext, as the tag of GCM has it (SP 800-38D section 7.1, step 4).
+pub fn ghash_of(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16] {
+    let mut hash = GHash::new(h);
+    hash.update_padded(aad);
+    hash.update_padded(ciphertext);
+    hash.finish(aad.len() as u64, ciphertext.len() as u64)
+}
 // END gcm/src/ghash.rt
 
 #[cfg(test)]
