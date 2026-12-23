@@ -1163,3 +1163,5 @@ files:
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Patterns/Constants.antt", "change": "edited", "why": "answer for the loop of has_written_part"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Patterns/Constants.antt", "change": "edited", "why": "the loop invariants of has_written_part"}
   - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "the list of raw looks names the function that tells what a module passes on whole"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`build -O3` for Windows links a built crate's O3 object (NAME.rts) in place of compiling the crate again (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` leaves out the crates that already have an object (#310)"}

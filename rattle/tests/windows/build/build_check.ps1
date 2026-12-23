@@ -10,12 +10,13 @@
 # one folder per program, each with main.rt and expected.txt (what tests/windows/compiler/reference.sh writes as progs\). DIR of
 # -Library holds the library's sources, NAME\src\lib.rt (what reference.sh writes as lib\, and the default is the lib\ beside -Programs):
 # only step 8 reads them. Each step prints one line. The exit code is the number of the first step that failed, 0 if none.
+# Step 9 needs the objects of the library at -O3, std\NAME.optimized, which bootstrap/windows.sh writes.
 # Step 8 needs about 9 GB of memory that Windows can still promise (commit), since -O3 reserves its tables first.
 # Each run keeps its results in a fresh directory under -Work.
 # -Plant NAME breaks the test on purpose, so that a step that stays green is seen: expected (a wrong expected.txt: step 1), same (the
 # second build gets another source: step 2), syntax (the broken source is made valid: step 4), running (the program has stopped when it
 # is built over, so the build goes through: step 5), optimized (a wrong expected.txt: step 8), level (step 8 builds with --baseline
-# in place of -O3).
+# in place of -O3), ready (the object of another crate in place of core's: step 9).
 param(
     [string]$Build = '.',
     [string]$Programs = '.\progs',
@@ -257,6 +258,32 @@ Step 8 "with -O3 the $($all.Count) programs build, run and print what expected.t
         elseif ($got.Replace("`r`n", "`n") -ne $want.Replace("`r`n", "`n")) { $bad += "$shown printed other text" }
     }
     if ($bad.Count -gt 0) { return ($bad -join '; ') }
+    ''
+}
+
+# 9: the library's objects at -O3. `bootstrap/windows.sh` writes them as `std\NAME.optimized`, and `build -O3` links a built crate's
+# `NAME.rts` in place of compiling the crate again with the program. The first program is built with and without them: the same
+# bytes, in a fraction of the time. -Plant ready puts the object of another crate in place of core's, which the version check of the
+# link must refuse.
+Step 9 'with the library objects at -O3 beside it, -O3 writes the same bytes and does not compile the library again' {
+    $p = $all[0]
+    foreach ($n in $names) { if (-not (Test-Path "$std\$n.optimized")) { return "no $std\$n.optimized (bootstrap/windows.sh writes it)" } }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $r = Build 'app' "$($p.FullName)\main.rt" "$out\without.exe" @() '-O3'
+    $slow = $clock.Elapsed.TotalSeconds
+    if ($r.Code -ne 0) { return "build without them, exit $($r.Code): $($r.Text.Trim())" }
+    foreach ($n in $names) { Copy-Item "$std\$n.optimized" "$lib\$n.rts" }
+    if ($Plant -eq 'ready') { Copy-Item "$std\os.optimized" "$lib\core.rts" -Force }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $r = Build 'app' "$($p.FullName)\main.rt" "$out\with.exe" @() '-O3'
+    $fast = $clock.Elapsed.TotalSeconds
+    foreach ($n in $names) { Remove-Item "$lib\$n.rts" -ErrorAction SilentlyContinue }
+    if ($r.Code -ne 0) { return "build with them, exit $($r.Code): $($r.Text.Trim())" }
+    if ((Sha "$out\with.exe") -ne (Sha "$out\without.exe")) { return 'the bytes differ from those of the build that compiled the library' }
+    if ($fast -gt ($slow / 2)) { return ('the build with them took {0:n1} s, and the one without {1:n1} s' -f $fast, $slow) }
+    $got = & "$out\with.exe" 2>&1 | Out-String
+    $want = [IO.File]::ReadAllText("$($p.FullName)\expected.txt")
+    if ($got.Replace("`r`n", "`n") -ne $want.Replace("`r`n", "`n")) { return 'the program printed other text' }
     ''
 }
 

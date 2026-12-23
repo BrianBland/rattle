@@ -119,13 +119,15 @@ fn compile(arguments: &Arguments<'_>, crates: Vec<Bodies>, pool: &Pool) -> Resul
 }
 
 /// Compiles each crate of a program over those before it, for a link that takes objects. `names` has the name of
-/// each, in the same order. With `--whole-program` it compiles them as one.
+/// each, in the same order. With `--whole-program` it compiles them as one. The first `ready` crates already have
+/// their objects, so they are only the bodies that the others are compiled over.
 #[never_panics]
 #[unconfined]
 pub fn optimized(
     arguments: &Arguments<'_>,
     mut names: Vec<&str>,
     mut crates: Vec<Bodies>,
+    ready: usize,
     pool: &Pool,
 ) -> Result<Vec<Object>, String> {
     let config = config::of(arguments);
@@ -145,7 +147,10 @@ pub fn optimized(
         objects.push(object);
         return Ok(objects);
     }
-    while let Some(last) = crates.pop() {
+    while crates.len() > ready {
+        let Some(last) = crates.pop() else {
+            break;
+        };
         let Some(name) = names.pop() else {
             return Err(String::from("error: a crate of this build has no name"));
         };
