@@ -19,7 +19,9 @@ This package is built from commit `@COMMIT@`.
 
 ## Unpack and check that it runs
 
-    shasum -a 256 -c antt-aarch64-macos.tar.gz.sha256
+Download `SHA256SUMS` from the same release page into the same folder. Then:
+
+    grep ' \*antt-aarch64-macos.tar.gz$' SHA256SUMS | shasum -a 256 -c
     tar xzf antt-aarch64-macos.tar.gz
     cd antt-aarch64-macos
     shasum -a 256 -c --quiet SHA256SUMS
@@ -58,7 +60,7 @@ Exit statuses: 0 everything was accepted, 1 something was refused, 2 you called 
 
 ## If macOS refuses to start it
 
-Downloaded with `curl`, the programs start, and you need none of what follows. Downloaded with a browser, the files you unpack carry the mark
+A download with `curl` leaves no mark on the files, so you should need none of what follows (tried on GitHub's runner only). Downloaded with a browser, the files you unpack carry the mark
 `com.apple.quarantine`, and macOS then refuses the first start: "antt" cannot be opened because the developer cannot be verified, or it is damaged, or the
 program is killed without a word. The file is not damaged: the programs carry only the signature that Apple's linker writes by itself (it is "ad hoc": it vouches
 for no person), and Apple has not notarized them. After you have checked the sums above, remove the mark from this folder and nothing else:

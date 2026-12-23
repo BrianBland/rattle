@@ -10,10 +10,11 @@
       Lays out OUTDIR/antt-aarch64-macos/ like the Linux package and writes OUTDIR/antt-aarch64-macos.tar.gz and
       OUTDIR/antt-aarch64-macos.tar.gz.sha256. Environment: COMMIT (40 hex), VERSION, VERSION_LINE (the first line that
       `antt --version` printed), NOTES (a text file with the facts of the build, put into BUILD-INFO.md), SOURCE_DATE_EPOCH.
+      Runs `cargo metadata` in antt/ for the crates whose licenses go with the programs (TRIPLE names another target).
 
 Standard library only. The same input gives the same bytes: members sorted, owner root, times set to SOURCE_DATE_EPOCH, gzip header time 0.
 `--target NAME` (default aarch64-macos) names the package; a test on Linux uses it to run this script with Linux programs."""
-import gzip, hashlib, io, os, pathlib, re, shutil, sys, tarfile
+import gzip, hashlib, io, json, os, pathlib, re, shutil, subprocess, sys, tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TEXT = ROOT / ".github/release/antt-macos"
@@ -40,6 +41,42 @@ def sha(path):
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+LICENSE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|copyright|notice|unlicense)")
+
+
+def crate_licenses(stage, triple):
+    """licenses/antt-crates: the license files of each crate from outside that antt or antt-core links, from the crate's own folder."""
+    out = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", triple],
+                         cwd=ROOT / "antt", check=True, stdout=subprocess.PIPE).stdout
+    data = json.loads(out)
+    packages = {p["id"]: p for p in data["packages"]}
+    nodes = {n["id"]: n for n in data["resolve"]["nodes"]}
+    todo = [i for i, p in packages.items() if p["source"] is None and p["name"] in ("antt", "antt-core")]
+    assert len(todo) == 2, "the packages antt and antt-core are not both there"
+    linked = set()
+    while todo:
+        i = todo.pop()
+        if i not in linked:
+            linked.add(i)
+            todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
+    rows = []
+    for p in sorted((packages[i] for i in linked if packages[i]["source"]), key=lambda p: (p["name"], p["version"])):
+        folder = pathlib.Path(p["manifest_path"]).parent
+        files = [f for f in sorted(folder.rglob("*"))
+                 if f.is_file() and LICENSE_FILE.match(f.name) and f.suffix not in (".rs", ".c", ".h")]
+        if not files:
+            sys.exit(f"the crate {p['name']} {p['version']} has no license file")
+        for f in files:
+            to = stage / "licenses/antt-crates" / f"{p['name']}-{p['version']}" / f.relative_to(folder)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, to)
+        rows.append(f"| {p['name']} | {p['version']} | {p['license']} |")
+    assert any(r.startswith("| libmimalloc-sys |") for r in rows), "mimalloc is linked, and is not in the list"
+    (stage / "licenses/antt-crates/README.md").write_bytes((
+        "# The crates that `antt` and `antt-core` link\n\nEach has a folder here with its license files, unchanged.\n\n"
+        "| Crate | Version | License |\n|---|---|---|\n" + "\n".join(rows) + "\n").encode())
 
 
 def pack(bindir, outdir, target="aarch64-macos"):
@@ -70,6 +107,7 @@ def pack(bindir, outdir, target="aarch64-macos"):
             if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYRIGHT", "NOTICE")):
                 (stage / "licenses/third_party" / d.name).mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, stage / "licenses/third_party" / d.name / f.name)
+    crate_licenses(stage, os.environ.get("TRIPLE", "aarch64-apple-darwin"))
     # the first proof is the project of antt/docs/first-proof; the refused one has lost the `ap suc` of one line
     first = ROOT / "antt/docs/first-proof"
     for example in ("first-proof", "wrong-proof"):

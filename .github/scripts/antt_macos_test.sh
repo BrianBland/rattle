@@ -30,6 +30,8 @@ cd "antt-$target" || exit 1
 sums -c --quiet SHA256SUMS; status "SHA256SUMS" $? 0
 grep -q " \*antt$" SHA256SUMS && grep -q " \*antt-core$" SHA256SUMS && ok "SHA256SUMS lists antt and antt-core" || bad "SHA256SUMS lists antt and antt-core"
 
+[ -s licenses/antt-crates/README.md ] && find licenses/antt-crates -path '*libmimalloc-sys*' -name LICENSE | grep -q c_src && ok "the licenses of the linked crates are there" || bad "a license of a linked crate is missing"
+
 run ./antt --version > "$work/version.txt" 2>&1; status "antt --version" $? 0
 head -n 1 "$work/version.txt"
 want="antt $version+$short"
