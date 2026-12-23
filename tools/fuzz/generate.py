@@ -17,6 +17,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 from gen_refs import MAX_LEN, Refs  # noqa: E402
 from gen_abi import Abi  # noqa: E402
 from gen_closures import Closures  # noqa: E402
+from gen_counted import Counted  # noqa: E402
 from gen_effects import Effects  # noqa: E402
 from gen_patterns import Patterns  # noqa: E402
 from gen_kernels import Kernels  # noqa: E402
@@ -31,7 +32,7 @@ MAX_VEC = MAX_LEN
 # Groups of constructs. A seed takes each group with probability FEATURE_P, so that a construct that Rattle refuses
 # spoils only the seeds that have it. `generate(seed, allowed)` leaves out the groups that are not in `allowed`.
 FEATURES = ["ints", "intops", "floats", "refs", "slices", "strings", "fmt", "closures", "traits", "dyn", "drop", "order", "consts",
-            "atomics", "collections", "unsafe", "layout", "patterns", "abi", "kernels"]
+            "atomics", "collections", "unsafe", "layout", "patterns", "abi", "kernels", "counted", "captures"]
 FLOAT_KINDS = ["flet", "fassign", "fcompound", "fprint", "fif", "fto"]
 REFS_KINDS = ["rscalar", "rarray", "rstruct", "rswap"]
 SLICE_KINDS = ["sread", "swrite", "spattern", "sdestructure"]
@@ -42,7 +43,8 @@ TRAIT_KINDS = ["gtrait", "gops"]
 DYN_KINDS = ["dbox", "drc"]
 EFFECT_KINDS = {"dropk": "drop_statement", "order": "order_statement", "shadow": "shadow_statement", "consts": "consts_statement",
                 "atomic": "atomic_statement", "collect": "collection_statement", "unsafek": "unsafe_statement",
-                "layoutk": "layout_statement", "patternk": "patterns_statement", "abik": "abi_statement", "kernelk": "kernel_statement"}
+                "layoutk": "layout_statement", "patternk": "patterns_statement", "abik": "abi_statement", "kernelk": "kernel_statement",
+                "countedk": "counted_statement", "capturek": "capture_statement"}
 FEATURE_P = 0.5
 
 
@@ -205,7 +207,7 @@ class Scope:
         return other
 
 
-class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns, Abi, Kernels):
+class Generator(Floats, Refs, Text, Closures, Counted, Traits, Effects, Unsafe, Patterns, Abi, Kernels):
     def __init__(self, seed, allowed=None):
         self.rng = random.Random(seed)
         self.risky = self.rng.random() < 0.2
@@ -261,6 +263,10 @@ class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns,
             kinds += ["abik", "abik", "abik"]
         if "kernels" in self.features:
             kinds += ["kernelk", "kernelk"]
+        if "counted" in self.features:
+            kinds += ["countedk", "countedk"]
+        if "captures" in self.features:
+            kinds += ["capturek", "capturek"]
         return kinds
 
     def extra_statement(self, kind, scope, depth, loops, ret):

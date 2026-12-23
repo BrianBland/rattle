@@ -69,6 +69,11 @@ same list a seed gives the same program again. `generate.py` has the list, `FEAT
 | `patterns` | enums with payloads of many shapes, and matches with nested patterns, `x @ 1..=5`, or-patterns, ranges, guards, a tuple of scrutinees, binding by reference |
 | `abi` | functions with up to 14 parameters (integers to 128 bits, floats, arrays, tuples, structs, `Option`, `Result`, `&mut`) and results of those shapes, called directly, through a function pointer and a closure, and recursion with big values |
 | `kernels` | loops of 20 to 700 rounds that an optimizer works on: division and remainder by constants of every integer type (powers of two, one off a power of two, primes, the largest values), wrapping induction variables, 128-bit multiplication and division, modular powers, sieves, three sorts, 4 by 4 matrices, prefix sums, bit counting, float iterations and casts |
+| `counted` | iterator chains over arrays and `Vec`s (`map`, `filter`, `zip`, `scan`, `flat_map`, `map_while`, `step_by`, `take_while` and others, with fourteen kinds of end) whose closures with an effect count when they run, and the program prints the counts, so that the order and the number of calls show |
+| `captures` | closures that capture a variable or one field of a struct, with `move` or by reference, called twice, with the other fields printed beside |
+
+In `counted`, `zip` comes before any closure with an effect, since Rattle's may take one item more than Rust's
+([THREAT_MODEL_DETAILS.md](../../rattle/docs/THREAT_MODEL_DETAILS.md)).
 
 Not yet: threads, `async`, unions (Rattle refuses them), integer overflow in constants that rustc rejects, anything that reads a file or
 the clock. Nothing shrinks a failing program, and Rattle's interpreter is not compared.

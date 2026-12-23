@@ -98,7 +98,9 @@ class Generate(unittest.TestCase):
               "consts": ("const K0", "static TABLE", "const fn cf0"), "atomics": ("compare_exchange(", "fetch_update", "Ordering::SeqCst"),
               "collections": ("BinaryHeap", "BTreeMap", "HashMap"), "unsafe": ("write_unaligned", "as_mut_ptr()", "unsafe {"),
               "layout": ("offset_of!", "size_of::<", "#[repr(C)]"), "patterns": ("enum Pm0", " @ ", "Pm0::V"),
-              "abi": ("fn af0(", "fn(", "arec("), "kernels": ('println!("k',)}
+              "abi": ("fn af0(", "fn(", "arec("), "kernels": ('println!("k',),
+              "counted": (".map_while(", "|acc: &mut", ".inspect(|&x", ".step_by("),
+              "captures": ("move || {", "= |x", "move |x")}
 
     def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
         self.assertEqual(sorted(self.GROUPS), sorted(generate.FEATURES))
@@ -107,6 +109,13 @@ class Generate(unittest.TestCase):
             for part in parts:
                 self.assertIn(part, text, group)
             self.assertNotIn(parts[0], "".join(generate.generate(seed, []) for seed in range(60)), group)
+
+    def test_zip_comes_before_any_closure_with_an_effect_in_the_counted_chains(self):
+        for seed in range(150):
+            for line in generate.generate(seed, ["counted"]).splitlines():
+                if ".zip(" in line:
+                    before = line[:line.index(".zip(")]
+                    self.assertNotRegex(before, r"\.(map|inspect)\(")
 
     def test_leaving_a_group_out_changes_no_other_choice_of_the_seed(self):
         for seed in range(20):
