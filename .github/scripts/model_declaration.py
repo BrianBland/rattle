@@ -78,6 +78,7 @@ FAMILY = VAGUE | set("claude opus sonnet haiku fable gpt chatgpt gemini llama mi
 
 def harness_before(text):
     """The tool named right before a parenthesis: up to three words after the last comma, colon or sentence end."""
+    text = re.sub(r"\s+v?\d+(\.\d+)*\s*$", "", text)  # the tool's own version (PrivacyOnion)
     tail = re.split(r"[,;:()]|[.!?]\s|\s[-\u2013\u2014]\s", text)[-1]
     words = []
     for w in reversed(tail.split()):
