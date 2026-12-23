@@ -26,7 +26,7 @@ struct Target {
     plain: Option<String>,
     port: u16,
     /// For a host that is not Neon's: the port of a PgBouncer in front of it, which makes the "pooled" column
-    /// (`--pooler-port`; a test, see `test-pooler.sh`).
+    /// (`--pooler-port`; a test, see `test-tls.sh`).
     pooler_port: Option<u16>,
     /// The string said `channel_binding=require`. This client does none; the table says so.
     channel_binding: bool,

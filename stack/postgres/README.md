@@ -79,7 +79,7 @@ let rows = db.query("SELECT version()", &[])?;
 - `Config::host` is sent as the server name, which is how Neon picks the endpoint, and is checked against the certificate (ECDSA P-384 under Let's Encrypt). The client sends no `options`.
 - Channel binding is not done. A connection string that says `channel_binding=require` has no place here: the guide's app refuses `PGCHANNELBINDING=require` in words, and Neon signed us in without it. The checked certificate is what protects the connection.
 - The `-pooler` host is PgBouncer in transaction mode: `LISTEN`, session settings and the advisory lock of `migrate` are not meant to work there, so use the direct host for those; `query`, `transaction`, `copy_*` and `Pool` use the unnamed statement and worked.
-- A database that scales to zero ends its idle sessions: the next statement on one fails, and the connection is `Unusable`. Open a new one (the guide's `Database` tries `SELECT 1` after 30 idle seconds).
+- A database that scales to zero ends its idle sessions: the next statement on one fails, and the connection is `Unusable`. Open a new one (the guide's `Database` does after 30 idle seconds).
 - Not done: the system's root store, `sslmode=require` and `verify-ca`, and `TLS_AES_256_GCM_SHA384` (a hello that offered ChaCha20-Poly1305 and AES-128-GCM was answered with ChaCha20-Poly1305).
 
 ## COPY
