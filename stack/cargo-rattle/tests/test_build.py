@@ -436,12 +436,24 @@ class Build(Base):
             self.assertIn(words, err)
         self.assertEqual(self.fake.calls, [])
 
-    def test_a_crate_with_both_a_main_and_a_lib_or_neither_is_refused(self):
+    def test_a_crate_with_both_a_main_and_a_lib_is_a_library_and_a_program_above_it(self):
         folder = self.project()
+        name = json.loads((folder / "Rattle.json").read_text())["name"]
         write(folder / "src/lib.rt", "pub fn f() {}\n")
         code, _, err = self.build(folder)
-        self.assertEqual(code, 1)
-        self.assertIn("both src/main and src/lib", err)
+        self.assertEqual(code, 0, err)
+        program = [c for c, _ in self.fake.calls if c[1] == "build"][0]
+        self.assertEqual(program[program.index("--crate-name") + 1], name + "_main")
+        # one `build` for the program, with its library below it and both roots of the one src/
+        members = {w.partition("=")[0]: w.partition("=")[2].split(",")[0] for w in program if "=" in w and "/" in w}
+        self.assertEqual(Path(members[name]).name, "lib.rt")
+        self.assertEqual(Path(members[name + "_main"]).name, "main.rt")
+        self.assertIn(("interface", name), [(c[1], c[c.index("--crate-name") + 1])
+                                            for c, _ in self.fake.calls if "--crate-name" in c])
+
+    def test_a_crate_with_neither_a_main_nor_a_lib_is_refused(self):
+        folder = self.project()
+        write(folder / "src/lib.rt", "pub fn f() {}\n")
         (folder / "src/lib.rt").unlink()
         (folder / "src/main.rt").unlink()
         code, _, err = self.build(folder)
