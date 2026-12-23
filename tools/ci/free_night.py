@@ -318,9 +318,13 @@ def fuzz_sum(folder, release="", results="", expected=SHARDS):
         lines.append(f"| {r['shard']} | {r['os']} | {r['first_seed']} | {r['seeds']} | {c['same']} | {c['differs']} | {c['crashed']} | "
                      f"{c['refused']} | {r['seconds'] // 60} | {r['stopped'] or '-'} |")
     if kinds["differs"] or kinds["crashed"]:
-        lines += ["", f"**A difference.** {sum(r.get('kept', 0) for r in rows)} programs were kept (at most {KEEP} of each shard). They are kept as artifacts named `fuzz-found-N`; each folder `seed-S` holds `p.rs`, `p.rt` and "
-                      "`report.txt`. To repeat it at home: `python3 tools/fuzz/generate.py S`, then `python3 tools/fuzz/run.py --rattle BUILD "
-                      "--start S --seeds 1` (the same seed gives the same program while `tools/fuzz/generate.py` is unchanged; keep the files)."]
+        where = [f"shard {r['shard']} ({r['os']}), seeds {r['first_seed']} to {int(r['first_seed']) + r['seeds'] - 1}" for r in rows
+                 if any(n and key.rsplit(" ", 1)[1] in ("differs", "crashed") for key, n in r["counts"].items())]
+        lines += ["", f"**A difference.** It was found in {'; '.join(where)}. The program is not kept as an artifact and the log does not show it: "
+                      "a difference in a build with proofs may be a fault of the proof checker, and those are handled privately first (`SECURITY.md`). "
+                      "To make the program again at home: `python3 tools/fuzz/generate.py S` for a seed S of that range, then "
+                      "`python3 tools/fuzz/run.py --rattle BUILD --start S --seeds 1` (the same seed gives the same program while "
+                      "`tools/fuzz/generate.py` is unchanged)."]
     seeds_bad = [x for r in rows for x in r.get("generator_seeds", [])]
     if seeds_bad:
         lines += ["", f"rustc refused {kinds['generator']} generated programs: a fault of `tools/fuzz/generate.py`, not of the compiler, and not red. "

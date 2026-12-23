@@ -1,7 +1,8 @@
 # Random programs against rustc, once a night, on GitHub's free runners (public repositories pay nothing for them, 4 CPUs and
 # 16 GB each): 12 jobs on Linux and 3 on Windows, each with a range of seeds that follows from the date, so that every night
 # tries programs that no night tried before. The newest published release builds them (`tools/fuzz/run.py`, one build in four
-# with -O3). A difference makes the run red and the program is kept as an artifact of the run.
+# with -O3). A difference makes the run red and the summary names its seeds; the program is not kept or shown
+# (a difference in a build with proofs may be a fault of the proof checker: docs/ci.md, SECURITY.md).
 #
 # It gives way: if 4 or more runs of other workflows wait for a runner when it starts (and again while it runs), it stops with a
 # note in the summary and no red. A pull request never starts the fuzz itself; it only runs `selftest` when these files change.
@@ -128,15 +129,6 @@ jobs:
           path: ${{ runner.temp }}/out/result.json
           retention-days: 14
           if-no-files-found: ignore
-      - if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-found-${{ matrix.index }}
-          path: |
-            ${{ runner.temp }}/out/found
-            ${{ runner.temp }}/out/log.txt
-          retention-days: 30
-          if-no-files-found: ignore
 
   fuzz-windows:
     name: fuzz, Windows, shard ${{ matrix.index }}
@@ -183,15 +175,6 @@ jobs:
           name: fuzz-result-${{ matrix.index }}
           path: ${{ runner.temp }}/out/result.json
           retention-days: 14
-          if-no-files-found: ignore
-      - if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-found-${{ matrix.index }}
-          path: |
-            ${{ runner.temp }}/out/found
-            ${{ runner.temp }}/out/log.txt
-          retention-days: 30
           if-no-files-found: ignore
 
   # The summary of the night, and the colour: red if a shard failed or any program differed.

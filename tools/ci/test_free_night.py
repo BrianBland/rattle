@@ -325,13 +325,16 @@ class Summary(unittest.TestCase):
         self.assertIn("release `v1`", text)
         self.assertFalse(red)
 
-    def test_a_difference_is_red_and_says_how_to_repeat_it(self):
+    def test_a_difference_is_red_names_its_seeds_and_keeps_no_program(self):
         with tempfile.TemporaryDirectory() as t:
-            self.results(t, [{"seeds": 8, "counts": {"baseline same": 7, "baseline differs": 1}}])
+            self.results(t, [{"seeds": 8, "counts": {"baseline same": 8}}, {"seeds": 8, "counts": {"baseline same": 7, "baseline differs": 1}}])
             text, red = F.fuzz_sum(t, "v1", "success success")
         self.assertTrue(red)
+        self.assertIn("It was found in shard 1 (linux), seeds 100 to 107.", text)
+        self.assertNotIn("shard 0 (linux), seeds", text)
         self.assertIn("generate.py", text)
-        self.assertIn("fuzz-found-N", text)
+        self.assertIn("SECURITY.md", text)
+        self.assertNotIn("fuzz-found", text)
 
     def test_a_failed_or_cancelled_job_is_red_even_when_nothing_differs(self):
         for results in ("success failure", "success cancelled"):
@@ -425,6 +428,10 @@ class FuzzWorkflow(NightShape, unittest.TestCase):
         self.assertLessEqual(counts["fuzz-linux"], 12)
         self.assertLessEqual(counts["fuzz-windows"], 3)
         self.assertIn("index: [12, 13, 14]", self.text)
+
+    def test_no_program_of_a_difference_leaves_the_runner(self):
+        self.assertNotIn("fuzz-found", self.text)
+        self.assertNotIn("out/found", self.text)
 
     def test_a_shard_stops_its_chunks_well_before_its_job_is_cut_off(self):
         self.assertEqual(self.text.count("--minutes 50"), 2)

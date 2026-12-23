@@ -1012,7 +1012,7 @@ CONTROLS = [
      "test_a_long_queue_stops_the_shard_politely_and_it_is_green"),
     # a difference does not make the night red
     (CI + "free_night.py", 'or kinds["differs"] > 0 or kinds["crashed"] > 0', 'or kinds["crashed"] > 0', "test_free_night",
-     ("test_a_difference_is_red_and_says_how_to_repeat_it", "test_every_level_that_run_py_can_name_is_read_and_counted")),
+     ("test_a_difference_is_red_names_its_seeds_and_keeps_no_program", "test_every_level_that_run_py_can_name_is_read_and_counted")),
     # a level that run.py names with a space or with another word than `baseline` is not read: the night counts nothing for it
     (CI + "free_night.py", 'LINE = re.compile(r"^\\s+(\\S.*?)\\s+(same|differs|crashed|refused|slow|generator)\\s+(\\d+)\\s*$", re.M)',
      'LINE = re.compile(r"^\\s+(baseline|-O3)\\s+(\\w+)\\s+(\\d+)\\s*$", re.M)',
@@ -1186,6 +1186,13 @@ CONTROLS = [
     # tee hides what the sum of the night answers
     (".github/workflows/nightly-fuzz.yml", "        shell: bash    # with pipefail", "        # with pipefail",
      "test_free_night", "test_a_command_whose_answer_goes_through_a_pipe_runs_with_pipefail"),
+    # the summary of a night names the seeds of a difference
+    ("tools/ci/free_night.py", "seeds {r['first_seed']} to {int(r['first_seed']) + r['seeds'] - 1}\" for r in rows", "seeds\" for r in rows",
+     "test_free_night", "test_a_difference_is_red_names_its_seeds_and_keeps_no_program"),
+    # the program of a difference stays on the runner
+    (".github/workflows/nightly-fuzz.yml", "        if-no-files-found: ignore\n\n  # The summary of the night",
+     "        if-no-files-found: ignore\n      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: fuzz-found-${{ matrix.index }}\n          path: ${{ runner.temp }}/out/found\n\n  # The summary of the night",
+     "test_free_night", "test_no_program_of_a_difference_leaves_the_runner"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
