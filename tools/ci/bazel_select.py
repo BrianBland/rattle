@@ -181,16 +181,18 @@ def heavy_targets(graph_text, labels, share=HEAVY_SHARE, candidates=None):
     return sorted(l for l, n in sizes.items() if l in pool and whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES), sizes, whole
 
 
+# Both listings use -z: without it git quotes a path with a non-ASCII byte ("a/\\303\\251"), which is then in no workspace.
 def changed_paths(root, base, head):
-    done = subprocess.run(["git", "diff", "--name-only", "--no-renames", base, head], cwd=root, capture_output=True, text=True)
+    done = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", base, head], cwd=root, capture_output=True,
+                          encoding="utf-8", errors="replace")
     if done.returncode:
         return None
-    return [l for l in done.stdout.splitlines() if l]
+    return [p for p in done.stdout.split("\0") if p]
 
 
 def tree_files(root):
-    done = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True)
-    return done.stdout.splitlines()
+    done = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, encoding="utf-8", errors="replace", check=True)
+    return [p for p in done.stdout.split("\0") if p]
 
 
 def select(root, base, head, everything=False, bazel="bazel", query=bazel_query, timings=None, graph=graph_query):
