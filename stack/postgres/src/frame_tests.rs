@@ -157,3 +157,36 @@ fn the_decoder_cuts_generated_buffers_as_the_proof_does() {
     assert!(matches!(&expected, Step::Message { rest, .. } if rest.len() == 9));
     holds(1 << 20, &bytes, 4096, &expected);
 }
+
+#[test]
+fn the_decoder_keeps_its_place_when_asked_between_feeds() {
+    let message = |body: &[u8]| [&[b'd'][..], &(body.len() as i32 + 4).to_be_bytes(), body].concat();
+    let gives = |body: &[u8]| Ok(Some(Backend::CopyData(body.to_vec())));
+    let big: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+    let cut = message(&[4, 5, 6, 7]);
+    for (length, error) in [(3, Error::Protocol("a message length under 4")), (i32::MAX, Error::TooLarge("a message from the server"))] {
+        let mut decoder = Decoder::new(1 << 18);
+        let (early, late) = big.split_at(40_000);
+        decoder.feed(&message(&big)[..5]);
+        assert_eq!(decoder.next_message(), Ok(None));
+        decoder.feed(early);
+        assert_eq!(decoder.next_message(), Ok(None));
+        // One feed ends the big message, holds a small one, and stops inside the body of a third.
+        decoder.feed(&[late, &message(&[1, 2, 3]), &cut[..7]].concat());
+        // Giving the big one moves the rest to the front of the buffer.
+        assert_eq!(decoder.next_message(), gives(&big));
+        assert_eq!(decoder.next_message(), gives(&[1, 2, 3]));
+        assert_eq!(decoder.next_message(), Ok(None));
+        assert!(decoder.has_pending());
+        // The end of the third shows that its start was kept as it was. Four bytes of a bad header follow it.
+        let bad = [&[b'd'][..], &length.to_be_bytes()].concat();
+        decoder.feed(&[&cut[7..], &bad[..4]].concat());
+        assert_eq!(decoder.next_message(), gives(&[4, 5, 6, 7]));
+        assert_eq!(decoder.next_message(), Ok(None));
+        // The fifth byte is enough to refuse it, and a good message after that changes nothing.
+        decoder.feed(&bad[4..]);
+        assert_eq!(decoder.next_message(), Err(error.clone()));
+        decoder.feed(&cut);
+        assert_eq!(decoder.next_message(), Err(error));
+    }
+}

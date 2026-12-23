@@ -248,7 +248,9 @@ Looking up a host name has no deadline (`std` cannot bound it); an address needs
 - `step_message`: a message written with its length and followed by any bytes is cut out exactly, and those bytes are left as they are.
 - `message_stays`, `under_four_stays`, `too_large_stays`: bytes that come later change no message and no refusal.
 
-This is a proof about a function in AnTT, written by hand after `Decoder::step`, and not about the Rust code. The tests in `src/frame_tests.rs` hold `Decoder` to it: on the cases of [`Cases.antt`](src/framing/src/Cases.antt), which AnTT computes and the test reads, and on 20,000 generated buffers. Outside the proof are what a body means (`decode_body`), how the decoder keeps its buffer, that it stays failed after an error, memory, and that `Says` is what the PostgreSQL docs say (people compare the two). CI does not check this proof yet:
+This is a proof about a function in AnTT, written by hand after `Decoder::step`, and not about the Rust code. Only the 20 cases of [`Cases.antt`](src/framing/src/Cases.antt) tie the two together: AnTT computes them, and a test in `src/frame_tests.rs` reads them and holds `Decoder` to the same answers. The 20,000 generated buffers there compare `Decoder` with a second copy of `step` written in Rust, not with AnTT. Outside the proof are what a body means (`decode_body`), how the decoder keeps its buffer, that it stays failed after an error, memory, and that `Says` is what the PostgreSQL docs say (people compare the two).
+
+The second stage of CI runs the first command below for changes to PostgreSQL code or proofs. Draft pull requests skip that stage. Run it locally when changing a case or the decoder.
 
 ```sh
 antt check --no-cache stack/postgres/src/framing/src

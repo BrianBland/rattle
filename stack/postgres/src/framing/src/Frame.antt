@@ -3,7 +3,7 @@
 -- The frame of a PostgreSQL message (protocol 3.0, "Message Formats"): a type byte, a big-endian Int32 length that counts
 -- itself but not the type byte, then the body. Texts are lists of bytes.
 --
--- `step` makes the tests of `Decoder::step` in `stack/postgres/src/message.rs`, in the same order, up to the call of
+-- `step` makes the same tests as `Decoder::step` in `stack/postgres/src/message.rs`, in the same order, up to the call of
 -- `decode_body`. It is written by hand after that function: nothing here is a proof about the Rust text.
 --
 -- Adapted from `split` and its contract in Cascabel (jsl/cascabel, commit 407ad5c4, MIT OR Apache-2.0).
