@@ -1,0 +1,21 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.aesgcm.crate.needs use aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal, aesgcm-impl-Aes128Gcm-new-invariant_of-result-goal, aesgcm-impl-Aes128Gcm-new-returns-goal
+from native.List use length
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result {𝓁} : aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal {𝓁}
+aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result known =
+    record { sized = ap (λ x. length x.0) known.duplicate.ensures.value ∙ known.invariant_of-self.sized }
+
+pub aesgcm-impl-Aes128Gcm-new-invariant_of-result {𝓁} : aesgcm-impl-Aes128Gcm-new-invariant_of-result-goal {𝓁}
+aesgcm-impl-Aes128Gcm-new-invariant_of-result known =
+    record { sized = ap (λ x. length x.0) known.new.ensures.value ∙ ap (λ x. length x) known.new_128.ensures.value ∙ known.ranges.key-length }
+
+pub aesgcm-impl-Aes128Gcm-new-returns {𝓁} : aesgcm-impl-Aes128Gcm-new-returns-goal {𝓁}
+aesgcm-impl-Aes128Gcm-new-returns known = ap (λ x. x.0) known.new.ensures.value ∙ known.new_128.ensures.value
