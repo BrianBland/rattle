@@ -1,0 +1,165 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Verify Darwin syscall translation through both high-level `std` and raw `std::os::linux`:
+//!
+//! - `getcwd`        — via `std::env::current_dir()` (openat → getcwd)
+//! - `pipe`          — via `linux::pipe` + `linux::write` / `linux::read` (no std wrapper)
+//! - `clock_gettime` — via `std::time::SystemTime::now()` (CLOCK_REALTIME)
+//! - `lseek`         — via `linux::lseek` with `SEEK_DATA` / `SEEK_HOLE` (no std wrapper)
+//!
+//! The lseek test creates a 1 MB sparse file (ftruncate, one byte at the end)
+//! so that SEEK_DATA from 0 must skip the hole and SEEK_HOLE from 0 must land
+//! at 0.  Darwin has SEEK_DATA=4 and SEEK_HOLE=3 (Linux: 3 and 4).  If the
+//! runtime passes them without swapping, the two values come back reversed.
+
+#![targets("x86_64-linux")]
+
+use std::env;
+use std::os::linux;
+use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SEEK_SET:  u32 = 0;
+const SEEK_DATA: u32 = 3;
+const SEEK_HOLE: u32 = 4;
+
+/// O_RDWR | O_CREAT | O_TRUNC (Linux: 0o2 | 0o100 | 0o1000)
+const O_RW_CT: u32 = 0x242;
+
+// ---------------------------------------------------------------------------
+// 1. getcwd — through std::env::current_dir()
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_getcwd() -> Result<(), u8> {
+    let dir = match env::current_dir() {
+        Ok(d) => d,
+        Err(_) => { eprintln!("FAIL: getcwd (current_dir returned Err)"); return Err(1); }
+    };
+    let path = dir.as_path();
+    if !path.is_absolute() {
+        eprintln!("FAIL: getcwd (path is not absolute)");
+        return Err(2);
+    }
+    println!("PASS: getcwd (dir={path})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 2. pipe — no std wrapper, raw linux:: calls
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_pipe() -> Result<(), u8> {
+    let mut fds = [0u8; 8];
+    if linux::pipe(&mut fds) != 0 {
+        eprintln!("FAIL: pipe (pipe() returned non-zero)");
+        return Err(10);
+    }
+    let r = fds[0] as u32 | (fds[1] as u32) << 8 | (fds[2] as u32) << 16 | (fds[3] as u32) << 24;
+    let w = fds[4] as u32 | (fds[5] as u32) << 8 | (fds[6] as u32) << 16 | (fds[7] as u32) << 24;
+
+    let sent = linux::write(w, b"abcd");
+    let mut got = [0u8; 4];
+    let received = linux::read(r, &mut got);
+    let _ = unsafe { linux::close(r) };
+    let _ = unsafe { linux::close(w) };
+
+    if sent != 4 || received != 4 || &got != b"abcd" {
+        eprintln!("FAIL: pipe (sent={sent} received={received})");
+        return Err(11);
+    }
+    println!("PASS: pipe (4 bytes round-tripped)");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 3. clock_gettime — through std::time::SystemTime
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_clock() -> Result<(), u8> {
+    let now = SystemTime::now();
+    let since_epoch = match now.duration_since(UNIX_EPOCH) {
+        Ok(d) => d,
+        Err(_) => { eprintln!("FAIL: clock (time before epoch)"); return Err(20); }
+    };
+    let secs = since_epoch.as_secs();
+    // Any time after 2023-11-14 is reasonable.
+    if secs <= 1_700_000_000 {
+        eprintln!("FAIL: clock (seconds={secs}, expected >1_700_000_000)");
+        return Err(21);
+    }
+    println!("PASS: clock (seconds={secs})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 4. lseek SEEK_DATA / SEEK_HOLE — no std wrapper for DATA/HOLE
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn check_lseek() -> Result<(), u8> {
+    let path = b"/tmp/rattle_seek_test\0";
+    let one_mb: usize = 1024 * 1024;
+
+    let fd = linux::open(path, O_RW_CT, 0o600);
+    if fd < 0 { eprintln!("FAIL: lseek (open={fd})"); return Err(30); }
+    let f = fd as u32;
+
+    // Sparse file: 1 MB hole, one byte at the end.
+    if linux::ftruncate(f, one_mb) != 0 {
+        eprintln!("FAIL: lseek (ftruncate failed)");
+        let _ = unsafe { linux::close(f) };
+        let _ = linux::unlink(path);
+        return Err(31);
+    }
+    let _ = linux::lseek(f, one_mb - 1, SEEK_SET);
+    let _ = linux::write(f, b"X");
+
+    let data_off = linux::lseek(f, 0, SEEK_DATA);
+    let hole_off = linux::lseek(f, 0, SEEK_HOLE);
+
+    let _ = unsafe { linux::close(f) };
+    let _ = linux::unlink(path);
+
+    println!("  lseek detail: SEEK_DATA(3) from 0 = {data_off}");
+    println!("  lseek detail: SEEK_HOLE(4) from 0 = {hole_off}");
+
+    // SEEK_DATA from 0 on a sparse file must skip the hole: offset > 0.
+    // SEEK_HOLE from 0 must be 0 (the file starts with a hole).
+    // If swapped, data_off == 0 and hole_off > 0.
+    if data_off <= 0 {
+        eprintln!("FAIL: lseek SEEK_DATA (offset={data_off}, expected >0 — constants swapped?)");
+        return Err(32);
+    }
+    println!("PASS: lseek SEEK_DATA (offset={data_off})");
+
+    if hole_off != 0 {
+        eprintln!("FAIL: lseek SEEK_HOLE (offset={hole_off}, expected 0 — constants swapped?)");
+        return Err(33);
+    }
+    println!("PASS: lseek SEEK_HOLE (offset={hole_off})");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+
+#[unconfined]
+fn main() -> ExitCode {
+    if let Err(code) = check_getcwd() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_pipe() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_clock() {
+        return ExitCode::from(code);
+    }
+    if let Err(code) = check_lseek() {
+        return ExitCode::from(code);
+    }
+    println!("syscall_verify ok");
+    ExitCode::SUCCESS
+}
