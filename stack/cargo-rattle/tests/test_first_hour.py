@@ -113,6 +113,8 @@ class CargoFolder(Base):
         code, _, err = self.run_in(self.work / "app", "init")
         self.assertEqual(code, 0, err)
         self.assertIn("Cargo.toml is not read: the package is named `app` after its folder", err)
+        self.assertIn("cargo-rattle search NAME --index maraca", err)
+        self.assertNotIn("there is no package index", err)
         self.assertIn("crates.io", err)
 
     def test_init_in_a_folder_without_one_says_nothing_of_it(self):
@@ -137,7 +139,8 @@ class CratesIo(Base):
         code, _, err = self.refuse(folder)
         self.assertEqual(code, 101)
         self.assertIn("help: `rand` is listed in Cargo.toml, which Rattle does not read", err)
-        self.assertIn("no package index", err)
+        self.assertIn("cargo-rattle search NAME --index maraca", err)
+        self.assertNotIn("there is no package index", err)
         self.assertGreater(err.index("help: `rand`"), err.index("could not compile"))
 
     def test_a_name_that_is_not_a_dependency_gets_none(self):

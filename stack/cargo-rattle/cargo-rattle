@@ -452,6 +452,13 @@ def add_from_index(args):
     if type(old) is dict and old != entry:  # an entry of this name is there already
         print("  it replaces %s %s (%s)"
               % (name, old.get("version"), old.get("path") or old.get("url")))
+        if old.get("version") == entry["version"] and "sha256" in old:
+            # The same version with other bytes: an index must never change a version.
+            print("cargo rattle: warning: this index gives %s %s another sha256 than the entry "
+                  "that was there (%s, now %s). A version that is in an index never changes, "
+                  "so either the entry came from somewhere else, or this index changed it: "
+                  "look before you build" % (name, entry["version"], old["sha256"], entry["sha256"]),
+                  file=sys.stderr)
         if "url" in old:
             print("  to go back: cargo rattle add %s" % old["url"])
     print("  sha256: %s" % entry["sha256"])
@@ -1880,10 +1887,17 @@ def cmd_vendor(args):
 INDEX = "https://raw.githubusercontent.com/rattle-foundation/crates-index/main/"
 INDEX_REPO = "rattle-foundation/crates-index"
 # What a person is told while that repository does not exist yet (a 404 for its config.json).
-NO_INDEX = ("there is no package index yet, so a package cannot be found, added, published or "
-            "installed by name. Until there is one, depend on a package by folder "
-            "(`cargo rattle add --path DIR`) or by the address of its archive "
-            "(`cargo rattle add URL`, pinned by its sha256)")
+NO_INDEX = ("this project runs no package index of its own yet, so nothing can be published to "
+            "one. To use an index that somebody else runs, see `cargo rattle add NAME --index "
+            "maraca`; or depend on a package by folder (`cargo rattle add --path DIR`) or by the "
+            "address of its archive (`cargo rattle add URL`, pinned by its sha256)")
+# The indexes that this tool knows by name: (name, address, who runs it). Others run them; this
+# project does not, and the table is no default and no endorsement. A name here works for
+# `--index NAME`, `--registry NAME` and `registry.default`; a [registries.NAME] of the settings
+# beats it. This is the one place that lists them.
+KNOWN_INDEXES = (
+    ("maraca", "https://maraca.dev/rattle-index/", "run by the maraca project"),
+)
 SHORTEST_NAME, LONGEST_NAME = 3, 32  # in the index only
 MOST_RECORD = 4096  # bytes of one line, without its newline
 MOST_FILE = 1 << 20  # bytes of a package file
@@ -2581,6 +2595,9 @@ class IndexSource:
     https:// address that serves its files."""
 
     def __init__(self, where):
+        if where is None:  # no index was chosen: the first thing that reads it says so
+            self.where, self.local, self.known = None, False, False
+            return
         if where.startswith("http://"):
             raise Refusal("dl-scheme", "the index has to be a folder or an https:// address")
         self.where = where
@@ -2593,8 +2610,13 @@ class IndexSource:
                           "rattle-foundation/crates-index, or the https:// address that serves "
                           "its files" % q(where, 100))
 
+    def _chosen(self):
+        if self.where is None:
+            raise Refusal("index-none", _no_index_words or "no package index is chosen")
+
     def read(self, rel):
         """The bytes of a file of the index, or None if there is none."""
+        self._chosen()
         if self.local:
             path = Path(self.where) / rel
             return path.read_bytes() if path.is_file() else None
@@ -2607,6 +2629,7 @@ class IndexSource:
         """Raises `index-absent` when the address serves no index at all (no config.json:
         a 404 for the whole repository), so that a missing package is not told as a missing
         index. A network error is not caught: it stays a network error."""
+        self._chosen()
         if self.known:
             return
         if fetch(self.where + "config.json", MOST_FILE + 1, missing_ok=True) is None:
@@ -2618,6 +2641,7 @@ class IndexSource:
     def names(self):
         """The names of all packages, or None if the index is an address (it has no
         list of files)."""
+        self._chosen()
         if not self.local:
             return None
         return [p.stem for p in sorted((Path(self.where) / "packages").glob("*/*.json"))
@@ -2783,22 +2807,68 @@ def _config_warning(path, key):
     print("cargo rattle: warning: unused key %s in %s" % (q(key), path), file=sys.stderr)
 
 
+def known_index(name):
+    """The address of the known index NAME, or None."""
+    return {n: address for n, address, _who in KNOWN_INDEXES}.get(name)
+
+
+_no_index_words = None  # what is said when a command reads an index and none was chosen
+
+
+def no_index_words(args):
+    """What a command that reads an index says when none was chosen: the known ones, that
+    others run them, the exact command, and the line that chooses for good."""
+    cmd = getattr(args, "cmd", None)
+    shown = {"add": "add %s" % (getattr(args, "url", None) or "NAME"),
+             "search": " ".join(["search"] + list(getattr(args, "query", None) or ["QUERY"])),
+             "update": " ".join(["update"] + list(getattr(args, "package", None) or []))
+             }.get(cmd, str(cmd))
+    first = KNOWN_INDEXES[0][0]
+    width = max(len(n) for n, _a, _w in KNOWN_INDEXES)
+    lines = ["no package index is chosen, and there is no default.",
+             "  An index is run by somebody, and what it lists is what you add. The first `add` "
+             "trusts it;",
+             "  after that, the sha256 in Rattle.json holds what you got.",
+             "  known indexes, run by others and not by this project:"]
+    lines += ["    %s  %s  (%s)" % (n.ljust(width), address, who)
+              for n, address, who in KNOWN_INDEXES]
+    lines += ["  any other index works too: a folder, or an https:// address, in the format of "
+              "rfcs/0000-package-index.md",
+              "  this once:  cargo rattle %s --index %s" % (shown.strip(), first),
+              "  for good:   put this line into .rattle/config.toml, in this folder (for this "
+              "project) or in",
+              "              your home folder (for all of them):",
+              '                registry.default = "%s"' % first]
+    return "\n".join(lines)
+
+
 def choose_index(args, config):
-    """Sets `args.index` and `args.registry` for a command that reads an index: --index,
-    else the index of --registry, else that of `registry.default`, else the public one."""
+    """Sets `args.index` and `args.registry` for a command that reads an index: --index
+    (a known name stands for its address), else the index of --registry, else that of
+    `registry.default`, else the public one of the command. A command that has none
+    (`add`, `search`, `update`) gets `args.index = None`, and says what to do when it reads."""
+    global _no_index_words
+    _no_index_words = None
     if args.index is not None:
         if args.registry is not None:
             die("--index and --registry cannot be used together")
+        if known_index(args.index) and not Path(args.index).exists():
+            args.registry, args.index = args.index, known_index(args.index)
         return
     name = args.registry if args.registry is not None else config["default"]
     if name is None:
         args.index = args.public_index
+        if args.index is None:
+            _no_index_words = no_index_words(args)
         return
-    if name not in config["registries"]:
+    if name in config["registries"]:
+        args.registry, args.index = name, config["registries"][name]
+    elif known_index(name):
+        args.registry, args.index = name, known_index(name)
+    else:
+        known = sorted(set(config["registries"]) | {n for n, _a, _w in KNOWN_INDEXES})
         die("no registry %s: a .rattle/config.toml has to give its index, as [registries.%s] "
-            "index = \"...\"; known here: %s"
-            % (q(name), name, ", ".join(sorted(config["registries"])) or "none"))
-    args.registry, args.index = name, config["registries"][name]
+            "index = \"...\"; known here: %s" % (q(name), name, ", ".join(known)))
 
 
 def expand_alias(argv, commands, aliases):
@@ -3200,10 +3270,14 @@ def run_refusals(fn, args):
 
 
 def _which_index(p, public):
+    shown = "default: %s" % public if public else "no default: %s, or `registry.default`" \
+        % ", ".join("--index " + n for n, _a, _w in KNOWN_INDEXES)
     p.add_argument("--index", metavar="INDEX", help="the index: a folder (a checkout of "
-                   "rattle-foundation/crates-index) or an https:// address (default: %s)" % public)
+                   "an index), an https:// address, or the name of a known index (%s) (%s)"
+                   % (", ".join(n for n, _a, _w in KNOWN_INDEXES), shown))
     p.add_argument("--registry", metavar="NAME", help="the index that [registries.NAME] of a "
-                   ".rattle/config.toml gives (default: its `registry.default`, if any)")
+                   ".rattle/config.toml gives, or a known index (default: its "
+                   "`registry.default`, if any)")
     p.set_defaults(public_index=public)
 
 
@@ -4709,6 +4783,10 @@ def _record_requires(record, name):
             type(k) is not str or type(v) is not str for k, v in requires.items()):
         raise Refusal("index-invalid", "the index has `requires` of %s %s that is not an "
                       "object of version texts" % (name, q(record.get("vers"))))
+    if any(not _INDEX_NAME.fullmatch(k) or not _VERS.fullmatch(v) for k, v in requires.items()):
+        # Shown in a terminal and used by `update`: a name and a version, nothing else.
+        raise Refusal("index-invalid", "the index has `requires` of %s %s with a name or a "
+                      "version that is not in the form of one" % (name, q(record.get("vers"))))
     return requires
 
 
@@ -5094,7 +5172,6 @@ def cmd_update(args):
 # (.github/scripts/crate_site.py), and `search` reads that. An index that is a
 # folder (a checkout) needs no such file: its package files are read.
 
-SEARCH_INDEX = INDEX  # search.json would be at the top of the index repository
 MOST_SEARCH = 4 << 20  # bytes of search.json; the site builder fails above this
 LIMIT, MOST_LIMIT = 10, 100  # results shown by default, and at most (as `cargo search`)
 
@@ -5130,6 +5207,7 @@ def _listing_entry(item, where):
 def read_listing(index):
     """The list of every package of IndexSource `index`, each as {name, version, yanked,
     description}: from its folder, or from the search.json of its site."""
+    index._chosen()
     if index.local:
         listing = []
         for name in index.names():
@@ -5416,12 +5494,6 @@ def install_from_index(name, version):
     if not _NAME_OK.match(name) or (version is not None and not _VERS.fullmatch(version)):
         die("%s is not a package name, or its version has not three numbers"
             % q(name + ("@" + version if version else "")))
-    try:
-        IndexSource(INDEX).require()
-    except Refusal as refusal:
-        if refusal.code == "index-absent":
-            die("cannot install %s: %s" % (name, refusal.detail))
-        # a network error does not change what is said below
     die("cannot install %s from the index yet: a package archive holds crates and no build "
         "file, and nothing in rfcs/0000-packages.md says which program a package builds or "
         "where its build file comes from (an open question of the RFC). Build it from a folder instead: "
@@ -5563,8 +5635,9 @@ def cargo_dependency_help(folder, text):
     if not listed:
         return None
     return ("help: %s %s in Cargo.toml, which Rattle does not read, and crates from crates.io can't be used "
-            "yet: there is no package index. Copy the source that you need into this package, or add a "
-            "Rattle package from a folder with `cargo rattle add --path DIR`"
+            "yet. Rattle packages are not crates: look for one by name with `cargo-rattle search NAME --index "
+            "maraca` (an index that others run; `cargo-rattle search NAME` says more), copy the source that you "
+            "need into this package, or add a package from a folder with `cargo rattle add --path DIR`"
             % (", ".join("`%s`" % n for n in listed), "is listed" if len(listed) == 1 else "are listed"))
 
 
@@ -9497,7 +9570,8 @@ def cmd_init(args):
     if (folder / "Cargo.toml").is_file():
         print("note: Cargo.toml is not read: the package is named `%s` after its folder, and the edition and "
               "the dependencies of the Cargo package are not taken over. Crates from crates.io can't be used "
-              "yet; there is no package index" % name, file=sys.stderr)
+              "yet. To look for a Rattle package by name, run `cargo-rattle search NAME --index maraca` (an "
+              "index that others run; `cargo-rattle search NAME` says more)" % name, file=sys.stderr)
 
 
 # toolchain: keep several compilers and pick one, as rustup does. A toolchain is
@@ -10387,9 +10461,7 @@ def main():
                    help="the archive's URL (https:// or file:///), or the name of a package "
                         "of the index, with a version if you want one (default: the newest "
                         "that is not yanked); not with --path")
-    p.add_argument("--index", default=INDEX, help="for a name: the index, a folder (a "
-                   "checkout of rattle-foundation/crates-index) or an https:// address "
-                   "(default: %(default)s)")
+    _which_index(p, None)
     p.set_defaults(fn=lambda a: run_refusals(cmd_add_any, a))
 
     p = sub.add_parser(
@@ -10653,7 +10725,7 @@ def main():
                    "that NAME needs too")
     p.add_argument("--dry-run", action="store_true", help="say what would change, and "
                    "write nothing")
-    _which_index(p, INDEX)
+    _which_index(p, None)
     p.set_defaults(fn=lambda a: run_refusals(cmd_update, a))
 
     p = sub.add_parser(
@@ -10667,7 +10739,7 @@ def main():
     p.add_argument("--limit", type=_limit, default=LIMIT, metavar="N",
                    help="show at most N packages, from 1 to %d (default: %%(default)s)"
                         % MOST_LIMIT)
-    _which_index(p, SEARCH_INDEX)
+    _which_index(p, None)
     p.set_defaults(fn=lambda a: run_refusals(cmd_search, a))
 
     p = sub.add_parser(

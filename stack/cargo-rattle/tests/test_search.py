@@ -233,8 +233,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(cargo_rattle._printable("caf\u00e9", "ascii"), "caf?")
         self.assertEqual(cargo_rattle._printable("caf\u00e9", None), "caf\u00e9")
 
-    def test_the_default_index_is_the_index_repository(self):
-        self.assertEqual(cargo_rattle.SEARCH_INDEX, cargo_rattle.INDEX)
+    def test_there_is_no_default_index_to_search(self):
+        self.assertFalse(hasattr(cargo_rattle, "SEARCH_INDEX"))
 
 
 if __name__ == "__main__":
