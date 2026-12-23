@@ -1,0 +1,87 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the bit-sliced AES of src/aes.rs has to be, in terms of FIPS 197 as //gcm writes it (Rattle.gcm.specs). Four 16-byte
+-- states are held as 8 words of 64 bits ("planes"): bit j of word b is bit b of byte j of the 64 bytes `block 0 ++ block 1
+-- ++ block 2 ++ block 3`. `unslice` reads the 64 bytes back. The statement that the code gets is at the end:
+-- `unslice` of the output is `ecb key (unslice of the input) 4`, which is what `BlockCipher` says of `encrypt_blocks`.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.gcm.specs use aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, rounds_of, round_key, sbox, shift_rows, xor_bytes
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+from RattleGenerated.Prelude use ◌≢◌
+
+-- Bit j of a word.
+abbrev pub bitat : ℕ → ℕ → ℕ
+bitat w j = w / 2 ^ j % 2
+
+-- The byte in lane j of the planes: bit b of it is bit j of plane b, for the first n planes.
+abbrev pub lane_from : (q : List ℕ) (j n : ℕ) → ℕ
+lane_from q j zero = 0
+lane_from q j (suc n) = lane_from q j n + bitat (get_or q n 0) j * 2 ^ n
+
+abbrev pub lane : List ℕ → ℕ → ℕ
+lane q j = lane_from q j 8
+
+-- The bytes of lanes 0 to n - 1.
+abbrev pub unslice_from : (q : List ℕ) (n : ℕ) → List ℕ
+unslice_from q zero = []
+unslice_from q (suc n) = unslice_from q n ++ [ lane q n ]
+
+-- The 64 bytes that 8 planes hold.
+abbrev pub unslice : List ℕ → List ℕ
+unslice q = unslice_from q 64
+
+-- ---- The statement
+--
+-- `encrypt_blocks` of the code takes the 64 bytes, packs them into planes, runs the rounds on the planes and unpacks. For
+-- the key of the planes `rk` (the round keys of FIPS 197 5.2, each in all four slots) it has to give, for any input:
+--     result ≡ ecb key input 4
+-- The pieces: to_planes and from_planes undo each other; SubBytes, ShiftRows, MixColumns and AddRoundKey on planes act on
+-- `unslice` as the functions of FIPS 197 do on each of the four states; and the loop over the rounds is `aes_encrypt`.
+-- None of these is weaker than the S-box and the shifts of the standard: here is what that means.
+
+-- The cipher of FIPS 197 5.1 with its S-box and ShiftRows as parameters.
+abbrev pub sub_with : (sb : ℕ → ℕ) (s : List ℕ) → List ℕ
+sub_with sb [] = []
+sub_with sb (a ∷ rest) = sb a ∷ sub_with sb rest
+
+abbrev pub rounds_with : (sb : ℕ → ℕ) (sh : List ℕ → List ℕ) (words s : List ℕ) → ℕ → List ℕ
+rounds_with sb sh words s zero = s
+rounds_with sb sh words s (suc n) =
+    xor_bytes (mix_columns (sh (sub_with sb (rounds_with sb sh words s n)))) (round_key words (n + 1))
+
+abbrev pub encrypt_with : (sb : ℕ → ℕ) (sh : List ℕ → List ℕ) (key input : List ℕ) → List ℕ
+encrypt_with sb sh key input =
+    let words : List ℕ = key_words key (length key / 4) (4 * (rounds_of key + 1)) in
+    let start : List ℕ = xor_bytes input (round_key words 0) in
+    xor_bytes (sh (sub_with sb (rounds_with sb sh words start (rounds_of key - 1)))) (round_key words (rounds_of key))
+
+-- One wrong entry of the S-box: the byte {00} goes to {62} in place of {63}.
+abbrev pub sbox_one_wrong : ℕ → ℕ
+sbox_one_wrong a = cond (eqb a 0x00) 0x62 (sbox a)
+
+-- Two rows swapped in ShiftRows: row 1 is turned by 2 places and row 2 by 1 (bytes 1, 5, 9, 13 and 2, 6, 10, 14).
+abbrev pub shift_rows_swapped : List ℕ → List ℕ
+shift_rows_swapped s =
+    [ get_or s 0 0, get_or s 9 0, get_or s 6 0, get_or s 15 0,
+      get_or s 4 0, get_or s 13 0, get_or s 10 0, get_or s 3 0,
+      get_or s 8 0, get_or s 1 0, get_or s 14 0, get_or s 7 0,
+      get_or s 12 0, get_or s 5 0, get_or s 2 0, get_or s 11 0 ]
+
+-- The example of FIPS 197 appendix C.1: key 000102...0f, input 00112233...ff, output 69c4e0d8...5a.
+-- With the parts of the standard, `encrypt_with` is the cipher of the standard ...
+pub c1-right : encrypt_with sbox shift_rows (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≡ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-right = refl
+
+-- ... and with one S-box entry wrong, or two rows of ShiftRows swapped, it is not: so a proof that the code gives the
+-- cipher of the standard cannot be a proof of a code with such a fault.
+pub c1-one-sbox-entry : encrypt_with sbox_one_wrong shift_rows (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≢ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-one-sbox-entry h = grind_qf
+
+pub c1-swapped-shift : encrypt_with sbox shift_rows_swapped (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≢ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-swapped-shift h = grind_qf

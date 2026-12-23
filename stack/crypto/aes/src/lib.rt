@@ -1,0 +1,4 @@
+//! The part of `crypto` that this crate proves against FIPS 197: the bit-sliced AES, step by step. Only what has been proved so far is in it.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
