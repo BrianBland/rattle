@@ -9,7 +9,12 @@
 //
 // It looks for Python in `python\python.exe` beside it (a Python that is unpacked there), then the `py`
 // launcher, then `python` in the absolute folders of PATH (never the current folder), and passes every
-// argument on. Python's own Ctrl+C handling does the work, so this program ignores Ctrl+C and waits.
+// argument on. A `py` that knows no Python, or none from 3.11 on, is passed over for a `python.exe` when
+// there is one. That is decided by a probe (`py -3 -c ...`) before the real run, never by the exit code of
+// the run: `cargo-rattle run` hands on the exit code of the user's program, which must run once. The probe is
+// made only when there is a `python.exe` to fall back to, and only an exit code of 0 counts as a pass (a
+// crash ends with a negative code). Python's own Ctrl+C handling does the work, so this program ignores
+// Ctrl+C and waits.
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
@@ -77,10 +82,20 @@ fn python(here: &Path) -> Option<(PathBuf, Vec<&'static str>)> {
     if own.is_file() {
         return Some((own, vec![]));
     }
-    if let Some(py) = on_path("py.exe", &["-3"]) {
-        return Some((py, vec!["-3"]));
+    let py = on_path("py.exe", &["-3"]);
+    let plain = on_path("python.exe", &[]);
+    match (py, plain) {
+        // Both exist: `py` goes first if it can start a Python 3.11 or later, else `python.exe` does.
+        (Some(py), Some(plain)) => {
+            if runs_python(&py, &["-3"]) {
+                Some((py, vec!["-3"]))
+            } else {
+                Some((plain, vec![]))
+            }
+        }
+        (Some(py), None) => Some((py, vec!["-3"])),
+        (None, plain) => plain.map(|p| (p, vec![])),
     }
-    on_path("python.exe", &[]).map(|p| (p, vec![]))
 }
 
 fn main() {

@@ -1184,6 +1184,117 @@ class WindowsStarters(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                              entry + ": " + done.stderr)
 
+    # A `py` that knows no Python is passed over for a python.exe; the choice is made by a probe, before the real run.
+    PY_FORWARD = """
+use std::{env, process::{exit, Command}};
+fn main() {
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().map_or(false, |a| a == "-3") { args.remove(0); }
+    let real = env::var_os("STANDIN_PYTHON").expect("STANDIN_PYTHON");
+    exit(Command::new(real).args(args).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1));
+}
+"""
+
+    def rustc(self, source, exe):
+        (self.tmp / "src").mkdir(exist_ok=True)
+        rs = self.tmp / "src" / (exe.stem + ".rs")
+        rs.write_text(source)
+        built = subprocess.run(["rustc", "--edition", "2021", "-O", "-C", "panic=abort", str(rs), "-o", str(exe)],
+                               capture_output=True, text=True, timeout=300)
+        self.assertEqual(built.returncode, 0, built.stderr)
+
+    def starters(self):
+        """The programs under test: the cmd, and the launcher when there is a rustc to build it."""
+        found = [self.tool / "cargo-rattle.cmd"]
+        if shutil.which("rustc"):
+            exe = self.tool / "cargo-rattle.exe"
+            self.rustc((SCRIPT.parent / "windows" / "launcher.rs").read_text(), exe)
+            found.append(exe)
+        return found
+
+    def folder(self, name, **programs):
+        """A folder of PATH that holds the given programs, each a copy of the file named."""
+        folder = self.tmp / name
+        folder.mkdir()
+        for program, source in programs.items():
+            shutil.copy(source, folder / (program + ".exe"))
+        return folder
+
+    def whoami(self):
+        return os.environ.get("SystemRoot", "C:\\Windows") + "\\System32\\whoami.exe"
+
+    def assertStarted(self, done, note=""):
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                         note + done.stderr)
+
+    def test_a_py_that_knows_no_python_is_passed_over_for_python_exe(self):
+        # Python from Scoop before `reg import`: py.exe and python.exe in one folder, and py starts nothing.
+        python = Path(sys.executable).parent
+        nopy = self.folder("nopy", py=self.whoami())
+        for starter in self.starters():
+            self.assertStarted(self.start(starter, ";".join([self.path, str(nopy), str(python)]), cwd=self.tool),
+                               starter.name + ": ")
+            # a py that is only a python of its own (it answers `-3` with an error) is passed over the same way
+            wrong = self.folder("wrong" + starter.suffix[1:], py=sys.executable)
+            self.assertStarted(self.start(starter, ";".join([self.path, str(wrong), str(python)]), cwd=self.tool),
+                               starter.name + ": ")
+
+    def test_a_py_that_knows_no_python_and_no_python_exe_ends_with_py_s_own_words(self):
+        nopy = self.folder("nopy", py=self.whoami())
+        for starter in self.starters():
+            done = self.start(starter, ";".join([self.path, str(nopy)]), cwd=self.tool)
+            self.assertNotEqual(done.returncode, 0, starter.name)
+            self.assertNotIn("cargo rattle 0", done.stdout)
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
+    def test_a_py_that_works_goes_before_python_exe(self):
+        # Scoop after `reg import`: py starts a Python. The python.exe on PATH is a program that would fail.
+        py = self.tmp / "py-standin.exe"
+        self.rustc(self.PY_FORWARD, py)
+        good = self.folder("good", py=py)
+        broken = self.folder("broken", python=self.whoami())
+        for starter in self.starters():
+            self.assertStarted(
+                self.start(starter, ";".join([self.path, str(good), str(broken)]), cwd=self.tool,
+                           STANDIN_PYTHON=sys.executable), starter.name + ": ")
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in that crashes")
+    def test_a_py_or_a_store_python_that_crashes_is_passed_over(self):
+        # A program that cannot load a DLL ends with 0xC0000135, a negative number: `if errorlevel 1` is false for it.
+        crash = self.tmp / "crash.exe"
+        self.rustc("fn main() { std::process::exit(-1073741515) }", crash)
+        python = Path(sys.executable).parent
+        bad_py = self.folder("badpy", py=crash)
+        store = self.tmp / "crashing" / "Microsoft" / "WindowsApps"
+        store.mkdir(parents=True)
+        shutil.copy(crash, store / "python.exe")
+        for starter in self.starters():
+            self.assertStarted(self.start(starter, ";".join([self.path, str(bad_py), str(python)]), cwd=self.tool),
+                               starter.name + ", py: ")
+            self.assertStarted(self.start(starter, ";".join([self.path, str(store), str(python)]), cwd=self.tool),
+                               starter.name + ", WindowsApps: ")
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
+    def test_a_program_that_ends_with_103_runs_once(self):
+        # The exit code of the real run is the user's own: it must never be read as "try the next Python".
+        (self.tool / "cargo-rattle").write_text(
+            "import sys\nopen(sys.argv[0] + '.count', 'a').write('x')\nsys.exit(103)\n")
+        py = self.tmp / "py-standin.exe"
+        self.rustc(self.PY_FORWARD, py)
+        good = self.folder("good", py=py)
+        python = Path(sys.executable).parent
+        nopy = self.folder("nopy", py=self.whoami())
+        cases = {"py first": [good, python], "python.exe after a py that starts nothing": [nopy, python],
+                 "py alone": [good]}
+        for starter in self.starters():
+            for name, folders in cases.items():
+                (self.tool / "cargo-rattle.count").unlink(missing_ok=True)
+                done = self.start(starter, ";".join([self.path] + [str(f) for f in folders]), cwd=self.tool,
+                                  STANDIN_PYTHON=sys.executable)
+                self.assertEqual(done.returncode, 103, starter.name + " " + name + ": " + done.stderr)
+                self.assertEqual((self.tool / "cargo-rattle.count").read_text(), "x",
+                                 starter.name + " " + name + ": it ran more than once")
+
 
 class StartingTheCompiler(unittest.TestCase):
     def test_a_compiler_that_cannot_be_started_is_said_in_words_and_not_as_a_traceback(self):
