@@ -126,5 +126,25 @@ class NoMain(ProveBase):
         self.assertEqual(self.ask("build", self.work / "tiny", refused=False)[0], 0)
 
 
+class NameHint(Base):
+    def test_a_name_with_other_letters_gets_one_that_keeps_them(self):
+        for given, hint in (("mein Pr\u00fcfstand", "mein-prufstand"), ("Caf\u00e9", "cafe"),
+                            ("gro\u00dfe-zahl", "grosse-zahl"), ("\u00c5ngstr\u00f6m", "angstrom")):
+            with self.subTest(given=given):
+                code, _, err = self.run_in(self.work, "new", given)
+                self.assertEqual(code, 1)
+                self.assertIn("try `%s`" % hint, err)
+                self.assertFalse((self.work / given).exists())
+
+    def test_the_hint_is_a_name_that_new_takes(self):
+        code, _, err = self.run_in(self.work, "new", "mein Pr\u00fcfstand", "--name", "mein-prufstand")
+        self.assertEqual(code, 0, err)
+
+    def test_a_name_with_nothing_left_has_no_hint(self):
+        code, _, err = self.run_in(self.work, "new", "\u65e5\u672c")
+        self.assertEqual(code, 1)
+        self.assertNotIn("try `", err)
+
+
 if __name__ == "__main__":
     unittest.main()

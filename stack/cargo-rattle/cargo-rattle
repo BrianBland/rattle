@@ -91,6 +91,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -8444,6 +8445,18 @@ PROOFS_LIB = ("-- Turns on the default tactic, which tries to prove every goal t
 GITIGNORE = "/target\n"
 
 
+_SPELLED_OUT = {"\u00df": "ss", "\u00e6": "ae", "\u00c6": "ae", "\u0153": "oe", "\u0152": "oe", "\u00f8": "o",
+                "\u00d8": "o", "\u0111": "d", "\u0110": "d", "\u0142": "l", "\u0141": "l", "\u00fe": "th",
+                "\u00de": "th"}
+
+
+def _name_guess(name):
+    """`name` as a package name that keeps its letters: u for \u00fc, e for \u00e9, ss for \u00df, dashes for spaces."""
+    text = "".join(_SPELLED_OUT.get(c, c) for c in name)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9_-]", "", text.lower().replace(" ", "-"))
+
+
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
     cname = crate_name_for(name)
@@ -8453,7 +8466,7 @@ def package_name_problem(name):
         return None
     if cname in _DOC_LIBRARIES:
         return "`%s` is a crate of the standard library" % name
-    guess = re.sub(r"[^a-z0-9_-]", "", name.lower().replace(" ", "-"))
+    guess = _name_guess(name)
     hint = (" (try `%s`)" % guess
             if _NAME_OK.match(guess) and crate_name_for(guess) not in _DOC_LIBRARIES else "")
     return ("`%s` is not a package name: use lowercase letters, digits, underscores and "
