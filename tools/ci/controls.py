@@ -90,6 +90,30 @@ CONTROLS = [
     # A change to the CI tools no longer requires their controls.
     (CI + "plan.py", "            self.ci = self.scripts = True\n", "            self.scripts = True\n",
      "test_plan", "test_a_change_to_ci_requires_its_controls"),
+    # --- unread.py: a folder with no BUILD file, and what every rule reads
+    (CI + "unread.py", "    if GLOBAL.search(path) and not README.match(path):\n        return None\n", "",
+     "test_unread", "test_what_every_rule_reads_stays_read_but_the_readmes_of_the_bootstrap_folder"),
+    (CI + "unread.py", "if build_text is None or LOAD.search(build_text) or ", "if build_text is None or ",
+     "test_unread", "test_anything_in_doubt_is_read"),
+    (CI + "unread.py", "if literal and (literal == name or _pattern(literal.lstrip(\"/\")).match(name)):", "if literal and literal == name:",
+     "test_unread", ("test_a_file_it_names_or_globs_is_read", "test_a_root_build_that_reads_the_folder_makes_it_read")),
+    (CI + "unread.py", "and not (labelled is not None and labelled(name))", "",
+     "test_unread", "test_a_label_of_the_root_package_in_another_build_file_makes_the_file_read"),
+    # The target of a link is taken for a file that nothing reads.
+    (CI + "unread.py", "if tree is None or tree.linked(path) or not", "if tree is None or not",
+     "test_unread", ("test_the_target_of_a_link_is_read", "test_a_file_below_a_linked_folder_is_read", "test_a_chain_of_links_is_followed_to_its_end",
+                     "test_a_link_that_the_change_removes_still_reads_its_target", "test_a_link_that_the_change_adds_reads_its_target")),
+    # A file that Bazel loads (a deleted BUILD file, a .bzl file) is taken for a file of the root package.
+    (CI + "unread.py", "    if BAZEL_FILE.search(path):\n        return None\n", "",
+     "test_unread", "test_a_file_that_bazel_loads_is_never_unread"),
+    # A file whose package the change deletes is taken for a file of no package.
+    (CI + "unread.py", " or not tree.root_at_base(path, \"rattle\")", "",
+     "test_unread", ("test_a_file_of_a_package_that_the_change_deletes_is_not_unread",)),
+    (CI + "plan.py", "        if why:\n            self.docs = True\n            return self.note(path, \"rattle, \" + why)\n", "",
+     "test_plan", ("test_a_new_folder_with_no_build_file_under_rattle_selects_no_bazel_target",
+                   "test_the_target_of_a_link_and_a_file_of_a_deleted_package_are_selected")),
+    (CI + "bazel_select.py", "            changed.remove(path)\n", "            pass\n",
+     "test_bazel_select", "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so"),
     # --- stack_scope.py
     (CI + "stack_scope.py", "        if folder not in reach and deps & reach:", "        if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),

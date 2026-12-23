@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "proofs"))
+import unread  # noqa: E402
 import reach  # noqa: E402  (tools/proofs/reach.py: git paths to workspaces and packages, no Bazel)
 
 SHARD_SECONDS = 1800          # one shard should take about this long on a 4-CPU runner
@@ -202,8 +203,20 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
     files = tree_files(root)
     fileset = set(files)
     has_build = lambda d: (f"{d}/BUILD.bazel" in fileset) or (f"{d}/BUILD" in fileset) if d else ("BUILD.bazel" in fileset)  # noqa: E731
+    # A file in a folder with no BUILD file is a file of the root package only if its BUILD file reads it (unread.py).
+    try:
+        root_build = (root / "rattle/BUILD.bazel").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        root_build = None
+    unread_by_all, labelled, tree = [], unread.Labels(root), unread.Tree(root, base)
+    for path in list(changed):
+        pkg = reach.package_of(path, reach.RATTLE, has_build) if path.startswith("rattle/") else None
+        why = unread.reason(path, root_build, "rattle" if pkg == "" else "elsewhere", labelled, tree)
+        if why:
+            unread_by_all.append((path, why))
+            changed.remove(path)
     plan = reach.make_plan(changed, files, has_build, full_reason=reason)
-    for path, why in plan.left_out:
+    for path, why in unread_by_all + plan.left_out:
         notes.append(f"{path}: {why}")
     tests, proofs, left, heavy, closures = [], [], [], [], {}
     for ws in plan.workspaces:

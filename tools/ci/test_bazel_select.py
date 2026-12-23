@@ -113,6 +113,59 @@ class Selection(unittest.TestCase):
         self.assertEqual((sel["tests"], sel["proofs"]), ([], []))
         self.assertTrue(any("docs/a.md" in n for n in sel["notes"]))
 
+    def test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so(self):
+        # rattle/BUILD.bazel is the root package: `//:bootstrapped` is under every test, but it reads nothing of this folder.
+        def root_aware(expr, cwd, bazel="bazel"):
+            # the root package holds `//:bootstrapped`, which every test depends on
+            if "rdeps" in expr and "//:*" in expr:
+                return {l for ls in TESTS.values() for l in ls}, []
+            return fake_query(expr, cwd, bazel)
+        tmp, root = repo([])
+        with tmp:
+            (root / "rattle/BUILD.bazel").write_text('genrule(name = "b", srcs = ["build/rattle"], outs = ["r"], cmd = "cp $< $@")\n')
+            subprocess.run(GIT + ["commit", "-qam", "root build file"], cwd=root, check=True)
+            (root / "rattle/benchmarks/rust").mkdir(parents=True)
+            (root / "rattle/benchmarks/rust/bench.py").write_text("x")
+            subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)
+            subprocess.run(GIT + ["commit", "-qm", "folder"], cwd=root, check=True)
+            sel = B.select(root, "HEAD~1", "HEAD", query=root_aware, graph=fake_graph, timings={})
+            self.assertEqual((sel["tests"], sel["proofs"]), ([], []))
+            self.assertTrue(any("benchmarks/rust/bench.py" in n and "no target reads it" in n for n in sel["notes"]), sel["notes"])
+            # the same file, once the root BUILD file reads the folder
+            (root / "rattle/BUILD.bazel").write_text('f = glob(["benchmarks/**"])\n')
+            subprocess.run(GIT + ["commit", "-qam", "reads"], cwd=root, check=True)
+            (root / "rattle/benchmarks/rust/bench.py").write_text("y")
+            subprocess.run(GIT + ["commit", "-qam", "edit"], cwd=root, check=True)
+            sel = B.select(root, "HEAD~1", "HEAD", query=root_aware, graph=fake_graph, timings={})
+            self.assertTrue(sel["tests"])
+            self.assertFalse(any("no target reads it" in n for n in sel["notes"]), sel["notes"])
+
+    def test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached(self):
+        def root_aware(expr, cwd, bazel="bazel"):
+            if "rdeps" in expr and "//:*" in expr:
+                return {l for ls in TESTS.values() for l in ls}, []
+            return fake_query(expr, cwd, bazel)
+        tmp, root = repo([])
+        with tmp:
+            (root / "rattle/BUILD.bazel").write_text('genrule(name = "b", srcs = ["build/rattle"], outs = ["r"], cmd = "cp $< $@")\n')
+            (root / "rattle/third_party_like").mkdir()
+            (root / "rattle/third_party_like/buffer.rt").write_text("1")
+            sha = subprocess.run(GIT + ["hash-object", "-w", "--stdin"], cwd=root, input=b"../../third_party_like/buffer.rt",
+                                 capture_output=True, check=True).stdout.decode().strip()
+            subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)
+            subprocess.run(GIT + ["update-index", "--add", "--cacheinfo", f"120000,{sha},rattle/library/core/buffer.rt"], cwd=root, check=True)
+            subprocess.run(GIT + ["commit", "-qm", "link"], cwd=root, check=True)
+            (root / "rattle/third_party_like/buffer.rt").write_text("2")
+            subprocess.run(GIT + ["commit", "-qam", "edit the target"], cwd=root, check=True)
+            sel = B.select(root, "HEAD~1", "HEAD", query=root_aware, graph=fake_graph, timings={})
+            self.assertTrue(sel["tests"], "the target of a link must be reached")
+            self.assertFalse(any("no target reads it" in n for n in sel["notes"]), sel["notes"])
+            # a deleted BUILD file is a change of Bazel's own
+            subprocess.run(GIT + ["rm", "-q", "rattle/tests/x/BUILD.bazel"], cwd=root, check=True)
+            subprocess.run(GIT + ["commit", "-qm", "delete"], cwd=root, check=True)
+            sel = B.select(root, "HEAD~1", "HEAD", query=root_aware, graph=fake_graph, timings={})
+            self.assertFalse(any("BUILD.bazel" in n and "no target reads it" in n for n in sel["notes"]), sel["notes"])
+
     def test_a_package_that_does_not_load_is_an_error_not_an_empty_answer(self):
         def broken(expr, cwd, bazel="bazel"):
             raise RuntimeError("bazel query failed: package contains errors")
