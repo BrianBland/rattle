@@ -3354,6 +3354,11 @@ def cmd_test(args):
         return run_doc_command(args)
     root = bazel_module_root(Path.cwd().resolve())
     if root is None:
+        if package_root(Path.cwd().resolve()) is not None:
+            die("`cargo rattle test` runs the tests of a Bazel module, and this package has none: no "
+                "MODULE.bazel in %s or above it. Nothing runs the `#[test]` functions of a package from "
+                "`new` yet. `cargo rattle prove` proves them like every function. To run examples, call "
+                "them from `main` and use `cargo rattle run`" % Path.cwd())
         die("no MODULE.bazel in %s or above it: run this inside a Bazel module with Rattle "
             "crates (the stack/ crates run with stack/rattle.sh instead)" % Path.cwd())
     if getattr(args, "locked", False):
@@ -5419,8 +5424,24 @@ def cmd_uninstall(args):
 
 IS_WINDOWS = os.name == "nt"
 RELEASES = "https://github.com/rattle-foundation/rattle/releases"
+INSTALL_PAGE = "https://rattle-foundation.github.io/install/"
+# The name of each package on the release page. A test keeps every message and every page of this folder to it.
+LINUX_PACKAGE = "rattle-x86_64-linux.tar.xz"
+WINDOWS_PACKAGE = "rattle-x86_64-windows.zip"
 NOT_PROVED = "note: nothing was proved, so the program comes with no guarantee."
 NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts."
+# A package from `new` is plain Rattle: a sum wraps and an index past the end is not looked at, unlike
+# Rust's debug build, where both panic. A newcomer from Rust is told once per build, in the one place
+# they read.
+PLAIN_DIALECT_NOTE = ("note: this is plain Rattle: a build with no proof checks no overflow and no index, so a "
+                      "sum wraps around and an index past the end reads other memory. For Rust's panics put "
+                      "`#![dialect(Rust)]` at the top of src/main.rt; to show that neither happens, run "
+                      "`cargo rattle prove`.")
+RUST_DIALECT_NOTE = ("note: this package is in the Rust dialect: `Proved` says that it has no undefined "
+                     "behavior. It may still panic (an overflow, an index past the end, an `unwrap` of "
+                     "`None`) unless a function says `#[total]` or `#[never_panics]`.")
+_MOST_DIALECT_FILES = 400
+_MOST_DIALECT_BYTES = 1 << 20
 # The compiler prints its own note about this on every build; ours says it once, so that one goes.
 _COMPILER_NOTE = re.compile(r"^note: this build checks no proof\b")
 _STD_NEEDED = ("core", "alloc", "std")  # the standard library crates that a library crate sees
@@ -5437,6 +5458,88 @@ _NEEDS_IMAGE = (
 )
 _C_COMPILERS = ("cc", "gcc", "clang")  # looked for in this order, only in absolute folders of PATH
 _BUILD_INTERRUPTED = 130  # 128 + SIGINT, what a shell reports for a command that Ctrl+C stopped
+
+
+def source_dialect(folder):
+    """"plain" if the package has .rt files and none says `#![dialect(Rust)]`, "rust" if any does or any file
+    is a .rs, else None. Looks at the first few hundred files below `folder`, not in target, vendor or a
+    folder that starts with a dot."""
+    found_rt = found_rust = False
+    seen = 0
+    for here, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if d not in ("target", "vendor", "node_modules") and not d.startswith("."))
+        for name in sorted(names):
+            seen += 1
+            if seen > _MOST_DIALECT_FILES:
+                break
+            if name.endswith(".rs"):
+                found_rust = True
+            elif name.endswith(".rt"):
+                found_rt = True
+                data = read_regular(Path(here, name), _MOST_DIALECT_BYTES)
+                if data is not None and re.search(rb"#!\[dialect\(\s*Rust\s*\)\]", data):
+                    found_rust = True
+    if found_rust:
+        return "rust"
+    return "plain" if found_rt else None
+
+
+_CARGO_NAMES = ("dependencies", "dev-dependencies", "build-dependencies")
+
+
+def cargo_dependency_names(folder):
+    """The crates that a Cargo.toml in `folder` lists, by the names that `use` says (dashes as underscores)."""
+    data = read_regular(Path(folder) / "Cargo.toml", 1 << 20)
+    if data is None:
+        return set()
+    try:
+        table = tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return set()
+    names = set()
+    for key in _CARGO_NAMES:
+        section = table.get(key)
+        if isinstance(section, dict):
+            names.update(str(n).replace("-", "_") for n in section)
+    return names
+
+
+_NOT_IN_SCOPE = re.compile(r"nothing named `([A-Za-z_][A-Za-z0-9_]*)` is in scope")
+
+
+def cargo_dependency_help(folder, text):
+    """One `help:` line when a build says that a name is not in scope and that name is a dependency of a
+    Cargo.toml: Rattle reads no Cargo.toml, and there is no crates.io to take a crate from."""
+    wanted = {m.group(1) for m in _NOT_IN_SCOPE.finditer(text)}
+    if not wanted:
+        return None
+    listed = sorted(wanted & cargo_dependency_names(folder))
+    if not listed:
+        return None
+    return ("help: %s %s in Cargo.toml, which Rattle does not read, and crates from crates.io can't be used "
+            "yet: there is no package index. Copy the source that you need into this package, or add a "
+            "Rattle package from a folder with `cargo rattle add --path DIR`"
+            % (", ".join("`%s`" % n for n in listed), "is listed" if len(listed) == 1 else "are listed"))
+
+
+def exit_hint(code):
+    """One note for the ways that a Rattle program ends that look like a crash and are not one: a panic
+    is an illegal instruction, a division by zero a floating-point trap. None for any other end."""
+    names = {-4: "ill", 0xC000001D: "ill", -8: "fpe", 0xC0000094: "fpe", -11: "segv", 0xC0000005: "segv",
+             -7: "segv"}
+    kind = names.get(code if code < 0 else code & 0xFFFFFFFF)
+    if kind == "ill":
+        return ("note: a Rattle program stops with an illegal instruction when it panics: the line above "
+                "that starts with `panicked` says why")
+    if kind == "fpe":
+        return ("note: an integer division or remainder by zero ends the program like this. A build with no "
+                "proof does not stop it earlier; `cargo rattle prove` asks you to show that a divisor is "
+                "not zero")
+    if kind == "segv":
+        return ("note: the program used memory that is not its own. In plain Rattle a build with no proof "
+                "checks no index, so an index past the end can do this; `#![dialect(Rust)]` at the top of "
+                "src/main.rt makes it panic with a message instead")
+    return None
 
 
 def compiler_names():
@@ -5607,10 +5710,10 @@ def compiler_or_die(option):
             die("no Rattle compiler found, and a package in %s is not started on its own, since a "
                 "project must not supply its own compiler: if you trust it, run again with "
                 "--compiler %s" % (near.exe.parent, _quote_argument(str(near.exe.parent))))
-        name = compiler_names()[1] + (".zip" if IS_WINDOWS else ".tar.gz")
-        die("no Rattle compiler found: download %s from %s, unpack it, and name its folder "
-            "with --compiler or $RATTLE_COMPILER (or leave it in ~/Downloads or ~/.rattle)%s"
-            % (name, RELEASES, "" if sys.platform in ("linux", "win32") else
+        name = WINDOWS_PACKAGE if IS_WINDOWS else LINUX_PACKAGE
+        die("no Rattle compiler found: install it with the one line on %s, or download %s from %s, unpack it, "
+            "and name its folder with --compiler or $RATTLE_COMPILER (or leave it in ~/Downloads or ~/.rattle)%s"
+            % (INSTALL_PAGE, name, RELEASES, "" if sys.platform in ("linux", "win32") else
                "; there is none for this system yet, only for Linux and Windows on x86-64"))
     return found
 
@@ -5776,6 +5879,13 @@ def find_manifest(manifest_path):
         return file
     folder = package_root(Path.cwd().resolve())
     if folder is None:
+        here = Path.cwd().resolve()
+        cargo = next((p for p in (here, *here.parents) if (p / "Cargo.toml").is_file()), None)
+        if cargo is not None:
+            die("could not find `%s` in %s or any parent folder, but %s a Cargo.toml: %s`cargo rattle init` "
+                "to make a Rattle package around the files that you have"
+                % (MANIFEST, here, "this folder has" if cargo == here else "%s has" % cargo,
+                   "run " if cargo == here else "go there and run "))
         die("could not find `%s` in %s or any parent folder: `cargo rattle new NAME` starts a "
             "package" % (MANIFEST, Path.cwd()))
     return folder / MANIFEST
@@ -6099,6 +6209,9 @@ class Build:
         return run_compiler(command, cwd or self.project.folder)
 
     def show_output(self, out, err):
+        if not hasattr(self, "seen_output"):
+            self.seen_output = []
+        self.seen_output += [out, err]
         for text, stream in ((out, sys.stdout), (err, sys.stderr)):
             kept = [line for line in text.splitlines() if not _COMPILER_NOTE.match(line)]
             if kept:
@@ -6345,6 +6458,9 @@ class Build:
 
     def fail(self, crate):
         print("error: could not compile `%s`" % crate.name, file=sys.stderr)
+        line = cargo_dependency_help(self.project.folder, "\n".join(getattr(self, "seen_output", [])))
+        if line:
+            print(line, file=sys.stderr)
 
     def finish(self):
         profile = "`release` profile [optimized]" if self.release else "`dev` profile"
@@ -6355,6 +6471,8 @@ class Build:
         print(NOT_CHECKED if self.mode == "check" else NOT_PROVED, file=sys.stderr)
         if not self.quiet:
             print_status_summary(self.project, self.args)
+        if self.mode != "check" and not self.quiet and source_dialect(self.project.folder) == "plain":
+            print(PLAIN_DIALECT_NOTE, file=sys.stderr)
 
 
 # --- status: what each function of a package stands on -----------------------------------------
@@ -7381,6 +7499,7 @@ KIT_FOLDER = "prove"
 # What the compiler says when a package has no default tactic, and when a function prints with no mark.
 _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
+_NEEDS_BOUND = re.compile(r"^\s*goal (?:overflow_|in_bounds-)", re.M)
 # What the compiler says of a program that starts another program (its own sentence, about `Command`).
 _STARTS_PROGRAM = re.compile(r"`Command` starts another program, which no proof covers yet")
 KIT_FORMAT = 1
@@ -7472,8 +7591,9 @@ class Kit:
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
-                "The Linux package of a release, `rattle-x86_64-linux.tar.gz`, brings the kit in its folder `%s/`: "
-                "use the `cargo-rattle` and the `rattle` of that package" % (file, KIT_FOLDER))
+                "The Linux package of a release, `%s`, brings the kit in its folder `%s/`: "
+                "use the `cargo-rattle` and the `rattle` of that package (%s has the one-line install)"
+                % (file, LINUX_PACKAGE, KIT_FOLDER, INSTALL_PAGE))
         try:
             text = read_regular(file, _PROVE_KIT_TEXT)
             data = json.loads(text.decode("utf-8"))
@@ -7657,6 +7777,11 @@ class Prove:
             print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
                   file=sys.stderr)
         explain_missing_main(self.project, joined)
+        if _NEEDS_BOUND.search(joined) and source_dialect(self.project.folder) == "plain":
+            print("help: a goal that starts `overflow_` or `in_bounds-` asks you to show that this sum, product "
+                  "or index stays in range: bound the arguments in a `requires`, or put `#![dialect(Rust)]` "
+                  "at the top of src/main.rt, where overflow and a bad index panic as in Rust and no proof of "
+                  "them is asked", file=sys.stderr)
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
@@ -8109,6 +8234,8 @@ class Prove:
               "logic and the standard library's proofs, which are %s. It says that the code meets its "
               "contracts (specs/), and nothing about whether they say enough: read them." % what,
               file=sys.stderr)
+        if source_dialect(self.project.folder) == "rust":
+            print(RUST_DIALECT_NOTE, file=sys.stderr)
         if not results:
             print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
                   "library's contracts through a program that is proved.", file=sys.stderr)
@@ -8377,6 +8504,9 @@ def cmd_run(args):
     if code != 0:
         print("error: process didn't exit successfully: `%s` (%s)" % (shown, exit_text(code)),
               file=sys.stderr)
+        hint = exit_hint(code)
+        if hint:
+            print(hint, file=sys.stderr)
         sys.exit(code if 0 < code < 256 else FAILED)
 
 
@@ -8841,6 +8971,10 @@ def cmd_init(args):
             return any((folder / "src" / (stem + ext)).is_file() for ext in (".rt", ".rs"))
         library = has("lib") and not has("main")
     _write_new(folder, name, library)
+    if (folder / "Cargo.toml").is_file():
+        print("note: Cargo.toml is not read: the package is named `%s` after its folder, and the edition and "
+              "the dependencies of the Cargo package are not taken over. Crates from crates.io can't be used "
+              "yet; there is no package index" % name, file=sys.stderr)
 
 
 # toolchain: keep several compilers and pick one, as rustup does. A toolchain is
