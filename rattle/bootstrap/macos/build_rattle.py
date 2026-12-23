@@ -13,6 +13,7 @@ Orchestrates:
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import concurrent.futures
 import hashlib
 import os
@@ -84,12 +85,13 @@ def compile_graph(
     out_dir: Path,
     jobs: int = 8,
     skip_existing: bool = False,
+    source_root: Callable[[str], Path] = gs.crate_root,
 ) -> list[str]:
     """Compile interface, codegen-interface, and mir for `target_crate` and all its deps."""
     out_dir.mkdir(parents=True, exist_ok=True)
     crates = gs.all_crates(target_crate)
     dep_map = {c: gs.deps_of(c) for c in crates}
-    root_map = {c: str(gs.crate_root(c)) for c in crates}
+    root_map = {c: str(source_root(c)) for c in crates}
 
     # Build interfaces in topological waves (so every crate's deps finish before it starts)
     done_iface: set[str] = set()
