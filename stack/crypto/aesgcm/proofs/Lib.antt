@@ -4,10 +4,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+
 from Prim.Native.Nat use ℕ
 from Rattle.aesgcm.crate.needs use aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal, aesgcm-impl-Aes128Gcm-new-invariant_of-result-goal, aesgcm-impl-Aes128Gcm-new-returns-goal
 from native.List use length
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from native.Bool use eqb
+from std.Bool use cond, true
+from std.List use List
+from Rattle.aesgcm.specs use gcm_seal, key_ok
+from Rattle.aesgcm.crate.needs use aesgcm-impl-Aes128Gcm-seal_in_place-seal_in_place-requires-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_text-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_aad-goal, aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed-goal
 
 pub aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result {𝓁} : aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal {𝓁}
 aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result known =
@@ -19,3 +25,23 @@ aesgcm-impl-Aes128Gcm-new-invariant_of-result known =
 
 pub aesgcm-impl-Aes128Gcm-new-returns {𝓁} : aesgcm-impl-Aes128Gcm-new-returns-goal {𝓁}
 aesgcm-impl-Aes128Gcm-new-returns known = ap (λ x. x.0) known.new.ensures.value ∙ known.new_128.ensures.value
+
+
+-- A key of 16 bytes is one that GCM takes here.
+pub key-ok-16 : (k : List ℕ) → length k ≡ 16 → key_ok k ≡ true
+key-ok-16 k h = ap (λ n. cond (eqb n 16) true (eqb n 32)) h
+
+pub aesgcm-impl-Aes128Gcm-seal_in_place-seal_in_place-requires {𝓁} : aesgcm-impl-Aes128Gcm-seal_in_place-seal_in_place-requires-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal_in_place-seal_in_place-requires known = key-ok-16 _ known.invariant_of-self.sized
+
+pub aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_text {𝓁} : aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_text-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_text known = known.seal_in_place.ensures.refused_text
+
+pub aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_aad {𝓁} : aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_aad-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-refused_aad known = known.seal_in_place.ensures.refused_aad
+
+pub aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed {𝓁} : aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed-goal {𝓁}
+aesgcm-impl-Aes128Gcm-seal_in_place-returns-clause-sealed known =
+    λ h1 h2.
+    let r = known.seal_in_place.ensures.sealed h1 h2 in
+    (r.0, r.1 ∙ ap (λ k. gcm_seal k known.args.nonce.now known.args.aad.now known.args.buf.old) (sym known.fields_of-self.is))

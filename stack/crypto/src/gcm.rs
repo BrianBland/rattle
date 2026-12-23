@@ -192,17 +192,16 @@ impl Aes128Gcm {
     pub fn new(key: &[u8; 16]) -> Aes128Gcm {
         Aes128Gcm { gcm: Gcm::new(Aes::new_128(key)) }
     }
-}
-// END aesgcm/src/aesgcm.rt
-
-// The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
-impl Aes128Gcm {
     /// Encrypts the message in `buf` and appends the tag: `buf` becomes `ciphertext || tag`,
     /// 16 bytes longer. On an error `buf` is not changed.
     pub fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
         self.gcm.seal_in_place(nonce, aad, buf)
     }
+}
+// END aesgcm/src/aesgcm.rt
 
+// The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
+impl Aes128Gcm {
     /// Encrypts `plaintext` and returns `ciphertext || tag`.
     pub fn seal(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
         let mut buf = Vec::with_capacity(plaintext.len() + TAG_LEN);
