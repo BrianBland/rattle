@@ -41,3 +41,22 @@ fn clmul(x: u64, y: u64) -> (u64, u64)
     let high = reverse_bits(clmul_low(reverse_bits(x), reverse_bits(y))) >> 1;
     (low, high)
 }
+
+/// `x * y` in GF(2^128), both as (low word, high word), bit `i` being the coefficient of `x^i`.
+fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2]
+    ensures { result ≡ specs.words_of_block (specs.mulh (specs.block_of_words x) (specs.block_of_words y)) }
+{
+    let (lo0, hi0) = clmul(x[0], y[0]);
+    let (lo2, hi2) = clmul(x[1], y[1]);
+    let (lo1, hi1) = clmul(x[0] ^ x[1], y[0] ^ y[1]);
+    // Karatsuba: the middle term is (x0 + x1)(y0 + y1) + x0 y0 + x1 y1.
+    let (mid_lo, mid_hi) = (lo1 ^ lo0 ^ lo2, hi1 ^ hi0 ^ hi2);
+    let (r0, r1, r2, r3) = (lo0, hi0 ^ mid_lo, lo2 ^ mid_hi, hi2);
+    // Fold the high half (r2, r3) with x^128 = x^7 + x^2 + x + 1. The bits that the shifts push past
+    // x^127 are `over`, at x^128 and up, and are folded in the same way: they are fewer than 7 bits.
+    let over = (r3 >> 63) ^ (r3 >> 62) ^ (r3 >> 57);
+    let over_folded = over ^ (over << 1) ^ (over << 2) ^ (over << 7);
+    let lo = r0 ^ r2 ^ (r2 << 1) ^ (r2 << 2) ^ (r2 << 7) ^ over_folded;
+    let hi = r1 ^ r3 ^ ((r3 << 1) | (r2 >> 63)) ^ ((r3 << 2) | (r2 >> 62)) ^ ((r3 << 7) | (r2 >> 57));
+    [lo, hi]
+}
