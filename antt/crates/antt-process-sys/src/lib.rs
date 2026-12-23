@@ -90,7 +90,7 @@ pub mod wasm_memory {
     }
 
     #[cold]
-    fn over() -> ! {
+    fn over(asked: usize) -> ! {
         // The host ends the module by unwinding it, and what is cleaned up on the way may ask for memory again: that is not said twice, and not answered.
         static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -99,6 +99,21 @@ pub mod wasm_memory {
         if let Some((code, says)) = ENDS.get() {
             use std::io::Write as _;
             let mut err = std::io::stderr();
+            // how much was asked for, written without asking for memory
+            let mut digits = [0u8; 20];
+            let mut at = digits.len();
+            let mut n = asked;
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (n % 10) as u8;
+                n /= 10;
+                if n == 0 {
+                    break;
+                }
+            }
+            let _ = err.write_all(b"antt: the last request was for ");
+            let _ = err.write_all(&digits[at..]);
+            let _ = err.write_all(b" bytes\n");
             let _ = err.write_all(says.as_bytes());
             let _ = err.flush();
             crate::exit_now(*code)
@@ -110,14 +125,14 @@ pub mod wasm_memory {
     unsafe impl GlobalAlloc for Watch {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             if held() + layout.size() > MOST {
-                over();
+                over(layout.size());
             }
             // SAFETY: the caller's.
             unsafe { System.alloc(layout) }
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
             if held() + layout.size() > MOST {
-                over();
+                over(layout.size());
             }
             // SAFETY: the caller's.
             unsafe { System.alloc_zeroed(layout) }
@@ -128,7 +143,7 @@ pub mod wasm_memory {
         }
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
             if new_size > layout.size() && held() + (new_size - layout.size()) > MOST {
-                over();
+                over(new_size);
             }
             // SAFETY: the caller's.
             unsafe { System.realloc(ptr, layout, new_size) }
