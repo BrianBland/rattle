@@ -7,6 +7,7 @@ use crate::arm64::Width;
 use crate::emit::{atomic_width, refuse_missing};
 use crate::arm64::{Cond, NOP};
 use crate::buf::CodeBuf;
+use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use mir::BinaryOp;
 
 #[test]
@@ -96,4 +97,26 @@ fn an_unconditional_branch_reaches_farther() {
     b.bind(label);
     b.resolve_labels();
     assert!(b.failure().is_none());
+}
+
+#[test]
+fn an_incremental_routine_with_a_label_never_bound_is_refused() {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b(label);
+    b.resolve_labels();
+    assert!(encode_plain_stub(&b).is_err());
+    assert!(encode_runtime_buf(&b, 0).is_err());
+}
+
+#[test]
+fn an_incremental_routine_with_all_labels_bound_is_kept() {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b(label);
+    b.emit(NOP);
+    b.bind(label);
+    b.resolve_labels();
+    assert!(encode_plain_stub(&b).is_ok());
+    assert!(encode_runtime_buf(&b, 0).is_ok());
 }
