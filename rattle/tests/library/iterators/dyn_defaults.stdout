@@ -9,9 +9,5 @@ Some(12)
 next 21
 next 22
 Some(22)
-own nth(1)
-Some(2)
-own nth(2)
-Some(5)
 (3, Some(5)) Some(2)
 Some(7) Some(0)

@@ -3,8 +3,10 @@
 
 load("//tests:defs.bzl", "program_test")
 
+# It has its own `nth` with arithmetic that owes goals, so it has no theorem.
 program_test(
     name = "dyn_nth_not_refused",
     output = "expected.txt",
+    proved = False,
     deps = ["//library/std"],
 )

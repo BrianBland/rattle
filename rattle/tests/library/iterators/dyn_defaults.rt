@@ -4,7 +4,8 @@
 #![dialect(Rust)]
 
 // A type without its own `nth` can be a `dyn Iterator`, and `nth` on the `dyn` steps through `next`, which is what
-// the default `nth` does. A type with its own `nth` is used directly, and is also fine inside a generic function.
+// the default `nth` does. So can a type with an own `size_hint`, and a `dyn DoubleEndedIterator` has the default
+// `nth_back`. A proof run adds a header for each default that an impl leaves out; none of them may count as an own `nth`.
 
 struct Plain(u32);
 
@@ -12,25 +13,8 @@ impl Iterator for Plain {
     type Item = u32;
 
     fn next(&mut self) -> Option<u32> {
-        self.0 += 1;
+        self.0 = self.0.wrapping_add(1);
         println!("next {}", self.0);
-        Some(self.0)
-    }
-}
-
-struct Own(u32);
-
-impl Iterator for Own {
-    type Item = u32;
-
-    fn next(&mut self) -> Option<u32> {
-        self.0 += 1;
-        Some(self.0)
-    }
-
-    fn nth(&mut self, n: usize) -> Option<u32> {
-        println!("own nth({n})");
-        self.0 += n as u32 + 1;
         Some(self.0)
     }
 }
@@ -45,17 +29,13 @@ impl<I: Iterator> Iterator for Wrap<I> {
     }
 }
 
-fn skip_two<I: Iterator<Item = u32>>(it: &mut I) -> Option<u32> {
-    it.nth(2)
-}
-
 struct Hinted(u32);
 
 impl Iterator for Hinted {
     type Item = u32;
 
     fn next(&mut self) -> Option<u32> {
-        self.0 += 1;
+        self.0 = self.0.wrapping_add(1);
         Some(self.0)
     }
 
@@ -71,8 +51,8 @@ impl Iterator for Span {
 
     fn next(&mut self) -> Option<u32> {
         if self.0 < self.1 {
-            self.0 += 1;
-            Some(self.0 - 1)
+            self.0 = self.0.wrapping_add(1);
+            Some(self.0.wrapping_sub(1))
         } else {
             None
         }
@@ -82,7 +62,7 @@ impl Iterator for Span {
 impl DoubleEndedIterator for Span {
     fn next_back(&mut self) -> Option<u32> {
         if self.0 < self.1 {
-            self.1 -= 1;
+            self.1 = self.1.wrapping_sub(1);
             Some(self.1)
         } else {
             None
@@ -103,10 +83,6 @@ fn main() {
 
     let mut wrapped: Box<dyn Iterator<Item = u32>> = Box::new(Wrap(Plain(20)));
     println!("{:?}", wrapped.nth(1));
-
-    let mut own = Own(0);
-    println!("{:?}", own.nth(1));
-    println!("{:?}", skip_two(&mut own));
 
     let mut hinted: Box<dyn Iterator<Item = u32>> = Box::new(Hinted(0));
     println!("{:?} {:?}", hinted.size_hint(), hinted.nth(1));
