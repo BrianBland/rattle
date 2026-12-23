@@ -1212,3 +1212,8 @@ files:
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`checks_test`: an unproved build checks at run time."}
   - {"path": "rattle/tests/unproved/pointers.sh", "change": "edited", "why": "The build says `--unchecked`: a baseline build with checks refuses the static that points to a dependency function that holds a place."}
   - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "The steps of a crate that is not the library's say `--checks`, as `build` checks it, so that both give one executable."}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that `rattle build --unproved` checks each index, sum, division and shift and prints its panics, and that `--unchecked` leaves that out."}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What `rattle build --unproved` checks at run time, what it leaves unchecked, `--checks` and `--unchecked`."}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "An unproved build checks indexes and arithmetic of the crates that it is given, and still not a `requires`."}
+  - {"path": "rattle/docs/language/integers.md", "change": "edited", "why": "An unproved build checks the goals of an operator as the program runs."}
+  - {"path": "rattle/docs/language/slices-and-vectors.md", "change": "edited", "why": "An unproved build checks an index as the program runs."}
