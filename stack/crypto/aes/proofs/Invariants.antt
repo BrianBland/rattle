@@ -70,4 +70,3 @@ aes-from_planes = record {
     × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k + now.r)) (test_bit (get_or now.args.q.now c 0) j) false)
     × ((i : ℕ) → i < 64 → test_bit now.o i ≡ test_bit (get_or now.args.q.now (i % 8) 0) (8 * now.k + i / 8));
 }
-

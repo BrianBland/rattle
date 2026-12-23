@@ -5640,7 +5640,7 @@ CONTROLS = [
      "(x >> 8) & ROW2_STAY", "(x >> 4) & ROW2_STAY",
      ("mix_columns_and_shift_rows_match_the_worked_examples", "fips_197_block_vectors", "four_blocks_at_once_agree_with_a_plain_aes_on_random_keys_and_blocks")),
     ("crypto", "crypto/src/aes.rs",
-     "q[3] = t[2] ^ t[7] ^ rest[3];", "q[3] = t[2] ^ rest[3];",
+     "q[3] = t2 ^ t7 ^ r3;", "q[3] = t2 ^ r3;",
      ("mix_columns_and_shift_rows_match_the_worked_examples", "fips_197_block_vectors", "four_blocks_at_once_agree_with_a_plain_aes_on_random_keys_and_blocks")),
     ("crypto", "crypto/src/aes.rs",
      "if (0x63u8 >> b) & 1 == 1 {", "if (0x62u8 >> b) & 1 == 1 {",

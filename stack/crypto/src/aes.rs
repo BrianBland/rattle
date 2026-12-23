@@ -200,7 +200,6 @@ fn from_planes(q: &Planes) -> [u8; 64] {
     }
     bytes
 }
-// END aes/src/aes.rt
 
 /// The value of the next row down inside each column (a rotation of every group of 4 lanes).
 fn rotate_rows_1(x: u64) -> u64 {
@@ -218,24 +217,49 @@ fn rotate_rows_3(x: u64) -> u64 {
 /// MixColumns (section 5.1.3). Row `r` of a column becomes
 /// `2 * a_r ^ 3 * a_(r+1) ^ a_(r+2) ^ a_(r+3)`, which is `2 * (a_r ^ a_(r+1)) ^ a_(r+1) ^ a_(r+2) ^ a_(r+3)`.
 fn mix_columns(q: &mut Planes) {
-    let mut t = [0u64; 8];
-    let mut next = [0u64; 8];
-    let mut rest = [0u64; 8];
-    for i in 0..8 {
-        next[i] = rotate_rows_1(q[i]);
-        t[i] = q[i] ^ next[i];
-        rest[i] = next[i] ^ rotate_rows_2(q[i]) ^ rotate_rows_3(q[i]);
-    }
+    let x0 = q[0];
+    let x1 = q[1];
+    let x2 = q[2];
+    let x3 = q[3];
+    let x4 = q[4];
+    let x5 = q[5];
+    let x6 = q[6];
+    let x7 = q[7];
+    let n0 = rotate_rows_1(x0);
+    let n1 = rotate_rows_1(x1);
+    let n2 = rotate_rows_1(x2);
+    let n3 = rotate_rows_1(x3);
+    let n4 = rotate_rows_1(x4);
+    let n5 = rotate_rows_1(x5);
+    let n6 = rotate_rows_1(x6);
+    let n7 = rotate_rows_1(x7);
+    let t0 = x0 ^ n0;
+    let t1 = x1 ^ n1;
+    let t2 = x2 ^ n2;
+    let t3 = x3 ^ n3;
+    let t4 = x4 ^ n4;
+    let t5 = x5 ^ n5;
+    let t6 = x6 ^ n6;
+    let t7 = x7 ^ n7;
+    let r0 = n0 ^ rotate_rows_2(x0) ^ rotate_rows_3(x0);
+    let r1 = n1 ^ rotate_rows_2(x1) ^ rotate_rows_3(x1);
+    let r2 = n2 ^ rotate_rows_2(x2) ^ rotate_rows_3(x2);
+    let r3 = n3 ^ rotate_rows_2(x3) ^ rotate_rows_3(x3);
+    let r4 = n4 ^ rotate_rows_2(x4) ^ rotate_rows_3(x4);
+    let r5 = n5 ^ rotate_rows_2(x5) ^ rotate_rows_3(x5);
+    let r6 = n6 ^ rotate_rows_2(x6) ^ rotate_rows_3(x6);
+    let r7 = n7 ^ rotate_rows_2(x7) ^ rotate_rows_3(x7);
     // Multiplication by 2 (xtime): shift the bits up, and fold the top bit in as 0x1b.
-    q[0] = t[7] ^ rest[0];
-    q[1] = t[0] ^ t[7] ^ rest[1];
-    q[2] = t[1] ^ rest[2];
-    q[3] = t[2] ^ t[7] ^ rest[3];
-    q[4] = t[3] ^ t[7] ^ rest[4];
-    q[5] = t[4] ^ rest[5];
-    q[6] = t[5] ^ rest[6];
-    q[7] = t[6] ^ rest[7];
+    q[0] = t7 ^ r0;
+    q[1] = t0 ^ t7 ^ r1;
+    q[2] = t1 ^ r2;
+    q[3] = t2 ^ t7 ^ r3;
+    q[4] = t3 ^ t7 ^ r4;
+    q[5] = t4 ^ r5;
+    q[6] = t5 ^ r6;
+    q[7] = t6 ^ r7;
 }
+// END aes/src/aes.rt
 
 fn add_round_key(q: &mut Planes, key: &Planes) {
     for i in 0..8 {
