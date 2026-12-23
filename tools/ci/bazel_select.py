@@ -23,10 +23,12 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +42,20 @@ MAX_SHARDS = {"tests": 6, "proofs": 6}
 # Seconds per target when nothing was measured: a proof checks a whole library, a test runs one program.
 DEFAULT_SECONDS = {"tests": 30.0, "proofs": 120.0}
 VERDICTS = "//compiler:verdicts"
+# A verdict (a target of the rule `_verdict_test`, or what `reach.built_not_tested` returns: `//compiler:verdicts`) whose dependencies
+# reach at least this share of all the packages that the proofs of the selection reach "needs the proofs of the whole compiler": it
+# needs the theorems of everything below it, where a theorem test asks for one crate. A shard starts without the results of the
+# others, so such a target costs the whole closure again: it gets one shard of its own, with its own limit, first in the list. Found by
+# the kind of rule and the dependency graph, never by name: a list by hand goes stale. The package graph alone does not tell a
+# verdict from a theorem test (`driver_tests_test` reaches as many packages as `bootstrap_verdict_test`), hence the kind.
+# Measured on GitHub (run 51236800267): a shard of 19 targets with one such target took 96 minutes and one with another was
+# stopped at 120; the 14 shards without took 25 to 66.
+HEAVY_SHARE = 1 / 3
+HEAVY_MIN_PACKAGES = 50       # a closure of fewer packages is never "the whole compiler", whatever the share
+HEAVY_SECONDS = 9000          # 150 minutes of work (the night's shard of 102 proofs with one of them took 134)
+HEAVY_LIMIT_MINUTES = 300     # the time limit of that shard, in minutes
+SHARD_LIMIT_MINUTES = 120     # the time limit of every other shard of a pull request, in minutes
+WARN_AT = 0.8                 # a shard that has used this share of its limit says which targets are done and which are left
 # Bazel's own limits for a 4-CPU, 16 GB runner; the repository cache is shared by the shards of one run only.
 BAZEL_FLAGS = ["--jobs=4", "--local_resources=cpu=4", "--local_resources=memory=14000",
                "--noshow_progress", "--curses=no"]
@@ -119,6 +135,49 @@ def bazel_query(expr, cwd, bazel="bazel"):
     return {l for l in done.stdout.splitlines() if l.strip() and not l.startswith(("INFO", "WARNING"))}, errors
 
 
+def graph_query(expr, cwd, bazel="bazel"):
+    """The edges of the dependency graph under `expr` as text (`"a" -> "b"` lines): the only thing the heavy-target rule reads."""
+    done = subprocess.run([bazel, "query", expr, lockfile_flag(cwd), "--noshow_progress", "--noimplicit_deps",
+                           "--output=graph", "--nograph:factored"], cwd=cwd, capture_output=True, text=True)
+    if done.returncode != 0 or "digraph" not in done.stdout:
+        raise RuntimeError(f"bazel query (graph) failed in {cwd} (exit {done.returncode}, no graph is not 'nothing is heavy'): "
+                           f"{done.stderr[-600:]}")
+    return done.stdout
+
+
+EDGE = re.compile(r'^\s*"([^"]+)"\s*->\s*"([^"]+)"')
+
+
+def package_closures(graph_text, labels):
+    """{label: number of packages that its dependencies reach (itself included)}, from the text of a `--output=graph` query."""
+    edges = {}
+    for line in graph_text.splitlines():
+        m = EDGE.match(line)
+        if m and m.group(1).startswith("//") and m.group(2).startswith("//"):
+            edges.setdefault(m.group(1), set()).add(m.group(2))
+    memo = {}
+
+    def reach(label):
+        if label not in memo:
+            seen, todo = set(), [label]
+            while todo:
+                n = todo.pop()
+                if n not in seen:
+                    seen.add(n)
+                    todo.extend(edges.get(n, ()))
+            memo[label] = {n.split(":")[0] for n in seen}
+        return memo[label]
+    return {l: len(reach(l)) for l in labels}, len(set().union(*[reach(l) for l in labels])) if labels else 0
+
+
+def heavy_targets(graph_text, labels, share=HEAVY_SHARE, candidates=None):
+    """-> (heavy labels, {label: packages reached}, packages reached by all): the `candidates` (all labels when None) that need
+    `share` of everything."""
+    sizes, whole = package_closures(graph_text, labels)
+    pool = set(labels if candidates is None else candidates)
+    return sorted(l for l, n in sizes.items() if l in pool and whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES), sizes, whole
+
+
 def changed_paths(root, base, head):
     done = subprocess.run(["git", "diff", "--name-only", "--no-renames", base, head], cwd=root, capture_output=True, text=True)
     if done.returncode:
@@ -131,7 +190,7 @@ def tree_files(root):
     return done.stdout.splitlines()
 
 
-def select(root, base, head, everything=False, bazel="bazel", query=bazel_query, timings=None):
+def select(root, base, head, everything=False, bazel="bazel", query=bazel_query, timings=None, graph=graph_query):
     """The whole selection: {"tests": [...], "proofs": [...], "left_out": [...], "notes": [...], "errors": [...]}."""
     root = Path(root)
     timings = timings if timings is not None else load_timings()
@@ -146,7 +205,7 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
     plan = reach.make_plan(changed, files, has_build, full_reason=reason)
     for path, why in plan.left_out:
         notes.append(f"{path}: {why}")
-    tests, proofs, left = [], [], []
+    tests, proofs, left, heavy, closures = [], [], [], [], {}
     for ws in plan.workspaces:
         reach_q, all_q = reach.selection_queries(plan, ws)
         if reach_q is None:
@@ -159,37 +218,58 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
             if ws == reach.RATTLE:
                 proved, _ = query("tests(//compiler:proved)", cwd, bazel)
                 tests += [(ws, l) for l in labels if l not in proved]
-                proofs += [(ws, l) for l in labels if l in proved]
-                proofs += [(ws, b) for b in reach.built_not_tested(plan, ws)]
+                mine = sorted({l for l in labels if l in proved} | set(reach.built_not_tested(plan, ws)))
+                proofs += [(ws, l) for l in mine]
+                if mine:
+                    verdicts, _ = query('kind("_verdict_test rule", set(' + " ".join(mine) + "))", cwd, bazel)
+                    candidates = set(verdicts) | set(reach.built_not_tested(plan, ws))
+                    h, sizes, whole = heavy_targets(graph("deps(set(" + " ".join(mine) + "))", cwd, bazel), mine, candidates=candidates)
+                    heavy += [(ws, l) for l in h]
+                    closures.update({l: n for l, n in sizes.items()})
+                    notes.append(f"the proofs of {ws} reach {whole} packages together; {len(h)} verdict(s) reach at least a third of them"
+                                 + (": " + ", ".join(f"`{l}` ({sizes[l]})" for l in h[:12]) if h else ""))
             else:
                 proofs += [(ws, l) for l in labels]
         except RuntimeError as e:
             errors.append(str(e))
-    return {"tests": tests, "proofs": proofs, "notes": notes, "errors": errors, "reason": reason or "",
+    return {"tests": tests, "proofs": proofs, "heavy": heavy, "notes": notes, "errors": errors, "reason": reason or "",
             "workspaces": {w: sorted(plan.packages[w]) for w in plan.workspaces}, "full": dict(plan.full)}
 
 
-def split(selection, timings=None, budget=SHARD_SECONDS, cap=None):
-    """Cuts a selection into shards. -> the file that `run` reads."""
+def split(selection, timings=None, budget=SHARD_SECONDS, cap=None, shard_limit=SHARD_LIMIT_MINUTES):
+    """Cuts a selection into shards. -> the file that `run` reads. The proofs that need the whole compiler's proofs
+    (`selection["heavy"]`) are one shard of their own, first, with a limit of its own."""
     timings = timings if timings is not None else load_timings()
     out = {"tests": [], "proofs": [], "not_run": [], "notes": selection["notes"], "errors": selection["errors"],
-           "reason": selection["reason"], "full": selection["full"]}
+           "reason": selection["reason"], "full": selection["full"], "shard_limit": shard_limit}
+    heavy = set(selection.get("heavy", []))
     for kind in ("tests", "proofs"):
-        shards_, left = shard(selection[kind], kind, timings, budget, cap)
-        out[kind] = shards_
+        items = [i for i in selection[kind] if i not in heavy]
+        cap_kind = MAX_SHARDS[kind] if cap is None else cap
+        first = []
+        if kind == "proofs" and heavy:
+            for ws in sorted({w for w, _ in heavy}):
+                first.append({"ws": ws, "labels": sorted(l for w, l in heavy if w == ws), "seconds": HEAVY_SECONDS,
+                              "heavy": True, "limit": max(HEAVY_LIMIT_MINUTES, shard_limit)})
+        shards_, left = shard(items, kind, timings, budget, max(0, cap_kind - len(first)))
+        out[kind] = first + [dict(s, limit=shard_limit) for s in shards_]
         out["not_run"] += [f"{ws}:{l}" for ws, l in left]
     return out
 
 
 def matrix(shards_file, kind):
-    """The GitHub matrix of one kind: always at least one entry, so a job that the plan required never vanishes."""
-    n = max(1, len(shards_file[kind]))
-    return {"include": [{"index": i + 1, "of": n} for i in range(n)]}
+    """The GitHub matrix of one kind: always at least one entry, so a job that the plan required never vanishes.
+    `limit` is the time limit of that shard in minutes (the job's timeout-minutes)."""
+    group = shards_file[kind]
+    n = max(1, len(group))
+    default = shards_file.get("shard_limit", SHARD_LIMIT_MINUTES)
+    return {"include": [{"index": i + 1, "of": n, "limit": group[i].get("limit", default) if i < len(group) else default} for i in range(n)]}
 
 
 def render(shards_file):
     """Markdown for the job summary."""
     t, p, n = shards_file["tests"], shards_file["proofs"], shards_file["not_run"]
+    heavy = [s for s in p if s.get("heavy")]
     rows = [f"| tests | {sum(len(s['labels']) for s in t)} | {len(t)} | {sum(s['seconds'] for s in t) // 60} min of work |",
             f"| proofs | {sum(len(s['labels']) for s in p)} | {len(p)} | {sum(s['seconds'] for s in p) // 60} min of work |"]
     out = ["## Bazel targets this change reaches", "", "| kind | targets | shards | expected |", "|---|---|---|---|", *rows, ""]
@@ -201,6 +281,11 @@ def render(shards_file):
         out += ["", f"**NOT RUN here: {len(n)} target(s)** did not fit the shards of one pull request. The nightly run takes them.", "",
                 "<details><summary>the targets that were left out</summary>", "", *[f"- `{x}`" for x in n[:200]]]
         out += ([f"- and {len(n) - 200} more"] if len(n) > 200 else []) + ["", "</details>"]
+    for s in heavy:
+        out += ["", f"**One shard of its own, first, limit {s['limit']} minutes:** these {len(s['labels'])} proof target(s) need the proofs of the "
+                "whole compiler, which a shard has to build again: " + ", ".join(f"`{l}`" for l in s["labels"][:12])]
+    for note in shards_file.get("notes", []):
+        out += ["", note]
     for e in shards_file["errors"]:
         out += ["", f"**Bazel could not load part of the tree:** {e}"]
     return "\n".join(out) + "\n"
@@ -225,8 +310,38 @@ def free_gb(path):
     return shutil.disk_usage(path).free / 2**30
 
 
+def finished_targets(bep_files, keys=("testSummary", "targetCompleted")):
+    """The labels whose result is in the build event files so far (a file may end in the middle of a line). For tests only
+    `testSummary` is a result: `targetCompleted` comes when the test is built, before it runs."""
+    done = set()
+    for path in bep_files:
+        try:
+            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                ident = json.loads(line).get("id", {})
+            except ValueError:
+                continue
+            for key in keys:
+                label = (ident.get(key) or {}).get("label")
+                if label:
+                    done.add(label)
+    return done
+
+
+def warning_text(labels, done, limit_minutes):
+    """What the summary says when a shard has used WARN_AT of its limit: which targets are done and which are left."""
+    left = [l for l in labels if l not in done]
+    shown = lambda ls: ", ".join(f"`{l}`" for l in ls[:30]) + (f" and {len(ls) - 30} more" if len(ls) > 30 else "")  # noqa: E731
+    return (f"**This shard has used {int(WARN_AT * 100)} percent of its limit of {limit_minutes:g} minutes.** "
+            f"{len(labels) - len(left)} of {len(labels)} target(s) have a result; {len(left)} are left"
+            + (f": {shown(left)}." if left else ".") + (f" Done: {shown([l for l in labels if l in done])}." if done else ""))
+
+
 def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.call, free=free_gb, floor=FLOOR_GB,
-              whole_above=WHOLE_ABOVE_GB):
+              whole_above=WHOLE_ABOVE_GB, limit_minutes=None, summary=None):
     """Runs one shard in one Bazel call when `whole_above` GB are free, else one package at a time. A runner has 14 GB, a proof run writes far more, so when the free disk falls
     below `floor` GB after a package, `bazel clean` gives the outputs back before the next one (the next package builds
     what it needs again). The result is the first failing status, and every package runs either way."""
@@ -242,6 +357,22 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
     cwd = Path(root) / s["ws"]
     tmp = Path(tempfile.gettempdir() if "RUNNER_TEMP" not in os.environ else os.environ["RUNNER_TEMP"])
     status = 0
+    if limit_minutes is None:
+        limit_minutes = s.get("limit")
+    seen = []          # the build event files of this shard
+
+    def warn():
+        text = warning_text(s["labels"], finished_targets(seen, ("testSummary",) if kind == "tests" else ("testSummary", "targetCompleted")),
+                            limit_minutes)
+        print(text)
+        if summary:
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"\n{text}\n")
+    timer = None
+    if limit_minutes:
+        timer = threading.Timer(WARN_AT * limit_minutes * 60, warn)
+        timer.daemon = True
+        timer.start()
     start = free(cwd if cwd.exists() else ".")
     groups = [s["labels"]] if start > whole_above else by_package(s["labels"])
     for n, labels_of in enumerate(groups, 1):
@@ -251,7 +382,9 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
         # `rattle` holds the tests. The other workspaces hold only libraries and aliases, whose proofs run when they are built;
         # `bazel test` there would end with status 4 (no test targets), which is no answer.
         verb = ["test", *TEST_FLAGS] if s["ws"] == "rattle" else ["build", *BUILD_FLAGS]
-        rc = runner([bazel, *verb, *BAZEL_FLAGS, lockfile_flag(cwd), f"--target_pattern_file={labels}"], cwd=cwd)
+        bep = tmp / f"bep-{kind}-{index}-{n}.json"
+        seen.append(bep)
+        rc = runner([bazel, *verb, *BAZEL_FLAGS, lockfile_flag(cwd), f"--build_event_json_file={bep}", f"--target_pattern_file={labels}"], cwd=cwd)
         status = status or rc
         left = free(cwd if cwd.exists() else ".")
         # the written size per package is what tools/ci/bazel_timings.json and docs/ci.md should be refreshed from
@@ -259,6 +392,8 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
         if left < floor:
             print(f"less than {floor} GB free: bazel clean")
             runner([bazel, "clean"], cwd=cwd)
+    if timer:
+        timer.cancel()
     return status
 
 
@@ -272,6 +407,7 @@ def main(argv):
     s.add_argument("--all", action="store_true")
     s.add_argument("--budget", type=int, default=SHARD_SECONDS, help="seconds of work one shard should hold")
     s.add_argument("--max-shards", type=int, help="shards per kind")
+    s.add_argument("--shard-limit", type=int, default=SHARD_LIMIT_MINUTES, help="minutes: the time limit of a shard (the job's timeout)")
     s.add_argument("--out", required=True)
     s.add_argument("--bazel", default="bazel")
     s.add_argument("--github-output")
@@ -281,6 +417,8 @@ def main(argv):
     r.add_argument("--kind", required=True, choices=["tests", "proofs"])
     r.add_argument("--index", type=int, required=True)
     r.add_argument("--root", required=True)
+    r.add_argument("--limit-minutes", type=float, help="the time limit of this shard; at 80 percent of it the summary says what is left")
+    r.add_argument("--summary", help="append the warning to this file ($GITHUB_STEP_SUMMARY)")
     r.add_argument("--bazel", default="bazel")
     r.add_argument("--floor-gb", type=float, default=FLOOR_GB, help="run bazel clean when less than this is free")
     r.add_argument("--whole-above-gb", type=float, default=WHOLE_ABOVE_GB, help="run a shard in one call above this much free disk")
@@ -289,7 +427,7 @@ def main(argv):
         if not a.all and not a.base:
             ap.error("select needs --base, or --all")
         sel = select(a.root, a.base, a.head, a.all, a.bazel)
-        sh = split(sel, budget=a.budget, cap=a.max_shards)
+        sh = split(sel, budget=a.budget, cap=a.max_shards, shard_limit=a.shard_limit)
         Path(a.out).mkdir(parents=True, exist_ok=True)
         (Path(a.out) / "shards.json").write_text(json.dumps(sh), encoding="utf-8")
         if a.github_output:
@@ -304,7 +442,8 @@ def main(argv):
         print(text)
         return 1 if sh["errors"] else 0
     sh = json.loads(Path(a.shards).read_text(encoding="utf-8"))
-    return run_shard(sh, a.kind, a.index, a.root, a.bazel, floor=a.floor_gb, whole_above=a.whole_above_gb)
+    return run_shard(sh, a.kind, a.index, a.root, a.bazel, floor=a.floor_gb, whole_above=a.whole_above_gb,
+                     limit_minutes=a.limit_minutes, summary=a.summary)
 
 
 if __name__ == "__main__":
