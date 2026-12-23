@@ -45,12 +45,12 @@ class FakeRattle:
 
     def __init__(self):
         self.calls = []
-        self.limits = []
+        self.seconds = []
         self.fail_object = False
 
-    def __call__(self, command, cwd, limit=None):
-        self.limits.append(limit)
+    def __call__(self, command, cwd, seconds=None):
         self.calls.append((list(command), Path(cwd)))
+        self.seconds.append(seconds)
         if command[1] == "--print":
             lines = ["unix", "debug_assertions", 'target_os="linux"', 'target_pointer_width="64"']
             for i, word in enumerate(command):
@@ -295,6 +295,29 @@ pub fn plain() -> u32 { 2 }
         self.assertEqual(data["functions"]["unknown"], 2)
         self.assertEqual(data["packages"][0]["targets"][0]["status"], "did not end")
 
+    def test_a_name_that_is_not_found_is_named(self):
+        folder = self.project({"src/lib.rs": "pub fn f() -> u32 { nosuch_fn() }\n"})
+        code, out, _ = self.try_(folder)
+        self.assertIn("1. the name `nosuch_fn`, which is not found: 1 place, 1 function", out)
+
+    def test_a_long_step_is_cut_off_at_the_time_limit(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, _, _ = self.try_(folder, "--time-limit", "50")
+        self.assertTrue(self.fake.seconds and all(s is not None and s <= 50 for s in self.fake.seconds), self.fake.seconds)
+
+        clock = [0.0]
+
+        def slow(command, cwd, seconds=None):  # the first step takes all the time that it may
+            if command[1] == "--print":
+                return self.fake(command, cwd, seconds)
+            clock[0] += seconds + 1
+            raise SystemExit("error: the compiler took more than %d seconds" % seconds)
+        with mock.patch.object(cargo_rattle, "run_compiler", slow), \
+                mock.patch.object(cargo_rattle.time, "monotonic", lambda: clock[0]):
+            code, data, _ = self.try_(folder, "--time-limit", "50", json_out=True)
+        target = data["packages"][0]["targets"][0]
+        self.assertEqual((target["status"], target["why"]), ("did not end", "the time limit ran out"))
+
     def test_a_percentage_is_never_printed(self):
         folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
         code, out, _ = self.try_(folder)
@@ -475,9 +498,10 @@ class OneCopyAndNoChange(Base):
             os.symlink(secret, folder / "src" / "other.rs")
         except (OSError, NotImplementedError):
             self.skipTest("no links here")
-        self.try_(folder)
+        code, out, _ = self.try_(folder)
         copy = next((self.tmp / "work" / "rattle-try").glob("*-lib-demo"))
         self.assertFalse((copy / "src" / "other.rs").exists())
+        self.assertIn("note: src/other.rs is a link, and links are not copied", out)
 
 
 class Layout(Base):
@@ -504,6 +528,13 @@ class Layout(Base):
                        and c[c.index("--crate-name") + 1] == "app"][0]
         self.assertTrue(any(w.endswith("util.rti") for w in app_command))
         self.assertEqual(data["functions"]["built"], 2)
+
+    def test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder(self):
+        write(self.tmp / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+        write(self.tmp / "util" / "src" / "lib.rs", "pub union U { a: u32 }\n")
+        folder = self.project({"src/lib.rs": "pub fn go() -> u32 { 1 }\n"}, CARGO + '[dependencies]\nutil = { path = "../util" }\n')
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["causes"][0]["example"]["file"], "../util/src/lib.rs")
 
     def test_a_package_of_a_workspace_can_be_named(self):
         write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["a", "b"]\n')
@@ -813,5 +844,5 @@ class AProjectThatIsTooBig(Base):
         folder = self.project({"src/lib.rs": CLEAN})
         code, out, err = self.try_(folder, "--time-limit", "5")
         self.assertEqual(code, 0, err)
-        self.assertTrue(self.fake.limits)
-        self.assertTrue(all(limit is not None and limit <= 65 for limit in self.fake.limits), self.fake.limits)
+        self.assertTrue(self.fake.seconds)
+        self.assertTrue(all(s is not None and s <= 5 for s in self.fake.seconds), self.fake.seconds)

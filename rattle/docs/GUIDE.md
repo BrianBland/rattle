@@ -225,7 +225,7 @@ Every crate that depends on this one has to list the same axioms. Verifying a pr
 
 ### Operators need proofs
 
-Rattle doesn't check for overflows or out of bounds indices at run time. Instead, each of these operators creates a proof obligation.
+In plain Rattle, a proved program doesn't check for overflows or out of bounds indices at run time. Instead, each of these operators creates a proof obligation. A build that skips the proofs with `rattle build --unproved` or `cargo rattle build` checks them as the program runs.
 
 | You write | You prove |
 |---|---|
