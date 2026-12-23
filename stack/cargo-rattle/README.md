@@ -78,7 +78,7 @@ Cargo itself is not needed for `cargo-rattle new hello`, only for `cargo rattle 
 `new`, `init`, `build`, `run`, `check` and `clean` need no Bazel and no checkout of this
 repository. They need the compiler as a package that anyone can download: a folder with `rattle`
 (`rattle.exe` on Windows) and `std/`, the standard library already compiled
-(`rattle/bootstrap/release.sh` makes them; the packages are `rattle-x86_64-linux.tar.xz` and
+(the release page has them as `rattle-x86_64-linux.tar.xz` and
 `rattle-x86_64-windows.zip`). Unpack it anywhere and:
 
 ```console

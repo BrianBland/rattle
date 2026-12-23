@@ -290,8 +290,8 @@ class StatusTests(ProveBase):
         project = cargo_rattle.load_project(args)
         lines = cargo_rattle.status_lines(cargo_rattle.status_report(project, self.dir / "target"))
         self.assertEqual(len(lines), 3)
-        self.assertIn("0 are proved, 2 state a contract that nothing checked, 1 state none, "
-                      "and 1 are foreign", lines[0])
+        self.assertIn("0 proved by `cargo rattle prove`, 2 with a contract that no proof covers, "
+                      "1 with no contract, 1 foreign", lines[0])
         self.assertIn("1 foreign function (app::getpid)", lines[1])
         self.assertIn("THREAT_MODEL.md", lines[1])
         self.assertIn("cargo rattle status", lines[2])
@@ -735,11 +735,11 @@ class StatusTests(ProveBase):
         project = cargo_rattle.load_project(args)
         lines = cargo_rattle.status_lines(cargo_rattle.status_report(project, self.dir / "target",
                                                                      compiler=args.compiler))
-        self.assertIn("2 are proved", lines[0])
+        self.assertIn(": 2 proved by", lines[0])
         self.edit("src/main.rt", "#[total]\nfn main() { loop {} }\n")
         lines = cargo_rattle.status_lines(cargo_rattle.status_report(project, self.dir / "target",
                                                                      compiler=args.compiler))
-        self.assertIn("0 are proved", lines[0])
+        self.assertIn(": 0 proved by", lines[0])
 
     # --- `proved` comes only from what the proof names
 
