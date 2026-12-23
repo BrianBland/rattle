@@ -23,7 +23,11 @@ abbrev pub walk-patterns-constants-impl-Walk-a-has_written_part :
     walk-patterns-constants-impl-Walk-a-has_written_part-given {0}
 walk-patterns-constants-impl-Walk-a-has_written_part = record {
   loop-walk = λ now.
-      Keeps now.self-initial.old now.self.old × IsReady now.self.old × All (HasTy now.self.old) now.walk;
+      loops.Ranged now.for-counter-initial
+        (λ at. now.for-counter-initial ≤ now.for-end → at ≤ now.for-end) now.for-counter
+        λ walk-at.
+          Keeps now.self-initial.old now.self.old × IsReady now.self.old
+          × All (HasTy now.self.old) now.walk;
   loop-variant = λ now.
       loops.Ranged now.variant-initial (λ at. now.variant-initial ≤ now.variant-end → at ≤ now.variant-end)
         now.variant λ variant-at.

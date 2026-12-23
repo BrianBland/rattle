@@ -1163,7 +1163,7 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What a stack overflow does in a proved and in an unproved executable, and why the status is 133 (#10)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Say that an unproved executable prints a message on a stack overflow and a proved one does not (#10)"}
   - {"path": "antt/crates/antt-elab/src/elab/forms/grind/told.rs", "change": "edited", "why": "Say the counterexample first, as a sentence to follow"}
-  - {"path": "rattle/compiler/elaborate/src/walk/patterns/constants.rt", "change": "edited", "why": "A constant is refused as a pattern if any type inside it, in any variant, has an `==` that was written by hand, as rustc does"}
+  - {"path": "rattle/compiler/elaborate/src/walk/patterns/constants.rt", "change": "edited", "why": "A constant is refused as a pattern if a part of its value has an `==` that was written by hand, as rustc does"}
   - {"path": "rattle/compiler/elaborate/src/walk/calls.rt", "change": "edited", "why": "Check a `transmute` of function pointers"}
   - {"path": "rattle/compiler/elaborate/src/walk.rt", "change": "edited", "why": "Add the module that refuses such a `transmute`"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "Add the error for it"}

@@ -179,7 +179,9 @@ pub from Rattle.elaborate.crate.invariants.Exhaustive {𝓁} use
     exhaustive-specialize, exhaustive-split, exhaustive-starts, exhaustive-tested_elements,
     exhaustive-with_elements, exhaustive-with_fields
 pub from Rattle.elaborate.crate.invariants.Exhaustive.Constants {𝓁} use
-    exhaustive-constants-find_variant, exhaustive-constants-variant_count_of,
+    exhaustive-constants-add_fields, exhaustive-constants-find_variant,
+    exhaustive-constants-is_matchable, exhaustive-constants-promoted_value,
+    exhaustive-constants-variant_count_of,
     exhaustive-constants-variant_of_value
 pub from Rattle.elaborate.crate.invariants.Exhaustive.Missing {𝓁} use
     exhaustive-missing-error_at, exhaustive-missing-unnamed_variants
