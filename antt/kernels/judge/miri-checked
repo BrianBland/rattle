@@ -1,2 +1,2 @@
-e2c82ea6f23d81c72777a9b5d85f29c618dac2bdfc557357cad8e027a41df7d7
+5987bb3fd5fb45730d2882e4f50f7e7fbe056d3bb31a7f92b133596f039d60bf
 Miri passed on src/raw.rs with this key on 2026-12-23 (miri 0.1.0 (d453bdd8f0 2026-08-14), rustc 1.99.0-nightly (d453bdd8f 2026-08-14)): its tests under Stacked Borrows and under Tree Borrows, with and without tools/cfg/any-unix.toml, each with -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check; those with threads over seeds 0..16. Written by kernels/judge/miri.sh; a claim by whoever ran it, which the gate checks for staleness and cannot check for truth.
