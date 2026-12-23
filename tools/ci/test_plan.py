@@ -78,6 +78,11 @@ class Selection(unittest.TestCase):
         self.assertTrue(p["full"])
         self.assertTrue(p["antt"]["all"])
 
+    def test_the_winget_script_runs_the_scripts_job(self):
+        for path in ("rattle/bootstrap/release/winget.py", "rattle/bootstrap/release/test_winget.py"):
+            with self.subTest(path=path):
+                self.assertTrue(plan([path])["scripts"])
+
     def test_docs_only_changes_select_no_heavy_job(self):
         p = plan(["README.md", "docs/a.md", "LICENSE", "rfcs/0001.md"])
         self.assertEqual(p["required"], P.ALWAYS)

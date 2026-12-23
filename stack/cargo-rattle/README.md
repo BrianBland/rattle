@@ -24,6 +24,7 @@ $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that 
 $ cargo rattle vendor [PATH]     # copy every dependency's source into the repo, as cargo vendor does
 $ cargo rattle tree -p NAME      # in a workspace: one member (also --workspace, --exclude)
 $ cargo rattle bench [FILTER]    # time the programs in benches/, as cargo bench and criterion do
+$ cargo rattle fmt [PATH..]       # lay out the source with rattle_format, as cargo fmt does (--check, --stdin)
 $ cargo rattle fuzz list|run|tmin   # feed the programs in fuzz/fuzz_targets/ generated inputs, as cargo fuzz does
 $ cargo rattle publish [FOLDER] # check a package against the index's rules; print its entry
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
@@ -77,7 +78,7 @@ Cargo itself is not needed for `cargo-rattle new hello`, only for `cargo rattle 
 `new`, `init`, `build`, `run`, `check` and `clean` need no Bazel and no checkout of this
 repository. They need the compiler as a package that anyone can download: a folder with `rattle`
 (`rattle.exe` on Windows) and `std/`, the standard library already compiled
-(`rattle/bootstrap/release.sh` makes them; the packages are `rattle-x86_64-linux.tar.gz` and
+(`rattle/bootstrap/release.sh` makes them; the packages are `rattle-x86_64-linux.tar.xz` and
 `rattle-x86_64-windows.zip`). Unpack it anywhere and:
 
 ```console
@@ -196,6 +197,12 @@ it lacks here is the proofs of the library and the logic (`rattle theorem` stops
 --logic-hashes`), and a package has no mark that says so, so there is nothing to test for. A proved
 build is the Bazel route (`rattle_binary`, `bazel build`).
 
+**A program with no `main`.** The compiler decides whether a program has a `main`; `cargo-rattle` refuses nothing for it. When `build`,
+`run` or `prove` ends with the compiler's own sentence that `main` is missing ("must be defined in the crate's root", or "doesn't export
+`main-claim`"), and the program's root file has no `fn main` anywhere in its text, two lines follow it: that the program has no `fn main()`,
+and that you add one, or rename the file to `lib.rt` to make a library. A `main` that a macro writes, that `include!` brings or that `use`
+imports is the compiler's to judge, and no line is added for it.
+
 **Exit status and Ctrl+C.** A failed build exits with 101, a refusal before it (no manifest, a bad name,
 no compiler) with 1, and `run` with the program's status, after `error: process didn't exit successfully:
 ...` and a status or signal as Cargo words it (a signal gives 101). Ctrl+C during a build stops the
@@ -230,7 +237,10 @@ library's proofs, which are taken from the proof kit, which was checked when it 
 A package that `cargo rattle new` made proves as it is. If a proof stops because the package has no default
 tactic (a `proofs/Lib.antt` with `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`), or because
 a function that prints is not marked `#[unconfined]` (as a package from an older `new` has it), `prove` adds one
-`help:` line that says what to add.
+`help:` line that says what to add. It does the same for a `specs.NAME` that `specs/` does not define. When a step
+says no, the last line says to change the code, the contract or `proofs/`, and to run `prove` again. None of these
+lines is printed with `--message-format json`. A program that starts another program (`std::process::Command`) is
+refused by `prove`, and below the compiler's own lines `prove` adds that `run` and `build` work for it.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
 `lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that
@@ -265,6 +275,24 @@ compare the archive's own `SHA256SUMS` with the release page. To trust nothing o
 holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
 A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
 `--check-kit` only checks the kit's files.
+
+If AnTT reaches its step limit, use `cargo rattle prove --step-limit COUNT` to change the budget for
+each proof task. `COUNT` is a positive integer less than 2^64. Without the option, each task has
+50 million steps. The budget also applies to proof steps rerun by `--recheck`. `--check-kit` does not
+take this option.
+
+To reproduce the mixed-arithmetic proof benchmark, run this from the repository root on Linux
+with `cargo-rattle` and its matching compiler package with a proof kit. The generator creates a
+new package with 3,000 functions. CI's `many_functions_test` uses the same source and tactic
+with Bazel-built standard-library inputs and a ten-minute test limit.
+
+```sh
+kit=/absolute/path/to/compiler-package
+work=$(mktemp -d)
+python3 rattle/tests/prover/many_functions_package.py "$work/manyfunctions"
+(cd "$work/manyfunctions" && cargo rattle prove --compiler "$kit" \
+  --offline --lib -j 2 --step-limit 50000000)
+```
 
 `--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
 output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
@@ -398,7 +426,7 @@ Every proof rests on the compiler, the proof checker and the standard library's 
 
 What it cannot see, it says: a function that a macro writes is not listed (the crate's line counts the macros), and `#[test]` functions are counted apart. It does not say which functions the tests run, because nothing here runs them to find out.
 
-**When a verdict still stands.** File times lie (`cp -p`, `tar x`, `git stash`, `touch`, a clock that went back, an edit within one tick), so `status` never looks at them. When `prove` has made every verdict, it writes `target/prove/record.json`: the SHA-256 of each verdict, of every file that the proof read (the `.rt`, `.rs` and `.antt` files of `src/`, `specs/`, `lemmas/` and `proofs/` of each crate below the program, as the copies that the steps read held them, and the `Rattle.json` that names the crates, their dependencies and settings), of the compiler, and of the proof kit's `KIT.json`, which lists the sum of each file of the kit. `status` calls a program proved only if the record is whole and every one of those sums is the same now, with no file added or removed, and the compiler and kit found (`--compiler DIR`, as for `prove`) are the ones that made the verdict. Otherwise the program is `unproved` and the line names the first thing that differs. A missing, cut or damaged record means `unproved`. A file edited and changed back to the same bytes still stands, whatever its time. The record guards against a stale answer; it is not a signature, so anyone who can write to `target/` can write a record too.
+**When a verdict still stands.** File times lie (`cp -p`, `tar x`, `git stash`, `touch`, a clock that went back, an edit within one tick), so `status` never looks at them. When `prove` has made every verdict, it keeps a record in your own folder (`$CARGO_RATTLE_HOME/proved`, else `$XDG_CACHE_HOME/cargo-rattle/proved`, `%LOCALAPPDATA%\cargo-rattle\proved` on Windows, `~/.cache/cargo-rattle/proved`), under a name made from the project's absolute path, with the SHA-256 of each verdict, of every file that the proof read (the `.rt`, `.rs` and `.antt` files of `src/`, `specs/`, `lemmas/` and `proofs/` of each crate below the program, as the copies that the steps read held them, and the `Rattle.json` that names the crates, their dependencies and settings), of the compiler, and of the proof kit's `KIT.json`, which lists the sum of each file of the kit. `status` calls a program proved only if the record is whole and every one of those sums is the same now, with no file added or removed, and the compiler and kit found (`--compiler DIR`, as for `prove`) are the ones that made the verdict. Otherwise the program is `unproved` and the line names the first thing that differs. A missing, cut or damaged record means `unproved`. A file edited and changed back to the same bytes still stands, whatever its time. `target/prove/record.json` is a copy for people to read and never counts, and neither does any record that came with a project: a project cannot say that it is proved. The kept record is refused if its folder or file is a link, belongs to another user, can be written by others or leads into the project. So a project that was cloned, copied or moved to another path, or proved on another machine or by another user, is `unproved` with "not proved here: run `cargo rattle prove`". Where there is no home folder (a container run as a user without one), `prove` still proves and says that `status` has no place to remember it: set `CARGO_RATTLE_HOME` there too. CI that wants a proof to stand across jobs sets `CARGO_RATTLE_HOME` to a folder outside the project that its jobs share.
 
 ## Remove
 
@@ -1146,6 +1174,40 @@ sha256 = "988fe8..."                    # optional
   `override set` (use the file) and `run` (use `which`). `link` makes a symbolic link, which
   Windows allows only in developer mode or to an administrator.
 
+## Format
+
+`cargo rattle fmt` lays out the `.rt` and `.rs` files of a package with `rattle_format`, as `cargo fmt` does for Rust:
+
+```console
+$ cargo rattle fmt                 # every source file of the package, in place
+$ cargo rattle fmt src/main.rt     # only these files, or the files below these folders
+$ cargo rattle fmt --check         # change nothing; print the files that would change; exit 1 if there is one
+$ cargo rattle fmt --stdin         # text in on standard input, formatted text out (for an editor)
+```
+
+- **Which files.** With no path: `src/`, `tests/`, `examples/` and `benches/` of each crate in `Rattle.json`, and no other package, so
+  not `vendor/` and not `target/`. With a path: that file (whatever its name), or the files below that folder, without a folder
+  named `target`, `vendor` or `.git`. A link that leads out of the package (out of the folder, for a folder that you name) is not
+  followed: it is named, and nothing is read or written through it. A link inside the package is followed, stays a link, and its
+  file is formatted once.
+- **Where `rattle_format` is.** Beside `rattle` in the compiler package, found as for `build` (`--compiler`, `$RATTLE_COMPILER`, a
+  toolchain, and so on). In a checkout of this repository, where `bazel build //tools/format/cli:rattle_format` puts it
+  (`rattle/bazel-bin/tools/format/cli`). The package of preview 1 does not have it, and `fmt` then says so and changes nothing.
+- **Line ends are kept.** `rattle_format` gives a CRLF file mixed line ends, so it is never given one: `fmt` gives it the text with LF and
+  puts the carriage returns back. A file that is CRLF throughout stays so, and a file that is LF throughout stays so. A file whose line
+  ends are mixed (or that has a carriage return that ends no line) is not formatted: it is left as it is, named with a count of each kind,
+  and the exit status is 1. Make its line ends alike, and it is formatted.
+- **A file is never cut short.** The new text is written beside the file and moved over it, with the file's mode, so a file is the old
+  one or the new one. A file that was changed by someone else while it was formatted is left alone, and named.
+- **A file that does not parse** is left byte for byte, and the message names the file and the line (`error: src/main.rt: line 3:
+  syntax error (...)`). The other files are still formatted, and the exit status is 1.
+- **`--check`** lists, one on each line on standard output, the files that would change, and exits with 1 if there is one (or if a
+  file cannot be formatted). **`--stdin`** takes no file: it prints the formatted text and nothing else; if the text cannot be
+  formatted it prints nothing, names `<stdin>` and the line, and exits with 1; with `--check` it prints nothing and exits with 1
+  if the text would change.
+- The formatter is not proved to keep a program's meaning on every input as the compiler's own checks are, see
+  [its README](../../rattle/tools/format/README.md#big-ideas) for what is proved and what is only tested.
+
 ## Fuzzing
 
 ```console
@@ -1232,6 +1294,8 @@ $ python3 -m unittest discover -s tests -v
 `tests/test_test_command.py` covers `test`: the targets it picks, the filter, `--no-run`,
 the summary line and the exit statuses, against a fake `run_bazel` that records its
 calls (no test starts Bazel or the compiler).
+`tests/test_fmt.py` covers `fmt` with a stand-in for `rattle_format`: which files, `--check`, `--stdin`, line ends, a file that does not parse, links, an
+interrupted write and where the formatter is found. With $RATTLE_FORMAT_FOLDER set to a folder that holds a real `rattle_format`, its last class runs the real one.
 `tests/test_build.py` covers `new`, `init`, `build`, `run`, `check` and `clean`: the three files of a new package,
 the names it refuses, the finding of the compiler, the command line of each step (Linux's and Windows's), the
 order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with spaces, commas and non-ASCII

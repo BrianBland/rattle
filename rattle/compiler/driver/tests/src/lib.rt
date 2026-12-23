@@ -7,7 +7,11 @@
 #[cfg(test)]
 mod bom;
 #[cfg(test)]
+mod constants;
+#[cfg(test)]
 mod damaged;
+#[cfg(test)]
+mod debug_info;
 #[cfg(test)]
 mod dependencies;
 #[cfg(test)]
