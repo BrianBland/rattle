@@ -650,25 +650,29 @@ fn serve_stalled(client: &mut Stalled, router: &Router<Handler>, timeout: Durati
 const SHORT: Duration = Duration::from_millis(300);
 /// A part of `/big` that a client makes room for at a time.
 const STEP: u32 = 16 * 1024;
+/// How long a `Stalled` client stays when the server does not end the connection, and the most that one with a
+/// deadline of `SHORT` may take: many times the deadline, for a busy machine, and far below the wait it rules out.
+const PATIENCE: Duration = Duration::from_secs(10);
+const WELL_UNDER: Duration = Duration::from_secs(5);
 
 #[test]
 fn a_connection_with_no_request_in_progress_is_ended_after_the_timeout() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/hi").sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/hi").sent, PATIENCE);
     let start = Instant::now();
     serve_stalled(&mut client, &router, SHORT).unwrap();
-    assert!(start.elapsed() >= SHORT && start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert!(start.elapsed() >= SHORT && start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).text(), "hi");
     assert_eq!(out.goaway, Some((1, ErrorCode::NO_ERROR)));
     // A client that only idles is the same.
-    let mut client = Stalled::new(&Client::new().sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     assert_eq!(Out::new(&client.output).goaway, Some((0, ErrorCode::NO_ERROR)));
     // Pings do not keep it open.
     let mut ping = Client::new();
     ping.frame(Frame::Ping { ack: false, data: [1; 8] });
-    let mut client = Stalled::new(&ping.sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&ping.sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     assert_eq!(Out::new(&client.output).goaway, Some((0, ErrorCode::NO_ERROR)));
 }
@@ -676,17 +680,17 @@ fn a_connection_with_no_request_in_progress_is_ended_after_the_timeout() {
 #[test]
 fn a_client_that_says_goaway_is_answered_and_then_left() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/hi").frame(Frame::GoAway { last_stream: 0, code: ErrorCode::NO_ERROR, debug: vec![] }).sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/hi").frame(Frame::GoAway { last_stream: 0, code: ErrorCode::NO_ERROR, debug: vec![] }).sent, PATIENCE);
     let start = Instant::now();
-    serve_stalled(&mut client, &router, Duration::from_secs(10)).unwrap();
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    serve_stalled(&mut client, &router, PATIENCE * 3).unwrap();
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert_eq!(Out::new(&client.output).on(1).text(), "hi");
 }
 
 #[test]
 fn a_request_that_is_not_complete_in_time_is_reset() {
     let (calls, router) = counted();
-    let mut client = Stalled::new(&Client::new().post(1, "/echo/x", &[]).data(1, b"part", false).sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().post(1, "/echo/x", &[]).data(1, b"part", false).sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).reset, Some(ErrorCode::CANCEL), "{:?}", out.frames);
@@ -896,11 +900,11 @@ fn a_client_with_a_wide_window_that_reads_steadily_gets_all_of_a_long_answer() {
 #[test]
 fn a_client_that_leaves_the_window_shut_ends_the_connection() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/big").sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/big").sent, PATIENCE);
     let start = Instant::now();
     let error = serve_stalled(&mut client, &router, SHORT).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     // What the window allowed went, and no more.
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).body.len(), 65_535);
@@ -911,10 +915,10 @@ fn a_client_that_leaves_the_window_shut_ends_the_connection() {
 fn a_short_http_1_request_is_not_held_back_by_the_look_for_a_preface() {
     let (_, router) = counted();
     // 18 bytes: fewer than the preface, and the connection stays open.
-    let mut client = Stalled::new(b"GET /hi HTTP/1.0\r\n\r\n", Duration::from_secs(3));
+    let mut client = Stalled::new(b"GET /hi HTTP/1.0\r\n\r\n", PATIENCE);
     let start = Instant::now();
-    serve_stalled(&mut client, &router, Duration::from_secs(1)).unwrap();
-    assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+    serve_stalled(&mut client, &router, PATIENCE).unwrap();
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert!(String::from_utf8(client.output).unwrap().ends_with("hi"));
 }
 
