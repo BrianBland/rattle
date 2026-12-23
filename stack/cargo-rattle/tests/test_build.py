@@ -1239,12 +1239,42 @@ fn main() {
             self.assertStarted(self.start(starter, ";".join([self.path, str(wrong), str(python)]), cwd=self.tool),
                                starter.name + ": ")
 
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
     def test_a_py_that_knows_no_python_and_no_python_exe_ends_with_py_s_own_words(self):
-        nopy = self.folder("nopy", py=self.whoami())
+        # Nothing to fall back to: py is started, and what it says is what the user reads.
+        says = self.tmp / "py-says.exe"
+        self.rustc('fn main() { eprintln!("py-says: no installed Python found"); std::process::exit(103) }', says)
+        nopy = self.folder("nopy", py=says)
         for starter in self.starters():
             done = self.start(starter, ";".join([self.path, str(nopy)]), cwd=self.tool)
-            self.assertNotEqual(done.returncode, 0, starter.name)
+            self.assertEqual(done.returncode, 103, starter.name + ": " + done.stderr)
+            self.assertIn("py-says: no installed Python found", done.stderr, starter.name)
             self.assertNotIn("cargo rattle 0", done.stdout)
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build stand-ins")
+    def test_a_python_exe_in_windowsapps_is_started_only_when_py_has_failed(self):
+        # The python.exe of the Store folder is run to see whether it is a Python: not when a py that works was found.
+        mark = self.tmp / "mark.txt"
+        self.rustc('fn main() { std::fs::write(std::env::var("STANDIN_MARK").unwrap(), "x").unwrap(); '
+                   'std::process::exit(1) }', self.tmp / "marker.exe")
+        store = self.tmp / "marked" / "Microsoft" / "WindowsApps"
+        store.mkdir(parents=True)
+        shutil.copy(self.tmp / "marker.exe", store / "python.exe")
+        py = self.tmp / "py-standin.exe"
+        self.rustc(self.PY_FORWARD, py)
+        good = self.folder("good", py=py)
+        broken = self.folder("broken", py=self.whoami())
+        python = Path(sys.executable).parent
+        for starter in self.starters():
+            mark.unlink(missing_ok=True)
+            self.assertStarted(self.start(starter, ";".join([self.path, str(good), str(store), str(python)]),
+                                          cwd=self.tool, STANDIN_PYTHON=sys.executable, STANDIN_MARK=str(mark)),
+                               starter.name + ": ")
+            self.assertFalse(mark.exists(), starter.name + ": the Store's python.exe was started although py worked")
+            # and it is looked at when py fails, which is when a fall-back is needed
+            self.assertStarted(self.start(starter, ";".join([self.path, str(broken), str(store), str(python)]),
+                                          cwd=self.tool, STANDIN_MARK=str(mark)), starter.name + ": ")
+            self.assertTrue(mark.exists(), starter.name + ": the Store's python.exe was not looked at")
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build a stand-in for py")
     def test_a_py_that_works_goes_before_python_exe(self):

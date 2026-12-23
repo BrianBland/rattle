@@ -12,9 +12,9 @@
 // argument on. A `py` that knows no Python, or none from 3.11 on, is passed over for a `python.exe` when
 // there is one. That is decided by a probe (`py -3 -c ...`) before the real run, never by the exit code of
 // the run: `cargo-rattle run` hands on the exit code of the user's program, which must run once. The probe is
-// made only when there is a `python.exe` to fall back to, and only an exit code of 0 counts as a pass (a
-// crash ends with a negative code). Python's own Ctrl+C handling does the work, so this program ignores
-// Ctrl+C and waits.
+// made only when there is a `python.exe` to fall back to (found by its name, with nothing started), and that
+// `python.exe` is checked only if the probe fails. Only an exit code of 0 counts as a pass (a crash ends with
+// a negative code). Python's own Ctrl+C handling does the work, so this program ignores Ctrl+C and waits.
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
@@ -59,7 +59,9 @@ fn runs_python(file: &Path, first: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-fn on_path(name: &str, first: &[&str]) -> Option<PathBuf> {
+// `check` false only asks whether such a file is there; it starts nothing. True also starts a program in a
+// `WindowsApps` folder to see whether it is a Python.
+fn on_path(name: &str, first: &[&str], check: bool) -> Option<PathBuf> {
     let paths = env::var_os("PATH")?;
     for folder in env::split_paths(&paths) {
         // An empty or relative entry means the current folder, where a cloned project could put
@@ -70,7 +72,7 @@ fn on_path(name: &str, first: &[&str]) -> Option<PathBuf> {
         let file = folder.join(name);
         // The Microsoft Store's stand-in for python.exe only opens the Store: it is no Python. A Python that was
         // installed from the Store is in the same folder, so a program there is taken only if it runs code.
-        if file.is_file() && (!is_store_folder(&file) || runs_python(&file, first)) {
+        if file.is_file() && (!check || !is_store_folder(&file) || runs_python(&file, first)) {
             return Some(file);
         }
     }
@@ -82,20 +84,17 @@ fn python(here: &Path) -> Option<(PathBuf, Vec<&'static str>)> {
     if own.is_file() {
         return Some((own, vec![]));
     }
-    let py = on_path("py.exe", &["-3"]);
-    let plain = on_path("python.exe", &[]);
-    match (py, plain) {
-        // Both exist: `py` goes first if it can start a Python 3.11 or later, else `python.exe` does.
-        (Some(py), Some(plain)) => {
-            if runs_python(&py, &["-3"]) {
-                Some((py, vec!["-3"]))
-            } else {
-                Some((plain, vec![]))
-            }
+    let Some(py) = on_path("py.exe", &["-3"], true) else {
+        return on_path("python.exe", &[], true).map(|p| (p, vec![]));
+    };
+    // With no python.exe to fall back to, `py` is taken without a probe. Whether there is one is asked without
+    // starting anything, so that a python.exe in `WindowsApps` is run only when `py` has failed its probe.
+    if on_path("python.exe", &[], false).is_some() && !runs_python(&py, &["-3"]) {
+        if let Some(plain) = on_path("python.exe", &[], true) {
+            return Some((plain, vec![]));
         }
-        (Some(py), None) => Some((py, vec!["-3"])),
-        (None, plain) => plain.map(|p| (p, vec![])),
     }
+    Some((py, vec!["-3"]))
 }
 
 fn main() {
