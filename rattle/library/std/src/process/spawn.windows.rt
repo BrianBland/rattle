@@ -9,7 +9,8 @@
 //!    looks in, and the current directory is not one of them. A `.bat` or `.cmd` file is run through `cmd.exe`, with
 //!    the arguments quoted for it, or refused if they can't be quoted safely (CVE-2024-24576).
 //! 2. The command line is made from the name as it was given and the arguments (`commandline`), and the environment
-//!    is made if the command changed it. Both are UTF-16, and a text that is not UTF-8 is refused.
+//!    is made if the command changed it. Both are UTF-16, and a text that is not UTF-8 is refused. The variables that
+//!    the command doesn't name are copied from this program's as they are, also if they are not valid UTF-16.
 //! 3. The three streams are made: a copy of this program's own stream, the null device, or a pipe of which the child
 //!    gets one end. Only the child's ends can be inherited, and only they go into the child, whatever else
 //!    this program has open (see `os/windows/process.rt`).
@@ -20,10 +21,9 @@
 //!
 //! Not done, and different from Rust: environment names that differ only in case, set twice in one command, are
 //! applied in the order of their bytes, not of the calls; a program path longer than 259 units is not given the `\\?\`
-//! form; and `env_clear` passes nothing at all (as Rust does: a child may then lack `SystemRoot`).
+//! form; an empty or blank `current_dir` is `InvalidInput` (Rust: `InvalidFilename`); a program name with a drive and no
+//! separator (`C:`, `C:tool`) is `NotFound`, where Rust takes it from that drive's current folder; and `env_clear` passes nothing at all (as Rust does: a child may then lack `SystemRoot`).
 
-use crate::env;
-use crate::ffi::AsOsStr;
 use crate::io::{self, Error, message};
 use crate::os::fd::{IntoRawFd, OwnedFd};
 use crate::os::windows::process::commandline::{
@@ -119,19 +119,19 @@ fn is_path(name: &[u8]) -> bool {
 }
 
 /// The variables that the child gets, or `None` if the command changed nothing, and the child is then given a copy
-/// of this program's.
+/// of this program's. `own` are this program's.
 #[partial]
 #[unconfined]
-fn child_variables(command: &Command) -> io::Result<Option<Vec<Variable>>> {
+fn child_variables(command: &Command, own: &[Variable]) -> io::Result<Option<Vec<Variable>>> {
     if !command.clear && command.changes.len() == 0 {
         return Ok(None);
     }
     let mut variables: Vec<Variable> = Vec::new();
     if !command.clear {
-        for (name, value) in env::vars_os() {
-            let name = wide(AsOsStr::as_ref(&name).bytes)?;
-            let value = wide(AsOsStr::as_ref(&value).bytes)?;
-            environment::set(&mut variables, name.as_slice(), Some(value.as_slice()));
+        let mut at = 0;
+        while at < own.len() {
+            environment::set(&mut variables, own[at].name.as_slice(), Some(own[at].value.as_slice()));
+            at += 1;
         }
     }
     let mut at = 0;
@@ -217,7 +217,8 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
         arguments.push(wide(command.arguments[at].as_slice())?);
         at += 1;
     }
-    let variables = child_variables(command)?;
+    let own = environment::own();
+    let variables = child_variables(command, own.as_slice())?;
 
     // The `PATH` of the child comes first if the command set or removed it, then this program's.
     let mut saw_path = false;
@@ -237,18 +238,11 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
             }
         }
     }
-    let parent_paths: Option<Vec<u16>> = match env::var_bytes(b"PATH") {
-        Some(bytes) => Some(wide(bytes)?),
-        None => None,
-    };
     let child_slice: Option<&[u16]> = match &child_paths {
         Some(units) => Some(units.as_slice()),
         None => None,
     };
-    let parent_slice: Option<&[u16]> = match &parent_paths {
-        Some(units) => Some(units.as_slice()),
-        None => None,
-    };
+    let parent_slice = environment::get(own.as_slice(), &path_name);
     let mut found = match search::resolve(program.as_slice(), child_slice, parent_slice) {
         Ok(path) => path,
         Err(why) => {

@@ -6,7 +6,11 @@
 //! compared without regard to case (`CompareStringOrdinal`, the system's own upper-case table, as Rust's `std` does),
 //! so `env("path", ..)` replaces `Path`, and the block is kept in the order of the names, which Microsoft asks for
 //! (win32/procthread/changing-environment-variables). A name keeps the case that it was first given.
+//!
+//! This program's own variables are read here as UTF-16 (`own`) and not through `std::env`, whose UTF-8 has U+FFFD for
+//! a lone surrogate: a child has to get a variable that the command doesn't name exactly as this program has it.
 
+use crate::os::windows::env::environment::block;
 use crate::os::windows::kernel32::CompareStringOrdinal;
 use crate::vec::Vec;
 
@@ -45,6 +49,39 @@ fn copy_of(units: &[u16]) -> Vec<u16> {
         at += 1;
     }
     copy
+}
+
+/// The variables of a block that is `units` (`NAME=value` entries, each ended by a zero), in its order. The name ends at
+/// the first `=` after its first unit, so `=C:=C:\x` is the variable `=C:`. An entry with no such `=` is skipped, as
+/// Rust's `std::env::vars_os` does.
+#[partial]
+pub fn variables_of(units: &[u16]) -> Vec<Variable> {
+    let mut variables: Vec<Variable> = Vec::new();
+    let mut start = 0;
+    while start < units.len() {
+        let mut end = start;
+        let mut equals = 0;
+        while end < units.len() && units[end] != 0 {
+            if equals == 0 && end > start && units[end] == 0x3D {
+                equals = end;
+            }
+            end += 1;
+        }
+        if equals != 0 {
+            let name = copy_of(units.split_at(equals).0.split_at(start).1);
+            let value = copy_of(units.split_at(end).0.split_at(equals + 1).1);
+            variables.push(Variable { name, value });
+        }
+        start = end + 1;
+    }
+    variables
+}
+
+/// This program's own variables as Windows has them now, in the system's order.
+#[partial]
+#[unconfined]
+pub fn own() -> Vec<Variable> {
+    variables_of(block().as_slice())
 }
 
 /// Sets `name` to `value`, or takes it away when there is none, keeping the variables in order of their names.

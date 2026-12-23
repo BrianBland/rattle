@@ -41,12 +41,12 @@ pub fn entries_of(units: &[u16]) -> Vec<Vec<u8>> {
     entries
 }
 
-/// Every entry of the process's environment, as UTF-8, in the system's order. `GetEnvironmentStringsW` is
-/// called once; the copy is what `std::env` reads, so a later change to the environment is not seen. If the call gives
-/// a null pointer, the environment is taken to be empty (no entries); the call does not fail in practice.
+/// A copy of the process's environment as Windows has it now: the UTF-16 units of the entries, each ended by a zero,
+/// without the zero that ends the list. Nothing is converted, so a lone surrogate is still there. If the call gives a
+/// null pointer, the environment is taken to be empty (no entries); the call does not fail in practice.
 #[partial]
 #[unconfined]
-pub fn entries() -> Vec<Vec<u8>> {
+pub fn block() -> Vec<u16> {
     let block = unsafe { GetEnvironmentStringsW() };
     if block.is_null() {
         return Vec::new();
@@ -61,11 +61,24 @@ pub fn entries() -> Vec<Vec<u8>> {
         length += size + 1;
     }
     let all: &[u16] = unsafe { core::slice::from_raw_parts(block as *const u16, length) };
-    let entries = entries_of(all);
+    let mut units: Vec<u16> = Vec::with_capacity(length);
+    let mut at = 0;
+    while at < length {
+        units.push(all[at]);
+        at += 1;
+    }
     unsafe {
         FreeEnvironmentStringsW(block);
     }
-    entries
+    units
+}
+
+/// Every entry of the process's environment, as UTF-8, in the system's order. `std::env` calls this once and reads the
+/// copy, so a later change to the environment is not seen there.
+#[partial]
+#[unconfined]
+pub fn entries() -> Vec<Vec<u8>> {
+    entries_of(block().as_slice())
 }
 
 fn is_ascii_only(bytes: &[u8]) -> bool {
