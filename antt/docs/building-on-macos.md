@@ -43,7 +43,7 @@ AnTT keeps a cache of what it has checked, keyed by which build of `antt` wrote 
 
 ## The full gate
 
-The full gate, `./devloop.sh --landing`, also runs on a Mac. It needs bash 4 or newer, since macOS ships bash 3.2, and Python 3.13. It takes long, and CI runs it on every pull request, so you can also run `cargo test` for the crates you changed and let CI run the rest. The tests that need `/dev/full`, `ulimit -v` or signal 40 are left out on macOS, which lacks them.
+The full gate, `./devloop.sh --landing`, also runs on a Mac. It needs bash 4 or newer, since macOS ships bash 3.2, and Python 3.13. It takes long, and CI does not run it on a pull request: there it tests only the quick crates that your change can reach. So run `cargo test` for the crates you changed, say in the pull request that the gate has not run, and a maintainer runs it before the merge. The tests that need `/dev/full`, `ulimit -v` or signal 40 are left out on macOS, which lacks them.
 
 ## Linux on a Mac
 
