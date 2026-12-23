@@ -1874,6 +1874,14 @@ fn emit_atomic_alu(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, dst: u32, old: u32
 
 pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool) -> Result<(), String> {
     refuse_missing(op)?;
+    // Match the interpreter's can_fetch before either retry loop writes code.
+    // A scalar operation such as Mul is not a valid atomic update.
+    match op {
+        BinaryOp::Add(Mode::Wrapping) | BinaryOp::Sub(Mode::Wrapping)
+        | BinaryOp::Min(Mode::Strict) | BinaryOp::Max(Mode::Strict)
+        | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::BitNand => {}
+        _ => return Err(format!("arm64: invalid atomic fetch {op:?}")),
+    }
     let w = int_width(ity);
     if armv80 {
         // ARMv8.0-A LL/SC retry loop: X1 = addr, X2 = rhs; returns old value in X0.

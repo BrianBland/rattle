@@ -9,7 +9,7 @@ use base::{ItemId, Name};
 use codegen::{Named, Unit};
 use limits::CompilationConfig;
 use mir::{
-    BinaryOp, BodyBuf, Entry, Function, Generics, IntTy, List, Operand, PackedFunction, Rvalue,
+    BinaryOp, BodyBuf, Entry, Function, Generics, IntTy, List, Mode, Operand, PackedFunction, Rvalue,
     Statement, Ty, WideOp,
 };
 
@@ -62,4 +62,25 @@ fn supported_binary_and_widening_operations_still_write_code() {
     assert!(count > 0);
     emit_wide_scalar(&mut b, WideOp::WideningCarrylessMul, IntTy::U64);
     assert!(b.words.len() > count);
+}
+
+#[test]
+fn atomic_fetch_rejects_invalid_operators_before_emitting_either_loop() {
+    for armv80 in [false, true] {
+        for op in [BinaryOp::Mul(Mode::Wrapping), BinaryOp::Add(Mode::Saturating), BinaryOp::Eq] {
+            let mut b = CodeBuf::new();
+            let expected = Err(format!("arm64: invalid atomic fetch {op:?}"));
+            assert_eq!(emit_atomic_fetch(&mut b, op, IntTy::U64, armv80), expected);
+            assert!(b.words.is_empty());
+        }
+        for op in [
+            BinaryOp::Add(Mode::Wrapping), BinaryOp::Sub(Mode::Wrapping),
+            BinaryOp::Min(Mode::Strict), BinaryOp::Max(Mode::Strict),
+            BinaryOp::BitAnd, BinaryOp::BitOr, BinaryOp::BitXor, BinaryOp::BitNand,
+        ] {
+            let mut b = CodeBuf::new();
+            assert_eq!(emit_atomic_fetch(&mut b, op, IntTy::U64, armv80), Ok(()));
+            assert!(!b.words.is_empty());
+        }
+    }
 }
