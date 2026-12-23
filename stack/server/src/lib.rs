@@ -316,6 +316,14 @@ pub trait Transport: Send + Sync + 'static {
     fn speaks_http2(&self, _stream: &Self::Stream) -> bool {
         false
     }
+
+    /// Ends a connection in the middle of an answer, or of a request: a streamed body failed, or the client did not
+    /// take it in time. An answer may end only where its connection does (a stream to an HTTP/1.0 client has
+    /// neither a length nor chunks), so a transport that can say that this end is a fault has to: TLS sends an error
+    /// alert and no `close_notify`. The default drops the stream: a plain socket has nothing to say it with.
+    fn cut(&self, stream: Self::Stream) {
+        drop(stream);
+    }
 }
 
 /// Plain HTTP: the socket as it is.
@@ -736,7 +744,12 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
             drop(stream);
             drain(socket, &shared.stopping);
         }
-        Ok(End::Quiet) | Err(_) => {}
+        Ok(End::Cut) => {
+            transport.cut(stream);
+            drain(socket, &shared.stopping);
+        }
+        Err(_) => transport.cut(stream),
+        Ok(End::Quiet) => {}
     }
     reserved.get()
 }
@@ -951,6 +964,8 @@ enum End<T> {
     Quiet,
     /// With an answer that is the last one, whatever the client still sends: it is drained.
     Answered,
+    /// In the middle of an answer: its body failed, or was not as long as it said.
+    Cut,
     /// Handed over by a `101`: what serves it, and the bytes read past the request.
     Switch(T, Vec<u8>),
 }
@@ -999,11 +1014,12 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
         }
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
-            // Cut short: the client has what it has, and no more may follow it.
-            if !send_streamed(stream, life, &response, answer.head)? || !keep {
-                return Ok(End::Answered);
+            match send_streamed(stream, life, &response, answer.head)? {
+                Sent::Whole if keep => continue,
+                Sent::Whole | Sent::Refused => return Ok(End::Answered),
+                // The client has what it has, and no more may follow it.
+                Sent::Cut => return Ok(End::Cut),
             }
-            continue;
         }
         put(stream, life, &if answer.head { response.to_head_bytes() } else { response.to_bytes() })?;
         stream.flush()?;
@@ -1184,21 +1200,29 @@ fn pull(response: &Response) -> Option<io::Result<Vec<u8>>> {
     catch_unwind(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
 }
 
-/// Writes a streamed response. False when it was cut short or refused. The
-/// first piece is read before the head is written, so that its failure is
-/// a clean 500, not a 200 that stops.
-fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head: bool) -> io::Result<bool> {
+/// What became of a streamed response.
+enum Sent {
+    Whole,
+    /// Its first piece failed: the client got a 500 in its place, which closes the connection.
+    Refused,
+    /// It stopped short of its end.
+    Cut,
+}
+
+/// Writes a streamed response. The first piece is read before the head is
+/// written, so that its failure is a clean 500, not a 200 that stops.
+fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head: bool) -> io::Result<Sent> {
     let has_body = !head && response.has_body();
     let mut next = if has_body { Some(pull(response)) } else { None };
     if let Some(Some(Err(_))) = next {
         put(stream, life, &closing(Response::text(500, "internal server error")).to_bytes())?;
         stream.flush()?;
-        return Ok(false);
+        return Ok(Sent::Refused);
     }
     put(stream, life, &response.to_head_bytes())?;
     stream.flush()?;
     if !has_body {
-        return Ok(true);
+        return Ok(Sent::Whole);
     }
     let promised = response.promised_length();
     let mut sent: u64 = 0;
@@ -1207,7 +1231,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             Some(Ok(piece)) => {
                 sent += piece.len() as u64;
                 if promised.is_some_and(|promised| sent > promised) {
-                    return Ok(false);
+                    return Ok(Sent::Cut);
                 }
                 let bytes = if response.is_chunked() { http::response::chunk(&piece) } else { piece };
                 if !bytes.is_empty() {
@@ -1217,15 +1241,15 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             }
             None => {
                 if promised.is_some_and(|promised| sent < promised) {
-                    return Ok(false);
+                    return Ok(Sent::Cut);
                 }
                 if response.is_chunked() {
                     put(stream, life, LAST_CHUNK)?;
                     stream.flush()?;
                 }
-                return Ok(true);
+                return Ok(Sent::Whole);
             }
-            Some(Err(_)) => return Ok(false),
+            Some(Err(_)) => return Ok(Sent::Cut),
         }
     }
 }

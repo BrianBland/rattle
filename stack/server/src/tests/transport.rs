@@ -27,11 +27,13 @@ struct Greeting {
     given: Arc<Mutex<Vec<Duration>>>,
     /// The write timeout that the socket had at the first read of the stream (the outer `Option`: if there was one).
     noted: Arc<Mutex<Option<Option<Duration>>>>,
+    /// How many connections the server has cut.
+    cuts: Arc<AtomicUsize>,
 }
 
 impl Greeting {
     fn new(secure: bool) -> Greeting {
-        Greeting { secure, started: Arc::default(), given: Arc::default(), noted: Arc::default() }
+        Greeting { secure, started: Arc::default(), given: Arc::default(), noted: Arc::default(), cuts: Arc::default() }
     }
 }
 
@@ -105,6 +107,11 @@ impl Transport for Greeting {
     fn is_secure(&self) -> bool {
         self.secure
     }
+
+    fn cut(&self, mut stream: Noting) {
+        self.cuts.fetch_add(1, Ordering::SeqCst);
+        let _ = stream.write_all(b"<cut>");
+    }
 }
 
 struct Running {
@@ -114,6 +121,7 @@ struct Running {
     started: Arc<AtomicUsize>,
     given: Arc<Mutex<Vec<Duration>>>,
     noted: Arc<Mutex<Option<Option<Duration>>>>,
+    cuts: Arc<AtomicUsize>,
 }
 
 fn routes() -> Router<Handler> {
@@ -130,14 +138,18 @@ fn routes() -> Router<Handler> {
 }
 
 fn greeting_server(secure: bool) -> Running {
+    greeting_server_of(secure, routes())
+}
+
+fn greeting_server_of(secure: bool, router: Router<Handler>) -> Running {
     let transport = Greeting::new(secure);
-    let (started, given, noted) = (Arc::clone(&transport.started), Arc::clone(&transport.given), Arc::clone(&transport.noted));
+    let (started, given, noted, cuts) = (Arc::clone(&transport.started), Arc::clone(&transport.given), Arc::clone(&transport.noted), Arc::clone(&transport.cuts));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = Server::with_transport(listener, transport).unwrap();
     let stopper = server.stopper();
-    let served = std::thread::spawn(move || server.serve(routes()));
-    Running { address, stopper, served, started, given, noted }
+    let served = std::thread::spawn(move || server.serve(router));
+    Running { address, stopper, served, started, given, noted, cuts }
 }
 
 fn connect(address: SocketAddr) -> TcpStream {
@@ -181,6 +193,43 @@ fn stop(running: Running) -> Report {
     let report = running.stopper.stop(LONG);
     running.served.join().unwrap().unwrap();
     report
+}
+
+#[test]
+fn an_answer_that_stops_short_is_cut_by_the_transport_and_a_whole_one_is_not() {
+    fn pieces(parts: &'static [Option<&'static str>]) -> Handler {
+        Box::new(move |_: &Call| Response::streaming(200, parts.iter().map(|part| part.map(|p| p.as_bytes().to_vec()).ok_or_else(|| std::io::Error::other("it failed")))))
+    }
+    let router = routes()
+        .route("GET", "/whole", pieces(&[Some("one"), Some("two")]))
+        .route("GET", "/half", pieces(&[Some("one"), None]))
+        .route("GET", "/none", pieces(&[None]))
+        .route("GET", "/endless", Box::new(|_: &Call| Response::streaming(200, std::iter::repeat_with(|| Ok(vec![b'x'; 1 << 16])))) as Handler);
+    let running = greeting_server_of(false, router);
+    let (address, cuts) = (running.address, Arc::clone(&running.cuts));
+    let ask = |path: &str, version: &str| {
+        let mut stream = welcomed(address);
+        stream.write_all(format!("GET {path} HTTP/{version}\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let answer = String::from_utf8(until_closed(&mut stream)).unwrap();
+        answer.split_once("\r\n\r\n").unwrap().1.to_string()
+    };
+    // An HTTP/1.0 body ends with the connection, so nothing but the transport can say that it is cut.
+    for version in ["1.0", "1.1"] {
+        for path in ["/hi", "/whole", "/none"] {
+            assert!(!ask(path, version).contains("<cut>"), "{path} HTTP/{version}");
+        }
+    }
+    assert_eq!(cuts.load(Ordering::SeqCst), 0);
+    assert_eq!(ask("/half", "1.0"), "one<cut>");
+    assert_eq!(ask("/half", "1.1"), "3\r\none\r\n<cut>");
+    assert_eq!(cuts.load(Ordering::SeqCst), 2);
+    // A client that is no longer there to take the rest.
+    let mut stream = welcomed(address);
+    stream.write_all(b"GET /endless HTTP/1.0\r\n\r\n").unwrap();
+    stream.read_exact(&mut [0; 1000]).unwrap();
+    drop(stream);
+    wait_for("the third cut", || cuts.load(Ordering::SeqCst) == 3);
+    assert_eq!(stop(running), Report { cut_off: 0, woken: true });
 }
 
 #[test]
