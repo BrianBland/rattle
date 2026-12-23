@@ -30,6 +30,17 @@ class Gate(unittest.TestCase):
         n["plan"]["outputs"]["plan"] = json.dumps(plan)
         self.assertNotIn("by hand", G.render(n, []))
 
+    def test_a_green_run_still_says_what_it_did_not_check(self):
+        plan = {"required": REQUIRED, "not_run": ["Rattle's own tests and proofs: no compiler is pinned yet"]}
+        n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
+        n["plan"]["outputs"]["plan"] = json.dumps(plan)
+        self.assertEqual(G.judge(n), [])
+        self.assertIn("Not checked by this run:** Rattle's own tests and proofs", G.render(n, []))
+
+    def test_a_plan_with_no_list_of_unchecked_things_prints_none(self):
+        n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
+        self.assertNotIn("Not checked", G.render(n, []))
+
     def test_all_required_jobs_passing_is_green(self):
         self.assertEqual(G.judge(needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})), [])
 

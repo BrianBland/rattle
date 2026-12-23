@@ -66,6 +66,15 @@ def edits_ci(needs):
         return False
 
 
+def not_run(needs):
+    """What the plan says this run does not check: ci-ok may be green and must still say it."""
+    try:
+        listed = json.loads(needs["plan"]["outputs"]["plan"]).get("not_run", [])
+        return [t for t in listed if isinstance(t, str)]
+    except (KeyError, TypeError, ValueError):
+        return []
+
+
 def render(needs, problems):
     """A short text for the job summary."""
     lines = ["## ci-ok", ""]
@@ -77,6 +86,8 @@ def render(needs, problems):
         lines += ["", "This change edits the CI itself. The plan and this gate above ran from the base, "
                   "so they have not judged the new version: run `ci.yml` by hand on the branch "
                   "(Actions, ci, Run workflow) to test it."]
+    for text in not_run(needs):
+        lines += ["", f"**Not checked by this run:** {text}."]
     lines += ["", "| job | result |", "|---|---|"]
     lines += [f"| {job} | {(info or {}).get('result')} |" for job, info in sorted((needs or {}).items())]
     return "\n".join(lines) + "\n"
