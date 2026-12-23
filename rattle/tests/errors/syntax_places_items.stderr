@@ -1,4 +1,4 @@
-error: expected `}`
+error: expected `,` or `}`
  --> syntax_places_items.rt:7:10
   |
 7 |     a: u8
@@ -10,4 +10,10 @@ error: expected `;`
 11 | struct Unfinished
    |                  ^
 
-found 2 errors
+error: expected `,` or `)`
+  --> syntax_places_items.rt:15:29
+   |
+15 |                        b: u8
+   |                             ^
+
+found 3 errors

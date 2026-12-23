@@ -40,19 +40,19 @@ error: expected `;`
 38 |     let x = 1 let y = 2;
    |               ^^^
 
-error: expected `)`
+error: expected `,` or `)`
   --> syntax_places.rt:43:8
    |
 43 |       2
    |        ^
 
-error: expected `]`
+error: expected `,` or `]`
   --> syntax_places.rt:49:15
    |
 49 |              2
    |               ^
 
-error: expected `}`
+error: expected `,` or `}`
   --> syntax_places.rt:54:21
    |
 54 |     let s = S { a: 1
@@ -64,4 +64,28 @@ error: expected `;`
 59 |     let x: u8
    |              ^
 
-found 11 errors
+error: expected `,` or `)`
+  --> syntax_places.rt:65:15
+   |
+65 |              2
+   |               ^
+
+error: expected `,` or `)`
+  --> syntax_places.rt:71:11
+   |
+71 |          b
+   |           ^
+
+error: expected `,` or `>`
+  --> syntax_places.rt:77:17
+   |
+77 |                B
+   |                 ^
+
+error: expected `,` or `}`
+  --> syntax_places.rt:83:15
+   |
+83 |         1 => a
+   |               ^
+
+found 15 errors

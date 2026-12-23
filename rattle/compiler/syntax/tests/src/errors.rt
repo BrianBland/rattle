@@ -15,12 +15,12 @@ fn check(text: &str, token: &str, expected: Error) {
 #[test]
 fn mistakes() {
     check("{ a b }", "b", Error::Expected(TokenKind::Semicolon));
-    check("{ f(a b) }", "b", Error::Expected(TokenKind::CloseParen));
+    check("{ f(a b) }", "b", either(TokenKind::CloseParen));
     check("{} // }", "}", Error::Expected(TokenKind::End));
     check(
         "{ let S { a @ 1 } }",
         "@",
-        Error::Expected(TokenKind::CloseBrace),
+        either(TokenKind::CloseBrace),
     );
     check("{ a..b..c }", "..", Error::Expected(TokenKind::CloseParen));
     check("{ m! a }", "a", Error::ExpectedGroup);
@@ -84,17 +84,38 @@ fn a_missing_semicolon_is_behind_the_token_before() {
     check("{ let x = 1 let y = 2; }", "let", Error::Expected(TokenKind::Semicolon));
 }
 
+/// A list that goes on after an element wants a `,` or its closer, and says both.
+fn either(closer: TokenKind) -> Error {
+    Error::ExpectedEither(TokenKind::Comma, closer)
+}
+
 #[test]
 fn a_missing_comma_or_closer_is_behind_the_token_before() {
-    let comma = Error::Expected(TokenKind::Comma);
-    let paren = Error::Expected(TokenKind::CloseParen);
+    let paren = either(TokenKind::CloseParen);
     check_after("{\n    f(a,\n      b", "\n      c)\n}", paren);
     check_after("{\n    f(a", "\n    let y = 2;\n}", paren);
-    check_after("{\n    let a = [1,\n        2", "\n        3];\n}", Error::Expected(TokenKind::CloseBracket));
-    check_after("{\n    let s = S { a: 1", "\n        b: 2 };\n}", Error::Expected(TokenKind::CloseBrace));
-    let _ = comma;
+    check_after("{\n    let a = [1,\n        2", "\n        3];\n}", either(TokenKind::CloseBracket));
+    check_after("{\n    let s = S { a: 1", "\n        b: 2 };\n}", either(TokenKind::CloseBrace));
     check("{ f(a b) }", "b", paren);
-    check("{ let s = S { a: 1 b: 2 }; }", "b", Error::Expected(TokenKind::CloseBrace));
+    check("{ let s = S { a: 1 b: 2 }; }", "b", either(TokenKind::CloseBrace));
+}
+
+#[test]
+fn a_list_that_goes_on_after_an_element_names_the_comma_and_its_closer() {
+    let paren = either(TokenKind::CloseParen);
+    let bracket = either(TokenKind::CloseBracket);
+    let brace = either(TokenKind::CloseBrace);
+    check("{ f(a b); }", "b", paren);
+    check("{ x.m(a b); }", "b", paren);
+    check("{ (a b); }", "b", paren);
+    check("{ [a b]; }", "b", bracket);
+    check("{ S { a: 1 b: 2 }; }", "b", brace);
+    check("{ let (a b) = x; }", "b", paren);
+    check("{ let S { a b } = x; }", "b", brace);
+    check("{ match x { 1 => a 2 => b } }", "2", either(TokenKind::CloseBrace));
+    check("{ |a b| a; }", "b", either(TokenKind::Or));
+    check("{ let v: Vec<A B>; }", "B", either(TokenKind::Gt));
+    check("{ let t: (A B); }", "B", paren);
 }
 
 #[test]

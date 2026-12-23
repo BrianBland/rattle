@@ -10,3 +10,7 @@ struct Fields {
 
 struct Unfinished
 fn next() {}
+
+fn in_a_parameter_list(a: u8,
+                       b: u8
+                       c: u8) {}

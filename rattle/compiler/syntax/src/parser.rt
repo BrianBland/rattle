@@ -305,7 +305,7 @@ impl Parser<'_> {
         ensures { Parses (comma closer) self.old self.new }
     {
         if !self.eat(TokenKind::Comma) && !self.at(closer) {
-            self.fail(Error::Expected(closer));
+            self.fail(Error::ExpectedEither(TokenKind::Comma, closer));
         }
     }
 }

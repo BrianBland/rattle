@@ -8,6 +8,8 @@ use crate::token::TokenKind;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Expected(TokenKind),
+    /// Either of two tokens would do, as a `,` or the `)` that closes a list.
+    ExpectedEither(TokenKind, TokenKind),
     ExpectedExpression,
     ExpectedFinally,
     /// A macro's brackets are missing or unclosed.
@@ -76,8 +78,8 @@ impl Error {
 
             (_, DotDot) if rest.starts_with(b"...") => Feature::Ellipsis,
             (_, Dot) if before.ends_with(b"..") => Feature::Ellipsis,
-            (Error::Expected(_), TokenKind::Identifier) if ends_with_union(before) =>
-                Feature::Union,
+            (Error::Expected(_) | Error::ExpectedEither(..), TokenKind::Identifier)
+                if ends_with_union(before) => Feature::Union,
             (Error::ExpectedItem, _) if rest.starts_with(b"union ") => Feature::Union,
             (_, TokenKind::Pound) if before.ends_with(b"r") => Feature::RawName,
             (Error::Expected(TokenKind::CloseBracket), ColonColon) if ends_with_attribute_name(before) =>
@@ -99,7 +101,7 @@ impl Error {
                     | TokenKind::CloseParen
                     | TokenKind::CloseBracket
                     | TokenKind::CloseBrace
-            )
+            ) | Error::ExpectedEither(TokenKind::Comma | TokenKind::Semicolon, _)
         )
     }
 

@@ -1207,3 +1207,7 @@ files:
   - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
   - {"path": "rattle/compiler/syntax/src/parser.rt", "change": "edited", "why": "A missing `;`, `,` or closing bracket is reported behind the token before it when the next token starts a later line"}
   - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "Tests for the place of a missing `;`, `,` or closing bracket"}
+  - {"path": "rattle/compiler/syntax/src/parser/types.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
+  - {"path": "rattle/compiler/syntax/src/parser/blocks.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
