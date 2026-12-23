@@ -22,6 +22,27 @@ class ExitStatus(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("cpu.c did not build", r.stderr)
 
+    def test_a_compiler_that_is_not_there_is_the_harness_failing(self):
+        with tempfile.NamedTemporaryFile() as oracle:
+            os.chmod(oracle.name, 0o755)
+            r = run("--cc", "no-such-compiler", "--oracle", oracle.name, "--count", "1")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("FileNotFoundError", r.stderr)
+
+    def test_an_emulator_that_is_not_there_is_the_harness_failing(self):
+        with tempfile.NamedTemporaryFile() as oracle:
+            os.chmod(oracle.name, 0o755)
+            r = run("--cc", "true", "--emulator", "no-such-emulator", "--oracle", oracle.name, "--count", "1")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("FileNotFoundError", r.stderr)
+
+    def test_an_answer_that_cannot_be_read_is_the_harness_failing(self):
+        with tempfile.NamedTemporaryFile() as oracle:
+            os.chmod(oracle.name, 0o755)
+            r = run("--cc", "true", "--emulator", "echo", "--oracle", oracle.name, "--count", "0")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("IndexError", r.stderr)
+
     def test_a_missing_model_executable_is_the_harness_failing(self):
         r = run("--oracle", os.path.join(HERE, "no-such-oracle"), "--count", "1")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)

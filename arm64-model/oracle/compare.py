@@ -18,13 +18,14 @@ same starting state, and compares pc, NZCV, the registers x0 to x29 and the 256 
 data. It prints a count per form and, for the first difference, the instruction word, its
 text, the state before and both states after. Exit status: 0 when every case agrees,
 1 when one differs or the model does not decode a word, 2 when the harness itself fails
-(a build, or the processor stopped on a case).
+(a build, a program that is not there, output that cannot be read, or the processor stopped
+on a case).
 
 `--emulator` runs cpu.c under an emulator such as qemu-aarch64-static. That is a way to
 get the harness working on a machine of another architecture and is no evidence about
 hardware: the report says so.
 """
-import argparse, os, platform, random, shlex, subprocess, sys, tempfile
+import argparse, os, platform, random, shlex, subprocess, sys, tempfile, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 USABLE = [i for i in range(30) if i != 18]  # x18 is the platform register and cpu.c zeroes it; x30 is its link
@@ -405,4 +406,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except HarnessError as e:
         print(e, file=sys.stderr)
+        sys.exit(2)
+    except Exception:  # Python's own exit status for these is 1, which says that a case differs
+        traceback.print_exc()
         sys.exit(2)
