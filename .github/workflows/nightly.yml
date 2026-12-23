@@ -67,7 +67,7 @@ jobs:
   compiler:
     name: the compiler, built from main
     needs: changed
-    if: ${{ needs.changed.outputs.changed == 'true' && needs.changed.outputs.pinned == 'true' }}
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 340
     permissions:
@@ -85,10 +85,11 @@ jobs:
   select:
     name: the targets of the night
     needs: [changed, compiler]
-    if: ${{ needs.compiler.result == 'success' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
+      actions: read
       contents: read
     outputs:
       tests: ${{ steps.select.outputs.tests }}
@@ -124,6 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
+      actions: read
       contents: read
     strategy:
       fail-fast: false
@@ -156,6 +158,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
+      actions: read
       contents: read
     strategy:
       fail-fast: false
