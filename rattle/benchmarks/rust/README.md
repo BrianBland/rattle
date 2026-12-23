@@ -31,3 +31,22 @@ What is compared, and when:
 `report.py` writes tables and the facts that follow from the numbers by a rule. It does not explain them: a reason (the allocator, a hash function, machine code) is written by hand next to the numbers that carry it, for the run that is published. `test_report.py` checks that on made-up results, with the standard library only: `python3 -m unittest discover -s rattle/benchmarks/rust -p 'test_report.py'`. CI runs it on every pull request.
 
 `results/` holds the run that the page shows: `results.json` with every sample, and `tables.txt`. It is the Rattle preview 2 package (commit `28fcb798e184`) on an AMD EPYC 9B45 virtual machine, processors 60 to 63, which are four different cores there (their second threads are 28 to 31), 20 runs and 3 proofs of each package; the file records the versions, the processor and the load.
+
+## Proved programs
+
+`proved/` holds each of the eight programs a second time, as plain Rattle (`.rt`) with its safety proved by
+`cargo-rattle prove`: no out-of-bounds index and no overflow, with no run-time check left in the program. The
+algorithm is the one of `programs/NAME.rs`. What I changed to make a proof go through is small: `wrapping_add` where
+a counter or a sum may wrap by design, `MaybeNan<f64>` for the floats (what `f64` is in the Rust dialect), a limit
+on an input that the `.rs` file takes without one (for example `n < 2^32`), an early `exit(2)` on input the `.rs`
+file would panic on, and `#[derive(Drop)]` where the plain dialect asks for it. Only `sieve`, `sort` and `matmul`
+need a loop invariant (`proofs/Invariants.antt`).
+
+`proved/expert/` has the eight programs written the way an expert would write them for speed in safe Rust:
+iterators, `chunks_exact`, `split_at_mut`, a hasher of their own, no `get_unchecked`.
+
+`proved/run_proved.py build` proves every package, builds its verdict again with `-O3` (`cargo-rattle prove`
+makes a build without `-O3`), and builds the other variants; `run` checks that every variant prints the same
+bytes and times them in shuffled rounds on one processor.
+
+The numbers of a run are not in this commit yet. Until they are, nothing here says that a proof makes a program faster.
