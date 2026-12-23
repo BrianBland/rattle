@@ -31,6 +31,15 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "The modules `child`, `command`, `spawn` and `status`, and their `pub use`, for `Command`, `Stdio`, `Output`, `Child` and `ExitStatus` (#237)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.rt", "change": "edited", "why": "Test a nameserver with a zone (#148)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.txt", "change": "edited", "why": "Expected output for that test (#148)"}
+  - {"path": "rattle/library/heap/src/size.rt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/specs/Sizes.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/specs/Lib.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Size.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Calling/Specs.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Calling/LocalCalls.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Allocating.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Returning.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Zeros.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
   - {"path": "antt/.gitignore", "change": "edited", "why": "Ignore the marker files the tool self-tests use"}
   - {"path": "antt/crates/antt-elab/src/elab/scan.rs", "change": "edited", "why": "Share the iterative walk through nested clauses between the hole and eliminator checks"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/scan.rs", "change": "edited", "why": "Use the elaborator's shared clause walk with the eliminator predicate"}
