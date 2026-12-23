@@ -90,6 +90,14 @@ pub fn windows_link_error(error: &link::Error, main: &str) -> String {
     }
 }
 
+/// What the message of a link says of a call that only a build with no theorem may make.
+const NO_PROOF_COVERS: &str = "which no proof covers, so only a build with `--unproved` may make it";
+
+/// Whether this message is the refusal of such a call.
+pub fn is_unproved_call(message: &str) -> bool {
+    message.contains(NO_PROOF_COVERS)
+}
+
 pub fn link_error(error: &link::Error, main: &str) -> String {
     use link::Error;
 
@@ -110,7 +118,7 @@ pub fn link_error(error: &link::Error, main: &str) -> String {
         {
             let call = runtime::unproved_call_named(id.to_bits()).unwrap_or("");
             format!(
-                "`{}` makes the system call `{call}`, which no proof covers, so only a build with `--unproved` may make it",
+                "`{}` makes the system call `{call}`, {NO_PROOF_COVERS}",
                 name.as_str()
             )
         }

@@ -1027,3 +1027,6 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Goals/NamedImpls.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
   - {"path": "rattle/compiler/traits/proofs/Invariants/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
   - {"path": "rattle/compiler/traits/proofs/Answers/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/whole.rt", "change": "edited", "why": "A whole-program build with no theorem links the routines of the calls that no proof covers when its first link names one, so `Command` starts programs at O3 (#12)"}
+  - {"path": "rattle/compiler/backend/build/specializing/src/lib.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
+  - {"path": "rattle/compiler/backend/build/specializing/src/linked.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
