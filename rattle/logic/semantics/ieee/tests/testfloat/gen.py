@@ -211,14 +211,23 @@ def run_one(a, name, tfop, mode, vec, every):
     t0 = time.time()
     p = subprocess.run([a.antt, "check", "--no-cache", "-j", "1", "src"], cwd=d, capture_output=True, text=True)
     secs = time.time() - t0
-    differ, limit, other = set(), set(), set()
-    for line in (p.stdout + p.stderr).splitlines():
+    agree, differ, limit, other = 0, set(), set(), set()
+    said = p.stdout + p.stderr
+    for line in said.splitlines():
+        m = re.match(r"src/(\w+)\.antt: (\d+) declaration\(s\) admitted", line)
+        if m and m.group(1) in mods:
+            agree += int(m.group(2))
         m = re.match(r"src/\S+?:\d+:\d+: (\w+): in `(v\d+)`", line)
         if m:
             (differ if m.group(1) == "TypeMismatch" else limit if "Limit" in m.group(1) else other).add(m.group(2))
     shutil.rmtree(d, ignore_errors=True)
+    # A vector agrees only if antt says that it admitted its theorem. Counting those without an error would count
+    # every vector of a run that antt did not finish, or of a file that it could not parse.
     n = len(rows)
-    return (name, n, n - len(differ) - len(limit) - len(other), len(differ), len(limit), len(other), secs)
+    if agree + len(differ | limit | other) != n:
+        sys.exit("%s: antt judged %d of %d vectors (exit status %d). It ended with:\n%s" % (
+            name, agree + len(differ | limit | other), n, p.returncode, said[-2000:]))
+    return (name, n, agree, len(differ), len(limit), len(other), secs)
 
 
 def run(argv):
