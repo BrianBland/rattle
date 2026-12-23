@@ -35,6 +35,19 @@ class Shared(ForeignBase):
         self.assertIn("note: no verdict covers `target/debug/libtiny.so`", err)
         self.assertIn("a call that breaks a `requires` is not refused", err)
 
+    def test_unchecked_and_checked_are_two_builds_and_the_note_says_which_one_it_is(self):
+        folder = self.library()
+        code, _, err = self.build(folder, "--lib", "--shared", "--unchecked")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("--checks", self.fake.commands("bodies")[-1])
+        self.assertIn("no check of an index, a sum, a division or a shift", err)
+        code, _, err = self.build(folder, "--lib", "--shared")  # the file of the build above is not this one
+        self.assertEqual(code, 0, err)
+        self.assertIn("--checks", self.fake.commands("bodies")[-1])
+        self.assertEqual(self.fake.tools()[-3:], ["imports", "cc", "link"])
+        self.assertIn("the library's code checks each index, sum, division and shift as it runs", err)
+        self.assertNotIn("no check of", err)
+
     def test_the_c_compiler_makes_a_shared_object_that_stays_loaded(self):
         folder = self.library()
         self.build(folder, "--shared")

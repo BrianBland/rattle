@@ -12,7 +12,8 @@ tools, on Linux, when $RATTLE_COMPILER names an unpacked compiler package that h
   * `cargo run` builds the Rattle library as a shared object, links the Rust program to it and prints what
     the file `output` says,
   * a Rattle panic ends the Rust process with SIGILL, and runs none of its destructors,
-  * a call that breaks a `requires` is not refused: it returns, and nothing is proved of what it read.
+  * a call that breaks a `requires` meets the check of the index, which ends the process, and with `--unchecked`
+    it returns, and nothing is proved of what it read.
 
 Run: python3 -B -m unittest discover -s rattle/examples/from-rust -v
      RATTLE_COMPILER=/path/to/rattle-x86_64-linux python3 -B -m unittest discover -s rattle/examples/from-rust -v
@@ -146,9 +147,9 @@ class Tools(unittest.TestCase):
         done = self.run_in(folder, "cargo", "run", "--offline", "-v")
         self.assertNotIn("cargo-rattle", done.stderr)
 
-    def build_panic(self):
+    def build_panic(self, *options):
         folder = self.copy("panic") / "panic"
-        self.run_in(folder, "cargo-rattle", "build", "--lib", "--shared", "--quiet")
+        self.run_in(folder, "cargo-rattle", "build", "--lib", "--shared", "--quiet", *options)
         self.run_in(folder, "rustc", "-O", "main.rs", "-L", str(folder / "target/debug"), "-l", "dylib=boom",
                     "-C", f"link-arg=-Wl,-rpath,{folder / 'target/debug'}", "-o", "main")
         return folder
@@ -159,8 +160,15 @@ class Tools(unittest.TestCase):
         self.assertEqual(done.returncode, -signal.SIGILL, done.stderr)
         self.assertEqual(done.stdout, "before\n")  # no "after", and no "a Rust destructor ran"
 
-    def test_6_a_call_that_breaks_a_requires_is_not_refused(self):
+    def test_6_a_call_that_breaks_a_requires_ends_at_the_check_of_the_index(self):
         folder = self.build_panic()
+        done = self.run_in(folder, "./main", "outside", check=False)
+        self.assertEqual(done.returncode, -signal.SIGILL, done.stderr)
+        self.assertEqual(done.stdout, "before\n")
+        self.assertIn("panicked at", done.stderr)
+
+    def test_7_with_no_checks_a_call_that_breaks_a_requires_comes_back(self):
+        folder = self.build_panic("--unchecked")
         done = self.run_in(folder, "./main", "outside")
         self.assertEqual(done.stdout, "before\nbyte_at came back\nafter\na Rust destructor ran\n")
 

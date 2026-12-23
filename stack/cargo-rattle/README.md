@@ -190,7 +190,9 @@ named it. `test` and `install` have no target folder.
 (`target/release` with `--release`), which a C or Rust program can load, as `rattle_exports` and `rattle_join`
 do under Bazel: `imports`, the C compiler with `-shared -fPIC -Wl,-z,nodelete` and `-lc`, then `link --unproved --image`.
 It needs a C compiler and Linux. The library marks a `#[global_allocator]` if it uses `std`'s heap. No verdict covers
-the file, and it has no bounds or overflow checks of its own, so the build says so. See
+the file, and the build says so. No contract is checked when other code calls it: as in every build with no proof, the
+library's code checks each index, sum, division and shift as it runs, and a check that fails ends the whole process;
+with `--unchecked` such a call reads or writes other memory. A pointer that the caller gives is trusted in both. See
 [`rattle/examples/from-rust`](../../rattle/examples/from-rust/README.md), which calls one from a Cargo project.
 
 **A program that calls the C library** (an `unsafe extern "C"` block, as `getpid` or `__errno_location`)
@@ -287,8 +289,9 @@ run out. What was set aside is the answer:
   and used if it builds.
 
 A percentage is never printed: an error in one file can hide the ones behind it, so the counts are what the
-rounds gave, and they say so when the rounds did not finish ("not decided"). `--features`, `--no-default-features`
-and `--all-features` choose features as Cargo does, `-p NAME` picks a package of a workspace, and `--json` prints
+rounds gave, and they say so, with the reason, when the rounds did not finish ("not decided"). `--features`, `--no-default-features`
+and `--all-features` choose features as Cargo does, `-p NAME` picks a package of a workspace (a workspace with more
+than 60 is tried up to there, and a note says so), and `--json` prints
 the whole answer for a tool (`"version": 1`, the set-aside items of each target included). The exit status is 0 when
 the report was made. Tests: `tests/test_try.py`, with a stand-in compiler.
 
@@ -466,11 +469,11 @@ as parameters, a number for each, a `requires` that computes true on them, and a
 small program with `rattle build --unproved`, calls the function on the numbers, and says what came back:
 
 ```text
-broken by: `distance` (src/lib.rt:8), the `ensures`: I ran distance(0, 1): it returns 4294967295, and the clause `result + min a b ≡ max a b` is false for that (4294967295 + min 0 1 ≡ max 0 1).
+broken by: `clamp` (src/lib.rt:9), the `ensures`: I ran clamp(0, 1, 2): it returns 2, and the contract asks for 1.
 ```
 
-What speaks there is the run, not the prover's numbers. A build without proofs lets a sum wrap around, so a function whose
-proof asks about overflow returns the wrapped number. If the clause holds for the run, the line says that the numbers
+What speaks there is the run, not the prover's numbers. A build without proofs checks each index, sum, division and shift
+as it runs, so on numbers that make a sum overflow the line says that the function panics. If the clause holds for the run, the line says that the numbers
 are no run of the program and that the facts lack something that the code never does; if `prove` cannot compute the
 clause (a list, a signed number, a function of your crate), it says so and shows nothing as false. A run is made at most
 four times in one `prove`, and a build that fails leaves the first kind of line. Many goals about lists get no line: the

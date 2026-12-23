@@ -63,7 +63,8 @@ and with `--no-values`.
 
 A run is made only for a goal of an `ensures` clause, of a plain `pub fn` at the top of a library crate whose
 parameters are whole numbers, bools and `&mut` of them, with a value for each, and whose `requires` is computed true
-on them. A build that wraps around where the proof asked about overflow is still a run, and says what it returned.
+on them. The build checks each index, sum, division and shift as it runs, so on numbers that make a sum overflow
+`outcome` is `"panicked"`, and `returned`, `clause` and `holds` are `null`.
 When `holds` is `true` the values are no run of the program: the facts lack something that the code never does.
 
 ## The last line

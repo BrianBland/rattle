@@ -820,6 +820,21 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '        if best is not None:\n            lost[fn.key] = best["cause"]', '        if best is not None and False:\n            lost[fn.key] = best["cause"]',
      "test_try", ('test_a_function_that_did_not_build_is_never_offered', 'test_a_type_that_is_set_aside_takes_its_users_with_it_and_they_are_counted_as_following', 'test_causes_are_grouped_counted_and_the_most_frequent_comes_first')),
 
+    ("stack/cargo-rattle/cargo-rattle", '    return name == "target" and ((parent / "Cargo.toml").is_file() or (parent / name / "CACHEDIR.TAG").is_file())', '    return name == "target"',
+     "test_try", 'test_a_module_called_target_is_copied_and_the_folder_where_cargo_builds_is_not'),
+    ("stack/cargo-rattle/cargo-rattle", '    _try_modules_with_no_file(run, tgt, ranges)\n', '',
+     "test_try", 'test_a_module_with_no_file_is_set_aside_and_the_rest_is_still_tried'),
+    ("stack/cargo-rattle/cargo-rattle", '    if len(members) > _TRY_MOST_PACKAGES:', '    if False:',
+     "test_try", 'test_a_workspace_with_more_packages_than_are_tried_says_so'),
+    ("stack/cargo-rattle/cargo-rattle", '            return path.relative_to(self.env.workspace).as_posix()', '            return rel',
+     "test_try", 'test_the_files_of_a_workspace_are_named_from_its_folder'),
+    ("stack/cargo-rattle/cargo-rattle", '                if t["status"] == "did not end":\n', '                if False:\n',
+     "test_try", ('test_a_limit_on_the_rounds_leaves_the_rest_undecided_and_says_so', 'test_an_error_that_names_no_place_ends_the_rounds_without_a_claim')),
+
+    # --- stack/cargo-rattle: a shared object with no checks is not taken for one that has them
+    ("stack/cargo-rattle/cargo-rattle", 'self.key(order, ["shared", crate.name] + (["unchecked"] if self.unchecked else []))', 'self.key(order, ["shared", crate.name])',
+     "test_shared", 'test_unchecked_and_checked_are_two_builds_and_the_note_says_which_one_it_is'),
+
     # --- stack/cargo-rattle: the numbers that `prove` says under a refused goal (broken by)
     ('stack/cargo-rattle/cargo-rattle', '            left = self.number(left) + right if op == "+" else max(self.number(left) - right, 0)  # ℕ stops at 0', '            left = self.number(left) + right if op == "+" else self.number(left) - right',
      'test_broken_by', 'test_arithmetic_stops_at_zero_and_binds_as_written'),
