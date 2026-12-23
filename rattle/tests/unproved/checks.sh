@@ -109,6 +109,8 @@ refuses "isn't a crate of this build" build --unproved --checks ap --crate-name 
 refuses "only \`build\` takes \`--unchecked\`" bodies --unchecked "${below[@]}" --output x steps.rt
 refuses "doesn't go with \`--checks\`" build --unproved --unchecked --checks app --crate-name app --output x \
     "core=$core.rti" app=steps.rt,core
+refuses "names a library crate" build --unproved --checks app --library-crates app --crate-name app --output x \
+    "core=$core.rti" app=steps.rt,core
 
 # `std`'s panics need its crates.
 [[ -n ${RATTLE_STD:-} ]] || exit 0
