@@ -57,11 +57,13 @@ fn main() {
     let not_a_folder = sh("exit 0").current_dir("/etc/passwd").spawn();
     println!("not a folder: {}", kind(&not_a_folder));
 
-    // A file that may not be run.
-    std::fs::write("/tmp/process-test-plain", "#!/bin/sh\necho no\n").unwrap();
-    let plain = Command::new("/tmp/process-test-plain").spawn();
+    // A file that may not be run. Its name has the number of this process, since the variants of this test may
+    // run together and share /tmp.
+    let plain_path = format!("/tmp/process-test-plain-{}", std::process::id());
+    std::fs::write(&plain_path, "#!/bin/sh\necho no\n").unwrap();
+    let plain = Command::new(&plain_path).spawn();
     println!("not executable: {}", kind(&plain));
-    std::fs::remove_file("/tmp/process-test-plain").unwrap();
+    std::fs::remove_file(&plain_path).unwrap();
 
     // How a program ended.
     for script in ["exit 0", "exit 3", "exit 255", "kill -9 $$", "kill -15 $$"] {
