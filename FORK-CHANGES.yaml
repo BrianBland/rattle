@@ -1070,3 +1070,5 @@ files:
   - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
+  - {"path": "antt/third_party/lsp-server/crates/antt-lsp/src/framing.rs", "change": "edited", "why": "Bound each header line at 8 KiB and refuse a second `Content-Length` (#248, anthropics/rattle#104)"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test the header line bound and a second `Content-Length` (#248, anthropics/rattle#104)"}

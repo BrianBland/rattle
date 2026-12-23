@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-15
+// Modified by the Open Rattle contributors, 2026.
 
 //! The base protocol's framing: `Content-Length: N\r\n\r\n` then N bytes of UTF-8 JSON.
 
