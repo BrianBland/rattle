@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))
 import compiler  # noqa: E402
 import stack_scope  # noqa: E402
 import shards  # noqa: E402
+import unread  # noqa: E402
 
 # The antt tests that a pull request runs in its first stage: crates whose tests
 # together take about this long on one runner. The rest wait for stage 2, in shards.
@@ -121,9 +122,9 @@ def bazel_package(path, root=ROOT):
 class Plan:
     """Collects what the changed paths select."""
 
-    def __init__(self, graph, stack_graph, per_crate, timings, root=ROOT, pinned=False):
+    def __init__(self, graph, stack_graph, per_crate, timings, root=ROOT, pinned=False, base=None):
         self.graph, self.stack_graph, self.per_crate = graph, stack_graph, per_crate
-        self.timings, self.root, self.pinned = timings, root, pinned
+        self.timings, self.root, self.pinned, self.base = timings, root, pinned, base
         self.full = []                 # reasons that select everything
         self.antt_changed = set()
         self.antt_all = False
@@ -199,16 +200,41 @@ class Plan:
         self.antt_all = self.antt_lib = True
         self.note(path, "antt, no crate found")
 
+    @property
+    def tree(self):
+        if not hasattr(self, "_tree"):
+            self._tree = unread.Tree(self.root, self.base)
+        return self._tree
+
+    @property
+    def labels(self):
+        if not hasattr(self, "_labels"):
+            self._labels = unread.Labels(self.root)
+        return self._labels
+
+    def root_build(self):
+        """The text of rattle/BUILD.bazel, or None when it cannot be read."""
+        if not hasattr(self, "_root_build"):
+            try:
+                self._root_build = (self.root / "rattle/BUILD.bazel").read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                self._root_build = None
+        return self._root_build
+
     def add_rattle(self, path):
         if RATTLE_DOCS.match(path):
             self.docs = True
             return self.note(path, "rattle docs")
         if ANTT_MOUNTS.match(path):
             self.mounts = True
+        pkg = bazel_package(path, self.root)
+        why = unread.reason(path, self.root_build(), pkg, self.labels, self.tree)
+        if why:
+            self.docs = True
+            return self.note(path, "rattle, " + why)
         if BAZEL_BUILD.search(path):
             self.bazel_all = True
             return self.note(path, "bazel build input")
-        pkg = bazel_package(path, self.root)
         if pkg is None:
             self.bazel_all = True
             return self.note(path, "rattle, no Bazel package found")
@@ -340,7 +366,7 @@ def not_run(plan, event):
     return out
 
 
-def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None):
+def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None, base=None):
     """The whole plan for the changed `files`."""
     timings = timings if timings is not None else shards.load_timings(HERE / "timings.json")
     test_sh = (root / "stack/test.sh")
@@ -350,7 +376,9 @@ def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None
         per_crate = stack_scope.counts(stack_scope.load_controls(root / "stack/controls.py"))
     if pinned is None:
         pinned = compiler.pinned(compiler.load(HERE / "compiler.json"))
-    p = Plan(graph, stack_graph, per_crate, timings, root, pinned)
+    p = Plan(graph, stack_graph, per_crate, timings, root, pinned, base)
+    # A change that edits a file Bazel loads (a BUILD, .bzl or MODULE file, .bazelrc) may change what is read: no file is skipped then.
+    p.tree.config_changed = any(unread.BAZEL_FILE.search(f) for f in files)
     if graph is None:
         p.full.append("the antt dependency graph could not be read")
     for f in sorted(set(files)):
@@ -445,7 +473,7 @@ def main(argv):
         plan = build(["<unknown change>"], args.event, graph, root, draft=args.draft)
         plan["reasons"].append("the changed paths could not be read")
     else:
-        plan = build(files, args.event, graph, root, draft=args.draft)
+        plan = build(files, args.event, graph, root, draft=args.draft, base=(args.base or "HEAD^1") if args.event == "pull_request" else None)
     text = json.dumps(plan, indent=2, sort_keys=True)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
