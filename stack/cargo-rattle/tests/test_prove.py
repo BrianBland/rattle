@@ -89,6 +89,7 @@ class Exec:
     def __init__(self):
         self.calls = []
         self.fail_on = None  # a step name, like `theorem`
+        self.fail_status = 1  # how a failing step ends
         self.fail_at = None  # the number of the call that fails
         self.silent_on = None  # a step that ends with status 0 and writes nothing
         self.say_on = None  # (step, text): a step that says this on stderr and succeeds
@@ -104,7 +105,7 @@ class Exec:
         if self.say_on and step == self.say_on[0]:
             return 0, "", self.say_on[1]
         if step == self.fail_on or self.fail_at == len(self.calls):
-            return 1, "", "error: `small` has goals that its tactic doesn't prove\n"
+            return self.fail_status, "", "error: `small` has goals that its tactic doesn't prove\n"
         if step == self.silent_on:
             return 0, "", ""
         for flag in ("--output", "--codegen-output", "--export-output"):
@@ -172,6 +173,7 @@ class Steps(ProveBase):
         typing = [Path(c).name for c in self.exec.words(4, "--contracts")]
         self.assertEqual(typing, ["%s.contracts" % n for n in LIBRARY])
         self.assertIn("--untracked", self.exec.calls[3][0])
+        self.assertIn("--then-typing", self.exec.calls[3][0])
 
     def test_every_step_gets_the_logic_of_the_kit_and_a_checked_logic(self):
         pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
@@ -264,6 +266,15 @@ class Refusals(ProveBase):
         self.assertIn("has goals that its tactic doesn't prove", err)
         self.assertEqual(self.exec.steps(), ["interface", "theorem", "contracts"])
 
+    def test_a_step_that_crashes_is_no_refusal_and_has_a_status_of_its_own(self):
+        for status, word, code in ((-11, "crashed", 102), (132, "crashed", 102), (137, "crashed", 102),
+                                   (3, "limits", 3), (4, "changed while it ran", 4)):
+            self.exec.fail_status = status
+            self.exec.fail_on = "contracts"
+            err = self.prove_refused(self.lib(), word, status=code)
+            self.assertNotIn("the contracts of `sift` failed", err)
+            self.assertNotIn("Proved", err)
+
     def test_the_theorem_of_the_tests_counts(self):
         self.exec.fail_at = 2
         self.prove_refused(self.lib(), "theorem of the tests of `sift` failed", status=101)
@@ -349,7 +360,7 @@ class Hardening(ProveBase):
             seen.append([(n, (cwd / n).read_text() if (cwd / n).is_file() else None) for n in names])
         return seen, look
 
-    def test_a_file_that_changes_while_the_steps_run_is_not_what_they_read(self):
+    def test_a_file_that_changes_while_the_steps_run_is_not_what_they_read_and_there_is_no_yes(self):
         pkg = self.two_files()
         crate = pkg / "crates" / "sift"
         seen, look = self.read_by_steps()
@@ -361,7 +372,10 @@ class Hardening(ProveBase):
                 (crate / "specs" / "Lib.antt").write_text("-- changed\n")
             look(number)
         self.exec.after = after
-        self.assertEqual(self.prove(pkg)[0], 0)
+        status, _, err = self.prove(pkg)
+        self.assertNotEqual(status, 0)
+        self.assertIn("changed while the proof ran", err)
+        self.assertNotIn("Proved", err)
         texts = {text for step in seen for _, text in step}
         self.assertNotIn("-- changed\n", texts)
         self.assertNotIn("fn f() { changed }\n", texts)

@@ -94,6 +94,10 @@ options:
                             --no-debug-assertions, --edition and --env too
   --sliced                  let a verdict take only what it reaches; the crates below need it too.
                             The typing step then writes only that it passed
+  --then-typing             let a library's theorem be made, and promise to run the typing step on it;
+                            without this word, a theorem that is given its own contracts, and has a
+                            `lib.rt` or `lib.rs` as its root, is refused, since it isn't proved until
+                            then. A program's verdict does the typing itself.
   --mir                     make a verdict write the MIR that it verified, in place of an executable;
                             `verified compile` reads that file
   --checked-logic FOLDER    the output of the logic step
@@ -256,6 +260,7 @@ pub struct Arguments<'a> {
     pub has_debug_info: bool,
     pub is_untracked: bool,
     pub is_sliced: bool,
+    pub then_typing: bool,
     pub is_trial: bool,
     pub skips_callees: bool,
     pub lints_contracts: bool,
@@ -325,6 +330,7 @@ impl<'a> Arguments<'a> {
             watches: false,
             is_untracked: false,
             is_sliced: false,
+            then_typing: false,
             profile: None,
             is_trial: false,
             skips_callees: false,
@@ -382,6 +388,8 @@ impl<'a> Arguments<'a> {
                 arguments.tests = Tests::Kept;
             } else if word.as_str() == "--sliced" {
                 arguments.is_sliced = true;
+            } else if word.as_str() == "--then-typing" {
+                arguments.then_typing = true;
             } else if word.as_str() == "--mir" {
                 arguments.writes_mir = true;
             } else if word.as_str() == "--whole-program" {
@@ -478,6 +486,7 @@ impl<'a> Arguments<'a> {
             ("--checked-logic", self.checked_logic.is_some()),
             ("--untracked", self.is_untracked),
             ("--sliced", self.is_sliced),
+            ("--then-typing", self.then_typing),
             ("--contracts", !self.contracts.is_empty()),
             ("--antt", !self.antt_files.is_empty()),
             ("--spec", !self.spec_files.is_empty()),

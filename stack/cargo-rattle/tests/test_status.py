@@ -391,12 +391,14 @@ class StatusTests(ProveBase):
         os.utime(self.dir / "Rattle.json", ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assert_unproved("`Rattle.json` changed after the proof")
 
-    def test_an_edit_while_prove_runs_is_unproved_because_the_proof_read_the_copy(self):
+    def test_an_edit_while_prove_runs_gives_no_verdict_and_stays_unproved(self):
         write_package(self.dir, {"app": {"path": ".", "deps": ["std"]}}, {"src/main.rt": "#[total]\nfn main() {}\n"})
         self.exec.after = lambda n: n == 2 and (self.dir / "src/main.rt").write_text(
             "#[total]\nfn main() { loop {} }\n", encoding="utf-8")
-        self.verdict()  # its file is older than the verdict, and still not what was proved
-        self.assert_unproved("`src/main.rt` of the crate `app` changed after the proof")
+        code, _, err = self.prove(self.dir)  # the proof read a copy: it would speak of text that is gone
+        self.assertEqual(code, 4, err)
+        self.assertIn("src/main.rt changed while the proof ran", err)
+        self.assertNotIn("proved", self.states().values())
 
     def test_touching_or_copying_with_other_times_changes_nothing(self):
         self.stand()
