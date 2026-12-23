@@ -688,7 +688,7 @@ CONTROLS = [
     ('tools/ci/unread.py', '|include|exclude|allow_empty)*")', '|\\d|include|exclude_directories|exclude|allow_empty)*")',
      'test_unread', 'test_a_glob_that_may_return_folders_is_in_doubt'),
     # A file named BUILD below the top is not searched for labels.
-    ('tools/ci/unread.py', '"BUILD", "*/BUILD"):', '"BUILD"):',
+    ('tools/ci/unread.py', '"BUILD", "*/BUILD", flags', '"BUILD", flags',
      'test_unread', 'test_a_label_in_a_file_named_just_build_is_read'),
     # Arithmetic, macros and comprehensions are taken for plain names.
     ('tools/ci/unread.py', 'if code is None or DOUBT.search(code) or ', 'if code is None or ',
@@ -698,8 +698,46 @@ CONTROLS = [
     ('tools/ci/unread.py', 'tree.config_changed or tree.linked(path)', 'tree.linked(path)',
      'test_unread', 'test_a_change_that_edits_a_file_bazel_loads_skips_no_file'),
     # A label built from a variable is taken for a plain name.
-    ('tools/ci/unread.py', '                return False                       # `"//:" + name`: any file may be meant\n', '                continue\n',
-     'test_unread', 'test_a_label_built_out_of_a_variable_makes_every_file_read'),
+    # A label built from a variable is taken for a plain name.
+    ('tools/ci/unread.py', '                return False                       # `"//:" + name`', '                pass                       # `"//:" + name`',
+     'test_unread', ('test_a_label_built_out_of_a_variable_makes_every_file_read',
+                       'test_a_label_put_together_in_a_build_file_makes_every_file_read',
+                       'test_a_label_put_together_in_a_bzl_file_makes_every_file_read',
+                       'test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt',
+                       'test_the_sites_of_the_tree_that_were_read_are_not_in_doubt_and_a_new_one_is',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    ('tools/ci/unread.py', '            if in_doubt(text, path):', '            if False:',
+     'test_unread', ('test_a_label_built_out_of_a_variable_makes_every_file_read',
+                       'test_a_label_put_together_in_a_build_file_makes_every_file_read',
+                       'test_a_label_put_together_in_a_bzl_file_makes_every_file_read',
+                       'test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt',
+                       'test_the_sites_of_the_tree_that_were_read_are_not_in_doubt_and_a_new_one_is',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    # A string that is assigned, returned, or given to a call that is not listed is taken for a plain label.
+    ('tools/ci/unread.py', '(joined or not known) and piece(value)', 'joined and piece(value)',
+     'test_unread', ('test_a_label_put_together_in_a_build_file_makes_every_file_read',
+                       'test_a_label_put_together_in_a_bzl_file_makes_every_file_read',
+                       'test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    ('tools/ci/unread.py', 'call is not None and (call[1] in LABEL_CALLS or call[2] in LABEL_ATTRS)', 'True',
+     'test_unread', ('test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    # A label that is followed by `+`, `%`, `.format` or an index is taken for a complete one.
+    ('tools/ci/unread.py', 'joined = after in ("+", "%", ".", "[", "*")', 'joined = False',
+     'test_unread', ('test_a_label_put_together_in_a_build_file_makes_every_file_read',
+                       'test_a_label_put_together_in_a_bzl_file_makes_every_file_read',
+                       'test_what_a_random_spelling_reads_is_never_called_unread')),
+    # The brackets that close behind a literal hide what follows them.
+    ('tools/ci/unread.py', 'text[k].isspace() or text[k] in "#)"', 'text[k].isspace() or text[k] == "#"',
+     'test_unread', ('test_a_label_put_together_in_a_build_file_makes_every_file_read',
+                       'test_a_label_put_together_in_a_bzl_file_makes_every_file_read')),
+    # A site of the tree that was read is no longer exempt, or every repository name counts as a piece of a label of the root package.
+    ('tools/ci/unread.py', 'if line in EXEMPT.get(path, ()):', 'if False:',
+     'test_unread', ('test_the_sites_of_the_tree_that_were_read_are_not_in_doubt_and_a_new_one_is')),
+    ('tools/ci/unread.py', '"rattle".startswith(m.group("repo") or "")', 'True',
+     'test_unread', ('test_a_joined_string_that_cannot_become_a_label_of_the_root_package_does_not_matter')),
+    ('tools/ci/unread.py', 'value not in ("", "/") and', 'value != "" and',
+     'test_unread', ('test_a_joined_string_that_cannot_become_a_label_of_the_root_package_does_not_matter')),
     # The path of a local override of a module is not read.
     ('tools/ci/unread.py', '                if where.startswith("rattle/"):', '                if False:',
      'test_unread', 'test_a_local_path_override_reads_the_folder_it_points_to'),
