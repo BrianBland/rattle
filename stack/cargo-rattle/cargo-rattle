@@ -16,6 +16,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle run [-- ARGS]    build the program and run it
   cargo rattle prove            prove the package with the compiler package's proof kit
   cargo rattle check            check the package and make no program
+  cargo rattle fmt [PATH..]     lay out the source with rattle_format (--check lists, --stdin filters)
   cargo rattle clean            remove target/
   cargo rattle pack [FOLDER]    make NAME-VERSION.zip from a folder; print its sha256
   cargo rattle add URL          download an archive, check its sha256, read the
@@ -72,6 +73,7 @@ if sys.version_info < (3, 11):
 import argparse
 import base64
 import copy as copy_module
+import difflib
 import fnmatch
 import hashlib
 import io
@@ -91,6 +93,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -6164,6 +6167,7 @@ class Build:
                 if found is None:  # the usual way: nothing changes for a program with no foreign code
                     self.show_output(out, err)
                     if status != 0:
+                        explain_missing_main(self.project, out + err, only=crate.name)
                         self.fail(crate)
                         return None
                 else:
@@ -7276,6 +7280,38 @@ def pick_targets(project, args, mode):
     return bins + libs
 
 
+_FN_MAIN = re.compile(r"\bfn\s+main\b")
+# What the compiler says when a program has no `main`: `build` and `run`, and `prove` at its verdict.
+_NO_MAIN_SAID = re.compile(r"must be defined in the crate's root|doesn't export `main-claim`")
+
+
+def explain_missing_main(project, said, only=None):
+    """Two lines below the compiler's own sentence that a program has no `main`: that it is missing, and what
+    to do. Only for a program of this package whose root file has no `fn main` anywhere in its text: where a
+    macro or an `include!` writes the `main`, the compiler decides and this adds nothing. Nothing is refused
+    here. `only` is the one crate to look at; without it, those that the compiler's text names."""
+    if not _NO_MAIN_SAID.search(said):
+        return
+    for name, crate in sorted(project.crates.items()):
+        if crate.kind != "bin":
+            continue
+        if only is not None and name != only:
+            continue
+        if only is None and ("Rattle.%s." % name) not in said and ("`%s::" % name) not in said:
+            continue
+        try:
+            text = Path(crate.root).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _FN_MAIN.search(text):
+            continue
+        root = _rel(crate.root, project.folder)
+        library = Path(root).with_name("lib" + Path(root).suffix).as_posix()
+        print("error: `%s` is a program (%s) but has no `fn main()`" % (name, root), file=sys.stderr)
+        print("help: add `fn main() { ... }` to %s, or make it a library: rename %s to %s"
+              % (root, root, library), file=sys.stderr)
+
+
 def run_build(args, mode):
     """The part of build, run and check that they share. Returns (Build, programs built)."""
     _safe_streams()
@@ -7328,6 +7364,8 @@ KIT_FOLDER = "prove"
 # What the compiler says when a package has no default tactic, and when a function prints with no mark.
 _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
+# What the compiler says of a program that starts another program (its own sentence, about `Command`).
+_STARTS_PROGRAM = re.compile(r"`Command` starts another program, which no proof covers yet")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -7598,6 +7636,10 @@ class Prove:
         joined = "\n".join(text)
         if _NEEDS_TACTIC.search(joined):
             print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
+        if _STARTS_PROGRAM.search(joined):
+            print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
+                  file=sys.stderr)
+        explain_missing_main(self.project, joined)
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
                   "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
@@ -8325,6 +8367,283 @@ def _same_drive(path):
     return not IS_WINDOWS or os.path.splitdrive(path)[0].lower() == os.path.splitdrive(os.getcwd())[0].lower()
 
 
+# --- fmt -------------------------------------------------------------------
+#
+# `cargo rattle fmt` lays out source with `rattle_format`, which rewrites the files that it is given in
+# place, reads no standard input and, for a file with CRLF line ends, gives back LF with a carriage return
+# left in each comment. So it is never run on a file of the project: it is run on copies, in a scratch
+# folder, and what it makes of a copy is put beside the original and moved over it.
+
+FORMATTER = "rattle_format"
+_FMT_FOLDERS = ("src", "tests", "examples", "benches")  # what a build or a test reads, and the other targets
+_FMT_SKIP = {"target", "vendor", ".git"}  # a build's output, vendored packages and the repository
+_FMT_SUFFIXES = (".rt", ".rs")
+_FMT_BATCH = 200  # files for one run of the formatter, and so for one command line
+
+
+def formatter_name():
+    return FORMATTER + (".exe" if IS_WINDOWS else "")
+
+
+def find_formatter(option):
+    """The path of `rattle_format`: beside the compiler of the package, else where a build in a checkout
+    puts it (rattle/bazel-bin/tools/format/cli), else the end of the command with a sentence that says
+    what to do."""
+    name = formatter_name()
+    compiler = locate_compiler(option)
+    if compiler is not None and (compiler.exe.parent / name).is_file():
+        return compiler.exe.parent / name
+    for root in list(Path(__file__).resolve().parents)[:4]:  # stack/cargo-rattle/ is two below a checkout
+        built = root / "rattle" / "bazel-bin" / "tools" / "format" / "cli" / name
+        if built.is_file():
+            return built
+    if compiler is None:
+        compiler_or_die(option)  # says that there is no compiler, and where to get one
+    die("the compiler package in %s has no `%s`: it comes with the packages after preview 2 (preview 1 and "
+        "2 do not have it). Use a later package, or build `//tools/format/cli:rattle_format` in a checkout "
+        "of the repository with `bazel build`" % (compiler.exe.parent, name))
+
+
+def line_ends(data):
+    """How the lines of `data` end: "lf" (also when there is no line end), "crlf" when every one does, or
+    "mixed" with a count of each kind, when the file has both or a carriage return that is no line end."""
+    crlf = data.count(b"\r\n")
+    plain = data.count(b"\n") - crlf
+    lone = data.count(b"\r") - crlf
+    if crlf == 0 and lone == 0:
+        return "lf", ""
+    if plain == 0 and lone == 0:
+        return "crlf", ""
+    parts = [(crlf, "CRLF"), (plain, "LF"), (lone, "carriage return without a line feed")]
+    return "mixed", ", ".join("%d %s" % (n, what) for n, what in parts if n)
+
+
+def _fmt_shown(path):
+    """`path` as it is named in a message: from the folder that the command runs in when it is below it."""
+    path = Path(path)
+    if not path.is_absolute():
+        return path.as_posix()
+    try:
+        return path.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _fmt_walk(folder, boundary, found, skipped, seen):
+    """Add the source files below `folder` to `found`, in name order. A link that leads out of `boundary`
+    is not followed, and is named in `skipped`; a folder is entered once."""
+    real = _resolved(folder)
+    if real in seen:
+        return
+    seen.add(real)
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as e:
+        skipped.append((folder, "it cannot be read (%s)" % (e.strerror or e)))
+        return
+    for name in names:
+        path = Path(folder) / name
+        try:
+            target = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            if is_link(path):
+                skipped.append((path, "it is a link that leads nowhere"))
+            continue
+        if target != boundary and boundary not in target.parents:
+            skipped.append((path, "it is a link that leads out of %s" % _fmt_shown(boundary)))
+            continue
+        if path.is_dir():
+            if name not in _FMT_SKIP:
+                _fmt_walk(path, boundary, found, skipped, seen)
+        elif path.suffix in _FMT_SUFFIXES and target.is_file():
+            found.append((path, target))
+
+
+def fmt_files(args):
+    """([(shown name, real path)], [(path, why)]): the files of the package, or those that were named."""
+    found, skipped, seen, wrong = [], [], set(), []
+    if args.paths:
+        for text in args.paths:
+            path = Path(text)
+            if path.is_dir():
+                _fmt_walk(path, _resolved(path), found, skipped, seen)
+            elif path.is_file():
+                found.append((path, _resolved(path)))
+            else:
+                wrong.append((path, "no such file or folder"))
+    else:
+        manifest = find_manifest(getattr(args, "manifest_path", None))
+        data = _manifest_json(_read_manifest(manifest))
+        crates = data.get("crates") if type(data) is dict else None
+        if type(crates) is not dict or not crates:
+            die("%s has no `crates`: `cargo rattle fmt` formats a package (name files or a folder to format "
+                "anything else)" % manifest)
+        package = manifest.parent
+        for name in sorted(crates):
+            entry = crates[name] if type(crates[name]) is dict else {}
+            folder = _crate_path(package, entry.get("path", "."), "the crate `%s` of %s" % (name, manifest))
+            for sub in _FMT_FOLDERS:
+                if (folder / sub).is_dir():
+                    _fmt_walk(folder / sub, _resolved(package), found, skipped, seen)
+    files, again = [], set()
+    for path, real in found:
+        if real not in again:
+            again.add(real)
+            files.append((_fmt_shown(path), real))
+    return files, skipped, wrong
+
+
+def _fmt_run(formatter, texts):
+    """Run `rattle_format` on copies of `texts`, a list of (name, bytes) that have LF line ends. A list of
+    ("ok", bytes) or ("error", words) of the same length: the formatter's own words, with the name that is
+    shown to people in place of the copy's."""
+    results = [("error", "not formatted") for _ in texts]
+    with tempfile.TemporaryDirectory(prefix="cargo-rattle-fmt-") as scratch:
+        scratch = Path(scratch)
+        for start in range(0, len(texts), _FMT_BATCH):
+            batch = list(range(start, min(start + _FMT_BATCH, len(texts))))
+            copies = {}
+            for i in batch:
+                copy = scratch / ("%d%s" % (i, Path(texts[i][0]).suffix if Path(texts[i][0]).suffix in
+                                            _FMT_SUFFIXES else ".rt"))
+                copy.write_bytes(texts[i][1])
+                copies[i] = copy
+            status, out, err = run_compiler([str(formatter)] + [str(copies[i]) for i in batch], scratch)
+            refused, other = {}, []
+            for line in err.splitlines():
+                for i in batch:
+                    prefix = "error: %s: " % copies[i]
+                    if line.startswith(prefix):
+                        refused[i] = line[len(prefix):]
+                        break
+                else:
+                    if line.strip():
+                        other.append(line)
+            if status != 0 and (other or not refused):
+                # it did not say which file it is about, so none of these can be trusted
+                why = "; ".join(other) or "it ended with status %d and said nothing" % status
+                for i in batch:
+                    results[i] = ("error", "%s failed: %s" % (FORMATTER, why))
+                continue
+            for i in batch:
+                if i in refused:
+                    results[i] = ("error", refused[i])
+                else:
+                    results[i] = ("ok", copies[i].read_bytes())
+    return results
+
+
+def _fmt_decide(data):
+    """(LF text for the formatter, how to give the line ends back) or (None, why) for a file that is left as it is."""
+    kind, counts = line_ends(data)
+    if kind == "mixed":
+        return None, "its line ends are mixed (%s), so it is left as it is: make them all LF or all CRLF to format it" % counts
+    return (data.replace(b"\r\n", b"\n") if kind == "crlf" else data), kind
+
+
+def _fmt_restore(text, kind):
+    return text.replace(b"\n", b"\r\n") if kind == "crlf" else text
+
+
+def _fmt_put(path, data):
+    """Write `data` beside `path` and move it over `path`, so that a file is the old or the new one, never half."""
+    fd, temp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".fmt", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        shutil.copymode(path, temp)
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+
+
+def _fmt_format(formatter, items):
+    """For each (name, data): ("same"|"changed", new data), or ("error", words). `data` is the file's bytes."""
+    out = [None] * len(items)
+    todo = []
+    for n, (name, data) in enumerate(items):
+        text, kind = _fmt_decide(data)
+        if text is None:
+            out[n] = ("error", kind)
+        else:
+            todo.append((n, kind, text))
+    for (n, kind, text), (how, got) in zip(todo, _fmt_run(formatter, [(items[n][0], t) for n, _, t in todo])):
+        if how == "error":
+            out[n] = ("error", got)
+        elif b"\r" in got:
+            out[n] = ("error", "the formatter gave back a carriage return, so the file is left as it is")
+        else:
+            new = _fmt_restore(got, kind)
+            out[n] = ("same" if new == items[n][1] else "changed", new)
+    return out
+
+
+def cmd_fmt(args):
+    _safe_streams()
+    if args.stdin and args.paths:
+        die("--stdin reads the text to format from standard input and takes no file")
+    formatter = find_formatter(getattr(args, "compiler", None))
+    if args.stdin:
+        data = getattr(sys.stdin, "buffer", sys.stdin).read()  # bytes: a text stream would turn the line ends
+        data = data if isinstance(data, bytes) else data.encode("utf-8")
+        [(how, got)] = _fmt_format(formatter, [("<stdin>", data)])
+        if how == "error":
+            print("error: <stdin>: %s" % got, file=sys.stderr)
+            sys.exit(1)
+        if args.check:
+            sys.exit(1 if how == "changed" else 0)
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write(got)
+            sys.stdout.buffer.flush()
+        else:
+            sys.stdout.write(got.decode("utf-8", "replace"))
+        return
+    files, skipped, wrong = fmt_files(args)
+    failed = bool(wrong)
+    for path, why in wrong:
+        print("error: %s: %s" % (_fmt_shown(path), why), file=sys.stderr)
+    for path, why in skipped:
+        print("warning: %s is not formatted: %s" % (_fmt_shown(path), why), file=sys.stderr)
+    items = []
+    for shown, real in files:
+        try:
+            items.append((shown, real.read_bytes(), real))
+        except OSError as e:
+            print("error: %s: %s" % (shown, e.strerror or e), file=sys.stderr)
+            failed = True
+    changes = 0
+    for (shown, data, real), (how, got) in zip(items, _fmt_format(formatter, [(n, d) for n, d, _ in items])):
+        if how == "error":
+            print("error: %s: %s" % (shown, got), file=sys.stderr)
+            failed = True
+        elif how == "changed":
+            if args.check:
+                changes += 1
+                print(shown)
+                continue
+            try:
+                if real.read_bytes() != data:
+                    raise OSError("it changed while it was formatted")
+                _fmt_put(real, got)
+            except OSError as e:
+                print("error: %s: not written, and left as it is: %s" % (shown, e.strerror or e),
+                      file=sys.stderr)
+                failed = True
+                continue
+            say("Formatted", shown)
+    if args.check and changes:
+        print("%d file(s) would change" % changes, file=sys.stderr)
+    if not files and not failed:
+        print("nothing to format: no .rt or .rs file here", file=sys.stderr)
+    sys.exit(1 if failed or (args.check and changes) else 0)
+
+
 def cmd_clean(args):
     project = load_project_for_clean(args)
     target = target_dir(project, args, check=False)
@@ -8410,6 +8729,18 @@ PROOFS_LIB = ("-- Turns on the default tactic, which tries to prove every goal t
 GITIGNORE = "/target\n"
 
 
+_SPELLED_OUT = {"\u00df": "ss", "\u00e6": "ae", "\u00c6": "ae", "\u0153": "oe", "\u0152": "oe", "\u00f8": "o",
+                "\u00d8": "o", "\u0111": "d", "\u0110": "d", "\u0142": "l", "\u0141": "l", "\u00fe": "th",
+                "\u00de": "th"}
+
+
+def _name_guess(name):
+    """`name` as a package name that keeps its letters: u for \u00fc, e for \u00e9, ss for \u00df, dashes for spaces."""
+    text = "".join(_SPELLED_OUT.get(c, c) for c in name)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9_-]", "", text.lower().replace(" ", "-"))
+
+
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
     cname = crate_name_for(name)
@@ -8419,7 +8750,7 @@ def package_name_problem(name):
         return None
     if cname in _DOC_LIBRARIES:
         return "`%s` is a crate of the standard library" % name
-    guess = re.sub(r"[^a-z0-9_-]", "", name.lower().replace(" ", "-"))
+    guess = _name_guess(name)
     hint = (" (try `%s`)" % guess
             if _NAME_OK.match(guess) and crate_name_for(guess) not in _DOC_LIBRARIES else "")
     return ("`%s` is not a package name: use lowercase letters, digits, underscores and "
@@ -8462,6 +8793,11 @@ def _write_new(folder, name, library):
 def cmd_new(args):
     folder = Path(args.path)
     if folder.exists():
+        if (folder / MANIFEST).exists():
+            die("`%s` is a package already (it has a %s): choose another name for the new one, or work in "
+                "this one" % (folder, MANIFEST))
+        if not folder.is_dir():
+            die("`%s` is a file, so no package can be made there: choose another name" % folder)
         die("destination `%s` already exists: use `cargo rattle init` to make a package in it"
             % folder)
     name = args.name or folder.resolve().name
@@ -8898,8 +9234,25 @@ def cmd_toolchain_which(_args):
     print(_active_or_die()[1].resolve() / "rattle")
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse with one more line for a command that does not exist: the nearest one, before the usage
+    and the list of all of them."""
+
+    def error(self, message):
+        found = re.match(r"argument cmd: invalid choice: '([^']*)'", message)
+        if found and self._subparsers is not None and "maybe you meant" not in message:
+            names = [n for a in self._subparsers._group_actions for n in a.choices]
+            near = difflib.get_close_matches(found.group(1), names, n=1, cutoff=0.6)
+            if near:
+                print("cargo rattle: no command `%s`; did you mean `%s`?" % (found.group(1), near[0]),
+                      file=sys.stderr)
+            else:
+                print("cargo rattle: no command `%s`" % found.group(1), file=sys.stderr)
+        super().error(message)
+
+
 def main():
-    ap = argparse.ArgumentParser(prog="cargo rattle", description=__doc__.split("\n")[0])
+    ap = _Parser(prog="cargo rattle", description=__doc__.split("\n")[0])
     ap.add_argument("--version", action="version", version="cargo rattle " + VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -9106,6 +9459,25 @@ def main():
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
     p.add_argument("--offline", action="store_true", help="never open a network connection")
     p.set_defaults(fn=cmd_bench)
+
+    p = sub.add_parser(
+        "fmt", help="lay out the .rt and .rs files of the package, as `cargo fmt` does",
+        description="Format the source files of the package (src, tests, examples and benches of each "
+                    "crate; not target or vendored packages) with rattle_format, which comes beside the "
+                    "compiler. With PATH, format those files, or the files below those folders. A file "
+                    "keeps its line ends (all LF or all CRLF); a file with mixed ones, or one that does "
+                    "not parse, is left as it is, named, and the exit status is 1. Files are replaced "
+                    "whole, never half.")
+    p.add_argument("paths", nargs="*", metavar="PATH", help="files or folders (default: the package)")
+    p.add_argument("--check", action="store_true", help="change nothing; list the files that would change "
+                   "and exit with 1 if there is one")
+    p.add_argument("--stdin", action="store_true", help="format the text on standard input and print it "
+                   "(for an editor); with --check, print nothing and exit 1 if it would change")
+    p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read "
+                   "(default: the nearest one, here or above)")
+    p.add_argument("--compiler", metavar="PATH", help="the folder of a compiler package (`rattle_format` "
+                   "is beside `rattle`; default as for `build`)")
+    p.set_defaults(fn=cmd_fmt)
 
     p = sub.add_parser(
         "fuzz", help="feed the fuzz targets generated inputs, as `cargo fuzz` does",
