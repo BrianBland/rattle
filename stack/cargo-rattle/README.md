@@ -198,7 +198,23 @@ decides, and the command ends with the program. No command uses a shell; a path 
 outside ASCII is one argument. The compiler splits `NAME=ROOT,DEPENDENCY` at commas, so a crate's root file with a comma in its path
 (counted from the project's folder) is refused.
 
-Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `--features`, `test_deps`, workspaces for `build`, a build of a program
+**Features.** A manifest may declare `features` (including `"default"`), mark an entry of
+`packages` or `requires` as `"optional": true`, and ask for features of a dependency with
+`"features": [...]` and `"default_features": false`. A feature entry lists other features of the
+same package, `"dep:PKG"` for an optional dependency, `"PKG/FEAT"` to enable a dependency's
+feature (activating it if optional), or `"PKG?/FEAT"` for a weak dependency feature. An optional
+dependency gets an implicit feature of its own name unless a feature references `"dep:PKG"`.
+`build`, `run`, `check`, `prove` and `test --doc` take `--features` (`-F`, comma or space
+separated, repeatable), `--no-default-features` and `--all-features`; `test` without `--doc`
+refuses them because Bazel `rattle_test` targets fix `crate_features` in `BUILD.bazel`. When two
+packages ask for different features of a third, the third gets their union, as in Cargo. An
+unknown feature is an error that names it. Enabled features are passed to the compiler as
+`--feature CRATE/NAME`, and `prove` prints which features its answer is about (since another
+feature set is another program). A feature selects optional dependencies and `cfg(feature = "NAME")`
+in `.rs` files only: `.rt` files take only `cfg(test)`, and adding `cfg(feature)` to `.rt` files
+would change the language and needs an RFC.
+
+Not yet: other C libraries and C sources for a program that calls foreign code, `remove` and `fix`, `test_deps`, workspaces for `build`, a build of a program
 and a library in one crate, a cache across crates (each build compiles the crates below the program
 again; for a small program that is 0.3 seconds), and a dependency's `requires`.
 
@@ -1226,6 +1242,8 @@ $ python3 -m unittest discover -s tests -v
 `tests/test_test_command.py` covers `test`: the targets it picks, the filter, `--no-run`,
 the summary line and the exit statuses, against a fake `run_bazel` that records its
 calls (no test starts Bazel or the compiler).
+`tests/test_features.py` covers features in `Rattle.json` (defaults, optional dependencies, `dep:` and `pkg/feat` syntax, weak dependency features, union unification across packages, unknown-feature errors, `build`/`run`/`check`/`prove`/`test`, and `prove` reporting which features were proved).
+
 `tests/test_build.py` covers `new`, `init`, `build`, `run`, `check` and `clean`: the three files of a new package,
 the names it refuses, the finding of the compiler, the command line of each step (Linux's and Windows's), the
 order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with spaces, commas and non-ASCII
