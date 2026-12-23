@@ -30,6 +30,7 @@ $ cargo rattle publish [FOLDER] # check a package against the index's rules; pri
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
 $ cargo rattle uninstall NAME      # remove a program that install put there
+$ cargo rattle guide [--agents]       # print the guide for coding agents; --agents writes AGENTS.md into a package
 $ cargo rattle doctor [--quick]     # say what is missing for building, running and proving; --json for tools
 $ cargo rattle toolchain install|update|link|list|default|show|which|uninstall   # keep several compilers, choose one
 ```
@@ -94,7 +95,7 @@ note: nothing was proved, so the program comes with no guarantee.
 Hello, Rattle! Twice 21 is 42.
 ```
 
-`new` writes four files and nothing else: `Rattle.json`, `src/main.rt` (a function `double` with a
+`new` writes four files and the notes for coding agents (below), and nothing else: `Rattle.json`, `src/main.rt` (a function `double` with a
 contract, and a `main` that calls it and is marked `#[unconfined]`, because it prints), `proofs/Lib.antt`
 (the line that turns on the default tactic) and `.gitignore` (`/target`). With those, `cargo rattle prove`
 ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib` writes
@@ -102,6 +103,17 @@ ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib`
 are there (it writes `proofs/Lib.antt` only where it also writes the source, and never over a `proofs/` that exists): without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
 library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters, digits, `-` and `_`, starting with a letter (`--name` gives one
 when the folder's name is not). The crate of `my-app` is `my_app`, as in Cargo.
+
+**For coding agents.** `new` and `init` also write `AGENTS.md` (what Rattle is, the loop `check`, `prove`, `status`,
+the three mistakes that everybody makes, and the rule not to weaken a contract to get a `Proved`), and `CLAUDE.md`
+and `GEMINI.md`, which hold one line that imports it, because Claude Code and Gemini CLI do not all read `AGENTS.md`
+([checked in December 2026](https://agents.md): Codex, Cursor, Copilot and Windsurf read it, Aider only with
+`--read AGENTS.md`). The line `Wrote ... for coding agents` says so, and `--no-agents` leaves the files out. The notes
+send the agent to `cargo rattle guide`, which prints the full guide ([for-agents/GUIDE.md](for-agents/GUIDE.md)): the
+files of a package, the loop, how a contract sees values, the usual messages, and two examples that a test builds and
+proves. In a package that exists, `cargo rattle guide --agents [PATH]` writes the same three files, and never over one
+that is there. The package of the compiler does not hold the repository's skills, so the guide is part of `cargo-rattle`
+itself.
 
 **Which compiler.** In this order: `--compiler PATH` (the folder, or its `rattle`), `$RATTLE_COMPILER`
 (the same variable that `test --doc` and `bench` read), the `rattle` on `PATH` (with `std/` beside it,
