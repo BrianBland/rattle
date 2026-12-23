@@ -180,10 +180,10 @@ fn main() {
     println!("finished: {:?}", quick.try_wait().map(|s| s.map(|s| s.code())).map_err(|e| e.kind()));
 
     // `.cmd` and `.bat` files: an argument that cannot be quoted for them is refused, not guessed.
-    for (name, body) in [("show.bat", "@echo off\r\necho [%1] [%2]\r\n"), ("show.cmd", "@echo off\r\necho [%1] [%2]\r\nexit /b 5\r\n")] {
+    for (name, body) in [("show.bat", "@echo off\r\nchcp 65001 >nul\r\necho [%1] [%2]\r\n"), ("show.cmd", "@echo off\r\nchcp 65001 >nul\r\necho [%1] [%2]\r\nexit /b 5\r\n")] {
         std::fs::write(work.join(name), body).unwrap();
         let path = work.join(name);
-        for args in [&["plain"][..], &["a b", "c"], &["it's"], &["say \"x\""], &["100%"], &["%PATH%"], &["^caret"], &["a&b"], &["a|b"], &["x\ny"], &[""], &["trail\\"], &["\u{e4}\u{f6}"]] {
+        for args in [&["plain"][..], &["a b", "c"], &["it's"], &["say \"x\""], &["100%"], &["%PATH%"], &["^caret"], &["a&b"], &["a|b"], &["x\ny"], &[""], &["trail\\"], &["end^"], &["!bang!"], &["!x!^"], &["\u{e4}\u{f6}"]] {
             let run = Command::new(&path).args(args).output();
             let shown = match &run {
                 Ok(o) => format!("{} {:?}", text(&o.stdout), o.status.code()),
@@ -211,6 +211,11 @@ fn main() {
     which("relative, child folder elsewhere", Command::new(".\\which.bat").current_dir(work.join("other")));
     which("canonicalized", &mut Command::new(std::fs::canonicalize("which.bat").unwrap()));
     which("a folder with ^ and &", &mut Command::new(work.join("a^b & c").join("which.bat")));
+    // A script whose own name holds `!` or `^`: inside the quotes neither means anything to `cmd.exe`.
+    for name in ["bang!.bat", "caret^.bat", "two!!x.bat"] {
+        std::fs::write(work.join(name), "@echo off\r\necho name [%~1]\r\n").unwrap();
+        which(name, &mut Command::new(work.join(name)));
+    }
     which("a folder with %", &mut Command::new(work.join("100% done").join("which.bat")));
 
     // Without the extension: `Command::new("show")` looks for `show.exe` only.

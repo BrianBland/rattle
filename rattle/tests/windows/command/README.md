@@ -8,7 +8,7 @@
 - the three streams, and a megabyte on each of two pipes read without a deadlock;
 - `try_wait`, `kill` and `wait`;
 - `.bat` and `.cmd` files: Rust passes an argument on to them only if it can quote it, and refuses the others with `InvalidInput`;
-- which script runs: a relative name with another folder for the child, a path from `canonicalize`, and folders with `^`, `&` and `%`;
+- which script runs: a relative name with another folder for the child, a path from `canonicalize`, and folders and script names with `^`, `&`, `%` and `!`;
 - a program that is looked up: Rust does not look in the current folder for a name with no folder, and neither must we;
 - the list of arguments that Rust's own tests keep for the quoting;
 - a child that outlives its parent, and 200 starts in a row (with pipes, a dropped child and a program that is not there) after which the program has as many handles open as before.
