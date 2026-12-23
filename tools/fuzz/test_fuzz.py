@@ -53,6 +53,26 @@ class Generate(unittest.TestCase):
         self.assertNotIn("Traceback", result.stdout + result.stderr)
         self.assertEqual(len((result.stdout + result.stderr).splitlines()), 1)
 
+    def test_the_groups_are_named_in_the_usage_and_by_the_help(self):
+        result = self.run_script("--help")
+        self.assertIn("usage: generate.py SEED [GROUP,GROUP,...|none]", result.stdout)
+        for group in generate.FEATURES:
+            self.assertIn(group, result.stdout)
+
+    def test_a_seed_and_groups_give_the_same_program_as_the_function(self):
+        for seed, groups in ((3, "ints,floats"), (5, "none")):
+            result = self.run_script(str(seed), groups)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            only = [g for g in groups.split(",") if g != "none"]
+            self.assertEqual(result.stdout.replace("\r\n", "\n"), generate.generate(seed, only))
+
+    def test_an_unknown_group_or_too_many_arguments_is_a_one_line_error(self):
+        for args in (("3", "ints,nope"), ("3", "ints", "floats")):
+            result = self.run_script(*args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(len((result.stdout + result.stderr).splitlines()), 1, args)
+
     def test_a_seed_gives_the_same_program_in_another_process(self):
         for seed in (0, 17):
             texts = {subprocess.run([sys.executable, "-B", str(HERE / "generate.py"), str(seed)], capture_output=True,
