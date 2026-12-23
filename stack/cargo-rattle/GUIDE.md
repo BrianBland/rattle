@@ -139,7 +139,7 @@ It works on a copy in `target/rattle-try` and leaves your project alone. The rep
 compiler made code for, what stops the others (counted by cause, with one place of each and what you can do), and
 the smallest next step: the file that is nearest to building, and a function of numbers and slices that is worth
 proving first. `cargo rattle try --json` gives the same for a tool. "Builds" means that the compiler made code for
-it, not that it behaves as it does in rustc, and nothing is proved. Macros of other crates, proc macros and
+it, not that it behaves as it does in rustc, and nothing is proved. A program that you then build with no proof checks each index, sum, division and shift as it runs, as Rust's debug build does; only `cargo rattle prove` shows that none of them can fail. Macros of other crates, proc macros and
 `build.rs` are a wall: they are named, and not run. See the README for what the numbers mean.
 
 ## Test and time it

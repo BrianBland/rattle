@@ -4,7 +4,7 @@ This is a Rattle package. Rattle looks like Rust, but its contracts (`requires`,
 
 ## The loop
 
-1. `cargo rattle check` reads the code and its types, and checks no contract.
+1. `cargo rattle check` reads the code and its types, and checks no contract. `cargo rattle watch` does it at every save.
 2. `cargo rattle prove` checks every contract and proof. It prints `Proved` only when all of them hold. Read each open goal and copy the names it prints; do not guess one.
 3. `cargo rattle status` lists each function with its contract, or says that it has none. Run it last. In a library it says `unproved` even after `Proved`: only a whole program gets a verdict, so the `Proved` line of `prove` is the answer.
 

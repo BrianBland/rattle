@@ -13904,7 +13904,7 @@ This is a Rattle package. Rattle looks like Rust, but its contracts (`requires`,
 
 ## The loop
 
-1. `cargo rattle check` reads the code and its types, and checks no contract.
+1. `cargo rattle check` reads the code and its types, and checks no contract. `cargo rattle watch` does it at every save.
 2. `cargo rattle prove` checks every contract and proof. It prints `Proved` only when all of them hold. Read each open goal and copy the names it prints; do not guess one.
 3. `cargo rattle status` lists each function with its contract, or says that it has none. Run it last. In a library it says `unproved` even after `Proved`: only a whole program gets a verdict, so the `Proved` line of `prove` is the answer.
 
@@ -13939,9 +13939,9 @@ proofs/Invariants.antt the invariant of each loop
 ## The loop
 
 1. Write the code, the contract and what the contract uses.
-2. `cargo rattle check` reads the Rust half and its types in under a second. It checks no contract.
+2. `cargo rattle check` reads the Rust half and its types in under a second. It checks no contract, and its last line says so. `cargo rattle watch` does the same at every save and keeps three answers apart: `check` (the code reads), `run` and `test` (with `--run`, `--test`), and `proof`, which says `PROVED` only when `cargo rattle prove` proved these very files, and otherwise `NOT PROVED` and which functions changed.
 3. `cargo rattle prove` checks everything and takes a few seconds. For long output run `cargo rattle prove 2>&1 | head -80`. It prints `Proved` only if every contract holds, and then exits with status 0.
-4. The output names each open goal, the facts you may use, and the text to paste. Copy names from it and never guess one.
+4. The output names each open goal, the facts you may use, and the text to paste. Copy names from it and never guess one. When a tactic found values at which a goal fails, `prove` says them in one line, with your own names (`a`, `balance.old`). If the function could be run on them, the line says what it returned. Otherwise the values only fit what is known at that point: that is a hint that the code, an invariant or a `requires` is missing something, and not a counterexample, because a weak invariant gives values that the program never reaches. `--no-values` leaves the line out.
 5. For each open goal ask whether it is true from the facts printed above it. If it is false, the code, the contract or an invariant is wrong. If it is true, give the tactic a lemma, or answer that goal in `proofs/Lib.antt`.
 6. `cargo rattle status` lists each function with its contract, or `no-contract`. Run it last: a function that you meant to prove must have a contract. In a library it says `unproved` even after `Proved`, because only a whole program (`src/main.rt`) gets a verdict; there the `Proved` line of `prove` is the answer.
 
@@ -14144,7 +14144,7 @@ When a goal is left, read the facts printed above it. If it follows from them, a
 
 ## Habits from Rust that fail
 
-- `+`, `-`, `*`, `[i]` and `as` are goals that the prover checks, and nothing checks them at run time. Bounds come from `requires` or from an invariant.
+- `+`, `-`, `*`, `[i]` and `as` are goals that the prover checks. A build with no proof (`cargo rattle build` and `run`) checks each index, sum, division and shift as the program runs, as Rust's debug build does, and a proved build has none of those checks; `--unchecked` leaves them out. A run that does not panic shows nothing about other inputs: only `prove` does. Bounds come from `requires` or from an invariant.
 - Prefer `for` and `while` loops to iterator chains, closures that capture `&mut`, `dyn` and match guards, which are hard to prove anything about.
 - A struct or enum value cannot go out of scope unless it is `Copy` or marked `#[derive(Drop)]`.
 - Mark the code that you prove `#[total]`: without it nothing is promised about panics or termination.
