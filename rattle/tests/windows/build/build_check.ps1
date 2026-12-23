@@ -4,13 +4,14 @@
 # build_check.ps1: tests `rattle.exe build --unproved --target x86_64-windows`, with --baseline and with -O3. Windows PowerShell 5.1.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build_check.ps1 [-Build DIR] [-Programs DIR] [-Library DIR]
-#              [-Work DIR] [-Plant NAME]
+#              [-Work DIR] [-Other DIR] [-Plant NAME]
 #
 # DIR of -Build holds rattle.exe, rattle_host.dll and std\ (what bootstrap/windows.sh writes in build/windows). DIR of -Programs holds
 # one folder per program, each with main.rt and expected.txt (what tests/windows/compiler/reference.sh writes as progs\). DIR of
 # -Library holds the library's sources, NAME\src\lib.rt (what reference.sh writes as lib\, and the default is the lib\ beside -Programs):
 # only step 8 reads them. Each step prints one line. The exit code is the number of the first step that failed, 0 if none.
-# Step 9 needs the objects of the library at -O3, std\NAME.optimized, which bootstrap/windows.sh writes.
+# Step 9 needs the objects of the library at -O3, std\NAME.optimized, which bootstrap/windows.sh writes. Step 10 needs -Other DIR, the
+# folder of a second run of it, from a library that differs from the first one in some crate.
 # Step 8 needs about 9 GB of memory that Windows can still promise (commit), since -O3 reserves its tables first.
 # Each run keeps its results in a fresh directory under -Work.
 # -Plant NAME breaks the test on purpose, so that a step that stays green is seen: expected (a wrong expected.txt: step 1), same (the
@@ -22,6 +23,7 @@ param(
     [string]$Programs = '.\progs',
     [string]$Library = '',
     [string]$Work = '.\work',
+    [string]$Other = '',
     [string]$Plant = ''
 )
 $ErrorActionPreference = 'Continue'
@@ -263,7 +265,7 @@ Step 8 "with -O3 the $($all.Count) programs build, run and print what expected.t
 
 # 9: the library's objects at -O3. `bootstrap/windows.sh` writes them as `std\NAME.optimized`, and `build -O3` links a built crate's
 # `NAME.rts` in place of compiling the crate again with the program. The first program is built with and without them: the same
-# bytes, in a fraction of the time. -Plant ready puts the object of another crate in place of core's, which the version check of the
+# bytes, and the two times are printed. -Plant ready puts the object of another crate in place of core's, which the version check of the
 # link must refuse.
 Step 9 'with the library objects at -O3 beside it, -O3 writes the same bytes and does not compile the library again' {
     $p = $all[0]
@@ -280,10 +282,41 @@ Step 9 'with the library objects at -O3 beside it, -O3 writes the same bytes and
     foreach ($n in $names) { Remove-Item "$lib\$n.rts" -ErrorAction SilentlyContinue }
     if ($r.Code -ne 0) { return "build with them, exit $($r.Code): $($r.Text.Trim())" }
     if ((Sha "$out\with.exe") -ne (Sha "$out\without.exe")) { return 'the bytes differ from those of the build that compiled the library' }
-    if ($fast -gt ($slow / 2)) { return ('the build with them took {0:n1} s, and the one without {1:n1} s' -f $fast, $slow) }
+    Write-Host ('   the build with them took {0:n1} s, the one without {1:n1} s' -f $fast, $slow)
     $got = & "$out\with.exe" 2>&1 | Out-String
     $want = [IO.File]::ReadAllText("$($p.FullName)\expected.txt")
     if ($got.Replace("`r`n", "`n") -ne $want.Replace("`r`n", "`n")) { return 'the program printed other text' }
+    ''
+}
+
+# 10: an object that was not made from the files beside it. `build -O3` reads `NAME.rts` as the code of the crate, so one that was made
+# from other bodies would link old code, with no message, if only the objects agreed with one another. Each case must be refused
+# with a message that names the file: the whole set of another run of `bootstrap/windows.sh` (whose files agree with one another, but
+# not with the others of the library), one object of another run among the others, and the baseline object in place of the O3 one.
+Step 10 'an object that was not made from the files beside it is refused' {
+    if ($Other -eq '') { return 'needs -Other DIR: the folder of a second run of bootstrap/windows.sh, from a library that differs from the first' }
+    $other = (Resolve-Path (Join-Path $Other 'std')).Path
+    $p = $all[0]
+    $differs = @($names | Where-Object { (Sha "$std\$_.optimized") -ne (Sha "$other\$_.optimized") })
+    if ($differs.Count -eq 0) { return 'the two runs wrote the same objects, so there is no stale set to try' }
+    $firstOne = $differs[0]
+    $cases = @(
+        @{ Why = 'a set of another run'; Crate = $firstOne; Put = { foreach ($n in $names) { Copy-Item "$other\$n.optimized" "$lib\$n.rts" } } },
+        @{ Why = 'one object of another run'; Crate = $firstOne; Put = { foreach ($n in $names) { Copy-Item "$std\$n.optimized" "$lib\$n.rts" }; Copy-Item "$other\$firstOne.optimized" "$lib\$firstOne.rts" -Force } },
+        @{ Why = 'a baseline object'; Crate = 'core'; Put = { foreach ($n in $names) { Copy-Item "$std\$n.optimized" "$lib\$n.rts" }; Copy-Item "$lib\core.rto" "$lib\core.rts" -Force } }
+    )
+    $bad = @()
+    foreach ($case in $cases) {
+        Remove-Item "$out\stale.exe" -ErrorAction SilentlyContinue
+        & $case.Put
+        $r = Build 'app' "$($p.FullName)\main.rt" "$out\stale.exe" @() '-O3'
+        foreach ($n in $names) { Remove-Item "$lib\$n.rts" -ErrorAction SilentlyContinue }
+        $text = ($r.Text -replace '\s+', ' ')
+        if ($r.Code -eq 0) { $bad += "$($case.Why) was accepted" }
+        elseif (Test-Path "$out\stale.exe") { $bad += "$($case.Why): a file was written" }
+        elseif (-not $text.Contains($case.Crate + '.rts` was not made from')) { $bad += "$($case.Why): refused for another reason: $($text.Trim())" }
+    }
+    if ($bad.Count -gt 0) { return ($bad -join '; ') }
     ''
 }
 

@@ -100,7 +100,7 @@ What each option does:
 
 For `-O3`, `build` reads `NAME.rtb` in place of `NAME.rto`. `std\` has no such files, so make them once from the library's sources: `tests/windows/compiler/reference.sh` writes those as `lib\`, here `reference\lib\`.
 
-If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling that crate again with your program. `bootstrap/windows.sh` writes these objects as `std\NAME.optimized`: copy each to `lib\NAME.rts`. Without them every crate is compiled in full on each build, which took 15 s for a program of ten lines on 8 cores, and with them 1.6 s. The program has the same bytes either way.
+If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling that crate again with your program. `bootstrap/windows.sh` writes these objects as `std\NAME.optimized`: copy each to `lib\NAME.rts`, from the same run that wrote the `.rti`, `.rtc` and `.rtb` beside it. An object records the bodies that it was made from, and the build refuses one that was not made from the files beside it, with a message that names it: copy the right file, or remove it to compile that crate again with the program. It has to be an object that `windows.sh` wrote. Without them every crate is compiled in full on each build, which took 15 s for a program of ten lines on 8 cores, and with them 1.6 s. The program has the same bytes either way.
 
     $below = @{ core = @(); global = @('core'); os = @('core'); access = @('core', 'os'); heap = @('core', 'access', 'os')
         alloc = @('core', 'global'); std = @('core', 'access', 'alloc', 'global', 'heap', 'os') }

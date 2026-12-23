@@ -1168,3 +1168,5 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`workers` takes the most that the build can use, so that a small crate does not reserve the tables of every thread (#313)"}
   - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "`workers` is called with no limit on the count (#313)"}
   - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` asks for no more workers than the crates it compiles have work for (#313)"}
+  - {"path": "rattle/compiler/backend/link/versions/src/lib.rt", "change": "edited", "why": "`first_not_made_from` tells whether an object was made from the files that the build has read (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`link_optimized` refuses an `.rts` that was not made from the `.rti`, `.rtc` and `.rtb` beside it (#310)"}
