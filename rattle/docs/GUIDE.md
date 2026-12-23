@@ -11,7 +11,7 @@ The main difference is that Rattle asks for a proof wherever the type system can
 | In Rust | In Rattle |
 |---|---|
 | `Cargo.toml` | `Rattle.json`. `cargo-rattle init` in a Cargo package adds one around your files, named after the folder. It does not read `Cargo.toml`, so the edition and the dependencies are not taken over. |
-| A crate from crates.io | None can be used yet, and there is no package index. Copy the source that you need into your package, or point to a Rattle package in a folder with `cargo-rattle add --path DIR`. |
+| A crate from crates.io | None can be used yet. Packages written in Rattle can: `cargo-rattle search NAME --index https://maraca.dev/rattle-index/` looks through those of [maraca](https://maraca.dev), a registry that other people run, and `cargo-rattle add NAME` with the same `--index` takes one. For a package in a folder there is `cargo-rattle add --path DIR`. |
 | `cargo test` | `cargo-rattle test` runs only the tests of a Bazel module. In a package from `new`, `prove` proves your `#[test]` functions like all others, and nothing runs them. Call your examples from `main`, and use `run`. |
 | Overflow and a bad index panic in a debug build | Only in the Rust dialect (`#![dialect(Rust)]` at the top of the file, or a `.rs` file). In plain Rattle, which `new` writes, a build with no proof lets a sum wrap around and reads memory past the end of a vector. `prove` asks you to show that neither can happen. |
 | A panic prints `thread 'main' panicked at file:line` and exits with 101 | The program ends with `SIGILL`. In the Rust dialect the message has the file, line and column. In plain Rattle the library's panics print their text only, and `panic!` prints nothing. |
