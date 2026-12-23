@@ -127,3 +127,19 @@ Certificate (`certificate`, `extensions`, `name`, `algorithm`, `time`):
 stack/test.sh x509
 python3 -B stack/controls.py x509
 ```
+
+## Fuzzing
+
+```sh
+sh fuzz/run.sh certificate 1200
+```
+
+libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no crate).
+
+| Target | Reads | Checks, besides the absence of a panic |
+|---|---|---|
+| `certificate` | any bytes as a DER certificate | reads the same way twice, and no byte can be added or removed |
+
+**Not run under libFuzzer yet, nor linked.** Each target ran 40 seconds on inputs from a small random generator
+on Windows, without a failure; that is not coverage-guided. rustc 1.100.1 crashes with the coverage flags of
+`run.sh`; `RUSTUP_TOOLCHAIN=1.90.0` works.
