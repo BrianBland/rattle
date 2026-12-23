@@ -29,7 +29,7 @@ class Body(unittest.TestCase):
         self.assertEqual(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5)")), [])
         self.assertEqual(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5), Antigravity (gemini-4-neon)")), [])
         self.assertTrue(M.body_problems(TICKED.format("Antigravity")))
-        self.assertTrue(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5) and Antigravity")))
+        self.assertTrue(M.body_problems(TICKED.format("Antigravity (gemini) and Claude Code (claude-opus-5-5)")))
         self.assertTrue(M.body_problems(TICKED.format("<!-- e.g. Claude Opus 5.5 -->")))
 
 
@@ -60,6 +60,62 @@ class Label(unittest.TestCase):
 
     def test_without_trailers_the_line_shows_an_example(self):
         self.assertIn("Claude Code (claude-opus-5-5)", M.hint())
+
+
+def line(field):
+    return f"## LLM use\n\n- [ ] No LLM was used.\n- [x] An LLM helped. {field}\n"
+
+
+class Sentence(unittest.TestCase):
+    """People write a sentence after the label: every `Harness (model)` in it counts, wherever it stands."""
+
+    def test_the_three_texts_that_stopped_contributors_pass(self):
+        for text in (
+            "Model(s): Codex (GPT-6 Luna); it helped draft the fixture and README link. I reviewed the change and ran the checks.",
+            "Model(s): Claude Code (claude-opus-5-6) implemented, tested, timed and reviewed the change. Claude Code (claude-fable-5-2) "
+            "reviewed it. Codex (gpt-6) coordinated the work.",
+            "Model: Codex (GPT-6 Luna) and what it did: wrote the CLI handling and the tests at my request.",
+        ):
+            self.assertEqual(M.body_problems(line(text)), [], text)
+
+    def test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass(self):
+        self.assertEqual(M.body_problems(line("Model(s): and what it did: Codex (gpt-6) wrote the test")), [])
+        self.assertEqual(M.body_problems(line("Model(s): Claude Code (claude-sonnet-5-5, claude-opus-5-6) and what it did: docs")), [])
+        self.assertEqual(M.read_field("opencode (deepseek-v4.1-flash-free), Mistral Vibe (mistral-5-0-nano), Claude Code (Claude Sonnet 5.5)")[0],
+                         ["opencode (deepseek-v4.1-flash-free)", "Mistral Vibe (mistral-5-0-nano)", "Claude Code (Claude Sonnet 5.5)"])
+
+    def test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more(self):
+        found = M.read_field("I asked it to help. Then Claude Code (claude-opus-5-6) and opencode (claude-sonnet-5-6), Codex CLI (gpt-6).")[0]
+        self.assertEqual(found, ["Claude Code (claude-opus-5-6)", "opencode (claude-sonnet-5-6)", "Codex CLI (gpt-6)"])
+
+    def test_what_is_refused_stays_refused(self):
+        for text in ("Model(s): Claude and what it did: code", "Model(s): an LLM", "Model(s): ChatGPT, Claude Opus 5.5",
+                     "Model(s): and what it did: code", "Model(s):", "Model(s): Claude Code (opus)", "Model(s): Antigravity (gemini)",
+                     "Model(s): Claude Code (claude-opus-5-5), Cursor (auto)", "Model(s): gemini-4-neon (gemini-4-neon)",
+                     "Model(s): Claude Code (claude-opus-5-5), Codex (GPT)"):
+            out = M.body_problems(line(text))
+            self.assertTrue(out, text)
+            self.assertIn("An LLM helped. Model(s): ", out[-1], text)  # the line to paste comes with every refusal
+
+    def test_a_parenthesis_that_is_no_model_neither_counts_nor_fails(self):
+        for other in ("(see #12)", "(3 files)", "(x86-64)", "(adapted from anthropics/rattle#105)", "(this description)", "(version 2)",
+                      "(12)", "(a.k.a. the second one)", "(2 of 3)"):
+            for before in ("Claude Code", "the change", "tests", "it"):
+                self.assertEqual(M.read_field(f"{before} {other}"), ([], []), (before, other))
+                self.assertTrue(M.body_problems(line(f"Model(s): {before} {other}")), (before, other))
+            real = f"Model(s): Claude Code (claude-opus-5-6) wrote it {other} and Codex (gpt-6) read it {other}."
+            self.assertEqual(M.body_problems(line(real)), [], other)
+
+    def test_the_placeholder_of_the_template_is_no_declaration_and_no_problem(self):
+        self.assertEqual(M.read_field("Codex (gpt-6). Each commit carries an `Assisted-by: Harness (model)` trailer."), (["Codex (gpt-6)"], []))
+        self.assertTrue(M.body_problems(line("Model(s): and what it did: code. The commit has `Assisted-by: Harness (model)`.")))
+
+    def test_models_are_told_from_other_words_by_their_shape(self):
+        for yes in ("claude-opus-5-6", "Claude Sonnet 5.5", "GPT-6 Luna", "gpt-6.2-sol", "deepseek-v4.1-flash-free", "gemini-4-neon-medium",
+                    "mistral-5-0-nano", "subq-savant-1.4-free", "gpt-4o", "o3-mini", "claude-3-5-sonnet"):
+            self.assertTrue(M.model_shape(yes), yes)
+        for no in ("x86-64", "3 files", "see #12", "opus", "gemini", "auto", "4.0", "version 2", "a/b#1", "arm64", "utf-8", "2 of 3"):
+            self.assertFalse(M.model_shape(no), no)
 
 
 class Commits(unittest.TestCase):

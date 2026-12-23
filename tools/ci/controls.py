@@ -587,7 +587,8 @@ CONTROLS = [
     # --- model_declaration.py: the label of the field and the line that a refusal shows
     # only the label `Model(s):` is read, so a box with `Model:` is taken for one that is not ticked
     (".github/scripts/model_declaration.py", 'Models?(?:\\(s\\))?\\s*\\**\\s*:', 'Model\\(s\\)\\s*\\**\\s*:',
-     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read")),
+     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read",
+                                         "test_the_three_texts_that_stopped_contributors_pass")),
     # a label in capitals is not read
     (".github/scripts/model_declaration.py", "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\", re.I)",
      "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\")",
@@ -597,8 +598,29 @@ CONTROLS = [
      'named = EXAMPLE.split(" or ")[0]', "test_model_declaration",
      ("test_a_ticked_box_with_no_label_is_refused_and_shows_the_line", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy")),
     # a declaration that is refused does not come with the line to write
-    (".github/scripts/model_declaration.py", "    return found + ([hint(models)] if found else [])", "    return found",
-     "test_model_declaration", "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy"),
+    (".github/scripts/model_declaration.py", '        return [f"PR description: {p}" for p in bad] + [hint(models)]', '        return [f"PR description: {p}" for p in bad]',
+     "test_model_declaration", "test_what_is_refused_stays_refused"),
+    # only what stands before the words 'and what it did' is read, so a sentence with the declaration after them is refused
+    ('.github/scripts/model_declaration.py', '    field = m.group(1)[label.end():].strip()\n', '    field = re.split(r"\\band what it did\\b", m.group(1)[label.end():], maxsplit=1, flags=re.I)[0].strip()\n',
+     "test_model_declaration", "test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass"),
+    # a parenthesis that is no model (x86-64, 3 files, see #12) counts as one
+    ('.github/scripts/model_declaration.py', '    if tokens[0].lower() in NOT_MODEL or not (re.fullmatch(r"[A-Za-z]{3,}", tokens[0]) or re.fullmatch(r"o\\d+", tokens[0])):\n        return False\n', '',
+     "test_model_declaration", ('test_a_parenthesis_that_is_no_model_neither_counts_nor_fails', 'test_models_are_told_from_other_words_by_their_shape')),
+    # a model with no version in a parenthesis, like `Cursor (auto)`, is passed over and not refused
+    ('.github/scripts/model_declaration.py', '        if not models and harness[0].isupper() and', '        if False and',
+     "test_model_declaration", ("test_ticked_needs_every_declaration_exact", "test_what_is_refused_stays_refused")),
+    # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
+    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
+     "test_model_declaration", ('test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more', 'test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass')),
+    # a sentence with no declaration in it is taken for one
+    ('.github/scripts/model_declaration.py', '    if not found:\n        why =', '    if False:\n        why =',
+     "test_model_declaration", ("test_a_parenthesis_that_is_no_model_neither_counts_nor_fails", "test_every_form_of_the_label_is_read",
+                                         "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem",
+                                         "test_the_refusal_shows_the_models_of_the_commits_ready_to_copy", "test_ticked_needs_every_declaration_exact",
+                                         "test_what_is_refused_stays_refused")),
+    # the placeholder `Assisted-by: Harness (model)` of the template is read as a declaration that has no version
+    (".github/scripts/model_declaration.py", ' or (harness.lower(), m.group(1).strip().lower()) == ("harness", "model"):', ':',
+     "test_model_declaration", "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
