@@ -51,7 +51,7 @@ CONTROLS = [
      "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
     (WF, "|| github.event_name == 'pull_request' && format('edit-{0}', github.run_id)", '',
      "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
-    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]", "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]", "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]",
      "test_workflow_rules", 'test_a_job_that_runs_when_another_was_skipped_still_needs_the_plan_to_have_run'),
     (WF, "    name: ${{ github.event.action == 'edited' && github.event.changes.base == null && 'ci-edit' || 'ci-ok' }}", '    name: ci-ok',
      "test_workflow_rules", 'test_the_gate_is_not_made_by_an_edit_of_the_text_and_is_red_for_a_base_that_is_not_the_default'),
@@ -289,11 +289,11 @@ CONTROLS = [
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     # Red tests hide the proofs.
-    (WF, "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
-     "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
+     '    needs: [plan, rattle-select, rattle-compiler, rattle-stamp, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # A shard has the same limit as every other, and the proofs that take hours are killed at two.
-    (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     (WF, '--kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"', '--kind proofs --index "$INDEX" --root .',
@@ -385,13 +385,13 @@ CONTROLS = [
      "test_workflow_rules", "test_a_checkout_that_keeps_the_token_is_refused"),
     # --- ci.yml
     # ci-ok stops reporting when a job failed.
-    (WF, "    if: ${{ always() }}\n    needs: [plan, stage1-repo", "    needs: [plan, stage1-repo",
+    (WF, "    if: ${{ always() && (github.event.action != 'edited' || github.event.changes.base != null) }}\n    needs: [plan, stage1-repo", "    needs: [plan, stage1-repo",
      "test_plan", "test_ci_ok_runs_even_when_a_job_failed_or_was_cancelled"),
     # ci-ok forgets a job.
     (WF, ", landing, macos]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5", ", landing]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5",
      "test_plan", "test_ci_ok_waits_for_every_other_job"),
     # The shards start after a failure in stage 1.
-    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "    if: ${{ !cancelled() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "test_plan", "test_stage_two_does_not_start_after_a_failure_in_stage_one"),
     # The planner is taken from the change itself.
@@ -410,8 +410,8 @@ CONTROLS = [
      "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
      "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
     # The long gate runs on every pull request.
-    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
-     "    if: ${{ !cancelled() && !failure() && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+     "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
      "test_plan", "test_the_landing_gate_runs_only_in_the_merge_queue"),
     # --- the repository checks that the old planted-bug list covered (they still run, and are still tested)
     # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
@@ -484,7 +484,7 @@ CONTROLS = [
      "test_bazel_select", ("test_the_matrix_has_at_least_one_entry_per_kind", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
     (CI + "bazel_select.py", "that is the answer, not a skipped job)\")\n        return 0", "that is the answer, not a skipped job)\")\n        return 1",
      "test_bazel_select", ("test_an_empty_shard_says_so_and_succeeds_without_calling_bazel", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
-    (WF, "    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}", "    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.outputs.proofs != '' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}', '    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.outputs.proofs != \'\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "test_workflow_rules", "test_neither_rattle_job_waits_for_the_other_kind_to_have_targets"),
     # The plan and the gate use one commit of the tools; a push to main in between must not split them.
     (WF, "          ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n", "          ref: ${{ github.event.pull_request.base.ref || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n",
@@ -572,7 +572,7 @@ CONTROLS = [
     (CI + "bazel_select.py", "                    candidates = set(verdicts) | set(reach.built_not_tested(plan, ws))", "                    candidates = set(mine)",
      "test_bazel_select", "test_select_asks_the_graph_and_hands_the_heavy_ones_on"),
     # The tests of a pull request keep a limit of 120 minutes whatever select wrote.
-    (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
+    (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # --- the compiler of main is found by the stamp of the base's trees, and nothing else is taken
