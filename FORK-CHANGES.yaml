@@ -1141,3 +1141,5 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Calls.antt", "change": "edited", "why": "answers for call_pointer, whose loop keeps the site well formed"}
   - {"path": "rattle/compiler/typeck/proofs/Answers/Checker/Forms.antt", "change": "edited", "why": "answer for the expected-type hint of a call that has a closure"}
   - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Calls.antt", "change": "edited", "why": "the loop invariant of call_pointer"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Patterns/Constants.antt", "change": "edited", "why": "answer for the loop of has_written_part"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Patterns/Constants.antt", "change": "edited", "why": "the loop invariants of has_written_part"}

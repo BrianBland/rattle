@@ -73,6 +73,7 @@ impl<'a> Walk<'a> {
     /// A pattern compares field by field, so rustc refuses such a constant, and a derived `==` on the whole is no help.
     fn has_written_part(&mut self, ty: Ty) -> bool
         requires known { IsReady self.old × HasTy self.old ty }
+        ensures keeps { Keeps self.old self.new }
     {
         let (mut walk, mut seen) = (Preorder::new(ty), Seen::new());
         while let Some(part) = walk.next() {

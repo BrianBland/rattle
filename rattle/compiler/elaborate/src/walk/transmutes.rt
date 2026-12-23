@@ -10,7 +10,7 @@
 //! any name, so changing those is left alone.
 
 ghost {
-  from Rattle.elaborate.specs.Internal.Walking use HasExpr, IsReady, Keeps
+  from Rattle.elaborate.specs.Internal.Walking use HasExpr, HasTy, IsReady, Keeps
 };
 ghost { from Rattle.typeck.specs.Ids use Column, HasRun };
 
@@ -41,7 +41,10 @@ impl<'a> Walk<'a> {
 
     /// Whether both are function pointers, and an argument or the result is another type that is not
     /// passed alike by every name.
-    fn passes_differently(&mut self, from: Ty, to: Ty) -> bool {
+    fn passes_differently(&mut self, from: Ty, to: Ty) -> bool
+        requires known { IsReady self.old × HasTy self.old from × HasTy self.old to }
+        ensures { Keeps self.old self.new }
+    {
         if !matches!(self.cx.types.head(from), Head::Function { .. })
             || !matches!(self.cx.types.head(to), Head::Function { .. })
         {
@@ -64,12 +67,16 @@ impl<'a> Walk<'a> {
         false
     }
 
-    fn differs_in_form(&self, left: Ty, right: Ty) -> bool {
+    fn differs_in_form(&self, left: Ty, right: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now left × HasTy self.now right }
+    {
         left != right && (self.has_own_form(left) || self.has_own_form(right))
     }
 
     /// Whether a type is passed by rules of its own, and not as a number or an address.
-    fn has_own_form(&self, ty: Ty) -> bool {
+    fn has_own_form(&self, ty: Ty) -> bool
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
         ty != self.cx.types.unit()
             && !matches!(
                 self.cx.types.head(ty),
