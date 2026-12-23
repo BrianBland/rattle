@@ -6,6 +6,7 @@
 use core::marker::Model;
 
 /// Reverses the order of the 64 bits.
+#[total]
 fn reverse_bits(mut x: u64) -> u64
     ensures { result ≡ specs.reverse64 x }
 {
@@ -16,6 +17,7 @@ fn reverse_bits(mut x: u64) -> u64
 }
 
 /// The low 64 bits of the carry-less product of `x` and `y`.
+#[total]
 fn clmul_low(x: u64, y: u64) -> u64
     ensures { result ≡ specs.clm_low x y }
 {
@@ -35,6 +37,7 @@ fn clmul_low(x: u64, y: u64) -> u64
 }
 
 /// The carry-less product of two 64-bit values as (low 64 bits, high 64 bits).
+#[total]
 fn clmul(x: u64, y: u64) -> (u64, u64)
     ensures { result ≡ (specs.clm_low x y, specs.clm_high x y) }
 {
@@ -45,6 +48,7 @@ fn clmul(x: u64, y: u64) -> (u64, u64)
 }
 
 /// `x * y` in GF(2^128), both as (low word, high word), bit `i` being the coefficient of `x^i`.
+#[total]
 fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2]
     ensures { result ≡ specs.words_of_block (specs.mulh (specs.block_of_words x) (specs.block_of_words y)) }
 {
@@ -64,6 +68,7 @@ fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2]
 }
 
 /// A block as the two words of `mul`.
+#[total]
 fn load(block: &[u8; 16]) -> [u64; 2]
     ensures { (result ≡ specs.words_of_block (specs.be_num block.now)) × (specs.be_num block.now < 2 ^ 128) }
 {
@@ -75,6 +80,7 @@ fn load(block: &[u8; 16]) -> [u64; 2]
 }
 
 /// The inverse of `load`.
+#[total]
 fn store(words: [u64; 2]) -> [u8; 16]
     ensures { result ≡ specs.be_bytes 16 (specs.block_of_words words) }
 {
@@ -99,6 +105,7 @@ impl Model for GHash {
 
 impl GHash {
     /// A new hash with `H` (the block that is the encryption of zeros under the AES key).
+    #[total]
     pub fn new(h: &[u8; 16]) -> GHash
         ensures { (result ≡ (specs.be_num h.now, 0)) × (specs.be_num h.now < 2 ^ 128) }
     {
@@ -106,6 +113,7 @@ impl GHash {
     }
 
     /// `Y = (Y ^ block) * H`.
+    #[total]
     pub fn update_block(&mut self, block: &[u8; 16])
         ensures { self.new ≡ (self.old.0, specs.ghash_step self.old.0 self.old.1 (specs.be_num block.now)) }
     {
@@ -115,6 +123,7 @@ impl GHash {
 
     /// All of `data`, the last block padded with zeros if it is short. GCM pads the additional data
     /// and the ciphertext each on its own (SP 800-38D section 7.1), so this is called once for each.
+    #[total]
     pub fn update_padded(&mut self, data: &[u8])
         ensures {
             self.new ≡ (self.old.0, specs.ghash_run self.old.0 self.old.1 (data.now ++ specs.zero_pad data.now)
@@ -137,6 +146,7 @@ impl GHash {
 
     /// The last block, the two lengths in bits as 64-bit big-endian numbers, additional data first,
     /// and the hash. The lengths are in bytes here and must be below 2^61.
+    #[total]
     pub fn finish(mut self, aad_len: u64, text_len: u64) -> [u8; 16]
         requires { (aad_len < 2 ^ 61) × (text_len < 2 ^ 61) }
         ensures {
@@ -155,6 +165,7 @@ impl GHash {
 }
 
 /// GHASH of the additional data and the ciphertext, as the tag of GCM has it (SP 800-38D section 7.1, step 4).
+#[total]
 pub fn ghash_of(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16]
     requires { (length aad.now < 2 ^ 61) × (length ciphertext.now < 2 ^ 61) }
     ensures { result ≡ specs.ghash h.now aad.now ciphertext.now }
