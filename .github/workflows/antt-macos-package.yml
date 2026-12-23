@@ -83,10 +83,13 @@ jobs:
         run: python3 .package-tools/.github/scripts/antt_macos_package.py patch antt "$INPUT_VERSION+${INPUT_COMMIT:0:12}"
       # The same build twice, one after the other in the same folders (the paths that a program remembers are then the same),
       # to see whether the same bytes come out. The first build is the one that ships.
+      # mimalloc, the allocator, writes the time of its build into the program (`__DATE__`, `__TIME__`). SOURCE_DATE_EPOCH makes that the
+      # time of the commit, and without it 84 bytes of `antt` differed.
       - name: Build, first time
         working-directory: antt
         run: |
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/src --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          export SOURCE_DATE_EPOCH="$epoch"
           cargo build --release --locked -p antt -p antt-core
           mkdir -p "$RUNNER_TEMP/build1" && cp target/release/antt target/release/antt-core "$RUNNER_TEMP/build1/"
       - name: Build, second time
@@ -94,6 +97,7 @@ jobs:
         run: |
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/src --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
           rm -rf target
+          export SOURCE_DATE_EPOCH="$epoch"
           cargo build --release --locked -p antt -p antt-core
           mkdir -p "$RUNNER_TEMP/build2" && cp target/release/antt target/release/antt-core "$RUNNER_TEMP/build2/"
       - name: Are the two builds the same bytes
