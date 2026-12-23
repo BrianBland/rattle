@@ -649,14 +649,17 @@ class Packer(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_a_step_of_a_crate_that_is_not_proved_is_refused(self):
-        def not_proved():
-            query = self.root / "aquery.json"
-            data = json.loads(query.read_text())
-            data["actions"][0]["arguments"].append("--lossy-casts")
-            query.write_text(json.dumps(data))
-        done, out = self.pack(before=not_proved)
-        self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("holds only the results of proved crates", done.stderr)
+        for word in ("--lossy-casts", "--checks", "--unproved"):
+            with self.subTest(word):
+                def not_proved():
+                    query = self.root / "aquery.json"
+                    data = json.loads(query.read_text())
+                    data["actions"][0]["arguments"].append(word)
+                    query.write_text(json.dumps(data))
+                done, out = self.pack(before=not_proved)
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("holds only the results of proved crates", done.stderr)
+                self.assertIn(word, done.stderr)
 
     def test_a_recipe_without_a_crate_of_the_library_is_refused(self):
         done, out = self.pack(leave_out="heap")
