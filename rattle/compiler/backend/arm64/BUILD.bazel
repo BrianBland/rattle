@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-load("//bazel:rules.bzl", "rattle_library")
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "arm64_macos",
@@ -20,4 +20,10 @@ rattle_library(
         "//compiler/mir",
         "//library/std",
     ],
+)
+
+rattle_test(
+    name = "arm64_ops_run",
+    crate = ":arm64_macos",
+    proved = False,
 )
