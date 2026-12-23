@@ -95,7 +95,7 @@ CONTROLS = [
      "test_unread", "test_what_every_rule_reads_stays_read_but_the_readmes_of_the_bootstrap_folder"),
     (CI + "unread.py", "    if not known(build_text):\n", "    if build_text is None:\n",
      "test_unread", ("test_anything_in_doubt_is_read", "test_a_glob_that_is_not_a_list_of_strings_is_in_doubt",
-                     "test_what_computes_a_name_leaves_the_file_in_doubt")),
+                     "test_a_glob_that_may_return_folders_is_in_doubt", "test_what_computes_a_name_leaves_the_file_in_doubt")),
     (CI + "unread.py", "any(_matches(a or b, name) for a, b in STRING.findall(build_text))", "any((a or b) == name for a, b in STRING.findall(build_text))",
      "test_unread", ("test_a_file_it_names_or_globs_is_read", "test_a_folder_named_as_a_source_reads_what_is_in_it",
                      "test_a_glob_of_plain_strings_is_judged_by_its_patterns", "test_a_label_written_with_a_colon_in_the_root_build_file_reads_the_file",
@@ -670,7 +670,14 @@ CONTROLS = [
     # A glob that is not a list of strings is taken for known.
     ('tools/ci/unread.py', 'all(GLOB_ARGUMENT.fullmatch(a) for a in args)', 'True',
      'test_unread', ('test_a_glob_that_is_not_a_list_of_strings_is_in_doubt',
+                       'test_a_glob_that_may_return_folders_is_in_doubt',
                        'test_anything_in_doubt_is_read')),
+    # A glob that also returns folders is judged by its patterns alone.
+    ('tools/ci/unread.py', '|include|exclude|allow_empty)*")', '|\\d|include|exclude_directories|exclude|allow_empty)*")',
+     'test_unread', 'test_a_glob_that_may_return_folders_is_in_doubt'),
+    # A file named BUILD below the top is not searched for labels.
+    ('tools/ci/unread.py', '"BUILD", "*/BUILD"):', '"BUILD"):',
+     'test_unread', 'test_a_label_in_a_file_named_just_build_is_read'),
     # Arithmetic, macros and comprehensions are taken for plain names.
     ('tools/ci/unread.py', 'if code is None or DOUBT.search(code) or ', 'if code is None or ',
      'test_unread', ('test_anything_in_doubt_is_read',
