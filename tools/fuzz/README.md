@@ -36,10 +36,15 @@ message at the same line. It does not compare the column.
 
 ## What the programs have
 
-Integers from 8 to 64 bits, with the wrapping, checked, saturating and overflowing methods, bit operations, shifts and `as`;
+Integers from 8 to 128 bits, with the wrapping, checked, saturating and overflowing methods, bit operations, shifts and `as`;
 `if`, `match` (ranges, `|`, guards), `for`, `while`, `loop` with a value, labeled `break` and `continue`, `return`; arrays,
-`Vec`, structs, enums, and calls that pass structs by value and by `&mut`. About one seed in five may panic.
+`Vec`, structs, enums, and calls that pass structs by value and by `&mut`. Closures that capture a variable or one field of a
+struct, by value or by reference. Iterator chains over arrays and `Vec`s, whose closures count when they run. About one seed in
+five may panic.
 
-Not yet: traits, closures, generics, floats, 128-bit and pointer-sized integers, references kept in variables, `String`,
+`zip` comes before any closure with an effect, since Rattle's may take one item more than Rust's
+([THREAT_MODEL_DETAILS.md](../../rattle/docs/THREAT_MODEL_DETAILS.md)).
+
+Not yet: traits, generics, floats, pointer-sized integers (except as an index), references kept in variables, `String`,
 slices, heap types other than `Vec`, `Drop`, threads. Nothing shrinks a failing program, and Rattle's interpreter is not
 compared.

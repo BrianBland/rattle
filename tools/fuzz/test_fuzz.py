@@ -46,6 +46,22 @@ class Generate(unittest.TestCase):
                      ".push(", ".iter_mut()", "return ", "break 'l", "continue 'l", ".unwrap()"):
             self.assertIn(part, text)
 
+    def test_the_programs_together_use_closures_iterator_chains_and_128_bit_integers(self):
+        text = "".join(generate.generate(seed) for seed in range(150))
+        for part in ("u128", "i128", "move |", "move || {", "= |x", ".iter().copied()", ".rev()", ".zip(", ".map(", ".filter(",
+                     ".inspect(", ".take(", ".skip(", ".take_while(", ".skip_while(", ".step_by(", ".chain(", ".enumerate()",
+                     ".flat_map(", ".filter_map(", ".map_while(", ".scan(", ".fold(", ".count()", ".last()", ".max()",
+                     ".min()", ".max_by_key(", ".min_by_key(", ".nth(", ".find(", ".position(", ".any(", ".all(",
+                     ".reduce(", ".sum::<u64>()"):
+            self.assertIn(part, text)
+
+    def test_zip_comes_before_any_closure_with_an_effect(self):
+        for seed in range(150):
+            for line in generate.generate(seed).splitlines():
+                if ".zip(" in line:
+                    before = line[:line.index(".zip(")]
+                    self.assertNotRegex(before, r"\.(map|inspect)\(")
+
     @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
     def test_rustc_accepts_the_programs_and_they_end(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
