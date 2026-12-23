@@ -77,7 +77,7 @@ INTERFACE_DIFFERENCES = {
         ("", "use crate::vec::Vec;", "temp_dir builds a buffer"),
         ("", "use crate::os::windows::env::buffers::next_size;", "temp_dir's buffer grows by `next_size`, which ends"),
         ("", "use crate::os::windows::kernel32::GetTempPathW;", "temp_dir calls GetTempPathW"),
-        ("", "use crate::os::windows::wide::from_wide_lossy;", "temp_dir turns UTF-16 into UTF-8"),
+        ("", "use crate::os::windows::wide::from_wide;", "temp_dir turns UTF-16 into UTF-8"),
         ("use crate::fs;", "", "home_dir no longer reads /etc/passwd"),
         ("use crate::os::linux;", "", "home_dir no longer asks getuid"),
         ("#[partial]", "", "listed_home is gone with /etc/passwd"),
