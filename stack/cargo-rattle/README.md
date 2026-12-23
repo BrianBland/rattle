@@ -24,6 +24,7 @@ $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that 
 $ cargo rattle vendor [PATH]     # copy every dependency's source into the repo, as cargo vendor does
 $ cargo rattle tree -p NAME      # in a workspace: one member (also --workspace, --exclude)
 $ cargo rattle bench [FILTER]    # time the programs in benches/, as cargo bench and criterion do
+$ cargo rattle fmt [PATH..]       # lay out the source with rattle_format, as cargo fmt does (--check, --stdin)
 $ cargo rattle fuzz list|run|tmin   # feed the programs in fuzz/fuzz_targets/ generated inputs, as cargo fuzz does
 $ cargo rattle publish [FOLDER] # check a package against the index's rules; print its entry
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
@@ -1147,6 +1148,40 @@ sha256 = "988fe8..."                    # optional
   `override set` (use the file) and `run` (use `which`). `link` makes a symbolic link, which
   Windows allows only in developer mode or to an administrator.
 
+## Format
+
+`cargo rattle fmt` lays out the `.rt` and `.rs` files of a package with `rattle_format`, as `cargo fmt` does for Rust:
+
+```console
+$ cargo rattle fmt                 # every source file of the package, in place
+$ cargo rattle fmt src/main.rt     # only these files, or the files below these folders
+$ cargo rattle fmt --check         # change nothing; print the files that would change; exit 1 if there is one
+$ cargo rattle fmt --stdin         # text in on standard input, formatted text out (for an editor)
+```
+
+- **Which files.** With no path: `src/`, `tests/`, `examples/` and `benches/` of each crate in `Rattle.json`, and no other package, so
+  not `vendor/` and not `target/`. With a path: that file (whatever its name), or the files below that folder, without a folder
+  named `target`, `vendor` or `.git`. A link that leads out of the package (out of the folder, for a folder that you name) is not
+  followed: it is named, and nothing is read or written through it. A link inside the package is followed, stays a link, and its
+  file is formatted once.
+- **Where `rattle_format` is.** Beside `rattle` in the compiler package, found as for `build` (`--compiler`, `$RATTLE_COMPILER`, a
+  toolchain, and so on). In a checkout of this repository, where `bazel build //tools/format/cli:rattle_format` puts it
+  (`rattle/bazel-bin/tools/format/cli`). The packages of preview 1 and 2 do not have it, and `fmt` then says so and changes nothing.
+- **Line ends are kept.** `rattle_format` gives a CRLF file mixed line ends, so it is never given one: `fmt` gives it the text with LF and
+  puts the carriage returns back. A file that is CRLF throughout stays so, and a file that is LF throughout stays so. A file whose line
+  ends are mixed (or that has a carriage return that ends no line) is not formatted: it is left as it is, named with a count of each kind,
+  and the exit status is 1. Make its line ends alike, and it is formatted.
+- **A file is never cut short.** The new text is written beside the file and moved over it, with the file's mode, so a file is the old
+  one or the new one. A file that was changed by someone else while it was formatted is left alone, and named.
+- **A file that does not parse** is left byte for byte, and the message names the file and the line (`error: src/main.rt: line 3:
+  syntax error (...)`). The other files are still formatted, and the exit status is 1.
+- **`--check`** lists, one on each line on standard output, the files that would change, and exits with 1 if there is one (or if a
+  file cannot be formatted). **`--stdin`** takes no file: it prints the formatted text and nothing else; if the text cannot be
+  formatted it prints nothing, names `<stdin>` and the line, and exits with 1; with `--check` it prints nothing and exits with 1
+  if the text would change.
+- The formatter is not proved to keep a program's meaning on every input as the compiler's own checks are, see
+  [its README](../../rattle/tools/format/README.md#big-ideas) for what is proved and what is only tested.
+
 ## Fuzzing
 
 ```console
@@ -1233,6 +1268,8 @@ $ python3 -m unittest discover -s tests -v
 `tests/test_test_command.py` covers `test`: the targets it picks, the filter, `--no-run`,
 the summary line and the exit statuses, against a fake `run_bazel` that records its
 calls (no test starts Bazel or the compiler).
+`tests/test_fmt.py` covers `fmt` with a stand-in for `rattle_format`: which files, `--check`, `--stdin`, line ends, a file that does not parse, links, an
+interrupted write and where the formatter is found. With $RATTLE_FORMAT_FOLDER set to a folder that holds a real `rattle_format`, its last class runs the real one.
 `tests/test_build.py` covers `new`, `init`, `build`, `run`, `check` and `clean`: the three files of a new package,
 the names it refuses, the finding of the compiler, the command line of each step (Linux's and Windows's), the
 order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with spaces, commas and non-ASCII
