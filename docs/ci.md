@@ -134,6 +134,33 @@ and the summary then names it; it is not counted as passed. On a pull request, a
 summary as `NOT RUN here`. The ways not taken: `--remote_download_minimal` (there is no remote), a capped `--disk_cache` (it holds
 the same outputs once more), and `cargo rattle prove` without Bazel (not a path the repository has yet).
 
+### Measured on GitHub runners
+
+Night run 51218570719 (23 December 2026, on the branch of the first pull request, with a compiler of an earlier run) and `ci.yml` by
+hand on the same branch (run 51223177244, everything selected):
+
+| What | Time | Disk |
+|---|---|---|
+| the compiler built from the tree (`rattle-compiler`) | 34 min (a cold cache: 48 min in the night) | |
+| `select --all` (all three workspaces, one without a lock file) | 2 min | |
+| tests, a shard of 552 targets (the night: 8 shards) | 44 to 61 min; one shard 140 min | 11 to 27 GB written |
+| tests, a shard of 156 targets (`ci.yml`: 16 shards) | 20 to 33 min | 11 GB |
+| proofs of `rattle`, a shard of about 103 targets (3 shards) | 72, 134, 146 min | 55, 74, 79 GB written; 28 GB left of 108 |
+| proofs of `stack/http` and `stack/crypto` (2 shards, built, not tested) | 12 min each | |
+| Lean: x86; ptx, arm64 and win | 6 min; 1 min each | |
+
+A runner of this plan had a disk of 145 GB with 89 GB free at the start and 108 GB after the cleaning, not the 14 GB of the
+documentation, so a shard runs in one call and `bazel clean` between packages was never needed. The estimate that these numbers
+replace was 211 minutes for a test shard (it is now about 50) and 231 for a proof shard (it is now 72 to 146). The two red tests of
+that night, `//compiler/backend/tests:steps_test` and `//compiler/cli/tests/recursion:rattle_test`, were red on `main` itself.
+
+A whole night is about 900 runner minutes (without the compiler job). The first night took 13 shards at once and 2 hours
+30 minutes on the clock; the plan has 20 jobs at once, so a pull request that was opened meanwhile waited for slots. So the
+night now takes at most 8 (`max-parallel: 4` for tests and for proofs, shards of 90 minutes: about two hours on the clock), and
+it looks first: the job `changed` asks `lanes.py busy` whether a pull request that changes `rattle/` or `antt/` has a run that is
+queued or going, and if so the night does not start, says so in its summary, and the next night (or a start by hand) asks again.
+The cron time (02:23 UTC) was chosen for the same reason.
+
 ## Renewing the seed
 
 The seed in `tools/ci/compiler.json` is one release asset of this repository. It is renewed by a pull request that a code owner
@@ -161,6 +188,20 @@ What the nightly run does not check (and where it is checked) is in the summary 
 The steps that every job repeated are composite actions in `.github/actions/`: `setup` (Python, the pinned Rust toolchain,
 the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
 release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
+
+## Which tools judge a pull request, and what may not be skipped
+
+The planner, the gate and the Bazel tools are taken from the tip of the branch the pull request aims at (`base.ref`), not from
+`base.sha` of the event: that is the tip when the pull request was opened, and a pull request that is a day old would be judged
+by tools without everything that was merged since (pull request 191 ran with the plan of before the Bazel jobs, and all of its
+`rattle-*` jobs were skipped, though it changed 66 files of the compiler). The changed files are the diff to the first parent
+of the merge commit that GitHub checks out.
+
+A change under `rattle/compiler`, `rattle/library`, `rattle/bazel`, `rattle/bootstrap`, `rattle/reference` or `rattle/bootstrap.sh`
+requires the job `rattle-compiler`: the compiler is built from the change, and the tests and proofs use that one. `ci-ok` is red
+when that job was skipped, and red when targets that the change reaches did not fit the shards (`rattle-select` says how many):
+it never says yes to a check that did not run. With the measured times the shards of a pull request (45 minutes, 16 of each
+kind) hold everything.
 
 ## What `ci-ok` does not check
 

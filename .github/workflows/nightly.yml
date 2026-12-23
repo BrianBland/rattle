@@ -30,7 +30,7 @@ jobs:
       actions: read
       contents: read
     outputs:
-      changed: ${{ steps.ask.outputs.changed }}
+      changed: ${{ steps.busy.outputs.busy == 'true' && 'false' || steps.ask.outputs.changed }}
       pinned: ${{ steps.pin.outputs.pinned }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +50,17 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      # The plan has 20 jobs at once and a night takes up to 8 of them (max-parallel below): when a pull request that touches
+      # rattle/ or antt/ is running, the night waits for another one (the next night asks again, since no green run is
+      # for this commit).
+      - id: busy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          said=$(python3 -B tools/ci/lanes.py busy --repo "$REPO" --workflow ci.yml --prefix rattle/ --prefix antt/ --github-output "$GITHUB_OUTPUT")
+          echo "$said"
+          case "$said" in busy=true*) echo "**The night did not start**: $said. Start it again later." >> "$GITHUB_STEP_SUMMARY";; esac
       - id: pin
         run: |
           if python3 -B tools/ci/compiler.py status; then
@@ -104,7 +115,7 @@ jobs:
           TOOLS: ${{ steps.bazel.outputs.tools }}
         run: |
           mkdir -p "$RUNNER_TEMP/shards"
-          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . --all --budget 14400 --max-shards 10 --out "$RUNNER_TEMP/shards" \
+          python3 -B "$TOOLS/tools/ci/bazel_select.py" select --root . --all --budget 5400 --max-shards 10 --out "$RUNNER_TEMP/shards" \
             --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -123,6 +134,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.select.outputs.tests) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,6 +168,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.select.outputs.proofs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

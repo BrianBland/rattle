@@ -118,6 +118,39 @@ class Report(unittest.TestCase):
         self.assertIn(L.LABEL, f.calls[0])
 
 
+class Busy(unittest.TestCase):
+    """A night by hand does not take the slots of a pull request that touches the compiler."""
+
+    def run_with(self, runs, files):
+        def fake(cmd, **kw):
+            url = cmd[2]
+            if "/actions/workflows/" in url:
+                status = url.split("status=")[1].split("&")[0]
+                return types.SimpleNamespace(returncode=0, stdout=json.dumps(runs.get(status, [])), stderr="")
+            number = url.split("/pulls/")[1].split("/")[0]
+            return types.SimpleNamespace(returncode=0, stdout="\n".join(files.get(int(number), [])) + "\n", stderr="")
+        return L.busy("o/r", "ci.yml", ["rattle/", "antt/"], runner=fake)
+
+    def test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait(self):
+        self.assertEqual(self.run_with({"in_progress": [[191]]}, {191: ["rattle/compiler/a.rt", "docs/x.md"]}), [191])
+
+    def test_a_queued_run_counts_too(self):
+        self.assertEqual(self.run_with({"queued": [[7]]}, {7: ["antt/crates/a.rs"]}), [7])
+
+    def test_a_pull_request_that_touches_only_other_things_does_not(self):
+        self.assertEqual(self.run_with({"in_progress": [[5]]}, {5: ["docs/ci.md", "stack/http/a.rs"]}), [])
+
+    def test_a_run_of_a_fork_names_no_pull_request_and_counts(self):
+        self.assertEqual(self.run_with({"in_progress": [[]]}, {}), [0])
+
+    def test_nothing_running_is_not_busy(self):
+        self.assertEqual(self.run_with({}, {}), [])
+
+    def test_a_question_that_github_cannot_answer_is_not_busy(self):
+        down = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="boom")  # noqa: E731
+        self.assertEqual(L.busy("o/r", "ci.yml", ["rattle/"], runner=down), [])
+
+
 class Workflows(unittest.TestCase):
     """The jobs that call lanes.py report only for main, and count a lane that ran out of time as red."""
     ROOT = Path(__file__).resolve().parents[2]
@@ -149,6 +182,14 @@ class Workflows(unittest.TestCase):
         job = text[text.index("\n  report:\n"):]
         self.assertIn('if [ "$state" = red ]; then exit 1; fi', job)
         self.assertLess(job.index("lanes.py report"), job.index('if [ "$state" = red ]; then exit 1; fi'))
+
+    def test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots(self):
+        text = self.nightly()
+        self.assertIn("tools/ci/lanes.py busy", text)
+        self.assertIn("steps.busy.outputs.busy == 'true' && 'false' || steps.ask.outputs.changed", text)
+        for name in ("tests", "proofs"):
+            job = text[text.index(f"\n  {name}:\n"):]
+            self.assertIn("max-parallel: 4", job[:job.index("steps:")], name)
 
     def test_the_shards_of_the_night_run_whenever_their_targets_were_selected(self):
         text = self.nightly()

@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """plan.py: a change selects what it can break, and when unsure, everything."""
+import json
 import re
 import sys
 import tempfile
@@ -203,10 +204,12 @@ class Workflow(unittest.TestCase):
 
     def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
-        self.assertIn("github.event.pull_request.base.sha", plan_job)
+        self.assertIn("github.event.pull_request.base.ref", plan_job)
         self.assertIn('python3 -B "$DIR/tools/ci/plan.py"', plan_job)
         block = self.text[self.text.index("\n  ci-ok:\n"):]
-        self.assertIn("github.event.pull_request.base.sha", block)
+        self.assertIn("github.event.pull_request.base.ref", block)
+        # base.sha is the tip of the base branch when the pull request was opened: tools from there are stale
+        self.assertNotIn("pull_request.base.sha", self.text.replace("MG_BASE", ""))
 
     def test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so(self):
         import os
@@ -256,17 +259,31 @@ class Rattle(unittest.TestCase):
         self.assertIn("NOT RUN", P.render_summary(p))
 
     def test_with_a_compiler_pinned_the_three_jobs_are_required(self):
-        p = P.build(["rattle/library/core/src/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        p = P.build(["rattle/tests/language/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
         for job in ("rattle-select", "rattle-tests", "rattle-proofs"):
             self.assertIn(job, p["required"])
         self.assertNotIn("rattle-compiler", p["required"])
         self.assertEqual(p["not_run"], [])
 
-    def test_only_a_change_to_the_compiler_needs_a_compiler_built_from_the_change(self):
+    def test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change(self):
         for path, built in (("rattle/compiler/elaborate/a.rt", True), ("rattle/bootstrap/steps.sh", True), ("rattle/bootstrap.sh", True),
-                            ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", False), ("rattle/tests/x/a.rt", False)):
+                            ("rattle/reference/a.antt", True), ("rattle/library/core/a.rt", True), ("rattle/library/std/src/a.rt", True),
+                            ("rattle/bazel/rules.bzl", True), ("rattle/tests/x/a.rt", False)):
             p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
             self.assertEqual("rattle-compiler" in p["required"], built, path)
+
+    def test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip(self):
+        """The rule of issue 23: nothing under these folders is green while its compiler was not built."""
+        import gate
+        for path in ("rattle/compiler/cli/a.rt", "rattle/library/std/src/a.rt", "rattle/bazel/rules.bzl", "rattle/bootstrap/steps.sh"):
+            p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+            self.assertIn("rattle-compiler", p["required"], path)
+            results = {j: "success" for j in p["required"]}
+            n = {j: {"result": r, "outputs": {}} for j, r in results.items()}
+            n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            self.assertEqual(gate.judge(n), [], path)
+            n["rattle-compiler"]["result"] = "skipped"
+            self.assertTrue(any("rattle-compiler" in t for t in gate.judge(n)), path)
 
     def test_a_change_that_reaches_no_bazel_package_requires_none_of_them(self):
         p = P.build(["docs/a.md"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)

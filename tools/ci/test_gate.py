@@ -41,6 +41,15 @@ class Gate(unittest.TestCase):
         n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
         self.assertNotIn("Not checked", G.render(n, []))
 
+    def test_targets_that_did_not_fit_the_shards_make_it_red(self):
+        n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
+        n["rattle-select"] = {"result": "success", "outputs": {"not_run": "1694"}}
+        problems = G.judge(n)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("1694", problems[0])
+        n["rattle-select"]["outputs"]["not_run"] = "0"
+        self.assertEqual(G.judge(n), [])
+
     def test_all_required_jobs_passing_is_green(self):
         self.assertEqual(G.judge(needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})), [])
 

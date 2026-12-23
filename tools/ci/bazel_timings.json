@@ -1,8 +1,8 @@
 {
- "about": "Seconds that one Bazel target takes on a 4-CPU, 16 GB runner. Measured in a container of that size on the tree of 57318d650 with the pinned seed: 80 tests of shard 1 in 31 min (23 s each), 20 proofs of proofs shard 1 in 44.6 min (134 s each), every target passed. bazel_select.py cuts shards of even time with these; a package prefix under 'packages' overrides the default. See docs/ci.md.",
+ "about": "Seconds that one Bazel target takes on a GitHub runner (4 CPUs, 16 GB), from night run 51218570719 of 23 December 2026: 4,415 tests in 8 shards took 44 to 61 minutes each (about 6 s a test; shard 7 ran 140), 308 proofs of `rattle` in 3 shards took 72, 134 and 146 minutes (about 70 s a proof); the 75 targets of the stack workspaces took 12 minutes each in 2 shards. bazel_select.py cuts shards of even time with these; a package prefix under 'packages' overrides the default. See docs/ci.md.",
  "defaults": {
-  "tests": 23,
-  "proofs": 135
+  "tests": 6,
+  "proofs": 70
  },
  "packages": {}
 }

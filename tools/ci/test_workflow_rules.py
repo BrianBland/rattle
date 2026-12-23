@@ -175,6 +175,15 @@ class Actions(unittest.TestCase):
         for d in used:
             self.assertTrue((ROOT / d / "action.yml").is_file(), d)
 
+    def test_the_proofs_of_a_pull_request_run_even_when_its_tests_failed(self):
+        """Red tests must not hide the proofs: both are red in ci-ok, and the author wants both answers."""
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        if "rattle-proofs:" not in text:
+            self.skipTest("this tree has no Bazel jobs")
+        job = text[text.index("\n  rattle-proofs:\n"):]
+        head = job[:job.index("steps:")]
+        self.assertIn("""contains(fromJSON('["success", "failure"]'), needs.rattle-tests.result)""", head)
+
     def test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise(self):
         """Every job of ci.yml checks the change out at the workspace root; `subject/` exists nowhere."""
         path = ROOT / ".github/actions/bazel/action.yml"
@@ -191,8 +200,8 @@ class Actions(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         if "bazel_select.py" not in text:
             self.skipTest("this tree has no Bazel jobs")
-        self.assertIn('if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', text)
-        self.assertNotIn('--base "$BASE" --head HEAD --budget', text)
+        self.assertIn('if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi', text)
+        self.assertNotIn("pull_request.base.sha }}\n          TOOLS", text)
 
     def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
         """actions/cache makes the path a part of the version of an entry: another path is always a miss."""

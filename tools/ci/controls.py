@@ -165,23 +165,35 @@ CONTROLS = [
     # Brackets are not counted.
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
+    # Red tests hide the proofs.
+    (WF, """contains(fromJSON('["success", "failure"]'), needs.rattle-tests.result)""", "needs.rattle-tests.result == 'success'",
+     "test_workflow_rules", "test_the_proofs_of_a_pull_request_run_even_when_its_tests_failed"),
     # The bazel action looks for the tree where no job has it.
     (".github/actions/bazel/action.yml", "    default: .\n  artifact:", "    default: subject\n  artifact:",
      "test_workflow_rules", "test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise"),
     # A run started by hand has no base and still passes one.
-    (".github/workflows/ci.yml", 'if [ -n "$BASE" ]; then range=(--base "$BASE" --head HEAD); else range=(--all); fi', 'range=(--base "$BASE" --head HEAD)',
+    (".github/workflows/ci.yml", 'if [ "$EVENT" = pull_request ]; then range=(--base "$(git rev-parse HEAD^1)" --head HEAD); else range=(--all); fi', 'range=(--base "$(git rev-parse HEAD^1)" --head HEAD)',
      "test_workflow_rules", "test_a_run_of_ci_started_by_hand_selects_everything_because_it_has_no_base"),
     # A build that proves nothing.
     (CI + "bazel_select.py", 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going"]', 'BUILD_FLAGS = ["--define", "checked=off", "--keep_going", "--nobuild"]',
      "test_bazel_select", "test_the_build_of_a_library_workspace_really_builds"),
     # The shards of the night are skipped with their compiler.
-    (".github/workflows/nightly.yml", "    needs: select\n    if: ${{ !cancelled() && needs.select.result == 'success' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
-     "    needs: select\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
+    (".github/workflows/nightly.yml", "    needs: select\n    if: ${{ !cancelled() && needs.select.result == 'success' }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
+     "    needs: select\n    runs-on: ubuntu-latest\n    timeout-minutes: 350\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.tests) }}",
      "test_lanes", "test_the_shards_of_the_night_run_whenever_their_targets_were_selected"),
     # Only the first level of a stack workspace is left out.
     (CI + "plan.py", 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/(http|crypto)/)")', 'LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")',
      "test_plan", ("test_every_file_of_a_stack_workspace_that_reach_py_says_reaches_a_proof_is_named_as_left_out",
                    "test_a_change_that_reaches_every_proof_but_selects_no_job_says_so")),
+    # The night takes every slot of the plan.
+    (".github/workflows/nightly.yml", "      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}", "      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}",
+     "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots"),
+    # The night does not look at the pull requests.
+    (".github/workflows/nightly.yml", "changed: ${{ steps.busy.outputs.busy == 'true' && 'false' || steps.ask.outputs.changed }}", "changed: ${{ steps.ask.outputs.changed }}",
+     "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots"),
+    # A pull request that touches rattle/ is not counted.
+    (CI + "lanes.py", "if code == 0 and any(name.startswith(tuple(prefixes)) for name in out.split()):", "if False:",
+     "test_lanes", ("test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait", "test_a_queued_run_counts_too")),
     # A night that tested nothing is green, and a red night leaves its run green.
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
      "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
@@ -240,11 +252,11 @@ CONTROLS = [
      "    if: ${{ !cancelled() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "test_plan", "test_stage_two_does_not_start_after_a_failure_in_stage_one"),
     # The planner is taken from the change itself.
-    (WF, "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n",
+    (WF, "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n",
      "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n",
      "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
     # The gate is taken from the change itself.
-    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
      "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
      "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
     # The fallback is taken even when the base has the tools: the change judges itself.
@@ -324,12 +336,23 @@ CONTROLS = [
     # ... or not required and not said: a green run that hides what it did not check.
     (CI + "plan.py", '    if b["run"] and not b["enabled"]:', "    if False:",
      "test_plan", "test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so"),
+    # A skipped compiler job is fine for ci-ok.
+    (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
+     "test_plan", "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip"),
+    # A change to the library or to Bazel's rules is judged by an old compiler.
+    (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|',
+     "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",
+                  "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip")),
     # A change to the compiler is judged by an old compiler.
     (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compilerx/|',
-     "test_plan", "test_only_a_change_to_the_compiler_needs_a_compiler_built_from_the_change"),
+     "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",
+                  "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip")),
     # The Lean models are never required.
     (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
      "test_plan", "test_a_model_change_requires_the_lean_job"),
+    # --- gate.py: what did not fit is not green
+    (CI + "gate.py", '    if str(left).strip().isdigit() and int(left) > 0:', '    if False:',
+     "test_gate", "test_targets_that_did_not_fit_the_shards_make_it_red"),
     # --- gate.py: ci-ok says what was not checked
     (CI + "gate.py", "    for text in not_run(needs):", "    for text in []:",
      "test_gate", "test_a_green_run_still_says_what_it_did_not_check"),

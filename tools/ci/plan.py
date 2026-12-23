@@ -60,7 +60,7 @@ RATTLE_DOCS = re.compile(r"^rattle/(docs/|[^/]*\.md$|LICENSE|NOTICE)")
 # about an hour and a half): the newest one that `main` built would be too old to judge it. A change to antt/ is not here
 # on purpose: it also changes the executable, but an hour and a half for every antt change is too much; the nightly run
 # rebuilds the compiler from main and says if antt broke it (docs/ci.md, "The compiler").
-COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|bootstrap/|reference/|bootstrap\.sh$)")
+COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|bootstrap/|reference/|bootstrap\.sh$)")
 
 
 def load_graph(antt_dir):
