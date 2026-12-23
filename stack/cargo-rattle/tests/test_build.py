@@ -472,6 +472,33 @@ class Build(Base):
         self.assertIn("--unchecked", built[1])
         self.assertIn("-O3", built[1])
 
+    def test_an_unchecked_build_never_says_that_it_checks(self):
+        folder = self.project()
+        for again in ("built", "not built again"):
+            with self.subTest(again):
+                code, _, err = self.build(folder, "--unchecked")
+                self.assertEqual(code, 0, err)
+                self.assertIn(cargo_rattle.UNCHECKED_NOTE, err)
+                self.assertNotIn(cargo_rattle.PLAIN_DIALECT_NOTE, err)
+        self.assertEqual(len(self.fake.commands("build")), 1)
+
+    def test_the_steps_of_a_library_check_as_build_does(self):
+        folder = self.work / "l"
+        write(folder / "src/lib.rt", "pub fn a(x: &[u8], i: usize) -> u8 { x[i] }\n")
+        write(folder / "Rattle.json", json.dumps({"name": "l", "version": "0.1.0",
+                                                  "crates": {"l": {"path": ".", "deps": ["std"]}}}))
+        for options, checks in (((), True), (("--unchecked",), False)):
+            self.fake.calls.clear()
+            code, _, err = self.build(folder, *options)
+            self.assertEqual(code, 0, err)
+            for step in ("interface", "bodies"):
+                (command,) = self.fake.commands(step)
+                with self.subTest(step, options=options):
+                    self.assertEqual("--checks" in command, checks)
+                    self.assertEqual(command[command.index("--lossy-casts") + 1], "l")
+                    if checks:
+                        self.assertEqual(command[command.index("--checks") + 1], "l")
+
     def test_a_package_in_the_rust_dialect_gets_no_note_about_plain_rattle(self):
         folder = self.project()
         main = folder / "src/main.rs" if (folder / "src/main.rs").exists() else folder / "src/main.rt"
