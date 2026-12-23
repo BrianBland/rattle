@@ -227,26 +227,18 @@ mod sys {
         errno == ENOMEM
     }
 
-    /// Memory of the module cannot be given back, so a range that was released is kept here and handed out again, cleared, to the next request of the same size.
-    /// Without it a run that opens several sessions one after another would use up the module's memory with their tables.
-    static FREED: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+    /// The module's memory cannot be given back to the host, so a reservation is a block of the system allocator (page-aligned, cleared): when it is released the allocator keeps it and hands it out again.
+    /// Without that a run that opens several sessions one after another would use up the module's memory with their tables.
+    fn layout(len: usize) -> Result<std::alloc::Layout, i32> {
+        std::alloc::Layout::from_size_align(len.div_ceil(PAGE).max(1) * PAGE, PAGE)
+            .map_err(|_| ENOMEM)
+    }
 
     pub(super) fn reserve(len: usize, _accessible: bool) -> Result<*mut u8, i32> {
-        let pages = len.div_ceil(PAGE);
-        {
-            let mut freed = FREED.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(at) = freed.iter().position(|&(_, l)| l == pages * PAGE) {
-                let (start, _) = freed.swap_remove(at);
-                // SAFETY: the range was reserved by this module, was released by its last user and is not used by anybody else.
-                unsafe { core::ptr::write_bytes(start as *mut u8, 0, pages * PAGE) };
-                return Ok(start as *mut u8);
-            }
-        }
-        let old = core::arch::wasm32::memory_grow::<0>(pages);
-        if old == usize::MAX {
-            return Err(ENOMEM);
-        }
-        Ok((old * PAGE) as *mut u8)
+        let layout = layout(len)?;
+        // SAFETY: the layout has a size above 0.
+        let p = unsafe { std::alloc::GlobalAlloc::alloc_zeroed(&std::alloc::System, layout) };
+        if p.is_null() { Err(ENOMEM) } else { Ok(p) }
     }
 
     /// # Safety
@@ -258,10 +250,10 @@ mod sys {
     /// # Safety
     /// As for the other systems; the pages stay with the module.
     pub(super) unsafe fn release(p: *mut u8, len: usize) {
-        FREED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((p as usize, len.div_ceil(PAGE) * PAGE));
+        if let Ok(layout) = layout(len) {
+            // SAFETY: the range is a whole reservation of this length, made by `reserve` above.
+            unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, p, layout) };
+        }
     }
 
     pub(super) fn page_size() -> usize {

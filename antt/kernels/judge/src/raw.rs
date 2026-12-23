@@ -73,20 +73,15 @@ mod libc {
         pub rlim_max: u64,
     }
 
-    /// Memory of the module cannot be given back, so a range that was released is kept here and handed out again, cleared, to the next request of the same size.
-    /// Without it a run that opens several sessions one after another would use up the module's memory with their tables.
-    static FREED: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-    fn take(bytes: usize) -> Option<*mut c_void> {
-        let mut freed = FREED.lock().unwrap_or_else(|e| e.into_inner());
-        let at = freed.iter().position(|&(_, len)| len == bytes)?;
-        let (start, _) = freed.swap_remove(at);
-        // SAFETY: the range was mapped by this module, was given back by its last user and is not used by anybody else.
-        unsafe { std::ptr::write_bytes(start as *mut u8, 0, bytes) };
-        Some(std::ptr::without_provenance_mut(start))
+    /// The module's memory cannot be given back to the host, so a mapping is a block of the system allocator (page-aligned, cleared): when it is released the allocator keeps it and hands it out again.
+    /// Without that a run that opens several sessions one after another would use up the module's memory with their tables.
+    fn layout(bytes: usize) -> std::alloc::Layout {
+        // 65536 is a power of two, and a size that is too large for it is refused by the caller's check below.
+        std::alloc::Layout::from_size_align(bytes.max(1), 65536)
+            .unwrap_or_else(|_| std::process::abort())
     }
 
-    /// A new mapping, wherever the module's memory ends; none at a given address.
+    /// A new mapping from the allocator; none at a given address.
     pub unsafe fn mmap(
         at: *mut c_void,
         bytes: usize,
@@ -95,24 +90,18 @@ mod libc {
         _: c_int,
         _: i64,
     ) -> *mut c_void {
-        if !at.is_null() {
+        if !at.is_null() || bytes > isize::MAX as usize - 65536 {
             return MAP_FAILED;
         }
-        if let Some(p) = take(bytes) {
-            return p;
-        }
-        let old = core::arch::wasm32::memory_grow::<0>(bytes.div_ceil(65536));
-        if old == usize::MAX {
-            return MAP_FAILED;
-        }
-        std::ptr::without_provenance_mut(old * 65536)
+        // SAFETY: the layout has a size above 0.
+        let p =
+            unsafe { std::alloc::GlobalAlloc::alloc_zeroed(&std::alloc::System, layout(bytes)) };
+        if p.is_null() { MAP_FAILED } else { p.cast() }
     }
 
     pub unsafe fn munmap(at: *mut c_void, bytes: usize) -> c_int {
-        FREED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((at as usize, bytes));
+        // SAFETY: the caller gives back a whole mapping of this size, made by `mmap` above.
+        unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, at.cast(), layout(bytes)) };
         0
     }
 
