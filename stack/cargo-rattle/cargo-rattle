@@ -8582,7 +8582,7 @@ def read_releases():
                 raise ValueError("an entry has no usable version, tag and artifacts: %s"
                                  % q(release, 80))
             releases.append(release)
-    except (ValueError, AttributeError, UnicodeDecodeError) as e:
+    except (ValueError, AttributeError, UnicodeDecodeError, RecursionError) as e:
         raise Refusal("releases-invalid", "%s is not a usable list of releases: %s"
                       % (q(url, 80), e)) from None
     return sorted(releases, key=lambda r: _release_key(r["version"]), reverse=True)
@@ -8611,8 +8611,10 @@ def _release_download(release, system):
               and (a.get("os"), a.get("arch")) == system]
     tag = release["tag"]
     if not chosen:
-        have = sorted({"%s %s" % (a.get("os"), a.get("arch")) for a in release["artifacts"]
-                       if type(a) is dict and a.get("product") == "rattle"})
+        word = re.compile(r"[a-z0-9_]{1,16}")  # what the list says is printed only if it is a word
+        have = sorted({"%s %s" % (a["os"], a["arch"]) for a in release["artifacts"]
+                       if type(a) is dict and a.get("product") == "rattle"
+                       and all(type(a.get(k)) is str and word.fullmatch(a[k]) for k in ("os", "arch"))})
         more = ""
         if system[0] == "macos":
             more = (" The proof checker AnTT runs on a Mac with Apple silicon: %s/install/. The "
@@ -8663,16 +8665,34 @@ def _unmet_needs(needs, system):
     return lacking
 
 
+def _installed_is_the_release(name):
+    """A toolchain of this name is there. It counts as the published release only if this
+    command installed it from that release; one from an archive or a link may be anything."""
+    folder = toolchain_folder(name)
+    if folder.is_symlink():
+        came = "a linked folder"
+    else:
+        installed_sha256(folder)  # refuses a damaged record
+        record = read_json(folder / TOOLCHAIN_RECORD)
+        if record.get("version") == name and type(record.get("tag")) is str:
+            return
+        came = "an archive"
+    die("the toolchain %s is installed already, from %s and not from the published release; "
+        "--force replaces it" % (name, came))
+
+
 def install_published(spec, force):
     """Install the published version that `spec` names. Returns its name."""
     version = spec[1:] if spec[:1] == "v" else spec
     if spec != "latest" and _PUBLISHED_VERSION.fullmatch(version) \
             and os.path.lexists(toolchain_folder(version)) and not force:
+        _installed_is_the_release(version)
         print("cargo rattle: the toolchain %s is installed (unchanged)" % version)
         return version
     release = pick_release(read_releases(), spec)
     name = release["version"]
     if os.path.lexists(toolchain_folder(name)) and not force:
+        _installed_is_the_release(name)
         print("cargo rattle: the toolchain %s is installed (unchanged)" % name)
         return name
     system = _release_system()
@@ -8726,7 +8746,8 @@ def _list_available(_args):
     if not releases:
         print("no release is published yet")
     for number, release in enumerate(releases):
-        marks = [release.get("date") if type(release.get("date")) is str else "-"]
+        date = release.get("date")
+        marks = [date if type(date) is str and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else "-"]
         if release.get("preview") is True:
             marks.append("preview")
         if number == 0:
@@ -8757,6 +8778,11 @@ def cmd_toolchain_install(args):
                 and (sha256 is None or installed_sha256(folder) == sha256):
             print("cargo rattle: the toolchain %s is installed (unchanged)" % name)
             return
+        if sha256 is not None and os.path.lexists(folder) and not args.force:
+            have = installed_sha256(folder)
+            die("the toolchain %s is installed already, %s, and %s wants the sha256 %s; "
+                "--force replaces it" % (name, "linked, so it has none" if have is None
+                                         else "with the sha256 " + have, path, sha256))
         if source is None:  # a version that the project published
             if not _PUBLISHED_VERSION.fullmatch(name):
                 die("%s names the toolchain %s and no url to install it from; only a "

@@ -377,6 +377,27 @@ class Refused(Case):
         self.assertEqual(self.server.log, [])
         self.assertEqual(self.left_over(), [])
 
+    def test_a_list_nested_too_deep_is_refused_plainly(self):
+        self.server.files["/releases.json"] = b"[" * 200_000 + b"]" * 200_000
+        err = self.tc("install", "latest", code=1)
+        self.assertIn("not a usable list", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_what_the_list_says_is_not_printed_as_it_comes(self):
+        evil = "\x1b[31m2026-12-23"
+        self.publish("0.1.0-preview.2", more=[
+            {"product": "rattle", "os": "\x1b]0;x\x07", "arch": "x86_64"}])
+        listed = json.loads(self.server.files["/releases.json"])
+        listed["releases"][0]["date"] = evil
+        self.server.files["/releases.json"] = json.dumps(listed).encode()
+        out = self.tc("list", "--available")
+        self.assertNotIn("\x1b", out)
+        self.assertIn("0.1.0-preview.2  -", out)
+        self.system = ("macos", "aarch64")
+        err = self.tc("install", "0.1.0-preview.2", code=1)
+        self.assertNotIn("\x1b", err)
+        self.assertIn("It has: linux x86_64 (", err)
+
     def test_a_server_that_answers_with_an_error_or_nonsense(self):
         self.assertIn("answered 404", self.tc("install", "latest", code=1))
         bad = (b"not json", b"{}", b'{"schema": 2, "releases": []}', b"[1]",
@@ -469,6 +490,65 @@ class Pin(Case):
         self.pin('[toolchain]\nchannel = "0.1.0-preview.2"\nsha256 = "%s"\n' % sha)
         self.assertIn("installed the toolchain", self.tc("install"))
         self.assertEqual(self.tc("show").split()[0], "0.1.0-preview.2")
+
+
+class NotTheRelease(Case):
+    """A toolchain of the name is there, but not from the release: that is not "unchanged"."""
+
+    def a_toolchain_from_an_archive(self, version="0.1.0-preview.2", entries=FILES):
+        path = self.base / "mine.tar.xz"
+        path.write_bytes(tar_xz(entries))
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.tc("install", version, str(path), "--sha256", sha)
+        return sha
+
+    def test_a_pin_that_the_installed_toolchain_does_not_match_is_an_error(self):
+        self.publish("0.1.0-preview.2")
+        self.tc("install", "0.1.0-preview.2")
+        other = tar_xz(list(FILES) + [("b", b"B", 0o644)])  # the release is published again
+        self.publish("0.1.0-preview.2", other)
+        sha = hashlib.sha256(other).hexdigest()
+        (self.work / "rattle-toolchain.toml").write_text(
+            '[toolchain]\nchannel = "0.1.0-preview.2"\nsha256 = "%s"\n' % sha)
+        err = self.tc("install", code=1)
+        self.assertIn("installed already", err)
+        self.assertIn("--force replaces it", err)
+        self.assertIn("installed the toolchain", self.tc("install", "--force"))
+        self.assertEqual(self.tc("show").split()[0], "0.1.0-preview.2")
+
+    def test_a_pin_and_an_archive_with_another_sha256_is_an_error_too(self):
+        self.publish("0.1.0-preview.2")
+        self.a_toolchain_from_an_archive(entries=list(FILES) + [("x", b"x", 0o644)])
+        sha = json.loads(self.server.files["/releases.json"])["releases"][0]["artifacts"][0]["sha256"]
+        (self.work / "rattle-toolchain.toml").write_text(
+            '[toolchain]\nchannel = "0.1.0-preview.2"\nsha256 = "%s"\n' % sha)
+        self.assertIn("--force replaces it", self.tc("install", code=1))
+        self.assertEqual(self.server.downloads(), [])
+
+    def test_install_and_update_do_not_call_an_archive_the_release(self):
+        self.publish("0.1.0-preview.2")
+        self.a_toolchain_from_an_archive()
+        for argv in (("install", "0.1.0-preview.2"), ("install", "latest"), ("update",)):
+            with self.subTest(argv=argv):
+                err = self.tc(*argv, code=1)
+                self.assertIn("from an archive and not from the published release", err)
+                self.assertIn("--force replaces it", err)
+        self.assertEqual(self.server.downloads(), [])
+        self.assertIn("installed the toolchain", self.tc("install", "0.1.0-preview.2", "--force"))
+        self.assertIn("(unchanged)", self.tc("install", "0.1.0-preview.2"))
+
+    def test_install_does_not_call_a_linked_folder_the_release(self):
+        self.publish("0.1.0-preview.2")
+        built = self.base / "built"
+        (built / "std").mkdir(parents=True)
+        for file, data, bits in FILES:
+            (built / file).write_bytes(data)
+            os.chmod(built / file, bits)
+        try:
+            self.tc("link", "0.1.0-preview.2", str(built))
+        except AssertionError:
+            self.skipTest("this account may not make symbolic links")
+        self.assertIn("a linked folder", self.tc("install", "0.1.0-preview.2", code=1))
 
 
 class Together(Case):
