@@ -88,6 +88,7 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "rattle/docs/language", "-p", "test_*.py"])
     add("tests-ci", "scripts", "unit tests of the CI tools", PY + ["-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py"])
     add("tests-tasks", "scripts", "unit tests of the task bot", PY + ["-m", "unittest", "discover", "-s", "tools/tasks", "-p", "test_*.py"])
+    add("tests-bench", "scripts", "unit tests of the benchmark scripts", PY + ["-m", "unittest", "discover", "-s", "tools/bench", "-p", "test_*.py"])
     add("tests-partners", "scripts", "unit tests of the partner check", PY + ["-m", "unittest", "discover", "-s", "tools/partners", "-p", "test_*.py"])
     add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
     return s
