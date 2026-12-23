@@ -336,3 +336,42 @@ fn a_write_that_goes_through_ends_the_rewriting() {
     db.execute("BEGIN", &[]).unwrap();
     db.execute("ROLLBACK", &[]).unwrap();
 }
+
+/// If a power cut keeps the rename and loses the file's bytes (what `save`'s
+/// flush of the file rules out, but a disk that lies about a flush does not),
+/// the file is cut short or has zeros in it. `open` must refuse such a file and
+/// never read other tables from it.
+#[test]
+fn a_file_that_is_cut_short_or_has_zeros_in_it_is_refused() {
+    let dir = std::env::temp_dir().join(format!("db-torn-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.db");
+    let mut db = Database::open(&path).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER, y TEXT)", &[]).unwrap();
+    for n in 0..5 {
+        db.execute("INSERT INTO a VALUES (?, ?)", &[Value::Int(n), Value::Text(format!("row {n}"))]).unwrap();
+    }
+    let whole = std::fs::read(&path).unwrap();
+    let tables = crate::file::decode(&whole).unwrap();
+    let refused = |bytes: &[u8], what: String| match crate::file::decode(bytes) {
+        Err(_) => {}
+        Ok(read) => assert!(bytes == whole.as_slice() || read == tables, "{what}: read other tables"),
+    };
+    for len in 0..whole.len() {
+        let result = crate::file::decode(&whole[..len]);
+        assert!(result.is_err(), "cut to {len} bytes was read");
+    }
+    for from in 0..whole.len() {
+        for run in [1, 2, 8, 64] {
+            let mut torn = whole.clone();
+            let to = (from + run).min(torn.len());
+            torn[from..to].fill(0);
+            if torn != whole {
+                assert!(crate::file::decode(&torn).is_err(), "zeros at {from}..{to} were read");
+            }
+            refused(&torn, format!("zeros at {from}..{to}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

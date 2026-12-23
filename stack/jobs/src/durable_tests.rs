@@ -706,3 +706,48 @@ fn a_kill_loses_no_job_that_was_added() {
         }
     }
 }
+
+/// A crash can tear a `done` or `failed` record as well as an enqueue, and a mark
+/// is short, so every other byte of it is within reach. Whichever of its bytes
+/// are zero, `open` reads the record whole or cuts it and reports the cut. The
+/// queue then takes a new record, and a later `open` reads that one too.
+#[test]
+fn a_last_mark_record_with_any_bytes_zero_is_cut_or_whole() {
+    let dir = tempdir("torn-mark");
+    let path = dir.join("queue.log");
+    let before = [enqueue_record(1, 3, "a", b"1"), enqueue_record(2, 3, "b", b"2")].concat();
+    for tag in [2u8, 3] {
+        let last = mark_record(tag, 1);
+        let nonzero: Vec<usize> = (0..last.len()).filter(|&at| last[at] != 0).collect();
+        let n = nonzero.len();
+        let mut tried = 0;
+        for mask in 0u32..(1 << n) {
+            let zeroed = mask.count_ones() as usize;
+            // The choices that zero at most two of its bytes, or all but two.
+            if zeroed > 2 && n - zeroed > 2 {
+                continue;
+            }
+            tried += 1;
+            let mut torn = last.clone();
+            for (k, &at) in nonzero.iter().enumerate() {
+                if mask >> k & 1 == 1 {
+                    torn[at] = 0;
+                }
+            }
+            let what = format!("tag {tag}, zeroed {mask:b} of {n}");
+            std::fs::write(&path, [before.as_slice(), &torn].concat()).unwrap();
+            let mut q = open(&path).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let whole = mask == 0;
+            // `done` takes job 1 away. `failed` leaves it pending, with one failure of three.
+            let pending = if whole && tag == 2 { 1 } else { 2 };
+            assert_eq!(q.pending(), pending, "{what}");
+            assert_eq!(q.cut_bytes(), if whole { 0 } else { torn.len() as u64 }, "{what}");
+            q.enqueue("c", b"3", 1).unwrap();
+            drop(q);
+            let q = open(&path).unwrap_or_else(|e| panic!("{what}, after a new record: {e}"));
+            assert_eq!(q.pending(), pending + 1, "{what}, after a new record");
+            assert_eq!(q.cut_bytes(), 0, "{what}, after a new record");
+        }
+        assert!(tried > 100, "only {tried} choices");
+    }
+}
