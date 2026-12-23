@@ -7,7 +7,7 @@
 //! outlives its parent. Rust's own `std` prints the same lines.
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 /// The handles that this program has open, as Windows counts them: a second program asks.
@@ -124,12 +124,16 @@ fn main() {
     println!("not a folder: {}", kind(&child().arg("--exit").arg("0").current_dir(work.join("plain.txt")).spawn()));
 
     // How a program ended.
-    // (`cmd` gives the child's code whole. The child of this program is not used for it: `process::exit` of Rattle's `std`
-    // keeps only the low 8 bits on Windows too, which is a matter of the child, not of `Command`.)
     for code in [0, 3, 255, 256, -1, 1000] {
         let status = Command::new("cmd").args(["/c", "exit", &code.to_string()]).status().unwrap();
         println!("exit {code}: success={} code={:?} | {status}", status.success(), status.code());
     }
+    // `process::exit` gives Windows the whole code, so a program can end with the code of its own child.
+    for code in [0, 255, 256, -1, 1000, i32::MIN] {
+        let status = child().args(["--exit", &code.to_string()]).status().unwrap();
+        println!("own exit {code}: success={} code={:?} | {status}", status.success(), status.code());
+    }
+    println!("exit code of main: {:?} {:?}", ExitCode::SUCCESS, ExitCode::from(7));
 
     // The environment and the folder.
     let output = child().args(["--env", "RATTLE_TEST_A"]).env("RATTLE_TEST_A", "one two").output().unwrap();

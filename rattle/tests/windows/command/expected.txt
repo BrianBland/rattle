@@ -16,6 +16,13 @@ exit 255: success=false code=Some(255) | exit code: 255
 exit 256: success=false code=Some(256) | exit code: 256
 exit -1: success=false code=Some(-1) | exit code: 0xffffffff
 exit 1000: success=false code=Some(1000) | exit code: 1000
+own exit 0: success=true code=Some(0) | exit code: 0
+own exit 255: success=false code=Some(255) | exit code: 255
+own exit 256: success=false code=Some(256) | exit code: 256
+own exit -1: success=false code=Some(-1) | exit code: 0xffffffff
+own exit 1000: success=false code=Some(1000) | exit code: 1000
+own exit -2147483648: success=false code=Some(-2147483648) | exit code: 0x80000000
+exit code of main: ExitCode(ExitCode(0)) ExitCode(ExitCode(7))
 env set: Some("one two")<lf>
 env removed: None<lf>
 env_clear: Some("kept")<lf> Some(0)

@@ -26,11 +26,15 @@ PAIRS = {
     "settings": ("net/dns/settings.rt", "net/dns/settings.windows.rt"),
     "signal": ("signal.rt", "signal.windows.rt"),
     "control": ("fs/control.rt", "fs/control.windows.rt"),
+    "process": ("process.rt", "process.windows.rt"),
 }
 
 # What the interfaces of a pair may differ in: (pair, a line of the original, its line in the twin, the reason).
 # An empty twin line means the line is gone. Lines that are only comments are not part of an interface.
 INTERFACE_DIFFERENCES = {
+    "process": [
+        ("", "use crate::os::windows::streams;", "`exit` keeps all 32 bits of the code"),
+    ],
     "control": [
         ("use crate::fs::{AsPath, File, Metadata, OpenOptions, Permissions};",
          "use crate::fs::{AsPath, File, Metadata, OpenOptions, Permissions, metadata};", "copy asks the size of the target"),
