@@ -8,6 +8,7 @@
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, rounds_of, round_key, sbox, shift_rows, xor_bytes
+from native.Bits use test_bit
 from native.Bool use eqb, ltb
 from native.List use get_or, length, set, take
 from std.Bool use Bool, cond, false, true
@@ -202,3 +203,24 @@ psr q = psr_from q 8
 -- The lane that lane j takes its bit from: in each block of 16, column c of row r from column (c + r) mod 4.
 abbrev pub sr_src : ℕ → ℕ
 sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j % 4) % 4) + j % 4
+
+-- ---- transpose8 (src/aes.rs): the word as an 8 by 8 bit matrix, bit 8 m + b swapped with bit 8 b + m, in three steps.
+
+abbrev pub tr_step : ℕ → ℕ → ℕ → ℕ
+tr_step x s m =
+    let t : ℕ = bit_and (bit_xor x (x / 2 ^ s)) m in
+    bit_xor (bit_xor x t) (t * 2 ^ s % 2 ^ 64)
+
+abbrev pub tr8 : ℕ → ℕ
+tr8 x = tr_step (tr_step (tr_step x 7 0x00aa00aa00aa00aa) 14 0x0000cccc0000cccc) 28 0x00000000f0f0f0f0
+
+-- The place that bit i comes from.
+abbrev pub tr_src : ℕ → ℕ
+tr_src i = 8 * (i % 8) + i / 8
+
+-- ---- to_planes, from_planes (src/aes.rs)
+
+-- Bit b of byte j of the list, for the bytes below lim, and false above.
+abbrev pub want : (bytes : List ℕ) (b j lim : ℕ) → Bool
+want bytes b j lim = cond (ltb j lim) (test_bit (get_or bytes j 0) b) false
+

@@ -114,3 +114,64 @@ fn shift_rows(q: &mut Planes)
     }
 }
 
+/// Swaps the bit at row `m`, column `b` of an 8 by 8 bit matrix (bit `8 * m + b`) with the one at row
+/// `b`, column `m`. It is its own inverse.
+fn transpose8(x: u64) -> u64
+    ensures { result ≡ specs.tr8 x }
+{
+    let t = (x ^ (x >> 7)) & 0x00aa_00aa_00aa_00aa;
+    let x = x ^ t ^ (t << 7);
+    let t = (x ^ (x >> 14)) & 0x0000_cccc_0000_cccc;
+    let x = x ^ t ^ (t << 14);
+    let t = (x ^ (x >> 28)) & 0x0000_0000_f0f0_f0f0;
+    x ^ t ^ (t << 28)
+}
+
+/// 64 bytes into planes: lane `j` of word `b` is bit `b` of byte `j`.
+fn to_planes(bytes: &[u8; 64]) -> Planes
+    ensures { specs.unslice result ≡ bytes.now }
+{
+    let mut q = [0u64; 8];
+    let mut k = 0usize;
+    while k < 8 {
+        let mut x = 0u64;
+        let mut r = 0usize;
+        while r < 8 {
+            x |= (bytes[8 * k + r] as u64) << (8 * r);
+            r += 1;
+        }
+        let t = transpose8(x);
+        let mut b = 0usize;
+        while b < 8 {
+            q[b] |= ((t >> (8 * b)) & 0xff) << (8 * k);
+            b += 1;
+        }
+        k += 1;
+    }
+    q
+}
+
+/// The inverse of [`to_planes`].
+fn from_planes(q: &Planes) -> [u8; 64]
+    ensures { result ≡ specs.unslice q.now }
+{
+    let mut bytes = [0u8; 64];
+    let mut k = 0usize;
+    while k < 8 {
+        let mut t = 0u64;
+        let mut b = 0usize;
+        while b < 8 {
+            t |= ((q[b] >> (8 * k)) & 0xff) << (8 * b);
+            b += 1;
+        }
+        let o = transpose8(t);
+        let mut r = 0usize;
+        while r < 8 {
+            bytes[8 * k + r] = ((o >> (8 * r)) & 0xff) as u8;
+            r += 1;
+        }
+        k += 1;
+    }
+    bytes
+}
+
