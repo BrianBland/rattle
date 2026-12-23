@@ -800,8 +800,15 @@ CONTROLS = [
      'test_prove_floor', ('test_a_quota_of_a_cgroup_2_group_is_rounded_up', 'test_a_quota_of_cgroup_1')),
     ("stack/cargo-rattle/cargo-rattle", 'if known_index(name) is not None and path != own and index != known_index(name):', 'if False:',
      'test_known_indexes', 'test_a_project_may_name_a_new_index_but_not_point_a_known_name_elsewhere'),
-    ("stack/cargo-rattle/cargo-rattle", 'if source is not None and not source.startswith(RELEASES + "/"):', 'if False:',
-     'test_toolchain', 'test_a_pin_with_a_url_that_is_not_our_release_page_downloads_nothing_and_says_the_command'),
+    ("stack/cargo-rattle/cargo-rattle", 'if source is not None and not _is_on_release_page(source):', 'if False:',
+     'test_toolchain', ('test_a_pin_with_a_url_that_is_not_our_release_page_downloads_nothing_and_says_the_command',
+                        'test_a_pin_that_leaves_our_release_page_by_dots_downloads_nothing')),
+    ("stack/cargo-rattle/cargo-rattle", 'return url.startswith(RELEASES + "/") and "%" not in path and not {".", ".."} & set(re.split(r"[/?#;]", path))', 'return url.startswith(RELEASES + "/")',
+     'test_toolchain', 'test_a_pin_that_leaves_our_release_page_by_dots_downloads_nothing'),
+    ("stack/cargo-rattle/cargo-rattle", '            if not self.unchecked:\n                feats += ["--checks", name]\n', '            if False:\n                feats += ["--checks", name]\n',
+     'test_build', 'test_the_steps_of_a_library_check_as_build_does'),
+    ("stack/cargo-rattle/cargo-rattle", 'print(UNCHECKED_NOTE if self.unchecked else PLAIN_DIALECT_NOTE, file=sys.stderr)', 'print(PLAIN_DIALECT_NOTE, file=sys.stderr)',
+     'test_build', 'test_an_unchecked_build_never_says_that_it_checks'),
 
     # --- stack/cargo-rattle: `cargo rattle try` (what it sets aside, and what it counts)
     ("stack/cargo-rattle/cargo-rattle", 'c if c in "\\r\\n" else " "', '" "',
