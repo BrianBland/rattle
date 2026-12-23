@@ -3235,6 +3235,15 @@ def _select_flags(p):
                    help="with --workspace, leave this member out (repeatable)")
 
 
+def _feature_flags(p):
+    p.add_argument("-F", "--features", action="append", default=[], metavar="FEATURES",
+                   help="space or comma separated list of features to activate (repeatable)")
+    p.add_argument("--all-features", action="store_true",
+                   help="activate all available features of this package")
+    p.add_argument("--no-default-features", action="store_true",
+                   help="do not activate the `default` feature of this package")
+
+
 # ---------------------------------------------------------------------------
 # test: run a crate's tests, the way `cargo test` does. Rattle's one way to run
 # them is the Bazel rule `rattle_test` (rattle/bazel/rules.bzl), so this finds
@@ -3352,6 +3361,11 @@ def cmd_test(args):
     """`cargo rattle test [FILTER] [--target LABEL] [--no-run] [--doc] [-- BAZEL-ARGS]`."""
     if args.doc:
         return run_doc_command(args)
+    cli_features, all_features, no_default = _parse_cli_features(args)
+    if cli_features or all_features or no_default:
+        die("--features, --no-default-features and --all-features cannot be used with Bazel "
+            "`rattle_test` targets (their `crate_features` are set in BUILD.bazel); use them "
+            "with `test --doc`, `build`, `run`, `check` or `prove`")
     root = bazel_module_root(Path.cwd().resolve())
     if root is None:
         die("no MODULE.bazel in %s or above it: run this inside a Bazel module with Rattle "
@@ -3740,23 +3754,27 @@ def _crate_closure(name, crates):
     return order
 
 
-def build_command(compiler, crates, test, example, output):
+def build_command(compiler, crates, test, example, output, features=None):
     """The `rattle build` command line for one example. `crates` is {name: (root, deps)}."""
     needs = crates[test.crate][1]
     direct = [test.crate] + [d for d in needs if d in crates and d != test.crate]
-    return app_command(compiler, crates, direct, example, output)
+    return app_command(compiler, crates, direct, example, output, features=features)
 
 
-def app_command(compiler, crates, direct, example, output):
+def app_command(compiler, crates, direct, example, output, features=None):
     """The `rattle build` command line for a program, `example`, that uses the crates `direct`
     of the package (each one's own crates below it are built first)."""
     libraries = [lib for lib in _DOC_LIBRARIES if (compiler / "std" / (lib + ".rti")).is_file()]
     command = [str(compiler / "rattle"), "build", "--unproved", "--crate-name", "app",
                "--output", str(output), "--library-crates", ",".join(libraries)]
-    command += ["%s=%s" % (lib, compiler / "std" / (lib + ".rti")) for lib in libraries]
     order = []
     for name in direct:
         order += [c for c in _crate_closure(name, crates) if c not in order]
+    if features:
+        for crate in order:
+            for feat in features.get(crate, ()):
+                command += ["--feature", "%s/%s" % (crate, feat)]
+    command += ["%s=%s" % (lib, compiler / "std" / (lib + ".rti")) for lib in libraries]
     for crate in order:
         below = [d for d in crates[crate][1] if d in crates]
         command.append("%s=%s" % (crate, ",".join([str(crates[crate][0]), "core", "alloc", "std"]
@@ -3769,7 +3787,7 @@ def _output_of(done):
     return (done.stdout or "") + (done.stderr or "")
 
 
-def run_doc_test(test, compiler, crates, folder, index):
+def run_doc_test(test, compiler, crates, folder, index, features=None):
     """(verdict, text) for one example: verdict is "ok", "ignored" or "FAILED", and text is
     what the compiler or the program printed, for a failure."""
     if "ignore" in test.flags:
@@ -3780,7 +3798,7 @@ def run_doc_test(test, compiler, crates, folder, index):
     example = folder / ("example%d%s" % (index, extension))
     example.write_text(wrap_example(test.code), encoding="utf-8")
     program = folder / ("example%d.bin" % index)
-    command = build_command(compiler, crates, test, example, program)
+    command = build_command(compiler, crates, test, example, program, features=features)
     try:
         built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, encoding="utf-8", errors="replace",
@@ -3833,6 +3851,31 @@ def run_doc_tests(package, args):
     """Run the examples of every library of the package. Returns (passed, failed, ignored)."""
     tests = collect_doc_tests(package)
     crates = {name: (root, deps) for name, root, deps in doc_crates(package)}
+    manifest_file = package / MANIFEST
+    manifest = read_json(manifest_file)
+    crate_features = {}
+    if type(manifest) is dict and "crates" in manifest:
+        if manifest.get("packages"):
+            proj_args = type("A", (), {
+                "manifest_path": str(manifest_file),
+                "features": getattr(args, "features", []),
+                "all_features": getattr(args, "all_features", False),
+                "no_default_features": getattr(args, "no_default_features", False),
+                "locked": False,
+                "offline": getattr(args, "offline", False),
+            })()
+            project = load_project(proj_args)
+            crates = {name: (c.root, list(c.deps)) for name, c in project.crates.items()
+                      if c.kind == "lib"}
+            crate_features = {name: project.crate_features(name) for name in crates}
+        else:
+            dep_specs = _read_package_deps(manifest, manifest_file, is_root=True)
+            feats = _read_package_features(manifest, manifest_file, dep_specs)
+            pkg_name = manifest.get("name") if type(manifest.get("name")) is str else package.name
+            pkg = Package(pkg_name, str(manifest.get("version", "")), package, "path",
+                          features=feats, dep_specs=dep_specs)
+            enabled = _resolve_root_only_features(pkg, args)
+            crate_features = {name: enabled for name in crates}
     chosen_of = {name: [t for t in found if not args.filter or args.filter in t.name]
                  for name, found in tests.items()}
     # A pinned toolchain that is not installed is an error only when something needs it.
@@ -3856,7 +3899,8 @@ def run_doc_tests(package, args):
         print("\nrunning %d doc test%s" % (len(chosen), "" if len(chosen) == 1 else "s"))
         with tempfile.TemporaryDirectory(prefix="cargo-rattle-doc-") as scratch:
             with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i)
+                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i,
+                                       crate_features)
                            for i, t in enumerate(chosen)]
                 results = [f.result() for f in futures]
         failures = []
@@ -5627,8 +5671,10 @@ class Crate:
 
 
 class Package:
-    def __init__(self, name, version, folder, source):
+    def __init__(self, name, version, folder, source, features=None, dep_specs=None):
         self.name, self.version, self.folder, self.source = name, version, folder, source
+        self.features = features or {}
+        self.dep_specs = dep_specs or {}
 
 
 class Project:
@@ -5636,6 +5682,173 @@ class Project:
         self.folder, self.package = folder, package
         self.packages = [package]  # the others first, the project's own last
         self.crates = {}
+        self.package_features = {}
+
+    def crate_features(self, crate_name):
+        crate = self.crates.get(crate_name)
+        if crate is None:
+            return []
+        return list(self.package_features.get(crate.package.name, ()))
+
+    def feature_flags(self, names):
+        flags = []
+        for name in names:
+            for feat in self.crate_features(name):
+                flags += ["--feature", "%s/%s" % (name, feat)]
+        return flags
+
+
+_FEATURE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_+-]*\Z")
+
+
+def _parse_cli_features(args):
+    """(features, all_features, no_default_features) from CLI args."""
+    raw = getattr(args, "features", None) or []
+    items = []
+    for text in raw:
+        for tok in re.split(r"[\s,]+", text.strip()):
+            if tok:
+                items.append(tok)
+    return (items, bool(getattr(args, "all_features", False)),
+            bool(getattr(args, "no_default_features", False)))
+
+
+def _read_dep_entry_options(entry, where):
+    """Read `optional`, `features` and `default_features` from a dict entry in `packages` or `requires`."""
+    optional = entry.get("optional", False)
+    if type(optional) is not bool:
+        die("`optional` of %s has to be a boolean" % where)
+    default_features = entry.get("default_features", True)
+    if type(default_features) is not bool:
+        die("`default_features` of %s has to be a boolean" % where)
+    features = entry.get("features", [])
+    if type(features) is not list or any(
+            type(f) is not str or not _FEATURE_NAME.fullmatch(f) for f in features):
+        die("`features` of %s has to be a list of feature names" % where)
+    return {"optional": optional, "features": list(features), "default_features": default_features}
+
+
+def _read_package_deps(manifest, manifest_file, is_root=False):
+    """{dep_name: {"optional", "features", "default_features", "explicit"}} from `requires`
+    and (for non-root, or entries with feature/optional options) `packages`."""
+    specs = {}
+    requires = manifest.get("requires")
+    if requires is not None:
+        if type(requires) is not dict:
+            die("`requires` of %s has to be an object" % manifest_file)
+        for dep, val in sorted(requires.items()):
+            where = "`requires.%s` of %s" % (dep, manifest_file)
+            if type(val) is str:
+                specs[dep] = {"optional": False, "features": [], "default_features": True,
+                              "explicit": True}
+            elif type(val) is dict:
+                if "version" in val and type(val["version"]) is not str:
+                    die("`version` of %s has to be text" % where)
+                opt = _read_dep_entry_options(val, where)
+                opt["explicit"] = True
+                specs[dep] = opt
+            else:
+                die("%s has to be a version text or an object" % where)
+    packages = manifest.get("packages")
+    if packages is not None:
+        if type(packages) is not dict:
+            die("`packages` of %s has to be an object" % manifest_file)
+        for dep, entry in sorted(packages.items()):
+            where = "`packages.%s` of %s" % (dep, manifest_file)
+            if type(entry) is not dict:
+                continue  # validated by _package_entry when loaded
+            has_opts = any(k in entry for k in ("optional", "features", "default_features"))
+            opt = _read_dep_entry_options(entry, where)
+            if dep in specs:
+                if has_opts:
+                    specs[dep]["optional"] = specs[dep]["optional"] and opt["optional"]
+                    specs[dep]["default_features"] = (
+                        specs[dep]["default_features"] and opt["default_features"])
+                    for f in opt["features"]:
+                        if f not in specs[dep]["features"]:
+                            specs[dep]["features"].append(f)
+            elif not is_root or has_opts:
+                opt["explicit"] = has_opts or not is_root
+                specs[dep] = opt
+    return specs
+
+
+def _read_package_features(manifest, manifest_file, dep_specs):
+    """{feature_name: [activation, ...]} for a package: declared features plus implicit
+    features for optional dependencies not referenced via `dep:NAME`."""
+    raw = manifest.get("features")
+    if raw is None:
+        raw = {}
+    if type(raw) is not dict:
+        die("`features` of %s has to be an object" % manifest_file)
+    features = {}
+    explicit_dep_refs = set()
+    for name, items in raw.items():
+        if type(name) is not str or not _FEATURE_NAME.fullmatch(name):
+            die("feature name %s in %s is not valid (letters, digits, `_`, `+` and `-`, "
+                "starting with a letter, digit or `_`)" % (q(name), manifest_file))
+        if type(items) is not list or any(type(x) is not str for x in items):
+            die("feature `%s` of %s has to be a list of texts" % (name, manifest_file))
+        features[name] = list(items)
+        for item in items:
+            if item.startswith("dep:"):
+                explicit_dep_refs.add(item[4:])
+    for dep, spec in dep_specs.items():
+        if spec["optional"] and dep not in features and dep not in explicit_dep_refs:
+            features[dep] = ["dep:" + dep]
+    return features
+
+
+def _unknown_feature_die(pkg, feat, asked_by=None):
+    avail = sorted(pkg.features)
+    hint = ("; available features: " + ", ".join(avail)) if avail else " (it declares no features)"
+    by = " (asked for by `%s`)" % asked_by if asked_by else ""
+    die("the package `%s` has no feature `%s`%s%s" % (pkg.name, feat, by, hint))
+
+
+def _resolve_root_only_features(pkg, args):
+    """Resolve features for a single package without external packages (e.g. `test --doc`)."""
+    cli_features, all_features, no_default = _parse_cli_features(args)
+    enabled = set()
+    queue = []
+
+    def add_feat(f):
+        if f not in pkg.features:
+            _unknown_feature_die(pkg, f)
+        if f not in enabled:
+            enabled.add(f)
+            queue.append(f)
+
+    if all_features:
+        for f in sorted(pkg.features):
+            add_feat(f)
+    else:
+        if not no_default and "default" in pkg.features:
+            add_feat("default")
+        for item in cli_features:
+            if "/" in item:
+                dep, _ = item.split("/", 1)
+                die("the package `%s` has no dependency `%s`" % (pkg.name, dep))
+            add_feat(item)
+    while queue:
+        feat = queue.pop(0)
+        for item in pkg.features[feat]:
+            if item.startswith("dep:"):
+                dep = item[4:]
+                if dep not in pkg.dep_specs or not pkg.dep_specs[dep]["optional"]:
+                    die("feature `%s` of package `%s` names `dep:%s`, which is not an optional "
+                        "dependency of `%s`" % (feat, pkg.name, dep, pkg.name))
+            elif "/" in item:
+                dep = item.split("/", 1)[0].rstrip("?")
+                if dep not in pkg.dep_specs:
+                    die("feature `%s` of package `%s` names `%s`, which is not a dependency of `%s`"
+                        % (feat, pkg.name, item, pkg.name))
+            else:
+                if item not in pkg.features:
+                    die("feature `%s` of package `%s` names `%s`, which is not a feature of `%s`"
+                        % (feat, pkg.name, item, pkg.name))
+                add_feat(item)
+    return sorted(enabled)
 
 
 def _crate_path(folder, text, where):
@@ -5763,9 +5976,12 @@ def _package_entry(project, name, entry, args):
             or manifest.get("version") != entry["version"]:
         die("the package `%s` %s: %s says another name or version"
             % (name, entry["version"], file))
-    package = Package(name, entry["version"], folder, source)
+    dep_specs = _read_package_deps(manifest, file, is_root=False)
+    features = _read_package_features(manifest, file, dep_specs)
+    package = Package(name, entry["version"], folder, source, features=features, dep_specs=dep_specs)
     project.packages.insert(len(project.packages) - 1, package)
     _read_crates(project, package, manifest, file)
+    return package
 
 
 def find_manifest(manifest_path):
@@ -5881,14 +6097,24 @@ def load_project(args):
     if type(name) is not str or type(version) is not str or not _NAME_OK.match(name):
         die("%s needs a `name` (lowercase letters, digits, underscores and dashes) and a "
             "`version`, both text" % file)
-    project = Project(file.parent, Package(name, version, file.parent, "path"))
+    root_dep_specs = _read_package_deps(manifest, file, is_root=True)
+    root_features = _read_package_features(manifest, file, root_dep_specs)
+    project = Project(file.parent, Package(name, version, file.parent, "path",
+                                           features=root_features, dep_specs=root_dep_specs))
     packages = manifest.get("packages", {})
     if type(packages) is not dict:
         die("`packages` of %s has to be an object" % file)
     _refuse_one_crate_twice(packages, file, name)
+    loaded = {name: project.package}
+    optional_in_root = set()
     for dep in sorted(packages):
-        _package_entry(project, dep, packages[dep], args)
+        entry = packages[dep]
+        if type(entry) is dict and entry.get("optional", False) is True:
+            optional_in_root.add(dep)
+            continue
+        loaded[dep] = _package_entry(project, dep, entry, args)
     _read_crates(project, project.package, manifest, file)
+    _resolve_project_features(project, loaded, packages, optional_in_root, file, args)
     for crate in project.crates.values():
         for dep in crate.deps:
             if dep in project.crates:
@@ -5899,6 +6125,162 @@ def load_project(args):
                 die("the crate `%s` needs `%s`, which is neither a crate of this project nor of the "
                     "standard library (%s)" % (crate.name, dep, ", ".join(_DOC_LIBRARIES)))
     return project
+
+
+def _resolve_project_features(project, loaded, raw_packages, optional_in_root, root_file, args):
+    """Resolve features across `project` with Cargo-style union unification and optional
+    dependencies. Loads any optional package in `raw_packages` that becomes active, records
+    `project.package_features`, and drops disabled optional deps from crate `deps`."""
+    root = project.package
+    # Which packages in `raw_packages` are direct dependencies of `root` (as opposed to purely
+    # transitive entries that live in `packages` only because `packages` is the closure).
+    required_by_others = {
+        dep for pkg_name, pkg in loaded.items() if pkg_name != root.name
+        for dep in pkg.dep_specs
+    }
+    root_crate_deps = {
+        dep for crate in project.crates.values() if crate.package is root for dep in crate.deps
+    }
+    for dep in sorted(raw_packages):
+        if dep in root.dep_specs:
+            continue
+        dep_pkg = loaded.get(dep)
+        uses_dep_crate = (
+            any(c.package is dep_pkg and c.name in root_crate_deps for c in project.crates.values())
+            if dep_pkg is not None else any(_crate_ok(d, dep) for d in root_crate_deps)
+        )
+        if uses_dep_crate or dep not in required_by_others:
+            root.dep_specs[dep] = {"optional": False, "features": [], "default_features": True,
+                                   "explicit": False}
+
+    active = set()
+    enabled = {}  # pkg_name -> set of enabled feature names
+    weak_reqs = []  # list of (dep_name, dep_feat, asked_by)
+    applied_edges = set()  # (from_pkg, dep_name)
+    queue = []  # ("pkg", pkg_name) or ("feat", pkg_name, feat_name, asked_by)
+
+    def ensure_loaded(dep_name, asked_by):
+        if dep_name in loaded:
+            return loaded[dep_name]
+        if dep_name not in raw_packages:
+            die("the package `%s` needs package `%s`, which is not in `packages` of %s"
+                % (asked_by, dep_name, root_file))
+        loaded[dep_name] = _package_entry(project, dep_name, raw_packages[dep_name], args)
+        return loaded[dep_name]
+
+    def activate_pkg(pkg_name, asked_by=None):
+        if pkg_name not in active:
+            if asked_by is not None:
+                ensure_loaded(pkg_name, asked_by)
+            active.add(pkg_name)
+            enabled.setdefault(pkg_name, set())
+            queue.append(("pkg", pkg_name))
+
+    def enable_feat(pkg_name, feat_name, asked_by=None):
+        pkg = ensure_loaded(pkg_name, asked_by or root.name)
+        if feat_name not in pkg.features:
+            _unknown_feature_die(pkg, feat_name, asked_by=asked_by)
+        if feat_name not in enabled.setdefault(pkg_name, set()):
+            enabled[pkg_name].add(feat_name)
+            queue.append(("feat", pkg_name, feat_name, asked_by))
+
+    def activate_dep_edge(from_pkg, dep_name):
+        edge = (from_pkg.name, dep_name)
+        if edge in applied_edges:
+            return
+        applied_edges.add(edge)
+        spec = from_pkg.dep_specs.get(dep_name)
+        if spec is None:
+            if from_pkg is root and dep_name in raw_packages:
+                spec = {"optional": False, "features": [], "default_features": True}
+            else:
+                die("the package `%s` has no dependency `%s`" % (from_pkg.name, dep_name))
+        dep_pkg = ensure_loaded(dep_name, from_pkg.name)
+        activate_pkg(dep_name, from_pkg.name)
+        if spec["default_features"] and "default" in dep_pkg.features:
+            enable_feat(dep_name, "default", asked_by=from_pkg.name)
+        for df in spec["features"]:
+            enable_feat(dep_name, df, asked_by=from_pkg.name)
+
+    cli_features, all_features, no_default = _parse_cli_features(args)
+    activate_pkg(root.name)
+    if all_features:
+        for f in sorted(root.features):
+            enable_feat(root.name, f)
+        for dep, spec in sorted(root.dep_specs.items()):
+            if spec["optional"]:
+                activate_dep_edge(root, dep)
+    else:
+        if not no_default and "default" in root.features:
+            enable_feat(root.name, "default")
+        for item in cli_features:
+            if "/" in item:
+                dep_name, dep_feat = item.split("/", 1)
+                if dep_name not in root.dep_specs and dep_name not in raw_packages:
+                    die("the package `%s` has no dependency `%s`" % (root.name, dep_name))
+                activate_dep_edge(root, dep_name)
+                enable_feat(dep_name, dep_feat, asked_by=root.name)
+            else:
+                enable_feat(root.name, item)
+
+    while queue:
+        kind, *rest = queue.pop(0)
+        if kind == "pkg":
+            pkg_name, = rest
+            pkg = loaded[pkg_name]
+            for dep_name, spec in sorted(pkg.dep_specs.items()):
+                if not spec["optional"]:
+                    activate_dep_edge(pkg, dep_name)
+            for dep_name, dep_feat, asked_by in list(weak_reqs):
+                if dep_name == pkg_name:
+                    enable_feat(dep_name, dep_feat, asked_by=asked_by)
+        else:
+            pkg_name, feat_name, _asked_by = rest
+            pkg = loaded[pkg_name]
+            for item in pkg.features[feat_name]:
+                if item.startswith("dep:"):
+                    dep_name = item[4:]
+                    if dep_name not in pkg.dep_specs or not pkg.dep_specs[dep_name]["optional"]:
+                        die("feature `%s` of package `%s` names `dep:%s`, which is not an optional "
+                            "dependency of `%s`" % (feat_name, pkg.name, dep_name, pkg.name))
+                    activate_dep_edge(pkg, dep_name)
+                elif "?/" in item:
+                    dep_name, dep_feat = item.split("?/", 1)
+                    if dep_name not in pkg.dep_specs and not (pkg is root and dep_name in raw_packages):
+                        die("feature `%s` of package `%s` names `%s`, which is not a dependency "
+                            "of `%s`" % (feat_name, pkg.name, item, pkg.name))
+                    weak_reqs.append((dep_name, dep_feat, pkg.name))
+                    if dep_name in active:
+                        enable_feat(dep_name, dep_feat, asked_by=pkg.name)
+                elif "/" in item:
+                    dep_name, dep_feat = item.split("/", 1)
+                    if dep_name not in pkg.dep_specs and not (pkg is root and dep_name in raw_packages):
+                        die("feature `%s` of package `%s` names `%s`, which is not a dependency "
+                            "of `%s`" % (feat_name, pkg.name, item, pkg.name))
+                    activate_dep_edge(pkg, dep_name)
+                    enable_feat(dep_name, dep_feat, asked_by=pkg.name)
+                else:
+                    if item not in pkg.features:
+                        die("feature `%s` of package `%s` names `%s`, which is not a feature of `%s`"
+                            % (feat_name, pkg.name, item, pkg.name))
+                    enable_feat(pkg.name, item)
+
+    project.package_features = {p: sorted(fs) for p, fs in enabled.items()}
+    # Omit disabled optional dependencies from each crate's `deps`.
+    for crate in project.crates.values():
+        pkg = crate.package
+        disabled_opt = {
+            d for d, spec in pkg.dep_specs.items() if spec["optional"] and d not in active
+        } | (optional_in_root - active)
+        if disabled_opt:
+            crate.deps = [
+                d for d in crate.deps
+                if not (
+                    (d in project.crates and project.crates[d].package.name in disabled_opt)
+                    or (d not in project.crates and d not in _DOC_LIBRARIES
+                        and any(_crate_ok(d, opt) for opt in disabled_opt))
+                )
+            ]
 
 
 def crate_order(project, wanted):
@@ -6139,7 +6521,7 @@ class Build:
     def key(self, order, extra):
         h = hashlib.sha256()
         for part in (self.compiler.identity(), self.profile, source_digest(self.project, order),
-                     json.dumps(extra)):
+                     json.dumps(self.project.feature_flags(order)), json.dumps(extra)):
             h.update(part.encode("utf-8") + b"\0")
         return h.hexdigest()
 
@@ -6166,6 +6548,7 @@ class Build:
             command += ["--threads", str(self.args.jobs)]
         command += ["--crate-name", crate.name, "--output", self.path(part),
                     "--library-crates", ",".join(libraries)]
+        command += self.project.feature_flags(order)
         command += ["%s=%s" % (lib, self.compiler.std / (lib + ".rti")) for lib in libraries]
         for name in order:
             member = self.project.crates[name]
@@ -6309,16 +6692,17 @@ class Build:
                                "--codegen-interface", self.path(self.out / (dep + ".rtc"))]
             root = self.path(crate.root)
             exe = str(self.compiler.exe)
+            feats = self.project.feature_flags([name])
             commands = [
-                [exe, "interface"] + common + ["--output", self.path(outs[".rti"]),
-                                               "--codegen-output", self.path(outs[".rtc"])]
+                [exe, "interface"] + common + feats + ["--output", self.path(outs[".rti"]),
+                                                       "--codegen-output", self.path(outs[".rtc"])]
                 + interfaces + [root],
-                [exe, "bodies"] + common + ["--output", self.path(outs[".rtb"]),
-                                            "--export-output", self.path(outs[".rtg"])]
+                [exe, "bodies"] + common + feats + ["--output", self.path(outs[".rtb"]),
+                                                    "--export-output", self.path(outs[".rtg"])]
                 + interfaces + [root]]
             if upto == "object" and self.compiler.windows and not self.release:
                 # the baseline generator, which a dev build uses for Windows, takes the crate's source
-                commands.append([exe, "object", "--baseline"] + common
+                commands.append([exe, "object", "--baseline"] + common + feats
                                 + ["--output", self.path(outs[".rto"])] + interfaces + [root])
             elif upto == "object":
                 exports = [str(std / (lib + ".rtg")) for lib in libs]
@@ -7011,6 +7395,9 @@ def _load_record(project, target):
             named = entry["named"] if ok else None  # null: the compiler gave no list, and nothing is taken from one
             ok = ok and (named is None or (type(named) is dict and all(
                 type(k) is str and type(v) is list and all(type(x) is str for x in v) for k, v in named.items())))
+            feats = entry.get("features") if ok else None
+            ok = ok and (feats is None or (type(feats) is dict and all(
+                type(k) is str and type(v) is list and all(type(x) is str for x in v) for k, v in feats.items())))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         ok = False
     if not ok:
@@ -7091,6 +7478,9 @@ def status_report(project, target, everything=False, compiler=None):
             return "%s is not the verdict that the proof made" % _shown(verdict, project.folder)
         if sorted(entry["crates"]) != sorted(below):
             return "the crates below `%s` are not those that were proved" % name
+        # A record with no `features` was made by a `cargo rattle` that knew none: it proved without any.
+        if (entry.get("features") or {b: [] for b in below}) != {b: project.crate_features(b) for b in below}:
+            return "the features of `%s` differ from those that were proved" % name
         files = {}
         for b in below:
             files.update(_proof_input_files(b, crates[b].folder))
@@ -7915,9 +8305,13 @@ class Prove:
         self.items[crate.name] = item
         return item
 
+    def feature_flags(self, name):
+        return self.project.feature_flags([name])
+
     def prove_crate(self, item):
         crate, pc = item["crate"], item["pc"]
         name, root = crate.name, self.path(crate.root)
+        feats = self.feature_flags(name)
         if self.json is not None:
             self.json.crate = name
         pc.folder.mkdir(parents=True, exist_ok=True)
@@ -7936,24 +8330,24 @@ class Prove:
         self.say("Proving", "%s v%s (%s)" % (name, crate.package.version, self.path(item["own"].folder) or "."))
         # the interfaces that the crates above read
         self.run_step(["interface", "--crate-name", name, "--threads", 1, "--output", pc.rti]
-                      + compile_ifaces + ["--codegen-output", pc.rtc, root],
+                      + feats + compile_ifaces + ["--codegen-output", pc.rtc, root],
                       self.project.folder, "interface of `%s`" % name, [pc.rti, pc.rtc])
         if crate.kind == "bin":
             self.run_step(["bodies", "--crate-name", name, "--threads", 1, "--output", pc.rtb]
-                          + compile_ifaces + ["--export-output", pc.rtg, root],
+                          + feats + compile_ifaces + ["--export-output", pc.rtg, root],
                           self.project.folder, "bodies of `%s`" % name, [pc.rtb, pc.rtg])
         # the tests: every proved build proves them too
         alone = proof_words + self.antt_words(crate, "--spec", "specs", spec_option)
         self.run_step(["theorem", "--crate-name", name, "--tests", "--output", pc.tests]
-                      + self.common(item) + iface + contract_words + alone + ["--untracked", root],
+                      + feats + self.common(item) + iface + contract_words + alone + ["--untracked", root],
                       self.project.folder, "theorem of the tests of `%s`" % name, [pc.tests])
         if crate.kind == "bin":
             self.run_step(["theorem", "--crate-name", name, "--output", pc.theorem]
-                          + self.common(item) + iface + contract_words + alone + ["--untracked", root],
+                          + feats + self.common(item) + iface + contract_words + alone + ["--untracked", root],
                           self.project.folder, "theorem of `%s`" % name, [pc.theorem])
             return
         lib_words = (["--library-crates", ",".join(library)] if library else [])
-        self.run_step(["contracts", "--crate-name", name] + lib_words + ["--output", pc.contracts]
+        self.run_step(["contracts", "--crate-name", name] + feats + lib_words + ["--output", pc.contracts]
                       + self.common(item) + iface + contract_words
                       + self.antt_words(crate, "--antt", "specs", spec_option) + ["--untracked", root],
                       self.project.folder, "contracts of `%s`" % name,
@@ -7961,7 +8355,7 @@ class Prove:
                        Path(str(pc.contracts) + ".records")])
         own = contract_words + ["--contracts", pc.contracts]
         self.run_step(["theorem", "--crate-name", name, "--output", pc.theorem]
-                      + self.common(item) + iface + own + proof_words + ["--untracked", root],
+                      + feats + self.common(item) + iface + own + proof_words + ["--untracked", root],
                       self.project.folder, "theorem of `%s`" % name, [pc.theorem])
         below = []
         for d in item["deps"]:
@@ -8008,8 +8402,8 @@ class Prove:
             item = self.items[c]
             crate, pc = item["crate"], item["pc"]
             self.run_step(["bodies", "--crate-name", c, "--threads", 1, "--output", pc.rtb]
-                          + self.interface_words(item, codegen=True) + ["--export-output", pc.rtg,
-                                                                        self.path(crate.root)],
+                          + self.feature_flags(c) + self.interface_words(item, codegen=True)
+                          + ["--export-output", pc.rtg, self.path(crate.root)],
                           self.project.folder, "bodies of `%s`" % c, [pc.rtb, pc.rtg])
 
     def take_lock(self):
@@ -8088,6 +8482,7 @@ class Prove:
             lists = {c: _named_functions(self.items[c]["pc"].theorem) for c in closure}
             entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
                              "manifests": manifests,
+                             "features": {c: self.project.crate_features(c) for c in closure},
                              "named": None if any(v is None for v in lists.values()) else lists}
         record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
                   "kit_sha256": self.kit.json_sha, "programs": entries}
@@ -8105,6 +8500,14 @@ class Prove:
                                                   time.monotonic() - self.started), False)
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
+        active_feats = ["%s: %s" % (n, ", ".join(self.project.crate_features(n)))
+                        for n in order if self.project.crate_features(n)]
+        if active_feats:
+            print("note: this proof is for features: %s (another feature set is another program)."
+                  % "; ".join(active_feats), file=sys.stderr)
+        else:
+            print("note: this proof is for no features (another feature set is another program).",
+                  file=sys.stderr)
         print("note: this rests on this compiler's own checker, which is not itself verified, and on the "
               "logic and the standard library's proofs, which are %s. It says that the code meets its "
               "contracts (specs/), and nothing about whether they say enough: read them." % what,
@@ -9318,6 +9721,7 @@ def main():
                     "which functions the tests run: nothing here can know that.")
     p.add_argument("--json", action="store_true", help="the same as JSON, with `format` 1")
     p.add_argument("--all", action="store_true", help="also list the crates of dependencies")
+    _feature_flags(p)
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the folder that `prove` wrote to")
     p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` that `prove` "
@@ -9450,6 +9854,7 @@ def main():
                    help="fail unless Rattle.lock.json agrees with Rattle.json (see `lock --locked`)")
     p.add_argument("--offline", action="store_true",
                    help="never open a network connection (passes --nofetch to Bazel)")
+    _feature_flags(p)
     p.set_defaults(fn=cmd_test)
 
     p = sub.add_parser(
@@ -9631,6 +10036,7 @@ def main():
         if programs:
             p.add_argument("--bin", metavar="NAME", help="only this program")
             p.add_argument("--lib", action="store_true", help="only the libraries")
+        _feature_flags(p)
         p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read "
                        "(default: the nearest one, here or above)")
         p.add_argument("--target-dir", metavar="DIR", help="where the output goes "
