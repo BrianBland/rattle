@@ -448,6 +448,26 @@ class Build(Base):
         self.assertEqual(code, 1)
         self.assertIn("no src/main.rt and no src/lib.rt", err)
 
+    def test_unchecked_is_passed_on_and_a_build_that_differs_in_it_is_built_again(self):
+        folder = self.project()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("--unchecked", self.fake.commands("build")[0])
+        code, _, err = self.build(folder, "--release", "--unchecked")
+        self.assertEqual(code, 0, err)
+        built = self.fake.commands("build")
+        self.assertEqual(len(built), 2, "the program is made again when the checks change")
+        self.assertIn("--unchecked", built[1])
+        self.assertIn("-O3", built[1])
+
+    def test_a_package_in_the_rust_dialect_gets_no_note_about_plain_rattle(self):
+        folder = self.project()
+        main = folder / "src/main.rs" if (folder / "src/main.rs").exists() else folder / "src/main.rt"
+        main.write_text("#![dialect(Rust)]\n" + main.read_text())
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("this is plain Rattle", err)
+
     def test_release_asks_for_every_pass_and_goes_to_its_own_folder(self):
         folder = self.project()
         code, _, err = self.build(folder, "--release")
@@ -468,7 +488,8 @@ class Build(Base):
         self.assertRegex(lines[3], r"^note: of \d+ functions, 0 are proved, ")
         self.assertRegex(lines[4], r"^note: assumed and not proved: ")
         self.assertIn("`cargo rattle status`", lines[5])
-        self.assertEqual(len(lines), 6)
+        self.assertEqual(lines[6], cargo_rattle.PLAIN_DIALECT_NOTE)
+        self.assertEqual(len(lines), 7)
         self.assertEqual(out, "")
 
     def test_the_compilers_own_note_is_not_said_twice_and_its_other_lines_stay(self):
