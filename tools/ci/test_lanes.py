@@ -125,6 +125,7 @@ class Busy(unittest.TestCase):
         def fake(cmd, **kw):
             url = cmd[2]
             if "/actions/workflows/" in url:
+                self.assertIn("/actions/workflows/ci.yml/runs?event=pull_request", url)
                 status = url.split("status=")[1].split("&")[0]
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps(runs.get(status, [])), stderr="")
             number = url.split("/pulls/")[1].split("/")[0]
@@ -140,15 +141,23 @@ class Busy(unittest.TestCase):
     def test_a_pull_request_that_touches_only_other_things_does_not(self):
         self.assertEqual(self.run_with({"in_progress": [[5]]}, {5: ["docs/ci.md", "stack/http/a.rs"]}), [])
 
-    def test_a_run_of_a_fork_names_no_pull_request_and_counts(self):
+    def test_a_run_that_names_no_pull_request_counts(self):
         self.assertEqual(self.run_with({"in_progress": [[]]}, {}), [0])
 
     def test_nothing_running_is_not_busy(self):
         self.assertEqual(self.run_with({}, {}), [])
 
-    def test_a_question_that_github_cannot_answer_is_not_busy(self):
+    def test_a_question_that_github_cannot_answer_counts_as_busy_and_is_said(self):
         down = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="boom")  # noqa: E731
-        self.assertEqual(L.busy("o/r", "ci.yml", ["rattle/"], runner=down), [])
+        self.assertIn(-1, L.busy("o/r", "ci.yml", ["rattle/"], runner=down))
+
+    def test_a_token_that_may_not_read_the_files_of_a_pull_request_counts_as_busy(self):
+        def fake(cmd, **kw):
+            if "/actions/workflows/" in cmd[2]:
+                out = json.dumps([[9]] if "status=queued" in cmd[2] else [])
+                return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="HTTP 403")
+        self.assertEqual(L.busy("o/r", "ci.yml", ["rattle/"], runner=fake), [-1])
 
 
 class Workflows(unittest.TestCase):
@@ -186,10 +195,19 @@ class Workflows(unittest.TestCase):
     def test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots(self):
         text = self.nightly()
         self.assertIn("tools/ci/lanes.py busy", text)
-        self.assertIn("steps.busy.outputs.busy == 'true' && 'false' || steps.ask.outputs.changed", text)
+        self.assertIn("--workflow ci.yml --prefix rattle/ --prefix antt/", text)
+        self.assertNotIn("pull-requests", text)    # not needed: a run showed the files of a pull request are readable with actions and contents
         for name in ("tests", "proofs"):
             job = text[text.index(f"\n  {name}:\n"):]
             self.assertIn("max-parallel: 4", job[:job.index("steps:")], name)
+
+    def test_a_night_by_hand_that_waits_ends_red_and_the_scheduled_night_never_waits(self):
+        text = self.nightly()
+        step = text[text.index("      - id: busy\n"):text.index("      - id: pin\n")]
+        self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' }}", step)
+        self.assertIn("exit 1;;", step)    # a green run would count as the night of this commit
+        self.assertLess(step.index("busy=true*)"), step.index("exit 1;;"))
+        self.assertIn("changed: ${{ steps.ask.outputs.changed }}", text)
 
     def test_the_shards_of_the_night_run_whenever_their_targets_were_selected(self):
         text = self.nightly()

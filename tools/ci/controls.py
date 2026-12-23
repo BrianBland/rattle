@@ -189,10 +189,23 @@ CONTROLS = [
     (".github/workflows/nightly.yml", "      fail-fast: false\n      max-parallel: 4\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}", "      fail-fast: false\n      matrix: ${{ fromJSON(needs.select.outputs.proofs) }}",
      "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots"),
     # The night does not look at the pull requests.
-    (".github/workflows/nightly.yml", "changed: ${{ steps.busy.outputs.busy == 'true' && 'false' || steps.ask.outputs.changed }}", "changed: ${{ steps.ask.outputs.changed }}",
-     "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots"),
+    (".github/workflows/nightly.yml", "      - id: busy\n        if: ${{ github.event_name == 'workflow_dispatch' }}\n", "      - id: busy\n        if: ${{ false }}\n",
+     "test_lanes", "test_a_night_by_hand_that_waits_ends_red_and_the_scheduled_night_never_waits"),
+    # A night that waits ends green, so the scheduled night believes this commit was checked.
+    (".github/workflows/nightly.yml", "              exit 1;;\n", "              ;;\n",
+     "test_lanes", "test_a_night_by_hand_that_waits_ends_red_and_the_scheduled_night_never_waits"),
+    # The scheduled night looks too, and may wait for ever while pull requests are open.
+    (".github/workflows/nightly.yml", "        if: ${{ github.event_name == 'workflow_dispatch' }}\n        env:\n          GH_TOKEN: ${{ github.token }}\n          REPO: ${{ github.repository }}\n        run: |\n          said=", "        env:\n          GH_TOKEN: ${{ github.token }}\n          REPO: ${{ github.repository }}\n        run: |\n          said=",
+     "test_lanes", "test_a_night_by_hand_that_waits_ends_red_and_the_scheduled_night_never_waits"),
+    # The night asks about another workflow than the pull requests'.
+    (CI + "lanes.py", 'f"repos/{repo}/actions/workflows/{workflow}/runs?event=pull_request', 'f"repos/{repo}/actions/workflows/nightly.yml/runs?event=pull_request',
+     "test_lanes", ("test_a_pull_request_that_touches_only_other_things_does_not", "test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait",
+                    "test_a_queued_run_counts_too", "test_a_run_that_names_no_pull_request_counts", "test_nothing_running_is_not_busy")),
+    # A question that GitHub does not answer counts as nobody running.
+    (CI + "lanes.py", "        if code != 0:\n            found.append(-1)\n        elif any(", "        if code != 0:\n            pass\n        elif any(",
+     "test_lanes", "test_a_token_that_may_not_read_the_files_of_a_pull_request_counts_as_busy"),
     # A pull request that touches rattle/ is not counted.
-    (CI + "lanes.py", "if code == 0 and any(name.startswith(tuple(prefixes)) for name in out.split()):", "if False:",
+    (CI + "lanes.py", "        elif any(name.startswith(tuple(prefixes)) for name in out.split()):", "        elif False:",
      "test_lanes", ("test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait", "test_a_queued_run_counts_too")),
     # A night that tested nothing is green, and a red night leaves its run green.
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
@@ -256,7 +269,7 @@ CONTROLS = [
      "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n",
      "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
     # The gate is taken from the change itself.
-    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ needs.plan.outputs.tools_sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
      "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
      "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
     # The fallback is taken even when the base has the tools: the change judges itself.
@@ -345,10 +358,25 @@ CONTROLS = [
      "    needs: [plan, rattle-select, rattle-compiler, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-select.outputs.proofs != '' && needs.rattle-select.result == 'success' &&",
      "test_workflow_rules", "test_neither_rattle_job_waits_for_the_other_kind_to_have_targets"),
     # The plan and the gate use one commit of the tools; a push to main in between must not split them.
-    (WF, "          ref: ${{ needs.plan.outputs.tools_sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n", "          ref: ${{ github.event.pull_request.base.ref || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n",
+    (WF, "          ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n", "          ref: ${{ github.event.pull_request.base.ref || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n",
      "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
     (CI + "gate.py", "    lacks = missing_keys(plan)\n    if lacks:", "    lacks = []\n    if lacks:",
      "test_gate", "test_a_plan_that_lacks_a_key_the_gate_knows_is_red_not_nothing_to_do"),
+    # The select job does not say how many targets it left out, and the gate calls that 0.
+    (CI + "gate.py", '.get("not_run", "")).strip()', '.get("not_run", "0")).strip()',
+     "test_gate", "test_a_select_job_that_does_not_say_how_many_were_left_out_is_red"),
+    (WF, "      not_run: ${{ steps.select.outputs.not_run }}\n", "",
+     "test_plan", "test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate"),
+    (CI + "bazel_select.py", 'fh.write("not_run=" + str(len(sh["not_run"])) + "\\n")', 'fh.write("notrun=" + str(len(sh["not_run"])) + "\\n")',
+     "test_plan", "test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate"),
+    # An empty tools_sha gives the change its own tools: nothing stops the plan job, and the gate has no fallback.
+    (WF, '          [ -n "$sha" ] || { echo "the commit of the tools is unknown"; exit 1; }\n', "",
+     "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
+    (WF, "ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}", "ref: ${{ needs.plan.outputs.tools_sha }}",
+     "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
+    # A question that GitHub does not answer about the runs counts as nobody running.
+    (CI + "lanes.py", "        if code != 0:\n            waiting.append(-1)\n", "        if code != 0:\n            pass\n",
+     "test_lanes", "test_a_question_that_github_cannot_answer_counts_as_busy_and_is_said"),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
@@ -365,7 +393,7 @@ CONTROLS = [
     (CI + "plan.py", '    if plan["lean"] and event != "merge_group":', '    if False:',
      "test_plan", "test_a_model_change_requires_the_lean_job"),
     # --- gate.py: what did not fit is not green
-    (CI + "gate.py", '    if str(left).strip().isdigit() and int(left) > 0:', '    if False:',
+    (CI + "gate.py", '        elif int(left) > 0:', '        elif False:',
      "test_gate", "test_targets_that_did_not_fit_the_shards_make_it_red"),
     # --- gate.py: ci-ok says what was not checked
     (CI + "gate.py", "    for text in not_run(needs):", "    for text in []:",

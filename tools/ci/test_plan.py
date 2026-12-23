@@ -213,11 +213,24 @@ class Workflow(unittest.TestCase):
     def test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
         self.assertIn("tools_sha: ${{ steps.tip.outputs.tools_sha }}", plan_job)
-        self.assertIn('git -C trusted rev-parse HEAD', plan_job)
+        # one variable, and a stop when it is empty: an empty ref would check out the change's own tools
+        self.assertIn('sha=$(git -C trusted rev-parse HEAD)', plan_job)
+        self.assertIn('[ -n "$sha" ] || { echo "the commit of the tools is unknown"; exit 1; }', plan_job)
+        gate_ref = self.text[self.text.index("\n  ci-ok:\n"):]
+        self.assertIn("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}", gate_ref)
         rest = self.text[self.text.index("\n  stage1-repo:\n"):]
-        self.assertNotIn("pull_request.base.ref", rest)    # a push to main during the run must not give the gate other rules
-        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 5)    # select, compiler, tests, proofs, ci-ok
+        # only the gate falls back to the base branch (a gate from the change itself would judge the change), and only after tools_sha
+        self.assertEqual(rest.count("pull_request.base.ref"), 1)
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 4)    # select, compiler, tests, proofs
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)    # ci-ok
         self.assertEqual(self.text.count("path: trusted"), 6)
+
+    def test_the_select_job_hands_its_count_of_left_out_targets_to_the_gate(self):
+        """Without this line the gate reads nothing and used to call it 0."""
+        job = self.text[self.text.index("\n  rattle-select:\n"):self.text.index("\n  rattle-compiler:\n")]
+        self.assertIn("not_run: ${{ steps.select.outputs.not_run }}", job)
+        src = (ROOT / "tools/ci/bazel_select.py").read_text(encoding="utf-8")
+        self.assertIn('fh.write("not_run=" + str(len(sh["not_run"])) + "\\n")', src)
 
     def test_the_gate_knows_exactly_the_keys_the_planner_writes_and_the_workflow_reads(self):
         import gate
@@ -300,8 +313,9 @@ class Rattle(unittest.TestCase):
             p = P.build([path], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
             self.assertIn("rattle-compiler", p["required"], path)
             results = {j: "success" for j in p["required"]}
-            n = {j: {"result": r, "outputs": {}} for j, r in results.items()}
+            n = {j: {"result": "success", "outputs": {}} for j in p["required"]}
             n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            n["rattle-select"]["outputs"] = {"not_run": "0"}
             self.assertEqual(gate.judge(n), [], path)
             n["rattle-compiler"]["result"] = "skipped"
             self.assertTrue(any("rattle-compiler" in t for t in gate.judge(n)), path)
@@ -313,6 +327,7 @@ class Rattle(unittest.TestCase):
         for skipped in ("rattle-tests", "rattle-proofs"):
             n = {j: {"result": "success", "outputs": {}} for j in p["required"]}
             n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            n["rattle-select"]["outputs"] = {"not_run": "0"}
             self.assertEqual(gate.judge(n), [])
             n[skipped]["result"] = "skipped"
             self.assertTrue(any(skipped in t for t in gate.judge(n)), skipped)

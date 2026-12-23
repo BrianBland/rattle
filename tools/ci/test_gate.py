@@ -50,12 +50,23 @@ class Gate(unittest.TestCase):
         self.assertNotIn("Not checked", G.render(n, []))
 
     def test_targets_that_did_not_fit_the_shards_make_it_red(self):
-        n = needs(REQUIRED, {"stage1-repo": "success", "stack-tests": "success"})
+        n = needs(REQUIRED + ["rattle-select"], {"stage1-repo": "success", "stack-tests": "success"})
         n["rattle-select"] = {"result": "success", "outputs": {"not_run": "1694"}}
         problems = G.judge(n)
         self.assertEqual(len(problems), 1)
         self.assertIn("1694", problems[0])
         n["rattle-select"]["outputs"]["not_run"] = "0"
+        self.assertEqual(G.judge(n), [])
+
+    def test_a_select_job_that_does_not_say_how_many_were_left_out_is_red(self):
+        req = REQUIRED + ["rattle-select"]
+        for outputs in ({}, {"not_run": ""}, {"not_run": "many"}):
+            n = needs(req, {"stage1-repo": "success", "stack-tests": "success", "rattle-select": "success"})
+            n["rattle-select"]["outputs"] = outputs
+            problems = G.judge(n)
+            self.assertEqual(len(problems), 1, outputs)
+            self.assertIn("not_run", problems[0])
+        n["rattle-select"]["outputs"] = {"not_run": "0"}
         self.assertEqual(G.judge(n), [])
 
     def test_a_plan_that_lacks_a_key_the_gate_knows_is_red_not_nothing_to_do(self):

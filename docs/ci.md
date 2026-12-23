@@ -155,11 +155,17 @@ replace was 211 minutes for a test shard (it is now about 50) and 231 for a proo
 that night, `//compiler/backend/tests:steps_test` and `//compiler/cli/tests/recursion:rattle_test`, were red on `main` itself.
 
 A whole night is about 900 runner minutes (without the compiler job). The first night took 13 shards at once and 2 hours
-30 minutes on the clock; the plan has 20 jobs at once, so a pull request that was opened meanwhile waited for slots. So the
-night now takes at most 8 (`max-parallel: 4` for tests and for proofs, shards of 90 minutes: about two hours on the clock), and
-it looks first: the job `changed` asks `lanes.py busy` whether a pull request that changes `rattle/` or `antt/` has a run that is
-queued or going, and if so the night does not start, says so in its summary, and the next night (or a start by hand) asks again.
-The cron time (02:23 UTC) was chosen for the same reason.
+30 minutes on the clock; the plan has 20 jobs at once, so a pull request that was opened meanwhile waited for slots.
+
+- **The scheduled night (02:23 UTC) always runs.** It takes at most 8 of the 20 jobs (`max-parallel: 4` for the tests and 4 for
+  the proofs, shards of 90 minutes), so pull requests keep at least 12. Estimate, not measured: 900 runner minutes at 8 at a time
+  is about two hours, plus the compiler (35 to 48 minutes) and the selection, so it should be through by about 06:00 UTC, well
+  before the morning.
+- **A night started by hand looks first.** The job `changed` asks `lanes.py busy` whether a pull request that changes `rattle/`
+  or `antt/` has a run that is queued or going (or a run that names no pull request, or whether GitHub does not answer; a run of the job with only
+  `actions: read` and `contents: read` read the files of a pull request, so no more permission is asked for). If so, the night does not start, the summary says so, and the run
+  ends **red on purpose**. A green run would count as the night of this commit, and the scheduled night would find it and skip.
+  Start it again when the pull requests are through.
 
 ## Renewing the seed
 
@@ -197,11 +203,17 @@ by tools without everything that was merged since (pull request 191 ran with the
 `rattle-*` jobs were skipped, though it changed 66 files of the compiler). The changed files are the diff to the first parent
 of the merge commit that GitHub checks out.
 
+`rattle/MODULE.bazel`, its lock file, `.bazelrc`, `.bazelversion` and `rattle/third_party/` select every test and proof, but they
+use the compiler that `main` built: `bootstrap.sh` does not call Bazel, so they cannot change the compiler.
+
 The plan job resolves that tip once and gives it out as `tools_sha`. Every later job that needs the tools, and the gate, check out
 exactly that commit, so a merge into `main` during a run cannot give the plan and the gate two different versions of the rules.
 The gate also lists the keys of the plan that the workflow reads (`PLAN_KEYS` in `gate.py`; a test keeps the list equal to what
 `plan.py` writes and to what `ci.yml` reads) and is red when the plan lacks one: a plan from another version of the planner is
 never read as "nothing is required".
+The gate also stops when the plan job could not name the commit of the tools (`tools_sha` empty): the job fails before it hands
+out an empty value, and `ci-ok` itself falls back to the base branch, never to the change's own checkout. When `rattle-select` is
+required, its count of left-out targets (`not_run`) must be a number; a missing one is red, not 0.
 
 Tests and proofs are two jobs that always start, each with at least one shard. A change that reaches only proofs gets an empty
 test shard that passes by saying so; a change that reaches only tests the same for the proofs. A skipped one is red in `ci-ok`.

@@ -58,7 +58,10 @@ jobs:
           sparse-checkout: tools/ci
           persist-credentials: false
       - id: tip
-        run: echo "tools_sha=$(git -C trusted rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          sha=$(git -C trusted rev-parse HEAD)
+          [ -n "$sha" ] || { echo "the commit of the tools is unknown"; exit 1; }
+          echo "tools_sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: subject
@@ -670,7 +673,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.tools_sha }}
+          ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}
           path: trusted
           sparse-checkout: tools/ci
           persist-credentials: false

@@ -11,8 +11,9 @@
 A lane that was never green, or a question GitHub cannot answer, counts as changed: the lane then runs, never the other way.
 
 `busy` prints `busy=true` when a pull request has an unfinished run of the workflow and changes a file under one of the
-prefixes (or is from a fork, whose runs name no pull request): a night that took its 13 runners then would make that pull
-request wait for slots, since the plan has 20 at once. A question GitHub cannot answer counts as not busy.
+prefixes, or a run names no pull request (a branch of this repository without one, or a fork): a night by hand that took its
+8 runners then would make that pull request wait for slots, since the plan has 20 at once. A question GitHub cannot answer
+(the token may not read the files of a pull request) counts as busy and is said: a night must not guess that nobody is running.
 
 `report` keeps ONE issue per lane, found by its exact title and the label `ci-red`. Red: it opens the issue, or
 adds a comment to the one that is open. Green: it comments and closes it. It never opens a second issue, never
@@ -55,25 +56,29 @@ def changed(repo, workflow, sha, runner=subprocess.run):
 
 
 def busy(repo, workflow, prefixes, runner=subprocess.run):
-    """Numbers of the pull requests that wait for or use runners and touch `prefixes`; 0 stands for a run that names none."""
+    """Numbers of the pull requests that wait for or use runners and touch `prefixes`. 0 stands for a run that names no pull
+    request, -1 for a question that GitHub did not answer."""
     waiting = []
     for status in ("queued", "in_progress", "waiting"):
         code, out, _ = gh("api", f"repos/{repo}/actions/workflows/{workflow}/runs?event=pull_request&status={status}&per_page=100",
                           "--jq", "[.workflow_runs[] | [.pull_requests[].number]]", runner=runner)
         if code != 0:
+            waiting.append(-1)
             continue
         try:
             for numbers in json.loads(out or "[]"):
                 waiting += numbers or [0]
         except ValueError:
-            continue
+            waiting.append(-1)
     found = []
     for number in sorted(set(waiting)):
-        if number == 0:
-            found.append(0)
+        if number <= 0:
+            found.append(number)
             continue
         code, out, _ = gh("api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--jq", ".[].filename", runner=runner)
-        if code == 0 and any(name.startswith(tuple(prefixes)) for name in out.split()):
+        if code != 0:
+            found.append(-1)
+        elif any(name.startswith(tuple(prefixes)) for name in out.split()):
             found.append(number)
     return found
 
@@ -144,7 +149,8 @@ def main(argv):
     if a.cmd == "busy":
         found = busy(a.repo, a.workflow, a.prefix)
         line = f"busy={'true' if found else 'false'}"
-        print(line + (" (pull requests " + ", ".join(f"#{n}" if n else "from a fork" for n in found) + " are running)" if found else ""))
+        names = {0: "a run that names no pull request", -1: "a question that GitHub did not answer"}
+        print(line + (" (" + ", ".join(f"pull request #{n}" if n > 0 else names[n] for n in found) + ")" if found else ""))
         if a.github_output:
             with open(a.github_output, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")

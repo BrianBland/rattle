@@ -76,10 +76,14 @@ def judge(needs):
         elif job not in required and result not in FINE_WHEN_NOT_REQUIRED:
             problems.append(f"{job}: {result}")
     # Targets that the pull request reaches and no shard holds were not checked: that is not a green ci-ok, and it is said.
-    left = ((needs.get("rattle-select") or {}).get("outputs") or {}).get("not_run", "0")
-    if str(left).strip().isdigit() and int(left) > 0:
-        problems.append(f"rattle-select: {int(left)} Bazel target(s) that this change reaches did not fit the shards of a pull request "
-                        "and were not run; start nightly.yml on the branch, or split the change")
+    # A missing or unreadable number is not "0": the job that should have counted them did not say.
+    if "rattle-select" in required:
+        left = str(((needs.get("rattle-select") or {}).get("outputs") or {}).get("not_run", "")).strip()
+        if not left.isdigit():
+            problems.append(f"rattle-select: it did not say how many targets were left out (not_run is {left!r}), so nothing can be called complete")
+        elif int(left) > 0:
+            problems.append(f"rattle-select: {int(left)} Bazel target(s) that this change reaches did not fit the shards of a pull request "
+                            "and were not run; start nightly.yml on the branch, or split the change")
     return problems
 
 
