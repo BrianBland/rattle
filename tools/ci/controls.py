@@ -623,6 +623,25 @@ CONTROLS = [
      'test_doctor_real', 'test_a_broken_compiler_gets_no_trial'),
     ("stack/cargo-rattle/cargo-rattle", '    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n', '    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n',
      'test_doctor_real', 'test_windows_says_where_proofs_run_even_without_a_compiler'),
+    # --- stack/cargo-rattle: `cargo rattle check` and `cargo rattle watch`
+    ('stack/cargo-rattle/cargo-rattle', '        if mode == "check":\n            print(not_checked_note(), file=sys.stderr)\n        sys.exit(FAILED)', '        sys.exit(FAILED)',
+     'test_check_watch', 'test_a_failed_check_ends_with_that_line_too_and_exits_101'),
+    ('stack/cargo-rattle/cargo-rattle', '"verdict": res.verdict, "proved": False,', '"verdict": res.verdict, "proved": res.ok,',
+     'test_check_watch', ('test_json_of_a_good_package_is_only_the_end', 'test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line')),
+    ('stack/cargo-rattle/cargo-rattle', ' or (x[3] is not None and y[3] is not None and x[3] != y[3])', '',
+     'test_check_watch', 'test_a_save_with_the_same_size_in_the_same_second_is_seen'),
+    ('stack/cargo-rattle/cargo-rattle', 'moved = any(v and isinstance(v[0], int) and v[0] >= t0 for v in now.values())', 'moved = False',
+     'test_check_watch', 'test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown'),
+    ('stack/cargo-rattle/cargo-rattle', '        if self.proc is not None:\n            _kill_tree(self.proc)\n        if self.thread is not None:', '        if self.thread is not None:',
+     'test_check_watch', ('test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children', 'test_nothing_is_left_running_after_ctrl_c')),
+    ('stack/cargo-rattle/cargo-rattle', 'text = p("warn", "proof  NOT PROVED")', 'text = p("warn", "proof  PROVED")',
+     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+    ('stack/cargo-rattle/cargo-rattle', 'if contract and self.proved_hashes.get(n, (None,))[0] != h)', 'if self.proved_hashes.get(n, (None,))[0] != h)',
+     'test_check_watch', 'test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not'),
+    ('stack/cargo-rattle/cargo-rattle', '    for package in project.packages:\n        files.append(Path(package.folder) / MANIFEST)\n    files.append(Path(project.folder) / MANIFEST)\n', '',
+     'test_check_watch', ('test_a_broken_manifest_is_shown_and_the_session_goes_on', 'test_a_new_dependency_in_rattle_json_is_checked_and_then_watched')),
+    ('stack/cargo-rattle/cargo-rattle', 'self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)', 'self.color = want == "always" or (want == "auto" and "NO_COLOR" not in os.environ)',
+     'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]

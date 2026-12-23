@@ -112,6 +112,20 @@ The same files always give the same bytes, whatever their times and whatever mac
 
 Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. If no crate there fits the repository's name (`rattle-json` with the crate `json`), the package gets the name of its crate.
 
+## Check as you type
+
+```console
+$ cargo rattle check        # once: names, types and borrows; exit 0, 101 or 1
+$ cargo rattle watch        # again at every save, on one screen
+$ cargo rattle watch --run --prove
+```
+
+`check` makes no program and proves nothing; its last line says so. `watch` shows three answers that stay
+apart: `check` (the code reads), `run` and `test` (with `--run`, `--test`) and `proof` (`PROVED` only when
+`cargo rattle prove` proved these very files, otherwise `NOT PROVED` and which functions changed). With
+`--prove` the proof runs by itself when you stop typing (Linux). Editors use
+`--message-format json`. The README has the details.
+
 ## Test and time it
 
 `test` and `bench` need a toolchain that this guide cannot give you in one line. Build the compiler first ([Rattle's README](../../rattle/README.md#building-from-source)).

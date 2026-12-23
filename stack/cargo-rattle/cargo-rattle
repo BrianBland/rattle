@@ -5548,7 +5548,7 @@ INSTALL_PAGE = "https://rattle-foundation.github.io/install/"
 LINUX_PACKAGE = "rattle-x86_64-linux.tar.xz"
 WINDOWS_PACKAGE = "rattle-x86_64-windows.zip"
 NOT_PROVED = "note: nothing was proved, so the program comes with no guarantee."
-NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts."
+NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts"
 # A package from `new` is plain Rattle: a sum wraps and an index past the end is not looked at, unlike
 # Rust's debug build, where both panic. A newcomer from Rust is told once per build, in the one place
 # they read.
@@ -6945,8 +6945,8 @@ class Build:
             profile = "`check`"
         say("Finished", "%s target(s) in %.2fs" % (profile, time.monotonic() - self.started),
             self.quiet)
-        print(NOT_CHECKED if self.mode == "check" else NOT_PROVED, file=sys.stderr)
-        if not self.quiet:
+        print(not_checked_note() if self.mode == "check" else NOT_PROVED, file=sys.stderr)
+        if not self.quiet and self.mode != "check":  # the summary scans every file: a check is for speed, `status` lists
             print_status_summary(self.project, self.args)
         if self.mode != "check" and not self.quiet and source_dialect(self.project.folder) == "plain":
             print(PLAIN_DIALECT_NOTE, file=sys.stderr)
@@ -7972,6 +7972,8 @@ def run_build(args, mode):
         print("\ninterrupted", file=sys.stderr)
         sys.exit(_BUILD_INTERRUPTED)
     if not ok:
+        if mode == "check":
+            print(not_checked_note(), file=sys.stderr)
         sys.exit(FAILED)
     job.finish()
     return job, programs
@@ -7982,6 +7984,8 @@ def cmd_build(args):
 
 
 def cmd_check(args):
+    if getattr(args, "message_format", "human") == "json":
+        _check_json(args)
     run_build(args, "check")
 
 
@@ -9389,6 +9393,695 @@ def cmd_run(args):
 
 def _same_drive(path):
     return not IS_WINDOWS or os.path.splitdrive(path)[0].lower() == os.path.splitdrive(os.getcwd())[0].lower()
+
+
+# --- check and watch: is what I just typed right? -----------------------------------------------
+#
+# `check` and `watch` answer one question fast, and they never mix up three different answers. The
+# words are fixed (a test keeps them):
+#
+#   check   the compiler read the code and found no error in names, types and borrows (its steps
+#           `interface` and `bodies`; the steps that write code are not run). Nothing is proved.
+#   run     the program that was built from this code ended with this status (`watch --run`).
+#   proof   what `cargo rattle prove` last said, and whether the files are still the ones that it
+#           proved. `watch --prove` runs it for you in the background, after you stopped typing.
+#
+# `check` is one run with an exit status and a last line that says nothing was proved. `watch` keeps
+# one process, looks at the package's files every 100 ms (a few stat calls: no thread, no watcher of the
+# system, nothing to install), and on a change runs the same `check` again in this process, so that
+# no interpreter starts and the compiler's own fingerprints (a hash of the contents, never a time)
+# decide what runs: a crate that no edit reaches is not run again. Each cycle ends with the state of
+# the files as the check saw them: a file saved while the check ran starts the next cycle at once, and
+# the screen shows only the answer to the last state. `rattle build --unproved --watch` of the compiler
+# is faster still (a few milliseconds), but it builds a program (a library has none), answers in text
+# only and keeps its state in a child process; `watch` is written to switch to it when the compiler
+# can check a library and speak JSON (see the list in the pull request).
+
+import contextlib  # the imports of this section: nothing else uses them
+import signal
+import threading
+
+CHECK_JSON_VERSION = 1
+_WATCH_POLL = 0.1  # seconds between two looks at the files
+_WATCH_SETTLE = 0.03  # a change counts when two looks 30 ms apart agree
+_WATCH_ERRORS = 3  # the errors shown in full on the screen
+_WATCH_ERROR_LINES = 14  # the most lines of one error that the screen shows
+_WATCH_RACY = 2.0  # a file changed within this many seconds is compared by contents too
+_WATCH_HASH_MOST = 8 << 20
+_PROVE_AFTER = 3.0  # seconds without a save before `watch --prove` starts the proof
+_RUN_LIMIT = 10.0  # seconds that `watch --run` lets the program run
+_WATCH_STATUS = re.compile(r"^\s+(Compiling|Checking|Finished|Running|Proving|Linking|Fresh)\b")
+
+
+def not_checked_note():
+    """The last line of every check: what it was, and which command proves."""
+    return NOT_CHECKED + "; `cargo rattle prove` proves them%s." % (", on Linux only" if IS_WINDOWS else "")
+
+
+class CheckResult:
+    """What one check found."""
+
+    def __init__(self):
+        self.ok = False
+        self.blocks = []  # the compiler's errors and warnings, as _parse_block reads them
+        self.problem = None  # why no check could run (no compiler, Rattle.json is broken): text
+        self.seconds = 0.0
+        self.roots = None  # (folders, files) that a change in would change the answer
+        self.project = None
+
+    @property
+    def errors(self):
+        return [b for b in self.blocks if b["severity"] == "error"]
+
+    @property
+    def warnings(self):
+        return [b for b in self.blocks if b["severity"] != "error"]
+
+    @property
+    def verdict(self):
+        """"checks": no error. "refused": the compiler found errors. "failed": it could not run."""
+        return "failed" if self.problem else ("checks" if self.ok else "refused")
+
+
+def _problem_text(code):
+    text = code if isinstance(code, str) else "stopped with status %s" % (code,)
+    return text[len("cargo rattle: "):] if text.startswith("cargo rattle: ") else text
+
+
+def watch_roots(project):
+    """(folders, files) whose contents decide a check: each crate's `src/`, its root file, and the
+    Rattle.json of the project and of each package that is a folder of yours. Packages that were
+    downloaded are not looked at: they cannot change without Rattle.json changing."""
+    folders, files = [], []
+    for crate in project.crates.values():
+        if crate.package.source == "path":
+            folders.append(Path(crate.folder) / "src")
+        files.append(Path(crate.root))
+    for package in project.packages:
+        files.append(Path(package.folder) / MANIFEST)
+    files.append(Path(project.folder) / MANIFEST)
+    seen = set()
+    return ([f for f in folders if not (f in seen or seen.add(f))],
+            [f for f in files if not (f in seen or seen.add(f))])
+
+
+def _snapshot_walk(folder, snap, depth=0):
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        snap[str(folder)] = None
+        return
+    for entry in entries:
+        try:
+            info = entry.stat()
+            if stat.S_ISDIR(info.st_mode):
+                if entry.is_symlink() or depth > 40:
+                    snap[entry.path] = ("link", os.readlink(entry.path) if entry.is_symlink() else "")
+                elif entry.name != ".git":
+                    _snapshot_walk(entry.path, snap, depth + 1)
+            else:
+                snap[entry.path] = (info.st_mtime_ns, info.st_size, getattr(info, "st_ino", 0), None)
+        except OSError:
+            snap[entry.path] = None
+
+
+def watch_snapshot(roots, now_ns=None):
+    """What the files look like now: for each (time of change, size, number), and for a file that
+    changed in the last seconds also a hash of its contents, since two saves in one tick of the
+    system's clock look the same by time and size."""
+    snap = {}
+    folders, files = roots
+    for folder in folders:
+        _snapshot_walk(folder, snap)
+    for file in files:
+        try:
+            info = os.stat(file)
+            snap[str(file)] = (info.st_mtime_ns, info.st_size, getattr(info, "st_ino", 0), None)
+        except OSError:
+            snap[str(file)] = None
+    now_ns = time.time_ns() if now_ns is None else now_ns
+    for path, entry in list(snap.items()):
+        if entry and len(entry) == 4 and now_ns - entry[0] < _WATCH_RACY * 1e9 and entry[1] <= _WATCH_HASH_MOST:
+            try:
+                with open(path, "rb") as f:
+                    snap[path] = entry[:3] + (hashlib.sha1(f.read()).hexdigest(),)
+            except OSError:
+                snap[path] = None
+    return snap
+
+
+def snapshots_differ(a, b):
+    """True when the files are not as they were. The hash that a recently changed file carries counts only if both
+    have one: it is gone again a few seconds later, and that is not a change."""
+    if a.keys() != b.keys():
+        return True
+    for path, x in a.items():
+        y = b[path]
+        if x is None or y is None or len(x) != 4 or len(y) != 4:
+            if x != y:
+                return True
+        elif x[:3] != y[:3] or (x[3] is not None and y[3] is not None and x[3] != y[3]):
+            return True
+    return False
+
+
+def check_once(args, out_name="check"):
+    """One check, in this process: Build's `interface` and `bodies` steps for the crates that the command
+    names, with everything they print kept. It never exits and never prints: a problem is `problem`.
+    Ctrl+C still ends it (and the compiler under it)."""
+    res = CheckResult()
+    text = io.StringIO()
+    started = time.monotonic()
+    try:
+        with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+            job = Build(args, "check")
+            res.project = job.project
+            res.roots = watch_roots(job.project)
+            if out_name != "check":  # `watch` has a folder of its own, so that a `check` of an editor does not race it
+                job.out = job.target / out_name
+                guard(job.project, job.out / ".fingerprint")
+                job.drop_links()
+            order = crate_order(job.project, pick_targets(job.project, args, "check"))
+            res.ok = job.steps(order, "bodies")
+    except SystemExit as stop:
+        res.problem = _problem_text(stop.code)
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:  # a fault of this tool must not end a session that someone keeps open all day
+        res.problem = "internal error: %s: %s" % (type(e).__name__, e)
+    res.seconds = time.monotonic() - started
+    blocks, rest = _blocks_of(text.getvalue())
+    for lines in blocks:
+        block = _parse_block(lines)
+        if not block["message"].startswith("could not compile"):
+            res.blocks.append(block)
+    if not res.ok and not res.problem and not res.errors:
+        res.problem = "the compiler failed and said: " + (" / ".join(l.strip() for l in rest[:3]) or "nothing")
+    return res
+
+
+class CheckReport(JsonReport):
+    """The lines of `--message-format json` of `check` and `watch`: the `error` lines of the prove report, and the end of a check."""
+
+    def __init__(self, out=None):
+        super().__init__(None, str, out)
+        self.cycle = None
+
+    def emit(self, entry):
+        if self.cycle is not None:
+            entry["cycle"] = self.cycle
+        super().emit(entry)
+
+    def check_finished(self, res, exit_status):
+        self.emit({"reason": "check-finished", "verdict": res.verdict, "proved": False, "exit_status": exit_status,
+                   "errors": len(res.errors), "warnings": len(res.warnings),
+                   "seconds": round(res.seconds, 3), "message": res.problem})
+
+
+def _check_json(args):
+    _safe_streams()
+    report = CheckReport()
+    res = check_once(args)
+    for block in res.blocks:
+        report.error_line(block)
+    status = 0 if res.ok else (1 if res.problem else FAILED)
+    report.check_finished(res, status)
+    if res.problem:
+        print("error: %s" % res.problem, file=sys.stderr)
+    print(not_checked_note(), file=sys.stderr)
+    sys.exit(status)
+
+
+def _kill_tree(proc):
+    """End a child and what it started. Nothing is left running."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":  # the system this runs on, not the compiler's target
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except OSError:
+                break
+            try:
+                proc.wait(2)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+class _Phase:
+    """A command that runs beside the watch (the program, the tests, a proof): its own process group, its output
+    kept to the last 200 lines, ended at once by `cancel`. It never prints."""
+
+    def __init__(self, name, argv, cwd, limit=None):
+        self.name, self.argv, self.cwd, self.limit = name, argv, cwd, limit
+        self.lines, self.status, self.seconds = [], None, 0.0
+        self.cancelled = self.timed_out = False
+        self.proc = self.thread = self.timer = None
+        self.done = threading.Event()
+        self.started = time.monotonic()
+
+    def start(self):
+        kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+        try:
+            self.proc = subprocess.Popen(self.argv, cwd=str(self.cwd), stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+        except OSError as e:
+            self.lines, self.status = ["could not start: %s" % e], 127
+            self.done.set()
+            return self
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+        if self.limit:
+            self.timer = threading.Timer(self.limit, self._timeout)
+            self.timer.daemon = True
+            self.timer.start()
+        return self
+
+    def _timeout(self):
+        self.timed_out = True
+        _kill_tree(self.proc)
+
+    def _read(self):
+        for raw in self.proc.stdout:
+            self.lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
+            if len(self.lines) > 400:
+                del self.lines[:200]
+        self.status = self.proc.wait()
+        self.proc.stdout.close()
+        self.seconds = time.monotonic() - self.started
+        if self.timer:
+            self.timer.cancel()
+        self.done.set()
+
+    def cancel(self):
+        self.cancelled = True
+        if self.timer:
+            self.timer.cancel()
+        if self.proc is not None:
+            _kill_tree(self.proc)
+        if self.thread is not None:
+            self.thread.join(5)
+        self.done.set()
+
+
+def _function_hashes(project, report):
+    """{function name: (hash of its lines, has a contract)} for the functions that `status` lists: a function's
+    lines run to the next function's first line of the same file."""
+    out = {}
+    for crate in report["crates"]:
+        c = project.crates.get(crate["name"])
+        if c is None:
+            continue
+        base = c.folder if _under(c.root, c.folder) else c.root.parent
+        by_file = {}
+        for fn in crate["functions"]:
+            by_file.setdefault(fn["file"], []).append(fn)
+        for file, fns in by_file.items():
+            try:
+                lines = (Path(base) / file).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            fns.sort(key=lambda f: f["line"])
+            for i, fn in enumerate(fns):
+                end = fns[i + 1]["line"] - 1 if i + 1 < len(fns) else len(lines)
+                text = "\n".join(lines[fn["line"] - 1:end]).strip()
+                out[fn["name"]] = (hashlib.sha1(text.encode("utf-8")).hexdigest(), bool(fn["contract"]))
+    return out
+
+
+class Watch:
+    """`cargo rattle watch`: see the comment at the head of this section."""
+
+    def __init__(self, args, out=None, sleep=time.sleep, clock=time.monotonic):
+        self.args, self.out, self.sleep, self.clock = args, out or sys.stdout, sleep, clock
+        self.json = getattr(args, "message_format", "human") == "json"
+        self.most_errors = max(1, getattr(args, "errors", None) or _WATCH_ERRORS)
+        self.poll = (getattr(args, "poll", None) or _WATCH_POLL * 1000) / 1000.0
+        tty = hasattr(self.out, "isatty") and self.out.isatty()
+        dumb = os.environ.get("TERM", "") == "dumb"
+        want = getattr(args, "color", "auto")
+        self.clear = tty and not dumb and _enable_vt()
+        self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)
+        if want == "never":
+            self.color = False
+        self.report = CheckReport(self.out) if self.json else None
+        self.roots, self.snap, self.cycles = ([], []), {}, 0
+        self.result = None
+        self.title = "package"
+        self.lock = threading.Lock()
+        self.dirty = False
+        self.phases = {}  # "run", "test", "prove" -> _Phase
+        self.proof = {"state": "unknown"}
+        self.proved_hashes = None
+        self.scan_id = 0
+        self.prove_at = None
+        self.run_program = getattr(args, "run", False)
+        self.run_tests = getattr(args, "test", False)
+        self.run_prove = getattr(args, "prove", False)
+        self.folder = None
+
+    # --- looking at the files
+    def changed(self):
+        return snapshots_differ(watch_snapshot(self.roots), self.snap)
+
+    def settle(self):
+        last = watch_snapshot(self.roots)
+        end = self.clock() + 0.5
+        while self.clock() < end:
+            self.sleep(_WATCH_SETTLE)
+            now = watch_snapshot(self.roots)
+            if not snapshots_differ(now, last):
+                return
+            last = now
+
+    # --- one cycle
+    def cycle(self):
+        self.stop_phases()
+        self.scan_id += 1
+        for _ in range(20):  # a save during the check starts the next one at once
+            t0 = time.time_ns()
+            result = check_once(self.args, "watch")
+            if result.roots is not None:
+                self.roots = result.roots
+            now = watch_snapshot(self.roots)
+            moved = any(v and isinstance(v[0], int) and v[0] >= t0 for v in now.values())
+            self.snap = now
+            if not moved:
+                break
+        self.cycles += 1
+        self.result = result
+        if result.project is not None:
+            self.title = "%s v%s" % (result.project.package.name, result.project.package.version)
+            self.folder = result.project.folder
+        self.start_phases()
+        self.show()
+
+    def _flags(self):
+        """The options of this command that the commands it starts take as well."""
+        a, flags = self.args, []
+        if self.folder is not None:
+            flags += ["--manifest-path", str(Path(self.folder) / MANIFEST)]
+        for name in ("compiler", "target_dir", "jobs", "bin"):
+            if getattr(a, name, None):
+                flags += ["--" + name.replace("_", "-"), str(getattr(a, name))]
+        for name in ("release", "offline", "locked", "lib", "all_features", "no_default_features"):
+            if getattr(a, name, False):
+                flags.append("--" + name.replace("_", "-"))
+        for feature in getattr(a, "features", None) or []:
+            flags += ["--features", feature]
+        return flags
+
+    def _command(self, *words, flags=True):
+        plus = ["+" + _plus_toolchain] if _plus_toolchain else []
+        return [sys.executable, os.path.abspath(__file__)] + plus + list(words) + (self._flags() if flags else [])
+
+    def start_phases(self):
+        res = self.result
+        if not res.ok or self.folder is None:
+            return
+        if self.run_program:
+            self.phases["run"] = _Phase("run", self._command("run") + ["--"], self.folder, _RUN_LIMIT).start()
+        if self.run_tests:
+            self.phases["test"] = _Phase("test", self._command("test", flags=False), self.folder, 600).start()
+        self.proof = {"state": "looking"}
+        threading.Thread(target=self._scan, args=(self.scan_id, res.project), daemon=True).start()
+        self.prove_at = self.clock() + getattr(self.args, "prove_after", _PROVE_AFTER) if self.run_prove else None
+
+    def _scan(self, scan_id, project):
+        """The state of the proofs, read from the files (what `cargo rattle status` reads): in a thread, after the check was shown."""
+        try:
+            report = status_report(project, target_dir(project, self.args), compiler=getattr(self.args, "compiler", None))
+            now = _function_hashes(project, report)
+            summary = report["summary"]
+            held = summary["proved"] + summary["proved-up-to"]
+            if held and not summary["unproved"]:
+                proof = {"state": "proved", "functions": held}
+                kept = now
+            else:
+                why = next((c["why"] for c in report["crates"] if c["state"] not in ("proved", "proved-up-to")), "")
+                changed = []
+                if self.proved_hashes is not None:
+                    changed = sorted(n for n, (h, contract) in now.items()
+                                     if contract and self.proved_hashes.get(n, (None,))[0] != h)
+                proof = {"state": "stale" if self.proved_hashes is not None else "never", "why": why,
+                         "changed": changed, "unproved": summary["unproved"]}
+                kept = self.proved_hashes
+        except (OSError, ValueError, KeyError, IndexError, SystemExit) as e:
+            proof, kept = {"state": "unknown", "why": str(e) or type(e).__name__}, self.proved_hashes
+        with self.lock:
+            if scan_id == self.scan_id:
+                self.proof, self.proved_hashes, self.dirty = proof, kept, True
+
+    def tick(self):
+        """Between two looks: start the proof when you have been quiet, and show what a command that ran beside us ended with."""
+        if self.prove_at is not None and self.clock() >= self.prove_at and self.result and self.result.ok:
+            self.prove_at = None
+            if IS_WINDOWS:
+                return
+            self.phases["prove"] = _Phase("prove", self._command("prove", "--message-format", "json"),
+                                          self.folder, 3600).start()
+            self.proof = {"state": "proving"}
+            self.dirty = True
+        with self.lock:
+            for name, phase in self.phases.items():
+                if phase.done.is_set() and not getattr(phase, "shown", False):
+                    phase.shown = True
+                    self.dirty = True
+                    if name == "prove" and not phase.cancelled:
+                        self._prove_done(phase)
+            dirty, self.dirty = self.dirty, False
+        if dirty:
+            self.show_state() if self.json else self.show()
+
+    def _prove_done(self, phase):
+        goals = errors = 0
+        verdict = None
+        for line in phase.lines:
+            if line.startswith("{"):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                goals += entry.get("reason") == "goal"
+                errors += entry.get("reason") == "error"
+                if entry.get("reason") == "prove-finished":
+                    verdict = entry.get("verdict")
+        if verdict == "proved":
+            self.proof = {"state": "proved", "functions": None, "seconds": phase.seconds}
+            self.proved_hashes = None
+            threading.Thread(target=self._rescan_proved, args=(self.scan_id, self.result.project), daemon=True).start()
+        else:
+            self.proof = {"state": "refused", "goals": goals, "errors": errors, "verdict": verdict or "failed"}
+
+    def _rescan_proved(self, scan_id, project):
+        try:
+            report = status_report(project, target_dir(project, self.args), compiler=getattr(self.args, "compiler", None))
+            with self.lock:
+                if scan_id == self.scan_id:
+                    self.proved_hashes = _function_hashes(project, report)
+        except (OSError, ValueError, KeyError, IndexError, SystemExit):
+            pass
+
+    def stop_phases(self):
+        for phase in list(self.phases.values()):
+            phase.cancel()
+        self.phases = {}
+        self.prove_at = None
+
+    # --- what is shown
+    def paint(self, kind, text):
+        if not self.color:
+            return text
+        code = {"bad": "1;31", "good": "1;32", "warn": "1;33", "dim": "2", "bold": "1"}[kind]
+        return "\x1b[%sm%s\x1b[0m" % (code, text)
+
+    def width(self):
+        return max(40, shutil.get_terminal_size((100, 24)).columns - 1)
+
+    def screen(self):
+        res, w, p = self.result, self.width(), self.paint
+        cut = lambda s: s if len(s) <= w else s[:w - 1] + "…"
+        lines = [cut("cargo rattle watch  %s    %s    Ctrl+C stops" % (self.title, time.strftime("%H:%M:%S")))]
+        if res.problem:
+            lines.append(p("bad", "check  could not run: ") + res.problem)  # not cut: a path in it is what you need
+        elif res.ok:
+            lines.append(cut(p("good", "check  ok") + "  %.2f s  names, types and borrows are fine; this is not a proof" % res.seconds))
+        else:
+            errs, warns = res.errors, res.warnings
+            lines.append(cut(p("bad", "check  %d error%s" % (len(errs), "" if len(errs) == 1 else "s"))
+                             + (", %d warning%s" % (len(warns), "" if len(warns) == 1 else "s") if warns else "")
+                             + "  %.2f s" % res.seconds))
+        shown = (res.errors + res.warnings)[:self.most_errors] if not res.ok else res.warnings[:self.most_errors]
+        for block in shown:
+            lines.append("")
+            for i, line in enumerate(block["rendered"].rstrip("\n").splitlines()):
+                if i >= _WATCH_ERROR_LINES:
+                    lines.append("   ...")
+                    break
+                lines.append(cut(p("bad" if block["severity"] == "error" else "warn", line)) if i == 0 else cut(line))
+        more = len(res.blocks) - len(shown)
+        if more > 0:
+            lines.append("")
+            lines.append(cut("%d more not shown: `cargo rattle check` lists all" % more))
+        for name in ("run", "test"):
+            phase = self.phases.get(name)
+            if phase is not None:
+                lines.append(cut(self._phase_line(name, phase)))
+                if phase.done.is_set() and (phase.status or name == "run"):
+                    shown_lines = self._phase_tail(name, phase)
+                    lines += [cut("       " + l) for l in shown_lines[-8:]]
+        lines.append(cut(self._proof_line()))
+        return lines
+
+    def _phase_tail(self, name, phase):
+        lines = phase.lines
+        if name == "run":
+            at = next((i for i, l in enumerate(lines) if l.lstrip().startswith("Running `")), None)
+            lines = lines[at + 1:] if at is not None else [l for l in lines if not _WATCH_STATUS.match(l)]
+        return [l for l in lines if l.strip()]
+
+    def _phase_line(self, name, phase):
+        if not phase.done.is_set():
+            return "%-6s running...  (a new save stops it)" % name
+        if phase.timed_out:
+            return "%-6s stopped after %.0f s" % (name, phase.limit)
+        verb = "ended with status %s" % phase.status if name == "run" else (
+            "passed" if phase.status == 0 else "failed (status %s)" % phase.status)
+        return "%-6s %s  %.1f s" % (name, verb, phase.seconds)
+
+    def _proof_line(self):
+        p, s = self.paint, self.proof
+        state = s["state"]
+        if self.result is not None and not self.result.ok:
+            return "proof  not looked at: the code does not check"
+        if state == "looking":
+            return "proof  looking at the files..."
+        if state == "proving":
+            return "proof  proving...  (a new save stops it)"
+        if state == "proved":
+            count = "%d functions" % s["functions"] if s.get("functions") else "the package"
+            return p("good", "proof  PROVED") + "  %s%s" % (count, "  %.1f s" % s["seconds"] if s.get("seconds") else "")
+        if state == "refused":
+            return p("bad", "proof  NOT PROVED") + "  `cargo rattle prove` said %s (%d goals, %d errors); run it to read them" % (
+                s["verdict"], s["goals"], s["errors"])
+        if state in ("stale", "never"):
+            text = p("warn", "proof  NOT PROVED")
+            if state == "stale":
+                names = s["changed"]
+                if names:
+                    text += "  changed since the proof: %s%s" % (", ".join(names[:5]), " and %d more" % (len(names) - 5) if len(names) > 5 else "")
+                else:
+                    text += "  %s" % (s.get("why") or "the files changed since the proof")
+            else:
+                text += "  %d functions state a contract that no proof covers; `cargo rattle prove` proves them%s" % (
+                    s["unproved"], " (Linux only)" if IS_WINDOWS else "")
+            return text
+        return "proof  state unknown: " + (s.get("why") or "not looked at yet")
+
+    def show_state(self):
+        """JSON: what changed beside the check: the state of the proofs, and each command that ended."""
+        self.report.cycle = self.cycles
+        self.report.emit(dict(reason="proof-state", **self.proof))
+        for name, phase in self.phases.items():
+            if name != "prove" and phase.done.is_set() and not getattr(phase, "told", False):
+                phase.told = True
+                self.report.emit({"reason": name + "-finished", "exit_status": phase.status, "timed_out": phase.timed_out,
+                                  "seconds": round(phase.seconds, 3), "output": self._phase_tail(name, phase)[-20:]})
+
+    def show(self):
+        res = self.result
+        if self.json:
+            self.report.cycle = self.cycles
+            for block in res.blocks:
+                self.report.error_line(block)
+            self.report.check_finished(res, 0 if res.ok else FAILED)
+            return
+        lines = self.screen()
+        if self.clear:
+            self.out.write("\x1b[H\x1b[2J")
+        else:
+            self.out.write("\n")
+        self.out.write("\n".join(lines) + "\n")
+        self.out.flush()
+
+    # --- the loop
+    def run(self, max_cycles=None):
+        previous = signal.getsignal(signal.SIGTERM)
+        try:
+            signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        except ValueError:  # not the main thread
+            previous = None
+        try:
+            self.cycle()
+            if self.result.problem and self.result.project is None:
+                sys.exit("cargo rattle: " + self.result.problem)
+            while max_cycles is None or self.cycles < max_cycles:
+                self.sleep(self.poll)
+                if self.changed():
+                    self.settle()
+                    self.cycle()
+                self.tick()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.stop_phases()
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
+        if self.json:
+            self.report.emit({"reason": "watch-stopped", "cycles": self.cycles})
+        else:
+            self.out.write("\nstopped\n")
+            self.out.flush()
+        return 0
+
+
+def _enable_vt():
+    """Windows 10's console understands escape sequences once it is asked to; true when this one does."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if not kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel.SetConsoleMode(handle, mode.value | 4)) or bool(mode.value & 4)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def cmd_watch(args):
+    _safe_streams()
+    find_manifest(getattr(args, "manifest_path", None))  # no Rattle.json: say so now, and do not wait
+    sys.exit(Watch(args).run())
+
+
+def check_flags(p):
+    p.add_argument("--message-format", choices=("human", "json"), default="human",
+                   help="json: one JSON object per line on standard output, a line for each error or warning "
+                   "and a last `check-finished` (see the README of cargo-rattle); the status lines stay on stderr")
+
+
+def watch_flags(p):
+    check_flags(p)
+    p.add_argument("--run", action="store_true", help="after a check with no error, build the program and run it "
+                   "(stopped after %d seconds, or by your next save)" % _RUN_LIMIT)
+    p.add_argument("--test", action="store_true", help="after a check with no error, run `cargo rattle test`")
+    p.add_argument("--prove", action="store_true", help="after a check with no error and %d quiet seconds, run "
+                   "`cargo rattle prove` beside the watch (Linux only); a save stops it" % _PROVE_AFTER)
+    p.add_argument("--prove-after", type=float, metavar="SECONDS", help=argparse.SUPPRESS)
+    p.add_argument("--errors", type=int, metavar="N", default=_WATCH_ERRORS,
+                   help="show N errors in full (default: %(default)s); the others are counted")
+    p.add_argument("--color", choices=("auto", "always", "never"), default="auto")
+    p.add_argument("--poll", type=int, metavar="MS", help=argparse.SUPPRESS)
 
 
 # --- fmt -------------------------------------------------------------------
@@ -11595,7 +12288,20 @@ def main():
         description="Check the package and its dependencies as far as the compiler can without "
                     "making a program, into target/check. Nothing is proved.")
     build_flags(p)
+    check_flags(p)
     p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser(
+        "watch", help="check the package again each time that you save a file, and say what is proved",
+        description="Keep running: check the package (as `check` does) whenever a file of it changes, and show the "
+                    "first errors, how many more there are and how long it took, on one screen. The three answers "
+                    "are never mixed up: `check` (the code reads, types and borrows are fine), `run` and `test` "
+                    "(with --run and --test) and `proof`, which says whether the files are still those that "
+                    "`cargo rattle prove` proved, or with --prove runs it for you when you have stopped typing. "
+                    "Ctrl+C stops it and leaves nothing running.")
+    build_flags(p)
+    watch_flags(p)
+    p.set_defaults(fn=cmd_watch)
 
     p = sub.add_parser(
         "prove", help="prove the package: its contracts, with the compiler package's proof kit (Linux only)",
