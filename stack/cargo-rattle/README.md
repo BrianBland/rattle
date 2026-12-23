@@ -230,7 +230,8 @@ library's proofs, which are taken from the proof kit, which was checked when it 
 A package that `cargo rattle new` made proves as it is. If a proof stops because the package has no default
 tactic (a `proofs/Lib.antt` with `pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`), or because
 a function that prints is not marked `#[unconfined]` (as a package from an older `new` has it), `prove` adds one
-`help:` line that says what to add.
+`help:` line that says what to add. A program that starts another program (`std::process::Command`) is refused by `prove`, and below the compiler's own
+lines `prove` adds that `run` and `build` work for it.
 
 A crate has `src/`, and beside it `specs/` (what the contracts say), `proofs/` (loop invariants and lemmas) and
 `lemmas/`, as in a Bazel crate: the `rattle` skill's "A whole crate" shows one. A wrong body, a loop invariant that

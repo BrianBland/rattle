@@ -199,5 +199,46 @@ class UnknownCommand(Base):
         self.assertNotIn("did you mean", err)
 
 
+class StartsAnotherProgram(ProveBase):
+    LINES = ("error: the program needs `std::process::launch::impl-Command::output`, which is foreign "
+             "or which its crate's theorem leaves out\n"
+             "    `Command` starts another program, which no proof covers yet, so only `rattle build "
+             "--unproved` can build a program that does it (issue 91)\n")
+
+    def lib(self):
+        return self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+
+    def refused(self, text):
+        def fail(command, cwd, env, what):
+            if command[1] == "theorem":
+                return 1, "", text
+            self.exec(command, cwd, env, what)
+            return 0, "", ""
+        with mock.patch.object(cargo_rattle, "_prove_exec", fail):
+            return self.prove(self.lib())
+
+    def test_prove_adds_what_works_below_the_compilers_own_lines(self):
+        code, _, err = self.refused(self.LINES)
+        self.assertEqual(code, 101, err)
+        self.assertIn("`Command` starts another program", err)
+        self.assertIn("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet", err)
+        self.assertGreater(err.index("help: `cargo-rattle run`"), err.index("`Command` starts another program"))
+
+    def test_another_refusal_gets_no_such_line(self):
+        code, _, err = self.refused("error: `small` has goals that its tactic doesn't prove\n")
+        self.assertEqual(code, 101)
+        self.assertNotIn("`cargo-rattle run` and `cargo-rattle build` work", err)
+
+    def test_json_output_is_not_changed(self):
+        code, out, err = self.refused_json()
+        self.assertNotIn("`cargo-rattle run` and `cargo-rattle build` work", out + err)
+
+    def refused_json(self):
+        def fail(command, cwd, env, what):
+            return (1, "", self.LINES) if command[1] == "theorem" else (self.exec(command, cwd, env, what) or (0, "", ""))
+        with mock.patch.object(cargo_rattle, "_prove_exec", fail):
+            return self.prove(self.lib(), "--message-format", "json")
+
+
 if __name__ == "__main__":
     unittest.main()

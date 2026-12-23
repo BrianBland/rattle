@@ -7363,6 +7363,8 @@ KIT_FOLDER = "prove"
 # What the compiler says when a package has no default tactic, and when a function prints with no mark.
 _NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
 _NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
+# What the compiler says of a program that starts another program (its own sentence, about `Command`).
+_STARTS_PROGRAM = re.compile(r"`Command` starts another program, which no proof covers yet")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -7633,6 +7635,9 @@ class Prove:
         joined = "\n".join(text)
         if _NEEDS_TACTIC.search(joined):
             print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
+        if _STARTS_PROGRAM.search(joined):
+            print("help: `cargo-rattle run` and `cargo-rattle build` work; `prove` can't cover it yet",
+                  file=sys.stderr)
         explain_missing_main(self.project, joined)
         if _NEEDS_UNCONFINED.search(joined):
             print("help: put `#[unconfined]` above the function that the error names (a package from "
