@@ -85,13 +85,18 @@ that somebody built before. There are three sources, and each trusts something d
 
 **Which compiler judges a pull request.** The stamp is the hash of the git blob ids of every file that can change the compiler's
 executable (`is_input` in `tools/ci/compiler.py`, the one rule that also decides which change builds its own compiler; `plan.py`
-calls it). That is `rattle/compiler`, `library`, `bazel`, `bootstrap`, `reference`, `logic`, `antt` (the Bazel package) and
-`rattle/bootstrap.sh`; `x86-model/`, which `steps.sh` reads; and `antt/`, because stage 0 builds it, the image links its crates and
+calls it). That is `rattle/compiler`, `library`, `bazel`, `bootstrap`, `reference`, `logic`, `antt` (the Bazel package),
+`third_party` and `rattle/bootstrap.sh`; `x86-model/`, which `steps.sh` reads; and `antt/`, because stage 0 builds it, the image links its crates and
 its libraries are hashed into the compiler. Of `antt/` these are left out, because no Cargo target of the linked crates compiles
-them: `docs`, `editors`, `bench`, `fixtures`, `mathlib`, `third_party`, `tools` (but not `tools/cfg` and `tools/workspace`, which
-the build reads), the top-level documents, and the `tests`, `examples` and `benches` of a crate or kernel. A test reads
-`bootstrap.sh` and `steps.sh` and fails when one names a folder that is not an input, and another reads every non-test Rust
-source of antt and fails when one includes a file from a folder that is left out.
+them: `docs`, `editors`, `bench`, `fixtures`, `mathlib`, `tools` (but not `tools/cfg` and `tools/workspace`, which
+the build reads), the top-level documents, and the `tests`, `examples` and `benches` of a crate or kernel. Both `third_party`
+folders (`rattle/third_party`, `antt/third_party`) are inputs, whole, although most of what is in them is not compiled: many sources
+of the compiler are symlinks into them, and the blob of a link is only its target's path, so a link to a folder that the rule left out
+would hide an edit of the target. A few builds more than needed is the price. Three tests keep the rule true. One reads
+`bootstrap.sh` and `steps.sh` and fails when one names a folder that is not an input. One walks the tree in git, resolves every
+symlink under an input (chains too) and fails when a target is not an input itself. One reads every non-test Rust source of antt
+and fails on any `include_str!`, `include_bytes!`, `include!` or `#[path]` whose target is not an input, and on every form it cannot
+read (a path that is computed, for instance); a file that only a `#[cfg(test)]` module mounts is skipped.
 
 A change that touches an input builds its own compiler (`rattle-compiler`, 35 to 48 minutes on a runner, beside the shards,
 once per push), and the plan says so in its summary. For `antt/` that is many pull requests; it is what keeps a fix to the

@@ -492,6 +492,11 @@ CONTROLS = [
     # the tests, examples and benches of a crate are compiled into the binary
     (CI + "compiler.py", "(tests|examples|benches)/\")", "(examples|benches)/\")",
      "test_compiler", ("test_fresh_the_same_trees_have_the_same_key_whatever_else_changed", "test_a_path_is_an_input_only_by_the_rule")),
+    # third_party left out again: 778 links of the compiler's sources end there, and the blob of a link is only a path
+    (CI + "compiler.py", "^antt/(docs|editors|bench|fixtures|mathlib)/|", "^antt/(docs|editors|bench|fixtures|mathlib|third_party)/|",
+     "test_compiler", ("test_a_path_is_an_input_only_by_the_rule",)),
+    (CI + "compiler.py", '"rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")', '"rattle/antt/", "x86-model/", "antt/")',
+     "test_compiler", ("test_a_path_is_an_input_only_by_the_rule", "test_a_link_that_ends_outside_the_inputs_is_found")),
     # a change to antt/ is no change to the compiler
     (CI + "plan.py", "        if compiler.is_input(path):\n            self.compiler_inputs = True\n", "        if False:\n            self.compiler_inputs = True\n",
      "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",

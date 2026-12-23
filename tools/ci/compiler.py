@@ -47,14 +47,16 @@ SUM = re.compile(r"^[0-9a-f]{64}$")
 # of x86 (steps.sh: X86_MODEL), and antt/, which stage 0 builds and the image links (antt's libraries are hashed into the
 # compiler as well: `hash_logic`). test_compiler.py reads the scripts and fails when one names a folder that is not here.
 INPUT_PREFIXES = ("rattle/compiler/", "rattle/library/", "rattle/bazel/", "rattle/bootstrap/", "rattle/reference/", "rattle/logic/",
-                  "rattle/antt/", "x86-model/", "antt/")
+                  "rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")
 INPUT_FILES = ("rattle/bootstrap.sh",)
 # What of antt/ no Cargo target of the linked crates compiles: documents, editor and benchmark files, the fixtures and the
-# mathlib port (data that `antt check` reads), third-party sources, helper tools (but not tools/cfg and tools/workspace, which
-# the build reads), and the `tests`, `examples` and `benches` targets of a crate (the release build has none of them). No
-# non-test source of a crate or kernel includes anything from these folders (a test of test_compiler.py scans for that).
+# mathlib port (data that `antt check` reads), helper tools (but not tools/cfg and tools/workspace, which the build reads), and
+# the `tests`, `examples` and `benches` targets of a crate (the release build has none of them). Nothing else is left out:
+# the two `third_party` folders are inputs, whole, because many sources of the compiler are symlinks into them, and the blob
+# of a link is only its target's path: a link whose target the rule refused would let an edit of the target go unseen. Tests
+# of test_compiler.py keep this true: they follow every symlink under an input, and scan the includes of the crates.
 NOT_COMPILED = re.compile(
-    r"^antt/(docs|editors|bench|fixtures|mathlib|third_party)/|^antt/tools/(?!cfg/|workspace/)|^antt/[^/]*\.md$|^antt/LICENSE$"
+    r"^antt/(docs|editors|bench|fixtures|mathlib)/|^antt/tools/(?!cfg/|workspace/)|^antt/[^/]*\.md$|^antt/LICENSE$"
     r"|^antt/(crates/[^/]+|kernels/(judge|proved|proved/(kernel|store|wide)))/(tests|examples|benches)/")
 
 

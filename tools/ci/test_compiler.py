@@ -265,30 +265,117 @@ class Stamp(unittest.TestCase):
             self.assertEqual(plan.build([path], "pull_request", {}, root=Path(__file__).resolve().parents[2], timings={}, pinned=True)["bazel"]["compiler"],
                              C.is_input(path), path)
 
-    def test_no_source_of_a_linked_crate_includes_a_folder_that_the_stamp_leaves_out(self):
-        """The rule says that no Cargo target compiles those folders. A non-test source that include_str!s or #[path]s one would
-        break it; this reads every such file of the crates for the names of the excluded folders."""
+    def test_a_link_under_an_input_points_to_an_input(self):
+        """The blob of a symlink is only its target's path: a link to a file that the rule refuses would hide an edit of that file
+        (many sources of the compiler are links into third_party). Every link under an input, chains too, must end in inputs."""
+        import posixpath
+        import subprocess
+        repo = Path(__file__).resolve().parents[2]
+        listing = subprocess.run(["git", "ls-tree", "-r", "-z", "HEAD", "--", "rattle", "antt", "x86-model"], cwd=repo, capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace")
+        if listing.returncode or not listing.stdout:
+            self.skipTest("this tree has no git history to walk")
+        files, links = set(), []
+        for entry in listing.stdout.split("\0"):
+            meta, _, path = entry.partition("\t")
+            if meta.startswith("120000"):
+                links.append((path, meta.split()[2]))
+            elif meta:
+                files.add(path)
+        targets = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, input="".join(b + "\n" for _, b in links), capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace").stdout
+        body = {}
+        pos = 0
+        for path, blob in links:
+            header_end = targets.index("\n", pos)
+            size = int(targets[pos:header_end].split()[2])
+            body[path] = targets[header_end + 1:header_end + 1 + size]
+            pos = header_end + 2 + size
+        bad = self._links_outside(files, body)
+        self.assertEqual(bad[:10], [], f"{len(bad)} link(s) under an input end in a file that is not an input")
+
+    @staticmethod
+    def _links_outside(files, body):
+        """The links (path -> where the chain ends) that lie under an input and end in something that is not one."""
+        import posixpath
+        folders = {p.rsplit("/", 1)[0] for p in files | set(body)}
+        bad = []
+        for path in sorted(body):
+            if not C.is_input(path):
+                continue
+            here, hops = path, 0
+            while here in body and hops < 20:
+                here = posixpath.normpath(posixpath.join(posixpath.dirname(here), body[here]))
+                hops += 1
+                is_folder = here not in files and here not in body and any(f == here or f.startswith(here + "/") for f in folders)
+                if not C.is_input(here + "/x" if is_folder else here):
+                    bad.append(f"{path} -> {here}")
+                    break
+        return bad
+
+    def test_a_link_that_ends_outside_the_inputs_is_found(self):
+        """The same walk, on a made-up tree: a link, a chain of two, a link to a folder, and a link that stays inside."""
+        files = {"rattle/compiler/ok.rt", "antt/docs/x.md", "rattle/third_party/t/a.rt", "antt/fixtures/f/a.antt"}
+        body = {"rattle/compiler/a.rt": "../../antt/docs/x.md",       # ends in a file that is left out
+                "rattle/compiler/b.rt": "a.rt",                         # a chain that ends there too
+                "rattle/compiler/c.rt": "../third_party/t/a.rt",         # ends in third_party, which is an input
+                "rattle/compiler/d": "../../antt/fixtures/f",             # a folder that is left out
+                "rattle/compiler/e.rt": "ok.rt"}
+        found = self._links_outside(files, body)
+        self.assertEqual([f.split(" -> ")[0] for f in found], ["rattle/compiler/a.rt", "rattle/compiler/b.rt", "rattle/compiler/d"])
+
+    def test_no_source_of_a_linked_crate_includes_what_the_stamp_cannot_see(self):
+        """Any include_str!, include_bytes!, include! or #[path] of a non-test source of a crate or kernel must name a file that
+        is an input, and a form that cannot be read (a computed path) is red, so that somebody looks."""
+        import posixpath
         import re
         repo = Path(__file__).resolve().parents[2]
         antt = repo / "antt"
         if not (antt / "crates").is_dir():
             self.skipTest("this tree has no antt")
-        left_out = re.compile(r"(fixtures|mathlib|third_party|(?<![\w])docs|editors|bench|tools)/")
-        call = re.compile(r'(?:include_(?:str|bytes)!|include!|#\[path\s*=)\s*\(?\s*"([^"]*)"')
+        found = re.compile(r"(include_str!|include_bytes!|include!|#\[\s*path\s*=)")
+        literal = re.compile(r'\s*\(?\s*"([^"\n]*)"\s*[\)\]]')
+        mounted_for_tests = lambda f: self._only_for_tests(f)  # noqa: E731
         bad = []
         for root in ("crates", "kernels"):
-            for f in (antt / root).rglob("*.rs"):
+            for f in sorted((antt / root).rglob("*.rs")):
                 rel = f.relative_to(antt).as_posix()
-                if {"tests", "examples", "benches"} & set(rel.split("/")):    # test targets, and the test modules `src/**/tests/`
+                if {"tests", "examples", "benches"} & set(rel.split("/")[:3]) or mounted_for_tests(f):
                     continue
-                for target in call.findall(f.read_text(encoding="utf-8", errors="replace")):
-                    if target.count("../") >= 2 and left_out.search(target):
-                        bad.append(f"{rel}: {target}")
-        self.assertEqual(bad, [])
+                text = f.read_text(encoding="utf-8", errors="replace")
+                for m in found.finditer(text):
+                    lit = literal.match(text, m.end())
+                    if not lit:
+                        bad.append(f"{rel}: a form that cannot be read: {text[m.start():m.start() + 70]!r}")
+                        continue
+                    bases = [posixpath.dirname(rel)]
+                    if m.group(1).startswith("#") and not f.name == "mod.rs":
+                        bases.append(posixpath.join(posixpath.dirname(rel), f.stem))
+                    for base in bases:
+                        target = posixpath.normpath(posixpath.join("antt", base, lit.group(1)))
+                        if not C.is_input(target):
+                            bad.append(f"{rel}: {lit.group(1)} (is not an input)")
+                            break
+        self.assertEqual(bad[:10], [], f"{len(bad)} include(s) that the stamp cannot see")
+
+    def _only_for_tests(self, f):
+        """True when the module of this file, or of a folder above it inside src, is mounted only under #[cfg(test)]."""
+        import re
+        here = f
+        while here.parent.name and "src" in here.parts:
+            name = here.stem if here.is_file() else here.name
+            for parent in (here.parent / "mod.rs", here.parent.parent / (here.parent.name + ".rs"), here.parent / "lib.rs", here.parent / "main.rs"):
+                if parent.is_file() and re.search(r"#\[cfg\(test\)\][^;{}]*?\bmod\s+" + re.escape(name) + r"\s*;",
+                                                parent.read_text(encoding="utf-8", errors="replace")):
+                    return True
+            if here.parent.name == "src":
+                return False
+            here = here.parent
+        return False
 
     def test_a_path_is_an_input_only_by_the_rule(self):
         for path in ("rattle/compiler/x", "rattle/bootstrap.sh", "antt/crates/antt-elab/src/lib.rs", "antt/crates/antt-elab/src/tests/mod.rs",
-                     "antt/Cargo.toml", "x86-model/a", "rattle/logic/a"):
+                     "antt/Cargo.toml", "x86-model/a", "rattle/logic/a", "rattle/third_party/x/a.rt", "antt/third_party/sha2/src/a.rs"):
             self.assertTrue(C.is_input(path), path)
         for path in ("docs/a.md", "rattle/docs/a.md", "rattle/tests/a.rt", "antt/README.md", "antt/docs/x.md", "stack/http/a.rt", ".github/a.yml",
                      "antt/crates/antt-elab/tests/a.rs", "antt/fixtures/a", "tools/ci/a.py"):

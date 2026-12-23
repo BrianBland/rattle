@@ -1,7 +1,8 @@
 # The compiler of main, built whenever main changes what a compiler is made of, and stored for the pull requests.
 #
 # A pull request's tests run against the compiler that main built from the same trees as the pull request's base
-# (tools/ci/compiler.py key: the hash of rattle/compiler, library, bazel, bootstrap, reference and bootstrap.sh).
+# (tools/ci/compiler.py key: the hash of every file for which is_input there is true, that is what the bootstrap
+# reads: the folders of rattle/, third_party, x86-model and antt/, except what no Cargo target compiles).
 # This workflow is what stores it. It runs on every push to main and does nothing when that tree already has its
 # compiler: the question is one cache lookup, not a list of paths that could drift from the one in plan.py.
 name: compiler
