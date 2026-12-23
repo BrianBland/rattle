@@ -835,7 +835,7 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '            return Path(os.path.relpath(path, self.env.workspace)).as_posix()', '            return rel',
      "test_try", ('test_the_files_of_a_workspace_are_named_from_its_folder', 'test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder')),
     ("stack/cargo-rattle/cargo-rattle", '            status, out, err = run_compiler(command, cwd, left)', '            status, out, err = run_compiler(command, cwd)',
-     "test_try", 'test_a_long_step_is_cut_off_at_the_time_limit'),
+     "test_try", ('test_a_long_step_is_cut_off_at_the_time_limit', 'test_no_compiler_step_may_run_past_the_time_limit')),
     ("stack/cargo-rattle/cargo-rattle", '        if time.monotonic() > env.deadline:  # the step was cut off, or its answer comes too late to act on\n', '        if False:\n',
      "test_try", 'test_a_long_step_is_cut_off_at_the_time_limit'),
     ("stack/cargo-rattle/cargo-rattle", '        return "name:" + name, "name", "the name `%s`, which is not found" % name, _TRY_HINTS["other"], None\n    if re.match', '        return "name:" + name, "name", "a name that is not found", _TRY_HINTS["other"], None\n    if re.match',
