@@ -1,0 +1,75 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bits
+pub mod Clmul
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
+from Rattle.gcm.specs use clm, clm_low
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌
+from Rattle.gcm.crate.proofs.Clmul use bf
+from native.Bits use test_bit, two-pow-pos
+from native.Nat use mod-lt
+from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
+from Rattle.gcm.specs use reverse64
+from native.Bits use eq_of_test_bit-eq_of_lt
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from RattleGenerated.Prelude use ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+
+pub ruleset default_tactic = (auto)
+
+pub ghash-reverse_bits-returns {𝓁} : ghash-reverse_bits-returns-goal {𝓁}
+ghash-reverse_bits-returns known =
+    let r = known.swap_bytes.result in
+    eq_of_test_bit-eq_of_lt 64 r (reverse64 known.args.x) known.swap_bytes.range (reverse_low-lt 64 known.args.x)
+      λ i hi.
+        grind_qf (swap_digit r (S4 (S2 (S1 known.args.x))) i known.swap_bytes.ensures.value.0 hi,
+          inner known.args.x (8 * (7 - i / 8) + i % 8) omega, reverse_low-digit 64 known.args.x i)
+
+pub ghash-clmul_low-returns {𝓁} : ghash-clmul_low-returns-goal {𝓁}
+ghash-clmul_low-returns known =
+    eq_of_test_bit-eq_of_lt 64 _ (clm_low known.args.x known.args.y)
+      (r-lt known.z0.result known.z1.result known.z2.result known.z3.result)
+      (omega (mod-lt (clm known.args.x known.args.y 64) (two-pow-pos 64)))
+      λ k hk. go k hk (k % 4) refl
+  where
+    go : (k : ℕ) → k < 64 → (c : ℕ) → k % 4 ≡ c →
+        test_bit (bit_or (bit_or (bit_or (bit_and known.z0.result 1229782938247303441)
+          (bit_and known.z1.result 2459565876494606882)) (bit_and known.z2.result 4919131752989213764))
+          (bit_and known.z3.result 9838263505978427528)) k ≡ test_bit (clm_low known.args.x known.args.y) k
+    go k hk zero e =
+        let zb = ap (λ t. bf t k) known.z0.is ∙ z0-bit known.args.x known.args.y k known.wrapping_mul.result known.wrapping_mul-2.result known.wrapping_mul-3.result known.wrapping_mul-4.result hk e (ap (λ t. bf t k) known.wrapping_mul.ensures.value ∙ pair-bit 0 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-2.ensures.value ∙ pair-bit 1 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-3.ensures.value ∙ pair-bit 2 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-4.ensures.value ∙ pair-bit 3 1 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z0.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc zero) e =
+        let zb = ap (λ t. bf t k) known.z1.is ∙ z1-bit known.args.x known.args.y k known.wrapping_mul-5.result known.wrapping_mul-6.result known.wrapping_mul-7.result known.wrapping_mul-8.result hk e (ap (λ t. bf t k) known.wrapping_mul-5.ensures.value ∙ pair-bit 0 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-6.ensures.value ∙ pair-bit 1 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-7.ensures.value ∙ pair-bit 2 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-8.ensures.value ∙ pair-bit 3 2 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z1.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc zero)) e =
+        let zb = ap (λ t. bf t k) known.z2.is ∙ z2-bit known.args.x known.args.y k known.wrapping_mul-9.result known.wrapping_mul-10.result known.wrapping_mul-11.result known.wrapping_mul-12.result hk e (ap (λ t. bf t k) known.wrapping_mul-9.ensures.value ∙ pair-bit 0 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-10.ensures.value ∙ pair-bit 1 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-11.ensures.value ∙ pair-bit 2 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-12.ensures.value ∙ pair-bit 3 3 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z2.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc (suc zero))) e =
+        let zb = ap (λ t. bf t k) known.z3.is ∙ z3-bit known.args.x known.args.y k known.wrapping_mul-13.result known.wrapping_mul-14.result known.wrapping_mul-15.result known.wrapping_mul-16.result hk e (ap (λ t. bf t k) known.wrapping_mul-13.ensures.value ∙ pair-bit 0 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-14.ensures.value ∙ pair-bit 1 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-15.ensures.value ∙ pair-bit 2 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-16.ensures.value ∙ pair-bit 3 0 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z3.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc (suc (suc c)))) e = absurd omega
+
+pub ghash-clmul-returns {𝓁} : ghash-clmul-returns-goal {𝓁}
+ghash-clmul-returns known =
+    let e_low : known.clmul_low.result ≡ clm_low (reverse64 known.args.x) (reverse64 known.args.y) =
+      known.clmul_low.ensures.value
+      ∙ ap₂ (λ a b. clm_low a b) known.reverse_bits.ensures.value known.reverse_bits-2.ensures.value in
+    let e_high : known.high.result ≡ reverse64 (clm_low (reverse64 known.args.x) (reverse64 known.args.y)) / 2 =
+      known.high.is ∙ ap (λ t. t / 2) (known.reverse_bits-3.ensures.value ∙ ap (λ t. reverse64 t) e_low) in
+    ap₂ (λ a b. (a, b)) known.clmul_low-low.ensures.value
+      (e_high ∙ high-spec known.args.x known.args.y known.ranges.x known.ranges.y)
