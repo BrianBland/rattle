@@ -6,14 +6,14 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
-from Rattle.aes.specs use aff_set, cps, pm, prounds, psr_from, pxk, pxk_from, pget, red, sqc, want, zeros8
+from Rattle.aes.crate.given use aes-gf_mul-given, aes-gf_square-given, aes-reduce-given, aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-impl-Aes-new-given, aes-impl-Aes-encrypt_block-given, aes-shift_rows-given, aes-sub_bytes-given, aes-to_planes-given
+from Rattle.aes.specs use aff_set, cps, pm, prounds, psr_from, pxk, pxk_from, pget, unslice, words_of, red, sqc, want, zeros8
 from native.Bits use test_bit
 from native.List use get_or, length
 from std.Bool use Bool, cond, false
 from Prim.Native.Nat use ◌*◌
 from native.Bool use ltb
-from Rattle.gcm.specs use key_words
+from Rattle.gcm.specs use block, key_words, round_key
 
 -- `gf_mul`: the pairs of coefficients that have been added so far.
 abbrev pub aes-gf_mul {𝓁} : aes-gf_mul-given {𝓁, _}
@@ -92,3 +92,20 @@ aes-expand_key = record {
   loop-i = λ now. (now.nk ≤ now.i) × (now.i ≤ now.total)
     × ((m : ℕ) → m < 4 * now.i → get_or now.w m 0 ≡ get_or (key_words now.args.key.now now.nk now.i) m 0);
 }
+
+-- `Aes::new`: the round keys that have been made are those of the schedule, and `four` has the round key 4 times so far.
+abbrev pub aes-impl-Aes-new {𝓁} : aes-impl-Aes-new-given {𝓁, _}
+aes-impl-Aes-new = record {
+  loop-r = λ now. (now.r ≤ now.rounds + 1)
+    × ((k : ℕ) → k < now.r → (length (pget now.round_keys k) ≡ 8)
+         × ((b : ℕ) → b < 4 → block (unslice (pget now.round_keys k)) b ≡ round_key (words_of now.args.key.now) k));
+  loop-m = λ now. (now.m ≤ 64) × ((k : ℕ) → k < now.m → get_or now.four k 0 ≡ get_or now.w (16 * now.r + k % 16) 0);
+}
+
+-- `Aes::encrypt_block`: the block is copied to the front of `input`, and the first 16 bytes of the output are copied back.
+abbrev pub aes-impl-Aes-encrypt_block {𝓁} : aes-impl-Aes-encrypt_block-given {𝓁, _}
+aes-impl-Aes-encrypt_block = record {
+  loop-i = λ now. (now.i ≤ 16) × ((k : ℕ) → k < now.i → get_or now.input k 0 ≡ get_or now.args.block.now k 0);
+  loop-j = λ now. (now.j ≤ 16) × ((k : ℕ) → k < now.j → get_or now.one k 0 ≡ get_or now.out k 0);
+}
+

@@ -358,9 +358,8 @@ fn expand_key(key: &[u8]) -> [u8; 240] {
     }
     w
 }
-// END aes/src/aes.rt
 
-/// An AES key, expanded. AES-128 and AES-256 are the two that TLS 1.3 uses.
+/// An AES key, expanded. AES-128 and AES-256 are the two that TLS 1.3 uses. Its model is the key.
 #[derive(Clone)]
 pub struct Aes {
     rounds: usize,
@@ -371,28 +370,31 @@ pub struct Aes {
 impl Aes {
     /// AES-128: a 16-byte key, 10 rounds.
     pub fn new_128(key: &[u8; 16]) -> Aes {
-        Aes::new(key)
+        Aes::new(&key[..])
     }
 
     /// AES-256: a 32-byte key, 14 rounds.
     pub fn new_256(key: &[u8; 32]) -> Aes {
-        Aes::new(key)
+        Aes::new(&key[..])
     }
 
     fn new(key: &[u8]) -> Aes {
         let w = expand_key(key);
         let rounds = key.len() / 4 + 6;
         let mut round_keys = [[0u64; 8]; 15];
-        for r in 0..=rounds {
+        let mut r = 0usize;
+        while r <= rounds {
             let mut four = [0u8; 64];
-            for slot in 0..PARALLEL_BLOCKS {
-                four[16 * slot..16 * slot + 16].copy_from_slice(&w[16 * r..16 * r + 16]);
+            let mut m = 0usize;
+            while m < 64 {
+                four[m] = w[16 * r + m % 16];
+                m += 1;
             }
             round_keys[r] = to_planes(&four);
+            r += 1;
         }
         Aes { rounds, round_keys }
     }
-
     /// Encrypts 4 independent blocks, one after the other in `input` (FIPS 197 section 5.1).
     pub fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
         let mut q = to_planes(input);
@@ -403,13 +405,22 @@ impl Aes {
     /// Encrypts one block. It costs as much as 4: use `encrypt_blocks` when there is more than one.
     pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         let mut input = [0u8; 64];
-        input[..16].copy_from_slice(block);
+        let mut i = 0usize;
+        while i < 16 {
+            input[i] = block[i];
+            i += 1;
+        }
         let out = self.encrypt_blocks(&input);
         let mut one = [0u8; 16];
-        one.copy_from_slice(&out[..16]);
+        let mut j = 0usize;
+        while j < 16 {
+            one[j] = out[j];
+            j += 1;
+        }
         one
     }
 }
+// END aes/src/aes.rt
 
 /// Multiplication by `x` in GF(2^8), for the tests' own reference code.
 #[cfg(test)]

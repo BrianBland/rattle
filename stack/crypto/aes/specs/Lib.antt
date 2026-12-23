@@ -6,10 +6,10 @@
 -- ++ block 2 ++ block 3`. `unslice` reads the 64 bytes back. The statement that the code gets is at the end:
 -- `unslice` of the output is `ecb key (unslice of the input) 4`, which is what `BlockCipher` says of `encrypt_blocks`.
 
-from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-pub from Rattle.gcm.specs use gpow, rounds_of, sub_word, xor_bytes
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+pub from Rattle.gcm.specs use aes_encrypt, block, ecb, gpow, rounds_of, sub_word, xor_bytes
 from Rattle.gcm.specs use rcon, rot_word
-from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, round_key, sbox, shift_rows
+from Rattle.gcm.specs use bytes_eq, zeros, be_bytes, full_rounds, key_words, mix_columns, round_key, sbox, shift_rows
 from native.Bits use test_bit
 from native.Bool use eqb, ltb
 from native.List use get_or, length, set, take
@@ -306,3 +306,18 @@ abbrev pub temp_of : (prev : List ℕ) (i nk : ℕ) → List ℕ
 temp_of prev i nk =
     cond (eqb (i % nk) 0) (xor_bytes (sub_word (rot_word prev)) (rcon (i / nk)))
       (cond (eqb nk 8) (cond (eqb (i % 8) 4) (sub_word prev) prev) prev)
+
+-- ---- The type `Aes` (src/aes.rs)
+
+-- The key that the round keys of an `Aes` are the schedule of: its first 4 (Nr - 6) bytes, which are in the round keys 0 and 1.
+abbrev pub keyof : (rounds : ℕ) (rks : List (List ℕ)) → List ℕ
+keyof rounds rks = take (4 * (rounds - 6)) (block (unslice (pget rks 0)) 0 ++ block (unslice (pget rks 1)) 0)
+
+-- What an `Aes` keeps true: 10 or 14 rounds, 15 round keys of 8 words, and in each of the four slots of round key r, round
+-- key r of the schedule of the key of the type.
+abbrev pub keyed : (rounds : ℕ) (rks : List (List ℕ)) → Type 0
+keyed rounds rks =
+    (10 ≤ rounds) × (rounds ≤ 14) × (rounds % 4 ≡ 2) × (length rks ≡ 15)
+    × ((r : ℕ) → r ≤ rounds → (length (pget rks r) ≡ 8)
+         × ((b : ℕ) → b < 4 → block (unslice (pget rks r)) b ≡ round_key (words_of (keyof rounds rks)) r))
+
