@@ -228,6 +228,18 @@ The core comes first: language, library, compiler and proofs, then the tools. Fr
 <a href="stack/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/card-stack-dark.svg"><img src="docs/images/readme/card-stack-light.svg" width="416" alt="The web stack: interfaces, servers, TLS and a database. Tested; only parts of crypto and the HTTP head reader are proved."></picture></a>
 </p>
 
+## Working with
+
+Projects by other people that we build with, test for, or learn from. Each keeps its own home and its own maintainer.
+
+| Project | What it is | What we are working on together |
+|---|---|---|
+| [Bob](https://github.com/Bndrwe/bob) | A 3D renderer in 1.16 MB, with every index and cast proved safe | Building and proving it with each preview before that preview goes out |
+| [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | Trying it on the contracts of our library |
+| [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | Native ARM64 for the Mac, aiming at a full proof | Using its hardware tests to check our ARM64 model against a real processor |
+
+You build something with Rattle, or for it? [Open an issue](https://github.com/rattle-foundation/rattle/issues/new) or say hello on [Discord](https://discord.gg/AAUDYuWYb2).
+
 ## Contributing
 
 People and AI agents are welcome.
