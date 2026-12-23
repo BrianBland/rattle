@@ -22,6 +22,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,40 +30,25 @@ ROOT = Path(__file__).resolve().parents[2]
 EVENT = "instructions:u"
 SCHEMA = 1
 
-# Human-readable fallback for `perf stat` output when CSV (`-x ,`) is not used.
-HUMAN_RE = re.compile(r"^\s*([0-9][0-9,\s._]*)\s+\S*instructions(?::u)?\S*(?:\s|$)")
 # Matches a summary count (e.g. "3 functions fell back" or "fallbacks: 3") or individual fallback lines.
 FALLBACK_COUNT_RE = re.compile(r"(?:(\d+)\s+functions?\s+fell\s+back|fallbacks?\s*[:=]\s*(\d+))", re.I)
 FALLBACK_LINE_RE = re.compile(r"\b(?:fell\s+back|falling\s+back|fallback)\b", re.I)
 
 
-def parse_instructions(stderr):
-    """Parse user-space instruction count from `perf stat` stderr (CSV or human-readable).
+def parse_instructions(report):
+    """Parse the user-space instruction count from what `perf stat -x , -o FILE` wrote to FILE.
 
     Sums across hybrid CPU PMUs (e.g. cpu_core/instructions:u/ and cpu_atom/instructions:u/).
     Returns an int, or None when no valid count was reported (e.g. `<not counted>`).
     """
     total = 0
     found = False
-    for raw in stderr.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if "," in line:
-            parts = [p.strip() for p in line.split(",")]
-            # `value,unit,event,...`: the unit of a count is empty, which a number with commas in it is not.
-            if len(parts) >= 3 and not parts[1] and "instructions" in parts[2]:
-                val = parts[0].replace(" ", "")
-                if val.isdigit():
-                    total += int(val)
-                    found = True
-                continue
-        m = HUMAN_RE.match(raw)
-        if m:
-            digits = re.sub(r"[\s,._]", "", m.group(1))
-            if digits.isdigit():
-                total += int(digits)
-                found = True
+    for line in report.splitlines():
+        # `value,unit,event,...`: the unit of a count is empty.
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 3 and not parts[1] and "instructions" in parts[2] and parts[0].isdigit():
+            total += int(parts[0])
+            found = True
     return total if found else None
 
 
@@ -146,20 +132,26 @@ def resolve_commit(root, runner=run_process):
 
 
 def measure_perf_entry(entry, root, runs=1, perf="perf", event=EVENT, runner=run_process):
-    """Measure one build or program entry under `perf stat -x , -e instructions:u`."""
+    """Measure one build or program entry under `perf stat -x , -e instructions:u`.
+
+    perf writes its counts to a file of its own: the measured program prints to stderr too.
+    """
     cwd = str(Path(root) / entry["cwd"])
-    cmd = [perf, "stat", "-x", ",", "-e", event, "--", *entry["cmd"]]
     samples = []
     seconds = []
     for _ in range(runs):
-        try:
-            rc, _, stderr, elapsed = runner(cmd, cwd=cwd, env=entry.get("env", {}))
-        except OSError as exc:
-            return {"status": "failed", "error": str(exc)}
+        with tempfile.TemporaryDirectory(prefix="bench-") as scratch:
+            report = Path(scratch) / "perf.csv"
+            cmd = [perf, "stat", "-x", ",", "-o", str(report), "-e", event, "--", *entry["cmd"]]
+            try:
+                rc, _, stderr, elapsed = runner(cmd, cwd=cwd, env=entry.get("env", {}))
+                counted = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+            except OSError as exc:
+                return {"status": "failed", "error": str(exc)}
         if rc != 0:
             tail = (stderr.strip().splitlines() or [""])[-1][:300]
             return {"status": "failed", "exit": rc, "error": tail}
-        count = parse_instructions(stderr)
+        count = parse_instructions(counted)
         if count is None:
             return {"status": "failed", "error": f"could not parse {event} from perf stat output"}
         samples.append(count)

@@ -8,8 +8,9 @@
     python3 tools/bench/compare.py BASE.json HEAD.json --markdown
     python3 tools/bench/compare.py BASE.json HEAD.json --json
 
-Exit status: 0 when nothing moved by more than the limit (and no benchmark failed),
-1 when something moved beyond the limit or failed, 2 when an input file could not be read.
+Exit status: 0 when nothing moved by more than the limit (and no benchmark failed or is gone),
+1 when something moved beyond the limit, failed or is gone (unless --allow-removed),
+2 when an input file could not be read.
 
 Standard library only; Python 3.9 or newer.
 """
@@ -196,6 +197,7 @@ def main(argv=None, out=None):
     ap.add_argument("--fallbacks-limit", type=int, default=DEFAULT_FALLBACK_LIMIT,
                     help=f"proof fallback count threshold (default: {DEFAULT_FALLBACK_LIMIT})")
     ap.add_argument("--regressions-only", action="store_true", help="exit 1 only on regressions (slower / more fallbacks) or failures")
+    ap.add_argument("--allow-removed", action="store_true", help="a benchmark that is in BASE only is meant")
     ap.add_argument("--markdown", action="store_true", help="format output as Markdown")
     ap.add_argument("--json", action="store_true", help="format output as JSON")
     args = ap.parse_args(argv)
@@ -215,7 +217,8 @@ def main(argv=None, out=None):
         out.write(render_markdown(report))
     else:
         out.write(render_text(report))
-    flagged = bool(report["failed"]) or bool(report["regressions"] if args.regressions_only else report["moved"])
+    gone = bool(report["removed"]) and not args.allow_removed
+    flagged = gone or bool(report["failed"]) or bool(report["regressions"] if args.regressions_only else report["moved"])
     return 1 if flagged else 0
 
 

@@ -27,14 +27,6 @@ class ParsePerf(unittest.TestCase):
         )
         self.assertEqual(M.parse_instructions(stderr), 125000)
 
-    def test_human_readable_fallback(self):
-        stderr = (
-            "\n Performance counter stats for './matmul':\n\n"
-            "       1,234,567      instructions:u\n\n"
-            "       0.012345678 seconds time elapsed\n"
-        )
-        self.assertEqual(M.parse_instructions(stderr), 1234567)
-
     def test_not_counted_or_not_supported_returns_none(self):
         self.assertIsNone(M.parse_instructions("<not counted>,,instructions:u,0,100.00,,\n"))
         self.assertIsNone(M.parse_instructions("<not supported>,,instructions:u,0,100.00,,\n"))
@@ -52,14 +44,28 @@ class ParseFallbacks(unittest.TestCase):
         self.assertEqual(M.count_fallbacks("SLOW_GEN a\nOK b\nSLOW_GEN c\n", pattern=r"^SLOW_GEN\b"), 2)
 
 
+def perf_says(cmd, text):
+    """What `perf stat -o FILE` does: write the counts to FILE, not to stderr."""
+    Path(cmd[cmd.index("-o") + 1]).write_text(text, encoding="utf-8")
+
+
 class Measure(unittest.TestCase):
+    def test_what_the_measured_program_prints_is_not_counted(self):
+        def fake_runner(cmd, cwd, env):
+            perf_says(cmd, "# started on today\n\n1000,,instructions:u,500,100.00,,\n")
+            return 0, "", "120 instructions selected\n7,,instructions:u,1,100.00,,\n", 0.1
+
+        entry = M.normalize_entry(["build"])
+        self.assertEqual(M.measure_perf_entry(entry, root=".", runner=fake_runner)["instructions"], 1000)
+
     def test_measure_uses_perf_stat_instructions_u_and_takes_median(self):
         seen = []
         counts = iter([1000, 1400, 1100])
 
         def fake_runner(cmd, cwd, env):
             seen.append((cmd, cwd, env))
-            return 0, "", f"{next(counts)},,instructions:u,500,100.00,,\n", 0.25
+            perf_says(cmd, f"{next(counts)},,instructions:u,500,100.00,,\n")
+            return 0, "", "", 0.25
 
         suite = {
             "builds": {"matmul": M.normalize_entry(["build-matmul"])},
@@ -68,7 +74,8 @@ class Measure(unittest.TestCase):
         }
         res = M.measure_suite(suite, root=Path("/repo"), commit="abc123def4567890", runs=3, runner=fake_runner)
         self.assertEqual(len(seen), 3)
-        self.assertEqual(seen[0][0], ["perf", "stat", "-x", ",", "-e", "instructions:u", "--", "build-matmul"])
+        self.assertEqual(seen[0][0][:5] + seen[0][0][6:],
+                         ["perf", "stat", "-x", ",", "-o", "-e", "instructions:u", "--", "build-matmul"])
         self.assertEqual(res["builds"]["matmul"]["status"], "ok")
         self.assertEqual(res["builds"]["matmul"]["instructions"], 1100)
         self.assertEqual(res["builds"]["matmul"]["samples"], [1000, 1400, 1100])
@@ -113,13 +120,17 @@ class Measure(unittest.TestCase):
             def make_runner(build_m, build_z, prog_m, prog_z, proof_s, proof_out):
                 def runner(cmd, cwd, env):
                     if cmd[-2:] == ["build", "matmul"]:
-                        return 0, "", f"{build_m},,instructions:u,1,100.00,,\n", 0.5
+                        perf_says(cmd, f"{build_m},,instructions:u,1,100.00,,\n")
+                        return 0, "", "", 0.5
                     if cmd[-2:] == ["build", "zlib"]:
-                        return 0, "", f"{build_z},,instructions:u,1,100.00,,\n", 0.5
+                        perf_says(cmd, f"{build_z},,instructions:u,1,100.00,,\n")
+                        return 0, "", "", 0.5
                     if cmd[-2:] == ["run", "matmul"]:
-                        return 0, "", f"{prog_m},,instructions:u,1,100.00,,\n", 0.2
+                        perf_says(cmd, f"{prog_m},,instructions:u,1,100.00,,\n")
+                        return 0, "", "", 0.2
                     if cmd[-2:] == ["run", "zlib"]:
-                        return 0, "", f"{prog_z},,instructions:u,1,100.00,,\n", 0.2
+                        perf_says(cmd, f"{prog_z},,instructions:u,1,100.00,,\n")
+                        return 0, "", "", 0.2
                     if cmd == ["prove", "core"]:
                         return 0, proof_out, "", proof_s
                     raise AssertionError(f"unexpected cmd: {cmd}")
@@ -228,6 +239,16 @@ class Compare(unittest.TestCase):
 
     def test_invalid_input_returns_exit_2(self):
         self.assertEqual(C.main(["/no/such/base.json", "/no/such/head.json"], out=io.StringIO()), 2)
+
+
+class Gone(unittest.TestCase):
+    def test_a_benchmark_that_is_gone_fails_unless_it_is_meant(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base, head = Path(folder) / "base.json", Path(folder) / "head.json"
+            base.write_text(json.dumps({"builds": {"a": {"status": "ok", "instructions": 1}}}), encoding="utf-8")
+            head.write_text(json.dumps({"builds": {}}), encoding="utf-8")
+            self.assertEqual(C.main([str(base), str(head)], out=io.StringIO()), 1)
+            self.assertEqual(C.main([str(base), str(head), "--allow-removed"], out=io.StringIO()), 0)
 
 
 if __name__ == "__main__":

@@ -19,3 +19,5 @@ string, or `{"cmd": [...], "cwd": "...", "env": {...}}`. Proof entries may also 
 - `measure.py`: `0` all benchmarks succeeded, `1` at least one failed, `2` bad arguments or missing `perf`.
 - `compare.py`: `0` nothing moved past the limit (and no failures), `1` something moved past the limit or failed
   (with `--regressions-only`, only regressions and failures exit `1`), `2` unreadable input.
+
+`compare.py` also exits 1 for a benchmark that is in the base file only; `--allow-removed` says that it is meant.
