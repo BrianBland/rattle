@@ -31,6 +31,15 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "The modules `child`, `command`, `spawn` and `status`, and their `pub use`, for `Command`, `Stdio`, `Output`, `Child` and `ExitStatus` (#237)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.rt", "change": "edited", "why": "Test a nameserver with a zone (#148)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.txt", "change": "edited", "why": "Expected output for that test (#148)"}
+  - {"path": "rattle/library/heap/src/size.rt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/specs/Sizes.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/specs/Lib.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Size.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Calling/Specs.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Calling/LocalCalls.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Allocating.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Returning.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
+  - {"path": "rattle/library/heap/proofs/Local/Zeros.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
   - {"path": "antt/.gitignore", "change": "edited", "why": "Ignore the marker files the tool self-tests use"}
   - {"path": "antt/crates/antt-elab/src/elab/scan.rs", "change": "edited", "why": "Share the iterative walk through nested clauses between the hole and eliminator checks"}
   - {"path": "antt/crates/antt-elab/src/elab/shows/matches_sem/scan.rs", "change": "edited", "why": "Use the elaborator's shared clause walk with the eliminator predicate"}
@@ -1065,13 +1074,20 @@ files:
   - {"path": "antt/crates/antt/Cargo.toml", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
   - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
+  - {"path": "rattle/compiler/syntax/README.md", "change": "edited", "why": "Say how to make a faulty program small with `reduce` (#139)"}
   - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
+  - {"path": "antt/third_party/lsp-server/crates/antt-lsp/src/framing.rs", "change": "edited", "why": "Bound each header line at 8 KiB and refuse a second `Content-Length` (#248, anthropics/rattle#104)"}
+  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test the header line bound and a second `Content-Length` (#248, anthropics/rattle#104)"}
   - {"path": "antt/crates/antt-bytes/src/wire.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Test a checked file with a number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-tree/src/bytes.rs", "change": "edited", "why": "Decode a bool from 0 and 1 alone (anthropics/rattle#1623)"}
   - {"path": "antt/crates/antt-tree/tests/tree.rs", "change": "edited", "why": "Test that no other byte decodes as a bool (anthropics/rattle#1623)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "A section for people who come from Rust: where Cargo.toml, crates.io, cargo test, overflow checks and contract syntax differ in the first hour"}
+  - {"path": "antt/crates/antt-elab/src/tests/words.rs", "change": "edited", "why": "Exercise instance and instances after spaces, qualified names and similar suffixes"}
+  - {"path": "antt/tools/words/words.json", "change": "edited", "why": "Record the lexer readings of those six instance examples"}
+  - {"path": "antt/tools/antt_words.py", "change": "edited", "why": "Match a whole let or pub before an instance keyword even across extra spaces"}
+  - {"path": "antt/editors/antt.tmLanguage.json", "change": "edited", "why": "Regenerate the TextMate rules for instance and instances"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/motion/versions/abreast.rt", "change": "edited", "why": "Bring the reads of phis back to the start of a head from all of its moves, not only the first 24, so that a function with such a head is optimized in full (#287)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/tests/skips/src/main.rt", "change": "edited", "why": "A sample with two counters that run alike in a head of 25 phis, which got a note before (#287)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/tests/skips/stdout", "change": "edited", "why": "A sample with two counters that run alike in a head of 25 phis, which got a note before (#287)"}
@@ -1079,15 +1095,6 @@ files:
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/steps/runs.rt", "change": "edited", "why": "The room before a run of index checks is computed before the writes of phi registers that end its block, so that a function with such a run is optimized in full (#287)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/tests/notes/src/main.rt", "change": "edited", "why": "A sample with a run of index checks, which got a note before (#287)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/tests/notes/stdout", "change": "edited", "why": "A sample with a run of index checks, which got a note before (#287)"}
-  - {"path": "rattle/library/heap/src/size.rt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/specs/Sizes.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/specs/Lib.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Size.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Calling/Specs.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Calling/LocalCalls.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Local/Allocating.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Local/Returning.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
-  - {"path": "rattle/library/heap/proofs/Local/Zeros.antt", "change": "edited", "why": "`bin_of` allows only the smallest bin that fits, for every size (#233)"}
   - {"path": "rattle/bootstrap/steps.sh", "change": "edited", "why": "`write_shims`, so that the image's Rust source can be written without a full stage 2 (#291); `dependencies` adds the crates of a `windows.deps` file when `TARGET=x86_64-windows` is set (#291); `crates` walks the graph in one awk process, from anthropics/rattle#382 (#217)"}
   - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`object -O3 --target x86_64-windows` makes its workers for Windows (#294); on Windows, the error that says O3 has no room for its tables says what to do there (#313)"}
   - {"path": "rattle/tests/errors/bodies.stderr", "change": "edited", "why": "A borrow error, a chained comparison or a `match` that lacks an arm is printed with its code, as `error[CODE]` (#1151)"}
@@ -1098,9 +1105,6 @@ files:
   - {"path": "rattle/compiler/driver/src/error.rt", "change": "edited", "why": "`Error::code` gives the code of a borrow error, a lost value, a chained comparison, or a `match` that lacks an arm (#1151, #25)"}
   - {"path": "rattle/tools/format/src/lib.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
   - {"path": "rattle/tools/format/cli/src/main.rt", "change": "edited", "why": "The formatter is built for Windows too, so the Windows package can hold rattle_format.exe"}
-  - {"path": "rattle/compiler/syntax/README.md", "change": "edited", "why": "Say how to make a faulty program small with `reduce` (#139)"}
-  - {"path": "antt/third_party/lsp-server/crates/antt-lsp/src/framing.rs", "change": "edited", "why": "Bound each header line at 8 KiB and refuse a second `Content-Length` (#248, anthropics/rattle#104)"}
-  - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test the header line bound and a second `Content-Length` (#248, anthropics/rattle#104)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "`VecDeque::try_reserve` and `try_reserve_exact` say that `Ok` means the length plus the request fits a `usize` (#87)"}
   - {"path": "rattle/library/alloc/proofs/Vec/Gap.antt", "change": "edited", "why": "The proof of the new clauses of `neighbors_mut` (#87)"}
   - {"path": "rattle/library/alloc/src/vec/gap.rt", "change": "edited", "why": "`neighbors_mut` says which two values it lends and what writing through them changes (#87)"}
