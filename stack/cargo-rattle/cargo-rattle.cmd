@@ -15,26 +15,42 @@ rem always inside quotes, and `call` (which reads its line twice, so that `%` an
 rem given no name.
 rem The Microsoft Store puts a stand-in python.exe in \WindowsApps\ that only opens the Store, and a Python
 rem that was installed from the Store lives there too: a program in that folder is taken if it runs code.
+rem (CHECK is 1 to run it, 2 to skip that folder: the search for a program outside it, by name.)
 setlocal
 set "HERE=%~dp0"
 if exist "%HERE%python\python.exe" goto own
 set "DIRS=%PATH:"=%"
 set "WANT=py.exe"
+set "CHECK=1"
 call :search
 set "PYL=%PY%"
+if not defined PYL goto trypython
+rem Is there a python.exe to fall back to? One outside WindowsApps is known by its name: nothing is started. If
+rem there is none, the one in WindowsApps is started to see whether it is a Python, as before the probe existed.
 set "WANT=python.exe"
+set "CHECK=2"
+call :search
+if defined PY goto probe
+set "CHECK=1"
+call :search
+if not defined PY goto runpy
+:probe
+"%PYL%" -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
+if "%ERRORLEVEL%"=="0" goto runpy
+:trypython
+set "WANT=python.exe"
+set "CHECK=1"
 call :search
 set "PYP=%PY%"
-set "DIRS="
-if not defined PYL goto trypython
-if not defined PYP goto runpy
-"%PYL%" -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
-if not "%ERRORLEVEL%"=="0" goto trypython
+if defined PYP goto runpython
+if defined PYL goto runpy
+goto none
 :runpy
+set "DIRS="
 "%PYL%" -3 "%HERE%cargo-rattle" %*
 exit /b %ERRORLEVEL%
-:trypython
-if not defined PYP goto none
+:runpython
+set "DIRS="
 "%PYP%" "%HERE%cargo-rattle" %*
 exit /b %ERRORLEVEL%
 :none
@@ -61,6 +77,7 @@ if "%WANT%"=="py.exe" set "ARG=-3"
 if not exist "%E%\%WANT%" exit /b 0
 set "CAND=%E%\%WANT%"
 if /i "%CAND:\WindowsApps\=%"=="%CAND%" goto taken
+if "%CHECK%"=="2" exit /b 0
 "%CAND%" %ARG% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if not "%ERRORLEVEL%"=="0" exit /b 0
 :taken
