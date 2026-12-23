@@ -3,10 +3,11 @@
 //
 // Runs single x86-64 instructions on this processor, for compare.py. An input line is `CODE FLAGS R0 .. R15 M0 .. M3`
 // in hexadecimal: the bytes of one instruction, RFLAGS, the registers in the order of their numbers, and the 32
-// bytes of memory at WINDOW as four little-endian numbers. The output line is `FLAGS R0 .. M3` after it. The first
-// line of output names the processor.
+// bytes of memory at WINDOW as four little-endian numbers. The output line is `EXCEPTION FLAGS R0 .. M3` after it,
+// where EXCEPTION is `none` or the vector in decimal. The first line of output names the processor.
 //
 // RSP (R4) stays the processor's own and is printed as 0, so no case may use it.
+#define _GNU_SOURCE  // for the registers in ucontext_t
 #include <cpuid.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,7 +16,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <signal.h>
 #include <sys/mman.h>
+#include <ucontext.h>
+#include <unistd.h>
 #endif
 
 enum { STATUS = 0x8D5 };  // CF, PF, AF, ZF, SF and OF
@@ -56,6 +60,35 @@ __asm__(
   "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rdi\npopq %rsi\npopq %rbp\npopq %rbx\n"
   "ret\n");
 
+// The vector of the exception that the instruction raised, or -1.
+static volatile int exception;
+
+// The system gives a handler the registers as they were at the fault. The program goes on from them at `leave`,
+// which saves them like those after any other instruction. A fault of anything else ends the program.
+#ifdef _WIN32
+static LONG CALLBACK on_fault(EXCEPTION_POINTERS *e) {
+  DWORD code = e->ExceptionRecord->ExceptionCode;  // Windows has two codes for vector 0
+  if (code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_INT_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
+  if (e->ContextRecord->Rip != CODE) return EXCEPTION_CONTINUE_SEARCH;
+  exception = 0;
+  e->ContextRecord->Rip = (uintptr_t)leave;
+  return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void catch_faults(void) { AddVectoredExceptionHandler(1, on_fault); }
+#else
+static void on_fault(int number, siginfo_t *info, void *context) {
+  (void)info;
+  greg_t *r = ((ucontext_t *)context)->uc_mcontext.gregs;
+  if (r[REG_RIP] != CODE) _exit(128 + number);
+  exception = r[REG_TRAPNO];
+  r[REG_RIP] = (uintptr_t)leave;
+}
+static void catch_faults(void) {
+  struct sigaction a = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO};
+  if (sigaction(SIGFPE, &a, 0)) { perror("sigaction"); exit(1); }
+}
+#endif
+
 static void name_processor(void) {
   uint32_t a, b, c, d, brand[13] = {0};
   char vendor[13] = {0};
@@ -87,6 +120,7 @@ int main(void) {
   uint8_t *page = pages(CODE, PAGE, 1), *data = pages(DATA, 2 * PAGE, 0);
   static uint8_t before[2 * PAGE];
   name_processor();
+  catch_faults();
   char line[1024];
   while (fgets(line, sizeof line, stdin)) {
     char *code = strtok(line, " \r\n");
@@ -115,13 +149,15 @@ int main(void) {
     memcpy(data, before, sizeof before);
     memcpy(data + WINDOW, number + 17, 8 * WORDS);
     fflush(stdout);  // so that compare.py can tell which case stopped the processor
+    exception = -1;
     enter();
     state.r[4] = 0;
     uint64_t words[WORDS];
     memcpy(words, data + WINDOW, sizeof words);
     memcpy(data + WINDOW, before + WINDOW, sizeof words);
     if (memcmp(data, before, sizeof before)) { fprintf(stderr, "it wrote outside the window\n"); return 1; }
-    printf("%llx", (unsigned long long)(state.flags & STATUS));
+    if (exception < 0) printf("none"); else printf("%d", exception);
+    printf(" %llx", (unsigned long long)(state.flags & STATUS));
     for (int i = 0; i < 16; i++) printf(" %llx", (unsigned long long)state.r[i]);
     for (int i = 0; i < WORDS; i++) printf(" %llx", (unsigned long long)words[i]);
     printf("\n");
