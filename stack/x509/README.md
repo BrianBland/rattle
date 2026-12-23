@@ -140,6 +140,6 @@ libFuzzer targets, built with rustc and linked with the libFuzzer of clang (no c
 |---|---|---|
 | `certificate` | any bytes as a DER certificate | reads the same way twice, and no byte can be added or removed |
 
-**Not run under libFuzzer yet, nor linked.** Each target ran 40 seconds on inputs from a small random generator
-on Windows, without a failure; that is not coverage-guided. rustc 1.100.1 crashes with the coverage flags of
+On Linux (2 vCPUs of an Intel Xeon at 2.20 GHz, rustc 1.90.0, clang 18.1.3), `certificate` ran 5 minutes under libFuzzer: 36.7 million inputs, and nothing was found.
+rustc 1.100.1 crashes with the coverage flags of
 `run.sh`; `RUSTUP_TOOLCHAIN=1.90.0` works.
