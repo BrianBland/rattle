@@ -1196,3 +1196,10 @@ files:
   - {"path":"rattle/compiler/antt/src/facade.rt","change":"edited","why":"Expose the proof step budget through the AnTT facade (#16)."}
   - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
   - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`build -O3` for Windows links a built crate's O3 object (NAME.rts) in place of compiling the crate again (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` leaves out the crates that already have an object (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`workers` takes the most that the build can use, so that a small crate does not reserve the tables of every thread (#313)"}
+  - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "`workers` is called with no limit on the count (#313)"}
+  - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "`optimized` asks for no more workers than the crates it compiles have work for (#313)"}
+  - {"path": "rattle/compiler/backend/link/versions/src/lib.rt", "change": "edited", "why": "`first_not_made_from` tells whether an object was made from the files that the build has read (#310)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`link_optimized` refuses an `.rts` that was not made from the `.rti`, `.rtc` and `.rtb` beside it (#310)"}
