@@ -97,6 +97,11 @@ class FakeRattle:
                     m = re.match(r"\s*(?:pub )?use (\w+)::", line)
                     if m and m.group(1) in self.MISSING_CRATES:
                         found.append(("nothing named `%s` is in scope" % m.group(1), rel, n, line.index(m.group(1)) + 1))
+                    for m in re.finditer(r"[{,]\s*(serde)::|\W::(top)\b|::(NOSUCH)\b", line):
+                        name = next(g for g in m.groups() if g)
+                        found.append(("nothing named `%s` is in scope" % name, rel, n, m.start(m.lastindex) + 1))
+                    if "follows_on()" in line and re.search(r"\bunion\s", all_text):
+                        found.append(("this depends on itself, or on an item that has an error", rel, n, 1))
                     m = re.search(r"#!\[feature\(", line)
                     if m:
                         found.append(("unknown attribute", rel, n, m.start() + 4))
@@ -309,6 +314,31 @@ pub fn a() -> u32 { Vec::made(1) }
         folder = self.project({"src/lib.rs": lib})
         code, data, err = self.try_(folder, json_out=True)
         self.assertEqual({c["key"]: c["places"] for c in data["causes"]}, {"union": 1, "no-member": 1}, err)
+
+    def test_a_name_that_went_with_a_part_of_a_use_is_no_cause_of_its_own(self):
+        lib = "use {core::fmt, serde::de::Holder};\npub fn a(h: &Holder) {}\npub fn plain() -> u32 { 1 }\n"
+        code, data, err = self.try_(self.project({"src/lib.rs": lib}), json_out=True)
+        cause, = data["causes"]
+        self.assertEqual((cause["key"], cause["places"], cause["functions"]), ("dependency:serde", 1, 1), err)
+
+    def test_an_error_that_only_follows_waits_for_the_next_round(self):
+        lib = "pub const C: u32 = follows_on();\npub union U { a: u32 }\npub fn plain() -> u32 { C }\n"
+        code, data, err = self.try_(self.project({"src/lib.rs": lib}), json_out=True)
+        self.assertEqual([(c["key"], c["knock_on_places"]) for c in data["causes"]], [("union", 0)], err)
+
+    def test_a_path_of_edition_2015_says_to_write_crate(self):
+        lib = ("pub fn top() -> u32 { 1 }\n"
+               "pub mod inner { pub fn a() -> u32 { ::top() } }\n"
+               "pub mod other { pub fn b() -> u32 { crate::inner::c() } }\n")
+        folder = self.project({"src/lib.rs": lib}, cargo=CARGO.replace("2021", "2015"))
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual([c["key"] for c in data["causes"]], ["edition-2015"], err)
+        self.assertIn("`crate::top`", data["causes"][0]["what_to_do"])
+
+    def test_a_library_path_below_self_is_named_as_the_library_has_it(self):
+        lib = "extern crate std;\npub use self::std::sync::NOSUCH;\npub fn plain() -> u32 { 1 }\n"
+        code, data, err = self.try_(self.project({"src/lib.rs": lib}), json_out=True)
+        self.assertEqual([c["key"] for c in data["causes"]], ["library:std::sync::NOSUCH"], err)
 
     def test_a_message_of_one_kind_is_the_title_and_of_two_kinds_leaves_the_names_out(self):
         one = self.project({"src/lib.rs": "pub fn a() { needs_Own() }\n"}, name="one")

@@ -13052,6 +13052,8 @@ _TRY_HINTS = {
     "own-lib": "That library was tried first, and this part of it did not build. Fix its causes first: they are in this "
                "list too.",
     "other": "Read the message at the place; it says what the compiler wants.",
+    "edition-2015": "Rattle reads paths as edition 2018 does. Write `crate::` before the name (`crate::{0}`): rustc "
+                    "takes that in edition 2015 too.",
     "no-file": "Rustc needs this file too. If a build script writes it, build the project with Cargo first and copy the "
                "file into the source; if it was left out of the folder, put it back.",
     "crate-name": "Name the crate in `Cargo.toml` as a dependency, and note that Rattle has no crates.io.",
@@ -13142,6 +13144,9 @@ def _try_classify(run, tgt, err, file, item, k):
         else:
             path = [name]
         path = [p for p in path if p]
+        if len(path) > 2 and path[0] in ("self", "crate", "super") and path[1] in _TRY_STD_ROOTS \
+                and path[1] not in tgt.crate.defined:
+            path = path[1:]  # `self::std::..`, below an `extern crate std;`
         if path[:1] == ["crate"] or path[:1] == ["self"] or path[:1] == ["super"]:
             return ("name:" + name, "name", "the name `%s`, which is not found" % name, _TRY_HINTS["other"], None)
         root = path[0] if path else name
@@ -13163,6 +13168,10 @@ def _try_classify(run, tgt, err, file, item, k):
                     _TRY_HINTS["macro-crate"].format(root), None
             return "dependency:" + root, "dependency", "depends on the crate `%s`" % root, \
                 _TRY_HINTS["dependency"].format(root), None
+        if tgt.run.edition == "2015" and k is not None and name in tgt.crate.defined and (
+                (item is not None and item.kind == "use") or toks[max(0, k - 2 * len(path) + 1)][0] == "::"):
+            return "edition-2015", "name", "a path that starts at the crate, as edition 2015 has it (`use name`, " \
+                "`::name`)", _TRY_HINTS["edition-2015"].format(name), None
         return "name:" + name, "name", "the name `%s`, which is not found" % name, _TRY_HINTS["other"], None
     if re.match(r"unknown attribute", msg):
         name = tok or "?"
@@ -13270,6 +13279,9 @@ def _try_compile(run, tgt):
     return passed, [], False
 
 
+_TRY_FOLLOWS = "this depends on itself, or on an item that has an error"
+
+
 def _try_peel(run, tgt):
     """Build the copy, and set aside what the compiler refuses, until it builds or nothing more can be done."""
     env = run.env
@@ -13290,7 +13302,9 @@ def _try_peel(run, tgt):
             tgt.unplaced = errors
             return
         added, this_round, unplaced = 0, [], []
-        for err in errors:
+        for err in sorted(errors, key=lambda e: e["message"].startswith(_TRY_FOLLOWS)):  # the others first
+            if added and err["message"].startswith(_TRY_FOLLOWS):
+                break  # it may be gone in the next round, with the errors that were just dealt with
             rel = None
             if err["path"]:
                 p = err["path"]
@@ -13426,7 +13440,7 @@ def _try_register(tgt, file, item, what, cause, k, chain):
 
     def walk_macro(it):
         """What a macro, or the text that a macro call is given, would have defined. It isn't parsed: a word after
-        `fn` or `struct` is a name, unless the macro makes it (`$name`)."""
+        `fn` or `struct` is a name, unless the macro makes it (`$name`). A `fn` can be a method or stand alone."""
         for j in range(it.kw + 1, it.last):
             word, name = toks[j][0], toks[j + 1][0]
             if word == "impl":
@@ -13437,7 +13451,9 @@ def _try_register(tgt, file, item, what, cause, k, chain):
                     tgt.removed_impls.setdefault(of, cause)
             elif word in ("fn", "const", "type", "static", "struct", "enum", "union", "trait", "mod") \
                     and _TRY_IDENT.match(name) and name not in ("fn", "unsafe", "extern", "async", "mut"):
-                (methods if word in ("fn", "const", "type") else names).setdefault(name, cause)
+                names.setdefault(name, cause)
+                if word in ("fn", "const", "type"):
+                    methods.setdefault(name, cause)
 
     def walk(it, inside):
         if it.kind == "fn" and it.name:
@@ -13453,13 +13469,15 @@ def _try_register(tgt, file, item, what, cause, k, chain):
                 traits.setdefault(t, cause)
                 if of in tgt.crate.defined:
                     tgt.removed_impls.setdefault(of, cause)
-        if it.kind in ("macro", "macro-call"):
+        if it.kind in ("macro", "macro-call", "other"):  # `krate::name! { .. }` is an "other"
             walk_macro(it)
         for child in it.children:
             walk(child, it.kind in ("impl", "trait"))
 
     if what == "use-part" and k is not None:
-        names.setdefault(toks[k][0], cause)
+        first, last = _try_use_leaf(toks, item.kw, item.last, k)
+        for n in [toks[k][0]] + _try_leaves(toks, first - 1, last):
+            names.setdefault(n, cause)
     elif what in ("derive", "attribute"):
         return
     else:
