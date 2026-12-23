@@ -1,0 +1,59 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Only steps that write ARM64 executables accept ARM64 targets.
+
+use cli::arguments::{Arguments, Target};
+
+fn target(step: &str, options: &[&str]) -> Result<Target, String> {
+    let words = [step, "--crate-name", "app", "--output", "out"];
+    let mut all: Vec<String> = words.iter().map(|it| String::from(*it)).collect();
+    all.extend(options.iter().map(|it| String::from(*it)));
+    all.push(String::from("input"));
+    Ok(Arguments::parse_on(&all, false)?.target)
+}
+
+#[test]
+fn arm64_link_defaults_to_macos_and_accepts_both_linux_spellings() {
+    assert!(matches!(target("link", &["--unproved"]), Ok(Target::X86_64Linux)));
+    assert!(matches!(target("arm64-link", &["--unproved"]), Ok(Target::Arm64Macos)));
+    let lse = target("arm64-link", &["--unproved", "--cpu", "armv8.1-lse"]);
+    assert!(matches!(lse, Ok(Target::Arm64Macos)));
+    for name in ["arm64-linux", "aarch64-linux"] {
+        let result = target("arm64-link", &["--target", name, "--unproved"]);
+        assert!(matches!(result, Ok(Target::Arm64Linux)), "{name}");
+    }
+}
+
+#[test]
+fn arm64_link_needs_unproved_and_refuses_x86_64() {
+    let result = target("arm64-link", &["--target", "arm64-macos"]);
+    assert!(matches!(result, Err(message) if message.contains("needs `--unproved`")));
+    for name in ["x86_64-linux", "x86_64-windows"] {
+        let result = target("arm64-link", &["--target", name, "--unproved"]);
+        assert!(matches!(result, Err(message) if message.contains("`arm64-link` takes only")), "{name}");
+    }
+}
+
+#[test]
+fn only_steps_that_emit_arm64_code_take_an_arm64_target() {
+    for name in ["arm64-macos", "aarch64-linux", "arm64-linux"] {
+        for step in [
+            "interface", "codegen-interface", "shims", "mir", "bodies", "expand", "lint", "test-list",
+            "object", "imports", "link", "export", "interpret", "logic", "contracts", "theorem", "typing",
+        ] {
+            let mut options = vec!["--target", name];
+            if step == "link" {
+                options.push("--unproved");
+            }
+            let result = target(step, &options);
+            assert!(matches!(result, Err(message) if message.contains("take an ARM64 target")), "{step} {name}");
+        }
+        let mir = target("verdict", &["--target", name, "--mir"]);
+        assert!(matches!(mir, Err(message) if message.contains("take an ARM64 target")), "{name}");
+        assert!(target("verdict", &["--target", name]).is_ok(), "{name}");
+        for step in ["build", "arm64-link"] {
+            assert!(target(step, &["--target", name, "--unproved"]).is_ok(), "{step} {name}");
+        }
+    }
+}

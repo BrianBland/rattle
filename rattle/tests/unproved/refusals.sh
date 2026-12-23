@@ -93,7 +93,13 @@ says sysroot <<< "error: \`--print\` takes \`target-list\`, \`cfg\` or \`compile
 says target-list --tests <<< "error: this \`--print\` doesn't take \`--tests\`"
 says cfg --feature app/fast <<< "error: this option names a crate, so it needs \`--crate-name\`"
 for name in $("$rattle" --print target-list); do
-    "$rattle" interface --target "$name" --crate-name core --library-crates core --output "$name.interface" "$core"
+    case "$name" in
+        arm64-macos|aarch64-linux|arm64-linux)
+            refuses 'take an ARM64 target' interface --target "$name" app.rt
+            refuses 'take an ARM64 target' theorem --target "$name" app.rt
+            ;;
+        *) "$rattle" interface --target "$name" --crate-name core --library-crates core --output "$name.interface" "$core" ;;
+    esac
 done
 
 # An option that would do nothing is refused.

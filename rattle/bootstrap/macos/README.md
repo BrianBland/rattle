@@ -63,10 +63,11 @@ python3 -B "$mac/rattle-macos" build rattle/examples/hello-world-timing/rattle/s
 build/hello
 ```
 
-Use the whole-program `build` command above for ARM64. The low-level
-`object`, `imports` and `link` commands implement the x86-64 pipeline. In this
-revision they can accept an ARM64 target and emit the wrong format. A separate
-driver change rejects those requests and checks the target of `arm64-link`.
+Only `build`, `arm64-link` and `verdict` without `--mir` accept an ARM64 target.
+For a staged build, run `mir` without `--target` and pass `--target arm64-macos`
+to `arm64-link --unproved`. The front end still uses the default x86-64 Linux
+configuration for source conditions. The low-level `object`, `imports` and
+`link` commands implement the x86-64 pipeline.
 
 ## Proof boundary
 

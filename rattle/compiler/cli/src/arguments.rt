@@ -40,7 +40,8 @@ steps:
   object BODIES EXPORT... write machine code that no theorem covers, given every crate below
   imports OBJECT...       write an ELF object that names their foreign functions, for an image
   link OBJECT...          write an executable that runs the crate's main
-  arm64-link MIR...       compile MIR crates directly to a native arm64 Mach-O or aarch64-linux ELF executable
+  arm64-link MIR...       compile MIR crates to a Mach-O executable for macOS (default) or an
+                          ELF executable for ARM64 Linux
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   lint ROOT               warn about variables and private items that the crate never uses, print the
@@ -55,7 +56,7 @@ steps:
   test-list ROOT          write each test's id and name, and how it has to end
 
 options:
-  --unproved                allow an executable with no verdict; build and link require this
+  --unproved                allow an executable with no verdict (build, link and arm64-link require it)
   -g, --debug-info          make build write line tables, which map each function's first
                             instruction to the line of its `fn`, for addr2line, gdb and perf; the
                             lines inside a function have none yet, and no segment loads them; the
@@ -120,7 +121,9 @@ options:
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
-  --target TARGET           executable target: x86_64-linux (default), x86_64-windows, arm64-macos, or aarch64-linux (or arm64-linux)
+  --target TARGET           x86_64-linux (default except for arm64-link), x86_64-windows, arm64-macos
+                            or aarch64-linux (also called arm64-linux). Only build, arm64-link and
+                            verdict without --mir take ARM64 targets. The verdict covers MIR only.
   --cpu CPU                 ARM64 atomic ISA profile: armv8.0-a (LL/SC; default on aarch64-linux)
                             or armv8.1-lse (LSE atomics; default on arm64-macos)
   --dynamic-linker PATH     ELF PT_INTERP path on aarch64-linux (default: /lib/ld-linux-aarch64.so.1; supports musl & Android Bionic)
@@ -323,8 +326,9 @@ impl<'a> Arguments<'a> {
     /// that runs on Windows can. A test passes it, to take every branch on one machine.
     pub fn parse_on(words: &'a [String], links_windows: bool) -> Result<Self, String> {
         let mut words = words.iter().enumerate();
+        let step = parse_step(words.next().map_or("", |(_, word)| word.as_str()))?;
         let mut arguments = Arguments {
-            step: parse_step(words.next().map_or("", |(_, word)| word.as_str()))?,
+            step,
             crate_name: "",
             library_crates: Vec::new(),
             features: Vec::new(),
@@ -380,7 +384,11 @@ impl<'a> Arguments<'a> {
             if_io_tests: Vec::new(),
             threads: None,
             seed: None,
-            target: Target::X86_64Linux,
+            target: if matches!(step, Step::Arm64Link) {
+                Target::Arm64Macos
+            } else {
+                Target::X86_64Linux
+            },
             cpu: None,
             dynamic_linker: None,
         };
@@ -657,6 +665,24 @@ impl<'a> Arguments<'a> {
     /// is parsed so that `link_windows` can take it (the other programs refuse it when they link), with or without an
     /// `--image`, which for Windows is a DLL.
     fn check_target(&self, links_windows: bool) -> Result<(), String> {
+        // Only these steps actually run the ARM64 backend. In particular, neither
+        // the front end nor the proof steps model an ARM64 target.
+        let arm64 = matches!(self.target, Target::Arm64Macos | Target::Arm64Linux);
+        if !arm64 && matches!(self.step, Step::Arm64Link) {
+            return Err(String::from(
+                "error: `arm64-link` takes only ARM64 targets (`arm64-macos` or `aarch64-linux`)",
+            ));
+        }
+        if arm64 {
+            if matches!(self.step, Step::Build | Step::Arm64Link)
+                || matches!(self.step, Step::Verdict) && !self.writes_mir
+            {
+                return Ok(());
+            }
+            return Err(String::from(
+                "error: only `build`, `arm64-link` and `verdict` without `--mir` take an ARM64 target. No theorem covers the ARM64 code",
+            ));
+        }
         let reads_source = match self.step {
             Step::Build
             | Step::Interface

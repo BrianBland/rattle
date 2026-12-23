@@ -1080,9 +1080,9 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/hosted.rt", "change": "edited", "why": "Handle ARM64 at the hosted verdict boundary"}
   - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Recognize the ARM64 link step in the full driver"}
   - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "Lower checked MIR to ARM64 and tell the caller where the proof stops"}
-  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "Parse ARM64 targets, CPU and linker options"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "Parse ARM64 targets, CPU and linker options and reject ARM64 targets for steps that do not emit native code"}
   - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "Write executable bytes from the ARM64 generator"}
   - {"path": "rattle/compiler/cli/src/lib.rt", "change": "edited", "why": "Dispatch the ARM64 link step"}
   - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "Link MIR files to an ARM64 image"}
-  - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "Test ARM64 debug flag refusals"}
-  - {"path": "rattle/tests/unproved/refusals.sh", "change": "edited", "why": "Include the ARM64 target spellings in the target-list assertion"}
+  - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "Test ARM64 debug flag refusals, linker defaults and target selection"}
+  - {"path": "rattle/tests/unproved/refusals.sh", "change": "edited", "why": "Check the ARM64 target list and refusal of ARM64 targets by interface and theorem"}
