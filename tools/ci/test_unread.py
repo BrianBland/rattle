@@ -298,9 +298,14 @@ class Known(unittest.TestCase):
 
     def test_a_glob_of_plain_strings_is_judged_by_its_patterns(self):
         for text in ('x = glob(["a/*"])', 'x = glob(include = ["a/*"], exclude = ["a/b"], allow_empty = True)',
-                     'x = glob(["a/*", "b/**"], ["c"], 1)', 'x = glob(\n    ["a/*"],  # comment with a ) and a "string\n    allow_empty = True,\n)'):
+                     'x = glob(["a/*", "b/**"], ["c"])', 'x = glob(\n    ["a/*"],  # comment with a ) and a "string\n    allow_empty = True,\n)'):
             self.assertFalse(self.reads(text), text)
         self.assertTrue(self.reads('x = glob(["bench/**/*.txt"], exclude = ["bench/data/y"])'))
+
+    def test_a_glob_that_may_return_folders_is_in_doubt(self):
+        for text in ('x = glob(["ben*"], exclude_directories = 0)', 'x = glob(["bench/*"], [], 0)', 'x = glob(["*"], exclude_directories=0, allow_empty=True)',
+                     'x = glob(["a/*"], exclude_directories = 1)'):
+            self.assertTrue(self.reads(text), text)
 
     def test_what_computes_a_name_leaves_the_file_in_doubt(self):
         for text in ('srcs = ["a" + "b"]', 'srcs = ["%s" % "a"]', 'srcs = ["{}".format("a")]', 'srcs = [x for x in ["a"]]', "def f():\n    pass",
@@ -339,6 +344,10 @@ class OtherWays(unittest.TestCase):
         self.assertTrue(labels("benchmarks/cap.py"))
         self.assertTrue(labels("Benchmarks/CAP.PY"))
         self.assertFalse(labels("benchmarks/other.txt"))
+
+    def test_a_label_in_a_file_named_just_build_is_read(self):
+        for build in ("BUILD", "rattle/x/BUILD"):
+            self.assertTrue(self.labels({build: 'f(srcs = ["@rattle//:benchmarks/x.py"])\n'})("benchmarks/x.py"), build)
 
     def test_a_folder_named_by_a_label_is_read(self):
         self.assertTrue(self.labels({"rattle/x/BUILD.bazel": 'f(srcs = ["//:benchmarks"])\n'})("benchmarks/rust/x.py"))
