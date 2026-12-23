@@ -131,14 +131,45 @@ class ProjectLinkTests(unittest.TestCase):
     def test_a_link_into_git_gives_nothing_to_a_build_or_an_archive(self):
         (self.prog / ".git").mkdir()
         (self.prog / ".git/config").write_text("marker\n")
-        for link, to in ((self.prog / "src/s.txt", "../.git/config"), (self.prog / "src/g", "../.git")):
+        for link, to in ((self.prog / "src/s.txt", "../.git/config"), (self.prog / "src/g", "../.git"),
+                         (self.prog / "src/.GIT", "../.git")):
             link.symlink_to(to)
             with self.compiler() as calls:
                 self.refused("build", says=".git")
             self.assertEqual(calls, [])
-            self.refused("pack", str(self.prog), says=".git")
-            self.assertFalse((self.prog / "app-0.1.0.zip").exists())
+            if link.name != ".GIT":  # which `pack` leaves out
+                self.refused("pack", str(self.prog), says=".git")
+                self.assertFalse((self.prog / "app-0.1.0.zip").exists())
             link.unlink()
+        (self.prog / "src/up").symlink_to("..")  # and `up/.git/config` is a path that the compiler takes
+        with self.compiler() as calls:
+            self.refused("build", says=".git")
+        self.assertEqual(calls, [])
+
+    def test_links_that_change_places_give_another_hash(self):
+        def links(x, y, one, two):
+            for name, to in (("x", x), ("y", y), ("z", "s1")):
+                (self.prog / "src" / name).unlink(missing_ok=True)
+                (self.prog / "src" / name).symlink_to("../" + to)
+            for name, text in (("s1", one), ("s2", two)):
+                (self.prog / name).mkdir(exist_ok=True)
+                (self.prog / name / "m.rt").write_text(text)
+            return self.digest_of_sources()
+        self.assertNotEqual(links("s1", "s2", "A", "B"), links("s2", "s1", "B", "A"))  # z/m.rt is A, then B
+
+    def test_a_list_of_records_is_not_read_as_another_list(self):
+        """A file may be named like the line that begins the next crate in the hash."""
+        (self.prog / "a.rt").write_text("A")
+        (self.prog / "b.rt").write_text("B")
+        pairs = {"a": [("aa.rt", self.prog / "a.rt")], "b": [("rel", self.prog / "b.rt")]}
+        crate = lambda name: mock.Mock(kind="lib", package=mock.Mock(folder=self.prog), folder=self.prog / name)
+        project = mock.Mock(crates={"a": crate("a"), "b": crate("b")})
+        with mock.patch.object(cargo_rattle, "plain_sources", lambda package, folder: pairs[folder.parent.name]):
+            two = cargo_rattle.source_digest(project, ["a", "b"])
+        pairs["a"] = [("aa.rt", self.prog / "a.rt"), ("crate b lib\nrel", self.prog / "b.rt")]
+        with mock.patch.object(cargo_rattle, "plain_sources", lambda package, folder: pairs[folder.parent.name]):
+            one = cargo_rattle.source_digest(project, ["a"])
+        self.assertNotEqual(one, two)
 
     def test_init_writes_nothing_through_a_link_that_is_the_source_folder(self):
         new = self.dir / "new"

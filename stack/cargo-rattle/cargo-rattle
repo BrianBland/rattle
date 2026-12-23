@@ -5935,12 +5935,12 @@ def source_digest(project, order):
         crate = project.crates[name]
         h.update(("crate %s %s\n" % (name, crate.kind)).encode("utf-8"))
         for rel, path in plain_sources(crate.package.folder, crate.folder / "src"):
-            h.update(rel.encode("utf-8", "surrogateescape") + b"\0")
-            if path.is_dir():  # its files are in the hash at another path
-                inside = path.relative_to(Path(crate.package.folder).resolve()).as_posix()
-                h.update(b"folder " + inside.encode("utf-8", "surrogateescape") + b"\0")
-            else:
-                h.update(sha256_file(path).encode("ascii"))
+            # Where it really is too: a folder with two paths has its files in the hash at one of them only.
+            inside = path.resolve().relative_to(Path(crate.package.folder).resolve()).as_posix()
+            for name in (rel, inside):  # each with its length, so that no two lists of records read alike
+                name = name.encode("utf-8", "surrogateescape")
+                h.update(b"%d:" % len(name) + name + b"\0")
+            h.update(b"folder" if path.is_dir() else sha256_file(path).encode("ascii"))
     return h.hexdigest()
 
 
