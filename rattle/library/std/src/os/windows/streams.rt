@@ -21,7 +21,7 @@ pub mod random;
 
 pub use clock::clock_gettime;
 pub use console::{stream_read, stream_write};
-pub use exit::exit_group;
+pub use exit::{end, exit_group};
 pub use random::getrandom;
 
 use crate::os::windows::consts::INVALID_HANDLE_VALUE;
