@@ -5829,6 +5829,25 @@ def find_program(name):
     return None
 
 
+def system_program(name):
+    """A program of Windows' own System32 folder as an absolute path, such as `taskkill.exe`. The folder is
+    asked of the system (`GetSystemDirectoryW`), not read from an environment variable that somebody else
+    could have set; only where that cannot be asked, `SystemRoot` is the fallback. A bare name is looked for
+    in the current folder first, and that can be a package that was downloaded."""
+    folder = None
+    try:
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(260)
+        size = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, 260)
+        if 0 < size < 260:
+            folder = buffer.value
+    except (AttributeError, ImportError, OSError):
+        pass
+    if not folder:
+        folder = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    return os.path.join(folder, name)
+
+
 def find_c_compiler():
     """The C compiler that links a program with libc: `cc`, `gcc` or `clang` in an absolute folder of
     PATH (the same search as the Rattle compiler's, so that a project cannot supply it), or None."""
@@ -10694,7 +10713,7 @@ def _kill_tree(proc):
     if proc.poll() is not None:
         return
     if os.name == "nt":  # the system this runs on, not the compiler's target
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     else:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
@@ -11923,9 +11942,9 @@ def _doctor_check_memory():
 def _stop_tree(proc):
     """Stop `proc` and what it started: a compiler that hangs would otherwise stay in memory."""
     if IS_WINDOWS:
-        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
         try:
-            subprocess.run([taskkill, "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+            subprocess.run([system_program("taskkill.exe"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                           timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             pass
     else:
