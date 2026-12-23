@@ -56,7 +56,6 @@ fn clmul(x: u64, y: u64) -> (u64, u64) {
     let high = reverse_bits(clmul_low(reverse_bits(x), reverse_bits(y))) >> 1;
     (low, high)
 }
-// END gcm/src/ghash.rt
 
 /// `x * y` in GF(2^128), both as (low word, high word), bit `i` being the coefficient of `x^i`.
 fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2] {
@@ -74,6 +73,7 @@ fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2] {
     let hi = r1 ^ r3 ^ ((r3 << 1) | (r2 >> 63)) ^ ((r3 << 2) | (r2 >> 62)) ^ ((r3 << 7) | (r2 >> 57));
     [lo, hi]
 }
+// END gcm/src/ghash.rt
 
 /// A block as the two words of `mul`.
 fn load(block: &[u8; 16]) -> [u64; 2] {

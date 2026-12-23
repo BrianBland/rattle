@@ -6,19 +6,22 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bits
 pub mod Clmul
+pub mod Mul
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
-from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
 from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use reverse64
+from Rattle.gcm.specs use mulh, reverse64, words_of_block
+from std.List use List, [], ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.gcm.crate.proofs.Mul use Cm, CwOf, CwOf-congr, bw, isitem, mul-final, mul-hi, mul-lo
 from RattleGenerated.Prelude use ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 
 pub ruleset default_tactic = (auto)
@@ -73,3 +76,30 @@ ghash-clmul-returns known =
       known.high.is ∙ ap (λ t. t / 2) (known.reverse_bits-3.ensures.value ∙ ap (λ t. reverse64 t) e_low) in
     ap₂ (λ a b. (a, b)) known.clmul_low-low.ensures.value
       (e_high ∙ high-spec known.args.x known.args.y known.ranges.x known.ranges.y)
+
+pub ghash-mul-returns {𝓁} : ghash-mul-returns-goal {𝓁}
+ghash-mul-returns known =
+    let a = known.element-x.value in
+    let b = known.element-x-2.value in
+    let c = known.element-y.value in
+    let d = known.element-y-2.value in
+    let e0 = known.clmul-lo0.ensures.value in
+    let e1 = known.clmul-lo1.ensures.value in
+    let e2 = known.clmul-lo2.ensures.value in
+    let hlo = mul-lo known.clmul-lo0.result.0 known.clmul-lo0.result.1 known.clmul-lo1.result.0 known.clmul-lo1.result.1
+        known.clmul-lo2.result.0 known.clmul-lo2.result.1 known.over.result known.over_folded.result known.lo.result
+        known.clmul-lo0.range-field-0 known.clmul-lo0.range-field-1 known.clmul-lo1.range-field-0 known.clmul-lo1.range-field-1
+        known.clmul-lo2.range-field-0 known.clmul-lo2.range-field-1 known.over.is known.over_folded.is known.lo.is in
+    let hhi = mul-hi known.clmul-lo0.result.0 known.clmul-lo0.result.1 known.clmul-lo1.result.0 known.clmul-lo1.result.1
+        known.clmul-lo2.result.0 known.clmul-lo2.result.1 known.hi.result
+        known.clmul-lo0.range-field-0 known.clmul-lo0.range-field-1 known.clmul-lo1.range-field-0 known.clmul-lo1.range-field-1
+        known.clmul-lo2.range-field-0 known.clmul-lo2.range-field-1 known.hi.is in
+    let cg = CwOf-congr _ _ _ _ _ _ _ _ _ _ _ _ (ap (λ r. r.0) e0) (ap (λ r. r.1) e0) (ap (λ r. r.0) e1) (ap (λ r. r.1) e1)
+        (ap (λ r. r.0) e2) (ap (λ r. r.1) e2) in
+    let bwx = ap₂ (λ u v. reverse64 u * 2 ^ 64 + reverse64 v) (isitem known.args.x 0 a known.element-x.is)
+        (isitem known.args.x 1 b known.element-x-2.is) ∙ bw a b in
+    let bwy = ap₂ (λ u v. reverse64 u * 2 ^ 64 + reverse64 v) (isitem known.args.y 0 c known.element-y.is)
+        (isitem known.args.y 1 d known.element-y-2.is) ∙ bw c d in
+    ap₂ (λ u v. u ∷ v ∷ []) (hlo ∙ ap (λ t. t % 2 ^ 64) cg) (hhi ∙ ap (λ t. t / 2 ^ 64) cg)
+    ∙ sym (ap₂ (λ u v. words_of_block (mulh u v)) bwx bwy
+        ∙ mul-final a b c d known.ranges-x.value known.ranges-x-2.value known.ranges-y.value known.ranges-y-2.value)
