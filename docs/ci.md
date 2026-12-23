@@ -285,6 +285,19 @@ experimental and open no issue. The job that writes issues has `issues: write` a
 
 What the nightly run does not check (and where it is checked) is in the summary of each run, never silently left out.
 
+## `cargo-rattle prove` from the download
+
+A workflow that runs by hand and once a week on `main`, not on a pull request (it tests what was published, not a change). It has `permissions: {}` at the top, `contents: read` in its job, no secret, and a step that plants a fault for each of the three packages, so that a check that can no longer fail is seen. `tools/ci/test_prove_package_workflow.py` keeps this shape, and `tools/ci/controls.py` plants a bug against each part of it.
+
+**`prove-package.yml` runs `cargo-rattle prove` from the published Linux package, with no checkout.** One job on `ubuntu-24.04` takes the newest published release that holds
+a Linux package, checks the download against the release's `SHA256SUMS` and against the digest that GitHub holds for the asset, unpacks it, and runs
+`cargo-rattle prove` from an empty folder with only the system's folders on the path and an empty home, on three packages that `cargo-rattle new --lib` makes:
+the template (must be proved, exit status 0), the template with a contract that its code does not keep (must be refused with status 101, with the goal named),
+and the template with an answer `double-returns known = ?` (must be refused with status 101, with the hole named). Three planted faults (the true package gets the
+false contract, the false one keeps the true contract, the hole is not written) must each make the check fail. Measured on the preview 2 package, 4 CPUs and 16 GB:
+download and unpacking 29 s (311 MB), the three runs 4.5, 5.5 and 4.8 s. A new release can reword a message that the check looks for; then the run is
+red, and that is what it is for.
+
 ## Shared steps
 
 The steps that every job repeated are composite actions in `.github/actions/`: `setup` (Python, the pinned Rust toolchain,
