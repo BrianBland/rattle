@@ -710,6 +710,9 @@ def names(test):
 def main(argv):
     only = [a for a in argv if not a.startswith("--")]  # words: only the rows whose file or module has one
     controls = [c for c in CONTROLS if not only or any(o in c[0] or o in c[3] for o in only)]
+    if not controls:  # a word that picks no row is a typo, not a pass
+        print(f"ci-controls: no control matches {only}: nothing was run", file=sys.stderr)
+        return 2
     if "--list" in argv:
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
