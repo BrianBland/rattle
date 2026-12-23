@@ -19,7 +19,7 @@ fi
 aim() {
   local set
   set=$(git config --type=path --get core.hooksPath) || true
-  case $set in "") git rev-parse --path-format=absolute --git-path hooks ;; /*) echo "$set" ;; *) echo "$(git rev-parse --show-toplevel)/$set" ;; esac |
+  case $set in "") git rev-parse --path-format=absolute --git-path hooks ;; /* | [A-Za-z]:/*) echo "$set" ;; *) echo "$(git rev-parse --show-toplevel)/$set" ;; esac |
     sed -E 's#/(\.?/)+#/#g; s#(.)/\.?$#\1#'
 }
 now() { cd "$(aim)" 2>/dev/null && pwd -P; }
