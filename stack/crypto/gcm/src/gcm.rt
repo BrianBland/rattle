@@ -3,7 +3,44 @@
 // Below this header, the file is the text that gcm.rs has between its marks `BEGIN gcm/src/gcm.rt` and
 // `END gcm/src/gcm.rt`; gcm.rs's test `proved::text_is_that_of_gcm_rt` checks that. Change both together.
 
+use core::marker::Model;
+
 /// Bytes in the nonce.
 pub const NONCE_LEN: usize = 12;
 /// Bytes in the tag that `seal` appends.
 pub const TAG_LEN: usize = 16;
+
+/// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
+pub trait BlockCipher {
+    ghost key: { Self → List ℕ };
+
+    /// One block.
+    fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
+        ensures { result ≡ specs.aes_encrypt (key self.now) block.now };
+
+    /// Four blocks, one after the other.
+    fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64]
+        ensures { result ≡ specs.ecb (key self.now) input.now 4 };
+}
+
+/// The cipher key and `H`, the encryption of the zero block.
+#[derive(Clone)]
+struct Gcm<C: BlockCipher> {
+    aes: C,
+    h: [u8; 16],
+}
+
+/// What a contract sees of it: the key of the cipher and `H`.
+impl<C: BlockCipher> Model for Gcm<C> {
+    ghost Value = { (key : C → List ℕ) → List ℕ × List ℕ };
+    ghost Gcm = { λ aes h. λ key. (key aes, h) };
+}
+
+impl<C: BlockCipher> Gcm<C> {
+    fn new(aes: C) -> Gcm<C>
+        ensures { result C-BlockCipher.key ≡ (C-BlockCipher.key aes, specs.hash_key (C-BlockCipher.key aes)) }
+    {
+        let h = aes.encrypt_block(&[0u8; 16]);
+        Gcm { aes, h }
+    }
+}

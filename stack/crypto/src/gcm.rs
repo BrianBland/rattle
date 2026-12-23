@@ -37,25 +37,46 @@ pub use crate::aead::Error;
 pub const NONCE_LEN: usize = 12;
 /// Bytes in the tag that `seal` appends.
 pub const TAG_LEN: usize = 16;
+
+/// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
+pub trait BlockCipher {
+    /// One block.
+    fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16];
+
+    /// Four blocks, one after the other.
+    fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64];
+}
+
+/// The cipher key and `H`, the encryption of the zero block.
+#[derive(Clone)]
+struct Gcm<C: BlockCipher> {
+    aes: C,
+    h: [u8; 16],
+}
+
+impl<C: BlockCipher> Gcm<C> {
+    fn new(aes: C) -> Gcm<C> {
+        let h = aes.encrypt_block(&[0u8; 16]);
+        Gcm { aes, h }
+    }
+}
 // END gcm/src/gcm.rt
+
+impl BlockCipher for Aes {
+    fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
+        Aes::encrypt_block(self, block)
+    }
+
+    fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
+        Aes::encrypt_blocks(self, input)
+    }
+}
 /// The longest message in bytes: 2^36 - 32 (SP 800-38D section 5.2.1.1).
 pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
 /// The longest additional data in bytes: below 2^64 bits.
 pub const MAX_AAD: u64 = (1 << 61) - 1;
 
-/// The cipher key and `H`, the encryption of the zero block.
-#[derive(Clone)]
-struct Gcm {
-    aes: Aes,
-    h: [u8; 16],
-}
-
-impl Gcm {
-    fn new(aes: Aes) -> Gcm {
-        let h = aes.encrypt_block(&[0u8; 16]);
-        Gcm { aes, h }
-    }
-
+impl<C: BlockCipher> Gcm<C> {
     fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error> {
         if text > MAX_PLAINTEXT || aad.len() as u64 > MAX_AAD {
             return Err(Error::TooLong);
@@ -95,7 +116,7 @@ impl Gcm {
     }
 
     fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
-        Gcm::check_lengths(aad, buf.len() as u64)?;
+        Self::check_lengths(aad, buf.len() as u64)?;
         self.apply_keystream(nonce, buf);
         let t = self.tag(nonce, aad, buf);
         buf.extend_from_slice(&t);
@@ -106,7 +127,7 @@ impl Gcm {
         let Some(text_len) = buf.len().checked_sub(TAG_LEN) else {
             return Err(Error::TooShort);
         };
-        Gcm::check_lengths(aad, text_len as u64)?;
+        Self::check_lengths(aad, text_len as u64)?;
         let (ciphertext, given) = buf.split_at(text_len);
         let expected = self.tag(nonce, aad, ciphertext);
         if !ct::eq(&expected, given) {
@@ -123,7 +144,7 @@ macro_rules! gcm_type {
         $(#[$doc])*
         #[derive(Clone)]
         pub struct $name {
-            gcm: Gcm,
+            gcm: Gcm<Aes>,
         }
 
         impl $name {
@@ -475,8 +496,8 @@ mod tests {
     fn the_length_limits_are_the_standards() {
         assert_eq!(MAX_PLAINTEXT, 68_719_476_704);
         assert_eq!(MAX_PLAINTEXT / 16, (1 << 32) - 2);
-        assert_eq!(Gcm::check_lengths(b"", MAX_PLAINTEXT), Ok(()));
-        assert_eq!(Gcm::check_lengths(b"", MAX_PLAINTEXT + 1), Err(Error::TooLong));
+        assert_eq!(Gcm::<Aes>::check_lengths(b"", MAX_PLAINTEXT), Ok(()));
+        assert_eq!(Gcm::<Aes>::check_lengths(b"", MAX_PLAINTEXT + 1), Err(Error::TooLong));
         // Counter blocks 2 to 2^32 - 1 are the data blocks; the last one just fits.
         assert_eq!(2 + MAX_PLAINTEXT / 16 - 1, (1 << 32) - 1);
     }
