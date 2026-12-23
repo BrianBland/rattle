@@ -501,7 +501,12 @@ CONTROLS = [
      "test_bazel_select", "test_a_verdict_that_reaches_less_than_a_third_of_the_packages_is_not_heavy"),
     # A large workspace takes every shard, and the targets of the small ones are left out.
     (CI + "bazel_select.py", "min(room - later, math.ceil(total / budget))", "min(room, math.ceil(total / budget))",
-     "test_bazel_select", "test_a_large_workspace_leaves_a_shard_for_each_small_one"),
+     "test_bazel_select", ("test_a_large_workspace_leaves_a_shard_for_each_small_one",
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
+    # Only Rattle keeps shards back for the workspaces after it: one in the middle takes them, and the last is left out.
+    (CI + "bazel_select.py", "min(room - later, math.ceil(total / budget))",
+     "min(room - later if ws == reach.RATTLE else room, math.ceil(total / budget))",
+     "test_bazel_select", "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last"),
     # The heavy shard is not counted in the cap of the shards.
     (CI + "bazel_select.py", "max(0, cap_kind - len(first))", "cap_kind",
      "test_bazel_select", "test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first"),

@@ -437,6 +437,16 @@ class Shards(unittest.TestCase):
         self.assertEqual([s["ws"] for s in out], ["rattle", "stack/http"])
         self.assertEqual({ws for ws, _ in left}, {"stack/zlib"})
 
+    def test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last(self):
+        # Rattle takes the rest of the cap, and stack/crypto, the middle one, wants four shards of its own: it gets what is
+        # left but one, and stack/http, the last, still gets its shard. Keeping shards back only while Rattle is cut
+        # lets the middle workspace take them, and the last one is left out.
+        items = self.labels(150) + self.labels(40, "stack/crypto") + self.labels(10, "stack/http")
+        out, left = B.shard(items, "proofs", {"defaults": {"proofs": 100.0}}, budget=1000, cap=15)
+        self.assertEqual({ws: len([s for s in out if s["ws"] == ws]) for ws in ("rattle", "stack/crypto", "stack/http")},
+                         {"rattle": 13, "stack/crypto": 1, "stack/http": 1})
+        self.assertEqual({ws for ws, _ in left}, {"stack/crypto"})  # what the one shard of stack/crypto cannot hold is named
+
     def test_the_matrix_has_at_least_one_entry_per_kind(self):
         sh = B.split({"tests": [], "proofs": [], "notes": [], "errors": [], "reason": "", "full": {}}, {})
         for kind in ("tests", "proofs"):
