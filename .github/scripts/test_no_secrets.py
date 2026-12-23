@@ -111,6 +111,20 @@ class History(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn(".env  environment file", r.stdout)
 
+    def test_a_file_whose_name_git_quotes_is_still_read(self):
+        self.commit("d\u00e9ploiement.sh", f"CLOUDFLARE_API_TOKEN={CF}\n")
+        r = self.run_gate(self.base, "HEAD")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('ploiement.sh:1  secret assigned a literal', r.stdout)
+
+    def test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused(self):
+        for path in ("cl\u00e9.pem", "my key.pem"):
+            base = git(self.dir, "rev-parse", "HEAD").strip()
+            self.commit(path, "x\n")
+            r = self.run_gate(base, "HEAD")
+            self.assertEqual(r.returncode, 1, path + r.stdout + r.stderr)
+            self.assertIn("key file", r.stdout)
+
     def test_staged_mode_reads_the_index(self):
         (self.dir / "k.txt").write_text(FAKE["AWS access key"] + "\n")
         git(self.dir, "add", "k.txt")

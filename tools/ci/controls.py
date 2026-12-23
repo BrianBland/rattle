@@ -556,6 +556,20 @@ CONTROLS = [
     # A package that does not load is an empty answer.
     (CI + "bazel_select.py", "        except RuntimeError as e:\n            errors.append(str(e))", "        except RuntimeError:\n            pass",
      "test_bazel_select", "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer"),
+    # A path that git quotes (non-ASCII) is in no workspace, so its tests are not selected.
+    (CI + "bazel_select.py", '"--name-only", "-z", "--no-renames", base, head]', '"--name-only", "--no-renames", base, head]',
+     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything")),
+    (CI + "bazel_select.py", '["git", "ls-files", "-z"]', '["git", "ls-files"]',
+     "test_bazel_select", ("test_a_file_in_a_package_with_a_non_ascii_name_reaches_that_package", "test_a_changed_file_with_a_non_ascii_name_reaches_its_tests",
+                           "test_select_asks_the_graph_and_hands_the_heavy_ones_on", "test_the_members_of_the_proved_set_are_proofs_not_tests",
+                           "test_a_change_to_the_compiler_also_builds_the_verdicts", "test_a_change_to_a_leaf_reaches_only_its_own_tests",
+                           "test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it", "test_a_full_run_selects_everything_and_says_why",
+                           "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer", "test_a_change_to_a_build_input_selects_everything",
+                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so")),
+    # --- no_secrets.py: a name that git quotes is skipped
+    (".github/scripts/no_secrets.py", "                name = name[1:-1]\n", "                pass\n",
+     "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read",
+                         "test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
      "test_lanes", "test_an_issue_with_another_title_is_not_ours"),
