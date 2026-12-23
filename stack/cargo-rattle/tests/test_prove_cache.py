@@ -128,6 +128,19 @@ class Keeping(CacheBase):
         self.assertEqual(status, 0, err)
         self.assertIn(True, self.exec.restored("theorem"))
 
+    def test_a_step_that_crashes_keeps_nothing_and_loses_what_was_kept_for_it(self):
+        pkg = self.program()
+        self.again(pkg)
+        self.exec.fail_on, self.exec.fail_status = "theorem", -9  # killed, as by the out-of-memory killer
+        status, err = self.again(pkg)
+        self.assertNotEqual(status, 0)
+        self.assertIn("crashed", err)
+        self.exec.fail_on = None
+        status, err = self.again(pkg)
+        self.assertEqual(status, 0, err)
+        # the first theorem step (the tests') is the one that was cut off: nothing of it is put back
+        self.assertEqual(self.exec.restored("theorem"), [False, True])
+
     def test_the_cache_is_in_the_users_folder_and_never_in_the_project(self):
         pkg = self.program()
         self.again(pkg)

@@ -8492,7 +8492,10 @@ class Prove:
         kept = self.cache_before(argv, cwd)
         status, out_text, err_text = _prove_exec(command, cwd, self.env(), what)
         if kept is not None:
-            self.cache.keep(*kept)  # a step that ended, well or not, has left a cache that is whole
+            if status < 0 or status >= 128:
+                self.cache.drop(self.cache.entry(kept[0], kept[1]))  # cut off: its files may be half written
+            else:
+                self.cache.keep(*kept)  # a step that ended, well or refused, has left a cache that is whole
         text = out_text, err_text
         if status != 0:
             self.print_text(text)
