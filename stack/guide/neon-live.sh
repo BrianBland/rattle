@@ -2,7 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# neon-live.sh CONNECTION_FILE [--root FILE] [--no-pooled] [--wake] [--wake-pooled]
+# neon-live.sh CONNECTION_FILE [--root FILE] [--no-pooled] [--pooler-port PORT] [--wake] [--wake-pooled]
 #
 # Runs the checks of the PostgreSQL client and the guide's app against a real Neon project, and prints a table with no
 # secret in it (see neon_live.rs for what each row is). CONNECTION_FILE holds the connection string as the Neon
@@ -10,9 +10,14 @@
 # in the environment, and the script refuses a file that other users can read. The root certificate is downloaded
 # (ISRG Root X2, with its SHA-256 fingerprint checked) unless --root names a file.
 #
-# The checks create a table, a schema and some rows with names that start with `neon_live_` or `live_`, and remove
-# them again. Use a project, or a branch, that you can throw away. --wake waits 6 minutes with nothing running and
-# then times the first connection after the sleep. It needs a database that scales to zero.
+# The checks create tables and a schema with names that start with `neon_live_` or `live_`, and remove them again.
+# The guide's app makes the tables `users` and `notes`: the script refuses to start if the database has either, and
+# removes them at the end, also after a failure. Use a project, or a branch, that you can throw away.
+#
+# --wake proves that the compute went to sleep (the server's start time has changed) before it says ok: first with
+# no connection open for 6 minutes, then with only the app's session open for 6 more; a second 6 minutes is added if
+# the compute is still awake. A row that says "not tested" means that it never slept. It needs a database that
+# scales to zero, and it takes 13 to 25 minutes.
 #
 # Needs what test.sh needs (rustc) and curl and python3 for the root.
 set -euo pipefail
@@ -26,6 +31,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --root) root=${2:?--root needs a file}; shift 2 ;;
     --no-pooled | --wake | --wake-pooled) flags+=("$1"); shift ;;
+    --pooler-port) flags+=("$1" "${2:?--pooler-port needs a port}"); shift 2 ;;
     *) echo "neon-live: unknown option $1" >&2; exit 2 ;;
   esac
 done
