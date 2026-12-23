@@ -25,7 +25,6 @@ files:
   - {"path": "rattle/examples/zlib/benchmark/README.md", "change": "edited", "why": "Document the warm-up for large files (#90)"}
   - {"path": "rattle/examples/zlib/benchmark/codecs.js", "change": "edited", "why": "Read /proc/cpuinfo only when the rattle-assembly builds are asked for, so a saved report can be read on another machine"}
   - {"path": "rattle/examples/zlib/benchmark/time-batch.js", "change": "edited", "why": "Warm up even when every partner file is at least 12 MiB (#90)"}
-  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237)"}
   - {"path": "rattle/library/std/src/net/dns/settings.rt", "change": "edited", "why": "Read a nameserver's zone as its scope id instead of skipping the line (#148, #105)"}
   - {"path": "rattle/library/std/src/os/unix.rt", "change": "edited", "why": "`pub mod process;` for `ExitStatusExt` (#237)"}
   - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "The modules `child`, `command`, `spawn` and `status`, and their `pub use`, for `Command`, `Stdio`, `Output`, `Child` and `ExitStatus` (#237)"}
@@ -610,7 +609,6 @@ files:
   - {"path": "rattle/tests/programs/linux/unclaimed/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it makes raw Linux system calls with every kind of parameter."}
   - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "A `contract_mutations` check: six planted bugs in the lending, shapes and impl_trait programs that the prover must refuse"}
   - {"path": "rattle/library/core/proofs/Invariants/Panicking.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
-  - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Numbers/Operators/Indices.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/examples/chunks/README.md", "change": "edited", "why": "Document the chunk specs, proofs, test limits and unproved termination of `between`"}
   - {"path": "rattle/compiler/typeck/src/checker.rt", "change": "edited", "why": "`&raw const` and `&raw mut` of a `static mut` need no `unsafe` (#227)"}
@@ -940,7 +938,6 @@ files:
   - {"path": "rattle/library/core/src/num/nonzero/unsigned.rt", "change": "edited", "why": "the lowest and highest one, and `bit_width` (#881)"}
   - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "`break_ok` and `continue_ok` (#881)"}
   - {"path": "rattle/library/std/src/collections/linked_list.rt", "change": "edited", "why": "`push_front_mut` and `push_back_mut` (#881)"}
-  - {"path": "rattle/library/third_party/rust/core/src/iter/order.rt", "change": "edited", "why": "`next_if_map` and `next_if_map_mut` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/dividing.rt", "change": "edited", "why": "the wrapping, overflowing and strict Euclidean forms (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/unsigned/dividing.rt", "change": "edited", "why": "the wrapping, overflowing and strict Euclidean forms (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/time.rt", "change": "edited", "why": "`from_nanos_u128` (#881)"}
@@ -949,7 +946,6 @@ files:
   - {"path": "rattle/tests/library/integers/BUILD.bazel", "change": "edited", "why": "a test of rarer methods (#881)"}
   - {"path": "rattle/tests/library/iterators/BUILD.bazel", "change": "edited", "why": "a test of rarer methods (#881)"}
   - {"path": "rattle/tests/library/operators/BUILD.bazel", "change": "edited", "why": "a test of rarer methods (#881)"}
-  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "what `next_if_map` promises (#881)"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/collections/binary_heap.rt", "change": "edited", "why": "`try_reserve_exact` and `shrink_to` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Linked/Answers.antt", "change": "edited", "why": "#881 the answer for `LinkedList::push_back_mut`"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Export a `#[kernel]` function for the host under `KERNEL_PREFIX` and its name, so that safe code can't replace a function of the C library (#297)"}
@@ -1345,3 +1341,26 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/io/cursor.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/wyhash/core/src/hash/fold.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/logic/semantics/ieee/tests/src/Lib.antt", "change": "edited", "why": "Name the two new test modules, Extra and TestFloat (vectors of Berkeley TestFloat checked against the float model)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237); each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need; a contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/src/iter/order.rt", "change": "edited", "why": "`next_if_map` and `next_if_map_mut` (#881); `next_if_map` and `next_if_map_mut` say what they give and leave (#17)"}
+  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "what `next_if_map` promises (#881); what `extend` and `is_sorted_by` say (#17)"}
+  - {"path": "rattle/library/core/proofs/Invariants/Iter.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/proofs/Sequences/Array.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/proofs/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/specs/Lemmas/Traits.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/specs/Lib.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/array/iter.rt", "change": "edited", "why": "`as_slice` and `as_mut_slice` of an array's iterator say what they lend (#17)"}
+  - {"path": "rattle/library/core/src/iter.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/slice/sortedness.rt", "change": "edited", "why": "`is_sorted_by` and `is_sorted_by_key` say what they return (#17)"}
+  - {"path": "rattle/library/std/proofs/Collections.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/specs/Lemmas.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/specs/Lib.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/src/collections.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/src/collections/vec_deque/extending.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/third_party/rust/std/src/collections/binary_heap.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
