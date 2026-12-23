@@ -101,6 +101,7 @@ options:
   --mir                     make a verdict write the MIR that it verified, in place of an executable;
                             `verified compile` reads that file
   --checked-logic FOLDER    the output of the logic step
+  --step-limit COUNT       AnTT steps allowed per proof task (default: 50000000)
   --contracts FILE          the contracts of a crate below; given its own, a theorem reuses them
   --antt NAME=FILE          a file of specs/ or proofs/, like Lib.antt=specs/Lib.antt;
                             proofs/Impls.antt goes with the specs, as ../proofs/Impls.antt
@@ -269,6 +270,7 @@ pub struct Arguments<'a> {
     pub refuses_fallback: bool,
     asks_for_notes: bool,
     pub checked_logic: Option<&'a str>,
+    pub proof_step_limit: Option<u64>,
     pub profile: Option<&'a str>,
     pub contracts: Vec<&'a str>,
     pub antt_files: Vec<&'a str>,
@@ -340,6 +342,7 @@ impl<'a> Arguments<'a> {
             refuses_fallback: false,
             asks_for_notes: false,
             checked_logic: None,
+            proof_step_limit: None,
             contracts: Vec::new(),
             antt_files: Vec::new(),
             spec_files: Vec::new(),
@@ -420,12 +423,14 @@ impl<'a> Arguments<'a> {
             return Err(String::from("error: only -O3 takes a `--profile`"));
         }
         check_unproved(arguments.step, allows_unproved)?;
-        if !arguments.lossy_casts.is_empty()
-            && matches!(
-                arguments.step,
-                Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
-            )
-        {
+        let checks_proofs = matches!(
+            arguments.step,
+            Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
+        );
+        if arguments.proof_step_limit.is_some() && !checks_proofs {
+            return Err(String::from("error: only proof steps take `--step-limit`"));
+        }
+        if !arguments.lossy_casts.is_empty() && checks_proofs {
             return Err(String::from(
                 "error: this step makes or checks a proof, so it takes no `--lossy-casts`",
             ));
@@ -874,6 +879,13 @@ impl<'a> Arguments<'a> {
             "--logic" => self.logic.push(value),
             "--logic-hashes" => self.logic_hashes = Some(value),
             "--checked-logic" => self.checked_logic = Some(value),
+            "--step-limit" => {
+                let steps = parse_amount(value)?;
+                if steps == 0 {
+                    return Err(String::from("error: `--step-limit` must be positive"));
+                }
+                self.proof_step_limit = Some(steps);
+            }
             "--contracts" => self.contracts.push(value),
             "--antt" => self.antt_files.push(value),
             "--records" => self.records.push(value),

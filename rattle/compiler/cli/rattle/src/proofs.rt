@@ -754,6 +754,9 @@ fn logic_of(arguments: &Arguments<'_>, files: Vec<Files>) -> Result<Logic, Strin
     panics_only_if { AnttMayPanic }
 {
     let mut logic = Logic::new(arguments.checked_logic);
+    if let Some(steps) = arguments.proof_step_limit {
+        logic.set_step_limit(steps);
+    }
     for (word, Files { paths, bytes }) in arguments.logic.iter().zip(files) {
         let (library, folder) = name_and_path(word)?;
         logic.add(library, folder, paths, bytes);

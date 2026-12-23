@@ -7626,6 +7626,9 @@ class Prove:
     def run_step(self, argv, cwd, what, outputs):
         """Run one step. It has to end with status 0 and leave each of `outputs`, or this stops."""
         self.planned += 1
+        step_limit = getattr(self.args, "step_limit", None)
+        if step_limit is not None and argv[0] in ("logic", "contracts", "theorem", "typing", "verdict"):
+            argv = argv + ["--step-limit", step_limit]
         command = [str(self.compiler.exe)] + [str(a) for a in argv]
         if self.verbose:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
@@ -8363,7 +8366,12 @@ def _prove_json_end(job, wants_json, verdict, exit_status, message=None):
 
 def cmd_prove(args):
     _safe_streams()
+    step_limit = getattr(args, "step_limit", None)
+    if step_limit is not None and not 0 < step_limit < 2**64:
+        die("--step-limit must be a positive number below 2^64")
     if getattr(args, "check_kit", False):
+        if step_limit is not None:
+            die("--check-kit does not take --step-limit")
         compiler = compiler_or_die(getattr(args, "compiler", None))
         kit = Kit.load(compiler)
         say("Checked", "the proof kit in %s (%d files)" % (kit.folder, len(kit.data["files"])), False)
@@ -9737,6 +9745,8 @@ def main():
                    "(takes minutes, and gigabytes of disk in target)")
     p.add_argument("--check-kit", action="store_true", help="only check the files of the kit "
                    "against its KIT.json")
+    p.add_argument("--step-limit", type=int, metavar="COUNT",
+                   help="allow COUNT AnTT steps per task while proving the package")
     p.add_argument("--message-format", choices=("human", "json"), default="human",
                    help="json: one JSON object per line on standard output, a line for each open goal "
                    "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")

@@ -277,6 +277,24 @@ holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 1
 A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
 `--check-kit` only checks the kit's files.
 
+If AnTT reaches its step limit, use `cargo rattle prove --step-limit COUNT` to change the budget for
+each proof task. `COUNT` is a positive integer less than 2^64. Without the option, each task has
+50 million steps. The budget also applies to proof steps rerun by `--recheck`. `--check-kit` does not
+take this option.
+
+To reproduce the mixed-arithmetic proof benchmark, run this from the repository root on Linux
+with `cargo-rattle` and its matching compiler package with a proof kit. The generator creates a
+new package with 3,000 functions. CI's `many_functions_test` uses the same source and tactic
+with Bazel-built standard-library inputs and a ten-minute test limit.
+
+```sh
+kit=/absolute/path/to/compiler-package
+work=$(mktemp -d)
+python3 rattle/tests/prover/many_functions_package.py "$work/manyfunctions"
+(cd "$work/manyfunctions" && cargo rattle prove --compiler "$kit" \
+  --offline --lib -j 2 --step-limit 50000000)
+```
+
 `--message-format json` prints the open goals as data for an editor or a script: one JSON object per line on standard
 output, with each goal's place, facts and the text to paste. [PROVE-JSON.md](PROVE-JSON.md) says what each line holds.
 

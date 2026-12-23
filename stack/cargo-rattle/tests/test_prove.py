@@ -153,6 +153,28 @@ class ProveBase(Base):
 
 
 class Steps(ProveBase):
+    def test_step_limit_reaches_proof_steps(self):
+        pkg = self.package(self.work / "p", {
+            "sift": ("lib", ["std"], {}),
+            "app": ("bin", ["sift"], {}),
+        })
+        status, _, err = self.prove(pkg, "--step-limit", "80000000")
+        self.assertEqual(status, 0, err)
+        bounded = {"contracts", "theorem", "typing", "verdict"}
+        self.assertTrue(bounded.issubset(self.exec.steps()))
+        for index, step in enumerate(self.exec.steps()):
+            self.assertEqual(self.exec.words(index, "--step-limit"),
+                             ["80000000"] if step in bounded else [])
+
+    def test_step_limit_rejects_nonpositive_and_overflowing_values(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        for value in ("0", "-1", str(2**64)):
+            with self.subTest(value=value):
+                status, _, err = self.prove(pkg, "--step-limit", value)
+                self.assertNotEqual(status, 0)
+                self.assertIn("--step-limit must be a positive number below 2^64", err)
+        self.assertEqual(self.exec.steps(), [])
+
     def test_a_library_runs_the_steps_of_the_rules_in_order(self):
         pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {
             "specs/Lib.antt": "-- s\n", "proofs/Lib.antt": "-- p\n", "proofs/Invariants.antt": "-- i\n"})})

@@ -1171,3 +1171,13 @@ files:
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Patterns/Constants.antt", "change": "edited", "why": "answer for the loop of has_written_part"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Patterns/Constants.antt", "change": "edited", "why": "the loop invariants of has_written_part"}
   - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "the list of raw looks names the function that tells what a module passes on whole"}
+  - {"path":"rattle/compiler/antt-facade/tests/check.rs","change":"edited","why":"The refusal of a value in a pattern covers a `let` and an operator without spaces. Test refusal at an explicit low step budget (#16)."}
+  - {"path":"rattle/compiler/cli/src/arguments.rt","change":"edited","why":"The options `--lint-contracts` and `--lint-contracts-more` of the theorem step (#9). Parse and validate a positive per-task --step-limit (#16)."}
+  - {"path":"rattle/compiler/cli/rattle/src/proofs.rt","change":"edited","why":"The theorem step prints the contract warnings before it proves, when asked (#9). Pass the selected step budget into proof steps (#16)."}
+  - {"path":"rattle/tests/prover/BUILD.bazel","change":"edited","why":"The test `process`: no verdict for a program that starts another, at every level (#12). Register a bounded 3,000-function proof regression test (#16)."}
+  - {"path":"rattle/docs/REFERENCE.md","change":"edited","why":"The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs. Document the per-task proof step limit and its current default (#16)."}
+  - {"path":"rattle/compiler/antt-facade/src/check.rs","change":"edited","why":"Apply the caller-provided AnTT step budget to proof tasks (#16)."}
+  - {"path":"rattle/compiler/antt-facade/src/project.rs","change":"edited","why":"Carry the explicit step budget in the proof project options (#16)."}
+  - {"path":"rattle/compiler/antt/src/facade.rt","change":"edited","why":"Expose the proof step budget through the AnTT facade (#16)."}
+  - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
+  - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
