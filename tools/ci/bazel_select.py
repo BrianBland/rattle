@@ -41,9 +41,16 @@ MAX_SHARDS = {"tests": 6, "proofs": 6}
 DEFAULT_SECONDS = {"tests": 30.0, "proofs": 120.0}
 VERDICTS = "//compiler:verdicts"
 # Bazel's own limits for a 4-CPU, 16 GB runner; the repository cache is shared by the shards of one run only.
-BAZEL_FLAGS = ["--jobs=4", "--local_resources=cpu=4", "--local_resources=memory=14000", "--lockfile_mode=error",
+BAZEL_FLAGS = ["--jobs=4", "--local_resources=cpu=4", "--local_resources=memory=14000",
                "--noshow_progress", "--curses=no"]
+BUILD_FLAGS = ["--define", "checked=off", "--keep_going"]
 TEST_FLAGS = ["--define", "checked=off", "--keep_going", "--flaky_test_attempts=2", "--test_output=errors"]
+
+
+def lockfile_flag(cwd):
+    """`error` where the workspace has a MODULE.bazel.lock (a change that moves a dependency then fails instead of
+    rewriting it), `update` where it has none: there is nothing to check against, and `error` would stop every query."""
+    return "--lockfile_mode=error" if (Path(cwd) / "MODULE.bazel.lock").is_file() else "--lockfile_mode=update"
 
 
 def load_timings(path=HERE / "bazel_timings.json"):
@@ -104,7 +111,7 @@ def shard(items, kind, timings, budget=SHARD_SECONDS, cap=None):
 
 def bazel_query(expr, cwd, bazel="bazel"):
     """Labels of a query. A package that does not load is an error of the tree, not an empty answer."""
-    done = subprocess.run([bazel, "query", expr, "--lockfile_mode=error", "--keep_going", "--noshow_progress"], cwd=cwd,
+    done = subprocess.run([bazel, "query", expr, lockfile_flag(cwd), "--keep_going", "--noshow_progress"], cwd=cwd,
                           capture_output=True, text=True)
     if done.returncode not in (0, 3):
         raise RuntimeError(f"bazel query failed in {cwd} (exit {done.returncode}): {done.stderr[-600:]}")
@@ -241,7 +248,10 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
         labels = tmp / f"bazel-{kind}-{index}-{n}.targets"
         labels.write_text("\n".join(labels_of) + "\n", encoding="utf-8")
         before = free(cwd if cwd.exists() else ".")
-        rc = runner([bazel, "test", *TEST_FLAGS, *BAZEL_FLAGS, f"--target_pattern_file={labels}"], cwd=cwd)
+        # `rattle` holds the tests. The other workspaces hold only libraries and aliases, whose proofs run when they are built;
+        # `bazel test` there would end with status 4 (no test targets), which is no answer.
+        verb = ["test", *TEST_FLAGS] if s["ws"] == "rattle" else ["build", *BUILD_FLAGS]
+        rc = runner([bazel, *verb, *BAZEL_FLAGS, lockfile_flag(cwd), f"--target_pattern_file={labels}"], cwd=cwd)
         status = status or rc
         left = free(cwd if cwd.exists() else ".")
         # the written size per package is what tools/ci/bazel_timings.json and docs/ci.md should be refreshed from

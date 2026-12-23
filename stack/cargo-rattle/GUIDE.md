@@ -22,6 +22,7 @@ The outputs below are real, with long paths and hashes shortened. They come from
 | Install a program | `install --path DIR`, `uninstall` | Bazel |
 | Keep and choose compilers | `toolchain` | Python; a compiler that you built or were given |
 | Show a `proved` mark | `proof-status` | A `rattle.toml` |
+| List what each function stands on | `status` | The source, and `target/prove` if `prove` ran |
 
 `new` starts a package and `run` builds it with a downloaded compiler and runs it, with no proofs ([Start a program](README.md#start-a-program) says how; it never starts a compiler that lies in the current folder or above it, only one that you name or that is on `PATH`, beside the script or in `~/.rattle`, `~/Downloads` or `~`). What `new` writes already proves: `cargo rattle prove` in the new folder ends in `Proved`. The sections below write a package by hand, which is what `new` does for you, and publish it. Bazel builds and proves it ([Use a package](#use-a-package)).
 
@@ -89,7 +90,7 @@ pub fn add(a: u32, b: u32) -> u32 {
 
 The rules that `pack` and the index apply, so that you meet them here and not later:
 
-- **A name** is lowercase letters and digits, and starts with a letter: `tiny`, not `tiny-text` or `Tiny`. The index wants 3 to 32 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
+- **A name** is lowercase letters, digits, `-` and `_`, and starts with a letter: `tiny` or `tiny-text`, not `Tiny`. In code each `-` is a `_`: the crate of `tiny-text` is `tiny_text`. So `tiny-text` and `tiny_text` are one name, and a program can use only one of them. The index wants 3 to 32 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
 - **A version** is three numbers, like `0.1.0`.
 - **Crates are named after the package**: `tiny`, or `tiny_` and more. A crate is known by its name alone, so two packages cannot share one.
 - **Only some files are seen.** Below each crate's `src/`, `specs/`, `lemmas/` and `proofs/`, the build sees `.rt`, `.rs` and `.antt` files. A build file (`BUILD.bazel`, a `.bzl` file) or a symbolic link there is an error, and `pack` leaves build files out. The build writes its own.
@@ -108,7 +109,7 @@ cargo rattle: wrote tiny-0.1.0.zip (759 bytes)
 
 The same files always give the same bytes, whatever their times and whatever machine packs them. So anyone can pack your commit and compare the hash. A second `pack` of this folder printed the same sha256.
 
-Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. Package names there cannot have dashes.
+Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. If no crate there fits the repository's name (`rattle-json` with the crate `json`), the package gets the name of its crate.
 
 ## Test and time it
 
@@ -292,6 +293,7 @@ $ cargo rattle uninstall NAME
 | Test of one test | The unit is a Bazel target |
 | `bench` of one call | A sample is one run of a whole program |
 | `proof-status` as a proof | It prints the `proved` mark and the `[proof]` table of `rattle.toml`. It checks nothing |
+| `status` as a proof | It reads the source and `target/prove`, and starts no compiler. A verdict counts only while the SHA-256 of every file that the proof read, of the verdict, of the compiler and of the proof kit is the one that `prove` recorded; file times are never looked at. It lists no function that a macro writes, and it cannot say which functions the tests run, so it never says "tested" |
 
 Packages are unproved as shipped: a build proves them from their source on your machine, and the mark on a website would only be a statement by whoever runs it.
 

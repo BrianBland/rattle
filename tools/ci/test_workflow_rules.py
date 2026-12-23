@@ -175,6 +175,21 @@ class Actions(unittest.TestCase):
         for d in used:
             self.assertTrue((ROOT / d / "action.yml").is_file(), d)
 
+    def test_every_cache_entry_is_restored_from_the_path_it_is_saved_from(self):
+        """actions/cache makes the path a part of the version of an entry: another path is always a miss."""
+        import re
+        saved, restored = set(), {}
+        files = sorted((ROOT / ".github/actions").glob("*/action.yml")) + sorted((ROOT / ".github/workflows").glob("*.yml"))
+        for f in files:
+            text = f.read_text(encoding="utf-8")
+            for kind, path in re.findall(r"actions/cache/(save|restore)@\S+[^\n]*\n(?:[^\n]*\n)*?\s+path:\s*([^\n]+)", text):
+                path = path.strip()
+                (saved.add(path) if kind == "save" else restored.setdefault(path, f.name))
+        if not saved:
+            self.skipTest("this tree stores no cache entry")
+        for path, name in restored.items():
+            self.assertIn(path, saved, f"{name} restores {path}, which nothing saves")
+
     def test_the_real_actions_pass(self):
         files = sorted((ROOT / ".github/actions").glob("*/action.yml"))
         if not files:

@@ -49,6 +49,15 @@ class Selection(unittest.TestCase):
             p = plan([f])
             self.assertTrue(p["antt"]["all"] and p["antt"]["lib"], f)
 
+    def test_the_reference_mounts_and_their_source_select_the_library_check_only(self):
+        for f in ("rattle/reference/mounts/generate.sh", "rattle/reference/mounts/syntax_types/src/Lib.antt",
+                  "rattle/compiler/limits/src/lib.rt", "rattle/compiler/backend/x86/assembler/src/instruction.rt"):
+            p = plan([f])
+            self.assertTrue(p["antt"]["lib"], f)
+            self.assertFalse(p["antt"]["all"], f)
+            self.assertEqual(p["antt"]["crates"], [], f)
+        self.assertFalse(plan(["rattle/compiler/limits/BUILD.bazel"])["antt"]["lib"])
+
     def test_a_file_in_antt_that_no_crate_holds_selects_every_crate(self):
         self.assertTrue(plan(["antt/something-new/x.rs"])["antt"]["all"])
 
@@ -271,6 +280,12 @@ class Rattle(unittest.TestCase):
     def test_a_draft_does_not_require_them(self):
         p = P.build(["rattle/compiler/a.rt", "x86-model/x86/a.lean"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True, draft=True)
         self.assertFalse([j for j in p["required"] if j.startswith("rattle-") or j == "lean"])
+
+    def test_a_change_that_reaches_every_proof_but_selects_no_job_says_so(self):
+        for path in ("antt/crates/core/src/lib.rs", "x86-model/x86/Main.lean", "stack/http/proofs/Lib.antt"):
+            self.assertTrue(any("left to the nightly run" in t for t in plan([path])["not_run"]), path)
+        self.assertEqual([t for t in plan(["antt/README.md"])["not_run"] if "nightly" in t], [])
+        self.assertEqual([t for t in plan(["rattle/library/core/a.rt"])["not_run"] if "nightly" in t], [])
 
     def test_a_model_change_requires_the_lean_job(self):
         self.assertIn("lean", plan(["ptx-model/PTXModel/Main.lean"])["required"])

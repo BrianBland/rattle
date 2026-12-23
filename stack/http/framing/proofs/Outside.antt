@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Outside ⦃this_target : ThisTarget⦄ where
+
+-- Where `Framed` and the classes of `Request::framing` differ: a length that does not fit in a `usize`, and requests that
+-- no parser makes. `Readings` needs its premises because of these.
+
+from Rattle.framing.crate.proofs.Names use ci_named
+from Rattle.framing.crate.proofs.Readings use as_fields, counted_framed, lone_body
+from Rattle.framing.specs use ChunkedBody, Codings, Counted, Has, Http10, LengthOf, chunked, content_length, most, transfer_encoding
+from Rattle.head.specs.Framing use Framed, ci_equal, decimal_from, framed_unique, is_number, lone_chunked, values_of
+from Rattle.head.specs.Host use all_digits, lower
+from RattleGenerated.Prelude use Bool, List, false, inl, inr, refl, true, ℕ, [], ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.List use reverse
+
+-- Content-Length: 18446744073709551616, which is 2^64, is a reading of `Framed`: it has no upper bound.
+pub wide_length : Framed 1 1
+    (as_fields [ (content_length, [ 49, 56, 52, 52, 54, 55, 52, 52, 48, 55, 51, 55, 48, 57, 53, 53, 49, 54, 49, 54 ]) ])
+    false 18446744073709551616
+unfolding values_of ci_equal lower is_number all_digits decimal_from
+wide_length = (refl, ((refl, refl), tt))
+
+length_fits : (fields : List (List ℕ × List ℕ)) (n : ℕ) → LengthOf fields n → n ≤ most
+length_fits fields n (inl none) = omega only (none.1)
+length_fits fields n (inr some) = some.1
+
+-- A reading that does not fit is no length of `Request::framing`, whatever the target.
+pub wide_not_counted : (major minor : ℕ) (fields : List (List ℕ × List ℕ)) (n m : ℕ) → most < n
+    → Framed major minor (as_fields fields) false n → Counted fields m → ⊥
+wide_not_counted major minor fields n m wide read counted =
+    let same = framed_unique major minor (as_fields fields) false false n m read
+        (counted_framed major minor fields m counted) in
+    absurd (omega only (wide, same.1, length_fits fields m counted.1))
+
+no_length_here : (value : List ℕ) (found : List ℕ) → Has content_length [ (transfer_encoding, value) ] found → ⊥
+no_length_here value found (inl here) = absurd (omega only (here.0.0))
+no_length_here value found (inr bad) = bad
+
+-- Transfer-Encoding: " chunked", with the blank that a parser takes off
+pub untrimmed_is_chunked : ChunkedBody [ (transfer_encoding, 32 ∷ chunked) ] (Http10 1 1)
+unfolding reverse ci_equal lower
+untrimmed_is_chunked =
+    lone_body (Http10 1 1) [ (transfer_encoding, 32 ∷ chunked) ] chunked (λ old. absurd (omega only (old.1)))
+        (inl (ci_named transfer_encoding transfer_encoding refl refl, ([], (refl, refl))))
+        (ci_named chunked chunked refl refl) (no_length_here (32 ∷ chunked))
+
+pub untrimmed_not_framed : (is_chunked : Bool) (n : ℕ)
+    → Framed 1 1 (as_fields [ (transfer_encoding, 32 ∷ chunked) ]) is_chunked n → ⊥
+unfolding values_of ci_equal lower lone_chunked
+untrimmed_not_framed false n read = absurd (cc only (read.0))
+untrimmed_not_framed true n read = absurd (cc only (read.2))
+
+-- `chunked` in a version that no parser gives
+pub version_two_is_chunked : ChunkedBody [ (transfer_encoding, chunked) ] (Http10 2 0)
+unfolding reverse ci_equal lower
+version_two_is_chunked =
+    lone_body (Http10 2 0) [ (transfer_encoding, chunked) ] chunked (λ old. absurd (omega only (old.0)))
+        (inl (ci_named transfer_encoding transfer_encoding refl refl, ([], (refl, refl))))
+        (ci_named chunked chunked refl refl) (no_length_here chunked)
+
+pub version_two_not_framed : (is_chunked : Bool) (n : ℕ)
+    → Framed 2 0 (as_fields [ (transfer_encoding, chunked) ]) is_chunked n → ⊥
+unfolding values_of ci_equal lower
+version_two_not_framed false n read = absurd (cc only (read.0))
+version_two_not_framed true n read = absurd (omega only (read.0))

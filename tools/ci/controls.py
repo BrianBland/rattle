@@ -28,6 +28,14 @@ CI = "tools/ci/"
 WF = ".github/workflows/ci.yml"
 
 CONTROLS = [
+    # --- plan.py: the mounts' source must select the AnTT proofs job
+    (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.full),', '"lib": bool(self.antt_lib or self.full),',
+     "test_plan", "test_the_reference_mounts_and_their_source_select_the_library_check_only"),
+    # --- check.py: a failing step must not fill the summary past what GitHub takes
+    ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
+     "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
+    ("tools/check.py", "rows[-lines:]]\n    cut =", "rows]\n    cut =",
+     "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
     # --- gate.py: the one required check
     # A required job that was skipped passes.
     (CI + "gate.py", "        elif job in required and result != PASSED:", "        elif job in required and result == \"failure\":",
@@ -157,6 +165,15 @@ CONTROLS = [
     # Brackets are not counted.
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
+    # A cache entry is restored from another path than the one it was saved from.
+    (".github/actions/bazel/action.yml", "        path: ${{ runner.temp }}/seedkept\n", "        path: ${{ runner.temp }}/seed\n",
+     "test_workflow_rules", "test_every_cache_entry_is_restored_from_the_path_it_is_saved_from"),
+    # bazel test is used for a workspace that holds no test.
+    (CI + "bazel_select.py", '["test", *TEST_FLAGS] if s["ws"] == "rattle" else', '["test", *TEST_FLAGS] if True else',
+     "test_bazel_select", "test_a_workspace_without_tests_is_built_not_tested"),
+    # A missing lock file stops every query.
+    (CI + "bazel_select.py", '"--lockfile_mode=error" if (Path(cwd) / "MODULE.bazel.lock").is_file() else "--lockfile_mode=update"', '"--lockfile_mode=error"',
+     "test_bazel_select", "test_a_workspace_without_a_lock_file_updates_it_instead_of_stopping"),
     # A test for the executable bit passes (an artifact has lost it).
     (CI + "workflow_rules.py", '        if re.search(r"\\[\\s+-x\\s", line):', '        if False:',
      "test_workflow_rules", "test_a_test_for_the_executable_bit_is_refused"),
@@ -264,6 +281,9 @@ CONTROLS = [
      '    return seed is not None and (bool(seed.get("url")) or bool(seed.get("sha256")))',
      "test_compiler", ("test_half_a_pin_is_wrong_not_unpinned", "test_a_pin_without_the_sum_of_the_compiler_is_not_usable")),
     # --- plan.py: Rattle's tests and proofs, and the Lean models
+    # Proofs that no job runs are not mentioned.
+    (CI + "plan.py", '    if b.get("left_out"):', '    if False:',
+     "test_plan", "test_a_change_that_reaches_every_proof_but_selects_no_job_says_so"),
     # The jobs are required although no compiler is pinned, so ci-ok could never be green.
     (CI + "plan.py", '    if plan["bazel"]["run"] and plan["bazel"]["enabled"] and event != "merge_group":', '    if plan["bazel"]["run"] and event != "merge_group":',
      "test_plan", "test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so"),
@@ -299,7 +319,7 @@ CONTROLS = [
                            "test_a_full_run_selects_everything_and_says_why")),
     # Bazel's failure is not the shard's failure.
     (CI + "bazel_select.py", "        status = status or rc\n", "        status = 0\n",
-     "test_bazel_select", ("test_bazels_failure_is_the_shards_failure",
+     "test_bazel_select", ("test_a_status_that_is_not_zero_is_the_shards_status_in_every_workspace", "test_bazels_failure_is_the_shards_failure",
                            "test_no_clean_while_the_disk_is_roomy_and_a_failure_does_not_stop_the_next_package")),
     # A package that does not load is an empty answer.
     (CI + "bazel_select.py", "        except RuntimeError as e:\n            errors.append(str(e))", "        except RuntimeError:\n            pass",

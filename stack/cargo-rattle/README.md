@@ -17,6 +17,7 @@ $ cargo rattle add NAME[@VERSION] # write the entry that the index has for a pac
 $ cargo rattle remove NAME...    # take dependencies out of Rattle.json, as cargo remove does
 $ cargo rattle add --path DIR   # use a package's folder, in place of the entry of that name
 $ cargo rattle proof-status     # render the verdict table: what proved what
+$ cargo rattle status           # list each function: proved, unproved, no contract, or foreign and assumed
 $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
@@ -61,7 +62,7 @@ commands as `cargo rattle add URL` and `cargo rattle pack`. `add` takes
 Two files here shorten that. `cargo-rattle.cmd`, kept beside the script, runs it from a
 Command Prompt as `cargo-rattle new hello` (it finds `python\python.exe` beside it, then `py`,
 then `python`, in the folders of `PATH` only and never one under the current folder, which a cloned
-project could fill; `launcher.rs` below does the same and skips empty and relative `PATH` entries). It cannot make `cargo rattle new hello` work, because Cargo does not find a
+project could fill; `launcher.rs` below does the same and skips empty and relative `PATH` entries; if `PATH` is close to the 8,191 characters that `cmd` reads in one line, the `.cmd` stops with a message from `cmd`: use the `.exe` then). It cannot make `cargo rattle new hello` work, because Cargo does not find a
 `.cmd`. For that, build `cargo-rattle.exe` from [`windows/launcher.rs`](windows/launcher.rs), a
 one-file program of about 250 KB that starts the script:
 `rustc --edition 2021 -O -C panic=abort windows\launcher.rs -o cargo-rattle.exe`. Put it and the script in the
@@ -96,8 +97,8 @@ contract, and a `main` that calls it and is marked `#[unconfined]`, because it p
 ends in `Proved` at once ([Prove a package](#prove-a-package)). `new PATH --lib` writes
 `src/lib.rt` instead, and `init [PATH]` does the same in a folder that exists, keeping the files that
 are there (it writes `proofs/Lib.antt` only where it also writes the source, and never over a `proofs/` that exists): without `--bin` or `--lib` it goes by `src/` (a lone `lib.rt` or `lib.rs` makes a
-library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters and digits, starting with a letter (`--name` gives one
-when the folder's name is not).
+library, a lone `main.*` or neither file a program, both is refused). A package name is lowercase letters, digits, `-` and `_`, starting with a letter (`--name` gives one
+when the folder's name is not). The crate of `my-app` is `my_app`, as in Cargo.
 
 **Which compiler.** In this order: `--compiler PATH` (the folder, or its `rattle`), `$RATTLE_COMPILER`
 (the same variable that `test --doc` and `bench` read), the `rattle` on `PATH` (with `std/` beside it,
@@ -373,6 +374,25 @@ both until step 3 of the RFC for packages, so no one could build the package). W
 can check is left to it, and `publish` says so: the contents of the zip beyond its
 names, a name's likeness to others when the index is an address, and what the URL
 serves for the bot.
+
+## Status
+
+`cargo rattle status` lists each function of the package and says what stands behind it. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also hashes the compiler and the proof kit, which takes a second or two. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
+
+| Word | Meaning |
+|---|---|
+| `proved` | A verdict that still stands (see below) covers the program, and the function states a contract |
+| `proved-up-to` | The same, but a crate of the program declares foreign functions. Their contracts are axioms, and the line names them |
+| `unproved` | It states a contract (a `requires`, `ensures` or other clause, or `#[total]` or `#[never_panics]`, also as a crate's default) that no verdict covers. Every `build` ends here |
+| `no-contract` | It states none. Where a verdict covers it, that means only that it has no undefined behavior |
+| `foreign` | Declared in an `extern` block, so it has no body here and its contract is assumed |
+| `not-compiled` | The scan finds it, the proof does not name it, and it is under a `cfg` (a `.rs` file may have one): the compiler probably never saw it, so a verdict says nothing of it |
+
+Every proof rests on the compiler, the proof checker and the standard library's contracts, so even `proved` is not "nothing is assumed" ([threat model](../../rattle/docs/THREAT_MODEL.md)). `proved` comes only from what the proof itself names. When every verdict exists, `prove` reads the list of functions that the compiler wrote of each crate's source (the `interface` line in `NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, spelled `mod-Trait-name`, `impl-Type-name` and `impl-Trait-for-Type-name`) and writes it into the record. `status` says `proved` only for a function whose spelling is in that list, once, and that has no `cfg`, `cfg_attr`, `#[path]` or other attribute with a path on it, on its `impl`, its `trait` or any module above it or in its file; anything else that the scan finds is `unproved`, or `not-compiled` for a function under a `cfg` that the list leaves out. Where the compiler gives no list, only the second condition is left. A method in `impl Trait for Type` takes its contract from the trait, which `status` does not read: it says so, and the word is `no-contract`. The scan finds the file of `mod NAME;` as the compiler does: the children of a module are in the folder with its name (only the crate's root has them beside it), the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. A module with two such files is read from neither, and the crate's list names both. A `mod` with `#[path]` in a `.rs` file is not followed, and a name that is only in the folder in other case, or is a link, is no file. The compiler does not say which files it read, so this rule is the scan's own, and the name in the proof's list is all that ties a function to the proof. A file that starts with `#![cfg(test)]` holds tests. Functions that a macro writes, nested functions, files that no `mod` names and `tests/` are not listed, and the record says nothing of them. A library is `proved` only through a program whose verdict covers it, and a crate with a setting that `prove` refuses (`proved: false`, `axioms`) keeps every program above it from counting. An attribute such as `#[trusted]` is not Rattle's and changes nothing; the line says so. Today `prove` makes no verdict for a program that calls a foreign function (it refuses with ``the program needs `NAME`, which is foreign``), so `proved-up-to` shows only where a crate declares foreign functions that its proved code does not call.
+
+What it cannot see, it says: a function that a macro writes is not listed (the crate's line counts the macros), and `#[test]` functions are counted apart. It does not say which functions the tests run, because nothing here runs them to find out.
+
+**When a verdict still stands.** File times lie (`cp -p`, `tar x`, `git stash`, `touch`, a clock that went back, an edit within one tick), so `status` never looks at them. When `prove` has made every verdict, it writes `target/prove/record.json`: the SHA-256 of each verdict, of every file that the proof read (the `.rt`, `.rs` and `.antt` files of `src/`, `specs/`, `lemmas/` and `proofs/` of each crate below the program, as the copies that the steps read held them, and the `Rattle.json` that names the crates, their dependencies and settings), of the compiler, and of the proof kit's `KIT.json`, which lists the sum of each file of the kit. `status` calls a program proved only if the record is whole and every one of those sums is the same now, with no file added or removed, and the compiler and kit found (`--compiler DIR`, as for `prove`) are the ones that made the verdict. Otherwise the program is `unproved` and the line names the first thing that differs. A missing, cut or damaged record means `unproved`. A file edited and changed back to the same bytes still stands, whatever its time. The record guards against a stale answer; it is not a signature, so anyone who can write to `target/` can write a record too.
 
 ## Remove
 
@@ -819,17 +839,19 @@ Where it differs from Cargo, and why:
 
 ## Design notes
 
-- **Package names are crate names.** `crates.bzl` accepts lowercase letters
-  and digits starting with a letter; dashes (the `rattle-*` repo convention)
-  are refused, so a package is named by its crate, not by its repo. `pack`
-  says so when it refuses.
+- **A crate is named by its package.** A package name is lowercase letters, digits, `-` and `_`,
+  starting with a letter, and the names of Windows' devices (`con`, `nul`) are refused. In a crate's
+  name each `-` is a `_`, as in Cargo, so `a-b` and `a_b` are one name: a program, a lock file, a
+  workspace and `requires` hold only one of them, and it is not the program's own. There is no
+  `package = "..."` to rename a dependency.
 - **`pack` checks the name and the version before it writes.** Both become the archive's file
-  name, so a name that is not lowercase letters and digits, or a version with a slash, a space
+  name, so a name that breaks the rule above, or a version with a slash, a space
   or a control character, is refused with a message. Whether the version is three numbers is
   the index's rule, and `publish` says so (`vers-form`).
 - **`pack` synthesises a manifest** from `rattle.toml` + `BUILD.bazel` when no
   `Rattle.json` is present, so an existing repo can be packed today without
-  first adopting the new format.
+  first adopting the new format. If no crate there fits the repo's name (a repo `rattle-json` with
+  the crate `json`), the package is named by its crate.
 - **Build wiring is excluded from packages.** `crates.bzl` regenerates the
   build file from the manifest, so a package carries none: `pack` skips
   `BUILD.bazel`, `.bzl` files, and workspace metadata (plus `.git`).

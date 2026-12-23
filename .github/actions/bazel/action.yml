@@ -17,7 +17,7 @@ inputs:
     default: trusted
   root:
     description: The checkout whose rattle/ folder is tested.
-    default: subject
+    default: .
   artifact:
     description: The name of the artifact that holds the compiler, for the artifact source.
     default: rattle-compiler
@@ -99,7 +99,8 @@ runs:
       if: ${{ inputs.compiler != 'artifact' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/seed
+        # the very path that .github/actions/compiler saves: a cache entry is found only under the path it was saved from
+        path: ${{ runner.temp }}/seedkept
         key: rattle-seed-${{ steps.pin.outputs.sha256 }}
     - name: Put the compiler in place
       id: place
@@ -118,7 +119,7 @@ runs:
           source=$MODE
         else
           if [ "$MODE" = artifact ]; then echo "::error::the compiler of this run is missing"; exit 1; fi
-          python3 -B "$TOOLS/tools/ci/compiler.py" fetch --out "$out" --cache "$RUNNER_TEMP/seed"
+          python3 -B "$TOOLS/tools/ci/compiler.py" fetch --out "$out" --cache "$RUNNER_TEMP/seedkept"
           source=seed
         fi
         sum=$(sha256sum "$out" | cut -d' ' -f1)

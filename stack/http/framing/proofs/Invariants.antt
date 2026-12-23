@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.framing.crate.given use codings_of-given, split_into-given, trim_item-given, all_digits-given, has_empty-given, first_chunked-given, impl-Request-header-given, impl-Request-content_length-given
+from Rattle.framing.specs use Absent, Codings, Fixed, HasEmpty, IsChunked, content_length, digits, items, no_comma, trim, unled
+from RattleGenerated.Prelude use Option, None, Some, ◌<◌, List, length, take, true, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from std.List use map, reverse
+from native.List use get_elem?
+from std.Option use some
+
+abbrev pub codings_of {𝓁} : codings_of-given {𝓁, _}
+codings_of = record {
+  loop-name = λ now. (more : List (List ℕ)) → Codings now.name-iterator more
+      → Codings now.headers.now (map (λ c. c.now) now.codings ++ more);
+}
+
+abbrev pub split_into {𝓁} : split_into-given {𝓁, _}
+split_into = record {
+  loop-i = λ now. (no_comma (take now.i now.rest.now) ≡ true)
+      × (now.i ≤ length now.rest.now)
+      × (map (λ c. c.now) now.codings.old ++ items now.rest.now
+          ≡ map (λ c. c.now) now.args.codings.old ++ items now.args.value.now);
+  loop-i-measure = λ now. length now.rest - now.i;
+}
+
+abbrev pub trim_item {𝓁} : trim_item-given {𝓁, _}
+trim_item = record {
+  loop-item = λ now. unled now.item.now ≡ unled now.args.item.now;
+  loop-item-measure = λ now. length now.item;
+  loop-item-2 = λ now. reverse (unled (reverse now.item.now)) ≡ trim now.args.item.now;
+  loop-item-2-measure = λ now. length now.item;
+}
+
+abbrev pub all_digits {𝓁} : all_digits-given {𝓁, _}
+all_digits = record {
+  loop-b = λ now. digits now.text.now ≡ digits now.b-iterator;
+}
+
+abbrev pub has_empty {𝓁} : has_empty-given {𝓁, _}
+has_empty = record {
+  loop-c = λ now. (HasEmpty (map (λ c. c.now) now.c-iterator) → HasEmpty (map (λ c. c.now) now.codings.now))
+      × (HasEmpty (map (λ c. c.now) now.codings.now) → HasEmpty (map (λ c. c.now) now.c-iterator));
+}
+
+abbrev pub first_chunked {𝓁} : first_chunked-given {𝓁, _}
+first_chunked = record {
+  loop-i = λ now. (now.i ≤ length now.codings.now)
+      × ((j : ℕ) → (coding : List ℕ) → j < now.i → get_elem? (map (λ c. c.now) now.codings.now) j ≡ some coding
+          → IsChunked coding → ⊥);
+  loop-i-measure = λ now. length now.codings - now.i;
+}
+
+abbrev pub impl-Request-header {𝓁} : impl-Request-header-given {𝓁, _}
+impl-Request-header = record {
+  loop-n = λ now. (done : List (List ℕ × List ℕ))
+      × ((now.self.now.headers ≡ done ++ now.n-iterator) × Absent now.name.now done);
+}
+
+abbrev pub impl-Request-content_length {𝓁} : impl-Request-content_length-given {𝓁, _}
+impl-Request-content_length = record {
+  loop-name = λ now. (done : List (List ℕ × List ℕ))
+      × ((now.self.now.headers ≡ done ++ now.name-iterator)
+          × elim now.length [ None ↦ Absent content_length done | Some n ↦ Fixed done n ]);
+}

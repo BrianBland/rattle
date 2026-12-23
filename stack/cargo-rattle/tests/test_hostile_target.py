@@ -197,7 +197,7 @@ class Names(Base):
             "hello": {"path": ".", "deps": ["std"]}}}))
         code, _, err = self.build(folder)
         self.assertEqual(code, 1)
-        self.assertIn("lowercase letters and digits", err)
+        self.assertIn("lowercase letters, digits, underscores and dashes", err)
 
 
 if __name__ == "__main__":

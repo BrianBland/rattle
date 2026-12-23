@@ -99,18 +99,18 @@ cannot be built by it: `rattle-compiler` then tries the seed, and if that fails 
 
 ## What a hosted runner has, and what that decides
 
-For a public repository a standard Linux runner has 4 CPUs, 16 GB of memory and 14 GB of SSD, a job may run 6 hours, 20 jobs run at
+For a public repository a standard Linux runner has 4 CPUs, 16 GB of memory and a disk that the documentation puts at 14 GB (the runner of the night of 23 December had 145 GB, 89 GB of it free, and 108 GB free after the cleaning below), a job may run 6 hours, 20 jobs run at
 once on the free plan, a matrix has at most 256 entries, and the cache holds 10 GB (entries unused for 7 days are dropped)
 (GitHub's runner and limits pages, 22 December 2026). The full Bazel run needs 12 CPUs, 100 GB of disk and about 135 minutes on
-12 CPUs (`rattle/README.md`). So: the targets a pull request reaches are cut into at most six shards of about half an hour of
-work for the tests and six for the proofs; what does not fit is listed in the summary as `NOT RUN here` and left to the nightly
+12 CPUs (`rattle/README.md`). So: the targets a pull request reaches are cut into at most 16 shards of about 45 minutes of
+work (`--budget 2700 --max-shards 16` in `ci.yml`) for the tests and 16 for the proofs; the night cuts shards of four hours, at most ten; what does not fit is listed in the summary as `NOT RUN here` and left to the nightly
 run (`tools/ci/bazel_select.py`, timings in `tools/ci/bazel_timings.json`). Nothing is dropped without being named.
 
 ### Proofs within the disk of a runner
 
-One full Bazel proof run writes about 81 GB (the build machine's number). A runner has 14 GB, and about 30 GB more once
-`.github/actions/bazel` has removed what is preinstalled (.NET, Android, GHC, CodeQL; it prints `df` before and after). So a
-shard with less than 30 GB free does not run its targets in one call: `bazel_select.py run` takes one package after the other,
+One full Bazel proof run writes about 81 GB (the build machine's number). A runner has 89 GB free when it starts (measured, 23 December; the documentation says 14 GB, so the step does not rely on it) and
+more once `.github/actions/bazel` has removed what is preinstalled (.NET, Android, GHC, CodeQL; it prints `df` before and after).
+A shard with 30 GB or more free runs its targets in one call; on a smaller disk it does not run its targets in one call: `bazel_select.py run` takes one package after the other,
 prints how much each wrote and how much is free, and runs `bazel clean` when less than 6 GB are free (with more room one call is
 faster, since each call costs seconds to start). The next package then builds what it needs again, which
 costs time and not correctness. What is known and what is not:
@@ -161,6 +161,16 @@ What the nightly run does not check (and where it is checked) is in the summary 
 The steps that every job repeated are composite actions in `.github/actions/`: `setup` (Python, the pinned Rust toolchain,
 the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
 release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
+
+## What `ci-ok` does not check
+
+`not_run` in the plan, printed by the summary and by `ci-ok`, names what a change reaches and no job runs: Rattle's proofs when no
+compiler is pinned, everything of Rattle and the Lean models in the merge queue, and the proofs that a change to `antt/`,
+`x86-model/` or `stack/*/proofs/` reaches (`tools/proofs/reach.py` says every proof; a run of all of them is the nightly run's).
+The `stack/` jobs build with the `rustc` that the runner image carries, not with a pinned release: `stack/` has no toolchain file,
+and the version that builds it cleanly is not recorded anywhere yet. A new Rust release can therefore turn a `stack/` job red
+without a change here. Each job prints `rustc --version` first, so the log says which one it was. Pinning it is one
+`rustup toolchain install` line and an environment variable once a version is chosen on purpose.
 
 ## Who approves
 

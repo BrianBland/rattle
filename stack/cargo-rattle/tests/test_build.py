@@ -189,8 +189,8 @@ class New(Base):
         self.assertEqual(sorted(p.name for p in (self.work / "hello").iterdir()), ["keep.txt"])
 
     def test_a_bad_name_is_refused_with_a_name_to_try(self):
-        for given, hint in (("Hello-World", "helloworld"), ("hello_world", "helloworld"),
-                            ("2fast", None), ("std", None)):
+        for given, hint in (("Hello-World", "hello-world"), ("hello.world", "helloworld"),
+                            ("2fast", None), ("_lead", None), ("std", None)):
             code, _, err = self.run_in(self.work, "new", given)
             self.assertEqual(code, 1, given)
             self.assertIn("`%s`" % given, err)
@@ -464,7 +464,11 @@ class Build(Base):
         self.assertRegex(lines[0], r"^   Compiling hello v0\.1\.0 \(.+\)$")
         self.assertRegex(lines[1], r"^    Finished `dev` profile target\(s\) in \d+\.\d\ds$")
         self.assertEqual(lines[2], cargo_rattle.NOT_PROVED)
-        self.assertEqual(len(lines), 3)
+        # then what the functions stand on, in three lines (`status` lists them)
+        self.assertRegex(lines[3], r"^note: of \d+ functions, 0 are proved, ")
+        self.assertRegex(lines[4], r"^note: assumed and not proved: ")
+        self.assertIn("`cargo rattle status`", lines[5])
+        self.assertEqual(len(lines), 6)
         self.assertEqual(out, "")
 
     def test_the_compilers_own_note_is_not_said_twice_and_its_other_lines_stay(self):
@@ -1071,6 +1075,19 @@ class WindowsStarters(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
                          done.stderr)
 
+    def test_the_cmd_takes_a_python_from_a_folder_of_path_in_quotes_or_with_slashes(self):
+        python = Path(sys.executable).parent
+        for entry in ('"%s"' % python, str(python).replace("\\", "/"), '"%s/"' % str(python).replace("\\", "/")):
+            for path in (self.path + ";" + entry, self.path + ';"C:\\No Such Folder";' + entry):
+                done = self.start(self.tool / "cargo-rattle.cmd", path, cwd=self.tool)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                                 entry + ": " + done.stderr)
+
+    def test_the_cmd_does_not_take_the_store_stand_in_through_slashes(self):
+        stub, real = self.store_folders()
+        self.refused(self.start(self.tool / "cargo-rattle.cmd", self.path + ";" + str(stub).replace("\\", "/"),
+                                cwd=self.tool))
+
     def test_the_cmd_takes_the_python_beside_it_first(self):
         shutil.copytree(Path(sys.executable).parent, self.tool / "python",
                         ignore=shutil.ignore_patterns("Lib", "Scripts", "Doc", "include", "libs", "tcl", "Tools"))
@@ -1159,6 +1176,13 @@ class WindowsStarters(unittest.TestCase):
         self.plant_scripts()
         self.start(exe, self.path + ";" + str(stub) + ";" + str(real))
         self.assertEqual(self.planted(), [])
+        self.refused(self.start(exe, self.path + ";" + str(stub).replace("\\", "/"), cwd=self.tool))
+        # a folder with slashes, or in quotes, is taken as well
+        python = Path(sys.executable).parent
+        for entry in (str(python).replace("\\", "/"), '"%s"' % python):
+            done = self.start(exe, self.path + ";" + entry, cwd=self.tool)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
+                             entry + ": " + done.stderr)
 
 
 class StartingTheCompiler(unittest.TestCase):

@@ -176,14 +176,35 @@ class Timings(unittest.TestCase):
 class Run(unittest.TestCase):
     def test_a_shard_runs_its_targets_in_its_workspace_with_bazel_test(self):
         calls = []
-        sh = {"tests": [{"ws": "stack/http", "labels": ["//a:b"], "seconds": 5}], "proofs": []}
+        sh = {"tests": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}], "proofs": []}
         with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "rattle").mkdir()
+            (Path(t) / "rattle" / "MODULE.bazel.lock").write_text("{}", encoding="utf-8")
             rc = B.run_shard(sh, "tests", 1, t, runner=lambda cmd, cwd: calls.append((cmd, cwd)) or 0)
         self.assertEqual(rc, 0)
         cmd, cwd = calls[0]
         self.assertEqual(cmd[:2], ["bazel", "test"])
-        self.assertTrue(str(cwd).endswith("http"))
+        self.assertTrue(str(cwd).endswith("rattle"))
         self.assertIn("--lockfile_mode=error", cmd)
+
+    def test_a_workspace_without_tests_is_built_not_tested(self):
+        calls = []
+        sh = {"proofs": [{"ws": "stack/http", "labels": ["//a:b"], "seconds": 5}], "tests": []}
+        with tempfile.TemporaryDirectory() as t:
+            B.run_shard(sh, "proofs", 1, t, runner=lambda cmd, cwd: calls.append(cmd) or 0)
+        self.assertEqual(calls[0][:2], ["bazel", "build"])
+        self.assertNotIn("--test_output=errors", calls[0])
+
+    def test_a_status_that_is_not_zero_is_the_shards_status_in_every_workspace(self):
+        sh = {"proofs": [{"ws": "stack/http", "labels": ["//a:b"], "seconds": 5}], "tests": []}
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(B.run_shard(sh, "proofs", 1, t, runner=lambda cmd, cwd: 4), 4)
+
+    def test_a_workspace_without_a_lock_file_updates_it_instead_of_stopping(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(B.lockfile_flag(t), "--lockfile_mode=update")
+            (Path(t) / "MODULE.bazel.lock").write_text("{}", encoding="utf-8")
+            self.assertEqual(B.lockfile_flag(t), "--lockfile_mode=error")
 
     def test_bazels_failure_is_the_shards_failure(self):
         sh = {"tests": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}], "proofs": []}

@@ -9,7 +9,7 @@ pub type Handle = *mut c_void;
 pub type Address = u64;
 
 #[cfg(windows)]
-mod platform {
+pub(crate) mod platform {
     use std::ffi::{c_char, c_void};
 
     #[link(name = "kernel32")]
@@ -39,7 +39,7 @@ mod platform {
 }
 
 #[cfg(target_os = "linux")]
-mod platform {
+pub(crate) mod platform {
     use std::ffi::{c_char, c_int, c_void};
 
     #[link(name = "dl")]
@@ -67,7 +67,7 @@ mod platform {
 
 /// There is no CUDA driver for the other systems.
 #[cfg(not(any(windows, target_os = "linux")))]
-mod platform {
+pub(crate) mod platform {
     use std::ffi::c_void;
 
     pub fn open() -> Option<*mut c_void> {

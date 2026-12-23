@@ -19,3 +19,4 @@ pub mod Framing
 pub mod Clean
 pub mod Examples
 pub mod FramingLemmas
+pub mod Boundary

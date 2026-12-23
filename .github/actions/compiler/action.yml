@@ -45,7 +45,8 @@ runs:
     - name: The newest compiler that main built (it knows the newest language of the tree)
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/given
+        # the very path that the save step below stores: a cache entry is found only under the path it was saved from
+        path: ${{ runner.temp }}/compiler
         key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-none
         restore-keys: rattle-compiler-${{ steps.pin.outputs.sha256 }}-
     - name: The seed, kept without its archive (643 MB) by a run on main
@@ -70,7 +71,7 @@ runs:
         # A compiler can build only a tree whose language it knows. The compiler that main built last is the nearest
         # one; the seed is older and is the fallback. If both fail, the change needs a newer seed (docs/ci.md).
         candidates=()
-        [ -f "$RUNNER_TEMP/given/rattle" ] && candidates+=("$RUNNER_TEMP/given/rattle")
+        [ -f "$RUNNER_TEMP/compiler/rattle" ] && candidates+=("$RUNNER_TEMP/compiler/rattle")
         candidates+=("$RUNNER_TEMP/seed/rattle")
         built=no
         for given in "${candidates[@]}"; do

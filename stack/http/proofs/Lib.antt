@@ -14,5 +14,6 @@ pub mod Hosts
 pub mod Rules
 pub mod Reads
 pub mod Framings
+pub mod Boundary
 
 pub ruleset default_tactic = (auto, count_le_length)

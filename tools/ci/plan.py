@@ -48,6 +48,12 @@ ANTT_DATA = re.compile(r"^antt/(lib|mathlib|fixtures|tools|third_party)/")
 ANTT_DOCS = re.compile(r"^antt/(docs|editors|bench)/|^antt/[^/]*\.md$|^antt/LICENSE")
 # Inputs of every Bazel package.
 BAZEL_BUILD = re.compile(r"^rattle/(MODULE\.bazel(\.lock)?|\.bazelrc|\.bazelversion|REPO\.bazel|BUILD\.bazel|bazel/|third_party/|bootstrap(\.sh|/)|antt/)|\.bzl$")
+# Rattle sources that the AnTT job also checks: the reference mounts are generated from the compiler's
+# source, and `antt check` reads them.
+ANTT_MOUNTS = re.compile(r"^rattle/(reference/mounts/|compiler/[^/]+/(.*/)?src/)")
+# Paths that reach every proof of Rattle (tools/proofs/reach.py: antt builds the checker, the models are read by a repository
+# rule, the stack proofs are read by the stack workspaces) and for which no Bazel job is selected: said in `not_run`.
+LEFT_OUT = re.compile(r"^(antt/|x86-model/|stack/[^/]+/proofs/)")
 RATTLE_DOCS = re.compile(r"^rattle/(docs/|[^/]*\.md$|LICENSE|NOTICE)")
 # What the compiler's executable is made of. A change here needs a compiler built from the change (job `rattle-compiler`,
 # about an hour and a half): the newest one that `main` built would be too old to judge it. A change to antt/ is not here
@@ -123,6 +129,8 @@ class Plan:
         self.antt_changed = set()
         self.antt_all = False
         self.antt_lib = False          # `antt check lib` and the tutorial must run
+        self.left_out = []             # changed paths whose Rattle proofs no job here runs
+        self.mounts = False            # the reference mounts, and what they are generated from, changed
         self.antt_any = False
         self.stack_files = []
         self.bazel_pkgs = set()
@@ -142,6 +150,8 @@ class Plan:
     def add(self, path):
         if INERT.match(path):
             return self.note(path, "inert")
+        if LEFT_OUT.match(path) and not ANTT_DOCS.match(path):
+            self.left_out.append(path)
         if path.startswith(".github/") or path.startswith("tools/ci/") or path == "tools/check.py":
             self.ci = self.scripts = True
             if path.startswith("tools/ci/stack_scope.py") or path == ".github/workflows/ci.yml":
@@ -189,6 +199,8 @@ class Plan:
         if RATTLE_DOCS.match(path):
             self.docs = True
             return self.note(path, "rattle docs")
+        if ANTT_MOUNTS.match(path):
+            self.mounts = True
         if COMPILER_INPUTS.match(path):
             self.compiler_inputs = True
         if BAZEL_BUILD.search(path):
@@ -230,7 +242,7 @@ class Plan:
         slow = [c for c in crates if c not in fast]
         run = bool(crates) or self.antt_any or self.antt_lib or bool(self.full)
         return {"run": run, "all": bool(self.antt_all or self.full), "crates": crates, "fast": sorted(fast), "slow": sorted(slow),
-                "lib": bool(self.antt_lib or self.full), "seconds": round(sum(sec(c) for c in crates))}
+                "lib": bool(self.antt_lib or self.mounts or self.full), "seconds": round(sum(sec(c) for c in crates))}
 
     def stack(self, everything):
         """Which stack crates to test, whether controls run, on how many parts."""
@@ -255,7 +267,8 @@ class Plan:
             "antt": self.antt(),
             "stack": stack,
             "bazel": {"run": bool(self.bazel_pkgs or self.bazel_all or everything), "all": bool(self.bazel_all or everything),
-                      "packages": sorted(self.bazel_pkgs), "enabled": self.pinned, "compiler": bool(self.compiler_inputs or everything)},
+                      "packages": sorted(self.bazel_pkgs), "enabled": self.pinned, "compiler": bool(self.compiler_inputs or everything),
+                      "left_out": sorted(self.left_out)},
             "lean": sorted(set(MODELS) if everything else self.lean),
             "x86run": bool(self.x86run or everything),
             "scripts": bool(self.scripts or everything),
@@ -317,6 +330,9 @@ def not_run(plan, event):
     b = plan["bazel"]
     if b["run"] and not b["enabled"]:
         out.append("Rattle's own tests and proofs: no compiler is pinned yet (tools/ci/compiler.json), so no job can run them")
+    if b.get("left_out"):
+        out.append(f"Rattle's proofs that {b['left_out'][0]}" + (f" and {len(b['left_out']) - 1} more path(s)" if len(b["left_out"]) > 1 else "")
+                   + " reach (antt/, x86-model/ and stack/*/proofs/ reach all of them) are left to the nightly run")
     if (b["run"] or plan["lean"]) and event == "merge_group":
         out.append("Rattle's tests and proofs and the Lean models are not run in the merge queue; the pull request and the nightly run do")
     return out

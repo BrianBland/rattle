@@ -389,6 +389,70 @@ fn framing(text: &[u8], major: u8, minor: u8, fields: &[Line]) -> Option<(bool, 
     None
 }
 
+/// Whether `text` begins with CR LF CR LF. They are compared as one word: `from_be_bytes` has a contract.
+#[inline]
+fn blank_first(text: &[u8]) -> bool {
+    match text.first_chunk() {
+        Some(&word) => u32::from_be_bytes(word) == u32::from_be_bytes([CR, LF, CR, LF]),
+        None => false,
+    }
+}
+
+/// Where the first CR LF CR LF of `text` that begins at `from` or after it ends.
+///
+/// Four positions are tried each turn, and the last ones one at a time.
+#[inline]
+fn find_end(text: &[u8], from: usize) -> Option<usize> {
+    let mut rest = text.get(from..)?;
+    while rest.len() >= 7 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        if blank_first(&rest[1..]) {
+            return Some(text.len() - rest.len() + 5);
+        }
+        if blank_first(&rest[2..]) {
+            return Some(text.len() - rest.len() + 6);
+        }
+        if blank_first(&rest[3..]) {
+            return Some(text.len() - rest.len() + 7);
+        }
+        rest = &rest[4..];
+    }
+    while rest.len() >= 4 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        rest = &rest[1..];
+    }
+    None
+}
+
+/// What a reader does with the bytes it has, before it looks at what they say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// No blank line yet: read more.
+    Wait,
+    /// The head is longer than the limit.
+    TooLarge,
+    /// The head, blank line included, is this many bytes.
+    End(usize),
+}
+
+/// Where the head at the start of `text` ends, if it has at most `limit` bytes.
+pub fn cut(text: &[u8], limit: usize) -> Cut {
+    match find_end(text, 0) {
+        Some(end) => if end > limit { Cut::TooLarge } else { Cut::End(end) },
+        None => if text.len() >= limit { Cut::TooLarge } else { Cut::Wait },
+    }
+}
+
+/// Whether a CR LF CR LF lies in `text` at `from` or after it.
+#[inline]
+pub fn blank_line_from(text: &[u8], from: usize) -> bool {
+    find_end(text, from).is_some()
+}
+
 /// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a
 /// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
 pub fn read(text: &[u8], limit: usize) -> Option<Read> {
@@ -419,15 +483,16 @@ pub fn read(text: &[u8], limit: usize) -> Option<Read> {
 /// The test that ties the rustc text above to the proved one: `src/head.rt` without its contracts. It is
 /// not in `mod tests`, which `stack/controls.py` reads for the failures that a planted bug causes.
 #[cfg(test)]
-mod proved {
+pub(crate) mod proved {
     /// `rt` without what rustc can't read: its header (comments that start `//!`, and blank lines), the
     /// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, and each
     /// `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
-    /// goes back to the line before.
-    fn without_clauses(rt: &str) -> Vec<String> {
+    /// goes back to the line before, if it is not indented or a clause stood before it (as in a method).
+    pub(crate) fn without_clauses(rt: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut depth = 0i64;
         let mut after_attribute = false;
+        let mut after_clause = false;
         for line in rt.lines() {
             let text = line.trim_start();
             let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
@@ -437,6 +502,7 @@ mod proved {
             }
             if text.starts_with("requires ") || text.starts_with("ensures ") {
                 depth = braces;
+                after_clause = true;
                 continue;
             }
             if text.starts_with("#![dialect(") || text.starts_with("#![targets(") || text.starts_with("ghost {") {
@@ -452,10 +518,11 @@ mod proved {
                 continue;
             }
             after_attribute = false;
-            if line == "{" && !out.is_empty() {
+            if text == "{" && (line == text || std::mem::take(&mut after_clause)) && !out.is_empty() {
                 out.last_mut().unwrap().push_str(" {");
                 continue;
             }
+            after_clause = false;
             out.push(without_label(line));
         }
         let header = out.iter().take_while(|l| l.starts_with("//!") || l.is_empty()).count();
