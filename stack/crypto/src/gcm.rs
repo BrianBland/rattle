@@ -43,6 +43,8 @@ pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
 pub const MAX_AAD: u64 = (1 << 61) - 1;
 
 /// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
+/// It is `pub` only so that the crate `aes` can implement it. What is proved of `Gcm` holds for a type that keeps
+/// this contract, so `Gcm` has to stay private: only `Aes` is shown to keep it.
 pub trait BlockCipher {
     /// One block.
     fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16];
