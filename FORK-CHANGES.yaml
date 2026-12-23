@@ -621,7 +621,7 @@ files:
   - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Mark `UnsafeCell::new` and `UnsafeCell::raw_get` as lang items for `static mut` (#227)"}
   - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881)"}
   - {"path": "rattle/library/core/src/str.rt", "change": "edited", "why": "`mod trimming` for `trim_prefix`, `trim_suffix` and `strip_circumfix`; `mod bounds` and `mod renamed`, and `LinesAny` exported, for `get` and indexing with two `Bound`s, Rust's deprecated `trim_left`/`trim_right` family, `lines_any` and `slice_unchecked` (#881)"}
-  - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881)"}
+  - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); `String::into_raw_parts` (#21)"}
   - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "`mod defaulting` for `Option::map_or_default` (#881)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque.rt", "change": "edited", "why": "`mod lending` for `push_front_mut`, `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Deque.antt", "change": "edited", "why": "`pub mod Lending`: the answers for `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
@@ -1096,3 +1096,7 @@ files:
   - {"path": "antt/tools/words/words.json", "change": "edited", "why": "Record the lexer readings of those six instance examples"}
   - {"path": "antt/tools/antt_words.py", "change": "edited", "why": "Match a whole let or pub before an instance keyword even across extra spaces"}
   - {"path": "antt/editors/antt.tmLanguage.json", "change": "edited", "why": "Regenerate the TextMate rules for instance and instances"}
+  - {"path": "rattle/library/alloc/src/vec/raw_parts.rt", "change": "edited", "why": "`Vec::into_raw_parts` (#21)"}
+  - {"path": "rattle/library/third_party/rust/core/src/slice/nested.rt", "change": "edited", "why": "`as_chunks_unchecked` and `as_chunks_unchecked_mut` on slices (#21)"}
+  - {"path": "rattle/tests/library/raw_memory/unchecked.rs", "change": "edited", "why": "Run `into_raw_parts` and the unchecked chunks (#21)"}
+  - {"path": "rattle/tests/library/raw_memory/unchecked.stdout", "change": "edited", "why": "Their output (#21)"}
