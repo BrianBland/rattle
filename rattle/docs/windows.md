@@ -6,7 +6,7 @@ Short version:
 
 - There is no Windows installer and no prebuilt `rattle.exe` anywhere. On 21 December 2026 the repository had no release and no tag.
 - You build `rattle.exe` yourself. That takes a Linux x86-64 machine (hours) and a Windows x86-64 machine (about 20 minutes).
-- The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it.
+- The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it. A plain `.rt` file also has [no bounds or overflow check](#bounds-and-overflow-checks).
 - It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" and "Compile programs for Windows x86-64 and ARM64" ([#30](https://github.com/rattle-foundation/rattle/issues/30)) as `No`.
 
 ## What you need
@@ -86,6 +86,12 @@ Build and run it:
     .\hello.exe
 
 The build prints a note that nothing models Windows, so nothing about the program is proved. The program prints `hello`.
+
+### Bounds and overflow checks
+
+**A plain `.rt` file has no bounds or overflow check on Windows.** Plain Rattle leaves it to the proof to rule out a bad index or an overflow, and nothing can be proved for Windows. So an index out of bounds does not stop the program, and an addition that overflows wraps.
+
+To have the checks, start the file with `#![dialect(Rust)]`, as `hello.rt` above does, or name it `.rs`. There a bad index or an overflow panics, with a message that says where. A `.rt` module that a `.rs` file declares is plain again unless it has the attribute. [The reference](REFERENCE.md#starting-with-no-proofs) says more about the Rust dialect.
 
 Larger programs to try are in [`tests/first_programs`](../tests/first_programs/README.md): `tests/windows/compiler/reference.sh` copies eight of them (`grades`, `game_of_life`, `bank`, `rpn`, `word_frequency`, `fraction_arithmetic`, `sequences`, `life`) with their `expected.txt`, and the test builds, runs and compares each one.
 
