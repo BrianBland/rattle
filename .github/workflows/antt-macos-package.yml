@@ -65,13 +65,22 @@ jobs:
         run: |
           [ "$(git rev-parse HEAD)" = "$INPUT_COMMIT" ] || { echo "checked out $(git rev-parse HEAD)"; exit 1; }
           echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      # The scripts and the README of the package come from the branch that this workflow runs on, so that a release can be built that is
+      # older than they are. Everything else comes from the commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .package-tools
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Where the packing takes the sources from
+        run: echo "SOURCE_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
       - name: Install the pinned toolchain
         working-directory: antt
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustc -Vv | tee "$RUNNER_TEMP/rustc.txt"
       - name: Put the version into the package build
-        run: python3 .github/scripts/antt_macos_package.py patch antt "$INPUT_VERSION+${INPUT_COMMIT:0:12}"
+        run: python3 .package-tools/.github/scripts/antt_macos_package.py patch antt "$INPUT_VERSION+${INPUT_COMMIT:0:12}"
       # The same build twice, one after the other in the same folders (the paths that a program remembers are then the same),
       # to see whether the same bytes come out. The first build is the one that ships.
       - name: Build, first time
@@ -147,6 +156,7 @@ jobs:
             echo "|---|---|"
             echo "| Made on | **GitHub's runner**, not on a Mac of the project: \`macos-15\` (arm64), image \`${ImageOS:-?} ${ImageVersion:-?}\` |"
             echo "| Run | $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT), workflow \`antt-macos-package\` |"
+            echo "| Packed by | \`.github/scripts/antt_macos_package.py\` of commit \`$GITHUB_SHA\` |"
             echo "| Build command | \`cargo build --release --locked -p antt -p antt-core\` in \`antt/\`, with \`MACOSX_DEPLOYMENT_TARGET=11.0\` and \`RUSTFLAGS\` that only remap the paths of the source, \`~/.cargo\` and \`~/.rustup\` |"
             echo "| Oldest macOS | the programs ask for macOS **11.0** (\`minos\` in their load commands); the package was tested only on the macOS of the runner |"
             echo "| Signature | the ad hoc signature that Apple's linker writes (\`Signature=adhoc\`); not signed by a developer, not notarized |"
@@ -161,10 +171,10 @@ jobs:
           } > "$RUNNER_TEMP/notes.txt"
           export NOTES="$RUNNER_TEMP/notes.txt"
           mkdir -p "$RUNNER_TEMP/out"
-          python3 .github/scripts/antt_macos_package.py pack "$b" "$RUNNER_TEMP/out"
+          python3 .package-tools/.github/scripts/antt_macos_package.py pack "$b" "$RUNNER_TEMP/out"
       - name: Test it, unpacked in an empty folder with no Rust on the path
         run: |
-          bash .github/scripts/antt_macos_test.sh "$RUNNER_TEMP/out/antt-aarch64-macos.tar.gz" "$INPUT_VERSION" "${INPUT_COMMIT:0:12}" 2>&1 | tee "$RUNNER_TEMP/out/test.log"
+          bash .package-tools/.github/scripts/antt_macos_test.sh "$RUNNER_TEMP/out/antt-aarch64-macos.tar.gz" "$INPUT_VERSION" "${INPUT_COMMIT:0:12}" 2>&1 | tee "$RUNNER_TEMP/out/test.log"
       - name: Summary
         if: always()
         run: |
