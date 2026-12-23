@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 The Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 // A guest's signals that confine.c answers: it may not supply the code that confine.c keeps for
 // a signal aimed at a thread (AIMED), nor stop a process, and a request without its siginfo is
