@@ -453,7 +453,7 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
   - **Keys are not wiped from memory** (`Clone` and `duplicate` copy the expanded key), and there has been **no outside review**.
   - **`Gcm` has to stay private.** `BlockCipher` is `pub` so that the `aes` crate can implement it. The theorems of `Gcm` hold for any type that keeps the contract of the trait, and nothing stops another crate from writing a type that does not; that cannot reach `Gcm` only because `Gcm` is private to `gcm.rs` and `Aes128Gcm` and `Aes256Gcm` hold it in a private field.
 
-  The price of that is speed: about 30 ns per byte, which is about 33 MB/s on a shared test machine, is the price of constant time without the processor's own AES instructions.
+  It is also slow: about 30 ns per byte, or 33 MB/s, on a shared test machine. That is the price of constant time without the processor's own AES instructions.
 - **What has no crate with a `BUILD.bazel` of its own** (X25519, RSA, the curves, SHA-1) is not proved. The TLS 1.3 key schedule and record layer are, in the next section.
 
 ## The TLS 1.3 key schedule is proved
@@ -552,7 +552,7 @@ What the record proof does not say:
 - **AES-128-GCM** (`TLS_AES_128_GCM_SHA256`, added by [pull request 84](https://github.com/rattle-foundation/rattle/pull/84)) is beside the proved text, not in it: `GcmSealer` and
   `GcmOpener` in `stack/tls/src/record.rs` repeat the checks of `seal` and `open` around `crypto::gcm`, whose public
   functions have no contract yet, and use the proved `nonce`, `header`, `after`, `inner_plaintext` and `split_inner`.
-  `SuiteSealer` and `SuiteOpener` choose between the two. When they have one, and AES is proved (it is), the GCM halves move into
+  `SuiteSealer` and `SuiteOpener` choose between the two. AES itself is proved now. Once those functions have one, the GCM halves move into
   `record.rt` and `specs.AeadAssumption` is the premise to start from. The AES-GCM limit of 2^24 records per key and
   the key update before it are tested, not proved.
 - **Secrecy and unforgeability.** That a record is secret, or cannot be forged, is a property of the cipher that no
