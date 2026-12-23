@@ -70,36 +70,10 @@ STOP = set("a an and or but the this that these those it its is was are were be 
            "file files line lines step steps part parts commit commits issue issues pr prs round phase item "
            "section page version number see per about around after before over under between wrote written reviewed "
            "implemented tested checked ran run helped drafted".split())
-NOT_MODEL = (STOP | set("test tests items item chapter table figure no e.g i.e hour hours minute minutes day days time times "
-                        "runs word words byte bytes crate crates fix fixes more less utf ascii unicode sha md rfc iso ipv amd arm "
-                        "x".split()))
-FAMILIES = VAGUE | set("claude opus sonnet haiku fable gpt chatgpt gemini llama mistral deepseek codex grok qwen glm kimi "
-                       "ai llm model models".split())
-# Words of the names of the tools that people use. A parenthesis after one of them is read as a model.
-HARNESSES = set("claude codex cursor copilot opencode antigravity aider windsurf cline gemini devin vibe goose junie kilo roo "
-                "qwen grok".split())
-# What stands alone between two commas or an `and` and names a tool or a family with no model.
-BARE = HARNESSES | FAMILIES | {"claude code", "codex cli", "github copilot", "gemini cli", "antigravity cli", "mistral vibe",
-                              "kilo code", "roo code", "qwen code", "an llm", "an ai", "the llm", "the ai"}
-NAME = re.compile(r"[A-Za-z][A-Za-z0-9._ /:-]*")
-VERSION = re.compile(r"v?\d+(?:\.\d+)*[a-z]?", re.I)
-
-
-def model_shape(text):
-    """True if text is shaped like the name of a model: a family word first (three letters or more, with or without digits
-    after them, or `o3`; a `provider/` before it is fine), then a version in a token of its own or in the family word:
-    claude-opus-5-6, GPT-6 Luna, gpt-6.2-sol, qwen3-coder-30b, anthropic/claude-sonnet-5-5. `x86-64`, `3 files`,
-    `see #12`, `arm64`, `utf-8` and `adapted from a/b#1` are not."""
-    text = text.strip()
-    if not NAME.fullmatch(text):
-        return False
-    tokens = [x for x in re.split(r"[\s_/:-]+", text) if x]
-    if any(re.match(r"[a-z]*", x.lower()).group() in NOT_MODEL or x.lower() in NOT_MODEL for x in tokens):
-        return False
-    first = re.fullmatch(r"([A-Za-z]{3,})(\d[\d.]*)?|(o\d+)", tokens[0])
-    if not first:
-        return False
-    return bool(first.group(2) or first.group(3)) or any(VERSION.fullmatch(x) for x in tokens[1:])
+# The names of the usual tools, and the words that no trailer takes for a model because they name a family or nothing.
+TOOLS = set("claude codex cursor copilot opencode antigravity aider windsurf cline gemini devin vibe goose junie kilo roo "
+            "qwen grok".split())
+FAMILY = VAGUE | set("claude opus sonnet haiku fable gpt chatgpt gemini llama mistral deepseek codex composer".split())
 
 
 def harness_before(text):
@@ -118,38 +92,29 @@ def harness_before(text):
 
 
 def read_field(field):
-    """(declarations, problems) found anywhere in the field of a ticked box. A declaration is `Harness (model)` with a
-    model of the shape model_shape accepts, or several, separated by commas; other words around it, and parentheses that
-    are not about a model such as `(see #12)`, `(3 files)` or `(x86-64)`, are left alone. A harness in front of a
-    parenthesis that holds only a family or a vague word (`Claude Code (opus)`, `Cursor (auto)`) is a problem."""
+    """(declarations, problems) of the field of a ticked box. Only what stands before `and what it did` is read. A declaration
+    is a `Harness (model)` that declaration_problem takes, the same call as for an `Assisted-by` trailer, wherever it stands in
+    the text; the harness is the words in front of the parenthesis. A parenthesis after a tool of TOOLS that holds a vague word
+    (`opencode (auto)`, `Cursor (composer)`) is a problem, and so is a tool named alone between two commas or an `and`."""
+    field = re.split(r"\band\s+what\s+it\s+did\b", field, maxsplit=1, flags=re.I)[0]
     found, bad = [], []
-    for part in re.split(r",|;|\band\b|\s\+\s|\.(?:\s|$)", re.sub(r"\([^()]*\)", "()", field)):
-        if re.sub(r"[\s*_`]+", " ", part).strip().lower() in BARE:
-            bad.append(f"'{part.strip()}' names a tool and no model: write `Harness (model)`, e.g. {EXAMPLE}")
     for m in re.finditer(r"\(([^()]*)\)", field):
         harness = harness_before(field[:m.start()])
-        parts = [x.strip() for x in re.split(r"[,;]", m.group(1)) if x.strip()]
-        if not harness or not parts or (harness.lower(), m.group(1).strip().lower()) == ("harness", "model"):
-            continue  # `Harness (model)` is the template's own placeholder
-        models = [x for x in parts if model_shape(x)]
-        for model in models:
-            decl = f"{harness} ({model})"
-            if harness.lower() == model.lower():
-                bad.append(f"'{decl}': name the harness (the tool) and the model apart, e.g. {EXAMPLE}")
-            else:
-                found.append(decl)
-        if not models and attempt(harness, parts):
-            bad.append(f"'{harness} ({m.group(1).strip()})': the model has no version; name the exact model, e.g. {EXAMPLE}")
+        known = bool({w.lower().strip("._-") for w in harness.split()} & TOOLS)
+        if not harness:
+            continue
+        whole = m.group(1).strip()
+        for part in [whole] if not declaration_problem(f"{harness} ({whole})") else [x.strip() for x in re.split(r"[,;]", whole) if x.strip()]:
+            problem = declaration_problem(f"{harness} ({part})")
+            if problem is None:
+                found.append(f"{harness} ({part})")
+            elif known and part.lower() in FAMILY:
+                bad.append(problem)
+    for part in re.split(r",|;|\band\b|\s\+\s|\.(?:\s|$)", re.sub(r"\([^()]*\)", "()", field)):
+        words = set(re.sub(r"[\s*_`]+", " ", part).lower().split())
+        if words & TOOLS and words <= TOOLS | {"code", "cli"}:
+            bad.append(f"'{part.strip()}' names a tool and no model: write `Harness (model)`, e.g. {EXAMPLE}")
     return found, bad
-
-
-def attempt(harness, parts):
-    """True if a parenthesis after the harness is a model that was tried and is vague: for a tool of HARNESSES any plain word
-    (`Cursor (composer)`, `opencode (auto)`), for another tool with a capital only a family or a vague word (`Foo (opus)`)."""
-    plain = all(re.fullmatch(r"[A-Za-z][A-Za-z._-]*", x) and x.lower() not in NOT_MODEL for x in parts)
-    known = any(w.lower().strip("._-") in HARNESSES for w in harness.split())
-    words = [w for x in parts for w in re.split(r"[\s._-]+", x.lower())]
-    return plain and (known or (harness[0].isupper() and all(w in FAMILIES for w in words)))
 
 
 def body_problems(body, models=()):

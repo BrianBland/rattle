@@ -587,7 +587,8 @@ CONTROLS = [
     # --- model_declaration.py: the label of the field and the line that a refusal shows
     # only the label `Model(s):` is read, so a box with `Model:` is taken for one that is not ticked
     (".github/scripts/model_declaration.py", 'Models?(?:\\(s\\))?\\s*\\**\\s*:', 'Model\\(s\\)\\s*\\**\\s*:',
-     "test_model_declaration", ("test_every_form_of_the_label_is_read", "test_a_label_with_a_final_dot_and_no_what_it_did_is_read",
+     "test_model_declaration", ("test_a_label_with_a_final_dot_and_no_what_it_did_is_read",
+                                         "test_every_form_of_the_label_is_read",
                                          "test_the_three_texts_that_stopped_contributors_pass")),
     # a label in capitals is not read
     (".github/scripts/model_declaration.py", "LABEL = re.compile(r\"^[\\s.:,;-]*\\**\\s*Models?(?:\\(s\\))?\\s*\\**\\s*:\\s*\\**\", re.I)",
@@ -601,44 +602,34 @@ CONTROLS = [
     (".github/scripts/model_declaration.py", '        return [f"PR description: {p}" for p in bad] + [hint(models)]', '        return [f"PR description: {p}" for p in bad]',
      "test_model_declaration", ("test_the_refusal_shows_the_models_of_the_commits_ready_to_copy",
                                          "test_what_is_refused_stays_refused")),
-    # only what stands before the words 'and what it did' is read, so a sentence with the declaration after them is refused
-    ('.github/scripts/model_declaration.py', '    field = m.group(1)[label.end():].strip()\n', '    field = re.split(r"\\band what it did\\b", m.group(1)[label.end():], maxsplit=1, flags=re.I)[0].strip()\n',
-     "test_model_declaration", "test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass"),
-    # a parenthesis that is no model (x86-64, 3 files, see #12) counts as one
-    ('.github/scripts/model_declaration.py', '    if any(re.match(r"[a-z]*", x.lower()).group() in NOT_MODEL or x.lower() in NOT_MODEL for x in tokens):\n        return False\n', '',
-     "test_model_declaration", ('test_a_parenthesis_that_is_no_model_neither_counts_nor_fails', 'test_models_are_told_from_other_words_by_their_shape')),
-    # a model with no version in a parenthesis, like `Cursor (auto)`, is passed over and not refused
-    ('.github/scripts/model_declaration.py', '        if not models and attempt(harness, parts):', '        if False:',
+    # the words `and what it did` do not end the text that is read, so what was done can be refused
+    ('.github/scripts/model_declaration.py', '    field = re.split(r"\\band\\s+what\\s+it\\s+did\\b", field, maxsplit=1, flags=re.I)[0]\n', '',
+     "test_model_declaration", "test_only_what_stands_before_and_what_it_did_is_read"),
+    # the words `and what it did` are found in lower case only
+    ('.github/scripts/model_declaration.py', 'field, maxsplit=1, flags=re.I)[0]', 'field, maxsplit=1)[0]',
+     "test_model_declaration", "test_only_what_stands_before_and_what_it_did_is_read"),
+    # the field takes what the trailer check refuses
+    ('.github/scripts/model_declaration.py', '            if problem is None:', '            if True:',
      "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
-                                         "test_ticked_needs_every_declaration_exact",
-                                         "test_what_is_refused_stays_refused")),
-    # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
-    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
-     "test_model_declaration", ("test_a_declaration_after_the_words_and_a_list_in_one_parenthesis_pass",
-                                         "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
-                                         "test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field",
-                                         "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
-    # a sentence with no declaration in it is taken for one
-    ('.github/scripts/model_declaration.py', '    if not found:\n        why =', '    if False:\n        why =',
-     "test_model_declaration", ("test_a_parenthesis_that_is_no_model_neither_counts_nor_fails",
                                          "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem",
                                          "test_ticked_needs_every_declaration_exact",
                                          "test_what_is_refused_stays_refused")),
-    # the placeholder `Assisted-by: Harness (model)` of the template is read as a declaration that has no version
-    (".github/scripts/model_declaration.py", ' or (harness.lower(), m.group(1).strip().lower()) == ("harness", "model"):', ':',
-     "test_model_declaration", "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem"),
-    # a lower-case tool or a tool that is not capitalized is not asked for a version (`opencode (auto)`)
-    ('.github/scripts/model_declaration.py', '    return plain and (known or (harness[0].isupper() and', '    return plain and (False or (harness[0].isupper() and',
-     "test_model_declaration", "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one"),
-    # a digit in the family word (`qwen3-coder-30b`) is not a version
-    ('.github/scripts/model_declaration.py', '([A-Za-z]{3,})(\\d[\\d.]*)?|(o\\d+)', '([A-Za-z]{3,})()|(o\\d+)',
-     "test_model_declaration", ("test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field")),
-    # a `provider/` in front of a model is cut at the slash and refused
-    ('.github/scripts/model_declaration.py', 're.split(r"[\\s_/:-]+", text)', 're.split(r"[\\s_:-]+", text)',
-     "test_model_declaration", "test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field"),
-    # a tool named alone beside a valid declaration is passed over
-    ('.github/scripts/model_declaration.py', '.lower() in BARE:', '.lower() in set():',
-     "test_model_declaration", "test_a_tool_named_alone_in_the_list_is_refused_but_a_word_in_a_sentence_is_not"),
+    # a vague model for a tool is not refused (`opencode (auto)`)
+    ('.github/scripts/model_declaration.py', '            elif known and part.lower() in FAMILY:', '            elif False:',
+     "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+                                         "test_ticked_needs_every_declaration_exact", "test_what_is_refused_stays_refused")),
+    # a tool named alone before the words is passed over
+    ('.github/scripts/model_declaration.py', '        if words & TOOLS and words <= TOOLS | {"code", "cli"}:', '        if False:',
+     "test_model_declaration", "test_a_tool_named_alone_before_the_words_is_refused_and_a_word_in_a_sentence_is_not"),
+    # a model with a comma in it, as a trailer may have, is cut at the comma
+    ('.github/scripts/model_declaration.py', '[whole] if not declaration_problem(f"{harness} ({whole})") else ', '',
+     "test_model_declaration", "test_a_model_in_the_field_is_what_the_trailer_check_takes"),
+    # the harness is taken as one word, so `Claude Code (...)` is read as `Code (...)`
+    ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
+     "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
+                                         "test_a_model_in_the_field_is_what_the_trailer_check_takes",
+                                         "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+                                         "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
