@@ -1084,6 +1084,7 @@ files:
   - {"path": "antt/crates/antt/Cargo.toml", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
   - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
   - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
+  - {"path": "rattle/compiler/syntax/README.md", "change": "edited", "why": "Say how to make a faulty program small with `reduce` (#139)"}
   - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "Hold each shared value until the writing is done, so that a freed address is not read back as an earlier value (anthropics/rattle#1460)"}
   - {"path": "antt/crates/antt-bytes/src/wire.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
   - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "Refuse a LEB128 number past `u128::MAX` (anthropics/rattle#1462)"}
