@@ -6854,7 +6854,7 @@ def _own_folder_problem(path, what, kind):
     return None
 
 
-def _record_folder(project, make=False):
+def _record_folder(project, make=False, leaf="proved"):
     """(folder, None) of the user's folder for the records of proofs, or (None, why not). It is
     $CARGO_RATTLE_HOME/proved, else $XDG_CACHE_HOME/cargo-rattle/proved, else (on Windows)
     %LOCALAPPDATA%\\cargo-rattle\\proved, else ~/.cache/cargo-rattle/proved. A project cannot bring such a
@@ -6873,7 +6873,7 @@ def _record_folder(project, make=False):
         return None, NO_HOME
     if not base.is_absolute():
         return None, "the folder of records (%s) is not an absolute path" % name
-    folder = base / "proved"
+    folder = base / leaf
     try:
         if _under(folder.resolve(), Path(project.folder).resolve()):
             return None, "the folder of records (%s) leads into the project" % name
@@ -7574,6 +7574,242 @@ class ProveCrate:
         self.verdict = folder / (crate.name + ".verdict")
 
 
+
+# --- the proof cache
+#
+# `prove` starts each run from nothing, and antt keeps a cache of what it checked beside a step's output
+# (`NAME.theorem.cache`). Kept between runs, that cache lets a one-line edit redo only the modules that the
+# edit reaches (antt keys each module by the hash of what it holds and of what it reads). antt believes
+# whatever its cache folder holds, so the folder must be one that only this command made: it lives in the
+# user's own folder (beside the records of `status`, never in the project, which a clone could fill), is
+# sealed with the SHA-256 of every file in it, and is used only if every file is as sealed and the seal
+# is for this very compiler, proof kit, step and arguments. Anything else, and the step runs from nothing.
+
+PROVE_CACHE_FORMAT = 1
+PROVE_CACHE_LEAF = "proof-cache"
+_PROVE_CACHE_STEPS = ("theorem", "contracts", "typing", "verdict")
+_PROVE_CACHE_MOST = 8 << 30  # a cache above this many bytes is not kept: it would cost more than it saves
+_PROVE_CACHE_SEAL = "seal.json"
+_PROVE_CACHE_FILES = 1 << 21
+_PROVE_CACHE_FAULT = "fault"  # antt's own file for a fault of its own: a folder that has it is never reused
+
+
+def _prove_cache_walk(folder):
+    """{relative path: stat} of the plain files below FOLDER, or None if anything else is in it (a link,
+    a pipe, a device) or it is too large to keep."""
+    found, total = {}, 0
+    stack = [str(folder)]
+    while stack:
+        base = stack.pop()
+        with os.scandir(base) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    return None
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    total += st.st_size
+                    found[os.path.relpath(entry.path, folder).replace(os.sep, "/")] = st
+                    if len(found) > _PROVE_CACHE_FILES or total > _PROVE_CACHE_MOST:
+                        return None
+                else:
+                    return None
+    return found
+
+
+def _prove_cache_hashes(folder, names):
+    """{name: sha256} of the files `names` below FOLDER, read on several threads."""
+    folder = Path(folder)
+    with ThreadPoolExecutor(max_workers=min(16, (os.cpu_count() or 2) * 2)) as pool:
+        return dict(zip(names, pool.map(lambda n: _hash_file(folder / n), names)))
+
+
+class ProveCache:
+    """What `prove` keeps of antt's cache folders between its runs. One entry for each step that has one:
+    `STORE/KEY/seal.json` and `STORE/KEY/files/`, with KEY the hash of the crate's name and the step."""
+
+    def __init__(self, job, store):
+        self.job, self.store = job, store
+        self.reused = self.saved = 0
+        self.notes = []
+        self.touched = {}  # the cache folder of a step -> {relative path: (size, mtime, ctime, inode, sha256)}
+
+    @staticmethod
+    def for_job(job):
+        """The cache of this run, or None where there is none: --no-cache, --recheck (which trusts nothing
+        that was made before), $CARGO_RATTLE_PROVE_CACHE=0, or no folder of the user's to keep it in."""
+        if getattr(job.args, "no_cache", False) or getattr(job.args, "recheck", False):
+            return None
+        if os.environ.get("CARGO_RATTLE_PROVE_CACHE") == "0":
+            return None
+        folder, why = _record_folder(job.project, make=False, leaf=PROVE_CACHE_LEAF)
+        if folder is None and why == NOT_PROVED_HERE:  # it is made when the first entry is kept
+            folder, why = _record_folder(job.project, make=True, leaf=PROVE_CACHE_LEAF)
+        if folder is None:
+            return None
+        return ProveCache(job, folder / hashlib.sha256(_project_key(job.project.folder).encode("utf-8")).hexdigest()[:40])
+
+    # --- what a cache is for
+    def _norm_path(self, text, cwd):
+        if os.sep not in text and "/" not in text:
+            return text
+        path = os.path.normpath(os.path.join(str(cwd), text))
+        for base, tag in ((self.job.out, "OUT"), (self.job.kit.folder, "KIT")):
+            try:
+                rel = os.path.relpath(path, str(base))
+            except ValueError:
+                continue
+            if rel == "." or not (rel == ".." or rel.startswith(".." + os.sep)):
+                return "%s:%s" % (tag, rel.replace(os.sep, "/"))
+        return text
+
+    def context(self, argv, cwd):
+        """The SHA-256 of what a step's cache must have been made for, besides what antt keys by itself
+        (the text of each module and of what it reads): this compiler and kit, the step, and every
+        argument of it, with the folders of this run named by their roles. The thread count is left out:
+        antt divides its modules without regard to it, and a test keeps that so."""
+        words, skip = [], False
+        for word in argv:
+            word = str(word)
+            if skip:
+                skip = False
+                continue
+            if word == "--threads":
+                skip = True
+                continue
+            head, eq, tail = word.partition("=")
+            if eq and head and "/" not in head and os.sep not in head and not head.startswith("-"):
+                word = head + "=" + self._norm_path(tail, cwd)
+            else:
+                word = self._norm_path(word, cwd)
+            words.append(word)
+        text = json.dumps({"format": PROVE_CACHE_FORMAT, "compiler": self.job.kit.data["compiler_sha256"],
+                           "kit": self.job.kit.json_sha, "argv": words},
+                          sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def entry(self, crate, step):
+        key = hashlib.sha256(("%s\0%s" % (crate, step)).encode("utf-8")).hexdigest()[:32]
+        return self.store / key
+
+    # --- taking a kept folder into a run
+    def restore(self, crate, step, context, dest):
+        """Fills DEST (a folder that does not exist yet) with the kept cache of the step, if the seal holds
+        for this context and every file is as sealed. True if it did."""
+        entry = self.entry(crate, step)
+        try:
+            seal_path = entry / _PROVE_CACHE_SEAL
+            if _own_folder_problem(entry, "a kept proof cache", "dir") or not seal_path.is_file() \
+                    or seal_path.is_symlink():
+                return False
+            text = read_regular(seal_path, _PROVE_KIT_TEXT)
+            seal = json.loads(text.decode("utf-8")) if text is not None else None
+            files = seal["files"]
+            ok = (seal["format"] == PROVE_CACHE_FORMAT and seal["context"] == context
+                  and seal["crate"] == crate and seal["step"] == step and type(files) is dict
+                  and all(_kit_path_ok(rel) and type(v) is list and len(v) == 2 for rel, v in files.items()))
+            if not ok:
+                raise ValueError("the seal is not for this step")
+            found = _prove_cache_walk(entry / "files")
+            if found is None or set(found) != set(files) or _PROVE_CACHE_FAULT in files:
+                raise ValueError("the files are not those that were sealed")
+            for rel, st in found.items():
+                if st.st_size != files[rel][0]:
+                    raise ValueError("a file has another size")
+            sums = _prove_cache_hashes(entry / "files", sorted(files))
+            if any(sums[rel] != files[rel][1] for rel in files):
+                raise ValueError("a file differs from its seal")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError, RecursionError):
+            self.drop(entry)
+            return False
+        dest = Path(dest)
+        try:
+            for rel in sorted(files):
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(entry / "files" / rel, target)  # if antt wrote into one in place, the kept entry
+                    # would no longer match its seal, and would not be used again
+                except OSError:
+                    shutil.copyfile(entry / "files" / rel, target)
+            dest.mkdir(parents=True, exist_ok=True)
+            st = {}
+            for rel in files:
+                s = os.lstat(dest / rel)
+                st[rel] = (s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino, files[rel][1])
+            self.touched[str(dest)] = st
+        except OSError:
+            shutil.rmtree(dest, ignore_errors=True)
+            return False
+        self.reused += 1
+        return True
+
+    def drop(self, entry):
+        try:
+            if os.path.lexists(entry):
+                shutil.rmtree(entry)
+        except OSError:
+            pass
+
+    # --- keeping a folder that a step has written
+    def keep(self, crate, step, context, source):
+        """Seals SOURCE (the cache folder of a step that has just ended) and keeps it, in place of what was
+        kept for the step before. Not kept: a folder with a link in it, one with antt's fault file, an
+        empty one, a very large one."""
+        source = Path(source)
+        entry = self.entry(crate, step)
+        try:
+            if not source.is_dir() or source.is_symlink():
+                return
+            found = _prove_cache_walk(source)
+            if not found or _PROVE_CACHE_FAULT in found:
+                self.drop(entry)
+                return
+            self.store.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if hasattr(os, "geteuid"):
+                os.chmod(self.store, 0o700)
+            tmp = Path("%s.new-%d" % (entry, os.getpid()))  # one of ours: another run may keep at the same time
+            if os.path.lexists(tmp):
+                shutil.rmtree(tmp)
+            (tmp / "files").mkdir(parents=True)
+            os.chmod(tmp, 0o700)
+            for rel in sorted(found):  # first the files are made the entry's own (a link, else a copy) ...
+                target = tmp / "files" / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(source / rel, target)
+                except OSError:
+                    shutil.copyfile(source / rel, target)
+            known = self.touched.get(str(source), {})
+            sums, todo = {}, []
+            for rel, s in found.items():
+                k = known.get(rel)
+                if k and k[:4] == (s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino):
+                    sums[rel] = k[4]  # not touched since it was checked, so not read again
+                else:
+                    todo.append(rel)
+            sums.update(_prove_cache_hashes(tmp / "files", sorted(todo)))  # ... and then read, as sealed
+            for rel, s in found.items():  # the step is over, so nothing should have touched what was copied
+                now = os.lstat(source / rel)
+                if (now.st_size, now.st_mtime_ns) != (s.st_size, s.st_mtime_ns):
+                    raise OSError("a file changed while it was being kept")
+            seal = {"format": PROVE_CACHE_FORMAT, "crate": crate, "step": step, "context": context,
+                    "files": {rel: [found[rel].st_size, sums[rel]] for rel in sorted(found)}}
+            (tmp / _PROVE_CACHE_SEAL).write_text(json.dumps(seal, sort_keys=True), encoding="utf-8")
+            old = Path("%s.old-%d" % (entry, os.getpid()))
+            if os.path.lexists(old):
+                shutil.rmtree(old)
+            if os.path.lexists(entry):
+                os.rename(entry, old)
+            os.rename(tmp, entry)
+            if os.path.lexists(old):
+                shutil.rmtree(old, ignore_errors=True)
+            self.saved += 1
+        except (OSError, shutil.Error) as e:
+            self.notes.append("the proof cache of `%s` was not kept: %s" % (crate, e.strerror or e))
+            self.drop(entry)
+
 class Prove:
     def __init__(self, args):
         self.args = args
@@ -7598,6 +7834,7 @@ class Prove:
         self.checked = {False: self.kit.p("prebuilt", "checked_logic"),
                         True: self.kit.p("prebuilt", "checked_linux_logic")}
         self.recheck_dir = None
+        self.cache = ProveCache.for_job(self)
         self.items = {}
         self.unsnapped = []
         self.lock = None
@@ -7621,7 +7858,10 @@ class Prove:
         command = [str(self.compiler.exe)] + [str(a) for a in argv]
         if self.verbose:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
+        kept = self.cache_before(argv, cwd)
         status, out_text, err_text = _prove_exec(command, cwd, self.env(), what)
+        if kept is not None:
+            self.cache.keep(*kept)  # a step that ended, well or not, has left a cache that is whole
         text = out_text, err_text
         if status != 0:
             self.print_text(text)
@@ -7634,6 +7874,24 @@ class Prove:
             if not Path(path).exists():
                 raise Refused("the %s ended with status 0 and made no %s" % (what, Path(path).name))
         self.ran += 1
+
+    def cache_before(self, argv, cwd):
+        """For a step that antt keeps a cache for: puts the kept cache beside its output, if there is one
+        that is whole and for this step. Returns what `keep` needs once the step has ended, or None."""
+        if self.cache is None or not argv or str(argv[0]) not in _PROVE_CACHE_STEPS or "--output" not in argv:
+            return None
+        words = [str(a) for a in argv]
+        output = Path(words[words.index("--output") + 1])
+        name = words[words.index("--crate-name") + 1] if "--crate-name" in words else None
+        if name is None or not _under(output.parent, self.out):
+            return None
+        step = output.name[len(name) + 1:] if output.name.startswith(name + ".") else output.name
+        folder = Path(str(output) + ".cache")
+        context = self.cache.context(words, cwd)
+        if folder.exists() or folder.is_symlink():
+            return None
+        self.cache.restore(name, step, context, folder)
+        return name, step, context, folder
 
     def print_text(self, text):
         """What a step printed: as it is, or as the lines of `--message-format json`."""
@@ -8103,6 +8361,12 @@ class Prove:
         what = "rechecked from its texts" if self.recheck_dir else "taken from the proof kit, which was checked when it was made"
         say("Proved", "%s (%d steps, %.1fs)" % (", ".join("`%s`" % n for n in order), self.ran,
                                                   time.monotonic() - self.started), False)
+        if self.cache is not None:
+            for note in self.cache.notes:
+                say("Note", note, self.quiet)
+            if self.cache.reused:
+                say("Reused", "what antt kept of %d step%s of the last run (--no-cache starts from nothing)"
+                    % (self.cache.reused, "" if self.cache.reused == 1 else "s"), self.quiet)
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
         print("note: this rests on this compiler's own checker, which is not itself verified, and on the "
@@ -8687,7 +8951,22 @@ def cmd_clean(args):
             shutil.rmtree(doomed, onexc=_make_writable)
         else:
             shutil.rmtree(doomed, onerror=_make_writable)
+    if not args.release:
+        _forget_proof_cache(project)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+
+
+def _forget_proof_cache(project):
+    """Removes what `prove` kept of antt's cache for PROJECT (it is in the user's folder, not in target)."""
+    folder, _ = _record_folder(project, make=False, leaf=PROVE_CACHE_LEAF)
+    if folder is None:
+        return
+    mine = folder / hashlib.sha256(_project_key(project.folder).encode("utf-8")).hexdigest()[:40]
+    try:
+        if os.path.lexists(mine) and not is_link(mine):
+            shutil.rmtree(mine)
+    except OSError:
+        pass
 
 
 def load_project_for_clean(args):
@@ -9683,6 +9962,9 @@ def main():
     p.add_argument("--recheck", action="store_true", help="check the logic and the standard "
                    "library again from their texts in the kit, and trust no result of the kit "
                    "(takes minutes, and gigabytes of disk in target)")
+    p.add_argument("--no-cache", action="store_true", help="start every step from nothing, and keep "
+                   "nothing of antt's cache for the next run (the default keeps it, sealed, in your own "
+                   "folder: see `clean`)")
     p.add_argument("--check-kit", action="store_true", help="only check the files of the kit "
                    "against its KIT.json")
     p.add_argument("--message-format", choices=("human", "json"), default="human",
