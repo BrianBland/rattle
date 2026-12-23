@@ -20,6 +20,8 @@ bazel build //compiler/syntax/reduce
 bazel-bin/compiler/syntax/reduce/reduce ./check.sh program.rt
 ```
 
+A `CHECK` that hangs stops everything, so where the fault is a hang it has to bring its own limit, as `timeout 10 ./program` does (`timeout` exits with 124: test for that).
+
 The result is in `program.reduced.rt`. [The program](reduce/src/main.rt) says what it tries.
 
 ## Reading order

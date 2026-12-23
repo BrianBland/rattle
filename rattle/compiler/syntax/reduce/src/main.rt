@@ -256,6 +256,21 @@ fn stop(why: &str) -> ! {
     std::process::exit(1)
 }
 
+/// A folder in the temporary directory that was not there before. One that is could be another user's, with
+/// a link in it that a write would follow, so `create_dir`, which fails on a name that exists, makes it.
+fn new_folder() -> PathBuf {
+    let base = std::env::temp_dir();
+    let mut tries = 0;
+    loop {
+        let folder = base.join(format!("reduce-{}-{tries}", std::process::id()));
+        match std::fs::create_dir(&folder) {
+            Ok(()) => return folder,
+            Err(error) if tries == 100 => stop(&format!("cannot make {}: {error}", folder.display())),
+            Err(_) => tries += 1,
+        }
+    }
+}
+
 fn save(path: &Path, text: &str) {
     if let Err(error) = std::fs::write(path, text) {
         stop(&format!("cannot write {}: {error}", path.display()));
@@ -284,10 +299,7 @@ fn main() {
     let Some(name) = file.file_name() else {
         stop("FILE has no name")
     };
-    let folder = std::env::temp_dir().join(format!("reduce-{}", std::process::id()));
-    if let Err(error) = std::fs::create_dir_all(&folder) {
-        stop(&format!("cannot make {}: {error}", folder.display()));
-    }
+    let folder = new_folder();
     let result = file.with_extension("reduced.rt");
     let mut check = Check { program, candidate: folder.join(name), runs: 0 };
     if !check.sees_fault(&current) {
