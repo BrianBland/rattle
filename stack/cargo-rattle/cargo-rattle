@@ -74,6 +74,7 @@ import argparse
 import base64
 import copy as copy_module
 import difflib
+import errno
 import fnmatch
 import hashlib
 import io
@@ -204,6 +205,29 @@ def _manifest_json(text):
     refuse_network_paths(data)
     return data
 
+
+
+def explain_os_error(error):
+    """Words for an OSError that a person can mend by a folder (one that cannot be written, or whose path is
+    too long), or None for any other: that one is a fault of this tool, and keeps its traceback."""
+    path = str(error.filename) if error.filename else ""
+    try:
+        full = os.path.abspath(path) if path else os.getcwd()
+    except OSError:
+        full = path
+    too_long = getattr(error, "winerror", None) == 206 or error.errno == errno.ENAMETOOLONG
+    if not too_long and os.name == "nt" and len(full) >= 260 \
+            and isinstance(error, (FileNotFoundError, PermissionError)):
+        too_long = True  # Windows says "not found" or "denied" for a path of 260 characters and more
+    if too_long:
+        return ("the path %s is %d characters long, which is too long%s. Use a shorter folder, such as %s"
+                % (full, len(full), " (Windows stops most programs at 259)" if os.name == "nt" else "",
+                   "C:\\work" if os.name == "nt" else "~/work"))
+    if isinstance(error, PermissionError):
+        return ("cannot write %s: permission denied. The folder or file is read-only or locked (a folder of "
+                "OneDrive, a virus scanner or another program can do this). Use a folder that you may write "
+                "to, or change its permissions" % (full if path else "here"))
+    return None
 
 def die(msg):
     sys.exit("cargo rattle: %s" % msg)
@@ -12870,6 +12894,11 @@ def main():
     _offline = bool(getattr(args, "offline", False) or getattr(args, "frozen", False))
     try:
         args.fn(args)
+    except OSError as error:
+        words = explain_os_error(error)
+        if words is None:
+            raise
+        die(words)
     finally:
         _offline = False
 
