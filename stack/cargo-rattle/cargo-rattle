@@ -6334,7 +6334,7 @@ class Build:
         if not ok:
             self.fail(crate)
             return False
-        self.remember(final.name, key)
+        self.remember(final.name, key, [final])
         print("note: no verdict covers `%s`, and its code has no bounds or overflow checks of its own, so "
               "a call that breaks a `requires` is not refused: it reads or writes whatever it points at"
               % self.path(final), file=sys.stderr)
