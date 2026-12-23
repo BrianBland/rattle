@@ -1208,3 +1208,4 @@ files:
   - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
   - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
   - {"path": "rattle/compiler/proving/prover/proofs/Answers/Prover.antt", "change": "edited", "why": "Prover::project has a second Some for the step limit, so the fact of its loop has a longer name"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names and runs the function on them where it can"}
