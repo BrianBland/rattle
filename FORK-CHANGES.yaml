@@ -1268,3 +1268,27 @@ files:
   - {"path": "antt/crates/antt-formats/src/archive.rs", "change": "edited", "why": "Refuse an interface that lists a module twice (anthropics/rattle#307, #250)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names and runs the function on them where it can"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Link the example that calls a library from a Rust program, through a shared object"}
+  - {"path": "rattle/library/core/src/alloc.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/core/src/convert/fallible.rt", "change": "edited", "why": "`char::try_from(u8)`, as Rust has it from its `From`"}
+  - {"path": "rattle/library/core/src/mem.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/core/src/prelude.rt", "change": "edited", "why": "The preludes of each edition by name, as in Rust"}
+  - {"path": "rattle/library/core/src/sync/atomic.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "The loops of `concat` and `join` of owned parts"}
+  - {"path": "rattle/library/std/proofs/Lib.antt", "change": "edited", "why": "The tactic for `concat` and `join` of owned parts"}
+  - {"path": "rattle/library/std/specs/Borrow.antt", "change": "edited", "why": "What `concat` and `join` of owned parts put end to end"}
+  - {"path": "rattle/library/std/specs/Lib.antt", "change": "edited", "why": "Let clauses in std name ASCII's classes"}
+  - {"path": "rattle/library/std/src/ffi.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/fs.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/lang/rust/thread.rt", "change": "edited", "why": "`Debug` that prints what Rust's does"}
+  - {"path": "rattle/library/std/src/lib.rt", "change": "edited", "why": "The module `ascii`, for the deprecated `AsciiExt`"}
+  - {"path": "rattle/library/std/src/panic.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/prelude.rt", "change": "edited", "why": "The preludes of each edition by name, as in Rust"}
+  - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/sync.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/thread.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/std/src/thread/builder.rt", "change": "edited", "why": "`Debug`, as in Rust"}
+  - {"path": "rattle/library/third_party/rust/alloc/src/alloc.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}
+  - {"path": "rattle/library/third_party/rust/core/src/char.rt", "change": "edited", "why": "Rust's constants `UNICODE_VERSION`, `MAX_LEN_UTF8` and `MAX_LEN_UTF16`"}
+  - {"path": "rattle/library/third_party/rust/std/src/slice.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
+  - {"path": "rattle/library/third_party/rust/std/src/slice/copies.rt", "change": "edited", "why": "`concat` and `join` of parts that own their elements"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/once.rt", "change": "edited", "why": "Names that Rust deprecated or moved and keeps, so older code builds"}

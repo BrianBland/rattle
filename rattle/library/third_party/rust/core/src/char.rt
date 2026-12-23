@@ -17,6 +17,7 @@ use crate::{intrinsics, str};
 
 pub const MAX: char = char::MAX;
 pub const REPLACEMENT_CHARACTER: char = char::REPLACEMENT_CHARACTER;
+pub const UNICODE_VERSION: (u8, u8, u8) = char::UNICODE_VERSION;
 
 #[inline]
 pub fn from_u32(code: u32) -> Option<char>
@@ -45,6 +46,15 @@ impl char {
     pub const MIN: char = '\0';
     pub const MAX: char = '\u{10ffff}';
     pub const REPLACEMENT_CHARACTER: char = '\u{fffd}';
+
+    /// The version of the tables in `third_party/unicode`.
+    pub const UNICODE_VERSION: (u8, u8, u8) = (17, 0, 0);
+
+    /// The most bytes that `encode_utf8` writes.
+    pub const MAX_LEN_UTF8: usize = 4;
+
+    /// The most units that `encode_utf16` writes.
+    pub const MAX_LEN_UTF16: usize = 2;
 
     #[inline]
     pub const fn from_u32(code: u32) -> Option<char>

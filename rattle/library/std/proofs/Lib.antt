@@ -548,6 +548,7 @@ pub from Rattle.std.crate.proofs.Concurrency.Thread.Waiting {𝓁} use thread-wa
 pub from Rattle.std.crate.proofs.Collections.Vec.Answers {𝓁} use slice-impl-ToVec-for-a-T-to_vec
 pub from Rattle.alloc.specs.Lemmas.Rules use
     joining as slice-copies-default_tactic, joining as slice-impl-Concat-default_tactic,
+    joining as slice-owned_parts-default_tactic,
     zeroing as vec-reusing-default_tactic
 pub from Rattle.std.crate.proofs.System.Io.Filling {𝓁} use
     io-filling-read-by_hand, io-filling-read-io-by_hand

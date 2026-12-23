@@ -30,6 +30,9 @@ use core::option::ToTarget;
 use core::str::pattern::{AnyText, Pattern};
 use core::str::{self, FromStr, Utf8Error};
 
+/// What parsing a `String` gives, which can't fail.
+pub type ParseError = Infallible;
+
 /// A contract sees the list of its bytes. They are always UTF-8, which `as_bytes` ensures.
 #[derive(Drop)]
 pub struct String {
