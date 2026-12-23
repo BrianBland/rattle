@@ -356,3 +356,28 @@ Two checks, by name: `ci-ok` and `description` (`.github/rulesets/main.json` say
 succeed (`tools/ci/plan.py` lists it as required for `merge_group`). The compiler's proofs (`rattle-compiler`, `rattle-tests`,
 `rattle-proofs`) and the Lean models are required by `ci-ok` as well, once a compiler is pinned: no further name has to be
 listed. Without the merge queue, `ci-ok` on a pull request is all that stands between a change and `main`.
+
+## Nights on free runners
+
+GitHub's standard runners cost nothing for a public repository, so what can be cut into small pieces runs there at night, and the build machine keeps its cores for the large proofs. What GitHub says (docs.github.com, 23 December 2026):
+
+| Runner | CPUs | Memory | Disk | Label |
+|---|---|---|---|---|
+| Linux x86-64 | 4 | 16 GB | 14 GB | `ubuntu-latest`, `ubuntu-24.04` |
+| Linux arm64 | 4 | 16 GB | 14 GB | `ubuntu-24.04-arm` |
+| Windows x86-64 | 4 | 16 GB | 14 GB | `windows-latest` |
+| Windows arm64 | 4 | 16 GB | 14 GB | `windows-11-arm` |
+| macOS Intel | 4 | 14 GB | 14 GB | `macos-15-intel` |
+| macOS arm64 | 3 | 7 GB | 14 GB | `macos-latest` |
+
+A job may run 6 hours. An organization on the Team plan may run 60 jobs at once, of which 5 on macOS; a free one 20, a Pro one 40. One run may have 256 matrix jobs. The terms allow Actions "to develop and test your application(s)" and forbid, among other things, cryptomining, use as a content network or remote desktop, a service built on Actions, and "any other activity unrelated to the production, testing, deployment, or publication of the software project" of the repository (GitHub Terms for Additional Products and Features). Testing this project's own compiler is what this night does; it runs nothing else.
+
+| Workflow | When | Jobs | What |
+|---|---|---|---|
+| `nightly-fuzz.yml` | every night, 01:23 UTC (02:23 in Berlin in winter, 03:23 in summer), and by hand | 12 on Linux, 3 on Windows, 50 minutes of work each | `tools/fuzz` against rustc with the newest published release |
+
+**Fuzz.** The date picks the programs: shard `i` of a night starts at seed `(days since 2026-01-01 * 15 + i) * 100000`, so no night and no shard repeats another's programs, and the same date and shard give the same programs (`python3 tools/ci/free_night.py seeds --date YYYY-MM-DD` lists the first seed of each; a hand start takes a `date` to repeat a night). A shard builds chunks of 8 seeds with `tools/fuzz/run.py`, every fourth with `-O3`, until 50 minutes are used, and writes how many it compared. A difference or a compiler crash makes the shard and the run red and keeps up to 40 programs of that shard (`p.rs`, `p.rt`, `report.txt`) as the artifact `fuzz-found-N`. A program that rustc itself refuses is a fault of the generator: it is listed with its seed in the summary and is not red. The summary of the run says how many programs and builds were compared.
+
+**Giving way.** It starts by counting the runs of other workflows that wait for a runner. At 4 or more it stops with a note in the summary and is green (`tools/ci/free_night.py queue`); the fuzz asks again after every 40 programs. It has a concurrency group of its own. A pull request does not start it: when its own files change, only `selftest` runs (one job, 5 minutes). The nightly Rattle run (`nightly.yml`, 03:23 UTC) takes 8 jobs, and a pull request's own plan has up to 20; this night uses 17 of the 60.
+
+`tools/ci/test_free_night.py` tests the script and reads the workflow (shape, guards, permissions); its planted bugs are in `tools/ci/controls.py`.

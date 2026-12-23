@@ -573,6 +573,48 @@ CONTROLS = [
                             "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     (CI + "workflow_rules.py", '        if not re.search(r"^\\s*(?:-\\s+)?shell:', '        if False and not re.search(r"^\\s*(?:-\\s+)?shell:',
      "test_workflow_rules", "test_a_run_step_without_a_shell_is_refused"),
+    # a night that gives way only above the limit
+    (CI + "free_night.py", "return count is not None and count >= limit", "return count is not None and count > limit",
+     "test_free_night", ("test_the_night_gives_way_at_the_limit_and_not_below",)),
+    # every shard of every night gets the same seeds
+    (CI + "free_night.py", "return (day * SHARDS + shard) * STRIDE", "return (day * SHARDS) * STRIDE",
+     "test_free_night", "test_each_date_and_shard_has_a_range_of_its_own"),
+    # the night's own runs count as a queue
+    (CI + "free_night.py", 'if not str(p).endswith(tuple("/" + f for f in own))', "if True",
+     "test_free_night", "test_the_nights_own_runs_do_not_count"),
+    # a draft is taken for the release
+    (CI + "free_night.py", 'done = [r for r in releases if not r.get("draft") and r.get("published_at")]',
+     'done = [r for r in releases if r.get("published_at")]', "test_free_night",
+     "test_the_newest_published_release_wins_and_a_draft_is_never_taken"),
+    # a package that does not match its sum is installed
+    (CI + "free_night.py", "    if got != sha256:", "    if False:", "test_free_night", "test_a_package_is_checked_against_its_sum_and_unpacked"),
+    # an archive may leave its folder
+    (CI + "free_night.py", ' or ".." in name.split("/")', "", "test_free_night", "test_names_that_leave_the_folder_are_refused"),
+    # no -O3 build at all
+    (CI + "free_night.py", '"--o3-every", str(O3_EVERY)', '"--o3-every", "0"', "test_free_night", "test_every_fourth_program_is_built_with_o3"),
+    # a shard that compared nothing is green
+    (CI + "free_night.py", "    if not compared(result):\n", "    if False:\n", "test_free_night", "test_a_run_that_compared_nothing_is_not_green"),
+    # an untrusted chunk hides a difference
+    (CI + "free_night.py", "    return 1 if 1 in (a, b) else max(a, b)", "    return max(a, b)", "test_free_night",
+     "test_a_difference_stays_red_among_chunks_that_were_only_untrusted"),
+    # a program that rustc refused turns the night red every night
+    (CI + "free_night.py", "        if status == 2 and compared_in(got) and", "        if False and", "test_free_night",
+     "test_a_program_that_rustc_refuses_is_told_and_not_red_but_a_slow_build_is"),
+    # the folders are kept in the order of their names as text: seed-10 before seed-2
+    (CI + "free_night.py", 'key=lambda p: int(p.name.split("-")[1]))', "key=lambda p: p.name)", "test_free_night",
+     "test_a_fault_that_hits_every_program_keeps_only_the_first_few"),
+    # the queue is never asked while the shard runs
+    (CI + "free_night.py", "        if queue is not None and result[\"chunks\"]", "        if False and result[\"chunks\"]", "test_free_night",
+     "test_a_long_queue_stops_the_shard_politely_and_it_is_green"),
+    # a difference does not make the night red
+    (CI + "free_night.py", 'or kinds["differs"] > 0 or kinds["crashed"] > 0', 'or kinds["crashed"] > 0', "test_free_night",
+     "test_a_difference_is_red_and_says_how_to_repeat_it"),
+    # a fourth Windows job
+    (".github/workflows/nightly-fuzz.yml", "index: [12, 13, 14]", "index: [12, 13, 14, 15]", "test_free_night",
+     "test_it_has_at_most_12_jobs_on_linux_and_3_on_windows_and_one_hour_each"),
+    # the queue and release job also starts on a pull request
+    (".github/workflows/nightly-fuzz.yml", "    name: the queue and the release\n    if: ${{ github.event_name != 'pull_request' }}\n",
+     "    name: the queue and the release\n", "test_free_night", "test_nothing_but_the_selftest_starts_on_a_pull_request_and_it_takes_five_minutes"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
