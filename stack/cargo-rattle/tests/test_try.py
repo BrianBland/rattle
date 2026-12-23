@@ -1,0 +1,651 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests for `cargo rattle try`: how much of a Cargo project builds with Rattle.
+
+No compiler is started: `FakeRattle` stands in for it, reads the `.rs` files in the folder that it is
+run in, and says what the real one says (the same words and the same `--> file:line:col` lines) about a
+few things that Rust code can hold: a union, `default fn`, a crate that Rattle does not have, a function
+that does not exist, a type that was set aside. The project in each test is made in a folder of its own.
+
+Run: python3 -m unittest discover -s tests -p 'test_try.py' -v
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_build import make_compiler
+from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
+
+
+def say(errors):
+    out = []
+    for message, path, line, col in errors:
+        if path is None:
+            out.append("error: %s\n" % message)
+        else:
+            out.append("error: %s\n --> %s:%d:%d\n  |\n%d | ...\n  | ^\n" % (message, path, line, col, line))
+    out.append("found %d error%s\n" % (len(errors), "" if len(errors) == 1 else "s"))
+    return "\n".join(out)
+
+
+class FakeRattle:
+    """The stand-in for `run_compiler`, with the compiler's wording for the cases that the tests use."""
+
+    MISSING_CRATES = ("serde", "rand", "thiserror")
+
+    def __init__(self):
+        self.calls = []
+        self.fail_object = False
+
+    def __call__(self, command, cwd):
+        self.calls.append((list(command), Path(cwd)))
+        if command[1] == "--print":
+            lines = ["unix", "debug_assertions", 'target_os="linux"', 'target_pointer_width="64"']
+            for i, word in enumerate(command):
+                if word == "--feature":
+                    lines.append('feature="%s"' % command[i + 1].partition("/")[2])
+            return 0, "\n".join(lines) + "\n", ""
+        step = command[1]
+        errors = self.errors(step, Path(cwd))
+        if errors:
+            return 1, "", say(errors)
+        for flag in ("--output", "--codegen-output", "--export-output"):
+            if flag in command:
+                path = Path(cwd) / command[command.index(flag) + 1]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"out")
+        return 0, "", ""
+
+    def files(self, cwd):
+        for path in sorted(Path(cwd).rglob("*.rs")):
+            rel = path.relative_to(cwd).as_posix()
+            if rel.startswith((".try-out", "tests/", "benches/", "examples/")) or rel == "build.rs":
+                continue
+            yield rel, path.read_text(encoding="utf-8").split("\n")
+
+    def errors(self, step, cwd):
+        found = []
+        all_text = "\n".join("\n".join(lines) for _, lines in self.files(cwd))
+        for rel, lines in self.files(cwd):
+            for n, line in enumerate(lines, 1):
+                if step == "interface":
+                    m = re.search(r"\bunion\s+\w+", line)
+                    if m:
+                        found.append(("unions aren't supported yet", rel, n, m.start() + 1))
+                    m = re.search(r"\bdefault fn", line)
+                    if m:
+                        found.append(("expected another token", rel, n, m.start() + 9))
+                    m = re.match(r"\s*(?:pub )?use (\w+)::", line)
+                    if m and m.group(1) in self.MISSING_CRATES:
+                        found.append(("nothing named `%s` is in scope" % m.group(1), rel, n, line.index(m.group(1)) + 1))
+                    m = re.search(r"#!\[feature\(", line)
+                    if m:
+                        found.append(("unknown attribute", rel, n, m.start() + 4))
+                    # a type that the source uses and nothing defines any more
+                    for name in re.findall(r"\b(?:Strange|Holder)\b", line):
+                        defining = re.match(r"\s*(?:pub )?(?:struct|enum|union) (\w+)", line)
+                        if not re.search(r"\b(struct|enum|union)\s+%s\b" % name, all_text) and \
+                                name != (defining.group(1) if defining else None):
+                            found.append(("nothing named `%s` is in scope" % name, rel, n, line.index(name) + 1))
+                elif step == "bodies":
+                    m = re.search(r"\bnosuch_fn\(", line)
+                    if m:
+                        found.append(("nothing named `nosuch_fn` is in scope", rel, n, m.start() + 1))
+                    m = re.search(r"\.nosuch\(\)", line)
+                    if m:
+                        found.append(("`Vec<u8, Global>` has no method `nosuch` in scope", rel, n, m.start() + 2))
+        if step == "object" and self.fail_object:
+            return [("the code generator gave up", None, 0, 0)]
+        return found
+
+    def steps(self):
+        return [c[1] for c, _ in self.calls]
+
+
+def write(path, text=""):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def tree_digest(folder, skip=("target",)):
+    """Everything below `folder`: names, bytes and times of change, for a test that nothing was touched."""
+    out = []
+    for here, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if d not in skip)
+        for name in sorted(names):
+            p = Path(here, name)
+            out.append((p.relative_to(folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest(),
+                        p.stat().st_mtime_ns))
+    return out
+
+
+CARGO = '[package]\nname = "demo"\nversion = "0.3.1"\nedition = "2021"\n'
+
+CLEAN = """\
+pub fn double(x: u32) -> u32 { x * 2 }
+
+pub fn sum(values: &[u8]) -> u32 {
+    let mut total = 0;
+    for v in values { total += *v as u32; }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn it_doubles() { assert_eq!(double(2), 4); }
+}
+"""
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        system = mock.patch.object(cargo_rattle, "IS_WINDOWS", False)
+        system.start()
+        self.addCleanup(system.stop)
+        self._tmp = tempfile.TemporaryDirectory(prefix="cargo-rattle-try-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.compiler = make_compiler(self.tmp / "compiler")
+        self.fake = FakeRattle()
+        patcher = mock.patch.object(cargo_rattle, "run_compiler", self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        home = mock.patch.object(Path, "home", return_value=self.tmp / "home")
+        home.start()
+        self.addCleanup(home.stop)
+
+    def project(self, files, cargo=CARGO, name="demo"):
+        folder = self.tmp / name
+        write(folder / "Cargo.toml", cargo)
+        for path, text in files.items():
+            write(folder / path, text)
+        return folder
+
+    def try_(self, folder, *argv, json_out=False):
+        extra = ["--json"] if json_out else []
+        code, out, err = run_cargo_rattle("try", str(folder), "--compiler", str(self.compiler),
+                                          "--target-dir", str(self.tmp / "work"), *extra, *argv)
+        if json_out and code == 0:
+            return code, json.loads(out), err
+        return code, out, err
+
+
+class TheReport(Base):
+    def test_a_project_that_builds_says_so_with_counts(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, out, err = self.try_(folder)
+        self.assertEqual(code, 0, err)
+        self.assertIn("demo 0.3.1", out)
+        self.assertIn("Builds      2 of 2 functions", out)
+        self.assertNotIn("What stops the rest", out)
+        self.assertIn("Build as they are: 1 of 1 files (src/lib.rs)", out)
+        self.assertIn("Nothing was run or proved", out)
+
+    def test_the_functions_of_a_test_module_are_left_out_and_counted_apart(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["functions"]["looked_at"], 2)
+        self.assertEqual(data["functions"]["left_out_by_cfg"], 1)  # `it_doubles`
+
+    def test_causes_are_grouped_counted_and_the_most_frequent_comes_first(self):
+        lib = """\
+mod parts;
+use serde::Serialize;
+pub fn ok(x: u32) -> u32 { x + 1 }
+pub fn bad_a() -> u32 { nosuch_fn(1) }
+pub fn bad_b() -> u32 { nosuch_fn(2) }
+pub fn bad_c() -> u32 { nosuch_fn(3) }
+"""
+        parts = """\
+pub union Bits { a: u32, b: f32 }
+pub fn one() -> u32 { 1 }
+"""
+        folder = self.project({"src/lib.rs": lib, "src/parts.rs": parts})
+        code, data, err = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0, err)
+        keys = [c["key"] for c in data["causes"]]
+        by = {c["key"]: c for c in data["causes"]}
+        self.assertEqual(by["union"]["places"], 1)
+        self.assertEqual(by["union"]["example"]["file"], "src/parts.rs")
+        self.assertEqual(by["union"]["example"]["line"], 1)
+        self.assertEqual(by["dependency:serde"]["places"], 1)
+        name = next(c for c in data["causes"] if "nosuch_fn" in (c["compiler_says"] or ""))
+        self.assertEqual((name["places"], name["functions"]), (3, 3))
+        self.assertEqual(data["causes"][0]["key"], name["key"])  # three functions: the most
+        self.assertEqual(data["functions"]["built"], 2)  # `ok` and `one`
+        self.assertEqual(data["functions"]["set_aside"], 3)
+        self.assertEqual(data["files"], {"read": 2, "unchanged": 0})
+
+    def test_the_text_names_each_cause_with_a_place_and_what_to_do(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
+        code, out, _ = self.try_(folder)
+        self.assertIn("What stops the rest, the most frequent first:", out)
+        self.assertIn("1. a union (not supported): 1 place, 0 functions", out)
+        self.assertIn("e.g. src/lib.rs:1  pub union U { a: u32 }", out)
+        self.assertIn("What you can do:", out)
+        self.assertIn("Builds      1 of 1 functions", out)
+
+    def test_a_type_that_is_set_aside_takes_its_users_with_it_and_they_are_counted_as_following(self):
+        lib = """\
+pub union Strange { a: u32 }
+pub struct Holder { inner: Strange }
+impl Holder {
+    pub fn get(&self) -> u32 { 1 }
+    pub fn put(&mut self) {}
+}
+pub fn plain() -> u32 { 2 }
+"""
+        folder = self.project({"src/lib.rs": lib})
+        code, data, _ = self.try_(folder, json_out=True)
+        union = next(c for c in data["causes"] if c["key"] == "union")
+        self.assertEqual(union["places"], 1)
+        self.assertEqual(union["functions"], 2)  # `get` and `put`, lost to the union through `Holder`
+        self.assertGreaterEqual(union["knock_on_places"], 1)
+        self.assertEqual(len(data["causes"]), 1)
+        self.assertEqual(data["functions"]["built"], 1)
+
+    def test_the_set_aside_items_are_listed_in_json(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        item, = data["packages"][0]["targets"][0]["set_aside_items"]
+        self.assertEqual((item["file"], item["line"], item["what"], item["name"]), ("src/lib.rs", 1, "union", "U"))
+
+    def test_the_compiler_is_asked_again_until_it_is_clean(self):
+        lib = "use serde::Serialize;\npub fn f() -> u32 { nosuch_fn() }\npub fn g() -> u32 { 1 }\n"
+        folder = self.project({"src/lib.rs": lib})
+        code, data, _ = self.try_(folder, json_out=True)
+        target = data["packages"][0]["targets"][0]
+        self.assertEqual(target["status"], "builds after items were set aside")
+        self.assertEqual(target["compiler_step"], "object")
+        self.assertEqual(target["rounds"], 3)  # the use, then the body, then clean
+        self.assertEqual(self.fake.steps().count("object"), 1)
+
+    def test_a_limit_on_the_rounds_leaves_the_rest_undecided_and_says_so(self):
+        lib = "use serde::Serialize;\npub fn f() -> u32 { nosuch_fn() }\npub fn g() -> u32 { 1 }\n"
+        folder = self.project({"src/lib.rs": lib})
+        code, out, _ = self.try_(folder, "--rounds", "1")
+        self.assertIn("were not decided", out)
+        self.assertIn("at most that", out)
+        code, data, _ = self.try_(folder, "--rounds", "1", json_out=True)
+        self.assertEqual(data["functions"]["built"], 0)
+        self.assertEqual(data["functions"]["unknown"], 2)
+        self.assertEqual(data["packages"][0]["targets"][0]["status"], "did not end")
+
+    def test_a_percentage_is_never_printed(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
+        code, out, _ = self.try_(folder)
+        self.assertNotIn("%", out)
+
+    def test_an_error_that_names_no_place_ends_the_rounds_without_a_claim(self):
+        self.fake.fail_object = True
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, data, _ = self.try_(folder, json_out=True)
+        target = data["packages"][0]["targets"][0]
+        self.assertEqual(target["status"], "did not end")
+        self.assertEqual(target["compiler_step"], "bodies")
+        self.assertEqual(data["functions"]["built"], 0)
+        self.assertIn("code generator", target["unplaced"][0])
+
+
+class WhatIsLeftOut(Base):
+    LIB = """\
+pub fn always() -> u32 { 1 }
+#[cfg(feature = "extra")]
+pub fn extra() -> u32 { 2 }
+#[cfg(windows)]
+pub fn windows_only() -> u32 { 3 }
+"""
+
+    def test_a_feature_that_is_off_leaves_its_functions_out(self):
+        folder = self.project({"src/lib.rs": self.LIB}, CARGO + '[features]\nextra = []\n')
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual((data["functions"]["looked_at"], data["functions"]["left_out_by_cfg"]), (1, 2))
+
+    def test_a_feature_that_is_asked_for_turns_them_on(self):
+        folder = self.project({"src/lib.rs": self.LIB}, CARGO + '[features]\nextra = []\n')
+        code, data, _ = self.try_(folder, "--features", "extra", json_out=True)
+        self.assertEqual((data["functions"]["looked_at"], data["functions"]["left_out_by_cfg"]), (2, 1))
+        self.assertEqual(data["packages"][0]["features"], ["extra"])
+        flags = [c for c, _ in self.fake.calls if c[1] == "interface"][0]
+        self.assertIn("demo/extra", flags)
+
+    def test_default_features_are_on_unless_refused(self):
+        folder = self.project({"src/lib.rs": self.LIB}, CARGO + '[features]\ndefault = ["extra"]\nextra = []\n')
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["packages"][0]["features"], ["default", "extra"])
+        code, data, _ = self.try_(folder, "--no-default-features", json_out=True)
+        self.assertEqual(data["packages"][0]["features"], [])
+
+    def test_a_feature_that_needs_a_crate_brings_the_crate_into_the_report(self):
+        cargo = CARGO + '[features]\nsupport = ["dep:serde"]\n[dependencies]\nserde = { version = "1", optional = true }\n'
+        folder = self.project({"src/lib.rs": "pub fn f() -> u32 { 1 }\n"}, cargo)
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["packages"][0]["dependencies"], [])
+        code, data, _ = self.try_(folder, "--features", "support", json_out=True)
+        self.assertEqual([d["name"] for d in data["packages"][0]["dependencies"]], ["serde"])
+
+    def test_tests_benches_and_examples_are_not_read_and_are_named(self):
+        folder = self.project({"src/lib.rs": CLEAN, "tests/a.rs": "fn t() { nosuch_fn(); }\n",
+                               "examples/e.rs": "fn main() {}\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["packages"][0]["not_read"], {"examples": 1, "tests": 1})
+        self.assertEqual(data["functions"]["built"], 2)
+
+    def test_an_item_that_the_parser_refuses_but_cfg_leaves_out_does_not_count(self):
+        lib = '#[cfg(feature = "union")]\nunion Bits { a: u32 }\npub fn f() -> u32 { 1 }\n'
+        folder = self.project({"src/lib.rs": lib}, CARGO + '[features]\nunion = []\n')
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["causes"], [])
+        self.assertEqual(data["functions"]["built"], 1)
+        self.assertTrue(any("leaves out anyway" in n for n in data["notes"]))
+        self.assertEqual(data["packages"][0]["targets"][0]["refused_but_left_out_by_cfg"][0]["line"], 2)
+        code, data, _ = self.try_(folder, "--features", "union", json_out=True)
+        self.assertEqual([c["key"] for c in data["causes"]], ["union"])
+
+    def test_cfg_attr_path_moves_a_module(self):
+        lib = '#[cfg_attr(not(feature = "x"), path = "moved.rs")]\nmod inner;\npub fn f() -> u32 { 1 }\n'
+        folder = self.project({"src/lib.rs": lib, "src/moved.rs": "pub fn g() -> u32 { 2 }\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["functions"]["looked_at"], 2)
+
+
+class Walls(Base):
+    def test_a_dependency_is_named_with_where_it_comes_from_and_what_to_do(self):
+        cargo = CARGO + '[dependencies]\nserde = "1"\n'
+        folder = self.project({"src/lib.rs": "use serde::Serialize;\npub fn f() -> u32 { 1 }\n"}, cargo)
+        code, out, _ = self.try_(folder)
+        self.assertIn("depends on: serde (crates.io)", out)
+        self.assertIn("depends on the crate `serde`: 1 place", out)
+        self.assertIn("Rattle has no crates.io", out)
+
+    def test_a_crate_of_macros_is_a_wall_and_says_so_plainly(self):
+        cargo = CARGO + '[dependencies]\nthiserror = "1"\n'
+        folder = self.project({"src/lib.rs": "use thiserror::Error;\npub fn f() -> u32 { 1 }\n"}, cargo)
+        code, out, _ = self.try_(folder)
+        self.assertIn("A wall: Macros of other crates", out)
+        self.assertIn("Rattle cannot run them", " ".join(out.split()))
+
+    def test_a_build_script_is_named_and_never_run(self):
+        marker = self.tmp / "build-ran"
+        folder = self.project({"src/lib.rs": CLEAN,
+                               "build.rs": "fn main() { std::fs::write(r\"%s\", \"x\").unwrap(); }\n" % marker})
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("something was started")), \
+                mock.patch.object(subprocess, "run", side_effect=AssertionError("something was started")):
+            code, out, _ = self.try_(folder)
+        self.assertEqual(code, 0)
+        self.assertFalse(marker.exists())
+        self.assertIn("has a build script (build.rs)", out)
+        self.assertIn("never run here", out)
+
+    def test_a_proc_macro_crate_is_not_tried(self):
+        cargo = CARGO + "[lib]\nproc-macro = true\n"
+        folder = self.project({"src/lib.rs": "pub fn f() {}\n"}, cargo)
+        code, out, _ = self.try_(folder)
+        self.assertIn("proc-macro crate", out)
+        self.assertEqual(self.fake.calls[:0], [])
+        self.assertNotIn("interface", self.fake.steps())
+
+    def test_nothing_is_fetched(self):
+        folder = self.project({"src/lib.rs": "use serde::Serialize;\npub fn f() -> u32 { 1 }\n"},
+                              CARGO + '[dependencies]\nserde = "1"\n')
+        with mock.patch.object(socket, "socket", side_effect=AssertionError("network")), \
+                mock.patch.object(socket, "create_connection", side_effect=AssertionError("network")), \
+                mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")):
+            code, out, err = self.try_(folder)
+        self.assertEqual(code, 0, err)
+
+
+class OneCopyAndNoChange(Base):
+    def test_the_project_is_byte_for_byte_what_it_was(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\nuse serde::Serialize;\npub fn f() -> u32 { nosuch_fn() }\n",
+                               "build.rs": "fn main() {}\n"})
+        before = tree_digest(folder)
+        code, _, err = self.try_(folder)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(tree_digest(folder), before)
+
+    def test_the_copy_is_where_it_was_asked_and_loses_the_item_there(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
+        self.try_(folder)
+        copy = (self.tmp / "work" / "rattle-try").glob("*-lib-demo")
+        copy = next(copy) / "src" / "lib.rs"
+        text = copy.read_text(encoding="utf-8")
+        self.assertNotIn("union", text)
+        self.assertEqual(text.count("\n"), 2)  # lines keep their numbers
+        self.assertIn("pub fn f()", text)
+
+    def test_the_default_place_is_target_in_the_project(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        code, out, err = run_cargo_rattle("try", str(folder), "--compiler", str(self.compiler))
+        self.assertEqual(code, 0, err)
+        self.assertTrue((folder / "target" / "rattle-try").is_dir())
+
+    def test_a_target_that_is_a_link_is_refused(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        try:
+            os.symlink(elsewhere, folder / "target", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        code, out, err = run_cargo_rattle("try", str(folder), "--compiler", str(self.compiler))
+        self.assertNotEqual(code, 0)
+        self.assertIn("is a link", err)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_a_second_run_starts_from_the_project_and_not_from_the_last_copy(self):
+        folder = self.project({"src/lib.rs": "pub union U { a: u32 }\npub fn f() -> u32 { 1 }\n"})
+        self.try_(folder)
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual([c["key"] for c in data["causes"]], ["union"])
+
+    def test_links_inside_the_project_are_not_copied(self):
+        folder = self.project({"src/lib.rs": CLEAN})
+        secret = self.tmp / "secret.rs"
+        secret.write_text("pub fn leaked() {}\n", encoding="utf-8")
+        try:
+            os.symlink(secret, folder / "src" / "other.rs")
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        self.try_(folder)
+        copy = next((self.tmp / "work" / "rattle-try").glob("*-lib-demo"))
+        self.assertFalse((copy / "src" / "other.rs").exists())
+
+
+class Layout(Base):
+    def test_a_program_and_a_library_are_both_tried_and_the_program_sees_the_library(self):
+        folder = self.project({"src/lib.rs": "pub fn twice(x: u32) -> u32 { x * 2 }\n",
+                               "src/main.rs": "fn main() { let _ = demo::twice(2); }\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        kinds = [(t["kind"], t["name"], t["status"]) for t in data["packages"][0]["targets"]]
+        self.assertEqual(kinds, [("lib", "demo", "builds whole"), ("bin", "demo", "builds whole")])
+        bin_command = [c for c, _ in self.fake.calls if c[1] == "interface" and c[-1] == "src/main.rs"][0]
+        self.assertTrue(any(w.endswith("demo.rti") and "try-out" in w for w in bin_command))
+
+    def test_a_workspace_is_tried_member_by_member_and_a_path_dependency_comes_first(self):
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["app", "util"]\n')
+        write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+        write(self.tmp / "ws" / "util" / "src" / "lib.rs", "pub fn helper() -> u32 { 1 }\n")
+        write(self.tmp / "ws" / "app" / "Cargo.toml",
+              '[package]\nname = "app"\nversion = "0.2.0"\n[dependencies]\nutil = { path = "../util" }\n')
+        write(self.tmp / "ws" / "app" / "src" / "lib.rs", "pub fn go() -> u32 { util::helper() }\n")
+        code, data, err = self.try_(self.tmp / "ws", json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([p["name"] for p in data["packages"]], ["util", "app"])
+        app_command = [c for c, _ in self.fake.calls if c[1] == "interface" and "--crate-name" in c
+                       and c[c.index("--crate-name") + 1] == "app"][0]
+        self.assertTrue(any(w.endswith("util.rti") for w in app_command))
+        self.assertEqual(data["functions"]["built"], 2)
+
+    def test_a_package_of_a_workspace_can_be_named(self):
+        write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["a", "b"]\n')
+        for n in "ab":
+            write(self.tmp / "ws" / n / "Cargo.toml", '[package]\nname = "%s"\nversion = "0.1.0"\n' % n)
+            write(self.tmp / "ws" / n / "src" / "lib.rs", "pub fn f() -> u32 { 1 }\n")
+        code, data, _ = self.try_(self.tmp / "ws", "--package", "b", json_out=True)
+        self.assertEqual([p["name"] for p in data["packages"]], ["b"])
+
+    def test_a_folder_with_no_cargo_toml_is_refused_with_the_way_out(self):
+        (self.tmp / "empty").mkdir()
+        code, out, err = run_cargo_rattle("try", str(self.tmp / "empty"), "--compiler", str(self.compiler))
+        self.assertNotEqual(code, 0)
+        self.assertIn("no readable Cargo.toml", err)
+        self.assertIn("Rattle.json", err)
+
+    def test_modules_in_folders_are_followed(self):
+        folder = self.project({"src/lib.rs": "pub mod a;\nmod b;\n", "src/a/mod.rs": "pub fn one() {}\npub mod deep;\n",
+                               "src/a/deep.rs": "pub fn two() {}\n", "src/b.rs": "pub fn three() {}\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual((data["files"]["read"], data["functions"]["looked_at"]), (4, 3))
+
+    def test_a_module_with_no_file_is_a_note_and_not_a_crash(self):
+        folder = self.project({"src/lib.rs": "mod missing;\npub fn f() -> u32 { 1 }\n"})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(code, 0)
+        self.assertTrue(any("`mod missing;`" in n for n in data["notes"]))
+
+
+class TheNextStep(Base):
+    def test_the_nearest_file_is_the_one_with_the_fewest_places_in_the_way(self):
+        lib = "mod near;\nmod far;\n"
+        near = "use serde::Serialize;\npub fn n() -> u32 { 1 }\n"
+        far = "pub union A { a: u32 }\npub union B { a: u32 }\nuse rand::Rng;\npub fn f() -> u32 { 1 }\n"
+        folder = self.project({"src/lib.rs": lib, "src/near.rs": near, "src/far.rs": far})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["nearest"]["file"], "src/near.rs")
+        self.assertEqual(data["nearest"]["places"], 1)
+        code, out, _ = self.try_(folder)
+        self.assertIn("Nearest to building: src/near.rs", out)
+
+    def test_a_function_of_numbers_and_slices_is_the_one_to_prove_first(self):
+        lib = """\
+pub struct Thing;
+impl Thing { pub fn method(&self, a: u32) -> u32 { a } }
+pub fn generic<T>(x: T) -> T { x }
+pub unsafe fn risky(a: u32) -> u32 { a }
+pub fn name(s: &String) -> u32 { 1 }
+pub fn checksum(data: &[u8]) -> u32 {
+    let mut a = 0u32;
+    for b in data { a = a.wrapping_mul(31).wrapping_add(*b as u32); }
+    a
+}
+"""
+        folder = self.project({"src/lib.rs": lib})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertEqual(data["prove_first"]["function"], "checksum")
+        self.assertEqual(data["prove_first"]["line"], 6)
+        code, out, _ = self.try_(folder)
+        self.assertIn("Worth proving first: `pub fn checksum(data: &[u8]) -> u32`", out)
+        self.assertIn("cargo rattle prove", out)
+
+    def test_a_function_that_did_not_build_is_never_offered(self):
+        lib = "pub fn only(data: &[u8]) -> u32 { nosuch_fn(data) }\n"
+        folder = self.project({"src/lib.rs": lib})
+        code, data, _ = self.try_(folder, json_out=True)
+        self.assertNotIn("prove_first", data)
+        code, out, _ = self.try_(folder)
+        self.assertIn("Nothing builds yet", out)
+
+
+class TheScanner(unittest.TestCase):
+    def items(self, text):
+        return cargo_rattle._TryParser(text).items
+
+    def test_items_attributes_and_braces_in_strings_and_comments(self):
+        text = '''\
+//! docs { not code
+#![allow(dead_code)]
+/// a doc with a brace }
+#[derive(Debug)]
+pub struct S { a: u32, b: &'static str }
+pub fn f(x: u32) -> &'static str { "}" /* } */ }
+impl S {
+    pub fn m(&self) -> u32 { self.a }
+    default fn n() {}
+}
+mod inner { pub fn g() {} }
+use std::{fmt, io::{self, Read}};
+extern "C" { fn getpid() -> i32; }
+macro_rules! m { () => { } }
+const N: usize = { 1 + 2 };
+'''
+        items = self.items(text)
+        self.assertEqual([i.kind for i in items], ["attr", "struct", "fn", "impl", "mod", "use", "extern-block", "macro", "const"])
+        self.assertEqual([c.name for c in items[3].children], ["m", "n"])
+        self.assertEqual([c.name for c in items[4].children], ["g"])
+        s = items[1]
+        self.assertTrue(text[s.lo:s.hi].startswith("#[derive(Debug)]"))
+        self.assertTrue(text[s.lo:s.hi].endswith("}"))
+        self.assertTrue(items[2].has_body)
+        self.assertFalse(items[6].children[0].has_body)
+
+    def test_blanking_keeps_every_newline_and_the_length(self):
+        text = "a\nunion U {\n  x\n}\nb\r\nc"
+        out = cargo_rattle._try_blank_ranges(text, [(2, 18)])
+        self.assertEqual(len(out), len(text))
+        self.assertEqual(out.count("\n"), text.count("\n"))
+        self.assertEqual(out.replace(" ", ""), "a\n\n\n\nb\r\nc")
+        self.assertTrue(out.startswith("a\n") and out.endswith("b\r\nc"))
+
+    def test_a_use_group_loses_only_the_one_name(self):
+        text = "use std::{fmt, nosuch, io};\n"
+        parser = cargo_rattle._TryParser(text)
+        item = parser.items[0]
+        off = text.index("nosuch")
+        what, spans = cargo_rattle._try_plan(cargo_rattle._TryFile(Path("x"), "x", text, parser, Path(".")), item, off,
+                                              parser.token_at(off))
+        self.assertEqual(what, "use-part")
+        out = cargo_rattle._try_blank_ranges(text, spans)
+        self.assertEqual(out.split(), ["use", "std::{fmt,", "io};"])
+
+    def test_one_derive_loses_only_its_own_name(self):
+        text = "#[derive(Debug, Serialize, Clone)]\nstruct S;\n"
+        parser = cargo_rattle._TryParser(text)
+        off = text.index("Serialize")
+        what, spans = cargo_rattle._try_plan(cargo_rattle._TryFile(Path("x"), "x", text, parser, Path(".")),
+                                              parser.items[0], off, parser.token_at(off))
+        self.assertEqual(what, "derive")
+        self.assertEqual("".join(cargo_rattle._try_blank_ranges(text, spans).split()), "#[derive(Debug,Clone)]structS;")
+
+    def test_cfg_conditions(self):
+        holds = {"unix", 'target_os="linux"', 'feature="a"'}
+        ok = lambda t: cargo_rattle._try_cfg(t, holds)
+        self.assertTrue(ok("unix"))
+        self.assertTrue(ok('target_os = "linux"'))
+        self.assertFalse(ok("windows"))
+        self.assertTrue(ok('all(unix, feature = "a")'))
+        self.assertFalse(ok('all(unix, feature = "b")'))
+        self.assertTrue(ok('any(windows, feature = "a")'))
+        self.assertTrue(ok('not(feature = "b")'))
+        self.assertFalse(ok("test"))
+        self.assertFalse(ok("all("))
+
+    def test_a_manifest_chooses_features_as_cargo_does(self):
+        table = {"package": {"name": "x"}, "features": {"default": ["std"], "std": ["alloc", "dep:log"], "alloc": [],
+                                                       "serde": ["dep:serde", "serde/derive"], "fast": ["log?/max"]},
+                 "dependencies": {"log": {"version": "1", "optional": True}, "serde": {"version": "1", "optional": True},
+                                  "plain": "1"}}
+        pkg = cargo_rattle._TryPackage(Path("."), table)
+        on, active, unknown = pkg.selected([], False, False)
+        self.assertEqual((on, active), ({"default", "std", "alloc"}, {"log", "plain"}))
+        on, active, _ = pkg.selected(["serde", "fast"], True, False)
+        self.assertEqual((on, active), ({"serde", "fast"}, {"serde", "plain"}))
+        self.assertEqual(pkg.selected(["nope"], True, False)[2], ["nope"])
+
+
+if __name__ == "__main__":
+    unittest.main()

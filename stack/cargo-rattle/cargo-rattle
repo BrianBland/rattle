@@ -16,6 +16,7 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle run [-- ARGS]    build the program and run it
   cargo rattle prove            prove the package with the compiler package's proof kit (Linux only)
   cargo rattle check            check the package and make no program
+  cargo rattle try [FOLDER]     how much of a Cargo project builds with Rattle, and what stops the rest
   cargo rattle fmt [PATH..]     lay out the source with rattle_format (--check lists, --stdin filters)
   cargo rattle clean            remove target/
   cargo rattle pack [FOLDER]    make NAME-VERSION.zip from a folder; print its sha256
@@ -72,6 +73,7 @@ if sys.version_info < (3, 11):
 
 import argparse
 import base64
+import bisect
 import copy as copy_module
 import difflib
 import fnmatch
@@ -92,6 +94,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import time
 import types
 import tomllib
@@ -11457,6 +11460,1739 @@ def cmd_init(args):
               "index that others run; `cargo-rattle search NAME` says more)" % name, file=sys.stderr)
 
 
+# --- try: how much of a Rust project builds with Rattle -------------------------------------------
+#
+# `try FOLDER` reads a Cargo project, copies its crates into target/rattle-try, and asks the compiler to
+# build the copy in the Rust dialect (`.rs` files), as far as it goes. When the compiler refuses an item,
+# the copy loses that item (its text becomes blanks, so every line keeps its number) and the compiler is
+# asked again, so that an error in one place does not hide the ones behind it. The items that were set
+# aside are the answer: grouped by cause, counted, with one place of each. Nothing of the project is
+# changed or run (no build.rs, no macro of another crate), and nothing is fetched. A function "builds"
+# when the compiler made code for it, in the copy without the set-aside items: it is not proved, not run,
+# and not known to do what rustc's build does.
+
+_TRY_MOST_FILES = 20000
+_TRY_MOST_COPY_BYTES = 256 << 20
+_TRY_MOST_FILE_BYTES = 16 << 20
+_TRY_MOST_ROUNDS = 60
+_TRY_SKIP_DIRS = frozenset(["target", "node_modules", "__pycache__"])
+_TRY_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_.]*|::|\S")
+_TRY_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_TRY_HEAD = re.compile(r"^error(?:\[([^\]]+)\])?: (.*)$")
+_TRY_ARROW = re.compile(r"^\s*--> (.+):(\d+):(\d+)\s*$")
+_TRY_ATTR = re.compile(r"#!?\[\s*([A-Za-z_][A-Za-z0-9_:]*)\s*(?:\((.*)\))?\s*(?:=.*)?\]\Z", re.S)
+_TRY_QUOTED = re.compile(r"`([^`]*)`")
+_TRY_INTS = frozenset("u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize".split())
+# crates whose macros run inside rustc: Rattle cannot run them
+_TRY_MACRO_CRATES = frozenset("""serde_derive thiserror thiserror_impl derive_more async_trait tokio_macros clap_derive
+    proc_macro2 syn quote paste strum_macros num_derive derive_builder pin_project_lite_macros
+    proc_macro_error pyo3_macros wasm_bindgen_macro""".split())
+_TRY_STD_ROOTS = ("std", "core", "alloc")
+
+
+class _TryAttr:
+    def __init__(self, lo, hi, inner, first, last):
+        self.lo, self.hi, self.inner, self.first, self.last = lo, hi, inner, first, last
+
+
+class _TryItem:
+    """An item of a file: its text is [lo, hi) of the original, with its attributes."""
+
+    def __init__(self, kind, name, lo, hi, first, last):
+        self.kind, self.name, self.lo, self.hi = kind, name, lo, hi
+        self.first, self.last = first, last  # token indices [first, last)
+        self.attrs, self.children = [], []
+        self.has_body = False
+        self.inline = False
+        self.kw = first  # the token of the item's keyword
+        self.sig = (lo, lo)  # the text from the item's own first word to its body
+        self.body_first = None  # index of the token that opens a body, for a function
+
+
+class _TryParser:
+    """The items of one Rust file, found from its tokens, with the text of comments and strings blanked.
+    It does not look into a function's body, and it does not understand types: it knows where an
+    item starts and ends, which is all that setting one aside needs."""
+
+    def __init__(self, text):
+        self.text = text
+        self.blank = _blank(text)
+        self.toks = [(m.group(), m.start(), m.end()) for m in _TRY_TOKEN.finditer(self.blank)]
+        self.starts = [t[1] for t in self.toks]
+        self.n = len(self.toks)
+        self.items = self.parse(0, self.n)
+
+    def close(self, i):
+        """The index after the group that opens at token i."""
+        pairs = {"(": ")", "[": "]", "{": "}"}
+        stack = [pairs[self.toks[i][0]]]
+        i += 1
+        while i < self.n and stack:
+            t = self.toks[i][0]
+            if t in pairs:
+                stack.append(pairs[t])
+            elif t == stack[-1]:
+                stack.pop()
+            i += 1
+        return i
+
+    def skip(self, j, stop):
+        """The index after an item whose body or semicolon comes next."""
+        toks = self.toks
+        while j < stop:
+            t = toks[j][0]
+            if t == ";":
+                return j + 1
+            if t in ("(", "["):
+                j = self.close(j)
+                continue
+            if t == "{":
+                j = self.close(j)
+                if j < stop and toks[j][0] == ";":
+                    j += 1
+                return j
+            if t == "}":
+                return j
+            j += 1
+        return j
+
+    def token_at(self, offset):
+        """The index of the token that holds `offset`, or the one before it."""
+        k = bisect.bisect_right(self.starts, offset) - 1
+        return max(k, 0) if self.n else None
+
+    def parse(self, i, stop):
+        toks, out = self.toks, []
+        while i < stop:
+            t = toks[i][0]
+            if t == "#" and i + 2 < stop and toks[i + 1][0] == "!" and toks[i + 2][0] == "[":
+                e = self.close(i + 2)
+                item = _TryItem("attr", None, toks[i][1], toks[e - 1][2], i, e)
+                item.attrs.append(_TryAttr(toks[i][1], toks[e - 1][2], True, i, e))
+                out.append(item)
+                i = e
+                continue
+            first, attrs = i, []
+            while i < stop and toks[i][0] == "#" and i + 1 < stop and toks[i + 1][0] == "[":
+                e = self.close(i + 1)
+                attrs.append(_TryAttr(toks[i][1], toks[e - 1][2], False, i, e))
+                i = e
+            if i >= stop:
+                break
+            k = i
+            if toks[k][0] == "pub":
+                k += 1
+                if k < stop and toks[k][0] == "(":
+                    k = self.close(k)
+            word_at = k
+            sig_at = i
+            while k < stop:
+                w = toks[k][0]
+                if w in ("default", "unsafe", "async", "safe", "auto"):
+                    k += 1
+                elif w == "const" and k + 1 < stop and toks[k + 1][0] in ("fn", "unsafe", "async", "extern", "safe", "default"):
+                    k += 1
+                elif w == "extern" and k + 1 < stop and toks[k + 1][0] != "crate":
+                    k += 1
+                    if k < stop and toks[k][0] == '"':
+                        k += 1
+                        while k < stop and toks[k][0] != '"':
+                            k += 1
+                        k += 1
+                else:
+                    break
+            word = toks[k][0] if k < stop else ""
+            name = toks[k + 1][0] if k + 1 < stop and _TRY_IDENT.match(toks[k + 1][0]) else None
+            kind, end, item = "other", None, None
+            kw = k
+            if word == "fn" and name:
+                kind = "fn"
+                j = k + 2
+                body = None
+                while j < stop:
+                    w = toks[j][0]
+                    if w in ("(", "["):
+                        j = self.close(j)
+                    elif w == ";":
+                        j += 1
+                        break
+                    elif w == "{":
+                        body = j
+                        j = self.close(j)
+                        break
+                    elif w == "}":
+                        break
+                    else:
+                        j += 1
+                end = j
+                item = _TryItem("fn", name, toks[first][1], toks[end - 1][2], first, end)
+                item.has_body = body is not None
+                item.body_first = body
+                item.sig = (toks[sig_at][1], toks[body][1] if body is not None else toks[end - 1][2])
+            elif word in ("struct", "enum", "type", "static") and name:
+                kind, end = word, self.skip(k + 2, stop)
+            elif word == "union" and name and k + 2 < stop and toks[k + 2][0] in ("{", "<", "where"):
+                kind, end = "union", self.skip(k + 2, stop)
+            elif word == "const" and k + 1 < stop:
+                kind, end = "const", self.skip(k + 1, stop)
+                name = name if name else "_"
+            elif word == "use":
+                kind, end = "use", self.skip(k + 1, stop)
+            elif word == "extern" and k + 1 < stop and toks[k + 1][0] == "crate":
+                name = toks[k + 2][0] if k + 2 < stop else None
+                kind, end = "extern-crate", self.skip(k + 2, stop)
+            elif word in ("mod", "trait", "impl"):
+                j = k + 1
+                while j < stop and toks[j][0] not in ("{", ";"):
+                    if toks[j][0] in ("(", "["):
+                        j = self.close(j)
+                    else:
+                        j += 1
+                kind = word
+                if j < stop and toks[j][0] == "{":
+                    end = self.close(j)
+                    children = self.parse(j + 1, max(end - 1, j + 1))
+                    item = _TryItem(kind, name if word != "impl" else None, toks[first][1], toks[end - 1][2], first, end)
+                    item.children = children
+                    item.inline = True
+                    item.attrs = attrs
+                    item.kw = kw
+                    item.sig = (toks[sig_at][1], toks[j][1])
+                    out.append(item)
+                    i = end
+                    continue
+                end = j + 1
+            elif word == "{" and k > word_at and toks[word_at][0] == "extern":
+                end = self.close(k)
+                kind = "extern-block"
+                item = _TryItem(kind, None, toks[first][1], toks[end - 1][2], first, end)
+                item.children = self.parse(k + 1, max(end - 1, k + 1))
+                item.attrs = attrs
+                item.kw = kw
+                out.append(item)
+                i = end
+                continue
+            elif word == "macro_rules" and k + 2 < stop and toks[k + 1][0] == "!":
+                name = toks[k + 2][0]
+                kind, end = "macro", self.skip(k + 3, stop)
+            elif _TRY_IDENT.match(word or "") and k + 1 < stop and toks[k + 1][0] == "!":
+                kind, name, end = "macro-call", word, self.skip(k + 2, stop)
+            else:
+                end = self.skip(k, stop)
+            if end is None or end <= first:
+                end = max(first + 1, k + 1)
+            if item is None:
+                item = _TryItem(kind, name, toks[first][1], toks[end - 1][2], first, end)
+                item.sig = (toks[min(sig_at, end - 1)][1], toks[end - 1][2])
+            item.attrs = attrs
+            item.kw = kw
+            out.append(item)
+            i = end
+        return out
+
+
+def _try_attr_parts(text, attr):
+    """(name, arguments) of an attribute, or (None, None)."""
+    m = _TRY_ATTR.match(text[attr.lo:attr.hi])
+    return (m.group(1), m.group(2)) if m else (None, None)
+
+
+def _try_cfg(text, holds):
+    """Whether the condition TEXT (what stands inside `cfg(..)`) holds, given the conditions in HOLDS."""
+    toks = re.findall(r'"[^"]*"|[A-Za-z_][A-Za-z0-9_]*|[(),=]', text)
+    pos = [0]
+
+    def predicate():
+        name = toks[pos[0]]
+        pos[0] += 1
+        if pos[0] < len(toks) and toks[pos[0]] == "(":
+            pos[0] += 1
+            values = []
+            while pos[0] < len(toks) and toks[pos[0]] != ")":
+                values.append(predicate())
+                if pos[0] < len(toks) and toks[pos[0]] == ",":
+                    pos[0] += 1
+            if pos[0] >= len(toks):
+                raise IndexError
+            pos[0] += 1
+            if name == "all":
+                return all(values)
+            if name == "any":
+                return any(values)
+            if name == "not":
+                return not values[0] if values else True
+            return False
+        if pos[0] < len(toks) and toks[pos[0]] == "=":
+            pos[0] += 1
+            value = toks[pos[0]].strip('"')
+            pos[0] += 1
+            return '%s="%s"' % (name, value) in holds
+        return name in holds
+
+    try:
+        return predicate()
+    except IndexError:
+        return False
+
+
+class _TryFile:
+    """One source file of a crate, as it was read: its text, its items, and where its children are."""
+
+    def __init__(self, path, rel, text, parser, child_dir):
+        self.path, self.rel, self.text, self.parser, self.child_dir = path, rel, text, parser, child_dir
+        self.line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
+        self.left_out = False
+
+    def offset(self, line, col, unit):
+        """The offset of line:col of a compiler message."""
+        if line < 1 or line > len(self.line_starts):
+            return None
+        start = self.line_starts[line - 1]
+        end = self.line_starts[line] if line < len(self.line_starts) else len(self.text)
+        if unit == "bytes":
+            prefix = self.text[start:end].encode("utf-8")[:max(col - 1, 0)]
+            return start + len(prefix.decode("utf-8", "ignore"))
+        return min(start + max(col - 1, 0), end)
+
+    def line_of(self, offset):
+        return bisect.bisect_right(self.line_starts, offset)
+
+
+class _TryFn:
+    """A function that the source writes out, in a file that is part of the crate."""
+
+    def __init__(self, item, file, owner, left_out):
+        self.item, self.file, self.owner, self.left_out = item, file, owner, left_out
+        self.line = file.line_of(item.sig[0])
+        self.is_test = False
+        self.name = item.name
+        self.signature = " ".join(file.text[item.sig[0]:item.sig[1]].split())
+
+    @property
+    def key(self):
+        return (self.file.rel, self.line, self.name)
+
+
+class _TryCrate:
+    """The files and functions of one crate target, followed from its root through `mod NAME;`."""
+
+    def __init__(self, workdir, root_rel, holds, notes):
+        self.workdir, self.holds, self.notes = Path(workdir), holds, notes
+        self.files, self.fns, self.defined, self.macros, self.left_out_fns = {}, [], set(), 0, 0
+        self.not_found = []
+        root = self.workdir / root_rel
+        self._read(root, True, False)
+
+    def _read(self, path, is_root, left_out, forced_dir=None):
+        rel = path.relative_to(self.workdir).as_posix()
+        if rel in self.files:
+            return
+        data = read_regular(path, _TRY_MOST_FILE_BYTES)
+        if data is None:
+            self.notes.append("%s could not be read" % rel)
+            return
+        text = data.decode("utf-8", "replace")
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        parser = _TryParser(text)
+        if forced_dir is not None:
+            child_dir = forced_dir
+        elif is_root or path.name == "mod.rs":
+            child_dir = path.parent
+        else:
+            child_dir = path.parent / path.stem
+        file = _TryFile(path, rel, text, parser, child_dir)
+        self.files[rel] = file
+        inner_off = any(it.kind == "attr" and self._off(file, it) for it in parser.items)
+        file.left_out = left_out or inner_off
+        self._walk(file, parser.items, "", left_out or inner_off, child_dir, False)
+
+    def _off(self, file, item):
+        """Whether an inner attribute `#![cfg(..)]` is false."""
+        name, args = _try_attr_parts(file.text, item.attrs[0])
+        return name == "cfg" and args is not None and not _try_cfg(args, self.holds)
+
+    def _walk(self, file, items, owner, out, child_dir, in_trait):
+        for item in items:
+            off, is_test = out, False
+            for attr in item.attrs:
+                name, args = _try_attr_parts(file.text, attr)
+                if name == "cfg" and args is not None and not _try_cfg(args, self.holds):
+                    off = True
+                if name in ("test", "bench"):
+                    is_test = True
+            if item.name and item.kind in ("struct", "enum", "union", "trait", "mod", "type", "const", "static", "fn", "macro") \
+                    and not off:
+                self.defined.add(item.name)
+            if item.kind == "macro":
+                self.macros += 1
+            if item.kind == "fn":
+                if item.has_body:
+                    fn = _TryFn(item, file, owner, off or is_test)
+                    fn.is_test = is_test
+                    self.fns.append(fn)
+                    if off or is_test:
+                        self.left_out_fns += 1
+            elif item.kind == "mod":
+                if item.inline:
+                    self._walk(file, item.children, owner + item.name + "::", off, child_dir / item.name, False)
+                else:
+                    self._module_file(file, item, off, child_dir)
+            elif item.kind in ("impl", "trait"):
+                label = " ".join(file.text[item.sig[0]:item.sig[1]].split())
+                self._walk(file, item.children, label + " :: ", off, child_dir, item.kind == "trait")
+            elif item.kind == "extern-block":
+                pass
+
+    def _module_file(self, file, item, off, child_dir):
+        name = item.name
+        moved = None
+        for attr in item.attrs:
+            n, args = _try_attr_parts(file.text, attr)
+            if n == "path":
+                m = re.search(r'=\s*"([^"]*)"', file.text[attr.lo:attr.hi])
+                if m:
+                    moved = m.group(1)
+            elif n == "cfg_attr" and args is not None:
+                cond, _, rest = args.partition(",")
+                m = re.search(r'\bpath\s*=\s*"([^"]*)"', rest)
+                if m and _try_cfg(cond, self.holds):
+                    moved = m.group(1)
+        found = []
+        if moved is not None:
+            if moved and not moved.startswith("/") and ".." not in moved.split("/") and "\\" not in moved:
+                found = [file.path.parent / moved]
+        else:
+            found = [child_dir / (name + ".rs"), child_dir / name / "mod.rs"]
+        found = [p for p in found if p.is_file() and not is_link(p)]
+        if len(found) > 1:
+            self.notes.append("`mod %s;` in %s has two files, which the compiler refuses" % (name, file.rel))
+        if not found:
+            if not off:
+                self.not_found.append((file.rel, name))
+            return
+        forced = found[0].parent if moved is not None else None
+        self._read(found[0], False, off, forced)
+
+
+def _try_read_manifest(path):
+    data = read_regular(path, MOST_FILE)
+    if data is None:
+        return None
+    try:
+        return tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+
+
+def _try_workspace_root(folder):
+    """(folder, table) of the nearest Cargo.toml above `folder` that has a [workspace], or None."""
+    for parent in list(Path(folder).parents)[:6]:
+        table = _try_read_manifest(parent / "Cargo.toml")
+        if table is not None and isinstance(table.get("workspace"), dict):
+            return parent, table
+    return None
+
+
+class _TryPackage:
+    """What Cargo.toml says about one package, as far as this command uses it."""
+
+    def __init__(self, folder, table, workspace=None, holds=()):
+        pkg = table.get("package") if isinstance(table.get("package"), dict) else {}
+        shared = (workspace[1].get("workspace", {}).get("package", {}) if workspace else {}) or {}
+        self.folder, self.table, self.holds = Path(folder), table, set(holds)
+
+        def field(name, default=None):
+            value = pkg.get(name, default)
+            if isinstance(value, dict) and value.get("workspace") is True:
+                value = shared.get(name, default)
+            return value
+
+        self.name = str(field("name", Path(folder).name))
+        self.version = str(field("version", "0.0.0"))
+        self.edition = str(field("edition", "2015"))
+        self.build_script = field("build")
+        self.has_build_script = bool(self.build_script) if isinstance(self.build_script, str) else \
+            (self.build_script is not False and (self.folder / "build.rs").is_file())
+        self.features = {k: [str(e) for e in v] for k, v in (table.get("features") or {}).items() if isinstance(v, list)}
+        shared_deps = (workspace[1].get("workspace", {}).get("dependencies", {}) if workspace else {}) or {}
+        self.deps = {}
+        sections = [("normal", table.get("dependencies"))]
+        for key, section in (table.get("target") or {}).items():
+            if isinstance(section, dict):
+                sections.append(("normal", section.get("dependencies"), key))
+        for kind, section, *where in sections:
+            if not isinstance(section, dict):
+                continue
+            if where and not self._target_applies(where[0]):
+                continue
+            for dep_name, spec in section.items():
+                self.deps[str(dep_name).replace("-", "_")] = self._dep(dep_name, spec, shared_deps)
+        self.dev_deps = sorted(str(n).replace("-", "_") for n in (table.get("dev-dependencies") or {}))
+        self.build_deps = sorted(str(n).replace("-", "_") for n in (table.get("build-dependencies") or {}))
+        lib = table.get("lib") if isinstance(table.get("lib"), dict) else {}
+        self.proc_macro = lib.get("proc-macro") is True or lib.get("proc_macro") is True
+        lib_path = lib.get("path") or "src/lib.rs"
+        self.lib = None
+        if (self.folder / lib_path).is_file() or self.proc_macro:
+            self.lib = {"name": str(lib.get("name") or self.name).replace("-", "_"), "path": lib_path}
+        self.bins = []
+        seen = set()
+        for entry in table.get("bin") or []:
+            if isinstance(entry, dict) and entry.get("name"):
+                bin_name = str(entry["name"])
+                path = entry.get("path") or ("src/main.rs" if bin_name == self.name else "src/bin/%s.rs" % bin_name)
+                if (self.folder / path).is_file() and path not in seen:
+                    seen.add(path)
+                    self.bins.append({"name": bin_name.replace("-", "_"), "path": path})
+        if (self.folder / "src/main.rs").is_file() and "src/main.rs" not in seen:
+            seen.add("src/main.rs")
+            self.bins.append({"name": self.name.replace("-", "_"), "path": "src/main.rs"})
+        bin_dir = self.folder / "src" / "bin"
+        if bin_dir.is_dir() and not is_link(bin_dir):
+            for entry in sorted(os.listdir(bin_dir)):
+                path = "src/bin/" + entry
+                if entry.endswith(".rs") and path not in seen and (bin_dir / entry).is_file():
+                    seen.add(path)
+                    self.bins.append({"name": entry[:-3].replace("-", "_"), "path": path})
+                elif (bin_dir / entry / "main.rs").is_file() and path + "/main.rs" not in seen:
+                    seen.add(path + "/main.rs")
+                    self.bins.append({"name": entry.replace("-", "_"), "path": path + "/main.rs"})
+
+    def _target_applies(self, key):
+        m = re.fullmatch(r"cfg\((.*)\)", key.strip(), re.S)
+        if m:
+            return _try_cfg(m.group(1), self.holds)
+        return "windows" not in key if not IS_WINDOWS else "windows" in key
+
+    @staticmethod
+    def _dep(name, spec, shared):
+        info = {"package": str(name), "optional": False, "path": None, "git": None, "version": None}
+        if isinstance(spec, dict) and spec.get("workspace") is True:
+            base = shared.get(name)
+            merged = dict(base) if isinstance(base, dict) else ({"version": base} if isinstance(base, str) else {})
+            merged["optional"] = spec.get("optional", merged.get("optional", False))
+            spec = merged
+        if isinstance(spec, str):
+            info["version"] = spec
+        elif isinstance(spec, dict):
+            info["optional"] = spec.get("optional") is True
+            info["path"] = spec.get("path") if isinstance(spec.get("path"), str) else None
+            info["git"] = spec.get("git") if isinstance(spec.get("git"), str) else None
+            info["version"] = spec.get("version") if isinstance(spec.get("version"), str) else None
+            if isinstance(spec.get("package"), str):
+                info["package"] = spec["package"]
+        return info
+
+    def selected(self, wanted, no_default, all_features):
+        """(features that are on, dependencies that are in use), as Cargo would choose them."""
+        optional = {n for n, d in self.deps.items() if d["optional"]}
+        dep_syntax = {e[4:].replace("-", "_") for entries in self.features.values() for e in entries if e.startswith("dep:")}
+        implicit = optional - dep_syntax
+        names = set(self.features) | implicit
+        start = list(wanted)
+        if all_features:
+            start += sorted(names)
+        elif "default" in self.features and not no_default:
+            start.append("default")
+        on, active, unknown = set(), {n for n in self.deps if n not in optional}, []
+        stack = list(start)
+        while stack:
+            f = stack.pop()
+            if f in on:
+                continue
+            if f not in names:
+                unknown.append(f)
+                continue
+            on.add(f)
+            if f in implicit:
+                active.add(f)
+            for entry in self.features.get(f, []):
+                if entry.startswith("dep:"):
+                    active.add(entry[4:].replace("-", "_"))
+                elif "/" in entry:
+                    dep, _, _sub = entry.partition("/")
+                    weak = dep.endswith("?")
+                    dep = dep.rstrip("?").replace("-", "_")
+                    if not weak and dep in optional:
+                        active.add(dep)
+                        if dep in implicit:
+                            on.add(dep)
+                else:
+                    stack.append(entry)
+        return on, active, unknown
+
+
+
+class _TryRefusal(Exception):
+    pass
+
+
+class _TryEnv:
+    """What one run of `try` shares: the compiler, the options, the folder of copies, the clock."""
+
+    def __init__(self, compiler, args, work, workspace):
+        self.compiler, self.args, self.work, self.workspace = compiler, args, Path(work), workspace
+        self.rounds = max(1, min(int(getattr(args, "rounds", None) or 40), _TRY_MOST_ROUNDS))
+        self.verbose = bool(getattr(args, "verbose", False))
+        self.col_unit = "chars"
+        limit = getattr(args, "time_limit", None) or 900
+        self.deadline = time.monotonic() + limit
+        self.compiles = 0
+        self.packages = {}  # folder -> _TryPackageRun, the packages of this run (a path dependency is one)
+        self.order = []
+        self.holds_cache = {}
+        self.wanted = [f for text in (getattr(args, "features", None) or []) for f in re.split(r"[\s,]+", text) if f]
+        self.no_default = bool(getattr(args, "no_default_features", False))
+        self.all_features = bool(getattr(args, "all_features", False))
+
+    def run(self, command, cwd):
+        """(status, text) of one compiler step. A step that dies or takes too long is a failure that says so."""
+        self.compiles += 1
+        if self.verbose:
+            print("     Running `%s`" % " ".join(command), file=sys.stderr)
+        try:
+            status, out, err = run_compiler(command, cwd)
+        except SystemExit as e:
+            return 101, "error: %s\n" % (e.code if isinstance(e.code, str) else "the compiler did not finish")
+        return status, out + "\n" + err
+
+    def holds(self, crate, features):
+        key = (crate, tuple(features))
+        if key not in self.holds_cache:
+            command = [str(self.compiler.exe), "--print", "cfg", "--crate-name", crate]
+            for f in features:
+                command += ["--feature", "%s/%s" % (crate, f)]
+            holds = set()
+            try:
+                status, text = self.run(command, self.work)
+            except Exception:  # a compiler that does not know --print cfg: assume the usual
+                status, text = 1, ""
+            if status == 0:
+                holds = {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("error")}
+            if not holds:
+                holds = {"unix", "debug_assertions", 'target_os="linux"', 'target_arch="x86_64"',
+                         'target_pointer_width="64"', 'target_endian="little"', 'target_family="unix"'}
+                if IS_WINDOWS:
+                    holds = {"windows", "debug_assertions", 'target_os="windows"', 'target_arch="x86_64"',
+                             'target_pointer_width="64"', 'target_endian="little"', 'target_family="windows"'}
+            holds |= {'feature="%s"' % f for f in features}
+            self.holds_cache[key] = holds
+        return self.holds_cache[key]
+
+
+def _try_parse_errors(text):
+    """The errors in a compiler's output: dicts with a message, a code and, when there is one, a place."""
+    errors, cur = [], None
+    for line in text.splitlines():
+        m = _TRY_HEAD.match(line)
+        if m:
+            cur = {"code": m.group(1), "message": m.group(2).strip(), "path": None, "line": 0, "col": 0}
+            errors.append(cur)
+            continue
+        if cur is not None and cur["path"] is None:
+            a = _TRY_ARROW.match(line)
+            if a:
+                cur.update(path=a.group(1).replace("\\", "/"), line=int(a.group(2)), col=int(a.group(3)))
+    return errors
+
+
+class _TryTarget:
+    """One crate to build: the library or a program of a package, in a copy that loses what is refused."""
+
+    def __init__(self, run, kind, name, root, workdir):
+        self.run, self.kind, self.name, self.root, self.workdir = run, kind, name, root, Path(workdir)
+        self.crate = None
+        self.phase = None  # the last step that passed: None, "interface", "bodies" or "object"
+        self.complete = False
+        self.removals = []
+        self.rounds = 0
+        self.stopped = None  # why peeling ended before the build was clean
+        self.unplaced = []
+        self.edits = {}
+        self.removed_names = {}
+        self.removed_methods = {}
+        self.removed_traits = {}
+        self.cfg_off = []  # items that the parser refused and `cfg` leaves out anyway
+        self.outputs = None
+        self.skipped = None  # why it was not tried
+
+    @property
+    def out_rel(self):
+        return ".try-out"
+
+
+def _try_chain(items, off):
+    """The items that hold `off`, outermost first."""
+    chain = []
+    while True:
+        for item in items:
+            if item.lo <= off < item.hi:
+                chain.append(item)
+                items = item.children
+                break
+        else:
+            return chain
+
+
+def _try_blank_ranges(text, ranges):
+    out, last = [], 0
+    for lo, hi in sorted(ranges):
+        if lo < last:
+            lo = last
+        if hi <= lo:
+            continue
+        out.append(text[last:lo])
+        out.append("".join(c if c in "\r\n" else " " for c in text[lo:hi]))
+        last = hi
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _try_inside(ranges, lo, hi):
+    return any(a <= lo and hi <= b for a, b in ranges)
+
+
+def _try_off(file, chain, holds):
+    """Whether `cfg` leaves out the item at the end of CHAIN (or the whole file)."""
+    if file.left_out:
+        return True
+    for item in chain:
+        for attr in item.attrs:
+            name, args = _try_attr_parts(file.text, attr)
+            if name == "cfg" and args is not None and not _try_cfg(args, holds):
+                return True
+    return False
+
+
+def _try_use_leaf(toks, first, last, k):
+    """Token indices [a, b) of the part of a `use` group that holds token k, or None when k is not in a group."""
+    depth, j = 0, k - 1
+    while j > first:
+        t = toks[j][0]
+        if t == "}":
+            depth += 1
+        elif t == "{":
+            if depth == 0:
+                break
+            depth -= 1
+        elif t == "," and depth == 0:
+            break
+        j -= 1
+    if j <= first or toks[j][0] not in ("{", ","):
+        return None
+    a = j + 1
+    depth, j = 0, k
+    while j < last:
+        t = toks[j][0]
+        if t == "{":
+            depth += 1
+        elif t == "}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif t == "," and depth == 0:
+            break
+        j += 1
+    return a, j
+
+
+def _try_plan(file, item, off, k):
+    """How to set aside what an error at `off` is about: (what, [(lo, hi)]) or None."""
+    toks = file.parser.toks
+    for attr in item.attrs:
+        if attr.lo <= off < attr.hi:
+            name, args = _try_attr_parts(file.text, attr)
+            if name == "derive" and k is not None and attr.first <= k < attr.last:
+                p = next((j for j in range(attr.first, attr.last) if toks[j][0] == "("), None)
+                if p is not None:
+                    elements, a, depth = [], p + 1, 0
+                    for j in range(p + 1, attr.last):
+                        t = toks[j][0]
+                        if t in "([{":
+                            depth += 1
+                        elif t in ")]}":
+                            if depth == 0:
+                                elements.append((a, j))
+                                break
+                            depth -= 1
+                        elif t == "," and depth == 0:
+                            elements.append((a, j))
+                            a = j + 1
+                    elements = [e for e in elements if e[1] > e[0]]
+                    if len(elements) > 1:
+                        for n, (a, b) in enumerate(elements):
+                            if a <= k < b:
+                                lo, hi = toks[a][1], toks[b - 1][2]
+                                if n + 1 < len(elements):
+                                    hi = toks[b][2]  # the comma that follows
+                                else:
+                                    lo = toks[a - 1][1]  # the comma before
+                                return "derive", [(lo, hi)]
+            return "attribute", [(attr.lo, attr.hi)]
+    if item.kind == "use" and k is not None:
+        leaf = _try_use_leaf(toks, item.kw, item.last, k)
+        if leaf is not None:
+            a, b = leaf
+            lo, hi = toks[a][1], toks[b - 1][2]
+            if b < item.last and toks[b][0] == ",":
+                hi = toks[b][2]
+            elif a - 1 > item.first and toks[a - 1][0] == ",":
+                lo = toks[a - 1][1]
+            return "use-part", [(lo, hi)]
+    return item.kind, [(item.lo, item.hi)]
+
+
+def _try_use_path(toks, first, k):
+    """The path that a `use` spells up to token k, as a list of names."""
+    stack, cur, skip_alias = [[]], [], False
+    for j in range(first + 1, k + 1):
+        t = toks[j][0]
+        if t == "::":
+            continue
+        if t == "{":
+            stack.append(stack[-1] + cur)
+            cur = []
+        elif t == ",":
+            cur = []
+        elif t == "}":
+            if len(stack) > 1:
+                stack.pop()
+            cur = []
+        elif t == "as":
+            skip_alias = True
+        elif _TRY_IDENT.match(t):
+            if skip_alias:
+                skip_alias = False
+            else:
+                cur.append(t)
+    return stack[-1] + cur
+
+
+def _try_path_left(toks, k):
+    path = [toks[k][0]]
+    j = k - 1
+    while j >= 1 and toks[j][0] == "::" and _TRY_IDENT.match(toks[j - 1][0]):
+        path.insert(0, toks[j - 1][0])
+        j -= 2
+    return path
+
+
+def _try_normal(message):
+    return _TRY_QUOTED.sub("`_`", message)
+
+
+_TRY_HINTS = {
+    "union": "Rattle has no unions yet. An enum or a struct with the fields you need does the same job; for bytes "
+             "that are read as another type, `from_ne_bytes` and `to_ne_bytes` often can.",
+    "dependency": "Rattle has no crates.io. Copy the part of `{0}` that you use into your project (mind its licence), "
+                  "or run `cargo rattle try` on `{0}`'s own source to see how much of it builds. A package of "
+                  "Rattle's own is found with `cargo rattle search {0}`.",
+    "macro-crate": "`{0}` is a crate of macros. Its macros run inside rustc, and Rattle can't run them: write out "
+                   "what the macro writes, or leave the part that needs it out.",
+    "library": "`{0}` is not in Rattle's library yet. Use another way to do it, or open an issue that names this "
+               "path.",
+    "arch": "`{0}` holds CPU intrinsics, which Rattle's library does not have. If the crate has a portable version "
+            "behind a feature, build that one (`--no-default-features`, or leave the feature that asks for SIMD off).",
+    "method": "`{0}` is not in Rattle's library, or the trait that has it is not in scope there. Look at the place, "
+              "and at the methods that Rattle's `{1}` does have.",
+    "attribute": "`#[{0}]` is not an attribute that Rattle knows. Remove it; if it was for a tool (a linter, a "
+                 "formatter, a derive of another crate), the code works without it.",
+    "feature": "`#![feature(..)]` asks for a nightly compiler, and Rattle reads none of those. Remove it, and the "
+               "code that needs it.",
+    "syntax": "Rattle's parser does not read this yet. Rewrite it in the plainer way, or leave it out of the part "
+              "that you port.",
+    "specialization": "`default fn` is specialization, which only nightly Rust has. Use two traits, or a plain "
+                      "method.",
+    "types": "The type checker reads this differently from rustc. Look at the place: often a cast or a "
+             "conversion that Rust allows and Rattle spells another way.",
+    "size": "Rattle does not take a pointer to a slice or a string (a value with no size) as a plain pointer. Keep "
+            "the reference as a reference, and don't cast it through a raw pointer.",
+    "borrow": "Rattle's borrow checker refuses this. Read the message; where rustc accepts it too, tell us.",
+    "own-lib": "The library of this package is set out above and does not build whole, so its programs can't use "
+               "it yet. Fix its causes first.",
+    "other": "Read the message at the place; it says what the compiler wants.",
+    "crate-name": "Name the crate in `Cargo.toml` as a dependency, and note that Rattle has no crates.io.",
+}
+
+
+_TRY_MESSAGES = (
+    (r"delete this override", "final-override",
+     "overrides a method that the library's trait keeps `final` (such as `Clone::clone_from`)",
+     "Delete the override: the default method does the same job. If yours is faster, move its body into a "
+     "function of its own and call that."),
+    (r"this type or trait has no member", "no-member",
+     "names an associated function or constant that the type or trait lacks in Rattle",
+     "Look at the trait: the member may come from a specialization, from a `cfg`, or from a library trait that "
+     "Rattle has in another shape."),
+    (r"a constant can't depend on a generic parameter", "generic-constant",
+     "a constant that depends on a generic parameter (such as `MaybeUninit::<T>::uninit()` in a `const`)",
+     "Make it a function or an associated function instead of a `const`."),
+    (r"a borrowed value doesn't live long enough", "borrow-short",
+     "a borrow that Rattle's borrow checker finds too short",
+     "Read the place: rustc may accept it through a lifetime that it infers, and Rattle wants it spelled out."),
+    (r"a supertrait, or the bound of an associated type, needs an impl", "supertrait-bound",
+     "a supertrait or an associated type's bound that no impl meets",
+     "The impl it needs may be one that Rattle's library does not have, or one of yours that is set aside above."),
+    (r"an associated type of this trait isn't given", "assoc-type-missing",
+     "an impl that leaves out an associated type that Rattle's trait asks for",
+     "Add the associated type to the impl; the library's trait may have one that Rust's does not."),
+    (r"this impl lacks", "impl-lacks", "an impl that lacks a method of its trait",
+     "Add the method; the library's trait may ask for one that Rust's does not."),
+)
+
+
+def _try_classify(run, tgt, err, file, item, k):
+    """(key, kind, title, hint, knock_on_of) for one error. `knock_on_of` is the key of the cause that set
+    aside the thing that this error names, or None."""
+    msg, code = err["message"], err["code"]
+    toks = file.parser.toks if file is not None else []
+    tok = toks[k][0] if (k is not None and k < len(toks)) else ""
+    m = re.match(r"`(.+)` has no method `([^`]+)`", msg)
+    if m and m.group(2) in tgt.removed_methods:
+        return None, None, None, None, tgt.removed_methods[m.group(2)]
+    m = re.search(r"(?:needs an impl of|doesn't implement) `([A-Za-z_][A-Za-z0-9_]*)", msg)
+    if m and m.group(1) in tgt.removed_traits:
+        return None, None, None, None, tgt.removed_traits[m.group(1)]
+    m = re.match(r"no macro named `([^`]+)` is in scope", msg)
+    if m:
+        name = m.group(1)
+        if name in tgt.removed_names:
+            return None, None, None, None, tgt.removed_names[name]
+        path = _try_path_left(toks, k) if k is not None else [name]
+        root = path[0] if len(path) > 1 else name
+        if root in _TRY_MACRO_CRATES or root in tgt.run.deps_in_code or len(path) > 1:
+            return "dependency:" + root, "dependency", "depends on the crate `%s`" % root, \
+                (_TRY_HINTS["macro-crate"] if root in _TRY_MACRO_CRATES else _TRY_HINTS["dependency"]).format(root), None
+        return "macro:" + name, "name", "a macro that is not found (`%s!`)" % name, \
+            "The macro `%s!` is not defined where it is used: it may come from another crate, or from a file that " \
+            "was not read." % name, None
+    m = re.match(r"this impl lacks `([^`]+)`", msg)
+    if m and m.group(1).rpartition("::")[2] in tgt.removed_methods:
+        return None, None, None, None, tgt.removed_methods[m.group(1).rpartition("::")[2]]
+    names = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", " ".join(_TRY_QUOTED.findall(msg))))
+    if tok and _TRY_IDENT.match(tok):
+        names.add(tok)
+    for n in sorted(names):
+        if n in tgt.removed_names:
+            return None, None, None, None, tgt.removed_names[n]
+    if re.match(r"unions aren't supported", msg):
+        return "union", "unsupported", "a union (not supported)", _TRY_HINTS["union"], None
+    m = re.match(r"nothing named `([^`]+)` is in scope", msg)
+    if m:
+        name = m.group(1)
+        if item is not None and item.kind == "use" and k is not None:
+            path = _try_use_path(toks, item.kw, k)
+        elif item is not None and item.kind == "extern-crate":
+            path = [name]
+        elif k is not None:
+            path = _try_path_left(toks, k)
+        else:
+            path = [name]
+        path = [p for p in path if p]
+        if path[:1] == ["crate"] or path[:1] == ["self"] or path[:1] == ["super"]:
+            return ("name:" + name, "name", "a name that is not found", _TRY_HINTS["other"], None)
+        root = path[0] if path else name
+        if root in _TRY_STD_ROOTS and len(path) > 1:
+            text = "::".join(path)
+            if len(path) >= 2 and path[1] in ("arch", "simd"):
+                return "library:" + "::".join(path[:2]), "library", "uses `%s`" % "::".join(path[:2]), \
+                    _TRY_HINTS["arch"].format("::".join(path[:2])), None
+            return "library:" + text, "library", "uses `%s`" % text, _TRY_HINTS["library"].format(text), None
+        own = tgt.run.own_libs.get(root)
+        if own is not None:
+            return "own-lib:" + root, "own-lib", "needs the library `%s` of this package" % root, \
+                _TRY_HINTS["own-lib"], None
+        if root in tgt.run.deps_in_code or (root not in tgt.crate.defined and (
+                (item is not None and item.kind in ("use", "extern-crate")) or
+                (len(path) > 1 and path[0] == root))):
+            if root in _TRY_MACRO_CRATES:
+                return "dependency:" + root, "dependency", "depends on `%s` (macros of another crate)" % root, \
+                    _TRY_HINTS["macro-crate"].format(root), None
+            return "dependency:" + root, "dependency", "depends on the crate `%s`" % root, \
+                _TRY_HINTS["dependency"].format(root), None
+        return "name:" + name, "name", "a name that is not found", _TRY_HINTS["other"], None
+    if re.match(r"unknown attribute", msg):
+        name = tok or "?"
+        if name == "feature":
+            return "feature", "attribute", "`#![feature(..)]` (nightly Rust)", _TRY_HINTS["feature"], None
+        if name in tgt.run.deps_in_code or name in _TRY_MACRO_CRATES:
+            return "dependency:" + name, "dependency", "depends on the crate `%s`" % name, \
+                _TRY_HINTS["dependency"].format(name), None
+        return "attribute:" + name, "attribute", "the attribute `#[%s]`" % name, _TRY_HINTS["attribute"].format(name), None
+    m = re.match(r"`(.+)` has no method `([^`]+)`", msg)
+    if m:
+        ty = re.sub(r"<.*", "", m.group(1)).strip("&* ")
+        return "method:%s::%s" % (ty, m.group(2)), "library", "uses `%s::%s`" % (ty, m.group(2)), \
+            _TRY_HINTS["method"].format("%s::%s" % (ty, m.group(2)), ty), None
+    if re.match(r"expected `.*`, found `.*`$", msg):
+        return "types", "types", "types that the checker reads differently", _TRY_HINTS["types"], None
+    if re.match(r"this has no size", msg):
+        return "size", "types", "a pointer to a value with no size", _TRY_HINTS["size"], None
+    if code and code.startswith("borrow"):
+        return "borrow:" + code, "borrow", "the borrow checker refuses (%s)" % code, _TRY_HINTS["borrow"], None
+    if re.match(r"expected (another token|an item|a pattern|an expression|a type|a statement|an identifier)", msg) \
+            or re.match(r"(unexpected|unclosed|missing)", msg):
+        if tok == "default":
+            return "syntax:default", "syntax", "`default fn` (specialization, nightly Rust)", \
+                _TRY_HINTS["specialization"], None
+        return "syntax:%s:%s" % (tok, _try_normal(msg)), "syntax", \
+            "syntax that Rattle's parser does not read (`%s`)" % (tok or msg), _TRY_HINTS["syntax"], None
+    for pattern, key, title, hint in _TRY_MESSAGES:
+        if re.match(pattern, msg):
+            return key, "other", title, hint, None
+    norm = _try_normal(msg)
+    if msg.startswith("not supported yet"):
+        return "message:" + norm[:160], "unsupported", msg if len(msg) < 110 else msg[:107] + "...", \
+            "Rattle does not support this yet. Rewrite the place in another way, or leave the item out.", None
+    short = re.split(r"(?<=[a-z`])[.:] ", norm)[0]
+    return "message:" + norm[:160], "other", short if len(short) < 80 else short[:77] + "...", _TRY_HINTS["other"], None
+
+
+def _try_snippet(file, lo):
+    line = file.text[file.line_starts[file.line_of(lo) - 1]:].split("\n", 1)[0].strip()
+    return line if len(line) <= 100 else line[:97] + "..."
+
+
+class _TryCause:
+    def __init__(self, key, kind, title, hint):
+        self.key, self.kind, self.title, self.hint = key, kind, title, hint
+        self.message = None
+        self.sites, self.knock_ons, self.errors, self.places, self.fns = 0, 0, 0, [], set()
+
+
+def _try_compile(run, tgt):
+    """Run the steps in the copy until one fails: (phase that passed last, errors of the one that failed)."""
+    env, comp = run.env, run.env.compiler
+    exe = str(comp.exe)
+    libs = comp.libraries()
+    std = comp.std
+    common = ["--library-crates", ",".join(libs), "--crate-name", tgt.name]
+    if comp.windows:
+        common += ["--target", comp.target]
+    flags = []
+    for f in run.features:
+        flags += ["--feature", "%s/%s" % (tgt.name, f)]
+    if run.edition in ("2015", "2018", "2021"):
+        flags += ["--edition", "%s/%s" % (tgt.name, run.edition)]
+    interfaces = []
+    for lib in [l for l in _STD_NEEDED if l in libs]:
+        interfaces += ["--interface", str(std / (lib + ".rti")), "--codegen-interface", str(std / (lib + ".rtc"))]
+    below = run.libs_below(tgt)
+    for out in below:
+        interfaces += ["--interface", str(out["rti"]), "--codegen-interface", str(out["rtc"])]
+    out_dir = tgt.workdir / tgt.out_rel
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rti, rtc, rtb, rtg, rto = (".try-out/" + tgt.name + ext for ext in (".rti", ".rtc", ".rtb", ".rtg", ".rto"))
+    commands = [
+        ("interface", [exe, "interface"] + common + flags + ["--output", rti, "--codegen-output", rtc] + interfaces
+         + [tgt.root]),
+        ("bodies", [exe, "bodies"] + common + flags + ["--output", rtb, "--export-output", rtg] + interfaces + [tgt.root])]
+    if comp.windows:
+        commands.append(("object", [exe, "object", "--baseline"] + common + flags + ["--output", rto] + interfaces
+                         + [tgt.root]))
+    else:
+        exports = [str(std / (lib + ".rtg")) for lib in libs] + [str(o["rtg"]) for o in below]
+        commands.append(("object", [exe, "object"] + common + ["--output", rto, rtb] + exports))
+    passed = None
+    for phase, command in commands:
+        if time.monotonic() > env.deadline:
+            return passed, [{"code": None, "message": "the time limit ran out", "path": None, "line": 0, "col": 0}], True
+        status, text = env.run(command, tgt.workdir)
+        if status == 0:
+            passed = phase
+            continue
+        errors = _try_parse_errors(text)
+        if not errors:
+            first = next((l.strip() for l in text.splitlines() if l.strip()), "the step failed")
+            errors = [{"code": None, "message": first, "path": None, "line": 0, "col": 0}]
+        return passed, errors, False
+    tgt.outputs = {"rti": tgt.workdir / rti, "rtc": tgt.workdir / rtc, "rtg": tgt.workdir / rtg}
+    return passed, [], False
+
+
+def _try_peel(run, tgt):
+    """Build the copy, and set aside what the compiler refuses, until it builds or nothing more can be done."""
+    env = run.env
+    crate = tgt.crate
+    causes = run.causes
+    ranges = {}
+    for rnd in range(1, env.rounds + 1):
+        tgt.rounds = rnd
+        passed, errors, timed_out = _try_compile(run, tgt)
+        tgt.phase = passed
+        if not errors:
+            tgt.complete = True
+            tgt.stopped = None
+            return
+        if timed_out:
+            tgt.stopped = "the time limit ran out"
+            tgt.unplaced = errors
+            return
+        added, this_round, unplaced = 0, [], []
+        for err in errors:
+            rel = None
+            if err["path"]:
+                p = err["path"]
+                if os.path.isabs(p):
+                    try:
+                        p = Path(p).resolve().relative_to(tgt.workdir.resolve()).as_posix()
+                    except (ValueError, OSError):
+                        p = None
+                rel = p[2:] if p and p.startswith("./") else p
+            file = crate.files.get(rel) if rel else None
+            if file is None and rel and not os.path.isabs(rel) and ".." not in rel.split("/"):
+                cand = tgt.workdir / rel  # a file that the compiler read and the scan did not find
+                if cand.is_file() and not is_link(cand):
+                    crate._read(cand, False, False)
+                    file = crate.files.get(rel)
+            if file is None:
+                unplaced.append(err)
+                continue
+            off = file.offset(err["line"], err["col"], env.col_unit)
+            chain = _try_chain(file.parser.items, off) if off is not None else []
+            if not chain:
+                unplaced.append(err)
+                continue
+            item = chain[-1]
+            k = file.parser.token_at(off)
+            what, spans = _try_plan(file, item, off, k)
+            if _try_off(file, chain, crate.holds):
+                have = ranges.setdefault(rel, [])
+                if not all(_try_inside(have, lo, hi) for lo, hi in spans):
+                    have.extend(spans)
+                    this_round.append({"rel": rel})
+                    added += 1
+                    tgt.cfg_off.append({"file": rel, "line": file.line_of(off), "text": _try_snippet(file, off),
+                                        "message": err["message"]})
+                continue
+            key, kind, title, hint, knock = _try_classify(run, tgt, err, file, item, k)
+            have = ranges.setdefault(rel, [])
+            if all(_try_inside(have, lo, hi) for lo, hi in spans):
+                again = next((r for r in tgt.removals if r["rel"] == rel and r["lo"] <= spans[0][0] < r["hi"]), None)
+                if again is not None:
+                    again["errors"] += 1
+                    c = causes.get(again["cause"])
+                    if c is not None:
+                        c.errors += 1
+                else:
+                    unplaced.append(err)
+                continue
+            if knock is not None:
+                cause_key, root = knock, False
+            else:
+                cause_key, root = key, True
+                if key not in causes:
+                    causes[key] = _TryCause(key, kind, title, hint)
+            cause = causes[cause_key]
+            if cause.message is None:
+                cause.message = err["message"][:300]
+            _try_register(tgt, file, item, what, cause_key, k, chain)
+            removal = {"rel": rel, "lo": spans[0][0], "hi": spans[0][1], "what": what, "name": item.name,
+                       "cause": cause_key, "root": root, "round": rnd, "errors": 1, "line": file.line_of(off),
+                       "snippet": _try_snippet(file, off), "message": err["message"]}
+            tgt.removals.append(removal)
+            if env.verbose:
+                print("   round %d: set aside %s%s (%s:%d), cause %s: %s" % (
+                    rnd, what, " `%s`" % item.name if item.name else "", rel, removal["line"], cause_key,
+                    err["message"][:100]), file=sys.stderr)
+            have.extend(spans)
+            this_round.append(removal)
+            if root:
+                cause.sites += 1
+                if len(cause.places) < 5:
+                    cause.places.append((rel, removal["line"], removal["snippet"]))
+            else:
+                cause.knock_ons += 1
+            cause.errors += 1
+            added += 1
+        if added == 0:
+            tgt.unplaced = unplaced
+            tgt.stopped = "the compiler's message names no place that can be set aside"
+            return
+        tgt.unplaced = unplaced
+        for rel in {r["rel"] for r in this_round}:
+            file = crate.files[rel]
+            new_text = _try_blank_ranges(file.text, ranges[rel])
+            with open(file.path, "w", encoding="utf-8", newline="") as f:
+                f.write(new_text)
+    tgt.stopped = "%d rounds were not enough" % env.rounds
+
+
+def _try_leaves(toks, kw, last):
+    """The names that a `use` brings in: the last name of each path, or the one after `as`."""
+    names = []
+    for j in range(kw + 1, last):
+        t = toks[j][0]
+        if not _TRY_IDENT.match(t) or t in ("as", "self", "crate", "super"):
+            continue
+        nxt = toks[j + 1][0] if j + 1 < last else ";"
+        if nxt in ("::", "as"):
+            continue
+        names.append(t)
+    return names
+
+
+def _try_register(tgt, file, item, what, cause, k, chain):
+    """Remember the names that setting aside `item` takes out of the crate, so that the errors that they
+    cause later are told apart from errors of their own."""
+    names, methods, traits = tgt.removed_names, tgt.removed_methods, tgt.removed_traits
+    toks = file.parser.toks
+
+    def walk(it, inside):
+        if it.kind == "fn" and it.name:
+            (methods if inside else names).setdefault(it.name, cause)
+        elif it.kind in ("struct", "enum", "union", "trait", "mod", "type", "const", "static", "macro") and it.name:
+            names.setdefault(it.name, cause)
+        if it.kind == "use":
+            for n in _try_leaves(toks, it.kw, it.last):
+                names.setdefault(n, cause)
+        if it.kind == "impl":
+            t = _try_impl_trait(toks, it)
+            if t:
+                traits.setdefault(t, cause)
+        for child in it.children:
+            walk(child, it.kind in ("impl", "trait"))
+
+    if what == "use-part" and k is not None:
+        names.setdefault(toks[k][0], cause)
+    elif what in ("derive", "attribute"):
+        return
+    else:
+        walk(item, any(c.kind in ("impl", "trait") for c in chain[:-1]))
+
+
+def _try_impl_trait(toks, item):
+    """The name of the trait in `impl .. Trait for Type`, or None."""
+    j, stop = item.kw + 1, item.last
+    if j < stop and toks[j][0] == "<":
+        depth = 0
+        while j < stop:
+            depth += (toks[j][0] == "<") - (toks[j][0] == ">")
+            j += 1
+            if depth == 0:
+                break
+    last = None
+    while j < stop and toks[j][0] not in ("{", "for", "where"):
+        if _TRY_IDENT.match(toks[j][0]) and (j + 1 >= stop or toks[j + 1][0] != "::"):
+            if toks[j - 1][0] != "<" and toks[j - 1][0] != ",":
+                last = toks[j][0]
+        if toks[j][0] == "<":
+            break
+        j += 1
+    while j < stop and toks[j][0] not in ("{", "for"):
+        j += 1
+    return last if j < stop and toks[j][0] == "for" else None
+
+
+def _try_attribute(run, tgt):
+    """Which cause each function was lost to: {fn.key: cause key}, and the counts of what is left."""
+    lost = {}
+    for fn in tgt.crate.fns:
+        if fn.left_out:
+            continue
+        best = None
+        for r in tgt.removals:
+            if r["rel"] == fn.file.rel and r["lo"] <= fn.item.lo and fn.item.hi <= r["hi"]:
+                if best is None or r["round"] < best["round"]:
+                    best = r
+        if best is not None:
+            lost[fn.key] = best["cause"]
+    return lost
+
+
+class _TryPackageRun:
+    """One package, tried: its copies (one for each library or program), and what came of them."""
+
+    def __init__(self, env, pkg, slug, workspace):
+        self.env, self.pkg, self.slug, self.workspace = env, pkg, slug, workspace
+        self.causes = {}
+        self.targets = []
+        self.own_libs = {}  # the name that the code uses -> {"run": _TryPackageRun} for a library of this run
+        self.notes, self.walls = [], []
+        self.skipped = None
+        self.features, self.active = pkg.selected(env.wanted, env.no_default, env.all_features)[:2]
+        unknown = pkg.selected(env.wanted, env.no_default, env.all_features)[2]
+        for f in unknown:
+            self.notes.append("the feature `%s` is not in Cargo.toml, so it was not turned on" % f)
+        self.features = sorted(self.features)
+        self.edition = pkg.edition
+        self.deps_in_code = set(pkg.deps) | set(pkg.dev_deps) | set(pkg.build_deps)
+        self.path_failed = []
+
+    def lib_target(self):
+        return next((t for t in self.targets if t.kind == "lib"), None)
+
+    def output(self):
+        t = self.lib_target()
+        return t.outputs if (t is not None and t.complete) else None
+
+    def closure(self):
+        """The outputs of the libraries below this package, then its own, with those below coming first."""
+        seen, out = set(), []
+
+        def add(run):
+            for dep in run.own_libs.values():
+                add(dep["run"])
+            o = run.output()
+            if o is not None and id(run) not in seen:
+                seen.add(id(run))
+                out.append(o)
+
+        for dep in self.own_libs.values():
+            add(dep["run"])
+        return out
+
+    def libs_below(self, tgt):
+        out = self.closure()
+        own = self.lib_target()
+        if tgt.kind == "bin" and own is not None and own.complete and own.outputs is not None:
+            out = out + [own.outputs]
+        return out
+
+    def prepare(self):
+        pkg = self.pkg
+        if pkg.proc_macro:
+            self.skipped = "a proc macro: it runs inside rustc, and Rattle cannot run it"
+            self.walls.append("`%s` is a proc-macro crate. Its code runs inside the Rust compiler, and Rattle "
+                              "cannot run it, so it was not tried." % pkg.name)
+            return
+        if pkg.has_build_script:
+            self.walls.append("`%s` has a build script (build.rs). It is never run here, so what it writes (cfg "
+                              "flags, generated files, environment variables) is missing from the copy." % pkg.name)
+        entries = ([("lib", pkg.lib["name"], pkg.lib["path"])] if pkg.lib else []) + \
+                  [("bin", b["name"], b["path"]) for b in pkg.bins]
+        for kind, name, path in entries:
+            self.targets.append(_TryTarget(self, kind, name, path, self.env.work / ("%s-%s-%s" % (self.slug, kind, name))))
+        if not entries:
+            self.skipped = "it has no src/lib.rs and no program"
+
+    def copy_into(self, tgt):
+        """A copy of the package's folder, which the compiler reads and which loses what it refuses."""
+        dest = tgt.workdir
+        if dest.exists():
+            refuse_links(self.env.work, dest, "remove the link")
+            shutil.rmtree(dest, onerror=_make_writable)
+        dest.mkdir(parents=True)
+        files = size = 0
+        src = self.pkg.folder
+        for here, dirs, names in os.walk(src):
+            here_p = Path(here)
+            dirs[:] = sorted(d for d in dirs if d not in _TRY_SKIP_DIRS and not d.startswith(".")
+                             and not is_link(here_p / d) and (here_p / d) != self.env.work)
+            for name in sorted(names):
+                path = here_p / name
+                if is_link(path):
+                    continue
+                if files >= _TRY_MOST_FILES or size >= _TRY_MOST_COPY_BYTES:
+                    self.notes.append("the copy stopped at %d files: the rest of the folder is not read" % files)
+                    return
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > _TRY_MOST_FILE_BYTES:
+                    continue
+                target = dest / path.relative_to(src)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+                files += 1
+                size += info.st_size
+
+    def run(self):
+        self.prepare()
+        if self.skipped:
+            for t in self.targets:
+                t.skipped = self.skipped
+            return
+        for t in self.targets:
+            self.copy_into(t)
+            holds = self.env.holds(t.name, self.features)
+            t.crate = _TryCrate(t.workdir, t.root, holds, self.notes)
+            if not t.crate.files:
+                t.skipped = "its root file could not be read"
+                continue
+            _try_peel(self, t)
+
+
+def _try_open_package(folder, holds):
+    folder = Path(folder)
+    table = _try_read_manifest(folder / "Cargo.toml")
+    if table is None or not isinstance(table.get("package"), dict):
+        return None
+    return _TryPackage(folder, table, _try_workspace_root(folder), holds)
+
+
+def _try_prepare_package(env, pkg):
+    """The run for `pkg`, with the libraries it needs by path made first."""
+    key = os.path.normcase(str(pkg.folder.resolve()))
+    if key in env.packages:
+        return env.packages[key]
+    slug = "%02d-%s" % (len(env.packages) + 1, re.sub(r"[^A-Za-z0-9_-]", "_", pkg.name)[:40])
+    run = _TryPackageRun(env, pkg, slug, None)
+    env.packages[key] = run
+    for code_name, dep in sorted(pkg.deps.items()):
+        if dep["path"] is None or (dep["optional"] and code_name not in run.active):
+            continue
+        base = pkg.folder
+        folder = (base / dep["path"]).resolve()
+        other = _try_open_package(folder, run_holds(env)) if (folder / "Cargo.toml").is_file() else None
+        if other is None or other.lib is None or other.lib["name"] != code_name:
+            continue
+        sub = _try_prepare_package(env, other)
+        run.own_libs[code_name] = {"run": sub}
+    env.order.append(run)
+    return run
+
+
+def run_holds(env):
+    return env.holds("cargo", [])
+
+
+def _try_files_of(run):
+    """The `.rs` files of a package's folder that no crate reads, and the folders that are never read."""
+    left = {}
+    for name in ("tests", "benches", "examples"):
+        d = run.pkg.folder / name
+        if d.is_dir() and not is_link(d):
+            count = sum(1 for _, _, names in os.walk(d) for n in names if n.endswith(".rs"))
+            if count:
+                left[name] = count
+    return left
+
+
+def _try_function_states(run):
+    """{key: (state, cause key or None, fn)} for the functions of a package, over all its targets.
+    A state is "built", "set aside", "unknown" (the build did not end) or "left out"."""
+    states = {}
+    for t in run.targets:
+        if t.crate is None:
+            continue
+        lost = _try_attribute(run, t)
+        for fn in t.crate.fns:
+            if fn.left_out:
+                states.setdefault(fn.key, ("left out", None, fn))
+                continue
+            if fn.key in lost:
+                new = ("set aside", lost[fn.key], fn)
+            elif t.complete and t.phase == "object":
+                new = ("built", None, fn)
+            else:
+                new = ("unknown", None, fn)
+            old = states.get(fn.key)
+            rank = {"built": 3, "unknown": 2, "set aside": 1, "left out": 0}
+            if old is None or rank[new[0]] > rank[old[0]]:
+                states[fn.key] = new
+    return states
+
+
+def _try_prove_candidate(states):
+    """The function that is worth a proof first, among those that build: no generics, no `self`, only
+    integers, booleans and slices of integers go in, an integer or a boolean comes out, and no `unsafe`."""
+    best = None
+    scalar = _TRY_INTS | {"bool"}
+    for key, (state, _, fn) in states.items():
+        if state != "built" or " :: " in fn.owner:
+            continue
+        m = re.match(r"(pub(?:\([^)]*\))?\s+)?(const\s+)?fn\s+([A-Za-z_]\w*)\s*\((.*)\)\s*(?:->\s*(.+?))?\s*(?:where.*)?$",
+                     fn.signature)
+        if not m or "unsafe" in fn.signature or "extern" in fn.signature or "async" in fn.signature:
+            continue
+        params = [p.strip() for p in re.split(r",(?![^<\[(]*[>\])])", m.group(4)) if p.strip()]
+        kinds, ok = [], bool(params)
+        for p in params:
+            ty = re.sub(r"\s+", "", p.partition(":")[2])
+            if ty in scalar:
+                kinds.append("scalar")
+            elif re.fullmatch(r"&(mut)?\[(%s)\]" % "|".join(sorted(_TRY_INTS)), ty) or ty == "&str":
+                kinds.append("slice")
+            else:
+                ok = False
+        ret = re.sub(r"\s+", "", m.group(5) or "")
+        if not ok or not (ret in scalar or ret == "" or re.fullmatch(r"Option<(%s)>" % "|".join(sorted(_TRY_INTS)), ret)):
+            continue
+        size = fn.item.last - fn.item.first
+        score = (0 if "slice" in kinds else 1, 0 if m.group(1) else 1, 0 if size >= 12 else 1, size)
+        if best is None or score < best[0]:
+            best = (score, fn)
+    return best[1] if best else None
+
+
+def _try_build_report(env, runs, folder):
+    """The whole answer as plain data, which the human text and --json both come from."""
+    causes, packages, fn_totals = {}, [], {"built": 0, "set aside": 0, "unknown": 0, "left out": 0}
+    all_states, files_ok, files_bad, notes, walls = {}, [], [], [], []
+    for run in runs:
+        states = _try_function_states(run)
+        counts = {k: 0 for k in fn_totals}
+        for state, cause, fn in states.values():
+            counts[state] += 1
+        for k, v in counts.items():
+            fn_totals[k] += v
+        for key, (state, cause, fn) in states.items():
+            all_states[(run.slug,) + key] = (state, cause, fn)
+            if state == "set aside" and cause in run.causes:
+                run.causes[cause].fns.add((run.slug,) + key)
+        for key, c in run.causes.items():
+            m = causes.get(key)
+            if m is None:
+                m = causes[key] = _TryCause(c.key, c.kind, c.title, c.hint)
+            if m.message is None:
+                m.message = c.message
+            m.sites += c.sites
+            m.knock_ons += c.knock_ons
+            m.errors += c.errors
+            m.fns |= c.fns
+            for place in c.places:
+                if len(m.places) < 5:
+                    m.places.append(place)
+        targets = []
+        files_seen = set()
+        for t in run.targets:
+            entry = {"kind": t.kind, "name": t.name, "root": t.root}
+            if t.cfg_off:
+                entry["refused_but_left_out_by_cfg"] = t.cfg_off[:20]
+            entry["set_aside_items"] = [{"file": r["rel"], "line": r["line"], "what": r["what"], "name": r["name"],
+                                         "cause": r["cause"], "follows_from_another": not r["root"],
+                                         "round": r["round"]} for r in t.removals]
+            if t.skipped:
+                entry.update(status="not tried", why=t.skipped)
+            else:
+                removed_files = {r["rel"] for r in t.removals}
+                read = [f for f in t.crate.files.values() if not f.left_out]
+                entry["files"] = {"read": len(read), "unchanged": len([f for f in read if f.rel not in removed_files])}
+                entry["rounds"] = t.rounds
+                entry["compiler_step"] = t.phase
+                entry["set_aside"] = len(t.removals)
+                if t.complete:
+                    entry["status"] = "builds whole" if not t.removals else "builds after items were set aside"
+                else:
+                    entry["status"] = "did not end"
+                    entry["why"] = t.stopped
+                    if t.unplaced:
+                        entry["unplaced"] = [e["message"] for e in t.unplaced[:5]]
+                for f in read:
+                    if (run.slug, f.rel) in files_seen:
+                        continue
+                    files_seen.add((run.slug, f.rel))
+                    (files_bad if f.rel in removed_files else files_ok).append((run, f, t))
+                if t.cfg_off:
+                    notes.append("the parser refuses %d item%s that `cfg` leaves out anyway (for example %s:%d: %s); "
+                                 "they do not count, and they will stop the build if that `cfg` is turned on"
+                                 % (len(t.cfg_off), "" if len(t.cfg_off) == 1 else "s", t.cfg_off[0]["file"],
+                                    t.cfg_off[0]["line"], t.cfg_off[0]["text"]))
+                for n in t.crate.not_found:
+                    notes.append("`mod %s;` in %s has no file, so the compiler is not given one" % (n[1], n[0]))
+            targets.append(entry)
+        walls += run.walls
+        notes += run.notes
+        pkg = run.pkg
+        used = sorted(n for n in run.active if n in run.deps_in_code)
+        packages.append({
+            "name": pkg.name, "version": pkg.version, "folder": str(pkg.folder), "edition": pkg.edition,
+            "features": run.features, "targets": targets, "functions": counts,
+            "dependencies": [{"name": n, "from": ("a folder (built here)" if n in run.own_libs else
+                                                   ("a git repository" if pkg.deps[n]["git"] else
+                                                    ("a folder" if pkg.deps[n]["path"] else "crates.io")))}
+                             for n in used if n in pkg.deps],
+            "not_read": _try_files_of(run), "left_out_by_cfg": counts["left out"],
+            "skipped": run.skipped})
+    ordered = sorted(causes.values(), key=lambda c: (-len(c.fns), -c.sites, c.key))
+    if any(k.startswith("dependency:") and k[11:] in _TRY_MACRO_CRATES for k in causes) or \
+            any(d["name"] in _TRY_MACRO_CRATES for p in packages for d in p["dependencies"]):
+        walls.append("Macros of other crates (derive, attribute and function-like) run inside rustc. Rattle cannot "
+                     "run them, and no setting changes that: what they write has to be written out by hand.")
+    pure = _try_prove_candidate(all_states)
+    result = {
+        "version": 1, "folder": str(folder), "compiler": str(env.compiler.exe),
+        "packages": packages,
+        "functions": {"built": fn_totals["built"], "set_aside": fn_totals["set aside"],
+                      "unknown": fn_totals["unknown"], "left_out_by_cfg": fn_totals["left out"],
+                      "looked_at": fn_totals["built"] + fn_totals["set aside"] + fn_totals["unknown"]},
+        "files": {"read": len(files_ok) + len(files_bad), "unchanged": len(files_ok)},
+        "causes": [], "walls": sorted(set(walls)), "notes": sorted(set(notes)), "compiler_runs": env.compiles}
+    for c in ordered:
+        result["causes"].append({
+            "key": c.key, "kind": c.kind, "title": c.title, "what_to_do": c.hint, "compiler_says": c.message,
+            "places": c.sites, "functions": len(c.fns), "knock_on_places": c.knock_ons, "errors": c.errors,
+            "example": ({"file": c.places[0][0], "line": c.places[0][1], "text": c.places[0][2]} if c.places else None),
+            "more": [{"file": p[0], "line": p[1], "text": p[2]} for p in c.places[1:]]})
+    result["files_unchanged"] = sorted(f.rel for _, f, _ in files_ok)
+    # the file that is nearest to building: the fewest places that stop it
+    near = None
+    for run, f, t in files_bad:
+        mine = [r for r in t.removals if r["rel"] == f.rel and r["root"]]
+        knock = [r for r in t.removals if r["rel"] == f.rel and not r["root"]]
+        built_here = sum(1 for key, (s, _, fn) in all_states.items() if s == "built" and fn.file.rel == f.rel
+                         and key[0] == run.slug)
+        score = (len({r["cause"] for r in mine}) + (1 if knock and not mine else 0), len(mine) + len(knock), -built_here)
+        if near is None or score < near[0]:
+            near = (score, f, mine, knock, t)
+    if near is not None and near[0][1] > 0 and near[0][1] <= 6:
+        _, f, mine, knock, t = near
+        first = (mine or knock)[0]
+        result["nearest"] = {"file": f.rel, "places": len(mine), "knock_on_places": len(knock),
+                             "first": {"line": first["line"], "text": first["snippet"], "cause": first["cause"]}}
+    if pure is not None:
+        result["prove_first"] = {"file": pure.file.rel, "line": pure.line, "function": pure.name,
+                                 "signature": pure.signature}
+    return result
+
+
+def _try_wrap(text, indent, width=98):
+    return textwrap.fill(text, width=width, initial_indent=indent, subsequent_indent=indent)
+
+
+def _try_text(result):
+    out = []
+    p = out.append
+    packages = result["packages"]
+    heading = ", ".join("%s %s" % (x["name"], x["version"]) for x in packages[:3])
+    if len(packages) > 3:
+        heading += " and %d more" % (len(packages) - 3)
+    p("cargo rattle try: %s" % heading)
+    p("")
+    fns = result["functions"]
+    looked = ["%d file%s, %d function%s" % (result["files"]["read"], "" if result["files"]["read"] == 1 else "s",
+                                          fns["looked_at"], "" if fns["looked_at"] == 1 else "s")]
+    p("Looked at   " + looked[0] + ", written out in the source.")
+    for x in packages:
+        kinds = ", ".join("%s `%s`" % ("library" if t["kind"] == "lib" else "program", t["name"]) for t in x["targets"]
+                          if t["status"] != "not tried") or "nothing"
+        feats = ("features: " + ", ".join(x["features"])) if x["features"] else "no features"
+        p("            %s: %s; %s; edition %s" % (x["name"], kinds, feats, x["edition"]))
+        for t in x["targets"]:
+            if t["status"] == "not tried":
+                p("            `%s` was not tried: %s" % (t["name"], t["why"]))
+        if x["dependencies"]:
+            p(_try_wrap("depends on: " + ", ".join("%s (%s)" % (d["name"], d["from"]) for d in x["dependencies"]),
+                        "            ").replace("            depends", "            depends", 1))
+        nr = ", ".join("%s: %d files" % kv for kv in sorted(x["not_read"].items()))
+        if nr:
+            p("            not read: %s" % nr)
+    if fns["left_out_by_cfg"]:
+        p("            left out by `cfg` (tests, other systems, features that are off): %d function%s"
+          % (fns["left_out_by_cfg"], "" if fns["left_out_by_cfg"] == 1 else "s"))
+    p("")
+    p("Builds      %d of %d functions: the compiler made code for them in a copy that lost %d item%s (below)."
+      % (fns["built"], fns["looked_at"], sum(c["places"] + c["knock_on_places"] for c in result["causes"]),
+         "" if sum(c["places"] + c["knock_on_places"] for c in result["causes"]) == 1 else "s"))
+    if fns["unknown"]:
+        p(_try_wrap("%d more were not decided: the compiler had not finished when the rounds or the time ran out, so "
+                    "these numbers are at most that." % fns["unknown"], "            "))
+    p(_try_wrap("Nothing was run or proved, and \"builds\" does not say that the function does what it does in "
+                "rustc.", "            "))
+    if result["causes"]:
+        p("")
+        p("What stops the rest, the most frequent first:")
+        for n, c in enumerate(result["causes"], 1):
+            places = "%d place%s" % (c["places"], "" if c["places"] == 1 else "s")
+            p("")
+            p("  %d. %s: %s, %d function%s%s" % (
+                n, c["title"], places, c["functions"], "" if c["functions"] == 1 else "s",
+                (" (and %d more place%s that follow from it)" % (c["knock_on_places"], "" if c["knock_on_places"] == 1 else "s"))
+                if c["knock_on_places"] else ""))
+            if c["example"]:
+                e = c["example"]
+                p("       e.g. %s:%d  %s" % (e["file"], e["line"], e["text"]))
+            if c["kind"] == "other" and c["compiler_says"]:
+                p(_try_wrap("The compiler says: " + c["compiler_says"], "       "))
+            else:
+                p(_try_wrap("What you can do: " + c["what_to_do"], "       "))
+    for w in result["walls"]:
+        p("")
+        p(_try_wrap("A wall: " + w, ""))
+    p("")
+    if result["files_unchanged"]:
+        names = result["files_unchanged"]
+        shown = ", ".join(names[:8]) + (" and %d more" % (len(names) - 8) if len(names) > 8 else "")
+        p(_try_wrap("Build as they are: %d of %d files (%s)." % (len(names), result["files"]["read"], shown), ""))
+    else:
+        p("Build as they are: none of the files that were read.")
+    if "nearest" in result:
+        n = result["nearest"]
+        p(_try_wrap("Nearest to building: %s. %d place%s stop%s it, the first at line %d: %s" % (
+            n["file"], n["places"] + n["knock_on_places"], "" if n["places"] + n["knock_on_places"] == 1 else "s",
+            "s" if n["places"] + n["knock_on_places"] == 1 else "", n["first"]["line"], n["first"]["text"]), ""))
+    if "prove_first" in result:
+        f = result["prove_first"]
+        p("")
+        p(_try_wrap("Worth proving first: `%s` (%s:%d). It takes only numbers and slices, so a contract on it needs "
+                    "no setup." % (f["signature"], f["file"], f["line"]), ""))
+        p("  cargo rattle new --lib first-proof     # then copy the function into first-proof/src/lib.rt, with")
+        p("  #![dialect(Rust)] on its first line, write `requires` and `ensures` above its body, and run")
+        p("  cargo rattle prove                    # the guide's \"Coming from Rust\" part shows an example")
+    elif fns["built"] == 0 and fns["looked_at"]:
+        p("")
+        p("Nothing builds yet, so there is no function to start a proof with.")
+    for n in result["notes"]:
+        p("note: " + n)
+    p("")
+    p(_try_wrap("How to read this: the compiler stops at the errors that it finds in one pass, and an error can hide "
+                "the ones behind it. So each item that it refused was set aside in the copy, and the compiler was "
+                "asked again (%d runs). The counts are what that gave, not a promise that the rest is right. Your "
+                "project was not changed: the copy is in target/rattle-try." % result["compiler_runs"], ""))
+    return "\n".join(out)
+
+
+def _try_members(folder, table):
+    """The folders of a Cargo workspace's members, with the root package if it has one."""
+    ws = table.get("workspace")
+    folders = []
+    if isinstance(table.get("package"), dict):
+        folders.append(folder)
+    if isinstance(ws, dict):
+        excluded = {str((folder / e).resolve()) for e in ws.get("exclude", []) if isinstance(e, str)}
+        for pattern in ws.get("members", []):
+            if not isinstance(pattern, str) or pattern.startswith("/") or ".." in Path(pattern).parts:
+                continue
+            for hit in sorted(folder.glob(pattern)):
+                if hit.is_dir() and not is_link(hit) and (hit / "Cargo.toml").is_file() \
+                        and str(hit.resolve()) not in excluded and hit not in folders:
+                    folders.append(hit)
+    return folders
+
+
+def cmd_try(args):
+    _safe_streams()
+    folder = Path(args.folder or ".").resolve()
+    if folder.is_file():
+        die("%s is a file: name the folder of the Cargo project" % folder)
+    table = _try_read_manifest(folder / "Cargo.toml") if (folder / "Cargo.toml").is_file() else None
+    if table is None:
+        die("%s has no readable Cargo.toml: `try` reads a Cargo project (a Rattle package has Rattle.json, and "
+            "`build` takes it)" % folder)
+    compiler = compiler_or_die(getattr(args, "compiler", None))
+    members = _try_members(folder, table)
+    if args.package:
+        members = [m for m in members if (_try_read_manifest(m / "Cargo.toml") or {}).get("package", {}).get("name")
+                   in args.package]
+    if not members:
+        die("no package found in %s%s" % (folder, " with that name" if args.package else ""))
+    target = Path(args.target_dir).resolve() if getattr(args, "target_dir", None) else folder / "target"
+    if not getattr(args, "target_dir", None):
+        refuse_links(folder, target)
+    work = target / "rattle-try"
+    try:
+        work.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        die("cannot make %s: %s (name a folder that you can write in with --target-dir)" % (work, e))
+    refuse_links(target, work, "remove the link")
+    env = _TryEnv(compiler, args, work, folder)
+    runs = []
+    for member in members[:60]:
+        pkg = _try_open_package(member, run_holds(env))
+        if pkg is not None:
+            runs.append(_try_prepare_package(env, pkg))
+    if not runs:
+        die("%s has no [package] with a name" % folder)
+    for run in env.order:
+        run.run()
+    shown = [r for r in env.order]
+    result = _try_build_report(env, shown, folder)
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2))
+    else:
+        print(_try_text(result))
+
+
 # toolchain: keep several compilers and pick one, as rustup does. A toolchain is
 # the folder that --compiler names: `rattle` and `std/`. `install` takes a published
 # version (`0.1.0-preview.2`, `latest`), or an archive (a file or an https:// URL) with
@@ -12795,6 +14531,31 @@ def main():
     p.add_argument("--quick", action="store_true",
                    help="do not build, run and prove a new package (it takes a few seconds)")
     p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser(
+        "try", help="how much of a Rust (Cargo) project builds with Rattle, and what is in the way",
+        description="Read a Cargo project and try its crates with Rattle's Rust dialect, on a copy in "
+                    "target/rattle-try: the project is not changed, no build.rs and no macro of another crate runs, "
+                    "and nothing is fetched. What the compiler refuses is set aside in the copy, one round after "
+                    "another, so that an error in one place does not hide the ones behind it. The report says "
+                    "how many functions the compiler made code for, what stops the others (grouped by cause, "
+                    "counted, with a place of each), and the smallest next step. Nothing is run or proved.")
+    p.add_argument("folder", nargs="?", metavar="FOLDER", help="the folder with Cargo.toml (default: here)")
+    p.add_argument("--json", action="store_true", help="print the answer as JSON, for tools")
+    p.add_argument("-p", "--package", action="append", metavar="NAME", help="only this package of a workspace")
+    p.add_argument("--features", action="append", metavar="LIST", help="turn on these features (comma or space)")
+    p.add_argument("--no-default-features", action="store_true", help="leave out the default features")
+    p.add_argument("--all-features", action="store_true", help="turn on every feature (also the optional crates)")
+    p.add_argument("--compiler", metavar="PATH", help="the folder of a compiler package (`rattle` and `std/`) or "
+                   "its `rattle` (default: $RATTLE_COMPILER, the `rattle` on PATH, then a package in ~/Downloads, "
+                   "~/.rattle or beside this script)")
+    p.add_argument("--target-dir", metavar="DIR", help="where the copy goes (default: target, in the folder)")
+    p.add_argument("--rounds", type=int, metavar="N", help="at most N rounds of setting aside and asking again "
+                   "(default: 40)")
+    p.add_argument("--time-limit", type=int, metavar="SECONDS", help="stop asking the compiler after this long "
+                   "(default: 900)")
+    p.add_argument("-v", "--verbose", action="store_true", help="print each compiler command")
+    p.set_defaults(fn=cmd_try)
 
     p = sub.add_parser(
         "toolchain", help="install, link, list and choose compilers, as rustup does",
