@@ -19,7 +19,7 @@ use std::collections::HashSet;
 
 /// Why a function, or one statement of it, has no code.
 #[derive(Drop)]
-enum Stop {
+pub(crate) enum Stop {
     /// A type is too deep or too large. Running this is a resource abort, as on x86.
     NoRoom,
     /// A type or a method isn't there. In the arm of an opening, this is for a table that can't be the one
@@ -42,6 +42,17 @@ fn stopped(error: layout::Error, what: &str) -> Stop {
 
 fn unsupported(what: &str) -> Stop {
     Stop::Fails(String::from(what))
+}
+
+/// The three operations that no instruction here carries out: `emit_binary_*` would write no code
+/// for them, and the program would go on with a wrong value.
+pub(crate) fn refuse_missing(op: BinaryOp) -> Result<(), Stop> {
+    match op {
+        BinaryOp::BitDeposit => Err(unsupported("arm64: BitDeposit is not implemented")),
+        BinaryOp::BitExtract => Err(unsupported("arm64: BitExtract is not implemented")),
+        BinaryOp::CarrylessMul => Err(unsupported("arm64: CarrylessMul is not implemented")),
+        _ => Ok(()),
+    }
 }
 
 /// The environment in a `WithWitness` body: what `env` has, the witness, then the terms.
@@ -908,6 +919,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             Rvalue::Binary(op, ty, a, b_op) => {
+                refuse_missing(*op)?;
                 let c = self.resolve_ty(*ty)?;
                 let st = self.scalar_ty_of(c);
                 match st {
@@ -1948,6 +1960,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                                 emit_unary_scalar(&mut self.b, *uop, st);
                             }
                             Rvalue::Binary(bop, ty, a, b_op) => {
+                                refuse_missing(*bop)?;
                                 let st = self.scalar_ty_of(self.resolve_ty(*ty)?);
                                 self.load_lane(*a, i, X0)?;
                                 self.load_lane(*b_op, i, X1)?;
@@ -2319,6 +2332,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             VectorOp::Fold(bop, start_op, vec_op) => {
+                refuse_missing(*bop)?;
                 let vty = self.operand_ty(*vec_op)?;
                 if let View::Simd(lane_ty, count) = self.types.view(vty) {
                     let st = self.scalar_ty_of(lane_ty);

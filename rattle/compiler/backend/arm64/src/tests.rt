@@ -1,0 +1,22 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing. None of this runs ARM64 code.
+
+use crate::emit::refuse_missing;
+use mir::BinaryOp;
+
+#[test]
+fn the_three_bit_operations_are_refused() {
+    assert!(refuse_missing(BinaryOp::BitDeposit).is_err());
+    assert!(refuse_missing(BinaryOp::BitExtract).is_err());
+    assert!(refuse_missing(BinaryOp::CarrylessMul).is_err());
+}
+
+#[test]
+fn the_other_operations_are_not() {
+    assert!(refuse_missing(BinaryOp::BitAnd).is_ok());
+    assert!(refuse_missing(BinaryOp::BitNand).is_ok());
+    assert!(refuse_missing(BinaryOp::Eq).is_ok());
+    assert!(refuse_missing(BinaryOp::ThreeWay).is_ok());
+}

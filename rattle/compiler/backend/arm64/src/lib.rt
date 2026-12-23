@@ -24,6 +24,9 @@ mod ops;
 mod runtime;
 mod sha256;
 
+#[cfg(test)]
+mod tests;
+
 pub use incremental::Arm64Incremental;
 
 /// Target operating system & executable format for the ARM64 backend.
