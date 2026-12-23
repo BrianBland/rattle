@@ -44,17 +44,6 @@ fn unsupported(what: &str) -> Stop {
     Stop::Fails(String::from(what))
 }
 
-/// The three operations that no instruction here carries out: `emit_binary_*` would write no code
-/// for them, and the program would go on with a wrong value.
-pub(crate) fn refuse_missing(op: BinaryOp) -> Result<(), Stop> {
-    match op {
-        BinaryOp::BitDeposit => Err(unsupported("arm64: BitDeposit is not implemented")),
-        BinaryOp::BitExtract => Err(unsupported("arm64: BitExtract is not implemented")),
-        BinaryOp::CarrylessMul => Err(unsupported("arm64: CarrylessMul is not implemented")),
-        _ => Ok(()),
-    }
-}
-
 /// The width of an atomic access. Sixteen bytes need `ldxp`/`stxp` or `casp`, which nothing here writes, and
 /// `Width::from_bytes` would make them eight, so the high half would be neither read nor written.
 pub(crate) fn atomic_width(bytes: u64) -> Result<Width, Stop> {
@@ -928,7 +917,6 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             Rvalue::Binary(op, ty, a, b_op) => {
-                refuse_missing(*op)?;
                 let c = self.resolve_ty(*ty)?;
                 let st = self.scalar_ty_of(c);
                 match st {
@@ -945,7 +933,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         } else {
                             self.load_128(*b_op, X2, X3);
                         }
-                        emit_binary_128(&mut self.b, *op, false);
+                        emit_binary_128(&mut self.b, *op, false).map_err(Stop::Fails)?;
                         if h.size == 16 {
                             self.store_128(to, X0, X1);
                         } else {
@@ -965,7 +953,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         } else {
                             self.load_128(*b_op, X2, X3);
                         }
-                        emit_binary_128(&mut self.b, *op, true);
+                        emit_binary_128(&mut self.b, *op, true).map_err(Stop::Fails)?;
                         if h.size == 16 {
                             self.store_128(to, X0, X1);
                         } else {
@@ -975,7 +963,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     _ => {
                         self.load_word(*a, X0);
                         self.load_word(*b_op, X1);
-                        emit_binary_scalar(&mut self.b, *op, st);
+                        emit_binary_scalar(&mut self.b, *op, st).map_err(Stop::Fails)?;
                         self.store_word(to, X0);
                     }
                 }
@@ -1660,7 +1648,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 if let (Some(&ptr), Some(&val)) = (ops.get(0), ops.get(1)) {
                     self.load_word(ptr, X1);
                     self.load_word(val, X2);
-                    emit_atomic_fetch(&mut self.b, *bop, ity, self.armv80_atomics);
+                    emit_atomic_fetch(&mut self.b, *bop, ity, self.armv80_atomics).map_err(Stop::Fails)?;
                     self.store_word(to, X0);
                 }
             }
@@ -1970,11 +1958,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                                 emit_unary_scalar(&mut self.b, *uop, st);
                             }
                             Rvalue::Binary(bop, ty, a, b_op) => {
-                                refuse_missing(*bop)?;
                                 let st = self.scalar_ty_of(self.resolve_ty(*ty)?);
                                 self.load_lane(*a, i, X0)?;
                                 self.load_lane(*b_op, i, X1)?;
-                                emit_binary_scalar(&mut self.b, *bop, st);
+                                emit_binary_scalar(&mut self.b, *bop, st).map_err(Stop::Fails)?;
                             }
                             Rvalue::MulAdd(_, ty, a, b_op, c_op) => {
                                 let concrete = self.resolve_ty(*ty)?;
@@ -2342,7 +2329,6 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             VectorOp::Fold(bop, start_op, vec_op) => {
-                refuse_missing(*bop)?;
                 let vty = self.operand_ty(*vec_op)?;
                 if let View::Simd(lane_ty, count) = self.types.view(vty) {
                     let st = self.scalar_ty_of(lane_ty);
@@ -2352,7 +2338,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     while i < count {
                         self.b.load_at(Width::B64, X0, FP, neg_off(self.scratch_depth));
                         self.load_lane(*vec_op, i, X1)?;
-                        emit_binary_scalar(&mut self.b, *bop, st);
+                        emit_binary_scalar(&mut self.b, *bop, st).map_err(Stop::Fails)?;
                         self.b.store_at(Width::B64, X0, FP, neg_off(self.scratch_depth));
                         i = i.wrapping_add(1);
                     }

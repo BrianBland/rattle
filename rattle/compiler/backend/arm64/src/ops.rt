@@ -226,9 +226,27 @@ fn emit_unary_float(b: &mut CodeBuf, op: UnaryOp, fmt: Format) {
     }
 }
 
+/// Lowering does not produce these three operators yet. Reject them even
+/// when a caller supplies MIR directly. Keep the match exhaustive so that
+/// a new operator cannot silently reach a fallback in an emitter.
+pub(crate) fn refuse_missing(op: BinaryOp) -> Result<(), String> {
+    match op {
+        BinaryOp::BitDeposit | BinaryOp::BitExtract | BinaryOp::CarrylessMul => {
+            Err(format!("arm64: {op:?} is not implemented"))
+        }
+        BinaryOp::Add(_) | BinaryOp::Sub(_) | BinaryOp::Mul(_) | BinaryOp::Div(_) | BinaryOp::Rem(_)
+        | BinaryOp::Min(_) | BinaryOp::Max(_) | BinaryOp::Minimum(_) | BinaryOp::Maximum(_)
+        | BinaryOp::CopySign | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::BitNand
+        | BinaryOp::Shl(_) | BinaryOp::Shr(_) | BinaryOp::RotateLeft | BinaryOp::RotateRight
+        | BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        | BinaryOp::ThreeWay => Ok(()),
+    }
+}
+
 // ---- Scalar <= 64-bit Binary Ops (inputs in X0, X1; output in X0; clobbers X2..X4, X9..X14)
 
-pub fn emit_binary_scalar(b: &mut CodeBuf, op: BinaryOp, ty: Ty) {
+pub fn emit_binary_scalar(b: &mut CodeBuf, op: BinaryOp, ty: Ty) -> Result<(), String> {
+    refuse_missing(op)?;
     match ty {
         Ty::Bool => {
             if matches!(op, BinaryOp::BitNand) {
@@ -245,6 +263,7 @@ pub fn emit_binary_scalar(b: &mut CodeBuf, op: BinaryOp, ty: Ty) {
         Ty::Float(fmt) | Ty::MaybeNan(fmt) => emit_binary_float(b, op, fmt),
         _ => {}
     }
+    Ok(())
 }
 
 fn emit_binary_int(b: &mut CodeBuf, op: BinaryOp, ity: IntTy) {
@@ -901,7 +920,8 @@ pub fn emit_mul_256(b: &mut CodeBuf, signed: bool) {
     }
 }
 
-pub fn emit_binary_128(b: &mut CodeBuf, op: BinaryOp, signed: bool) {
+pub fn emit_binary_128(b: &mut CodeBuf, op: BinaryOp, signed: bool) -> Result<(), String> {
+    refuse_missing(op)?;
     match op {
         BinaryOp::Add(Mode::Saturating) => {
             let ok = b.new_label();
@@ -1286,6 +1306,7 @@ pub fn emit_binary_128(b: &mut CodeBuf, op: BinaryOp, signed: bool) {
         }
         _ => {}
     }
+    Ok(())
 }
 
 // ---- Wide Ops (`OverflowingAdd`, `OverflowingSub`, `OverflowingMul`, `WideningMul`, `WideningCarrylessMul`)
@@ -1851,7 +1872,8 @@ fn emit_atomic_alu(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, dst: u32, old: u32
     }
 }
 
-pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool) {
+pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool) -> Result<(), String> {
+    refuse_missing(op)?;
     let w = int_width(ity);
     if armv80 {
         // ARMv8.0-A LL/SC retry loop: X1 = addr, X2 = rhs; returns old value in X0.
@@ -1861,7 +1883,7 @@ pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool
         emit_atomic_alu(b, op, ity, X4, X0, X2);
         b.emit(stlxr(w, X5, X4, X1));
         b.cbnz(X5, retry);
-        return;
+        return Ok(());
     }
     match op {
         BinaryOp::Add(_) => {
@@ -1910,4 +1932,8 @@ pub fn emit_atomic_fetch(b: &mut CodeBuf, op: BinaryOp, ity: IntTy, armv80: bool
             b.b_cond(Cond::Ne, retry);
         }
     }
+    Ok(())
 }
+
+#[cfg(test)]
+mod tests;

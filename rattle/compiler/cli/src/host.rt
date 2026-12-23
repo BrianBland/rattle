@@ -6,6 +6,9 @@
 //! compiles for: a compiler on Linux that compiles for Windows still gets Linux paths.
 
 /// The target that this program runs on, as `--target` spells it.
+/// Only the full compiler's `--version` query calls this. The first Linux
+/// stage uses the AnTT front end, which skips this body because it does
+/// not expand `option_env!`. Keep the bootstrap's path handling independent of it.
 pub fn target() -> &'static str {
     option_env!("RATTLE_HOST_TARGET").unwrap_or("x86_64-linux")
 }

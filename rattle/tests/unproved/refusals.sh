@@ -101,9 +101,11 @@ for name in $("$rattle" --print target-list); do
             refuses 'take an ARM64 `--target`' "$step" --target "$name" "$core"
         done
         refuses 'take an ARM64 `--target`' link --unproved --target "$name" "$core"
+        refuses '`verdict --mir` writes MIR' verdict --mir --target "$name" "$core"
         popd > /dev/null
         ;;
     *)
+        refuses '`arm64-link` takes only ARM64 targets' arm64-link --unproved --target "$name" "$core"
         "$rattle" interface --target "$name" --crate-name core --library-crates core --output "$name.interface" "$core"
         ;;
     esac

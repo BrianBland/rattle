@@ -6,6 +6,10 @@ pinned in `antt`, and a trusted native xymoxy v0.1.3 compiler with its matching
 `libantt_facade.dylib` beside it. Commands below write to this checkout's
 ignored build directories. They do not install a system compiler.
 
+Run [`check_programs.py`](check_programs.py) only in a checkout you trust.
+It executes `BUILD.bazel` files as Python. Restricting the available builtins
+does not sandbox that code.
+
 ## Build a compiler and run the repository's hello world
 
 Set `SEED` to the absolute path of the existing native Rattle executable.
@@ -51,6 +55,10 @@ reproducibility for that configuration. It cannot establish compiler correctness
 Use a fresh worktree for independent builds since the builder shares a Cargo
 workspace and the generated logic tables within one checkout.
 
+`check_native.py` checks that `--print compiler-path` resolves a symlink to
+the compiler. To run the separate [refusal tests](../../tests/unproved/refusals.sh),
+put GNU `realpath` on `PATH`. They use `realpath -s`, which macOS lacks.
+
 The raw compiler retains the original target default. Pass `--target arm64-macos`
 explicitly or use this wrapper, which selects it by default.
 
@@ -59,10 +67,11 @@ python3 -B "$mac/rattle-macos" build rattle/examples/hello-world-timing/rattle/s
 build/hello
 ```
 
-Use the whole-program `build` command above for ARM64. The low-level
-`object`, `imports` and `link` commands implement the x86-64 pipeline. In this
-revision they can accept an ARM64 target and emit the wrong format. A separate
-driver change rejects those requests and checks the target of `arm64-link`.
+Only `build`, `arm64-link` and `verdict` without `--mir` accept an ARM64 target.
+For a staged build, run `mir` without `--target` and pass `--target arm64-macos`
+to `arm64-link --unproved`. The front end still uses the default x86-64 Linux
+configuration for source conditions. The low-level `object`, `imports` and
+`link` commands implement the x86-64 pipeline.
 
 ## Proof boundary
 

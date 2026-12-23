@@ -8,6 +8,8 @@
 //! and embedded ad-hoc `LC_CODE_SIGNATURE`) with zero external C compiler, linker, or `codesign`.
 
 #![targets("x86_64-linux", "x86_64-windows")]
+// These are claims about the compiler's own functions. They remain
+// unproved in the Mac bootstrap. No theorem covers the ARM64 code emitted here.
 #![total(derives)]
 #![never_panics]
 

@@ -79,6 +79,37 @@ def check(compiler, folder, suite, args, expected, stdout):
     print(f'{suite} {args[0]} OK', flush=True)
 
 
+def check_compiler_path(compiler, folder):
+    """A symlink to the compiler must resolve to the executable itself."""
+    (folder / 'compiler-link').symlink_to(compiler)
+    for path in (compiler, './compiler-link'):
+        run = sp.run([path, '--print', 'compiler-path'], cwd=folder, capture_output=True, timeout=30)
+        if run.returncode or run.stdout != f'{compiler}\n'.encode() or run.stderr:
+            raise SystemExit(f'compiler-path {path}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+    print('compiler-path OK', flush=True)
+
+
+def check_current_exe(compiler, folder, args):
+    """Exercise a retry, a short read and an ordinary symlink in a native program."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    work = folder / f'current-exe-{args[0]}'
+    binary = work / ('a' * 128) / ('b' * 128) / 'app'
+    binary.parent.mkdir(parents=True)
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+            f'app={TESTS}/current_exe/src/main.rt,core,os,std'], cwd=work, check=True, timeout=90)
+    (work / 'ordinary-alias').symlink_to('payload')
+    (work / 'launch').symlink_to(binary)
+    run = sp.run(['./launch'], cwd=work, capture_output=True, timeout=30)
+    if run.returncode or run.stdout != f'{binary.resolve()}\n'.encode() or run.stderr:
+        raise SystemExit(f'current_exe {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+    print(f'current_exe {args[0]} OK', flush=True)
+
+
 def check_remainder(compiler, folder, args):
     """The remainder of floats, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -238,11 +269,13 @@ def main():
     parser.add_argument('compiler', type=Path)
     compiler = parser.parse_args().compiler.resolve()
     with tempfile.TemporaryDirectory() as temp:
+        check_compiler_path(compiler, Path(temp))
         check_debug_info(compiler, Path(temp))
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback']):
             check(compiler, Path(temp), 'smoke', args, 55, b'Hello from native Rattle ARM64 on macOS!\n')
             check(compiler, Path(temp), 'features', args, 0, b'ALL 7 SUITES PASSED OK!\n')
             check(compiler, Path(temp), 'registers', args, 0, b'')
+            check_current_exe(compiler, Path(temp), args)
             check_remainder(compiler, Path(temp), args)
             check_spawn_failure(compiler, Path(temp), args)
             check_sockets(compiler, Path(temp), args)

@@ -4,7 +4,8 @@
 //! What the ARM64 backend refuses, so that it never writes code that is wrong or missing. None of this runs ARM64 code.
 
 use crate::arm64::Width;
-use crate::emit::{atomic_width, refuse_missing};
+use crate::emit::atomic_width;
+use crate::ops::refuse_missing;
 use crate::arm64::{Cond, NOP};
 use crate::buf::CodeBuf;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};

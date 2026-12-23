@@ -1,0 +1,65 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Exercise MIR operators directly because source lowering cannot produce them yet.
+
+use super::{emit_atomic_fetch, emit_binary_128, emit_binary_scalar, emit_wide_scalar};
+use crate::buf::CodeBuf;
+use base::{ItemId, Name};
+use codegen::{Named, Unit};
+use limits::CompilationConfig;
+use mir::{
+    BinaryOp, BodyBuf, Entry, Function, Generics, IntTy, List, Operand, PackedFunction, Rvalue,
+    Statement, Ty, WideOp,
+};
+
+/// The whole compiler must propagate the failure instead of producing an image.
+fn build(op: BinaryOp) -> Result<Vec<u8>, String> {
+    let byte = Ty::Int(IntTy::U8);
+    let value = Rvalue::Binary(op, byte, Operand::Constant(byte, 11), Operand::Constant(byte, 7));
+    let mut body = BodyBuf::new();
+    body.push(&Statement::Assign(0, value));
+    body.push(&Statement::Return(Operand::Copy(0)));
+    let function = PackedFunction::new(&Function {
+        generics: Generics { parameter_count: 0, terms: List::empty() },
+        parameters: List::empty(),
+        result: byte,
+        variables: List::new(&[byte]),
+        entry: Entry::Start,
+        body: body.as_body(),
+    });
+    let main = Named::new(ItemId::root("app").child("main"), Name::new("app::main"), function);
+    let unit = Unit::new(vec![main], Vec::new());
+    crate::compile_program(&[unit], "app", None, CompilationConfig::default())
+}
+
+#[test]
+fn unsupported_binary_operations_fail_before_writing_code() {
+    for (op, name) in [
+        (BinaryOp::BitDeposit, "BitDeposit"),
+        (BinaryOp::BitExtract, "BitExtract"),
+        (BinaryOp::CarrylessMul, "CarrylessMul"),
+    ] {
+        let mut b = CodeBuf::new();
+        let message = format!("arm64: {name} is not implemented");
+        assert_eq!(build(op).err(), Some(message.clone()));
+        let expected = Err(message);
+        assert_eq!(emit_binary_scalar(&mut b, op, Ty::Int(IntTy::U64)), expected);
+        for flag in [false, true] {
+            assert_eq!(emit_binary_128(&mut b, op, flag), expected);
+            assert_eq!(emit_atomic_fetch(&mut b, op, IntTy::U64, flag), expected);
+        }
+        assert!(b.words.is_empty());
+    }
+}
+
+#[test]
+fn supported_binary_and_widening_operations_still_write_code() {
+    assert!(build(BinaryOp::BitAnd).is_ok());
+    let mut b = CodeBuf::new();
+    assert_eq!(emit_binary_scalar(&mut b, BinaryOp::BitAnd, Ty::Int(IntTy::U64)), Ok(()));
+    let count = b.words.len();
+    assert!(count > 0);
+    emit_wide_scalar(&mut b, WideOp::WideningCarrylessMul, IntTy::U64);
+    assert!(b.words.len() > count);
+}

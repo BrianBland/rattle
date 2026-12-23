@@ -5,6 +5,8 @@ load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "arm64_macos",
+    # An ordinary build skips this crate's theorem. A compiler verdict
+    # still requires the theorems of its dependencies, including this one.
     proves_on_build = False,
     const_eval = True,
     logic = "//compiler:backend_logic",
