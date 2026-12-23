@@ -20,13 +20,23 @@ fn without_clauses(rt: &str) -> Vec<String> {
         let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
         if depth > 0 {
             depth += braces;
+            if depth == 0 && text.ends_with("};") {
+                out.last_mut().unwrap().push(';');
+            }
             continue;
         }
         if text.starts_with("requires ") || text.starts_with("ensures ") {
             depth = braces;
+            if depth == 0 && text.ends_with("};") {
+                out.last_mut().unwrap().push(';');
+            }
             continue;
         }
-        if text.starts_with("impl Model for ") {
+        if text.starts_with("ghost ") && text.ends_with("};") && !text.starts_with("ghost {") {
+            after_attribute = true;
+            continue;
+        }
+        if text.starts_with("impl<C: BlockCipher> Model for ") || text.starts_with("impl Model for ") {
             while out.last().is_some_and(|l| l.trim_start().starts_with("///")) {
                 out.pop();
             }

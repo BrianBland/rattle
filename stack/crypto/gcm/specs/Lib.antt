@@ -234,6 +234,11 @@ abbrev pub ghash_run : (h y : ℕ) (x : List ℕ) → ℕ → ℕ
 ghash_run h y x zero = y
 ghash_run h y x (suc i) = ghash_step h (ghash_run h y x i) (be_num (block x i))
 
+-- The first `n` blocks of `x`, each encrypted by itself under `key`: what a block cipher does to blocks that are side by side.
+abbrev pub ecb : (key x : List ℕ) → ℕ → List ℕ
+ecb key x zero = []
+ecb key x (suc j) = ecb key x j ++ aes_encrypt key (block x j)
+
 -- `count` bytes of 0.
 abbrev pub zeros : ℕ → List ℕ
 zeros zero = []
