@@ -61,6 +61,7 @@ def facts(r):
         row["ratio_best"] = row["rattle-O3"] / row[fastest]
         row["spread_rattle"] = spread(r, "run", "rattle-O3", p)
         row["spread_rust"] = spread(r, "run", RUST_SAME, p)
+        row["spread_best"] = spread(r, "run", fastest, p)
         row["cpu_rattle"], row["cpu_rust"] = med(r, "run", "rattle-O3", p, "cpu"), med(r, "run", RUST_SAME, p, "cpu")
         f["run"][p] = row
     ratios = [f["run"][p]["ratio"] for p in progs]
@@ -70,6 +71,12 @@ def facts(r):
     f["win"] = [p for p in progs if f["run"][p]["ratio"] < 1 - thr[p]]
     f["lose"] = [p for p in progs if f["run"][p]["ratio"] > 1 + thr[p]]
     f["level"] = [p for p in progs if p not in f["win"] + f["lose"]]
+    # the same rule against the fastest Rust build of each program
+    thr_best = {p: max(NO_DIFFERENCE, f["run"][p]["spread_rattle"], f["run"][p]["spread_best"]) for p in progs}
+    f["win_best"] = [p for p in progs if f["run"][p]["ratio_best"] < 1 - thr_best[p]]
+    f["lose_best"] = [p for p in progs if f["run"][p]["ratio_best"] > 1 + thr_best[p]]
+    f["level_best"] = [p for p in progs if p not in f["win_best"] + f["lose_best"]]
+    f["differ"] = [p for p in progs if (p in f["win"], p in f["lose"]) != (p in f["win_best"], p in f["lose_best"])]
     f["ratio_min"], f["ratio_max"], f["ratio_gmean"] = min(ratios), max(ratios), gmean(ratios)
     f["best_min"], f["best_max"] = min(f["run"][p]["ratio_best"] for p in progs), max(f["run"][p]["ratio_best"] for p in progs)
     for p in progs:
@@ -152,6 +159,14 @@ def times(x):
     return f"{x:.1f}" if x >= 1.95 else f"{x:.2f}"
 
 
+WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+
+
+def count(n, noun):
+    """'one program', 'eight programs': the number as measured, never a fixed one."""
+    return f"{WORDS[n] if n < len(WORDS) else n} {noun}{'' if n == 1 else 's'}"
+
+
 def as_fast(x):
     """x is the other tool's time divided by Rattle's. By the one limit: faster, slower or about as fast."""
     if x > 1 + NO_DIFFERENCE:
@@ -194,24 +209,56 @@ def render(r, label, raw=None, quiet=QUIET):
     cmax = counts[-1] if counts else 1
     plural = "s" if cmax > 1 else ""
     proof4 = f["proof"].get(f"hello@{cmax}cpu", {}).get("wall")
-    worst = max(f["progs"], key=lambda p: run[p]["ratio"])
     nb = len(f["rust_builds"])
     best_names = ", ".join(RUST_BUILDS[v] for v in f["rust_builds"])
     runs, warm = r["args"]["runs"], r["args"]["warmup"]
-    run_s = f"level with Rust on {len(f['level'])} of {n} programs, faster on {len(f['win'])}, and slower on {len(f['lose'])}"
-    if f["lose"]:
-        run_s += f", by up to {times(run[worst]['ratio'])} times (<code>{worst}</code>)"
+    programs = count(n, "program")
+
+    def side(label, win, lose, level, key):
+        """One comparison as a sentence part: the counts, and the worst loss only among the programs that lose by the rule."""
+        t = f"against {label}, Rattle is level on {len(level)} of {n}, faster on {len(win)} and slower on {len(lose)}"
+        if lose:
+            worst = max(lose, key=lambda p: run[p][key])
+            t += f", by up to {times(run[worst][key])} times (<code>{worst}</code>)"
+        return t, (len(lose), max((run[p][key] for p in lose), default=0))
+    pl = [r["program_lines"][p] for p in f["progs"] if p in r.get("program_lines", {})]
+    line_range = ("few lines" if not pl else f"{min(pl)} to {max(pl)} lines" if min(pl) != max(pl) else f"{pl[0]} lines")
+    each = " each" if n > 1 else ""
+    small_programs = f"{count(n, 'program').capitalize()} " + (f"of {min(pl)} to {max(pl)} lines{each}" if pl and min(pl) != max(pl) else f"of {pl[0]} lines{each}" if pl else "this small") \
+        + (" is" if n == 1 else " are")
+    SAME_LABEL = "Rust built to do the same work (overflow checks on, a panic aborts, <code>x86-64-v3</code>)"
+    BEST_LABEL = f"the fastest of the {nb} Rust builds I timed, in each row"
+    s_same, k_same = side(SAME_LABEL, f["win"], f["lose"], f["level"], "ratio")
+    s_best, k_best = side(BEST_LABEL, f["win_best"], f["lose_best"], f["level_best"], "ratio_best")
+    first, second = (s_best, s_same) if k_best > k_same else (s_same, s_best)     # the one that looks worse for Rattle comes first
+    differ = ("" if not f["differ"] else " The two differ for every program." if len(f["differ"]) == n
+              else f" The two differ for {', '.join(f'<code>{p}</code>' for p in f['differ'])}.")
+    run_s = f"{first}; {second}.{differ}"
     lede = (f"Compiling without optimization is {as_fast(debug_speed)} <code>cargo build</code>; with <code>-O3</code> a build takes {times(release_slow)} times as long as "
             f"<code>cargo build --release</code>, and {times(cpu_slow)} times its CPU time. "
-            f"Running the optimized program, Rattle is {run_s}. "
+            f"Running the optimized program, {run_s} "
             + (f"Proving a small program takes {proof4:.0f} seconds on {cmax} processor{plural}." if proof4 else ""))
-    losses = ", ".join(f"<code>{p}</code> ({times(run[p]['ratio'])} times as long)" for p in sorted(f["lose"], key=lambda p: -run[p]["ratio"]))
+
+    def lost(lst, key, named):
+        return ", ".join(f"<code>{p}</code> ({times(run[p][key])} times as long{', against ' + RUST_BUILDS[run[p]['best_name']] if named else ''})"
+                         for p in sorted(lst, key=lambda p: -run[p][key]))
+    def noisy(level, key):
+        lst = [p for p in level if abs(run[p][key] - 1) > NO_DIFFERENCE]
+        return ", ".join(f"<code>{p}</code> ({times(run[p][key])})" for p in lst)
+    n_same, n_best = noisy(f["level"], "ratio"), noisy(f["level_best"], "ratio_best")
+    noisy_text = ((f" Counted as level although the ratio is more than {NO_DIFFERENCE:.0%} from 1, because the spread is wider: against the same-work build {n_same}" if n_same else "")
+                  + (f"{';' if n_same else ' Counted as level although the ratio is more than ' + format(NO_DIFFERENCE, '.0%') + ' from 1, because the spread is wider:'} against the fastest build {n_best}" if n_best else "")
+                  + ("." if n_same or n_best else ""))
+    plain_slow = f" The plain build takes {times(1 / debug_speed)} times as long as <code>cargo build</code>." if debug_speed < 1 - NO_DIFFERENCE else ""
+    o3_slow = f" The build with <code>-O3</code> takes {times(release_slow)} times as long as <code>cargo build --release</code>." if release_slow > 1 + NO_DIFFERENCE else ""
     parts = []
     A = parts.append
 
     A(f'<div class="opening">\n<h1>How fast is Rattle compared to Rust?</h1>\n<p class="lede">{lede}</p>\n'
-      f'<p>I measured {n} programs that are the same file for both compilers. Where Rattle loses, the table says so in the same type: {losses or "nowhere"}'
-      f'{" and the build with <code>-O3</code>" if release_slow > 1 + NO_DIFFERENCE else ""}. The numbers are for {html.escape(label)}, measured on a cloud server; how, and what I did not measure, is below.</p>\n</div>')
+      f'<p>I measured {programs} that are the same file for both compilers. Where Rattle loses, the table says so in the same type. '
+      f'Against Rust built to do the same work: {lost(f["lose"], "ratio", False) or "nowhere"}. '
+      f'Against the fastest Rust build: {lost(f["lose_best"], "ratio_best", True) or "nowhere"}.{noisy_text}{plain_slow}{o3_slow} '
+      f'The numbers are for {html.escape(label)}, measured on a cloud server; how, and what I did not measure, is below.</p>\n</div>')
 
     # --- run time
     rows = ""
@@ -226,7 +273,7 @@ def render(r, label, raw=None, quiet=QUIET):
 <div class="body">
 <p>Seconds for the whole program, median of {runs} runs, so the file is read and the result printed as well. “Rust, same work” is what Rattle’s Rust dialect does: overflow panics, a panic stops the program, and the processor is {html.escape('x86-64-v3')} (AVX2). The second column is Rattle’s time divided by the “same work” column; the third is Rattle’s time divided by the fastest of all {nb} Rust builds that were timed ({best_names}), with the build that was fastest.</p>
 {svg}
-<p class="chart-key">Hollow: Rattle is level or faster. Filled: slower. The numbers are the table’s second column.</p>
+<p class="chart-key">Against Rust built to do the same work. Hollow: Rattle is level or faster. Filled: slower. The numbers are the table’s second column; the third column has the fastest Rust build of each row.</p>
 <div class="scroll" tabindex="0">
 <table>
 <thead><tr><th scope="col">Program</th><th scope="col">Rattle ÷ Rust, same work</th><th scope="col">Rattle ÷ fastest Rust</th><th scope="col">Rust, default</th><th scope="col">Rust, same work</th><th scope="col">Rust, same work, LTO</th><th scope="col">Rattle, -O3</th></tr></thead>
@@ -279,7 +326,7 @@ def render(r, label, raw=None, quiet=QUIET):
     A(f'''<div class="part">
 <h2>Building it</h2>
 <div class="body">
-<p>A cold build of one file, with the standard library already built (Rust’s comes built too). Median over the {n} programs of each program’s median of {runs} builds. The container that ran this could use {cpus_text}.</p>
+<p>A cold build of one file, with the standard library already built (Rust’s comes built too). Median over {programs} of each program’s median of {runs} builds. The container that ran this could use {cpus_text}.</p>
 <div class="scroll" tabindex="0">
 <table>
 <thead><tr><th scope="col">Build</th><th scope="col">Wall clock</th><th scope="col">Range over programs</th><th scope="col">CPU time</th><th scope="col">What it is</th></tr></thead>
@@ -349,7 +396,7 @@ def render(r, label, raw=None, quiet=QUIET):
 <h2>How I measured</h2>
 <div class="body">
 <ul>
-<li>One source file per program, the same file for <code>rustc</code> and for <code>rattle build</code> (Rust syntax, in a <code>.rs</code> file). Inputs come from files made with fixed seeds. Before the builds are timed, all seven of them (the plain <code>rustc</code> ones too) run on a small input, and before each run stage is timed the builds of that stage run on its input; the script stops if two outputs differ.</li>
+<li>One source file per program, the same file for <code>rustc</code> and for <code>rattle build</code> (Rust syntax, in a <code>.rs</code> file). Inputs come from files made with fixed seeds. Before the builds are timed, all {WORDS[len(b)] if len(b) < len(WORDS) else len(b)} of them (the plain <code>rustc</code> ones too) run on a small input, and before each run stage is timed the builds of that stage run on its input; the script stops if two outputs differ.</li>
 <li>{warm} warm-up run{"s" if warm > 1 else ""} that {"are" if warm > 1 else "is"} not counted, then {runs} runs of each program and build. In every round the order of all programs and compilers is shuffled. Programs are pinned to one processor.</li>
 <li>Wall clock, and CPU time (user plus system) of the child, from <code>wait4</code>. Median, and the middle half of the runs as the spread. I do not record memory: Linux gives a child the peak of the process that started it, so a small program would show the script’s.{raw_text}</li>
 <li>Rust {html.escape(e["rustc"].replace("rustc ", ""))}, stable. “Rust, default” is <code>cargo build --release</code>: <code>opt-level=3</code>, <code>codegen-units=16</code>, no LTO, no overflow checks, unwinding panics, the processor <code>x86-64</code>. The other columns add what they say, through <code>RUSTFLAGS</code> and <code>CARGO_PROFILE_RELEASE_*</code>. Rattle has no flag for the processor and no <code>lto</code>: its package needs AVX2 and <code>-O3</code> optimizes the program with the library.</li>
@@ -364,11 +411,11 @@ def render(r, label, raw=None, quiet=QUIET):
 <h2>What I did not measure</h2>
 <div class="body">
 <ul>
-<li>Large programs. Eight programs of 20 to 100 lines each are not a compiler’s test suite, and a build of a big crate may not behave like these.</li>
+<li>Large programs. {small_programs} not a compiler’s test suite, and a build of a big crate may not behave like these.</li>
 <li>Rust’s incremental builds, and Rattle’s. All builds here are cold.</li>
 <li>Memory use.</li>
 <li>Other processors, other operating systems, and more than one thread. Rattle’s package needs AVX2.</li>
-<li>Proofs of larger programs. The programs above have a few dozen lines, and the verdict on them says only that they are safe. The two functions with contracts are small.</li>
+<li>Proofs of larger programs. The programs above have {line_range}, and the verdict on them says only that they are safe. The two functions with contracts are small.</li>
 <li>Programs written for speed in either language, or with inline assembly, and the ray tracer and zlib examples of the repository, which have their own benchmarks.</li>
 </ul>
 </div>
@@ -385,7 +432,7 @@ bash run.sh rattle-x86_64-linux out --runs 20</code></pre>
 </div>''')
     body = "\n\n".join(parts)
     return ("title: How fast is Rattle compared to Rust?\n"
-            "description: Rattle against Rust on eight programs: how long a build takes, how fast the program runs, how big it is and how long the proof takes, with the cases Rattle loses.\n\n" + body + "\n")
+            f"description: Rattle against Rust on {programs}: how long a build takes, how fast the program runs, how big it is and how long the proof takes, with the cases Rattle loses.\n\n" + body + "\n")
 
 
 def chart(f):

@@ -121,7 +121,8 @@ class Bench:
         # perf stat is used only where the processor's counters can be read (virtual machines often forbid it)
         self.perf = shutil.which("perf") is not None and all(env_info["perf_counters_usable"].values())
         self.res = {"environment": env_info, "args": vars(a), "build": {}, "run": {}, "run_debug": {}, "run_diag": {},
-                    "size": {}, "proof": {}, "outputs": {}}
+                    "size": {}, "proof": {}, "outputs": {},
+                    "program_lines": {p: len(open(os.path.join(HERE, "programs", p + ".rs")).read().splitlines()) for p in self.programs}}
 
     def log(self, *x):
         print(time.strftime("%H:%M:%S"), *x, file=sys.stderr, flush=True)

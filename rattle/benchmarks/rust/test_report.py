@@ -66,7 +66,7 @@ def set_run(r, p, v, median, below=0.01, above=0.01):
 class Page(unittest.TestCase):
     def test_made_up_results_make_a_page(self):
         text = page(make())
-        self.assertIn("level with Rust on 8 of 8 programs, faster on 0, and slower on 0", text)
+        self.assertEqual(text.count("Rattle is level on 8 of 8, faster on 0 and slower on 0"), 2)     # once against each of the two Rust comparisons
 
     def test_refused_proof_is_not_shown_as_a_time(self):
         r = make()
@@ -95,7 +95,7 @@ class Page(unittest.TestCase):
         self.assertEqual(f["lose"], [])
         self.assertIn("sieve", f["level"])
         text = page(r)
-        self.assertIn("slower on 0.", text)
+        self.assertIn("slower on 0", text)
         self.assertIn(f"more than {report.NO_DIFFERENCE:.0%} away from 1", text)
         set_run(r, "sieve", "rattle-O3", 1.15)               # past the limit and past the spread: a difference, in the counts and the table
         self.assertEqual(report.facts(r)["lose"], ["sieve"])
@@ -176,6 +176,160 @@ class Page(unittest.TestCase):
         r = make()
         r["build"], r["size"], r["run_debug"], r["run_diag"], r["proof"] = {}, {}, {}, {}, {}
         self.assertIn("RUN", report.text_tables(r))
+
+
+def lede(text):
+    """The first two paragraphs of the page as plain words."""
+    import re
+    top = text.split('<div class="part">')[0]
+    return re.sub(r"<[^>]+>", "", top)
+
+
+class TopOfThePage(unittest.TestCase):
+    def test_the_worst_program_is_one_that_loses_by_the_rule(self):
+        r = make()
+        set_run(r, "sieve", "rattle-O3", 1.15)
+        set_run(r, "sort", "rattle-O3", 1.30, 0.4, 0.4)      # slower, but inside its own spread: not a loss
+        top = lede(page(r))
+        self.assertIn("by up to 1.15 times (sieve)", top)
+        self.assertNotIn("(sort)", top)
+
+    def test_both_comparisons_are_in_the_first_paragraph_with_the_build_named(self):
+        r = make()
+        for p in PROGS:
+            set_run(r, p, "rust-release-fat", 0.5)           # the LTO builds are twice as fast as Rattle everywhere
+            set_run(r, p, "rust-release-fat-checked", 0.5)
+        top = lede(page(r)).split("I measured")[0]
+        self.assertIn("Rust built to do the same work", top)
+        self.assertIn("the fastest of the 5 Rust builds", top)
+        self.assertIn("slower on 8, by up to 2.0 times", top)
+        self.assertIn("level on 8 of 8, faster on 0 and slower on 0", top)      # against the same-work build: still said
+        self.assertLess(top.index("the fastest of the 5"), top.index("Rust built to do the same work"))   # the worse comparison first
+        self.assertIn("Against the fastest Rust build: ", lede(page(r)))
+
+    def test_where_rattle_loses_is_not_nowhere_when_the_fastest_rust_is_faster(self):
+        r = make()
+        for p in PROGS:
+            set_run(r, p, "rust-release", 0.7)               # plain cargo build --release, 30 percent faster everywhere
+        paragraph = lede(page(r)).split("I measured")[1]
+        self.assertIn("Against Rust built to do the same work: nowhere.", paragraph)
+        self.assertNotIn("Against the fastest Rust build: nowhere", paragraph)
+
+    def test_when_they_agree_nothing_is_said_to_differ(self):
+        self.assertNotIn("The two differ", lede(page(make())))
+        r = make()
+        set_run(r, "nbody", "rust-release-fat", 0.5)
+        self.assertIn("The two differ for nbody", lede(page(r)))
+
+    def test_counts_come_from_what_was_measured(self):
+        r = make()
+        r["program_lines"] = {p: 20 + 10 * i for i, p in enumerate(PROGS)}
+        text = page(r)
+        self.assertIn("Eight programs of 20 to 90 lines each are not", text)
+        self.assertIn("on eight programs", text.split("\n")[1])
+        # one program only, as with --only
+        one = make()
+        for k in [k for k in one["run"] if not k.endswith("/sieve")]: del one["run"][k]
+        for sec in ("build", "run_debug", "run_diag"):
+            for k in [k for k in one[sec] if not k.endswith("/sieve") and not k.split("/")[1].startswith(("binary_trees", "wordcount"))]: del one[sec][k]
+        one["program_lines"] = {"sieve": 31}
+        for k in [k for k in one["proof"] if k.startswith("sha256")]: del one["proof"][k]
+        text = page(one)
+        self.assertIn("one program", text)
+        self.assertNotIn("1 programs", text)
+        self.assertNotIn("Eight programs", text)
+        self.assertIn("One program of 31 lines is not a compiler’s test suite", text)
+        self.assertNotIn("20 to 100", text)
+
+    def test_a_noisy_row_that_counts_as_level_is_named(self):
+        r = make()
+        set_run(r, "sort", "rattle-O3", 1.30, 0.4, 0.4)
+        top = lede(page(r))
+        self.assertIn("Counted as level although the ratio is more than 10% from 1, because the spread is wider: against the same-work build sort (1.30)", top)
+        self.assertNotIn("Counted as level", lede(page(make())))
+
+    def test_all_programs_differ_is_said_shortly(self):
+        r = make()
+        for p in PROGS:
+            set_run(r, p, "rust-release-fat", 0.5)
+        self.assertIn("The two differ for every program.", lede(page(r)))
+
+    def test_a_slower_plain_build_is_said_where_rattle_loses(self):
+        r = make()
+        for p in PROGS:
+            r["build"][f"rattle-dev/{p}"] = entry(4.0)
+        self.assertIn("The plain build takes 4.0 times as long as cargo build.", lede(page(r)).split("I measured")[1])
+        self.assertNotIn("The plain build takes", lede(page(make())))
+
+    def test_the_proof_of_each_program_is_shown_only_when_it_exists(self):
+        self.assertNotIn("a few dozen", page(make()))
+
+
+class PlantedBugs(unittest.TestCase):
+    """Each test fails if one particular mistake is made in report.py (a reviewer planted them to see what these tests miss)."""
+
+    def test_the_spread_of_rust_counts_in_the_limit(self):
+        r = make()
+        set_run(r, "sieve", SAME, 1.0, 0.25, 0.25)          # Rust is noisy, Rattle is not
+        set_run(r, "sieve", "rattle-O3", 1.15)
+        self.assertEqual(report.facts(r)["lose"], [])
+
+    def test_the_spread_of_rattle_counts_in_the_limit(self):
+        r = make()
+        set_run(r, "sieve", "rattle-O3", 1.15, 0.25, 0.25)
+        self.assertEqual(report.facts(r)["lose"], [])
+
+    def test_the_spread_is_also_read_from_below(self):
+        r = make()
+        set_run(r, "sort", "rattle-O3", 1.0, 0.19, 0.01)    # q1 at -19%, q3 at +1%
+        self.assertAlmostEqual(report.facts(r)["run"]["sort"]["spread_rattle"], 0.19)
+
+    def test_the_spread_of_the_fastest_rust_counts_against_it(self):
+        r = make()
+        set_run(r, "sieve", "rust-release-fat", 0.8, 0.25, 0.25)
+        set_run(r, "sieve", "rattle-O3", 1.0)               # 1.25 against the fat build, inside its spread
+        self.assertEqual(report.facts(r)["lose_best"], [])
+
+    def test_rattle_wins_by_the_same_limit(self):
+        r = make()
+        set_run(r, "sieve", "rattle-O3", 0.92)              # 8 percent faster: not a difference
+        set_run(r, "sort", "rattle-O3", 0.85)               # 15 percent faster: a win
+        f = report.facts(r)
+        self.assertEqual(f["win"], ["sort"])
+        self.assertIn("sieve", f["level"])
+        self.assertEqual(f["lose"], [])
+        self.assertIn("faster on 1 and slower on 0", lede(page(r)))
+
+    def test_a_win_is_not_a_loss_in_the_other_direction(self):
+        r = make()
+        set_run(r, "sort", "rattle-O3", 0.5)
+        f = report.facts(r)
+        self.assertEqual((f["win"], f["lose"], f["win_best"], f["lose_best"]), (["sort"], [], ["sort"], []))
+
+    def test_as_fast_goes_the_right_way(self):
+        self.assertEqual(report.as_fast(5.0), "5.0 times as fast as")
+        self.assertEqual(report.as_fast(0.5), "2.0 times as slow as")
+        self.assertEqual(report.as_fast(1.05), "about as fast as")
+        self.assertEqual(report.as_fast(0.95), "about as fast as")
+
+    def test_the_first_sentence_says_slower_when_the_build_is_slower(self):
+        r = make()
+        for p in PROGS:
+            r["build"][f"rattle-dev/{p}"] = entry(4.0)       # Rattle's plain build takes four times as long as cargo build
+        self.assertIn("4.0 times as slow as cargo build", lede(page(r)))
+        self.assertIn("5.0 times as fast as cargo build", lede(page(make())))
+
+    def test_the_debug_run_ratios_are_rust_over_rattle(self):
+        text = page(make())      # Rust's debug run 1.0 s, with opt-level=1 0.5 s, Rattle's 0.4 s
+        self.assertIn("is 2.50 for <code>cargo build</code> and 1.25 for the <code>opt-level=1</code>", text)
+
+    def test_the_build_ratios_are_rust_over_rattle(self):
+        text = page(make())      # cargo 1.0 s, rustc 0.9 s, opt-level 1 2.0 s, Rattle's plain build 0.2 s; -O3 2.2 s against release 2.0 s
+        self.assertIn("5.0 for <code>cargo build</code>, 4.5 for <code>rustc</code> alone, 10.0 for Cargo with <code>opt-level=1</code>", text)
+        self.assertIn("divided by <code>cargo build --release</code>: 1.10", text)
+
+    def test_the_size_ratio_is_rust_over_rattle(self):
+        self.assertIn("geometric mean over the programs: 2.50", page(make()))      # 200000 over 80000
 
 
 if __name__ == "__main__":
