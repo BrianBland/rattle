@@ -28,12 +28,15 @@ unsafe extern "win64" {
 }
 
 static mut MISALIGNED_INSIDE: u64 = 0;
+/// How many calls out the functions made, for the hook's count to be compared with.
+static mut OUTS: u64 = 0;
 /// While `abi_call` has filled the registers: which of them the program's own code has changed by the time it calls out.
 static mut ACTIVE: bool = false;
 static mut CHANGED: [bool; 18] = [false; 18];
 
 /// Called from inside each function: RSP must be 8 more than a multiple of 16 when a function of the DLL is entered.
 fn call_out() {
+    unsafe { OUTS += 1 };
     if unsafe { probe_align() } != 8 {
         unsafe { MISALIGNED_INSIDE += 1 };
     }
@@ -209,7 +212,7 @@ extern "win64" fn big(a: u64, b: u64) -> u64 {
 
 // ---- The checks.
 
-const GPR: [&str; 10] = ["rbx", "rbp", "rdi", "rsi", "r12", "r13", "r14", "r15", "rsp", "direction-flag"];
+const GPR: [&str; 11] = ["rbx", "rbp", "rdi", "rsi", "r12", "r13", "r14", "r15", "rsp", "direction-flag", "mxcsr"];
 
 /// Calls `target` through `abi_call` with `args`. Returns what it returned, and counts and names each change.
 fn through(name: &str, target: usize, args: [u64; 6], bad: &mut u64) -> (u64, u64) {
@@ -219,7 +222,7 @@ fn through(name: &str, target: usize, args: [u64; 6], bad: &mut u64) -> (u64, u6
     unsafe { ACTIVE = false };
     if report[0] != 0 || report[1] != 0 {
         *bad += 1;
-        for i in 0..10usize {
+        for i in 0..11usize {
             if report[0] >> i & 1 != 0 {
                 println!("{}: CHANGED {}", name, GPR[i]);
             }
@@ -303,7 +306,7 @@ fn main() -> u8 {
     unsafe { abi_hook_report(hook.as_mut_ptr()) };
     println!("registers kept in every call: {}", if bad == 0 { "yes" } else { "NO" });
     println!("results right: {}", if wrong == 0 { "yes" } else { "NO" });
-    println!("calls out seen by the hook: {}", if slots > 0 && hook[1] > 0 { "yes" } else { "NO" });
+    println!("calls out seen by the hook: {}", if slots > 0 && hook[1] > unsafe { OUTS } { "yes" } else { "NO" });
     println!("calls out misaligned: {}", hook[2]);
     println!("calls out misaligned inside the functions: {}", unsafe { MISALIGNED_INSIDE });
     if std::env::args().count() > 1 {

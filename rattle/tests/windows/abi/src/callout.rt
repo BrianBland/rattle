@@ -126,7 +126,10 @@ fn main() -> u8 {
         t
     });
     let from_thread = worker.join();
-    black_box((total, floats, from_thread));
+    // What the functions kept across their calls out: fixed sums, so a value lost in a register that a call changes shows here.
+    expect(total == 131_190);
+    expect(floats == -52_405.0);
+    expect(from_thread == 17_706);
     let mut hook = [0u64; 4];
     unsafe { abi_hook_report(hook.as_mut_ptr()) };
     let wrong = unsafe { WRONG };
