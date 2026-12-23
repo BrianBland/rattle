@@ -175,14 +175,20 @@ class Actions(unittest.TestCase):
         for d in used:
             self.assertTrue((ROOT / d / "action.yml").is_file(), d)
 
-    def test_the_proofs_of_a_pull_request_run_even_when_its_tests_failed(self):
-        """Red tests must not hide the proofs: both are red in ci-ok, and the author wants both answers."""
-        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        if "rattle-proofs:" not in text:
-            self.skipTest("this tree has no Bazel jobs")
-        job = text[text.index("\n  rattle-proofs:\n"):]
-        head = job[:job.index("steps:")]
-        self.assertIn("""contains(fromJSON('["success", "failure"]'), needs.rattle-tests.result)""", head)
+    def test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit(self):
+        """Red tests must not hide the proofs, and the proofs that need the whole compiler take hours: they start at once, and the
+        limit of a shard is the one that `select` wrote for it."""
+        for name in ("ci.yml", "nightly.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            if "bazel_select.py" not in text:
+                self.skipTest("this tree has no Bazel jobs")
+            first, second = ("rattle-tests", "rattle-proofs") if name == "ci.yml" else ("tests", "proofs")
+            job = text[text.index(f"\n  {second}:\n"):]
+            head = job[:job.index("steps:")]
+            self.assertNotIn(first, head.split("needs:")[1].split("\n")[0], name)
+            self.assertIn("timeout-minutes: ${{ matrix.limit }}", head, name)
+            self.assertIn("LIMIT: ${{ matrix.limit }}", job, name)
+            self.assertIn('--limit-minutes "$LIMIT"', job, name)
 
     def test_neither_rattle_job_waits_for_the_other_kind_to_have_targets(self):
         """A change that selects only proofs (or only tests) must not skip the other job: it starts with one empty shard and passes."""

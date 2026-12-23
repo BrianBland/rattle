@@ -501,7 +501,7 @@ jobs:
     needs: [plan, rattle-select, rattle-compiler]
     if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
     strategy:
@@ -532,14 +532,16 @@ jobs:
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
           INDEX: ${{ matrix.index }}
-        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind tests --index "$INDEX" --root .
+          LIMIT: ${{ matrix.limit }}
+        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind tests --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
 
   rattle-proofs:
     name: Rattle proofs, shard ${{ matrix.index }} of ${{ matrix.of }}
-    needs: [plan, rattle-select, rattle-compiler, rattle-tests]
-    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) && contains(fromJSON('["success", "failure"]'), needs.rattle-tests.result) }}
+    # Not after the tests: the proofs that need the whole compiler's proofs take hours, and red tests must not hide them either.
+    needs: [plan, rattle-select, rattle-compiler]
+    if: ${{ !cancelled() && needs.rattle-select.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rattle-compiler.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.limit }}
     permissions:
       contents: read
     strategy:
@@ -570,7 +572,8 @@ jobs:
         env:
           TOOLS: ${{ steps.bazel.outputs.tools }}
           INDEX: ${{ matrix.index }}
-        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind proofs --index "$INDEX" --root .
+          LIMIT: ${{ matrix.limit }}
+        run: python3 -B "$TOOLS/tools/ci/bazel_select.py" run --shards "$RUNNER_TEMP/shards/shards.json" --kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"
 
   lean:
     name: Lean model ${{ matrix.model }}

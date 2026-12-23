@@ -149,6 +149,41 @@ hand on the same branch (run 51223177244, everything selected):
 | proofs of `stack/http` and `stack/crypto` (2 shards, built, not tested) | 12 min each | |
 | Lean: x86; ptx, arm64 and win | 6 min; 1 min each | |
 
+Pull request 240, run 51236800267 (`ci.yml`, 16 proof shards of 19 or 20 targets, limit 120 minutes):
+
+| Shard | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| minutes | 34 | 33 | 66 | 31 | 38 | 25 | 25 | 51 | 29 | 36 | 36 | 42 | 32 | 96 | 41 | stopped at 120 |
+
+The 14 shards without a verdict test took 25 to 66 minutes, 39 on average for 19 or 20 targets: **about 120 seconds a proof, set-up
+included**. Shard 14 held `//compiler/cli/bootstrap:bootstrap_verdict_test` (96 minutes), shard 16 held
+`//compiler/cli/rattle:rattle_verdict_test` (stopped at the limit with no failed target). Such a test needs the proofs of the whole
+compiler, and a shard starts without the results of the others, so it costs the whole closure again; in the night the same target
+sat in a shard of 102 proofs that took 134 minutes.
+
+**Which weights are measured and which are scaled.** GitHub gives the time of a job, not of a target: a test line says
+`PASSED in 0.0s` because the proof is checked in the build, and the build prints no time per target. So every weight in
+`bazel_timings.json` comes from the time of whole shards, and it falls when a shard holds more targets (the closures are shared
+inside a shard): a proof costs 120 seconds in a shard of 19, 56 to 114 in a shard of 77 to 102; a test 8 to 12 seconds in a shard of
+156 and 5 to 6.6 in a shard of 552. The defaults (100 seconds a proof, 7 a test) are scaled to the shard sizes that a pull request
+cuts and are not a measurement of one target; `packages` stays empty because no per-target time exists yet. A per-target profile
+of a run on a larger machine can fill it.
+
+**Heavy proofs.** `select` asks Bazel for the dependency graph of the proofs it selected (one `bazel query`, nothing is built) and
+counts, for each proof target, the packages that its dependencies reach. A target that reaches at least a third of all the
+packages the selection reaches, and at least 50, "needs the proofs of the whole compiler" (`HEAVY_SHARE`, `HEAVY_MIN_PACKAGES`
+in `bazel_select.py`). Those targets (the verdict tests of the compiler's programs, `//compiler:verdicts`, and whatever else gets
+there) are **one shard of their own, first in the list, with a limit of 300 minutes** (150 expected); every other shard keeps 120
+(the night 350). The summary names them. They are found by what they depend on, never by their names, so a new target of that
+kind lands there without anyone listing it.
+
+**A shard says when it is late.** `run` writes a build event file and, at 80 percent of the limit of the shard (the matrix gives
+`limit`), adds to the job summary which targets have a result and which are left. A shard stopped at its limit then shows what was
+missing, instead of "which of the 19 were done" being unknowable from the log.
+
+The proofs of a pull request no longer wait for its tests: a shard that needs hours should start at once, and red tests hid
+nothing before either.
+
 A runner of this plan had a disk of 145 GB with 89 GB free at the start and 108 GB after the cleaning, not the 14 GB of the
 documentation, so a shard runs in one call and `bazel clean` between packages was never needed. The estimate that these numbers
 replace was 211 minutes for a test shard (it is now about 50) and 231 for a proof shard (it is now 72 to 146). The two red tests of
