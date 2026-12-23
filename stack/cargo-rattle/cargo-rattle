@@ -8227,7 +8227,12 @@ def _die_with_parent():
     """For `preexec_fn`: on Linux the step gets SIGKILL when this process dies. A `prove` that is killed
     releases the lock on target/, and a compiler that went on running would write into the folder that the next
     `prove` starts by deleting. None where there is no such thing. All that can fail is loaded here, before
-    the fork: the child only makes the call."""
+    the fork: the child only makes the call.
+
+    The signal is tied to the THREAD that started the child, not to the process: if the thread ends first, the
+    kernel kills the child then. So a step has to be started by a thread that waits for it. `_prove_exec` does
+    that (it starts the step and waits in `communicate`, in the same thread), and a test starts it from a pool
+    thread. A caller that starts a step and lets its thread go would have the step killed."""
     if not sys.platform.startswith("linux"):
         return None
     try:
@@ -9729,6 +9734,7 @@ class CheckResult:
         self.problem = None  # why no check could run (no compiler, Rattle.json is broken): text
         self.seconds = 0.0
         self.roots = None  # (folders, files) that a change in would change the answer
+        self.before = None  # what `watch_snapshot` of those saw just before the compiler was asked
         self.project = None
 
     @property
@@ -9839,6 +9845,7 @@ def check_once(args, out_name="check"):
             job = Build(args, "check")
             res.project = job.project
             res.roots = watch_roots(job.project)
+            res.before = watch_snapshot(res.roots)
             if out_name != "check":  # `watch` has a folder of its own, so that a `check` of an editor does not race it
                 job.out = job.target / out_name
                 guard(job.project, job.out / ".fingerprint")
@@ -9998,6 +10005,39 @@ def _function_hashes(project, report):
     return out
 
 
+_CONTROL = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+_OUR_SGR = re.compile("\x1b\\[[0-9;]*m")
+
+
+def _plain(text):
+    """Text that somebody else wrote (a program's output, a compiler message, a file name), for the terminal:
+    every control character but the tab is dropped, so that it cannot move the cursor, clear the screen, set a
+    title, or start a sequence that a cut then leaves open."""
+    return _CONTROL.sub("", str(text))
+
+
+def _cut_visible(text, width, color):
+    """`text` at most `width` columns wide. The color sequences that this tool made itself count for nothing, and
+    a cut never falls inside one; where it cuts, the colors are closed again."""
+    if len(_OUR_SGR.sub("", text)) <= width:
+        return text
+    out, seen, at = [], 0, 0
+    for found in _OUR_SGR.finditer(text):
+        for ch in text[at:found.start()]:
+            if seen >= width - 1:
+                break
+            out.append(ch)
+            seen += 1
+        out.append(found.group())
+        at = found.end()
+    for ch in text[at:]:
+        if seen >= width - 1:
+            break
+        out.append(ch)
+        seen += 1
+    return "".join(out) + "\u2026" + ("\x1b[0m" if color else "")
+
+
 class Watch:
     """`cargo rattle watch`: see the comment at the head of this section."""
 
@@ -10048,12 +10088,15 @@ class Watch:
         self.stop_phases()
         self.scan_id += 1
         for _ in range(20):  # a save during the check starts the next one at once
-            t0 = time.time_ns()
+            # The files before the compiler was asked (`result.before`) and after it, each as the file system
+            # says it: no file's time is held against our clock, which a network drive or a virtual machine
+            # can have ahead. A file that changed in the last seconds carries a hash, so two saves in one tick
+            # of the clock still differ.
             result = check_once(self.args, "watch")
             if result.roots is not None:
                 self.roots = result.roots
             now = watch_snapshot(self.roots)
-            moved = any(v and isinstance(v[0], int) and v[0] >= t0 for v in now.values())
+            moved = result.before is not None and snapshots_differ(now, result.before)
             self.snap = now
             if not moved:
                 break
@@ -10189,10 +10232,10 @@ class Watch:
 
     def screen(self):
         res, w, p = self.result, self.width(), self.paint
-        cut = lambda s: s if len(s) <= w else s[:w - 1] + "…"
-        lines = [cut("cargo rattle watch  %s    %s    Ctrl+C stops" % (self.title, time.strftime("%H:%M:%S")))]
+        cut = lambda s: _cut_visible(s, w, self.color)
+        lines = [cut("cargo rattle watch  %s    %s    Ctrl+C stops" % (_plain(self.title), time.strftime("%H:%M:%S")))]
         if res.problem:
-            lines.append(p("bad", "check  could not run: ") + res.problem)  # not cut: a path in it is what you need
+            lines.append(p("bad", "check  could not run: ") + _plain(res.problem))  # not cut: a path in it is what you need
         elif res.ok:
             lines.append(cut(p("good", "check  ok") + "  %.2f s  names, types and borrows are fine; this is not a proof" % res.seconds))
         else:
@@ -10203,7 +10246,7 @@ class Watch:
         shown = (res.errors + res.warnings)[:self.most_errors] if not res.ok else res.warnings[:self.most_errors]
         for block in shown:
             lines.append("")
-            for i, line in enumerate(block["rendered"].rstrip("\n").splitlines()):
+            for i, line in enumerate(_plain(l) for l in block["rendered"].rstrip("\n").splitlines()):
                 if i >= _WATCH_ERROR_LINES:
                     lines.append("   ...")
                     break
@@ -10218,7 +10261,7 @@ class Watch:
                 lines.append(cut(self._phase_line(name, phase)))
                 if phase.done.is_set() and (phase.status or name == "run"):
                     shown_lines = self._phase_tail(name, phase)
-                    lines += [cut("       " + l) for l in shown_lines[-8:]]
+                    lines += [cut("       " + _plain(l)) for l in shown_lines[-8:]]
         lines.append(cut(self._proof_line()))
         return lines
 
@@ -10256,16 +10299,16 @@ class Watch:
         if state in ("stale", "never"):
             text = p("warn", "proof  NOT PROVED")
             if state == "stale":
-                names = s["changed"]
+                names = [_plain(n) for n in s["changed"]]
                 if names:
                     text += "  changed since the proof: %s%s" % (", ".join(names[:5]), " and %d more" % (len(names) - 5) if len(names) > 5 else "")
                 else:
-                    text += "  %s" % (s.get("why") or "the files changed since the proof")
+                    text += "  %s" % (_plain(s.get("why") or "") or "the files changed since the proof")
             else:
                 text += "  %d functions state a contract that no proof covers; `cargo rattle prove` proves them%s" % (
                     s["unproved"], " (Linux only)" if IS_WINDOWS else "")
             return text
-        return "proof  state unknown: " + (s.get("why") or "not looked at yet")
+        return "proof  state unknown: " + (_plain(s.get("why") or "") or "not looked at yet")
 
     def show_state(self):
         """JSON: what changed beside the check: the state of the proofs, and each command that ended."""

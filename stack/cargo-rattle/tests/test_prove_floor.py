@@ -262,6 +262,24 @@ class Controls(SealBase):
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the step dies with its parent on Linux")
+class StartedFromAThread(unittest.TestCase):
+    """The signal that kills a step is tied to the thread that started it. `_prove_exec` waits in that same
+    thread, so a step started from a pool thread lives to its end."""
+
+    def test_a_step_started_from_a_pool_thread_lives_to_its_end(self):
+        from concurrent.futures import ThreadPoolExecutor
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        code = "import time; time.sleep(0.8); print('finished')"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(cargo_rattle._prove_exec, [sys.executable, "-c", code], tmp, None, "step")
+                    for _ in range(2)]
+            results = [job.result(timeout=30) for job in jobs]
+        for status, out, err in results:
+            self.assertEqual((status, out.strip()), (0, "finished"), err)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the step dies with its parent on Linux")
 class KilledParent(unittest.TestCase):
     def test_a_step_does_not_outlive_a_prove_that_is_killed(self):
         self.assertTrue(self.step_is_gone_after_the_kill(planted=False),

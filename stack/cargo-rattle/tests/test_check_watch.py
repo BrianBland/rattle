@@ -390,6 +390,91 @@ class PhaseTests(Case):
                           and t is not threading.main_thread()], [])
 
 
+class ForeignTextTests(Case):
+    """What others wrote (a program's output, a compiler message, a file name) never reaches the terminal as a
+    control sequence, and a cut never leaves a color open."""
+
+    ESC = "\x1b"
+
+    def shown(self, result=None, lines=None, color="never", width=60):
+        w = cargo_rattle.Watch(self.ns(color=color), io.StringIO())
+        res = result or cargo_rattle.CheckResult()
+        if result is None:
+            res.ok = True
+        w.result, w.title = res, "hello v0.1.0"
+        if lines is not None:
+            phase = cargo_rattle._Phase("run", [], self.folder)
+            phase.lines, phase.status, phase.seconds = lines, 0, 0.1
+            phase.done.set()
+            w.phases = {"run": phase}
+        with mock.patch.object(cargo_rattle.shutil, "get_terminal_size", lambda *_: os.terminal_size((width + 1, 24))):
+            return w.screen()
+
+    def test_an_escape_sequence_in_the_output_of_the_program_is_dropped(self):
+        lines = self.shown(lines=["ok \x1b]0;a title\x07\x1b[2J\x1b[31mred\r", "tab\there \x9b31m \x00"])
+        text = "\n".join(lines)
+        self.assertNotIn(self.ESC, text)
+        for bad in ("\x07", "\r", "\x00", "\x9b"):
+            self.assertNotIn(bad, text)
+        self.assertIn("tab\there", text)  # a tab stays
+        self.assertIn("red", text)
+
+    def test_an_escape_sequence_in_a_file_name_or_a_message_is_dropped(self):
+        res = cargo_rattle.CheckResult()
+        res.problem = "no such file: x" + self.ESC + "[2Jy.rt"
+        res.blocks = [{"severity": "error", "rendered": "error: in " + self.ESC + "]0;pwned\x07z.rt\n  | bad\x1b[H\n",
+                       "message": "m", "file": "z.rt", "line": 1, "column": 1}]
+        self.assertNotIn(self.ESC, "\n".join(self.shown(res)))
+        self.assertIn("x[2Jy.rt", "\n".join(self.shown(res)))
+
+    def test_a_package_name_with_an_escape_is_dropped_from_the_title(self):
+        w = cargo_rattle.Watch(self.ns(color="never"), io.StringIO())
+        w.result, w.title = cargo_rattle.CheckResult(), "evil" + self.ESC + "[2J v1"
+        w.result.ok = True
+        self.assertNotIn(self.ESC, "\n".join(w.screen()))
+
+    def test_a_cut_never_falls_inside_a_color_and_leaves_none_open(self):
+        long_line = "error: " + "w" * 200
+        res = cargo_rattle.CheckResult()
+        res.blocks = [{"severity": "error", "rendered": long_line + "\n", "message": "m", "file": "a.rt", "line": 1,
+                       "column": 1}]
+        for width in range(40, 70):
+            lines = self.shown(res, color="always", width=width)
+            for line in lines:
+                bare = cargo_rattle._OUR_SGR.sub("", line)
+                self.assertNotIn(self.ESC, bare, line)  # no sequence is cut, none is foreign
+                self.assertLessEqual(len(bare), width, line)
+                opens = len(cargo_rattle._OUR_SGR.findall(line)) - 2 * line.count(self.ESC + "[0m")
+                self.assertLessEqual(opens, 0, line)  # every color that was opened is closed
+
+
+class ClockTests(Case):
+    def test_files_with_a_time_ahead_of_our_clock_do_not_make_twenty_checks(self):
+        future = time.time() + 86400
+        for path in self.folder.rglob("*.rt"):
+            os.utime(path, (future, future))
+        w, shown, _ = self.watch([None])
+        self.assertEqual(len(self.fake.commands("bodies")), 1)
+
+    def test_a_save_during_the_check_is_still_checked_again(self):
+        first = []
+
+        def saving(command, cwd):
+            done = self.fake(command, cwd)
+            if command[1] == "bodies" and not first:
+                first.append(1)
+                self.edit("fn main() {\n    BAD\n}\n")
+                future = time.time() + 86400
+                os.utime(self.main, (future, future))
+            return done
+        out = io.StringIO()
+        w = cargo_rattle.Watch(self.ns(), out)
+        w.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
+        with mock.patch.object(cargo_rattle, "run_compiler", saving), _cwd(self.folder):
+            w.run()
+        self.assertEqual(len(self.fake.commands("bodies")), 2)
+
+
 class DocsTests(unittest.TestCase):
     def test_the_readme_names_each_line_of_the_json_and_each_word_of_the_screen(self):
         readme = (Path(SCRIPT).parent / "README.md").read_text(encoding="utf-8")
