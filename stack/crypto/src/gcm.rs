@@ -206,18 +206,17 @@ impl Aes128Gcm {
             Err(e) => Err(e),
         }
     }
-}
-// END aesgcm/src/aesgcm.rt
-
-// The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
-impl Aes128Gcm {
     /// Checks the tag of the `ciphertext || tag` in `buf`; only if it is right, decrypts,
     /// removes the tag and leaves the plaintext in `buf`. On any error `buf` is exactly as it
     /// was: the ciphertext is never decrypted.
     pub fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error> {
         self.gcm.open_in_place(nonce, aad, buf)
     }
+}
+// END aesgcm/src/aesgcm.rt
 
+// The functions of `Aes128Gcm` that are not in the proved text yet, each one moves up when it has a contract and a proof.
+impl Aes128Gcm {
     /// Checks the tag of `sealed` (`ciphertext || tag`) and returns the plaintext.
     pub fn open(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, Error> {
         let mut buf = sealed.to_vec();

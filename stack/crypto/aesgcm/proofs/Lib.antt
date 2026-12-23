@@ -20,6 +20,9 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from RattleGenerated.Prelude use [], false, true, ◌++◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, List, drop, take
 from std.Logic use inl, inr
 from std.Path use subst
+from Rattle.aesgcm.specs use gcm_open
+from Rattle.aesgcm.specs use gcm_open-short
+from Rattle.aesgcm.crate.needs use aesgcm-impl-Aes128Gcm-open_in_place-open_in_place-requires-goal, aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-short-goal, aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-failed-goal, aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-opened-goal, aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-refused-goal
 
 pub aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result {𝓁} : aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result-goal {𝓁}
 aesgcm-impl-Clone-for-Aes128Gcm-clone-invariant_of-result known =
@@ -89,3 +92,26 @@ aesgcm-impl-Aes128Gcm-seal-returns-clause-sealed known =
           let bad : false ≡ true = subst (λ x. is_ok x ≡ true) way.in-Err.is sl.0 in
           absurd (cc bad)
     ]
+
+
+pub aesgcm-impl-Aes128Gcm-open_in_place-open_in_place-requires {𝓁} : aesgcm-impl-Aes128Gcm-open_in_place-open_in_place-requires-goal {𝓁}
+aesgcm-impl-Aes128Gcm-open_in_place-open_in_place-requires known = key-ok-16 _ known.invariant_of-self.sized
+
+pub aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-short {𝓁} : aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-short-goal {𝓁}
+aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-short known =
+    λ h. known.open_in_place.ensures.failed
+      (ap (λ k. gcm_open k known.args.nonce.now known.args.aad.now known.args.buf.old) (sym known.fields_of-self.is)
+        ∙ gcm_open-short known.args.self.now known.args.nonce.now known.args.aad.now known.args.buf.old h)
+
+pub aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-failed {𝓁} : aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-failed-goal {𝓁}
+aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-failed known =
+    λ h. known.open_in_place.ensures.failed
+      (ap (λ k. gcm_open k known.args.nonce.now known.args.aad.now known.args.buf.old) (sym known.fields_of-self.is) ∙ h)
+
+pub aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-opened {𝓁} : aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-opened-goal {𝓁}
+aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-opened known =
+    λ p h1 h2 h. known.open_in_place.ensures.opened p h1 h2
+      (ap (λ k. gcm_open k known.args.nonce.now known.args.aad.now known.args.buf.old) (sym known.fields_of-self.is) ∙ h)
+
+pub aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-refused {𝓁} : aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-refused-goal {𝓁}
+aesgcm-impl-Aes128Gcm-open_in_place-returns-clause-refused known = known.open_in_place.ensures.refused

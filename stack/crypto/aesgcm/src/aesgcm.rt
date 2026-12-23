@@ -66,4 +66,23 @@ impl Aes128Gcm {
             Err(e) => Err(e),
         }
     }
+    /// Checks the tag of the `ciphertext || tag` in `buf`; only if it is right, decrypts,
+    /// removes the tag and leaves the plaintext in `buf`. On any error `buf` is exactly as it
+    /// was: the ciphertext is never decrypted.
+    pub fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error>
+        ensures short { length buf.old < 16 → (specs.is_ok result ≡ false) × (buf.new ≡ buf.old) }
+        ensures failed {
+            specs.gcm_open self.now nonce.now aad.now buf.old ≡ None → (specs.is_ok result ≡ false) × (buf.new ≡ buf.old)
+        }
+        ensures opened {
+            (p : List ℕ) → length buf.old ≤ specs.max_plaintext + 16 → length aad.now ≤ specs.max_aad →
+                specs.gcm_open self.now nonce.now aad.now buf.old ≡ Some p → (specs.is_ok result ≡ true) × (buf.new ≡ p)
+        }
+        ensures refused {
+            (specs.max_aad < length aad.now) ⊎ (specs.max_plaintext + 16 < length buf.old) →
+                (specs.is_ok result ≡ false) × (buf.new ≡ buf.old)
+        }
+    {
+        self.gcm.open_in_place(nonce, aad, buf)
+    }
 }
