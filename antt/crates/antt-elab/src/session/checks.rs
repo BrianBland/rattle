@@ -2198,6 +2198,18 @@ pub(crate) fn check_with_fault(
     check_faulted(src, module, resolve, opts, fault, Road::Alone).unwrap_or_else(|r| r.panic())
 }
 
+/// `e`, a refusal of the text of the root module `module`, which quotes nothing of it where its file is a symbolic link.
+fn root_text_refused(
+    e: crate::error::SyntaxError,
+    module: &str,
+    resolve: &mut Resolve<'_>,
+) -> ElabError {
+    let mut e = ElabError::from(e);
+    let path = resolve.read(module).ok().and_then(|it| it.path);
+    crate::project::quote_nothing_through_a_link(&mut e.message, path.as_deref());
+    e
+}
+
 fn check_faulted(
     src: &str,
     module: &str,
@@ -2220,7 +2232,8 @@ fn check_faulted(
                 .then(|| token::lex_with(src, token::Guests::none_on(stack)).ok())
                 .flatten();
             let comment_spans = colored.as_ref().map_or(Vec::new(), comments);
-            return stopped_at(e.into(), colored, None, comment_spans);
+            let e = root_text_refused(e, module, resolve);
+            return stopped_at(e, colored, None, comment_spans);
         }
     };
     let comment_spans = comments(&raw);
@@ -2230,7 +2243,7 @@ fn check_faulted(
         // again to keep the file colored in the editor
         Err(e) => {
             return stopped_at(
-                e.into(),
+                root_text_refused(e, module, resolve),
                 (opts.record_info)
                     .then(|| token::lex_with(src, guests).ok())
                     .flatten(),
@@ -2243,7 +2256,7 @@ fn check_faulted(
         Ok(c) => c,
         Err(e) => {
             return stopped_at(
-                e.into(),
+                root_text_refused(e, module, resolve),
                 opts.record_info.then_some(toks),
                 None,
                 comment_spans,
