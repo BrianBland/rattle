@@ -8,7 +8,7 @@
 
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.gcm.specs use bytes_eq, zeros, aes_encrypt, be_bytes, ecb, full_rounds, key_words, mix_columns, rounds_of, round_key, sbox, shift_rows, xor_bytes
-from native.Bool use eqb
+from native.Bool use eqb, ltb
 from native.List use get_or, length, set, take
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -163,3 +163,11 @@ sbox_circuit_ok (suc v) = cond (bytes_eq (psub 1 (bits_of v)) (bits_of (sbox v))
 
 pub sbox-circuit-all : sbox_circuit_ok 256 ≡ true
 sbox-circuit-all = refl
+
+-- The S-box gives a byte, for the bytes below 256: checked as the circuit is.
+abbrev pub sbox_small_ok : ℕ → Bool
+sbox_small_ok zero = true
+sbox_small_ok (suc v) = cond (ltb (sbox v) 256) (sbox_small_ok v) false
+
+pub sbox-small-all : sbox_small_ok 256 ≡ true
+sbox-small-all = refl
