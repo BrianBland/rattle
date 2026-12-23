@@ -1223,3 +1223,28 @@ files:
   - {"path": "rattle/compiler/syntax/src/parser/blocks.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
   - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "A missing `,` in a list is reported as `,` or the closing bracket"}
+  - {"path": "rattle/compiler/syntax/expand/src/conditions.rt", "change": "edited", "why": "The build's configuration says whether a crate checks at run time (`has_checks`), as `has_lossy_casts` says whether `as` wraps."}
+  - {"path": "rattle/compiler/driver/src/modules.rt", "change": "edited", "why": "`Session::set_checks`, beside `set_lossy_casts`."}
+  - {"path": "rattle/compiler/resolve/src/collect/options.rt", "change": "edited", "why": "A crate that the build asked for checks gets the dialect's `checked_operations` in every module; it is in `is_same`."}
+  - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`prints_panics`: a crate that is unconfined, or is built with checks, prints its panics and knows their place."}
+  - {"path": "rattle/compiler/resolve/src/resolver.rt", "change": "edited", "why": "The std prelude with the printing `panic!`, `unwrap` and `expect` follows `prints_panics`, not only `is_unconfined`."}
+  - {"path": "rattle/compiler/resolve/src/update/changes.rt", "change": "edited", "why": "A change of `prints_panics` changes everything, as one of `is_unconfined` does."}
+  - {"path": "rattle/compiler/driver/src/passes/locations.rt", "change": "edited", "why": "A crate that is built with checks gets the file and line of each operation that can fail, as an unconfined crate does."}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "`--checks CRATE` for the steps and `--unchecked` for build; a step that makes or checks a proof refuses `--checks`."}
+  - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "A step's session takes `--checks` for its crate."}
+  - {"path": "rattle/compiler/cli/rattle/src/build/crates.rt", "change": "edited", "why": "A listed crate knows whether build checks it at run time."}
+  - {"path": "rattle/compiler/cli/rattle/src/build/jobs.rt", "change": "edited", "why": "A build's session turns the run-time checks on for each crate that is not a library's, unless `--unchecked`."}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`--unchecked` makes the build say so in a note."}
+  - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "The checksum of a crate's options has `--checks`, so a kept session notices the change."}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`checks_test`: an unproved build checks at run time."}
+  - {"path": "rattle/tests/unproved/pointers.sh", "change": "edited", "why": "The build says `--unchecked`: a baseline build with checks refuses the static that points to a dependency function that holds a place."}
+  - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "The steps of a crate that is not the library's say `--checks`, as `build` checks it, so that both give one executable."}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that `rattle build --unproved` checks each index, sum, division and shift and prints its panics, and that `--unchecked` leaves that out."}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What `rattle build --unproved` checks at run time, what it leaves unchecked, `--checks` and `--unchecked`."}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "An unproved build checks indexes and arithmetic of the crates that it is given, and still not a `requires`."}
+  - {"path": "rattle/docs/language/integers.md", "change": "edited", "why": "An unproved build checks the goals of an operator as the program runs."}
+  - {"path": "rattle/docs/language/slices-and-vectors.md", "change": "edited", "why": "An unproved build checks an index as the program runs."}
+  - {"path": "skills/rattle/SKILL.md", "change": "edited", "why": "A build with no proof checks the integer operators and an index as the program runs."}
+  - {"path": "rattle/docs/windows.md", "change": "edited", "why": "A build with no proof checks at run time on Windows too."}
+  - {"path": "rattle/bootstrap/release/README-windows.md", "change": "edited", "why": "A build with no proof checks at run time on Windows too."}
+  - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "A link that finds a function changed says how to get round the private const fn that a build with checks refuses."}

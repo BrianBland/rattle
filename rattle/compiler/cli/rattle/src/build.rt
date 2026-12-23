@@ -244,9 +244,14 @@ fn note_unproved(arguments: &Arguments<'_>, listed: &[Crate<'_>]) -> Result<(), 
         }
     }
     if arguments.is_windows {
-        return disk::note("this build checks no proof, and nothing models Windows, so nothing about this program is proved");
+        disk::note("this build checks no proof, and nothing models Windows, so nothing about this program is proved")?;
+    } else {
+        disk::note("this build checks no proof, so no theorem covers it")?;
     }
-    disk::note("this build checks no proof, so no theorem covers it")
+    if arguments.is_unchecked() {
+        return disk::note("`--unchecked` leaves out the checks of each index, sum, division and shift, so an overflow wraps and an index past the end reads other memory");
+    }
+    Ok(())
 }
 
 #[derive(Drop)]

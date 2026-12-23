@@ -55,7 +55,7 @@ The crate's name is defined in its Bazel file, and its root is `src/main.rt` or 
 Building a crate also verifies it, including its [`#[test]` functions](../tests/runner/README.md), and the build fails unless every proof checks, apart from any modules that its Bazel file lists as unproved. A passing build prints nothing about its proofs except for any axioms, and `o3 = True` in a binary's rule gives you an optimized executable. A build verifies the whole crate again after each edit, so we have a few ways to iterate faster.
 
 - **Incremental checking**: `bazel run //PACKAGE:NAME.dev` only rechecks what changed, and adding `-- --only PREFIX` narrows it to specific functions. You still need a normal build to verify the whole program.
-- **Skipping proofs**: `proved = False` in a rule skips its proofs and its dependencies' proofs, and a verified crate can't depend on it. `rattle build --unproved` also skips proofs, works without Bazel, and supports `--incremental` and `--watch`. Both compile `n as u8` to keep the low 8 bits of `n`, as Rust does, where a proved build has you prove that `n` fits. Rattle makes no guarantees for these builds, even for safe code.
+- **Skipping proofs**: `proved = False` in a rule skips its proofs and its dependencies' proofs, and a verified crate can't depend on it. `rattle build --unproved` also skips proofs, works without Bazel, and supports `--incremental` and `--watch`. Both compile `n as u8` to keep the low 8 bits of `n`, as Rust does, where a proved build has you prove that `n` fits. `rattle build --unproved` also checks each index, sum, division and shift as the program runs, and panics with the file and line where Rust's debug build would; `--unchecked` leaves that out. A Bazel rule with `proved = False` doesn't check them. Rattle makes no guarantees for these builds, even for safe code.
 
 ## Starting without proofs
 
@@ -258,7 +258,7 @@ To add a destructor, implement `fn drop(&mut self) { .. }`. The compiler drops e
 
 ### Panics abort
 
-There is no unwinding, so a panic kills the process with `SIGILL` without running any destructors. Most of the library's panics print a message to standard error, but `panic!` and `assert!` generally only do so in crates that use the Rust dialect. A stack overflow silently kills the process with `SIGTRAP`.
+There is no unwinding, so a panic kills the process with `SIGILL` without running any destructors. Most of the library's panics print a message to standard error, but `panic!` and `assert!` generally only do so in crates that use the Rust dialect. A stack overflow silently kills the process with `SIGTRAP`. A build that proves nothing, such as `cargo rattle run`, prints them all, in plain Rattle too, with the file and line; a proved build has no check to fail, as its proofs show.
 
 ### Monomorphization is optional
 
