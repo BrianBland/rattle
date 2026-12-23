@@ -28,9 +28,6 @@ pub const BLOCK_LEN: usize = 16;
 /// Blocks that one call of [`Aes::encrypt_blocks`] works on.
 pub const PARALLEL_BLOCKS: usize = 4;
 
-/// Bit `b` of each of the 64 state bytes, in word `b`.
-type Planes = [u64; 8];
-
 /// The lanes of row `r` (0 to 3) in the columns `from..to` of every block.
 const fn row_mask(r: usize, from: usize, to: usize) -> u64 {
     let mut mask = 0u64;
@@ -54,14 +51,18 @@ const ROW2_WRAP: u64 = row_mask(2, 2, 4);
 const ROW3_STAY: u64 = row_mask(3, 0, 1);
 const ROW3_WRAP: u64 = row_mask(3, 1, 4);
 
+// BEGIN aes/src/aes.rt, without its clauses. The test `proved::text_is_that_of_aes_rt` checks it.
+/// Bit `b` of each of the 64 state bytes, in word `b`.
+type Planes = [u64; 8];
+
 /// Multiplication of two bitsliced elements of GF(2^8), modulo `x^8 + x^4 + x^3 + x + 1` (FIPS 197
 /// section 4.2): the 15 coefficients of the plain product, then the reduction.
 fn gf_mul(a: &Planes, b: &Planes) -> Planes {
     let mut c = [0u64; 15];
-    for i in 0..8 {
-        for j in 0..8 {
-            c[i + j] ^= a[i] & b[j];
-        }
+    let mut t = 0usize;
+    while t < 64 {
+        c[t / 8 + t % 8] ^= a[t / 8] & b[t % 8];
+        t += 1;
     }
     reduce(c)
 }
@@ -69,8 +70,10 @@ fn gf_mul(a: &Planes, b: &Planes) -> Planes {
 /// The square, which is linear: bit `i` moves to bit `2 * i`, then the reduction.
 fn gf_square(a: &Planes) -> Planes {
     let mut c = [0u64; 15];
-    for i in 0..8 {
+    let mut i = 0usize;
+    while i < 8 {
         c[2 * i] = a[i];
+        i += 1;
     }
     reduce(c)
 }
@@ -79,17 +82,22 @@ fn gf_square(a: &Planes) -> Planes {
 /// goes to `k - 4`, `k - 5`, `k - 7` and `k - 8`. From the top down, so that a coefficient that lands at
 /// 8 or above is folded in turn.
 fn reduce(mut c: [u64; 15]) -> Planes {
-    let mut k = 14;
-    while k >= 8 {
+    let mut n = 0usize;
+    while n < 7 {
+        let k = 14 - n;
         let t = c[k];
         c[k - 4] ^= t;
         c[k - 5] ^= t;
         c[k - 7] ^= t;
         c[k - 8] ^= t;
-        k -= 1;
+        n += 1;
     }
     let mut out = [0u64; 8];
-    out.copy_from_slice(&c[..8]);
+    let mut i = 0usize;
+    while i < 8 {
+        out[i] = c[i];
+        i += 1;
+    }
     out
 }
 
@@ -106,14 +114,17 @@ fn sub_bytes(q: &mut Planes) {
     let x120 = gf_square(&gf_square(&gf_square(&x15)));
     let x127 = gf_mul(&x120, &x7);
     let inv = gf_square(&x127);
-    for b in 0..8 {
+    let mut b = 0usize;
+    while b < 8 {
         let mut v = inv[b] ^ inv[(b + 4) % 8] ^ inv[(b + 5) % 8] ^ inv[(b + 6) % 8] ^ inv[(b + 7) % 8];
         if (0x63u8 >> b) & 1 == 1 {
-            v = !v;
+            v ^= 0xffff_ffff_ffff_ffff;
         }
         q[b] = v;
+        b += 1;
     }
 }
+// END aes/src/aes.rt
 
 /// ShiftRows (section 5.1.2): row `r` of the state moves left by `r` columns, so the byte of column `c`
 /// comes from column `c + r`, wrapping. A column `4 * r` lanes up is a shift right by `4 * r`; the
@@ -588,5 +599,13 @@ mod tests {
         }
         assert_eq!(all, u64::MAX);
         assert_eq!(ROW0, 0x1111_1111_1111_1111);
+    }
+}
+
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_aes_rt() {
+        crate::proved::same_text(include_str!("aes.rs"), include_str!("../aes/src/aes.rt"), "aes/src/aes.rt");
     }
 }

@@ -6,7 +6,7 @@
 -- lane j, the circuit on the 8 bits of the byte of lane j, which `sbox-circuit-all` has checked.
 
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.aes.specs use bits_of, lane, lane_from, sbox_circuit_ok, sbox_small_ok, sbox-circuit-all, sbox-small-all, aff_bit, aff_set, bitat, pgf_mul, pgf_sq, pinv, pm, psub, red, red_step, sqc, xor_at
+from Rattle.aes.specs use cps, bits_of, lane, lane_from, sbox_circuit_ok, sbox_small_ok, sbox-circuit-all, sbox-small-all, aff_bit, aff_set, bitat, pgf_mul, pgf_sq, pinv, pm, psub, red, red_step, sqc, xor_at
 from Rattle.gcm.specs use bytes_eq, sbox, zeros
 from native.Bits use test_bit_def, test_bit-two-pow-sub-one, bit_and-div-two-pow, bit_and-mod-two-pow, bit_xor-div-two-pow, bit_xor-mod-two-pow
 from native.List use length-map, length, get_or, get_or-map, map-set, map-take, set, take
@@ -76,15 +76,21 @@ pub lm-red : (c : List ℕ) (j n : ℕ) → lm j (red c n) ≡ red (lm j c) n
 lm-red c j zero = refl
 lm-red c j (suc n) = lm-red_step (red c n) (14 - n) j ∙ ap (λ p. red_step p (14 - n)) (lm-red c j n)
 
+pub lm-cps : (c o : List ℕ) (j n : ℕ) → lm j (cps c o n) ≡ cps (lm j c) (lm j o) n
+lm-cps c o j zero = refl
+lm-cps c o j (suc n) =
+    lm-set (cps c o n) n (get_or c n 0) j
+    ∙ ap₂ (λ p w. set p n w) (lm-cps c o j n) (sym (lm-get c n j))
+
 pub lm-mul : (a b : List ℕ) (j : ℕ) → lm j (pgf_mul a b) ≡ pgf_mul (lm j a) (lm j b)
 lm-mul a b j =
-    sym (map-take (λ w. bitat w j) 8 (red (pm a b 64) 7))
-    ∙ ap (take 8) (lm-red (pm a b 64) j 7 ∙ ap (λ p. red p 7) (lm-pm a b j 64))
+    lm-cps (red (pm a b 64) 7) (zeros 8) j 8
+    ∙ ap₂ (λ c o. cps c o 8) (lm-red (pm a b 64) j 7 ∙ ap (λ p. red p 7) (lm-pm a b j 64)) (lm-zeros 8 j)
 
 pub lm-sq : (a : List ℕ) (j : ℕ) → lm j (pgf_sq a) ≡ pgf_sq (lm j a)
 lm-sq a j =
-    sym (map-take (λ w. bitat w j) 8 (red (sqc a 8) 7))
-    ∙ ap (take 8) (lm-red (sqc a 8) j 7 ∙ ap (λ p. red p 7) (lm-sqc a j 8))
+    lm-cps (red (sqc a 8) 7) (zeros 8) j 8
+    ∙ ap₂ (λ c o. cps c o 8) (lm-red (sqc a 8) j 7 ∙ ap (λ p. red p 7) (lm-sqc a j 8)) (lm-zeros 8 j)
 
 pub lm-sq_on : (a la : List ℕ) (j : ℕ) → lm j a ≡ la → lm j (pgf_sq a) ≡ pgf_sq la
 lm-sq_on a la j h = lm-sq a j ∙ ap pgf_sq h

@@ -1,0 +1,85 @@
+// The bit-sliced AES of aes.rs, with the contracts that Rattle proves: `bazel build //:aes` in stack/crypto checks them
+// against specs/Lib.antt here and the specification of //gcm, which is FIPS 197. Below this header, the file is the text that
+// aes.rs has between its marks `BEGIN aes/src/aes.rt` and `END aes/src/aes.rt`, once the clauses are taken out;
+// aes.rs's test `proved::text_is_that_of_aes_rt` checks that. Change both together. Only what has been proved so far is in it.
+
+/// Bit `b` of each of the 64 state bytes, in word `b`.
+type Planes = [u64; 8];
+
+/// Multiplication of two bitsliced elements of GF(2^8), modulo `x^8 + x^4 + x^3 + x + 1` (FIPS 197
+/// section 4.2): the 15 coefficients of the plain product, then the reduction.
+fn gf_mul(a: &Planes, b: &Planes) -> Planes
+    ensures { result ≡ specs.pgf_mul a.now b.now }
+{
+    let mut c = [0u64; 15];
+    let mut t = 0usize;
+    while t < 64 {
+        c[t / 8 + t % 8] ^= a[t / 8] & b[t % 8];
+        t += 1;
+    }
+    reduce(c)
+}
+
+/// The square, which is linear: bit `i` moves to bit `2 * i`, then the reduction.
+fn gf_square(a: &Planes) -> Planes
+    ensures { result ≡ specs.pgf_sq a.now }
+{
+    let mut c = [0u64; 15];
+    let mut i = 0usize;
+    while i < 8 {
+        c[2 * i] = a[i];
+        i += 1;
+    }
+    reduce(c)
+}
+
+/// Brings 15 coefficients down to 8. `x^8 = x^4 + x^3 + x + 1`, so a coefficient of `x^k` for `k >= 8`
+/// goes to `k - 4`, `k - 5`, `k - 7` and `k - 8`. From the top down, so that a coefficient that lands at
+/// 8 or above is folded in turn.
+fn reduce(mut c: [u64; 15]) -> Planes
+    ensures { result ≡ specs.cps (specs.red c 7) specs.zeros8 8 }
+{
+    let mut n = 0usize;
+    while n < 7 {
+        let k = 14 - n;
+        let t = c[k];
+        c[k - 4] ^= t;
+        c[k - 5] ^= t;
+        c[k - 7] ^= t;
+        c[k - 8] ^= t;
+        n += 1;
+    }
+    let mut out = [0u64; 8];
+    let mut i = 0usize;
+    while i < 8 {
+        out[i] = c[i];
+        i += 1;
+    }
+    out
+}
+
+/// SubBytes on all 64 lanes (FIPS 197 section 5.1.1): inverse in GF(2^8) as `x^254`, then
+/// `b_i ^ b_(i+4) ^ b_(i+5) ^ b_(i+6) ^ b_(i+7) ^ c_i` with `c = 0x63`.
+fn sub_bytes(q: &mut Planes)
+    ensures { q.new ≡ specs.psub (2 ^ 64 - 1) q.old }
+{
+    let x = *q;
+    let x2 = gf_square(&x);
+    let x3 = gf_mul(&x2, &x);
+    let x6 = gf_square(&x3);
+    let x7 = gf_mul(&x6, &x);
+    let x14 = gf_square(&x7);
+    let x15 = gf_mul(&x14, &x);
+    let x120 = gf_square(&gf_square(&gf_square(&x15)));
+    let x127 = gf_mul(&x120, &x7);
+    let inv = gf_square(&x127);
+    let mut b = 0usize;
+    while b < 8 {
+        let mut v = inv[b] ^ inv[(b + 4) % 8] ^ inv[(b + 5) % 8] ^ inv[(b + 6) % 8] ^ inv[(b + 7) % 8];
+        if (0x63u8 >> b) & 1 == 1 {
+            v ^= 0xffff_ffff_ffff_ffff;
+        }
+        q[b] = v;
+        b += 1;
+    }
+}

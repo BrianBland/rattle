@@ -116,11 +116,20 @@ abbrev pub red : List ℕ → ℕ → List ℕ
 red c zero = c
 red c (suc n) = red_step (red c n) (14 - n)
 
+-- Eight words of zeros.
+abbrev pub zeros8 : List ℕ
+zeros8 = zeros 8
+
+-- The first n words of `c` copied over those of `o`.
+abbrev pub cps : (c o : List ℕ) → ℕ → List ℕ
+cps c o zero = o
+cps c o (suc i) = set (cps c o i) i (get_or c i 0)
+
 abbrev pub pgf_mul : (a b : List ℕ) → List ℕ
-pgf_mul a b = take 8 (red (pm a b 64) 7)
+pgf_mul a b = cps (red (pm a b 64) 7) zeros8 8
 
 abbrev pub pgf_sq : (a : List ℕ) → List ℕ
-pgf_sq a = take 8 (red (sqc a 8) 7)
+pgf_sq a = cps (red (sqc a 8) 7) zeros8 8
 
 -- x^254 on planes, as the code computes it.
 abbrev pub pinv : (x : List ℕ) → List ℕ
