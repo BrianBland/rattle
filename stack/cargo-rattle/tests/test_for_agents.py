@@ -21,6 +21,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_cargo_rattle import SCRIPT, _cwd, cargo_rattle, run_cargo_rattle
 
@@ -194,6 +195,36 @@ class Writes(unittest.TestCase):
         got, out, err = self.run_in("guide", "--agents", "linked")
         self.assertEqual(got, 0, err)
         self.assertEqual(target.read_text(encoding="utf-8"), "keep\n")
+
+    def test_a_file_that_appears_between_the_look_and_the_write_is_not_written_over(self):
+        self.run_in("new", "racy", "--no-agents")
+        folder = self.work / "racy"
+        (folder / "AGENTS.md").write_text("mine\n", encoding="utf-8")
+        with mock.patch.object(os.path, "lexists", return_value=False):  # the look said: nothing there
+            got, out, err = self.run_in("guide", "--agents", "racy")
+        self.assertEqual(got, 0, err)
+        self.assertEqual((folder / "AGENTS.md").read_text(encoding="utf-8"), "mine\n")
+
+    def test_a_link_that_leads_nowhere_is_not_followed_either(self):
+        self.run_in("new", "dangling", "--no-agents")
+        folder = self.work / "dangling"
+        try:
+            os.symlink(self.work / "nowhere.txt", folder / "AGENTS.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        got, out, err = self.run_in("guide", "--agents", "dangling")
+        self.assertEqual(got, 0, err)
+        self.assertFalse((self.work / "nowhere.txt").exists())
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no pipes here")
+    def test_a_claude_md_that_is_a_pipe_is_not_read_and_does_not_stop_the_command(self):
+        self.run_in("new", "piped", "--no-agents")
+        folder = self.work / "piped"
+        os.mkfifo(folder / "CLAUDE.md")
+        done = subprocess.run([sys.executable, str(SCRIPT), "guide", "--agents", str(folder)], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("add the line", done.stderr)
 
     def test_guide_prints_the_guide_and_needs_a_package_for_agents(self):
         got, out, err = self.run_in("guide")

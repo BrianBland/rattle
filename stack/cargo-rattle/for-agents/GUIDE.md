@@ -25,7 +25,7 @@ proofs/Invariants.antt the invariant of each loop
 
 Expect ten to twenty runs. Open goals are normal. Give every loop its invariant first, then look at what is left.
 
-**Never get a yes by weakening the contract, by a stronger `requires` than the callers can meet, or by adding `unproved`, `axioms` or `proved = False`.** If a claim cannot be proved, say which goal is open and why. A contract can also be too weak and still prove: make sure it covers every case of the result, then break the code on purpose and check that `prove` refuses it.
+**Never get a yes by weakening the contract, by a stronger `requires` than the callers can meet, or by adding `unproved`, `axioms` or `proved = False`.** If a claim cannot be proved, say which goal is open and why. A contract can also be too weak and still prove: make sure it covers every case of the result, then break the code on purpose, in a copy of the file or with a change that you undo at once, check that `prove` refuses it, and put the code back as it was before you go on.
 
 ## A first example: a loop over a slice
 
@@ -215,7 +215,7 @@ Operators: `≡` equals, `≢` differs, `×` and (`(k : ℕ) × P` is "some k wi
 | `is not in scope` | a name is missing | the message names the import to add |
 | a counterexample, `the goal fails ... at x = 5` | the goal is false | fix the code, the contract or the invariant |
 | `list a lemma about the terms that it did not look into` | the tactic lacks a fact | give a lemma as an argument, `grind (lemma)`, or prove it by cases and add it to the ruleset |
-| `mark the function #[unconfined]` | a function prints | `#[unconfined]` above it, with no contract on it |
+| `mark the function #[unconfined]` | a function prints | `#[unconfined]` above it, with no contract on it. That takes the function out of the proof: do it only for a function that prints, and tell the person that you did |
 | `loop-i is not a field of record` | the invariant has the wrong name | a loop is named after its `for` variable or the first variable of its condition; `f = record { zzz = tt }` lists the names |
 
 When a goal is left, read the facts printed above it. If it follows from them, add the lemma for the step. If the proof stops at the tactic's limit, cut the goal into typed steps: `let step : a ≡ b = grind_qf only (known.f.ensures.value) in grind only (step)`. `omega` decides linear facts about numbers. A fact is `known.STEP.FIELD`, exactly as printed: `known.requires`, `known.loop-i.invariant`, `known.push.ensures.value`.

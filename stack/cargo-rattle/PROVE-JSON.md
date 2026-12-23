@@ -53,7 +53,7 @@ and with `--no-values`.
 
 | Field | Holds |
 |---|---|
-| `how` | `"ran"`: the function was built with `rattle build --unproved` and run on the values, and `ran` says what came back. `"fits"`: the values fit everything that is known at this point, nothing more. It is a hint that the code is wrong there, or that an invariant or a `requires` is missing, and never a counterexample: a weak loop invariant gives values that the program never reaches |
+| `how` | `"ran"`: only with `--run-values`; the function was built with `rattle build --unproved` and run on the values, and `ran` says what came back. `"fits"`: the values fit everything that is known at this point, nothing more. It is a hint that the code is wrong there, or that an invariant or a `requires` is missing, and never a counterexample: a weak loop invariant gives values that the program never reaches |
 | `function`, `place`, `what` | The function, `file:line` of the goal, and what the goal asks, in words |
 | `values` | Each with `name` (as the contract names it: `a`, `balance.old`, `x.new`, `v.len()`, `now.i` for a loop's state, a bare name for what a step made), `value` (a number as text), `prover` (the prover's own term) and `group` (`"arg"`, `"loop"` or `"step"`) |
 | `caveat` | `null`, or what the tactic itself says makes the values a weaker claim (it left out facts, or did not read some) |

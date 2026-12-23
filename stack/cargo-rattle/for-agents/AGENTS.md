@@ -17,5 +17,5 @@ This is a Rattle package. Rattle looks like Rust, but its contracts (`requires`,
 ## Rules
 
 - Never weaken a contract, strengthen a `requires` or add `unproved` or `axioms` to get a `Proved`. If a claim cannot be proved, say which goal is open and why.
-- A contract can be too weak and still prove. Cover every case of the result, then break the code on purpose and check that `prove` refuses it.
+- A contract can be too weak and still prove. Cover every case of the result, then break the code on purpose, in a copy of the file or with a change that you undo at once, check that `prove` refuses it, and put the code back as it was before you go on.
 - Edit only the files of this package. The guide's examples show where each kind of file goes.
