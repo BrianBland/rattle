@@ -81,6 +81,11 @@ class Difference(unittest.TestCase):
     def test_the_documented_status_of_a_panic_is_no_difference(self):
         self.assertIsNone(run.difference(ran(101, err=RUSTC_PANIC), ran(run.RATTLE_PANIC[0], err=RATTLE_PANIC)))
 
+    def test_a_panic_in_128_bit_arithmetic_has_no_place_but_the_message(self):
+        reference = ran(101, err=RUSTC_PANIC)
+        self.assertIsNone(run.difference(reference, ran(run.RATTLE_PANIC[0], err=b"panicked: attempt to add with overflow\n")))
+        self.assertIn("panic", run.difference(reference, ran(run.RATTLE_PANIC[0], err=b"panicked: attempt to subtract with overflow\n")))
+
     def test_a_panic_must_be_the_same_one(self):
         reference = ran(101, err=RUSTC_PANIC)
         for err in (RATTLE_PANIC.replace(b"add", b"subtract"), RATTLE_PANIC.replace(b":3:", b":4:"), b""):

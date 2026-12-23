@@ -8,11 +8,159 @@
 The same seed gives the same program. The program ends by itself and prints its state. One seed in five may panic (overflow,
 division by zero, bad index, `unwrap` of `None`); the others cannot. The text has no `#![dialect(Rust)]` line: run.py adds it.
 """
+import math
 import random
+import struct
 import sys
 
-INTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64}
+INTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64,
+        "i128": 128, "u128": 128, "isize": 64, "usize": 64}
+NARROW = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"]
 MAX_VEC = 12
+# Groups of constructs. A seed takes each group with probability FEATURE_P, so that a construct that Rattle refuses
+# spoils only the seeds that have it. `generate(seed, allowed)` leaves out the groups that are not in `allowed`.
+FEATURES = ["ints", "intops", "floats"]
+FEATURE_P = 0.5
+
+
+class Floats:
+    """The group `floats`: f32 and f64 with the operations that every compiler must give bit for bit."""
+
+    def float_literal(self, ft):
+        rng = self.rng
+        pick = rng.randrange(10)
+        if pick == 0:
+            return rng.choice([f"{ft}::MAX", f"{ft}::MIN", f"{ft}::MIN_POSITIVE", f"{ft}::EPSILON", f"{ft}::INFINITY",
+                               f"{ft}::NEG_INFINITY", f"{ft}::NAN"])
+        if pick == 1:
+            special = ["0.0", "-0.0", "1.0", "0.5", "0.1", "3.0", "255.0", "65536.0", "1e10", "16777217.0", "9007199254740993.0",
+                       "2147483648.0", "4294967296.0", "18446744073709551616.0", "1.5e300", "-1e-300", "5e-324", "1e-45", "0.3",
+                       "123456789.125", "-7.5", "100.0", "1e38", "3.4028236e38"]
+            text = rng.choice([s for s in special if ft == "f64" or s not in ("1.5e300", "3.4028236e38")])
+            return f"({text}{ft})" if text.startswith("-") else text + ft
+        if pick <= 6:
+            value = rng.choice([-1, 1]) * rng.random() * 10 ** rng.randint(-12, 12)
+        elif pick == 7:
+            value = float(rng.randint(-5000, 5000)) + rng.choice([0.0, 0.25, 0.5, 0.75])
+        else:
+            value = struct.unpack("<d", struct.pack("<Q", rng.getrandbits(64)))[0]
+            if not math.isfinite(value):
+                value = 1.0
+        if ft == "f32":
+            try:
+                value = struct.unpack("<f", struct.pack("<f", value))[0]
+            except OverflowError:
+                value = 1.0
+        # Digits that a literal may have more of than the type can hold: the parser has to round them correctly.
+        text = rng.choice([repr(value), format(value, ".25e"), format(value, ".17g"), format(value, ".9g")])
+        if "." not in text and "e" not in text and "inf" not in text and "nan" not in text:
+            text += ".0"
+        return f"({text}{ft})" if text.startswith("-") else f"{text}{ft}"
+
+    def fatom(self, scope, ft, depth):
+        found = [name for name, other, _ in scope.floats if other == ft]
+        if found and self.chance(0.65):
+            return self.rng.choice(found)
+        if self.chance(0.2):
+            return f"(({self.expr(scope, self.ty(), max(depth - 1, 0))}) as {ft})"
+        return self.float_literal(ft)
+
+    def fexpr(self, scope, ft, depth):
+        if depth <= 0 or self.chance(0.3):
+            return self.fatom(scope, ft, depth)
+        rng, d = self.rng, depth - 1
+        other = "f32" if ft == "f64" else "f64"
+        kind = rng.randrange(13)
+        if kind <= 3:
+            return f"({self.fexpr(scope, ft, d)} {rng.choice(['+', '-', '*', '/', '+', '*', '%'])} {self.fexpr(scope, ft, d)})"
+        a = self.fexpr(scope, ft, d)
+        if kind == 4:
+            return f"({a}).{rng.choice(['sqrt', 'abs', 'floor', 'ceil', 'trunc', 'round', 'round_ties_even', 'signum', 'recip', 'fract', 'to_degrees', 'to_radians'])}()"
+        if kind == 5:
+            return f"(-({a}))"
+        if kind == 6:
+            return f"(({self.expr(scope, self.ty(), d)}) as {ft})"
+        if kind == 7:
+            return f"(({self.fexpr(scope, other, d)}) as {ft})"
+        if kind == 8:
+            return f"(if {self.fcond(scope, d)} {{ {a} }} else {{ {self.fexpr(scope, ft, d)} }})"
+        if kind == 9:
+            return f"({a}).mul_add({self.fexpr(scope, ft, d)}, {self.fexpr(scope, ft, d)})"
+        if kind == 10:
+            bits = "u64" if ft == "f64" else "u32"
+            return f"{ft}::from_bits({self.expr(scope, bits, d)})"
+        if kind == 11:
+            return f"({a} * {a})"
+        return f"(({a}) as {ft})"
+
+    def fcond(self, scope, depth):
+        rng, ft = self.rng, self.rng.choice(["f32", "f64"])
+        a = self.fexpr(scope, ft, max(depth, 0))
+        kind = rng.randrange(5)
+        if kind <= 1:
+            return f"({a} {rng.choice(['<', '<=', '>', '>=', '==', '!='])} {self.fexpr(scope, ft, max(depth, 0))})"
+        if kind == 2:
+            return f"({a}).{rng.choice(['is_nan', 'is_finite', 'is_infinite', 'is_normal', 'is_subnormal'])}()"
+        if kind == 3:
+            ordering = rng.choice(["Less", "Equal", "Greater"])
+            return f"(({a}).partial_cmp(&{self.fexpr(scope, ft, max(depth, 0))}) == Some(std::cmp::Ordering::{ordering}))"
+        t = self.ty()
+        return f"((({a}) as {t}) {rng.choice(['>', '<', '==', '!='])} {self.literal(t)})"
+
+    def float_cast(self, scope, t, a, b, d):
+        """An int of type t from a float, by `as`: saturating, and NaN gives 0."""
+        return f"(({self.fexpr(scope, self.rng.choice(['f32', 'f64']), d)}) as {t})"
+
+    def float_items(self):
+        return ["fn fb64(x: f64) -> u64 {", "    if x.is_nan() { 0x7ff8000000000000 } else { x.to_bits() }", "}", "",
+                "fn fb32(x: f32) -> u32 {", "    if x.is_nan() { 0x7fc00000 } else { x.to_bits() }", "}", ""]
+
+    def float_statement(self, kind, scope, depth, loops, ret):
+        rng, d = self.rng, depth - 1
+        mutable = [(n, ft) for n, ft, may in scope.floats if may]
+        if kind == "flet":
+            ft, name = rng.choice(["f32", "f64"]), self.name("f")
+            line = f"let mut {name}: {ft} = {self.fexpr(scope, ft, 3)};"
+            scope.floats.append((name, ft, True))
+            return [line]
+        if kind == "fassign" and mutable:
+            name, ft = rng.choice(mutable)
+            return [f"{name} = {self.fexpr(scope, ft, 3)};"]
+        if kind == "fcompound" and mutable:
+            name, ft = rng.choice(mutable)
+            return [f"{name} {rng.choice(['+=', '-=', '*=', '/=', '%='])} {self.fexpr(scope, ft, 2)};"]
+        if kind == "fprint" and scope.floats:
+            lines = []
+            for _ in range(rng.randint(1, 3)):
+                name, ft, _ = rng.choice(scope.floats)
+                shape = rng.choice(["bits", "bits", "{}", "{:?}", "{:.3}", "{:e}", "{:10.2}", "{:+.1}", "{:.0}", "{:E}"])
+                if shape == "bits":
+                    lines.append(f'println!("pf{self.name("")} {{}}", fb{ft[1:]}({name}));')
+                else:
+                    lines.append(f'println!("pf{self.name("")} {shape}", {name});')
+            return lines
+        if kind == "fif":
+            lines = [f"if {self.fcond(scope, 2)} {{"] + self.nested(self.block(scope, d, loops, ret, rng.randint(1, 2)))
+            if self.chance(0.5):
+                lines += ["} else {"] + self.nested(self.block(scope, d, loops, ret, rng.randint(1, 2)))
+            return lines + ["}"]
+        if kind == "fto":
+            targets = [(text, t) for text, t, may in scope.scalars if may]
+            if targets:
+                text, t = rng.choice(targets)
+                return [f"{text} = {self.float_cast(scope, t, None, None, 2)};"]
+        return []
+
+    def float_main(self, scope):
+        lines = []
+        for _ in range(self.rng.randint(2, 4)):
+            ft, name = self.rng.choice(["f32", "f64"]), self.name("f")
+            lines.append(f"let mut {name}: {ft} = {self.float_literal(ft)};")
+            scope.floats.append((name, ft, True))
+        return lines
+
+    def float_final(self, scope):
+        return [f'println!("{name} {{}}", fb{ft[1:]}({name}));' for name, ft, _ in scope.floats]
 
 
 class Scope:
@@ -24,6 +172,7 @@ class Scope:
         self.vecs = []     # (name, type)
         self.structs = []  # (name, index of the struct, is a `&mut`)
         self.enums = []    # (name, index of the enum, may be assigned)
+        self.floats = []   # (name, type, may be assigned)
 
     def copy(self):
         other = Scope()
@@ -32,14 +181,35 @@ class Scope:
         return other
 
 
-class Generator:
-    def __init__(self, seed):
+class Generator(Floats):
+    def __init__(self, seed, allowed=None):
         self.rng = random.Random(seed)
         self.risky = self.rng.random() < 0.2
+        # One draw for every group, allowed or not, so that `allowed` changes no other choice of the seed.
+        taken = {name for name in FEATURES if self.rng.random() < FEATURE_P}
+        self.features = taken if allowed is None else taken & set(allowed)
         self.names = 0
         self.structs = []  # [(field, type)], the last field "arr" is [type; 3]
         self.enums = []    # [(variant, kind, [types])]
         self.helpers = []  # (name, [types of scalars], struct by value, struct by &mut, enum, return type)
+
+    def extra_kinds(self, depth):
+        kinds = []
+        if "floats" in self.features:
+            kinds += ["flet", "fassign", "fassign", "fcompound", "fprint", "fto"] + (["fif"] if depth > 0 else [])
+        return kinds
+
+    def extra_statement(self, kind, scope, depth, loops, ret):
+        return self.float_statement(kind, scope, depth, loops, ret)
+
+    def extra_main(self, scope):
+        return self.float_main(scope) if "floats" in self.features else []
+
+    def extra_final(self, scope):
+        return self.float_final(scope) if "floats" in self.features else []
+
+    def extra_items(self):
+        return self.float_items() if "floats" in self.features else []
 
     def name(self, prefix):
         self.names += 1
@@ -49,7 +219,7 @@ class Generator:
         return self.rng.random() < p
 
     def ty(self):
-        return self.rng.choice(list(INTS))
+        return self.rng.choice(list(INTS) if "ints" in self.features else NARROW)
 
     # Expressions
 
@@ -110,7 +280,10 @@ class Generator:
         d = depth - 1
         a, b = self.expr(scope, t, d), self.expr(scope, t, d)
         bits = INTS[t]
-        kind = self.rng.randrange(13)
+        extras = [name for name, group in (("int_op", "intops"), ("float_cast", "floats")) if group in self.features]
+        kind = self.rng.randrange(13 + len(extras))
+        if kind >= 13:
+            return getattr(self, extras[kind - 13])(scope, t, a, b, d)
         if kind == 0:
             return f"({a}).wrapping_{self.rng.choice(['add', 'sub', 'mul'])}({b})"
         if kind == 1:
@@ -149,6 +322,60 @@ class Generator:
         if kind == 11:
             return f"({a}).overflowing_{self.rng.choice(['add', 'sub', 'mul'])}({b}).0"
         return f"({a}).wrapping_pow((({b}) as u32) % 8)"
+
+    def int_op(self, scope, t, a, b, d):
+        """One of the less common integer methods, on operands of type `t`; the value has type `t`."""
+        rng, signed, bits = self.rng, t[0] == "i", INTS[t]
+        pick = rng.randrange(13)
+        if pick == 0:
+            return f"(({a}).{rng.choice(['leading_zeros', 'trailing_zeros', 'count_zeros', 'leading_ones', 'trailing_ones'])}() as {t})"
+        if pick == 1:
+            return f"({a}).{rng.choice(['swap_bytes', 'reverse_bits', 'to_be', 'to_le'])}()"
+        if pick == 2:
+            return f"{t}::from_{rng.choice(['be', 'le', 'ne'])}_bytes(({a}).to_{rng.choice(['be', 'le', 'ne'])}_bytes())"
+        if pick == 3:
+            return f"(({a}).abs_diff({b}) as {t})"
+        if pick == 4:
+            return f"(({a}).{rng.choice(['rem_euclid', 'div_euclid'])}({rng.choice([1, 2, 3, 5, 7, 10, 16, 100, 127])}{t}))"
+        if pick == 5:
+            amount = f"((({b}) as u32) % 6)"
+            return rng.choice([f"({a}).checked_pow({amount}).unwrap_or({self.atom(scope, t, d)})",
+                               f"({a}).saturating_pow({amount})", f"({a}).overflowing_pow({amount}).0"])
+        if pick == 6:
+            amount = f"((({b}) as u32) % {2 * bits})"
+            way = rng.choice(["shl", "shr"])
+            if self.chance(0.5):
+                return f"({a}).checked_{way}({amount}).unwrap_or({self.atom(scope, t, d)})"
+            return f"({a}).overflowing_{way}({amount}).0"
+        if pick == 7:
+            if signed:
+                return rng.choice([f"({a}).signum()", f"({a}).wrapping_abs()", f"(({a}).unsigned_abs() as {t})",
+                                   f"({a}).saturating_neg()", f"({a}).saturating_abs()", f"({a}).overflowing_neg().0",
+                                   f"({a}).overflowing_abs().0", f"({a}).checked_neg().unwrap_or({self.atom(scope, t, d)})",
+                                   f"({a}).checked_abs().unwrap_or({self.atom(scope, t, d)})",
+                                   f"(({a}).{rng.choice(['is_negative', 'is_positive'])}() as {t})"])
+            return rng.choice([f"(({a}).is_power_of_two() as {t})",
+                               f"({a}).checked_next_power_of_two().unwrap_or({self.atom(scope, t, d)})",
+                               f"({a}).wrapping_neg()", f"({a}).overflowing_neg().0"])
+        if pick == 8:
+            return f"(({a}).checked_{rng.choice(['ilog2', 'ilog10'])}().unwrap_or(7) as {t})"
+        if pick == 9:
+            other = self.ty()
+            return f"(<{other}>::try_from({a}).unwrap_or({self.literal(other)}) as {t})"
+        if pick == 10:
+            small, big = rng.choice([("u8", "u16"), ("u8", "i32"), ("i8", "i64"), ("u16", "u64"), ("u32", "i128"),
+                                     ("u64", "u128"), ("i32", "i64"), ("u8", "char")])
+            if big == "char":
+                return f"(char::from({self.expr(scope, 'u8', d)}) as {t})"
+            return f"(<{big}>::from({self.expr(scope, small, d)}) as {t})"
+        if pick == 11:
+            c = self.atom(scope, t, d)
+            return f"({a}).clamp(({b}).min({c}), ({b}).max({c}))"
+        if signed:
+            return f"(({a}).cmp(&({b})) as i8 as {t})"
+        divisor = rng.choice([1, 2, 3, 5, 7, 10, 16, 100])
+        return rng.choice([f"({a}).div_ceil({divisor}{t})", f"({a}).checked_next_multiple_of({divisor}{t}).unwrap_or(0)",
+                           f"(({a}).cmp(&({b})) as i8 as {t})"])
 
     def risky_expr(self, scope, t):
         """An expression that panics for some values."""
@@ -226,7 +453,10 @@ class Generator:
             kinds += ["jump"]
         if ret and depth < 2:
             kinds += ["return"]
-        kind = rng.choice(kinds)
+        extra = self.extra_kinds(depth)
+        kind = rng.choice(kinds + extra)
+        if kind in extra:
+            return self.extra_statement(kind, scope, depth, loops, ret)
         d = depth - 1
         mutable = [(text, t) for text, t, may in scope.scalars if may]
 
@@ -496,6 +726,7 @@ class Generator:
             k, name = rng.randrange(len(self.enums)), self.name("e")
             body.append(f"let mut {name} = {self.enum_value(scope, k)};")
             scope.enums.append((name, k, True))
+        body += self.extra_main(scope)
         for _ in range(rng.randint(6, 14)):
             body += self.statement(scope, 3, [], None)
         return ["fn main() {"] + self.nested(body + self.final_state(scope)) + ["}"]
@@ -511,6 +742,7 @@ class Generator:
             for field, _ in self.structs[k]:
                 texts = [f"{name}.arr[{i}]" for i in range(3)] if field == "arr" else [f"{name}.{field}"]
                 lines += [f'println!("{text} {{}}", {text});' for text in texts]
+        lines += self.extra_final(scope)
         for name, k, _ in scope.enums:
             lines.append(f"match {name} {{")
             for variant, shape, types in self.enums[k]:
@@ -527,17 +759,18 @@ class Generator:
         return lines
 
     def program(self):
-        lines = self.declare()
+        lines = self.declare() + self.extra_items()
         for _ in range(self.rng.randint(1, 3)):
             lines += self.helper()
         return "\n".join(lines + self.main()) + "\n"
 
 
-def generate(seed):
-    return Generator(seed).program()
+def generate(seed, allowed=None):
+    return Generator(seed, allowed).program()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: generate.py SEED")
-    sys.stdout.write(generate(int(sys.argv[1])))
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("usage: generate.py SEED [GROUP,GROUP,...|none]")
+    only = None if len(sys.argv) == 2 else [name for name in sys.argv[2].split(",") if name and name != "none"]
+    sys.stdout.write(generate(int(sys.argv[1]), only))

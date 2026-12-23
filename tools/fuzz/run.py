@@ -32,6 +32,7 @@ RUSTC_FLAGS = ["--edition", "2021", "-C", "overflow-checks=on", "-A", "warnings"
 RATTLE_PANIC = (0xC000001D,) if os.name == "nt" else (-4, 132)
 
 Result = collections.namedtuple("Result", "status out err")
+NO_PLACE = "(the panic report has no place)"
 
 
 def limited(command, cwd, seconds):
@@ -51,9 +52,14 @@ def limited(command, cwd, seconds):
 
 
 def panic_of(err):
-    """(line, message) of a panic's report, or None. The column is left out: the two compilers may count it differently."""
-    found = re.search(r"panicked at [^\n]*?:(\d+):\d+:\r?\n(.*?)(?:\r?\nnote: |\Z)", err.decode("utf-8", "replace"), re.S)
-    return (int(found.group(1)), found.group(2).strip()) if found else None
+    """(line, message) of a panic's report, or None. The column is left out: the two compilers may count it differently.
+    Rattle's report of a panic in 128-bit arithmetic has no place (`panicked: MESSAGE`): its line is None."""
+    text = err.decode("utf-8", "replace")
+    found = re.search(r"panicked at [^\n]*?:(\d+):\d+:\r?\n(.*?)(?:\r?\nnote: |\Z)", text, re.S)
+    if found:
+        return int(found.group(1)), found.group(2).strip()
+    found = re.search(r"^panicked: (.*?)\r?$", text, re.M)
+    return (None, found.group(1).strip()) if found else None
 
 
 def difference(reference, got):
@@ -64,8 +70,9 @@ def difference(reference, got):
     if panicked:
         if got.status not in RATTLE_PANIC:
             return f"exit status: rustc's program panicked, Rattle's ended with {got.status}"
-        if panic_of(got.err) != panic_of(reference.err):
-            return f"panic: rustc's {panic_of(reference.err)}, Rattle's {panic_of(got.err)}"
+        theirs, ours = panic_of(reference.err), panic_of(got.err)
+        if ours is None or ours[1] != theirs[1] or (ours[0] is not None and ours[0] != theirs[0]):
+            return f"panic: rustc's {theirs}, Rattle's {ours}"
     elif got.status != reference.status:
         return f"exit status: rustc's {reference.status}, Rattle's {got.status}"
     if got.out != reference.out:
@@ -97,7 +104,7 @@ def keep(out, seed, source, notes):
 
 def run_seed(seed, options, levels):
     """[(kind, level, detail)] for one seed. `kind`: same, differs, crashed, refused, slow, or generator."""
-    source = generate.generate(seed)
+    source = generate.generate(seed, options.features)
     results, notes = [], [f"seed {seed}"]
     with tempfile.TemporaryDirectory(prefix="rattle-fuzz-", ignore_cleanup_errors=True) as work:
         # Relative names: build.cmd refuses a path with a comma, and a panic's report names the file.
@@ -125,7 +132,8 @@ def run_seed(seed, options, levels):
             else:
                 got = limited([str(Path(work, program))], work, options.run_timeout)
                 found = difference(reference, got)
-                results.append(("differs" if found else "same", level, found or ""))
+                where = "" if found or reference.status != 101 or panic_of(got.err)[0] is not None else NO_PLACE
+                results.append(("differs" if found else "same", level, found or where))
                 if found:
                     for who, ran in (("rustc", reference), ("rattle " + level, got)):
                         notes.append(f"--- {who}: status {ran.status}\n" + (ran.out + ran.err).decode("utf-8", "replace"))
@@ -141,6 +149,8 @@ def parse(argv):
     parser.add_argument("--start", type=int, default=0, help="the first seed (default 0)")
     parser.add_argument("--seeds", type=int, default=50, help="how many seeds (default 50)")
     parser.add_argument("--o3-every", type=int, default=0, metavar="N", help="also build every Nth seed with -O3 (default: none)")
+    parser.add_argument("--features", metavar="LIST", help="only these groups of constructs, as in FEATURES of generate.py, "
+                        "separated by commas; `none` for the plain programs (default: every group, taken by chance)")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="where programs are kept (default fuzz-out)")
     parser.add_argument("--build-timeout", type=float, default=900, metavar="SECONDS")
     parser.add_argument("--run-timeout", type=float, default=30, metavar="SECONDS")
@@ -148,6 +158,11 @@ def parse(argv):
     if not options.rattle.is_file():
         parser.error(f"--rattle: no file {options.rattle}")
     options.rattle = options.rattle.resolve()
+    if options.features is not None:
+        options.features = [name for name in options.features.split(",") if name and name != "none"]
+        unknown = sorted(set(options.features) - set(generate.FEATURES))
+        if unknown:
+            parser.error(f"--features: unknown {', '.join(unknown)}; the groups are {', '.join(generate.FEATURES)}")
     return options
 
 
