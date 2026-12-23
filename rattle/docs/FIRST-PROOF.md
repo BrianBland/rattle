@@ -515,6 +515,7 @@ double.exe
 
 - [The guide](GUIDE.md) explains contracts, models, proofs and the language, in order.
 - [The reference](REFERENCE.md) has the full rules, including [a loop](REFERENCE.md#a-loop) like section 5.
+- [Lesson 4 of Justin Leitgeb’s independent book *Proofs All the Way Down*](https://proofsallthewaydown.com/lesson04.html) builds on section 5. Try writing the loop invariant yourself, then compare your work with the solution.
 - [The `rattle` skill](../../skills/rattle/SKILL.md) is a dense guide to writing proofs, for you and for a coding assistant.
 - [What a verdict claims](THREAT_MODEL.md) says what a proof of a whole program rests on.
 - [The `cargo rattle` README](../../stack/cargo-rattle/README.md) lists every command.
