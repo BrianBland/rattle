@@ -95,8 +95,39 @@ impl Session {
     }
 }
 
+thread_local! {
+    /// This thread tries whether an overflow panics, which is no news to anyone.
+    static TRIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[inline(never)]
+fn successor(n: u8) -> u8 {
+    n + 1
+}
+
+/// Whether an overflow panics in this crate. Stable Rust tells only by a trial, for which the panic hook is silenced on this thread alone.
+/// The hook that does so stays, and hands on all else.
+static OVERFLOW_PANICS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if !TRIES.try_with(std::cell::Cell::get).unwrap_or(false) {
+            before(panic)
+        }
+    }));
+    TRIES.set(true);
+    let panics = std::panic::catch_unwind(|| successor(std::hint::black_box(255))).is_err();
+    TRIES.set(false);
+    panics
+});
+
 impl Kernel {
+    /// # Panics
+    /// In a build with no overflow checks.
     pub fn open() -> Kernel {
+        assert!(
+            *OVERFLOW_PANICS,
+            "antt-judge was built without overflow checks, on which it relies. Set overflow-checks = true in the profile of the root workspace"
+        );
         Kernel(within(Session::begin).ok().map(Arc::new))
     }
 
@@ -744,6 +775,14 @@ mod tests {
                 check::definition(m, def.ty, Some(body)).map(|()| true)
             });
             assert!(matches!(said, Ok(Said::Yes)), "{d}");
+        }
+    }
+
+    /// Only a build that wraps on overflow has anything to refuse: run the tests with `-Coverflow-checks=off` to see it.
+    #[test]
+    fn a_build_that_wraps_on_overflow_does_not_open() {
+        if std::panic::catch_unwind(|| successor(std::hint::black_box(255))).is_ok() {
+            assert!(std::panic::catch_unwind(Kernel::open).is_err());
         }
     }
 }

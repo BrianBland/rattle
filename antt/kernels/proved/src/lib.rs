@@ -161,20 +161,31 @@ fn successor(n: u8) -> u8 {
     n + 1
 }
 
-/// Whether an overflow panics in each of the four crates. Stable Rust tells only by a trial, for which the panic hook is silenced.
+thread_local! {
+    /// This thread tries whether an overflow panics, which is no news to anyone.
+    static TRIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether an overflow panics in each of the four crates. Stable Rust tells only by a trial, for which the panic hook is silenced on this
+/// thread alone. The hook that does so stays, and hands on all else: to put the old one back would undo what another thread has set since.
 static OVERFLOW_PANICS: LazyLock<bool> = LazyLock::new(|| {
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| ()));
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if !TRIES.try_with(std::cell::Cell::get).unwrap_or(false) {
+            before(panic)
+        }
+    }));
     let all = [
         successor,
         advice::successor,
         store::successor,
         wide::successor,
     ];
+    TRIES.set(true);
     let panics = all
         .iter()
         .all(|it| catch_unwind(|| it(std::hint::black_box(255))).is_err());
-    std::panic::set_hook(hook);
+    TRIES.set(false);
     panics
 });
 
