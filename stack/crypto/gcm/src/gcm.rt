@@ -43,6 +43,7 @@ impl<C: BlockCipher> Model for Gcm<C> {
 }
 
 impl<C: BlockCipher> Gcm<C> {
+    #[total]
     fn new(aes: C) -> Gcm<C>
         ensures { result C-BlockCipher.key ≡ (C-BlockCipher.key aes, specs.hash_key (C-BlockCipher.key aes)) }
     {
@@ -51,6 +52,7 @@ impl<C: BlockCipher> Gcm<C> {
     }
 
     /// XORs the keystream `E(nonce || 2), E(nonce || 3), ...` into `data`, 4 blocks at a time.
+    #[total]
     fn apply_keystream(&self, nonce: &[u8; NONCE_LEN], data: &mut [u8])
         requires { length data.old ≤ 2 ^ 36 - 32 }
         ensures { data.new ≡ specs.gctr ((self.now C-BlockCipher.key).0) nonce.now 2 data.old }
@@ -72,6 +74,7 @@ impl<C: BlockCipher> Gcm<C> {
 }
 
 /// The counter block of the nonce and a counter: `nonce || counter`, the counter as 4 big-endian bytes.
+#[total]
 fn counter_block(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 16]
     ensures { result ≡ specs.counter_block nonce.now counter }
 {
@@ -82,6 +85,7 @@ fn counter_block(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 16]
 }
 
 /// The counter blocks of four counters in a row, which wrap at 2^32 (`inc32`, section 6.2).
+#[total]
 fn counter_blocks(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 64]
     ensures {
         result ≡ specs.counter_block nonce.now counter ++ specs.counter_block nonce.now (counter + 1)
