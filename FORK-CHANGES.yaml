@@ -615,11 +615,11 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "A `static mut`'s value goes through `UnsafeCell::new` and needn't be `Sync` (#227)"}
   - {"path": "rattle/compiler/typeck/src/error.rt", "change": "edited", "why": "A constant can't name a `static mut` (#227)"}
   - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Mark `UnsafeCell::new` and `UnsafeCell::raw_get` as lang items for `static mut` (#227)"}
-  - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881); `ensures` for `or_else` and `map_or_else` (#357, #358)"}
+  - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881); `ensures` for `or_else` and `map_or_else` (#357, #358); `inspect` and `inspect_err` say what they return and which call they made (#17)"}
   - {"path": "rattle/library/core/tests/options/src/result.rt", "change": "edited", "why": "proof tests for the `ensures` of `or_else` and `map_or_else` (#357, #358)"}
   - {"path": "rattle/library/core/src/str.rt", "change": "edited", "why": "`mod trimming` for `trim_prefix`, `trim_suffix` and `strip_circumfix`; `mod bounds` and `mod renamed`, and `LinesAny` exported, for `get` and indexing with two `Bound`s, Rust's deprecated `trim_left`/`trim_right` family, `lines_any` and `slice_unchecked` (#881)"}
   - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); `String::into_raw_parts` (#21)"}
-  - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "`mod defaulting` for `Option::map_or_default` (#881)"}
+  - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "`mod defaulting` for `Option::map_or_default` (#881); `inspect` says what it returns and which call it made (#17)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque.rt", "change": "edited", "why": "`mod lending` for `push_front_mut`, `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Deque.antt", "change": "edited", "why": "`pub mod Lending`: the answers for `push_back_mut`, `insert_mut` and `retain_back` (#881)"}
   - {"path": "rattle/compiler/syntax/src/view/items.rt", "change": "edited", "why": "The `Attribute` view says whether the attribute has arguments, for resolve's checks of `#[ignore]` and `#[should_panic]`"}
@@ -1294,7 +1294,7 @@ files:
   - {"path": "rattle/library/core/src/char/unicode.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/option/deref.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
-  - {"path": "rattle/library/core/src/option/slices.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/library/core/src/option/slices.rt", "change": "edited", "why": "More methods are `const`, as in Rust; `as_mut_slice` says what it lends (#17)"}
   - {"path": "rattle/library/core/src/ptr/accesses.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/ptr/addresses.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/core/src/ptr/references.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
@@ -1375,3 +1375,4 @@ files:
   - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`Version`: which modules see an impl of the library's, those whose operations are checked or those whose comparisons have no laws. `rattle build --unproved` checks plain Rattle's operations, and gave it the dialect's comparisons too."}
   - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`is_in_use` goes by `Version`, so an unproved build of plain Rattle keeps the library's own comparisons."}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`second_versions_test`: each method that the library has in two versions compiles in plain Rattle, with the checks at run time and without."}
+  - {"path": "rattle/library/core/src/option/edit.rt", "change": "edited", "why": "`take_if` says what it takes and what it leaves (#17)"}
