@@ -198,6 +198,8 @@ it lacks here is the proofs of the library and the logic (`rattle theorem` stops
 --logic-hashes`), and a package has no mark that says so, so there is nothing to test for. A proved
 build is the Bazel route (`rattle_binary`, `bazel build`).
 
+A build with no proof is not a build with no checks: each index, sum, division and shift is checked as the program runs, as in Rust's debug build, and `--unchecked` leaves those checks out (the standard library's own code is never checked). A program that stops with a signal after such a build used `--unchecked`, `unsafe` or foreign code, or ran out of stack.
+
 **A program with no `main`.** The compiler decides whether a program has a `main`; `cargo-rattle` refuses nothing for it. When `build`,
 `run` or `prove` ends with the compiler's own sentence that `main` is missing ("must be defined in the crate's root", or "doesn't export
 `main-claim`"), and the program's root file has no `fn main` anywhere in its text, two lines follow it: that the program has no `fn main()`,
