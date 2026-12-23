@@ -15,7 +15,9 @@ cd "$1"
 exits() {
     echo "$2" > lib.rt
     echo "static IT: [fn(u8) -> u8; 1] = [$3]; fn main() -> u8 { IT[0](1) }" > app.rt
-    echo | "$rattle" build --unproved --baseline --incremental --crate-name app --output app \
+    # `--unchecked`: with checks, a baseline build refuses the static of the first case, as a build of a `.rs` library
+    # does (`lib::add` "has changed since a crate that uses it was compiled"), since the pointed function holds a place.
+    echo | "$rattle" build --unproved --unchecked --baseline --incremental --crate-name app --output app \
         "core=$core.rti" lib=lib.rt,core app=app.rt,core,lib > /dev/null
     ./app && status=0 || status=$?
     [[ $status == "$1" ]] || { echo "expected $1, and found $status, for: $2"; exit 1; }

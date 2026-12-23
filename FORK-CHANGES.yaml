@@ -1209,3 +1209,6 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/build/jobs.rt", "change": "edited", "why": "A build's session turns the run-time checks on for each crate that is not a library's, unless `--unchecked`."}
   - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "`--unchecked` makes the build say so in a note."}
   - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "The checksum of a crate's options has `--checks`, so a kept session notices the change."}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`checks_test`: an unproved build checks at run time."}
+  - {"path": "rattle/tests/unproved/pointers.sh", "change": "edited", "why": "The build says `--unchecked`: a baseline build with checks refuses the static that points to a dependency function that holds a place."}
+  - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "The steps of a crate that is not the library's say `--checks`, as `build` checks it, so that both give one executable."}
