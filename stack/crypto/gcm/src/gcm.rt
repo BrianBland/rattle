@@ -1,6 +1,3 @@
-#![targets("x86_64-linux")]
-#![dialect(Rust)]
-
 // The constants of AES-GCM of gcm.rs, with the specification that the proofs of this crate are about: `bazel build //:gcm`
 // in stack/crypto checks specs/Lib.antt here, which is FIPS 197 and NIST SP 800-38D, against its own examples.
 // Below this header, the file is the text that gcm.rs has between its marks `BEGIN gcm/src/gcm.rt` and
