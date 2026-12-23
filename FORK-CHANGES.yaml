@@ -1135,3 +1135,6 @@ files:
   - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "errors_test expects status 3 where the expected text says that a limit was met"}
   - {"path": "rattle/library/std/src/net/dns/message.rt", "change": "edited", "why": "A CNAME target must fill its record exactly, so a stray byte no longer passes"}
   - {"path": "rattle/library/std/tests/system/dns/replies.rt", "change": "edited", "why": "A reply with a stray byte in a CNAME is served to the test"}
+  - {"path": "rattle/tests/language/ring/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order, and the cycle that the type error already tells is not told again"}
+  - {"path": "rattle/compiler/elaborate/tests/errors/constants.stderr", "change": "edited", "why": "the errors of constants come in source order among those of the bodies"}
+  - {"path": "rattle/compiler/driver/files/specs/Allows.antt", "change": "edited", "why": "disk::edited reads files, so its allowances say which calls it makes"}
