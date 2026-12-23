@@ -9,6 +9,7 @@ program_test(
     name = "process",
     output = "expected.txt",
     interpret = False,
+    optimize_too = True,
     proved = False,
     deps = ["//library/std"],
 )
