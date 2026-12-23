@@ -1143,3 +1143,4 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Calls.antt", "change": "edited", "why": "the loop invariant of call_pointer"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Walk/Patterns/Constants.antt", "change": "edited", "why": "answer for the loop of has_written_part"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Walk/Patterns/Constants.antt", "change": "edited", "why": "the loop invariants of has_written_part"}
+  - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "the list of raw looks names the function that tells what a module passes on whole"}

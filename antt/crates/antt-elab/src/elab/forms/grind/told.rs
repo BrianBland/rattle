@@ -323,7 +323,7 @@ impl Worded for Finding {
                     });
                     to.term(term).words("`");
                 }
-                to.words(". ").clause(&Counterexample(&**at));
+                to.words(". ").clause(&Counterexample(at));
                 to.advice().words(match at.values.is_empty() {
                     true => "change the statement, or bring in a hypothesis that makes it hold",
                     false => "change the statement, or bring in a hypothesis that rules out the values shown",
