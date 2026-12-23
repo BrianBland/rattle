@@ -252,3 +252,23 @@ fn add_round_key(q: &mut Planes, key: &Planes)
         i += 1;
     }
 }
+
+/// The rounds of the cipher (FIPS 197 section 5.1, Algorithm 1) on the planes, with the round keys in all four slots.
+fn cipher_planes(rounds: usize, round_keys: &[Planes; 15], q: &mut Planes)
+    requires { 1 ≤ rounds }
+    requires { rounds ≤ 14 }
+    ensures { q.new ≡ specs.pcipher rounds round_keys.now q.old }
+{
+    add_round_key(q, &round_keys[0]);
+    let mut round = 1usize;
+    while round < rounds {
+        sub_bytes(q);
+        shift_rows(q);
+        mix_columns(q);
+        add_round_key(q, &round_keys[round]);
+        round += 1;
+    }
+    sub_bytes(q);
+    shift_rows(q);
+    add_round_key(q, &round_keys[rounds]);
+}

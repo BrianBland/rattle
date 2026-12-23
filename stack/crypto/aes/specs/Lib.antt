@@ -270,3 +270,21 @@ pxk_from q k (suc n) = set (pxk_from q k n) n (bit_xor (get_or q n 0) (get_or k 
 
 abbrev pub pxk : List ℕ → List ℕ → List ℕ
 pxk q k = pxk_from q k 8
+
+-- ---- cipher_planes (src/aes.rs)
+
+abbrev pub pget : List (List ℕ) → ℕ → List ℕ
+pget rks r = get_or rks r []
+
+-- Round r on the planes: SubBytes, ShiftRows, MixColumns, AddRoundKey.
+abbrev pub pround : (rks : List (List ℕ)) (q : List ℕ) (r : ℕ) → List ℕ
+pround rks q r = pxk (pmc (psr (psub (2 ^ 64 - 1) q))) (pget rks r)
+
+-- Rounds 1 to n.
+abbrev pub prounds : (rks : List (List ℕ)) (q : List ℕ) (n : ℕ) → List ℕ
+prounds rks q zero = q
+prounds rks q (suc n) = pround rks (prounds rks q n) (suc n)
+
+abbrev pub pcipher : (rounds : ℕ) (rks : List (List ℕ)) (q : List ℕ) → List ℕ
+pcipher rounds rks q =
+    pxk (psr (psub (2 ^ 64 - 1) (prounds rks (pxk q (pget rks 0)) (rounds - 1)))) (pget rks rounds)

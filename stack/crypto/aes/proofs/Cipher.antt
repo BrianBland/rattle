@@ -1,0 +1,72 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The rounds on the planes are the rounds of the standard on each of the four states, when the round keys are the ones of the
+-- standard in every slot.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aes.crate.proofs.Mix use pmc-block
+from Rattle.aes.crate.proofs.Round use psub-block, psub-len, pxk-block, pxk-len
+from Rattle.aes.crate.proofs.Shift use psr-block, psr-len
+from Rattle.aes.crate.proofs.Mix use pmc-len
+from Rattle.aes.specs use pcipher, pget, pinv, pmc, pmc_from, pround, prounds, psr, psr_from, psub, pxk, unslice
+from Rattle.gcm.specs use block, full_rounds, mix_columns, round_key, shift_rows, sub_bytes, xor_bytes
+from native.List use length
+from std.List use List
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub len-pmc : (q : List ℕ) → length (pmc q) ≡ length q
+len-pmc q = pmc-len q 8
+
+pub len-psr : (q : List ℕ) → length (psr q) ≡ length q
+len-psr q = psr-len q 8
+
+pub len-psub : (q : List ℕ) → length (psub (2 ^ 64 - 1) q) ≡ length q
+len-psub q = psub-len q (pinv q) (2 ^ 64 - 1) 8
+
+pub len-pxk : (q k : List ℕ) → length (pxk q k) ≡ length q
+len-pxk q k = pxk-len q k 8
+
+-- Rounds 1 to n of the planes: 8 words, and each state is the state after n rounds of the standard.
+pub prounds-block : (rks : List (List ℕ)) (q : List ℕ) (words : List ℕ) (b n : ℕ) → length q ≡ 8 → b < 4
+    → ((r : ℕ) → 1 ≤ r → r ≤ n → length (pget rks r) ≡ 8)
+    → ((r : ℕ) → 1 ≤ r → r ≤ n → block (unslice (pget rks r)) b ≡ round_key words r)
+    → (length (prounds rks q n) ≡ 8) × (block (unslice (prounds rks q n)) b ≡ full_rounds words (block (unslice q) b) n)
+prounds-block rks q words b zero hq hb hl hk = (hq, refl)
+prounds-block rks q words b (suc n) hq hb hl hk =
+    let ih = prounds-block rks q words b n hq hb (λ r h1 h2. hl r h1 (grind_qf only (h2))) (λ r h1 h2. hk r h1 (grind_qf only (h2))) in
+    let p : List ℕ = prounds rks q n in
+    let l1 : length (psub (2 ^ 64 - 1) p) ≡ 8 = len-psub p ∙ ih.0 in
+    let l2 : length (psr (psub (2 ^ 64 - 1) p)) ≡ 8 = len-psr (psub (2 ^ 64 - 1) p) ∙ l1 in
+    let l3 : length (pmc (psr (psub (2 ^ 64 - 1) p))) ≡ 8 = len-pmc (psr (psub (2 ^ 64 - 1) p)) ∙ l2 in
+    let en : suc n ≡ n + 1 = omega in
+    let k : List ℕ = pget rks (suc n) in
+    let lk : length k ≡ 8 = hl (suc n) omega omega in
+    (len-pxk (pmc (psr (psub (2 ^ 64 - 1) p))) k ∙ l3,
+     pxk-block (pmc (psr (psub (2 ^ 64 - 1) p))) k b l3 lk hb
+     ∙ ap₂ xor_bytes
+         (pmc-block (psr (psub (2 ^ 64 - 1) p)) b l2 hb
+          ∙ ap mix_columns (psr-block (psub (2 ^ 64 - 1) p) b l1 hb
+              ∙ ap shift_rows (psub-block p b ih.0 hb ∙ ap sub_bytes ih.1)))
+         (hk (suc n) omega omega ∙ ap (round_key words) en))
+
+-- The whole cipher on the planes: each state ends as `Cipher` of the standard says, with round keys `words`.
+pub pcipher-block : (rks : List (List ℕ)) (q : List ℕ) (words : List ℕ) (b rounds : ℕ) → length q ≡ 8 → b < 4 → 1 ≤ rounds
+    → ((r : ℕ) → r ≤ rounds → length (pget rks r) ≡ 8)
+    → ((r : ℕ) → r ≤ rounds → block (unslice (pget rks r)) b ≡ round_key words r)
+    → block (unslice (pcipher rounds rks q)) b
+      ≡ xor_bytes (shift_rows (sub_bytes (full_rounds words (xor_bytes (block (unslice q) b) (round_key words 0)) (rounds - 1)))) (round_key words rounds)
+pcipher-block rks q words b rounds hq hb hr hl hk =
+    let k0 : List ℕ = pget rks 0 in
+    let q1 : List ℕ = pxk q k0 in
+    let l1 : length q1 ≡ 8 = len-pxk q k0 ∙ hq in
+    let ih = prounds-block rks q1 words b (rounds - 1) l1 hb (λ r h1 h2. hl r (grind_qf only (h2))) (λ r h1 h2. hk r (grind_qf only (h2))) in
+    let p : List ℕ = prounds rks q1 (rounds - 1) in
+    let l2 : length (psub (2 ^ 64 - 1) p) ≡ 8 = len-psub p ∙ ih.0 in
+    let l3 : length (psr (psub (2 ^ 64 - 1) p)) ≡ 8 = len-psr (psub (2 ^ 64 - 1) p) ∙ l2 in
+    pxk-block (psr (psub (2 ^ 64 - 1) p)) (pget rks rounds) b l3 (hl rounds omega) hb
+    ∙ ap₂ xor_bytes
+        (psr-block (psub (2 ^ 64 - 1) p) b l2 hb
+         ∙ ap shift_rows (psub-block p b ih.0 hb ∙ ap sub_bytes
+             (ih.1 ∙ ap (λ s. full_rounds words s (rounds - 1)) (pxk-block q k0 b hq (hl 0 omega) hb ∙ ap (xor_bytes (block (unslice q) b)) (hk 0 omega)))))
+        (hk rounds omega)

@@ -14,8 +14,9 @@ from Rattle.aes.specs use aff_bit, aff_set, lane, psub, pxk, pxk_from, unslice
 from native.Bits use bit_xor-lt-two-pow, test_bit, test_bit-bit_xor
 from native.Bool use eqb, leb, ltb
 from std.Bool use beq, cond, false, not, true
-from native.List use get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
 from std.List use List, [], ◌∷◌
+from RattleGenerated.Prelude use Some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub pxk-len : (q k : List ℕ) (i : ℕ) → length (pxk_from q k i) ≡ length q
@@ -104,3 +105,6 @@ psub-block q b hq hb =
           ∙ lane-psub q (16 * b + i) hq (grind_qf only (hb, hi))
           ∙ ap sbox (sym (block-get (unslice q) b i hi ∙ unslice-get q (16 * b + i) (grind_qf only (hb, hi))))
           ∙ sym (sb-get (block (unslice q) b) i (grind_qf only (l1, hi))))
+
+pub elem-or2 : (l : List (List ℕ)) (i : ℕ) (v : List ℕ) → i < length l → get_elem? l i ≡ Some v → get_or l i [] ≡ v
+elem-or2 l i v h e = grind_qf only (get_elem?-eq-get_or l [] h, e)

@@ -12,6 +12,7 @@ pub mod Trans
 pub mod Planes
 pub mod Mix
 pub mod Round
+pub mod Cipher
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, ℕ, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.needs use aes-gf_mul-loop-t-init-goal, aes-gf_mul-loop-t-preserved-goal, aes-gf_mul-returns-goal
@@ -22,7 +23,7 @@ from native.List use length, length-set
 from native.List use get_or, set
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from RattleGenerated.Prelude use ◌≢◌
-from std.List use List
+from std.List use List, []
 from std.Logic use inl, inr
 from Rattle.aes.crate.needs use aes-shift_rows-loop-i-init-goal, aes-shift_rows-loop-i-preserved-goal, aes-shift_rows-returns-goal
 from Rattle.aes.crate.proofs.Shift use psr-get
@@ -44,6 +45,9 @@ from Rattle.aes.specs use pmc, rr1, rr2, rr3
 from Rattle.aes.crate.needs use aes-add_round_key-loop-i-init-goal, aes-add_round_key-loop-i-preserved-goal, aes-add_round_key-returns-goal
 from Rattle.aes.crate.proofs.Round use pxk-get
 from Rattle.aes.specs use pxk, pxk_from
+from Rattle.aes.crate.needs use aes-cipher_planes-loop-round-init-goal, aes-cipher_planes-loop-round-preserved-goal, aes-cipher_planes-returns-goal
+from Rattle.aes.crate.proofs.Round use elem-or2
+from Rattle.aes.specs use pcipher, pget, pround, prounds, psub
 
 pub aes-gf_mul-loop-t-init {𝓁} : aes-gf_mul-loop-t-init-goal {𝓁}
 aes-gf_mul-loop-t-init known = (omega, sym (zeros-rep 15))
@@ -438,3 +442,38 @@ aes-add_round_key-returns known =
     let inv = known.loop-i.invariant in
     let e : known.loop-i.i ≡ 8 = omega (inv.0, known.loop-i-test.is) in
     known.end-q ∙ inv.1 ∙ ap (pxk_from known.args.q.old known.args.key.now) e
+
+
+pub aes-cipher_planes-loop-round-init {𝓁} : aes-cipher_planes-loop-round-init-goal {𝓁}
+aes-cipher_planes-loop-round-init known =
+    let hk : get_or known.args.round_keys.now 0 [] ≡ known.element-round_keys.value =
+        elem-or2 known.args.round_keys.now 0 known.element-round_keys.value (omega known.ranges.round_keys-length) known.element-round_keys.is in
+    (omega known.requires.unnamed-1, omega (known.requires.unnamed-1, known.requires.unnamed-2),
+     known.add_round_key.ensures.value ∙ ap (λ k. pxk known.args.q.old k) (sym hk))
+
+pub aes-cipher_planes-loop-round-preserved {𝓁} : aes-cipher_planes-loop-round-preserved-goal {𝓁}
+aes-cipher_planes-loop-round-preserved known =
+    let inv = known.loop-round.invariant in
+    let n : ℕ = known.loop-round.round in
+    let rks = known.args.round_keys.now in
+    let q1 = pxk known.args.q.old (pget rks 0) in
+    let hk : get_or rks n [] ≡ known.element-round_keys-2.value =
+        elem-or2 rks n known.element-round_keys-2.value (omega known.ranges.round_keys-length) known.element-round_keys-2.is in
+    let e1 : known.round.result - 1 ≡ suc (n - 1) = omega (known.round.is, inv.0) in
+    let e2 : suc (n - 1) ≡ n = omega inv.0 in
+    let u : prounds rks q1 (known.round.result - 1) ≡ pxk (pmc (psr (psub (2 ^ 64 - 1) (prounds rks q1 (n - 1))))) (pget rks n) =
+        ap (λ m. prounds rks q1 m) e1 ∙ ap (λ m. pxk (pmc (psr (psub (2 ^ 64 - 1) (prounds rks q1 (n - 1))))) (pget rks m)) e2 in
+    (omega (known.round.is, inv.0), omega (known.round.is, known.loop-round-test.is),
+     known.add_round_key-2.ensures.value
+     ∙ grind_qf only (known.mix_columns.ensures.value, known.shift_rows.ensures.value, known.sub_bytes.ensures.value, inv.2, hk)
+     ∙ sym u)
+
+pub aes-cipher_planes-returns {𝓁} : aes-cipher_planes-returns-goal {𝓁}
+aes-cipher_planes-returns known =
+    let inv = known.loop-round.invariant in
+    let rks = known.args.round_keys.now in
+    let hk : get_or rks known.args.rounds [] ≡ known.element-round_keys-2.value =
+        elem-or2 rks known.args.rounds known.element-round_keys-2.value (omega known.ranges.round_keys-length) known.element-round_keys-2.is in
+    let e : known.loop-round.round ≡ known.args.rounds = omega (inv.1, known.loop-round-test.is) in
+    known.add_round_key-3.ensures.value
+    ∙ grind_qf only (known.shift_rows-2.ensures.value, known.sub_bytes-2.ensures.value, inv.2, hk, e)

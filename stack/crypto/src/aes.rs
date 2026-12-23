@@ -268,6 +268,22 @@ fn add_round_key(q: &mut Planes, key: &Planes) {
         i += 1;
     }
 }
+
+/// The rounds of the cipher (FIPS 197 section 5.1, Algorithm 1) on the planes, with the round keys in all four slots.
+fn cipher_planes(rounds: usize, round_keys: &[Planes; 15], q: &mut Planes) {
+    add_round_key(q, &round_keys[0]);
+    let mut round = 1usize;
+    while round < rounds {
+        sub_bytes(q);
+        shift_rows(q);
+        mix_columns(q);
+        add_round_key(q, &round_keys[round]);
+        round += 1;
+    }
+    sub_bytes(q);
+    shift_rows(q);
+    add_round_key(q, &round_keys[rounds]);
+}
 // END aes/src/aes.rt
 
 /// SubWord of the key schedule: the S-box of 4 bytes, through the sliced code.
@@ -353,16 +369,7 @@ impl Aes {
     /// Encrypts 4 independent blocks, one after the other in `input` (FIPS 197 section 5.1).
     pub fn encrypt_blocks(&self, input: &[u8; 64]) -> [u8; 64] {
         let mut q = to_planes(input);
-        add_round_key(&mut q, &self.round_keys[0]);
-        for round in 1..self.rounds {
-            sub_bytes(&mut q);
-            shift_rows(&mut q);
-            mix_columns(&mut q);
-            add_round_key(&mut q, &self.round_keys[round]);
-        }
-        sub_bytes(&mut q);
-        shift_rows(&mut q);
-        add_round_key(&mut q, &self.round_keys[self.rounds]);
+        cipher_planes(self.rounds, &self.round_keys, &mut q);
         from_planes(&q)
     }
 
