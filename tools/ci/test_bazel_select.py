@@ -140,6 +140,23 @@ class Selection(unittest.TestCase):
             self.assertTrue(sel["tests"])
             self.assertFalse(any("no target reads it" in n for n in sel["notes"]), sel["notes"])
 
+    def test_a_change_that_also_edits_a_bzl_file_skips_no_file(self):
+        def root_aware(expr, cwd, bazel="bazel"):
+            if "rdeps" in expr and "//:*" in expr:
+                return {l for ls in TESTS.values() for l in ls}, []
+            return fake_query(expr, cwd, bazel)
+        tmp, root = repo([])
+        with tmp:
+            (root / "rattle/BUILD.bazel").write_text('genrule(name = "b", srcs = ["build/rattle"], outs = ["r"], cmd = "cp $< $@")\n')
+            subprocess.run(GIT + ["commit", "-qam", "root build file"], cwd=root, check=True)
+            (root / "rattle/benchmarks/rust").mkdir(parents=True)
+            (root / "rattle/benchmarks/rust/bench.py").write_text("x")
+            (root / "rattle/benchmarks/rules.bzl").write_text("x = 1\n")
+            subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)
+            subprocess.run(GIT + ["commit", "-qm", "folder and a rule file"], cwd=root, check=True)
+            sel = B.select(root, "HEAD~1", "HEAD", query=root_aware, graph=fake_graph, timings={})
+            self.assertFalse(any("bench.py" in n and "no target reads it" in n for n in sel["notes"]), sel["notes"])
+
     def test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached(self):
         def root_aware(expr, cwd, bazel="bazel"):
             if "rdeps" in expr and "//:*" in expr:

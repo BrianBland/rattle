@@ -93,16 +93,22 @@ CONTROLS = [
     # --- unread.py: a folder with no BUILD file, and what every rule reads
     (CI + "unread.py", "    if GLOBAL.search(path) and not README.match(path):\n        return None\n", "",
      "test_unread", "test_what_every_rule_reads_stays_read_but_the_readmes_of_the_bootstrap_folder"),
-    (CI + "unread.py", "if build_text is None or LOAD.search(build_text) or ", "if build_text is None or ",
-     "test_unread", "test_anything_in_doubt_is_read"),
-    (CI + "unread.py", "if literal and (literal == name or _pattern(literal.lstrip(\"/\")).match(name)):", "if literal and literal == name:",
-     "test_unread", ("test_a_file_it_names_or_globs_is_read", "test_a_root_build_that_reads_the_folder_makes_it_read")),
+    (CI + "unread.py", "    if not known(build_text):\n", "    if build_text is None:\n",
+     "test_unread", ("test_anything_in_doubt_is_read", "test_a_glob_that_is_not_a_list_of_strings_is_in_doubt",
+                     "test_what_computes_a_name_leaves_the_file_in_doubt")),
+    (CI + "unread.py", "any(_matches(a or b, name) for a, b in STRING.findall(build_text))", "any((a or b) == name for a, b in STRING.findall(build_text))",
+     "test_unread", ("test_a_file_it_names_or_globs_is_read", "test_a_folder_named_as_a_source_reads_what_is_in_it",
+                     "test_a_glob_of_plain_strings_is_judged_by_its_patterns", "test_a_label_written_with_a_colon_in_the_root_build_file_reads_the_file",
+                     "test_a_root_build_that_reads_the_folder_makes_it_read")),
     (CI + "unread.py", "and not (labelled is not None and labelled(name))", "",
      "test_unread", "test_a_label_of_the_root_package_in_another_build_file_makes_the_file_read"),
     # The target of a link is taken for a file that nothing reads.
-    (CI + "unread.py", "if tree is None or tree.linked(path) or not", "if tree is None or not",
+    (CI + "unread.py", " or tree.linked(path) or not tree.root_at_base", " or not tree.root_at_base",
      "test_unread", ("test_the_target_of_a_link_is_read", "test_a_file_below_a_linked_folder_is_read", "test_a_chain_of_links_is_followed_to_its_end",
-                     "test_a_link_that_the_change_removes_still_reads_its_target", "test_a_link_that_the_change_adds_reads_its_target")),
+                     "test_a_link_that_the_change_removes_still_reads_its_target", "test_a_link_that_the_change_adds_reads_its_target",
+                     "test_a_chain_of_folders_reads_every_link_on_the_way", "test_a_link_that_loops_is_in_doubt",
+                     "test_a_link_through_dot_dot_after_a_link_is_in_doubt", "test_a_link_to_a_folder_in_the_middle_of_a_link_path_is_read",
+                     "test_the_same_when_the_change_removes_the_link_to_the_folder")),
     # A file that Bazel loads (a deleted BUILD file, a .bzl file) is taken for a file of the root package.
     (CI + "unread.py", "    if BAZEL_FILE.search(path):\n        return None\n", "",
      "test_unread", "test_a_file_that_bazel_loads_is_never_unread"),
@@ -597,6 +603,52 @@ CONTROLS = [
                             "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     (CI + "workflow_rules.py", '        if not re.search(r"^\\s*(?:-\\s+)?shell:', '        if False and not re.search(r"^\\s*(?:-\\s+)?shell:',
      "test_workflow_rules", "test_a_run_step_without_a_shell_is_refused"),
+    # A link that another link's path goes through is not kept.
+    ('tools/ci/unread.py', '                        steps.add(head)\n', '                        pass\n',
+     'test_unread', ('test_a_chain_of_folders_reads_every_link_on_the_way',
+                       'test_a_link_to_a_folder_in_the_middle_of_a_link_path_is_read',
+                       'test_the_same_when_the_change_removes_the_link_to_the_folder')),
+    # A glob that is not a list of strings is taken for known.
+    ('tools/ci/unread.py', 'all(GLOB_ARGUMENT.fullmatch(a) for a in args)', 'True',
+     'test_unread', ('test_a_glob_that_is_not_a_list_of_strings_is_in_doubt',
+                       'test_anything_in_doubt_is_read')),
+    # Arithmetic, macros and comprehensions are taken for plain names.
+    ('tools/ci/unread.py', 'if code is None or DOUBT.search(code) or ', 'if code is None or ',
+     'test_unread', ('test_anything_in_doubt_is_read',
+                       'test_what_computes_a_name_leaves_the_file_in_doubt')),
+    # A change that edits a file Bazel loads skips files all the same.
+    ('tools/ci/unread.py', 'tree.config_changed or tree.linked(path)', 'tree.linked(path)',
+     'test_unread', 'test_a_change_that_edits_a_file_bazel_loads_skips_no_file'),
+    # A label built from a variable is taken for a plain name.
+    ('tools/ci/unread.py', '                return False                       # `"//:" + name`: any file may be meant\n', '                continue\n',
+     'test_unread', 'test_a_label_built_out_of_a_variable_makes_every_file_read'),
+    # The path of a local override of a module is not read.
+    ('tools/ci/unread.py', '                if where.startswith("rattle/"):', '                if False:',
+     'test_unread', 'test_a_local_path_override_reads_the_folder_it_points_to'),
+    # A link through `..` after a link is taken for a plain one.
+    ('tools/ci/unread.py', '                    self.wild = True\n', '                    pass\n',
+     'test_unread', 'test_a_link_through_dot_dot_after_a_link_is_in_doubt'),
+    # A name that differs in case is not read.
+    ('tools/ci/unread.py', '        low = name.lower()\n        return any(low ==', '        low = name\n        return any(low ==',
+     'test_unread', 'test_a_label_with_a_space_or_in_a_capital_is_read'),
+    # plan.py forgets that the change edits a file Bazel loads.
+    ('tools/ci/plan.py', '    p.tree.config_changed = any(unread.BAZEL_FILE.search(f) for f in files)\n', '',
+     'test_plan', 'test_a_new_folder_with_no_build_file_under_rattle_selects_no_bazel_target'),
+    # bazel_select.py forgets the same.
+    ('tools/ci/bazel_select.py', '    tree.config_changed = any(unread.BAZEL_FILE.search(p) for p in changed)    # see plan.build\n', '',
+     'test_bazel_select', 'test_a_change_that_also_edits_a_bzl_file_skips_no_file'),
+    # A repository rule that writes a path outside its folder is taken for one that reads only its own files.
+    ('tools/ci/unread.py', '            if path in rules and literal.startswith("../"):', '            if False:',
+     'test_unread', 'test_a_repository_rule_that_writes_a_path_outside_its_folder_makes_every_file_read'),
+    # A folder named as a source is not read.
+    ('tools/ci/unread.py', 'low.startswith(s + "/") or ', '',
+     'test_unread', 'test_a_folder_named_as_a_source_reads_what_is_in_it'),
+    # The words of .bazelrc are not read.
+    ('tools/ci/unread.py', '                    names.add(_names(word.replace("%workspace%", "")))', '                    pass',
+     'test_unread', 'test_a_word_of_bazelrc_names_what_is_read'),
+    # A link that loops is taken for a link that ends.
+    ('tools/ci/unread.py', '            steps.add("\\0loop")', '            pass',
+     'test_unread', 'test_a_link_that_loops_is_in_doubt'),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]

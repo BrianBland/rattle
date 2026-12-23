@@ -209,6 +209,7 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
     except (OSError, UnicodeError):
         root_build = None
     unread_by_all, labelled, tree = [], unread.Labels(root), unread.Tree(root, base)
+    tree.config_changed = any(unread.BAZEL_FILE.search(p) for p in changed)    # see plan.build
     for path in list(changed):
         pkg = reach.package_of(path, reach.RATTLE, has_build) if path.startswith("rattle/") else None
         why = unread.reason(path, root_build, "rattle" if pkg == "" else "elsewhere", labelled, tree)

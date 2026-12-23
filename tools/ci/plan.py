@@ -374,6 +374,8 @@ def build(files, event, graph, root=ROOT, timings=None, draft=False, pinned=None
     if pinned is None:
         pinned = compiler.pinned(compiler.load(HERE / "compiler.json"))
     p = Plan(graph, stack_graph, per_crate, timings, root, pinned, base)
+    # A change that edits a file Bazel loads (a BUILD, .bzl or MODULE file, .bazelrc) may change what is read: no file is skipped then.
+    p.tree.config_changed = any(unread.BAZEL_FILE.search(f) for f in files)
     if graph is None:
         p.full.append("the antt dependency graph could not be read")
     for f in sorted(set(files)):

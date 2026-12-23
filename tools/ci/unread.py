@@ -26,12 +26,14 @@ import subprocess
 # What every rule of rattle/ reads (the same text as plan.BAZEL_BUILD; test_unread.py keeps the two equal).
 GLOBAL = re.compile(r"^rattle/(MODULE\.bazel(\.lock)?|\.bazelrc|\.bazelversion|REPO\.bazel|BUILD\.bazel|bazel/|third_party/|bootstrap(\.sh|/)|antt/)|\.bzl$")
 # A file that Bazel itself loads is never unread, wherever it lies and whether it exists or not (a deleted BUILD file takes its package away).
-BAZEL_FILE = re.compile(r"(?:^|/)(?:BUILD|BUILD\.bazel|MODULE\.bazel|MODULE\.bazel\.lock|REPO\.bazel|WORKSPACE|WORKSPACE\.bazel|\.bazelrc|\.bazelversion|[^/]*\.bzl)$")
+BAZEL_FILE = re.compile(r"(?:^|/)(?:BUILD|BUILD\.bazel|MODULE\.bazel|MODULE\.bazel\.lock|REPO\.bazel|WORKSPACE|WORKSPACE\.bazel|\.bazelignore|\.bazelversion|[^/]*\.bazelrc|[^/]*\.bzl)$")
 README = re.compile(r"^rattle/bootstrap/(?:.*/)?README[^/]*\.md$")
-LOAD = re.compile(r"^\s*load\s*\(", re.M)
-GLOB = re.compile(r"\bglob\s*\(")
-GLOB_LIST = re.compile(r"\bglob\s*\(\s*(?:include\s*=\s*)?\[")
 STRING = re.compile(r"\"([^\"\n]*)\"|'([^'\n]*)'")
+# What, outside a string, makes a BUILD file compute a name instead of writing it: a loaded or defined macro, string
+# arithmetic, a comprehension, a select, a call that lists packages, a triple-quoted string. Any of them leaves the file in doubt.
+DOUBT = re.compile(r"[+%]|\b(?:load|def|lambda|for|select|subpackages|native|exec|eval|struct)\b|\.\s*(?:format|join)\b|\*\*")
+# The only words that may stand in a glob's argument besides strings: its parameters and booleans.
+GLOB_ARGUMENT = re.compile(r"(?:\s|,|\[|\]|=|S|\d|True|False|include|exclude|allow_empty|exclude_directories)*")
 
 
 def _pattern(text):
@@ -56,33 +58,131 @@ def _pattern(text):
     return re.compile(out + r"\Z")
 
 
+def _code(text):
+    """The text with every comment cut and every string replaced by `S`; None if a string or a bracket is left open."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] not in (c, "\n"):
+                j += 2 if text[j] == "\\" else 1
+            if j >= n or text[j] != c:
+                return None
+            out.append("S")
+            i = j + 1
+        elif c == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _glob_arguments(code):
+    """The text between the brackets of every `glob(` call of `code`, or None when one is not closed."""
+    found = []
+    for m in re.finditer(r"\bglob\s*\(", code):
+        depth, j = 1, m.end()
+        while j < len(code) and depth:
+            depth += {"(": 1, ")": -1}.get(code[j], 0)
+            j += 1
+        if depth:
+            return None
+        found.append(code[m.end():j - 1])
+    return found
+
+
+def known(build_text):
+    """True when the text of the root BUILD file only writes the names it reads, as plain strings: no macro, no arithmetic on
+    strings, no glob whose argument is anything but a list of strings (and `exclude=`, `allow_empty=`)."""
+    if build_text is None:
+        return False
+    code = _code(build_text)
+    if code is None or DOUBT.search(code) or '"""' in build_text or "'''" in build_text:
+        return False
+    args = _glob_arguments(code)
+    return args is not None and all(GLOB_ARGUMENT.fullmatch(a) for a in args)
+
+
+def _names(literal):
+    """The path that a string of a BUILD file names, lower case: labels of the root package lose their `//:` or `:`."""
+    s = re.sub(r"^(?:@[\w.~+-]*)?(?://)?:?", "", literal).lstrip("/")
+    s = s[2:] if s.startswith("./") else s
+    return s.rstrip("/").lower()
+
+
+def _matches(literal, name):
+    """A string of a BUILD file reads `name` (a path from the folder of that file): it is the name, a glob that matches it, or
+    a folder above it (Bazel accepts a folder as a source). Case is ignored: in doubt, a name that differs in case is read."""
+    s, low = _names(literal), name.lower()
+    return bool(s) and (s == low or low.startswith(s + "/") or bool(_pattern(s).match(low)))
+
+
 def root_reads(build_text, name):
     """True unless the root BUILD file (its text) provably does not read `name`, a path relative to its folder."""
-    if build_text is None or LOAD.search(build_text) or len(GLOB.findall(build_text)) != len(GLOB_LIST.findall(build_text)):
+    if not known(build_text):
         return True
-    for a, b in STRING.findall(build_text):
-        literal = re.sub(r"^(?://)?:", "", a or b)
-        if literal and (literal == name or _pattern(literal.lstrip("/")).match(name)):
-            return True
-    return False
+    return any(_matches(a or b, name) for a, b in STRING.findall(build_text))
 
 
 class Labels:
-    """The files that BUILD and .bzl files below a folder name as `//:file` (also behind `@rattle`), read once, on the first
-    question. Called with a name, it says whether one does; when the folder cannot be searched, every name counts as named."""
+    """What the files around the root BUILD file can read, besides it, found once with git grep, on the first question:
+    the files that BUILD and .bzl files name as `//:file` (also behind `@rattle`), the strings of every .bzl, MODULE.bazel
+    and REPO.bazel file (and the paths they point to, such as `path = "../.."` of a local override) and the words of
+    .bazelrc. Called with a name, it says whether one of them reads it, as a file or as a folder above it. When the folder
+    cannot be searched, or a file builds a label out of `//:` and a variable, every name counts as read."""
 
     def __init__(self, folder):
         self.folder, self.names = folder, None
 
+    def _grep(self, pattern, *globs):
+        done = subprocess.run(["git", "grep", "--no-index", "-o", "-E", pattern, "--", *globs], cwd=self.folder, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=120)
+        if done.returncode > 1:
+            raise OSError("git grep failed")
+        return done.stdout.splitlines()
+
+    def _load(self):
+        names = set()
+        for line in self._grep("//:[^\"']*", "*.bazel", "*.bzl", "BUILD"):
+            label = line.partition(":")[2][3:]       # after "file:" and "//:"
+            if not label.strip():
+                return False                       # `"//:" + name`: any file may be meant
+            names.add(label.strip().lower())
+        # A repository rule or module extension reads files with a path that is not a label, and nothing says which: when one
+        # writes a path that goes up (`../x`), any file may be meant.
+        rules = {line.partition(":")[0] for line in self._grep("repository_rule\\(|module_extension\\(", "*.bzl")}
+        for line in self._grep("\"[^\"]*\"|'[^']*'", "*.bzl", "MODULE.bazel", "*/MODULE.bazel", "REPO.bazel", "*/REPO.bazel"):
+            path, _, literal = line.partition(":")
+            literal = literal[1:-1]
+            if path in rules and literal.startswith("../"):
+                return False
+            names.add(_names(literal))
+            if path.endswith(".bazel"):               # a path of a module file is read from that file's folder
+                where = posixpath.normpath(posixpath.join(posixpath.dirname(path), literal))
+                if where.startswith("rattle/"):
+                    names.add(where[len("rattle/"):].lower())
+        try:
+            with open(f"{self.folder}/rattle/.bazelrc", encoding="utf-8", errors="replace") as fh:
+                for word in re.split(r"[\s=,]+", fh.read()):
+                    names.add(_names(word.replace("%workspace%", "")))
+        except FileNotFoundError:
+            pass
+        names.discard("")
+        return names
+
     def __call__(self, name):
         if self.names is None:
             try:
-                done = subprocess.run(["git", "grep", "--no-index", "-h", "-o", "-E", "//:[^]\"' \t,)]+", "--", "*.bazel", "*.bzl", "BUILD"],
-                                      cwd=self.folder, capture_output=True, text=True, timeout=120)
-                self.names = False if done.returncode > 1 else {line[3:] for line in done.stdout.splitlines()}
+                self.names = self._load()
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 self.names = False
-        return self.names is False or name in self.names
+        if self.names is False:
+            return True
+        low = name.lower()
+        return any(low == n or low.startswith(n + "/") for n in self.names)
 
 
 def _git(root, *args, check=True):
@@ -117,7 +217,8 @@ class Tree:
     def __init__(self, root, base):
         self.root, self.base = root, base
         self.targets = self.builds = None
-        self.ok = False
+        self.ok = self.wild = False
+        self.config_changed = False    # set by the caller when the change itself edits a file that Bazel loads
 
     def _load(self):
         if self.targets is not None:
@@ -137,36 +238,50 @@ class Tree:
                         links.setdefault("\0old/" + path, fields[2])
                 tree = _git(self.root, "ls-tree", "-r", "--name-only", "-z", self.base).decode("utf-8", "replace").split("\0")
                 self.builds = {p.rpartition("/")[0] for p in tree if p.rpartition("/")[2] in ("BUILD", "BUILD.bazel")}
-            target = {}
+            target, texts = {}, []
             for path, sha in links.items():
                 text = _git(self.root, "cat-file", "blob", sha).decode("utf-8", "replace")
+                texts.append(text)
                 real = path[5:] if path.startswith("\0old/") else path
                 target[path] = posixpath.normpath(posixpath.join(posixpath.dirname(real), text))
             current = {p: t for p, t in target.items() if not p.startswith("\0old/")}
-            for t in target.values():
+            both = {**{p[5:]: t for p, t in target.items() if p.startswith("\0old/")}, **current}
+            for text, t in zip(texts, target.values()):
+                if re.search(r"[^/.]/+\.\.(?:/|$)", text):   # `a/../b` goes through what `a` is, not through the folder above it
+                    self.wild = True
                 self.targets.add(t)
-                self.targets.add(self._resolve(t, current))
+                for walk in (current, both):
+                    self._resolve(t, walk, steps=self.targets)
             self.ok = bool(self.base)
         except (OSError, subprocess.SubprocessError, ValueError):
             self.targets = None
 
     @staticmethod
-    def _resolve(path, links, rounds=60):
-        """The path with every link in it (itself, or a folder above it) replaced by what it points to."""
+    def _resolve(path, links, rounds=60, steps=None):
+        """The path with every link in it (itself, or a folder above it) replaced by what it points to. Every link that is
+        walked through, and every path on the way, is put into `steps` (a set), since retargeting any of them changes what
+        the first link reads."""
         for _ in range(rounds):
             parts = path.split("/")
             for i in range(len(parts), 0, -1):
                 head = "/".join(parts[:i])
                 if head in links:
+                    if steps is not None:
+                        steps.add(head)
                     path = posixpath.normpath(posixpath.join(links[head], *parts[i:])) if parts[i:] else links[head]
+                    if steps is not None:
+                        steps.add(path)
                     break
             else:
                 return path
+        if steps is not None:
+            steps.add(path)
+            steps.add("\0loop")           # a cycle that never ends: nothing is known
         return path
 
     def linked(self, path):
         self._load()
-        return self.targets is None or _under(path, self.targets)
+        return self.targets is None or self.wild or "\0loop" in self.targets or _under(path, self.targets)
 
     def root_at_base(self, path, workspace):
         """True when, in the base, no BUILD file lay between `path` and the workspace's own."""
@@ -193,7 +308,7 @@ def reason(path, build_text, package, labelled=None, tree=None):
         return None
     if parts[0] != "rattle" or len(parts) < 3 or package != "rattle":
         return None
-    if tree is None or tree.linked(path) or not tree.root_at_base(path, "rattle"):
+    if tree is None or tree.config_changed or tree.linked(path) or not tree.root_at_base(path, "rattle"):
         return None
     if GLOBAL.search(path) and not README.match(path):
         return None

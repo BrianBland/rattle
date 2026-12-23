@@ -358,6 +358,11 @@ class Rattle(unittest.TestCase):
             # Bazel's own files are never skipped, deleted or not
             for f in ("rattle/gone/BUILD.bazel", "rattle/gone/rules.bzl", "rattle/gone/MODULE.bazel"):
                 self.assertTrue(bazel([f])["bazel"]["run"], f)
+            # a change that also edits a file Bazel loads may change what is read: nothing is skipped
+            for other in ("rattle/library/std/BUILD.bazel", "rattle/x/rules.bzl", "rattle/.bazelignore", "rattle/new/BUILD"):
+                p = bazel(["rattle/benchmarks/rust/bench.py", other])
+                self.assertTrue(p["bazel"]["run"], other)
+                self.assertNotIn("no target reads it", p["areas"]["rattle/benchmarks/rust/bench.py"], other)
             # the prose of the bootstrap folder is read by none
             self.assertFalse(bazel(["rattle/bootstrap/release/README-linux.md"])["bazel"]["run"])
             # without a base nothing is known, so nothing is skipped

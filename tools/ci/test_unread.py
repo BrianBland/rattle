@@ -21,6 +21,8 @@ filegroup(name = "checked", srcs = glob(["build/checked/*.tar"], allow_empty = T
 class Free:
     """A tree with no links, and the root package at the base everywhere."""
 
+    config_changed = False
+
     def linked(self, path):
         return False
 
@@ -243,6 +245,143 @@ class RealTree(unittest.TestCase):
         for target in self.targets().values():
             self.assertIsNone(U.reason(target, build, "rattle", None, tree), target)
 
+
+
+class MiddleLinks(unittest.TestCase):
+    """A link that another link's path goes through: retargeting it changes what the first link reads."""
+    BUILD = {"rattle/BUILD.bazel": ROOT_BUILD, "rattle/pkg/BUILD.bazel": "", "rattle/v1/f": "1", "rattle/v2/f": "2"}
+
+    def reason(self, links, base_links=None, path="rattle/d/cur"):
+        tmp, root = make_repo(self.BUILD, links=links, base_links=links if base_links is None else base_links)
+        with tmp:
+            return U.reason(path, ROOT_BUILD, "rattle", None, U.Tree(root, "HEAD^1"))
+
+    def test_a_link_to_a_folder_in_the_middle_of_a_link_path_is_read(self):
+        links = {"rattle/pkg/f": "../d/cur/f", "rattle/d/cur": "../v1"}
+        self.assertIsNone(self.reason(links))
+        self.assertTrue(self.reason({"rattle/pkg/f": "../d/cur/f"}, path="rattle/d/other"))
+
+    def test_the_same_when_the_change_removes_the_link_to_the_folder(self):
+        self.assertIsNone(self.reason({"rattle/pkg/f": "../d/cur/f"}, base_links={"rattle/pkg/f": "../d/cur/f", "rattle/d/cur": "../v1"}))
+
+    def test_a_chain_of_folders_reads_every_link_on_the_way(self):
+        links = {"rattle/pkg/f": "../d/a/f", "rattle/d/a": "../e/b", "rattle/e/b": "../v1"}
+        self.assertIsNone(self.reason(links, path="rattle/d/a"))
+        self.assertIsNone(self.reason(links, path="rattle/e/b"))
+
+    def test_a_link_through_dot_dot_after_a_link_is_in_doubt(self):
+        links = {"rattle/pkg/f": "../d/cur/../v2/f", "rattle/d/cur": "../v1"}
+        self.assertIsNone(self.reason(links, path="rattle/anything/at/all.txt"))
+
+    def test_a_link_that_loops_is_in_doubt(self):
+        links = {"rattle/pkg/f": "../d/a/f", "rattle/d/a": "../d/b", "rattle/d/b": "../d/a"}
+        self.assertIsNone(self.reason(links, path="rattle/anything/at/all.txt"))
+
+
+class Known(unittest.TestCase):
+    """A name that the root BUILD file might read is read: only plain strings count as known."""
+
+    def reads(self, text, name="bench/data/x.txt"):
+        return U.root_reads(text, name)
+
+    def test_a_folder_named_as_a_source_reads_what_is_in_it(self):
+        for text in ('srcs = ["bench"]', 'srcs = [":bench"]', 'srcs = ["//:bench/"]', 'srcs = ["Bench"]', "srcs = ['bench/data']"):
+            self.assertTrue(self.reads(text), text)
+        self.assertFalse(self.reads('srcs = ["benchmark"]'), "a longer name is not a folder above it")
+        self.assertFalse(self.reads('srcs = ["bench/data/y.txt"]'))
+
+    def test_a_glob_that_is_not_a_list_of_strings_is_in_doubt(self):
+        for text in ('D = "bench"\nx = glob([d + "/data/*.txt" for d in D])', 'D = ["bench"]\nx = glob(["%s/data/*.txt" % d for d in D])',
+                     'D = "bench"\nx = glob(["a/*"] + [D + "/data/x.txt"])', "P = []\nx = glob(P)", "x = glob(include = P)",
+                     'x = glob(["a/*"], exclude = E)', 'x = glob(["a/*"], allow_empty = FLAG)'):
+            self.assertTrue(self.reads(text), text)
+
+    def test_a_glob_of_plain_strings_is_judged_by_its_patterns(self):
+        for text in ('x = glob(["a/*"])', 'x = glob(include = ["a/*"], exclude = ["a/b"], allow_empty = True)',
+                     'x = glob(["a/*", "b/**"], ["c"], 1)', 'x = glob(\n    ["a/*"],  # comment with a ) and a "string\n    allow_empty = True,\n)'):
+            self.assertFalse(self.reads(text), text)
+        self.assertTrue(self.reads('x = glob(["bench/**/*.txt"], exclude = ["bench/data/y"])'))
+
+    def test_what_computes_a_name_leaves_the_file_in_doubt(self):
+        for text in ('srcs = ["a" + "b"]', 'srcs = ["%s" % "a"]', 'srcs = ["{}".format("a")]', 'srcs = [x for x in ["a"]]', "def f():\n    pass",
+                     'load("//bazel:m.bzl", "m")', "srcs = select({})", "x = native.subpackages(include = [])", "x = '''a'''",
+                     "x = lambda: 1", "f(**kw)", "x = struct(a = 1)"):
+            self.assertTrue(self.reads(text), text)
+        self.assertTrue(U.root_reads(None, "a/b"))
+        self.assertTrue(self.reads('srcs = ["unclosed]'))
+        self.assertFalse(self.reads('# a + b and load( in a comment\nsrcs = ["a"]'))
+
+    def test_the_real_root_build_file_is_known_so_that_the_change_is_worth_it(self):
+        if not (ROOT / "rattle/BUILD.bazel").exists():
+            self.skipTest("no rattle/BUILD.bazel in this copy")
+        text = (ROOT / "rattle/BUILD.bazel").read_text(encoding="utf-8")
+        self.assertTrue(U.known(text))
+        self.assertFalse(U.root_reads(text, "benchmarks/rust/bench.py"))
+        self.assertTrue(U.root_reads(text, "build/rattle"))
+        self.assertTrue(U.root_reads(text, "build/checked/x.tar"))
+
+
+class OtherWays(unittest.TestCase):
+    """Every other way in which Bazel reads a file of the root package, or one that no package owns."""
+
+    def labels(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        for p, text in files.items():
+            (root / p).parent.mkdir(parents=True, exist_ok=True)
+            (root / p).write_text(text, encoding="utf-8")
+        self.addCleanup(tmp.cleanup)
+        return U.Labels(root)
+
+    def test_a_label_with_a_space_or_in_a_capital_is_read(self):
+        labels = self.labels({"rattle/x/BUILD.bazel": 'f(srcs = ["//:benchmarks/my file.txt", "@rattle//:Benchmarks/Cap.py"])\n'})
+        self.assertTrue(labels("benchmarks/my file.txt"))
+        self.assertTrue(labels("benchmarks/cap.py"))
+        self.assertTrue(labels("Benchmarks/CAP.PY"))
+        self.assertFalse(labels("benchmarks/other.txt"))
+
+    def test_a_folder_named_by_a_label_is_read(self):
+        self.assertTrue(self.labels({"rattle/x/BUILD.bazel": 'f(srcs = ["//:benchmarks"])\n'})("benchmarks/rust/x.py"))
+
+    def test_a_label_built_out_of_a_variable_makes_every_file_read(self):
+        for text in ('f(srcs = ["//:" + name])\n', "f(srcs = ['@rattle//:' + name])\n"):
+            labels = self.labels({"rattle/bazel/m.bzl": text})
+            self.assertTrue(labels("benchmarks/rust/x.py"), text)
+
+    def test_a_string_of_a_bzl_file_or_a_module_file_names_what_is_read(self):
+        labels = self.labels({"rattle/bazel/m.bzl": 'x = "benchmarks/rust"\n', "rattle/MODULE.bazel": 'module(name = "rattle")\nuse(file = "docs/y.txt")\n'})
+        self.assertTrue(labels("benchmarks/rust/x.py"))
+        self.assertTrue(labels("docs/y.txt"))
+        self.assertFalse(labels("benchmarks/other/x.py"))
+
+    def test_a_local_path_override_reads_the_folder_it_points_to(self):
+        labels = self.labels({"rattle/tests/outside/MODULE.bazel": 'local_path_override(module_name = "x", path = "../../benchmarks")\n'})
+        self.assertTrue(labels("benchmarks/rust/x.py"))
+        self.assertFalse(labels("benchmarks2/rust/x.py"))
+        # the workspace pointing at its own root reads nothing new
+        labels = self.labels({"stack/crypto/MODULE.bazel": 'local_path_override(module_name = "rattle", path = "../../rattle")\n'})
+        self.assertFalse(labels("benchmarks/rust/x.py"))
+
+    def test_a_repository_rule_that_writes_a_path_outside_its_folder_makes_every_file_read(self):
+        rule = 'def _i(rctx):\n    rctx.read("%s")\nr = repository_rule(implementation = _i)\n'
+        self.assertTrue(self.labels({"rattle/bazel/r.bzl": rule % "../benchmarks/x"})("anything/at/all.txt"))
+        self.assertFalse(self.labels({"rattle/bazel/r.bzl": rule % "//pkg:x"})("anything/at/all.txt"), "a label is not a path")
+        self.assertFalse(self.labels({"rattle/bazel/r.bzl": rule % "locked/x"})("anything/at/all.txt"))
+        self.assertFalse(self.labels({"rattle/bazel/r.bzl": 'x = "../a"\n'})("anything/at/all.txt"), "a plain .bzl file is no repository rule")
+
+    def test_a_word_of_bazelrc_names_what_is_read(self):
+        labels = self.labels({"rattle/.bazelrc": "build --workspace_status_command=%workspace%/benchmarks/status.sh\ntry-import %workspace%/user.bazelrc\n"})
+        self.assertTrue(labels("benchmarks/status.sh"))
+        self.assertTrue(labels("user.bazelrc"))
+        self.assertFalse(labels("benchmarks/other.sh"))
+
+    def test_a_change_that_edits_a_file_bazel_loads_skips_no_file(self):
+        class Changed(Free):
+            config_changed = True
+        self.assertIsNone(U.reason("rattle/benchmarks/rust/bench.py", ROOT_BUILD, "rattle", None, Changed()))
+        for f in ("rattle/.bazelignore", "rattle/user.bazelrc", "x/rules.bzl", "rattle/a/BUILD", "rattle/MODULE.bazel.lock"):
+            self.assertTrue(U.BAZEL_FILE.search(f), f)
+        self.assertFalse(U.BAZEL_FILE.search("rattle/benchmarks/build.py"))
 
 
 if __name__ == "__main__":
