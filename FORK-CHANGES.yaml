@@ -1196,3 +1196,4 @@ files:
   - {"path":"rattle/compiler/antt/src/facade.rt","change":"edited","why":"Expose the proof step budget through the AnTT facade (#16)."}
   - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
   - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
+  - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Link the example that calls a library from a Rust program, through a shared object"}
