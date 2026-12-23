@@ -30,4 +30,4 @@ What is compared, and when:
 
 `report.py` writes tables and the facts that follow from the numbers by a rule. It does not explain them: a reason (the allocator, a hash function, machine code) is written by hand next to the numbers that carry it, for the run that is published. `test_report.py` checks that on made-up results, with the standard library only: `python3 -m unittest discover -s rattle/benchmarks/rust -p 'test_report.py'`. No continuous-integration job runs it yet.
 
-No results file is in this folder until a run is published; the page says where the raw samples are only when they are.
+`results/` holds the run that the page shows: `results.json` with every sample, and `tables.txt`. It is the Rattle preview 2 package (commit `28fcb798e184`) on an AMD EPYC 9B45 virtual machine, four processors on four different cores, 20 runs and 3 proofs of each package; the file records the versions, the processor and the load.
