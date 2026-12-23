@@ -43,7 +43,13 @@ def main():
         rtol = 1e-4 if any(name in text for name in functions) else 1e-5
         same = got.shape == want.shape and np.allclose(got, want, rtol=rtol, atol=1e-6)
         failed += not same
-        print(f"{'ok  ' if same else 'FAIL'} {path.stem} on {device.device_kind}")
+        # printed also when it passes, so that a growing difference is seen before it fails
+        if got.shape == want.shape:
+            off = np.max(np.abs(got - want) / np.maximum(np.abs(want), 1e-6 / rtol), initial=0.0)
+            note = f"largest difference {off:.1e} of {rtol:.0e} allowed"
+        else:
+            note = "wrong shape"
+        print(f"{'ok  ' if same else 'FAIL'} {path.stem} on {device.device_kind}: {note}")
         if not same:
             print(f"  got  {got}\n  want {want}")
     print(f"{len(cases) - failed} of {len(cases)} agree, jax {jax.__version__}")
