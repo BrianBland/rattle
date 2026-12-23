@@ -1,0 +1,28 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "arm64_macos",
+    proves_on_build = False,
+    const_eval = True,
+    logic = "//compiler:backend_logic",
+    deps = [
+        "//compiler/backend/abi/ffi/foreign",
+        "//compiler/backend/abi/layout",
+        "//compiler/backend/codegen",
+        "//compiler/backend/object",
+        "//compiler/base",
+        "//compiler/limits",
+        "//compiler/mir",
+        "//library/std",
+    ],
+)
+
+rattle_test(
+    name = "arm64_macos_run",
+    const_eval = True,
+    crate = ":arm64_macos",
+    proved = False,
+)

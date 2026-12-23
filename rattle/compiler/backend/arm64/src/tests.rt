@@ -1,0 +1,99 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing. None of this runs ARM64 code.
+
+use crate::arm64::Width;
+use crate::emit::{atomic_width, refuse_missing};
+use crate::arm64::{Cond, NOP};
+use crate::buf::CodeBuf;
+use mir::BinaryOp;
+
+#[test]
+fn the_three_bit_operations_are_refused() {
+    assert!(refuse_missing(BinaryOp::BitDeposit).is_err());
+    assert!(refuse_missing(BinaryOp::BitExtract).is_err());
+    assert!(refuse_missing(BinaryOp::CarrylessMul).is_err());
+}
+
+#[test]
+fn the_other_operations_are_not() {
+    assert!(refuse_missing(BinaryOp::BitAnd).is_ok());
+    assert!(refuse_missing(BinaryOp::BitNand).is_ok());
+    assert!(refuse_missing(BinaryOp::Eq).is_ok());
+    assert!(refuse_missing(BinaryOp::ThreeWay).is_ok());
+}
+
+#[test]
+fn an_atomic_of_more_than_eight_bytes_is_refused() {
+    assert!(atomic_width(9).is_err());
+    assert!(atomic_width(16).is_err());
+}
+
+#[test]
+fn an_atomic_of_up_to_eight_bytes_has_its_own_width() {
+    assert!(matches!(atomic_width(1), Ok(Width::B8)));
+    assert!(matches!(atomic_width(2), Ok(Width::B16)));
+    assert!(matches!(atomic_width(4), Ok(Width::B32)));
+    assert!(matches!(atomic_width(8), Ok(Width::B64)));
+}
+
+#[test]
+fn a_branch_to_a_label_never_bound_is_an_error() {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b(label);
+    b.resolve_labels();
+    assert!(b.failure().is_some());
+}
+
+#[test]
+fn a_branch_to_a_bound_label_is_not() {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b(label);
+    b.emit(NOP);
+    b.bind(label);
+    b.resolve_labels();
+    assert!(b.failure().is_none());
+}
+
+/// A conditional branch has 19 bits, so the farthest label that it reaches is 262,143 words ahead.
+fn conditional_over(words: usize) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b_cond(Cond::Eq, label);
+    let mut i: usize = 1;
+    while i < words {
+        b.emit(NOP);
+        i += 1;
+    }
+    b.bind(label);
+    b.resolve_labels();
+    b
+}
+
+#[test]
+fn a_conditional_branch_reaches_262143_words() {
+    assert!(conditional_over(262143).failure().is_none());
+}
+
+#[test]
+fn a_conditional_branch_does_not_reach_262144_words() {
+    assert!(conditional_over(262144).failure().is_some());
+}
+
+#[test]
+fn an_unconditional_branch_reaches_farther() {
+    let mut b = CodeBuf::new();
+    let label = b.new_label();
+    b.b(label);
+    let mut i: usize = 1;
+    while i < 262144 {
+        b.emit(NOP);
+        i += 1;
+    }
+    b.bind(label);
+    b.resolve_labels();
+    assert!(b.failure().is_none());
+}
