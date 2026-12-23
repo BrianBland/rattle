@@ -43,6 +43,7 @@ On Windows Server 2025 Datacenter, version 10.0.26100, 64-bit, without administr
 | File | What it is |
 |---|---|
 | `rattle.exe` | the compiler for Windows |
+| `rattle_format.exe` | lays out Rattle source: `rattle_format FILE..` rewrites each file in place. It reads only files, prints `error: FILE: ...` for one that it refuses and leaves that file as it is. `cargo rattle fmt` runs it on a package and keeps CRLF line ends |
 | `rattle_host.dll` | the compiler's Rust half (AnTT and its facade), which `rattle.exe` loads. It contains the Microsoft C runtime, linked in statically (`+crt-static`, built with the Visual Studio build tools), so it needs only the Windows system DLLs. The runtime code is Microsoft's, under the terms of the Visual Studio build tools that built it, and is not covered by Apache 2.0 |
 | `std\` | the seven crates of the standard library (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), compiled for Windows, as `.rti`, `.rtc`, `.rto` (for `--baseline`) and `.rtb` (for `-O3`) |
 | `build.cmd`, `hello.rt`, `examples\` | the command and the programs |
