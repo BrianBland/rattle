@@ -97,9 +97,33 @@ class Sentence(unittest.TestCase):
             self.assertTrue(out, text)
             self.assertIn("An LLM helped. Model(s): ", out[-1], text)  # the line to paste comes with every refusal
 
+    def test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one(self):
+        for bad in ("opencode (auto)", "Cursor (composer)", "opencode (latest)", "Codex (gpt)", "Claude Code (opus)", "Foo (opus)"):
+            for field in (bad, f"Claude Code (claude-opus-5-5), {bad}", f"{bad} and Claude Code (claude-opus-5-5)"):
+                out = M.body_problems(line("Model(s): " + field))
+                self.assertTrue(out, field)
+                self.assertIn(bad, out[0], field)
+
+    def test_every_exact_model_that_a_trailer_takes_is_taken_in_the_field(self):
+        for decl in ("opencode (qwen3-coder-30b)", "opencode (anthropic/claude-sonnet-5-5)", "opencode (qwen3:30b)", "Codex (o3-mini)",
+                     "Codex (gpt-4o)", "opencode (deepseek-v4.1-flash-free)", "Claude Code (claude-3-5-sonnet)", "Aider (llama3.1-70b)"):
+            self.assertIsNone(M.declaration_problem(decl), decl)
+            self.assertEqual(M.read_field(decl), ([decl], []), decl)
+            self.assertEqual(M.body_problems(line(f"Model(s): {decl} and what it did: code")), [], decl)
+
+    def test_a_tool_named_alone_in_the_list_is_refused_but_a_word_in_a_sentence_is_not(self):
+        for bad in ("Claude Code (claude-opus-5-5) and Antigravity", "Antigravity, Claude Code (claude-opus-5-5)",
+                    "Claude Code (claude-opus-5-5) and Claude", "Claude Code (claude-opus-5-5); Codex CLI"):
+            out = M.body_problems(line("Model(s): " + bad))
+            self.assertTrue(out, bad)
+            self.assertIn("names a tool and no model", out[0], bad)
+        for good in ("Claude Code (claude-opus-5-5) and what it did: Claude drafted it and Codex checked it",
+                     "Claude Code (claude-opus-5-5). Antigravity wrote the first part."):
+            self.assertEqual(M.body_problems(line("Model(s): " + good)), [], good)
+
     def test_a_parenthesis_that_is_no_model_neither_counts_nor_fails(self):
         for other in ("(see #12)", "(3 files)", "(x86-64)", "(adapted from anthropics/rattle#105)", "(this description)", "(version 2)",
-                      "(12)", "(a.k.a. the second one)", "(2 of 3)"):
+                      "(12)", "(a.k.a. the second one)", "(2 of 3)", "(about 3 files)", "(utf-8)", "(arm64)", "(over 2 hours)"):
             for before in ("Claude Code", "the change", "tests", "it"):
                 self.assertEqual(M.read_field(f"{before} {other}"), ([], []), (before, other))
                 self.assertTrue(M.body_problems(line(f"Model(s): {before} {other}")), (before, other))
@@ -114,7 +138,7 @@ class Sentence(unittest.TestCase):
         for yes in ("claude-opus-5-6", "Claude Sonnet 5.5", "GPT-6 Luna", "gpt-6.2-sol", "deepseek-v4.1-flash-free", "gemini-4-neon-medium",
                     "mistral-5-0-nano", "subq-savant-1.4-free", "gpt-4o", "o3-mini", "claude-3-5-sonnet"):
             self.assertTrue(M.model_shape(yes), yes)
-        for no in ("x86-64", "3 files", "see #12", "opus", "gemini", "auto", "4.0", "version 2", "a/b#1", "arm64", "utf-8", "2 of 3"):
+        for no in ("x86-64", "3 files", "see #12", "opus", "gemini", "auto", "4.0", "version 2", "a/b#1", "arm64", "utf-8", "2 of 3", "about 3 files", "over 2 hours", "sha256"):
             self.assertFalse(M.model_shape(no), no)
 
 
