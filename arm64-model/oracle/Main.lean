@@ -15,9 +15,7 @@ other address is unmapped. The output line is
     WORD PCAFTER NZCV X0 ... X29 BYTES | MODEL'S VIEW OF THE WORD
 
 with `BYTES` the 256 bytes at `DATA` after the step, in 512 hex digits.
-A word that does not decode prints `WORD none`. The model keeps memory as
-64-bit words keyed by byte address, so a store is turned back into bytes
-by laying down every word that the step changed. -/
+A word that does not decode prints `WORD none`. -/
 
 open A64
 
@@ -39,10 +37,6 @@ def showHex (n : Nat) : String := String.ofList (Nat.toDigits 16 n)
 
 /-- The byte at offset `i` of the data block. -/
 def initByte (i : Nat) : Nat := (i * 37 + 11) % 256
-
-/-- The 64-bit little-endian word at offset `i` of the data block. -/
-def initWord (i : Nat) : Nat :=
-  (List.range 8).foldl (fun acc j => acc ||| (initByte (i + j) <<< (8 * j))) 0
 
 structure Case where
   word : Nat
@@ -67,8 +61,7 @@ def mkState (c : Case) : State :=
     pc := BitVec.ofNat 64 c.pc
     code := fun a => if a == c.pc then some (BitVec.ofNat 32 c.word) else none
     mem := fun a =>
-      if c.data ≤ a ∧ a + 8 ≤ c.data + 256 then
-        some (BitVec.ofNat 64 (initWord (a - c.data)))
+      if c.data ≤ a ∧ a < c.data + 256 then some (BitVec.ofNat 8 (initByte (a - c.data)))
       else none
     flags := { n := c.nzcv &&& 8 != 0, z := c.nzcv &&& 4 != 0,
                c := c.nzcv &&& 2 != 0, v := c.nzcv &&& 1 != 0 } }
@@ -77,16 +70,9 @@ def nzcvOf (f : Flags) : Nat :=
   (if f.n then 8 else 0) + (if f.z then 4 else 0) + (if f.c then 2 else 0)
     + (if f.v then 1 else 0)
 
-/-- The data block after the step: the initial bytes, with each word that
-the step changed laid down in little-endian order. -/
-def finalBytes (c : Case) (s s' : State) : List Nat :=
-  (List.range 249).foldl (fun acc i =>
-    if s'.mem (c.data + i) != s.mem (c.data + i) then
-      match s'.mem (c.data + i) with
-      | some w => (List.range 8).foldl
-          (fun acc j => acc.set (i + j) ((w.toNat >>> (8 * j)) % 256)) acc
-      | none => acc
-    else acc) ((List.range 256).map initByte)
+/-- The data block after the step. -/
+def finalBytes (c : Case) (s : State) : List Nat :=
+  (List.range 256).map fun i => (readByte s (BitVec.ofNat 64 (c.data + i))).toNat
 
 def pad2 (n : Nat) : String :=
   let s := showHex n
@@ -99,7 +85,7 @@ def runCase (c : Case) : String :=
   | none => s!"{showHex c.word} none"
   | some s' =>
     let xs := (List.range 30).map fun i => showHex (s'.regs (reg i)).toNat
-    let bytes := String.join ((finalBytes c s s').map pad2)
+    let bytes := String.join ((finalBytes c s').map pad2)
     let view := match decode w with
       | some i => reprStr i
       | none => "?"

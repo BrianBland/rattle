@@ -29,9 +29,11 @@ has no dependencies beyond Lean core. Tracking issue: [#31](https://github.com/r
   left by 0 to 4 (so `add x0, x1, w2, sxtw #3` and `add sp, sp, x1`)
 
 State: NZCV, 31 general-purpose registers, SP, PC, and two partial maps:
-`code`, keyed by 4-aligned instruction addresses, and `mem`, keyed by byte
-addresses. `step` yields `none` on a fetch miss or an undecodable word; no
-faults are modelled. An LDR from an unmapped address reads as zero.
+`code`, keyed by 4-aligned instruction addresses, and `mem`, one byte per
+address. A load or store of 64 bits reads or writes eight bytes,
+little-endian, at any address, so accesses that overlap see each other.
+`step` yields `none` on a fetch miss or an undecodable word; no faults are
+modelled. A load reads an unmapped byte as zero.
 
 Register 31 means what real A64 says for each field. It is SP as the base
 of `LDR`/`STR`/`LDP`/`STP`, as `Rd` or `Rn` of `ADD`/`SUB` immediate or extended
