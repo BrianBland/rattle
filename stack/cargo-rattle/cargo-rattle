@@ -5720,7 +5720,9 @@ class Compiler:
     """A compiler package: `exe` is the compiler, `std` the folder of the standard library."""
 
     def __init__(self, exe, std):
-        self.exe, self.std = Path(exe), Path(std)
+        # Absolute, once, here: a step runs in another folder than the one that named the compiler, and a path
+        # that is relative would reach another file there than the one that was hashed.
+        self.exe, self.std = Path(os.path.abspath(exe)), Path(os.path.abspath(std))
         self.target = compiler_names()[2]
 
     @property
@@ -8774,9 +8776,6 @@ class ProveCache:
             for rel, st in found.items():
                 if st.st_size != files[rel][0]:
                     raise ValueError("a file has another size")
-            sums = _prove_cache_hashes(entry / "files", sorted(files))
-            if any(sums[rel] != files[rel][1] for rel in files):
-                raise ValueError("a file differs from its seal")
         except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError, RecursionError):
             self.drop(entry)
             return False
@@ -8791,6 +8790,13 @@ class ProveCache:
                 except OSError:
                     shutil.copyfile(entry / "files" / rel, target)
             dest.mkdir(parents=True, exist_ok=True)
+            # What is hashed is what was linked, and the step uses what was linked: a file of the entry that is
+            # swapped meanwhile is not the one that is read.
+            sums = _prove_cache_hashes(dest, sorted(files))
+            if any(sums[rel] != files[rel][1] for rel in files):
+                shutil.rmtree(dest, ignore_errors=True)
+                self.drop(entry)
+                return False
             st = {}
             for rel in files:
                 s = os.lstat(dest / rel)

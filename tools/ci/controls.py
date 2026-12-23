@@ -1211,6 +1211,8 @@ CONTROLS = [
     (".github/workflows/nightly-fuzz.yml", "        if-no-files-found: ignore\n\n  # The summary of the night",
      "        if-no-files-found: ignore\n      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: fuzz-found-${{ matrix.index }}\n          path: ${{ runner.temp }}/out/found\n\n  # The summary of the night",
      "test_free_night", "test_no_program_of_a_difference_leaves_the_runner"),
+    ("stack/cargo-rattle/cargo-rattle", "self.exe, self.std = Path(os.path.abspath(exe)), Path(os.path.abspath(std))", "self.exe, self.std = Path(exe), Path(std)",
+     'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
