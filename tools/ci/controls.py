@@ -573,6 +573,11 @@ CONTROLS = [
                             "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     (CI + "workflow_rules.py", '        if not re.search(r"^\\s*(?:-\\s+)?shell:', '        if False and not re.search(r"^\\s*(?:-\\s+)?shell:',
      "test_workflow_rules", "test_a_run_step_without_a_shell_is_refused"),
+    # --- the walk over the crates in rattle/bootstrap/steps.sh
+    ("rattle/bootstrap/steps.sh", "for (i = n; i; --i)", "for (i = n; i > 1; --i)",
+     "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
+    ("rattle/bootstrap/steps.sh", "count = split(line, words)", "count = 1; words[1] = line",
+     "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
 ]
 
 COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
