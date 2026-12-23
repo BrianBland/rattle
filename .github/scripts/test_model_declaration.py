@@ -94,6 +94,14 @@ class Sentence(unittest.TestCase):
         found = M.read_field("I asked it to help. Then Claude Code (claude-opus-5-6) and opencode (claude-sonnet-5-6), Codex CLI (gpt-6).")[0]
         self.assertEqual(found, ["Claude Code (claude-opus-5-6)", "opencode (claude-sonnet-5-6)", "Codex CLI (gpt-6)"])
 
+    def test_a_tool_with_a_version_of_its_own_is_read_as_the_tool(self):
+        for text, tool in (("Claude Code 2.1", "Claude Code"), ("Codex CLI 0.9", "Codex CLI"), ("Cline 3", "Cline"), ("opencode v1.2.3", "opencode")):
+            decl = f"{text} (gpt-6)"
+            self.assertIsNone(M.declaration_problem(decl), decl)
+            self.assertEqual(M.read_field(decl), ([f"{tool} (gpt-6)"], []), decl)
+            self.assertEqual(M.body_problems(line(f"Model(s): {decl} and what it did: code")), [], decl)
+        self.assertTrue(M.body_problems(line("Model(s): Claude Code 2.1 (opus)")))
+
     def test_what_is_refused_stays_refused(self):
         for text in ("Model(s): Claude and what it did: code", "Model(s): an LLM", "Model(s): ChatGPT, Claude Opus 5.5",
                      "Model(s): and what it did: code", "Model(s):", "Model(s): Claude Code (opus)", "Model(s): Antigravity (gemini)",

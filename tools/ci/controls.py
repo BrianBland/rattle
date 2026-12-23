@@ -1078,6 +1078,9 @@ CONTROLS = [
                                          "test_a_model_in_the_field_is_what_the_trailer_check_takes",
                                          "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
+    # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
+    ('.github/scripts/model_declaration.py', '    text = re.sub(r"\\s+v?\\d+(\\.\\d+)*\\s*$", "", text)  # the tool\'s own version (PrivacyOnion)\n', '',
+     "test_model_declaration", "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool"),
     # the parts overlap or leave packages out
     ("tools/packages/crater.py", "entries = entries[shard[0]::shard[1]]", "entries = entries[shard[0]:shard[1]]", "test_crater",
      "test_shards_are_every_package_exactly_once"),
