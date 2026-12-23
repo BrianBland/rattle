@@ -212,9 +212,10 @@ jobs:
           red=0
           python3 -B tools/packages/weekly.py merge --manifest "$RUNNER_TEMP/manifest/manifest.jsonl" --release "$TAG" --out "$RUNNER_TEMP/now" "$RUNNER_TEMP"/rows/*.jsonl || red=1
           case " $RESULTS " in *" failure "*|*" cancelled "*) red=1;; esac
-          # the last run that left its numbers behind (a run that gave way or died did not)
+          # The last weekly run that left its numbers behind (a run that gave way or died did not). Only a scheduled run: one
+          # of a pull request may run a changed copy of this file, a stranger's too, and one by hand may try a few names only.
           mkdir -p "$RUNNER_TEMP/before"
-          for id in $(gh run list --repo "$REPO" --workflow nightly-packages.yml --status completed --limit 8 --json databaseId --jq '.[].databaseId'); do
+          for id in $(gh run list --repo "$REPO" --workflow nightly-packages.yml --event schedule --status completed --limit 8 --json databaseId --jq '.[].databaseId'); do
             [ "$id" = "$RUN_ID" ] && continue
             if gh run download "$id" --repo "$REPO" --name packages-merged --dir "$RUNNER_TEMP/before" 2> /dev/null; then break; fi
           done

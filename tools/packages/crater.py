@@ -145,6 +145,28 @@ def parse_package_file(text):
     return records
 
 
+def clean(text, limit=160):
+    """Text from a package's own output, safe in a summary: one line, no markup, no mention, no link."""
+    text = re.sub(r"[^\x20-\x7e]", " ", str(text))
+    text = re.sub(r"[`<>|\[\]()@*~#!]", "'", text)
+    return " ".join(text.split())[:limit]
+
+
+def problem(record):
+    """What is wrong with the fields that a `version` record gives, or None. The index is written by other people, and one
+    odd record must cost one package and not the whole run."""
+    for field in ("url", "sha256"):
+        if not isinstance(record.get(field), str):
+            return "`%s` is not a text" % field
+    size = record.get("size")
+    if size is not None and (type(size) is not int or size < 0):
+        return "`size` is not a number of bytes"
+    requires = record.get("requires")
+    if requires is not None and (not isinstance(requires, dict) or not all(isinstance(w, str) for w in requires.values())):
+        return "`requires` is not a table of names and versions"
+    return None
+
+
 def newest(records):
     """The `version` record with the greatest version that is not yanked (the last yank or unyank of it decides)."""
     yanked = {}
@@ -250,6 +272,9 @@ class Source:
 
     def entry(self, name, record):
         """The manifest entry of one version, with its archive fetched (an `error` says why not)."""
+        wrong = problem(record)
+        if wrong:
+            return {"name": name, "vers": record["vers"], "requires": {}, "error": "record: " + wrong}
         entry = {k: record.get(k) for k in ("vers", "url", "sha256", "size")}
         entry["requires"] = record.get("requires") or {}
         entry["name"] = name
@@ -311,7 +336,7 @@ def fetch(index, out, client, limit=None, log=print):
             if (dep, record["vers"]) not in entries:
                 entries[(dep, record["vers"])] = dict(source.entry(dep, record), newest=False)
             deps[dep] = record["vers"]
-            todo.extend((record.get("requires") or {}).items())
+            todo.extend(entries[(dep, record["vers"])].get("requires", {}).items())
         entry["deps"] = [{"name": n, "vers": v} for n, v in sorted(deps.items())]
         if unmet:
             entry["unmet"] = sorted(unmet)
@@ -591,11 +616,12 @@ def report(a, b=None, names=("A", "B")):
         lines.append("| %s median / longest seconds | " % step + " | ".join("%s / %s" % seconds(r, step) for _, r in sets) + " |")
     for n, r in sets:
         lines += ["", "Causes of refusals, %s:" % n, ""]
-        lines += ["- %d x `%s` (%s)" % (len(v), k, ", ".join(v[:3])) for k, v in causes(r)] or ["- none"]
+        lines += ["- %d x `%s` (%s)" % (len(v), clean(k), ", ".join(v[:3])) for k, v in causes(r)] or ["- none"]
     if b is not None:
         diff, only_a, only_b = differences(a, b)
         lines += ["", "Differences (%d): name, %s, %s, causes" % (len(diff), names[0], names[1]), ""]
-        lines += ["- `%s`: %s -> %s %s" % (n, x, y, ("(%s | %s)" % (cx, cy)) if cx or cy else "") for n, x, y, cx, cy in diff] or ["- none"]
+        lines += ["- `%s`: %s -> %s %s" % (n, clean(x), clean(y), ("(%s | %s)" % (clean(cx), clean(cy))) if cx or cy else "")
+                  for n, x, y, cx, cy in diff] or ["- none"]
         if only_a or only_b:
             lines += ["", "Only in %s: %s. Only in %s: %s." % (names[0], ", ".join(only_a) or "-", names[1], ", ".join(only_b) or "-")]
     return "\n".join(lines) + "\n"

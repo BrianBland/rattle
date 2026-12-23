@@ -73,7 +73,9 @@ class Compare(unittest.TestCase):
         self.assertIn("- none", text)
 
     def test_the_first_run_has_nothing_to_compare(self):
-        self.assertIn("nothing to compare yet", weekly.summary([row("a")], {"release": "v2"}))
+        text = weekly.summary([row("a")], {"release": "v2"})
+        self.assertIn("nothing to compare yet", text)
+        self.assertNotIn("a run before it", text)
 
     def test_text_from_a_package_cannot_make_markup_or_a_mention(self):
         said = weekly.clean("see [x](http://evil) @someone `code` <b>\n|row|")

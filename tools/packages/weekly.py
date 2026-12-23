@@ -20,13 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crater  # noqa: E402
-
-
-def clean(text, limit=160):
-    """Text from a package's own output, safe in a summary: one line, no markup, no mention, no link."""
-    text = re.sub(r"[^\x20-\x7e]", " ", str(text))
-    text = re.sub(r"[`<>|\[\]()@*~#!]", "'", text)
-    return " ".join(text.split())[:limit]
+from crater import clean  # noqa: E402
 
 
 def name_of(name):
@@ -86,7 +80,7 @@ def summary(current, meta, previous=None, previous_meta=None):
         clean(meta.get("release", "?")), len(current)))
     lines += ["", crater.report(current, previous, ("this run", "last run")) if previous is not None else crater.report(current, None, ("this run",))]
     if previous is None:
-        lines += ["This is the first run that has a run before it to compare with: nothing to compare yet.", ""]
+        lines += ["No earlier run left its numbers behind, so there is nothing to compare yet.", ""]
         return "\n".join(lines) + "\n"
     if previous_meta and previous_meta.get("release") != meta.get("release"):
         lines += ["The last run used release `%s`; this one uses `%s`." % (clean(previous_meta.get("release", "?")), clean(meta.get("release", "?"))), ""]

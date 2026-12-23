@@ -1015,7 +1015,7 @@ CONTROLS = [
      "test_weekly", ("test_only_a_package_that_passed_and_does_not_now_newly_fails",
                      "test_a_name_with_an_underscore_stays_as_it_is_and_a_hash_failure_says_so")),
     # text of a package can mention somebody
-    ("tools/packages/weekly.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
+    ("tools/packages/crater.py", '[`<>|\\[\\]()@*~#!]', '[`<>|\\[\\]()*~#!]', "test_weekly",
      "test_text_from_a_package_cannot_make_markup_or_a_mention"),
     # a shard that died is not noticed
     ("tools/packages/weekly.py", 'and e["name"] not in have)', 'and e["name"] in have)', "test_weekly",
@@ -1110,6 +1110,20 @@ CONTROLS = [
     # A job gets a permission beyond reading the repository.
     (".github/workflows/prove-package.yml", "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      actions: read\n",
      "test_prove_package_workflow", "test_it_starts_with_no_permission_and_each_job_reads_the_repository_only"),
+    # one odd record of the index ends the whole weekly fetch
+    ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
+     "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
+    # the words of a package reach the public summary as they are
+    ("tools/packages/crater.py", '(len(v), clean(k), ', '(len(v), k, ',
+     "test_crater", "test_the_words_of_a_package_make_no_markup_in_the_report"),
+    ("tools/packages/crater.py", '(clean(cx), clean(cy))', '(cx, cy)',
+     "test_crater", "test_the_words_of_a_package_make_no_markup_in_the_report"),
+    # a run of a pull request, or one by hand with a few names, becomes the baseline of the week
+    (".github/workflows/nightly-packages.yml", "--event schedule ", "",
+     "test_free_packages", "test_the_week_compares_with_the_last_run_and_keeps_numbers_only_of_a_whole_run"),
+    # tee hides what the sum of the night answers
+    (".github/workflows/nightly-fuzz.yml", "        shell: bash    # with pipefail", "        # with pipefail",
+     "test_free_night", "test_a_command_whose_answer_goes_through_a_pipe_runs_with_pipefail"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
