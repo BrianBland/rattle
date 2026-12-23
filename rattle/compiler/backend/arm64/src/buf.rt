@@ -74,6 +74,19 @@ enum BranchKind {
     Adr(u32),
 }
 
+/// Whether a branch of `delta_words` words fits its instruction: 26 bits for `B`, 19 for the conditional ones, and
+/// for `ADR` a byte distance of 21 bits.
+fn reaches(kind: BranchKind, delta_words: i64) -> bool {
+    let (bits, scale): (u32, i64) = match kind {
+        BranchKind::B => (26, 1),
+        BranchKind::Adr(_) => (21, 4),
+        _ => (19, 1),
+    };
+    let reach = 1i64 << bits.wrapping_sub(1);
+    let distance = delta_words.wrapping_mul(scale);
+    distance >= 0i64.wrapping_sub(reach) && distance < reach
+}
+
 #[derive(Clone, Copy)]
 struct BranchPatch {
     word_idx: usize,
@@ -104,6 +117,8 @@ pub struct CodeBuf {
     // Frame addresses materialized by the emitter may be used indirectly.
     escaped: Vec<u64>,
     variable_sp: bool,
+    /// Why `resolve_labels` could not finish: the first branch that it could not write.
+    failure: Option<String>,
 }
 
 impl CodeBuf {
@@ -118,7 +133,13 @@ impl CodeBuf {
             after_label: 0,
             escaped: Vec::new(),
             variable_sp: false,
+            failure: None,
         }
+    }
+
+    /// Why the code can't be used, if `resolve_labels` found a branch that it could not write.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     pub fn emit(&mut self, insn: u32) {
@@ -222,7 +243,8 @@ impl CodeBuf {
         });
     }
 
-    /// Resolve all internal label branches inside this function/routine.
+    /// Resolve all internal label branches inside this function/routine. A branch to a label that was never bound, or
+    /// too far for its instruction, is left as a NOP and recorded in `failure`.
     #[partial]
     pub fn resolve_labels(&mut self) {
         let mut i: usize = 0;
@@ -230,6 +252,11 @@ impl CodeBuf {
             if let Some(patch) = self.patches.get(i).copied() {
                 if let Some(Some(target_idx)) = self.labels.get(patch.label).copied() {
                     let delta_words = (target_idx as i64).wrapping_sub(patch.word_idx as i64);
+                    if !reaches(patch.kind, delta_words) {
+                        self.fail("arm64: a branch is too far for its instruction");
+                        i = i.wrapping_add(1);
+                        continue;
+                    }
                     let encoded = match patch.kind {
                         BranchKind::B => b_rel(delta_words),
                         BranchKind::Cond(c) => b_cond(c, delta_words),
@@ -243,9 +270,18 @@ impl CodeBuf {
                     if let Some(slot) = self.words.get_mut(patch.word_idx) {
                         *slot = encoded;
                     }
+                } else {
+                    self.fail("arm64: a branch goes to a label that was never bound");
                 }
             }
             i = i.wrapping_add(1);
+        }
+    }
+
+    /// Keeps the first reason only.
+    fn fail(&mut self, why: &str) {
+        if self.failure.is_none() {
+            self.failure = Some(String::from(why));
         }
     }
 

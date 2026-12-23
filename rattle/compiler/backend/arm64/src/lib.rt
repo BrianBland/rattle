@@ -725,6 +725,16 @@ fn emit_program(
         i = i.wrapping_add(1);
     }
 
+    // A routine whose branches did not resolve is no code to link.
+    let mut checked: usize = 0;
+    while checked < code_items.len() {
+        if let Some((_, buf)) = code_items.get(checked) {
+            if let Some(why) = buf.failure() {
+                return Err(String::from(why));
+            }
+        }
+        checked = checked.wrapping_add(1);
+    }
     let mut text_rel: Vec<u64> = Vec::with_capacity(code_items.len());
     let mut text_size: u64 = 0;
     i = 0;

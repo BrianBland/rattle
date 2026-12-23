@@ -3128,5 +3128,8 @@ fn function_code(
     ctx.b.promote(entry, &ranges);
     ctx.b.simplify_copies();
     ctx.b.resolve_labels();
+    if let Some(why) = ctx.b.failure() {
+        return Err(unsupported(why));
+    }
     Ok(ctx.b)
 }
