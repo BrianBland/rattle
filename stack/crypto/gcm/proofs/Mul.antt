@@ -7,6 +7,9 @@
 -- A trap for the next proof: `clm a b 64` has a literal for its last argument, so `rw` (and the printed goal) unfold it 64
 -- steps deep, and a pattern that names `clm a b 64` is then not found. Where `clm x y 64` or `clm x y 128` occurs, build the
 -- equation as a chain (`∙`, `ap`, `ap₂`) with the lemmas of this file, and do not `rw` in the goal.
+-- The same holds for `reverse_low 64`, `reverse_low 128` and for `mulh` (its loop runs 128 steps): this file keeps them closed in
+-- `Q`, `R` and in statements about `mulh x y` that are used only through `mulh-spec`, and gives the digits of `Q` and `R`
+-- (`Q-digit`, `R-digit`) to `simp` in place of those of `reverse_low`.
 
 from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.gcm.specs use block_of_words, clm, clm_high, clm_low, mul_from, mulh, reverse64, reverse_low, words_of_block

@@ -20,7 +20,7 @@
 //!   is added in shifted by 0, 1, 2 and 7, and the few bits that overflow past `x^127` once more.
 //!
 //! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. The
-//! three functions between the marks below are proved against `gcm/specs/Lib.antt`; the rest is not
+//! functions between the marks below are proved against `gcm/specs/Lib.antt`; the rest is not
 //! proved. Not measured for timing, no outside review.
 
 // BEGIN gcm/src/ghash.rt, without its clauses. The test `proved::text_is_that_of_ghash_rt` checks it.
@@ -73,7 +73,6 @@ fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2] {
     let hi = r1 ^ r3 ^ ((r3 << 1) | (r2 >> 63)) ^ ((r3 << 2) | (r2 >> 62)) ^ ((r3 << 7) | (r2 >> 57));
     [lo, hi]
 }
-// END gcm/src/ghash.rt
 
 /// A block as the two words of `mul`.
 fn load(block: &[u8; 16]) -> [u64; 2] {
@@ -91,6 +90,7 @@ fn store(words: [u64; 2]) -> [u8; 16] {
     block[8..].copy_from_slice(&reverse_bits(words[1]).to_be_bytes());
     block
 }
+// END gcm/src/ghash.rt
 
 /// GHASH under the hash key `H`, fed block by block.
 #[derive(Clone)]

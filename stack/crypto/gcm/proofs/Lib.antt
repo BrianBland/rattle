@@ -7,9 +7,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Bits
 pub mod Clmul
 pub mod Mul
+pub mod Bytes
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
@@ -17,8 +18,11 @@ from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use mulh, reverse64, words_of_block
-from std.List use List, [], ◌∷◌
+from Rattle.gcm.specs use be_num, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.gcm.crate.proofs.Mul use Cm, CwOf, CwOf-congr, bw, isitem, mul-final, mul-hi, mul-lo
@@ -103,3 +107,35 @@ ghash-mul-returns known =
     ap₂ (λ u v. u ∷ v ∷ []) (hlo ∙ ap (λ t. t % 2 ^ 64) cg) (hhi ∙ ap (λ t. t / 2 ^ 64) cg)
     ∙ sym (ap₂ (λ u v. words_of_block (mulh u v)) bwx bwy
         ∙ mul-final a b c d known.ranges-x.value known.ranges-x-2.value known.ranges-y.value known.ranges-y-2.value)
+
+pub ghash-load-returns {𝓁} : ghash-load-returns-goal {𝓁}
+ghash-load-returns known =
+    let a-eq : known.borrow-copy_from_slice.new ≡ take 8 known.args.block.now =
+      known.copy_from_slice.ensures.value ∙ known.checked_subslice.ensures.picks in
+    let b-eq : known.borrow-copy_from_slice-2.new ≡ drop 8 known.args.block.now =
+      known.copy_from_slice-2.ensures.value ∙ known.checked_subslice-2.ensures.picks in
+    let hA : known.from_be_bytes.result ≡ of_big_endian (take 8 known.args.block.now) =
+      known.from_be_bytes.ensures.value.0 ∙ ap of_big_endian a-eq in
+    let hB : known.from_be_bytes-2.result ≡ of_big_endian (drop 8 known.args.block.now) =
+      known.from_be_bytes-2.ensures.value.0 ∙ ap of_big_endian b-eq in
+    let num : be_num known.args.block.now ≡ known.from_be_bytes.result * 2 ^ 64 + known.from_be_bytes-2.result =
+      load-num known.args.block.now known.ranges.block-length ∙ sym (ap₂ (λ p q. p * 2 ^ 64 + q) hA hB) in
+    let rA : be_num known.args.block.now / 2 ^ 64 ≡ known.from_be_bytes.result =
+      ap (λ n. n / 2 ^ 64) num ∙ (omega only (known.from_be_bytes.range, known.from_be_bytes-2.range)) in
+    let rB : be_num known.args.block.now % 2 ^ 64 ≡ known.from_be_bytes-2.result =
+      ap (λ n. n % 2 ^ 64) num ∙ (omega only (known.from_be_bytes.range, known.from_be_bytes-2.range)) in
+    ap₂ ◌∷◌ (known.reverse_bits.ensures.value ∙ ap reverse64 (sym rA))
+      (ap₂ ◌∷◌ (known.reverse_bits-2.ensures.value ∙ ap reverse64 (sym rB)) refl)
+
+pub ghash-store-returns {𝓁} : ghash-store-returns-goal {𝓁}
+ghash-store-returns known =
+    let x : known.reverse_bits.result ≡ reverse64 (get_or known.args.words 0 0) =
+      known.reverse_bits.ensures.value ∙ ap reverse64 (sym (isitem known.args.words 0 _ known.element-words.is)) in
+    let y : known.reverse_bits-2.result ≡ reverse64 (get_or known.args.words 1 0) =
+      known.reverse_bits-2.ensures.value ∙ ap reverse64 (sym (isitem known.args.words 1 _ known.element-words-2.is)) in
+    let first : known.checked_subslice.result.new ≡ big_endian 8 known.reverse_bits.result =
+      known.copy_from_slice.ensures.value ∙ known.to_be_bytes.ensures.value in
+    let second : known.checked_subslice-2.result.new ≡ big_endian 8 known.reverse_bits-2.result =
+      known.copy_from_slice-2.ensures.value ∙ known.to_be_bytes-2.ensures.value in
+    known.checked_subslice-2.ensures.picks.1 ∙ ap₂ ◌++◌ (ap (take 8) known.checked_subslice.ensures.picks.1 ∙ take-eight _ _ (ap length known.copy_from_slice.ensures.value ∙ known.to_be_bytes.range-length) ∙ first) second
+      ∙ sym (store-num _ _ (omega) (omega) ∙ grind_qf)
