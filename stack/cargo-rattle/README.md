@@ -10,7 +10,7 @@ author and a user run outside Bazel:
 $ cargo rattle new NAME         # start a package in a new folder (init: in this one)
 $ cargo rattle run [-- ARGS]    # build the program with its dependencies, and run it
 $ cargo rattle build            # build, with no proofs (also: check, clean)
-$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit
+$ cargo rattle prove            # prove the package's contracts, with the compiler package's proof kit (Linux only)
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
 $ cargo rattle add NAME[@VERSION] # write the entry that the index has for a package
@@ -142,10 +142,15 @@ refuses a manifest that has both `crates` and `packages`, so a package that uses
 built here and not by `rattle_binary`; Bazel and these commands do not read each other's files.
 
 **Build.** `build` makes every program (`--bin NAME` one, `--lib` the libraries) in `target/debug`,
-or `target/release` with `--release`, which passes `-O3` (not on Windows: the Windows compiler has
-only its baseline generator and refuses `-O3`, so `--release` stops there before it starts). A program
-is one `rattle build --unproved` of the program and the crates below it; the standard library is not
-compiled again. The output is written under a temporary name and moved into place, so a build that is
+or `target/release` with `--release`, which passes `-O3`. A program is one `rattle build --unproved`
+of the program and the crates below it, with the standard library already compiled. On Windows a
+build without `--release` passes `--baseline`, and `--release` needs the `std\*.rtb` files of the
+compiler package: without them it stops before it starts. A release build on Windows is slow, even for
+a small program, because `-O3` there compiles the whole standard library again every time: for `hello`
+of `cargo rattle new`, preview 2 took 16.8 s against 0.6 s without `--release` (and 0.8 s on Linux),
+on an idle 8-core Windows Server 2025 ([measured in #310](https://github.com/rattle-foundation/rattle/issues/310)).
+`-O3` also needs 9 GiB of free address space for each of its threads, and stops if there is not room
+for one. The output is written under a temporary name and moved into place, so a build that is
 stopped leaves no half of a program, and a build that fails leaves the old one. A build whose sources
 (every file below each crate's `src/`), compiler, standard library and options are the ones of the last
 build is not run again: the second `cargo rattle run` prints no `Compiling`. The compiler's own
@@ -378,7 +383,7 @@ serves for the bot.
 
 ## Status
 
-`cargo rattle status` lists each function of the package and says what stands behind it. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also hashes the compiler and the proof kit, which takes a second or two. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
+`cargo rattle status` lists each function of the package and says what stands behind it. On Windows, where nothing can be proved, every crate says that proofs need Linux. It reads the source and the files that `prove` left in `target/prove`, starts no compiler, and reads the source of a crate of ten thousand functions in well under a second. When a verdict is there to check, it also hashes the compiler and the proof kit, which takes a second or two. `--all` adds the crates of dependencies, `--json` prints the same with `"format": 1`, and `cargo rattle build` ends with three lines that sum it up.
 
 | Word | Meaning |
 |---|---|
