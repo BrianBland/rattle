@@ -1093,3 +1093,4 @@ files:
   - {"path": "antt/tools/words/words.json", "change": "edited", "why": "Record the lexer readings of those six instance examples"}
   - {"path": "antt/tools/antt_words.py", "change": "edited", "why": "Match a whole let or pub before an instance keyword even across extra spaces"}
   - {"path": "antt/editors/antt.tmLanguage.json", "change": "edited", "why": "Regenerate the TextMate rules for instance and instances"}
+  - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Export KeyedRefCell, the keyed cell that lends its value to a closure"}
