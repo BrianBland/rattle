@@ -51,7 +51,7 @@ CONTROLS = [
      "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
     (WF, "|| github.event_name == 'pull_request' && format('edit-{0}', github.run_id)", '',
      "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
-    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]", "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]", "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]",
      "test_workflow_rules", 'test_a_job_that_runs_when_another_was_skipped_still_needs_the_plan_to_have_run'),
     (WF, "    name: ${{ github.event.action == 'edited' && github.event.changes.base == null && 'ci-edit' || 'ci-ok' }}", '    name: ci-ok',
      "test_workflow_rules", 'test_the_gate_is_not_made_by_an_edit_of_the_text_and_is_red_for_a_base_that_is_not_the_default'),
@@ -295,7 +295,7 @@ CONTROLS = [
     # A shard has the same limit as every other, and the proofs that take hours are killed at two.
     (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
-     "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
+     "test_workflow_rules", ('test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit', 'test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository')),
     (WF, '--kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"', '--kind proofs --index "$INDEX" --root .',
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # The bazel action looks for the tree where no job has it.
@@ -574,7 +574,7 @@ CONTROLS = [
     # The tests of a pull request keep a limit of 120 minutes whatever select wrote.
     (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
-     "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
+     "test_workflow_rules", ('test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit', 'test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository')),
     # --- the compiler of main is found by the stamp of the base's trees, and nothing else is taken
     # a pull request is judged by the newest compiler of main, whatever it was built from
     (".github/actions/bazel/action.yml", "restore-keys: ${{ inputs.compiler-key == '' && format('rattle-compiler-{0}-', steps.pin.outputs.sha256) || '' }}",
@@ -634,7 +634,7 @@ CONTROLS = [
     # the shards go on although the stamp job did not succeed
     (WF, "    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && ",
      "    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && ",
-     "test_workflow_rules", "test_tests_run_only_against_the_compiler_of_the_tree_they_judge"),
+     "test_workflow_rules", ('test_tests_run_only_against_the_compiler_of_the_tree_they_judge', 'test_a_job_that_runs_when_another_was_skipped_still_needs_the_plan_to_have_run')),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
