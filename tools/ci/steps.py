@@ -92,6 +92,8 @@ def script_steps():
     add("tests-partners", "scripts", "unit tests of the partner check", PY + ["-m", "unittest", "discover", "-s", "tools/partners", "-p", "test_*.py"])
     add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
         PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
+    add("tests-learn", "scripts", "ten small proofs: the pages are true (and the proofs too, with a compiler)",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/examples/learn", "-p", "test_*.py"])
     add("tests-antt-bench", "scripts", "unit tests of AnTT's proof benchmark",
         PY + ["-m", "unittest", "discover", "-s", "antt/bench/proofs", "-p", "test_*.py"])
     add("tests-windows-std", "scripts", "unit tests of the comparison with Rust on Windows",
