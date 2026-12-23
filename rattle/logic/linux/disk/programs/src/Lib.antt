@@ -6,3 +6,4 @@
 
 pub mod Store
 pub mod Log
+pub mod Replay

@@ -4,11 +4,13 @@
 -- `Database::save` and `Database::open` of `stack/db/src/store.rs`, as a transcript.
 --
 -- `save` writes all tables to `<path>.partial`, flushes it, renames it over `<path>` and flushes the
--- folder. This is about a run where the folder is opened and its `fsync` succeeds.
+-- folder. It returns `Ok` only if each of these calls succeeded, so the run in `save_is_safe` is the
+-- one that ends in `Ok`. A run that fails at the folder is `an_error_at_the_folder`.
 
 from Prim.Native.Nat use ℕ
 from RattleDisk.Disk use
-    Action, AfterCrash, AtEveryPoint, Bytes, Disk, Name, act, create, created, read, same
+    Action, AfterCrash, AtEveryPoint, Bytes, Disk, Name, act, create, created, read, rename, same,
+    sync_file, sync_folder
 from RattleDisk.Replace use
     Holds, OldOrNew, holds_reads, no_rename_no_change, replace, replace_is_durable,
     replace_is_old_or_new, writes
@@ -18,10 +20,10 @@ from RattleDiskCalls.Program use
     write_all, writing_asks
 from RattleLinux.SystemCalls use has_only
 from std.Bool use false, true
-from std.List use List, [], append-nil, flatten, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, flatten, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 -- `file::encode` and `file::decode`. The crate's tests cover that one undoes the other. Here that is
 -- a premise.
@@ -67,6 +69,14 @@ mod _ (format : Format) (folder : ℕ) (name partial : Name) where
   every_point disk [] all it = all disk it
   every_point disk (action ∷ rest) all it =
       (all disk it.0, every_point (act disk action) rest all it.1)
+
+  the_first_points : {P : Disk → Type 0} (disk : Disk) (first second : List Action)
+      → AtEveryPoint P disk (first ++ second)
+      → AtEveryPoint P disk first
+  the_first_points disk [] [] it = it
+  the_first_points disk [] (_ ∷ _) it = it.0
+  the_first_points disk (action ∷ first) second it =
+      (it.0, the_first_points (act disk action) first second it.1)
 
   -- `save` with the writes that Linux took, which `write_all` repeats until nothing is left.
   pub save_is_safe :
@@ -125,6 +135,38 @@ mod _ (format : Format) (folder : ℕ) (name partial : Name) where
                 it.holds;
           gives = gives_new;
         })
+
+  -- When the folder can't be opened or flushed, `save` gives an error after the rename. Then, and
+  -- after any crash, the old tables are there or the new ones. A folder that can't be opened changes
+  -- nothing. For an `fsync` that fails, this is the disk as it was when that call came.
+  pub an_error_at_the_folder : (old new : format.Tables) (disk : Disk) (pieces : List Bytes)
+      → same partial name ≡ false
+      → same name partial ≡ false
+      → flatten pieces ≡ format.encode new
+      → Keeps old disk
+      → AtEveryPoint (AfterCrash (OldOrNewTables old new)) disk (
+          (create folder partial ∷ writes (created disk folder partial) 0 pieces)
+          ++ [ sync_file (created disk folder partial), rename folder partial name ])
+  an_error_at_the_folder old new disk pieces apart apart_too whole it =
+      let file : ℕ = created disk folder partial in
+      let start : List Action = create folder partial ∷ writes file 0 pieces in
+      let gives_new : opened (some (flatten pieces)) ≡ some new =
+        ap format.decode whole ∙ format.decodes new in
+      let all =
+        every_point {P = AfterCrash (OldOrNew folder name partial it.value (some (flatten pieces)))}
+          {Q = AfterCrash (OldOrNewTables old new)} disk (replace folder name partial file pieces)
+          (λ at safe after crash. elim (safe after crash) [
+            | inl holds ↦ inl (record { value = it.value; holds = holds; gives = it.gives })
+            | inr holds ↦ inr (record { value = _; holds = holds; gives = gives_new })
+          ])
+          (replace_is_old_or_new name partial apart apart_too folder disk pieces it.holds) in
+      the_first_points disk (start ++ [ sync_file file, rename folder partial name ])
+        [ sync_folder folder ]
+        (subst (AtEveryPoint (AfterCrash (OldOrNewTables old new)) disk)
+          (sym (
+            append_assoc start [ sync_file file, rename folder partial name ]
+              [ sync_folder folder ]))
+          all)
 
   -- A `save` that a `write` stops part of the way gives an error, and the old tables are still there.
   pub a_failed_save_keeps_the_old :
