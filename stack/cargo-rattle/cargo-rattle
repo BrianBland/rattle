@@ -72,6 +72,7 @@ if sys.version_info < (3, 11):
 import argparse
 import base64
 import copy as copy_module
+import difflib
 import fnmatch
 import hashlib
 import io
@@ -8950,8 +8951,25 @@ def cmd_toolchain_which(_args):
     print(_active_or_die()[1].resolve() / "rattle")
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse with one more line for a command that does not exist: the nearest one, before the usage
+    and the list of all of them."""
+
+    def error(self, message):
+        found = re.match(r"argument cmd: invalid choice: '([^']*)'", message)
+        if found and self._subparsers is not None and "maybe you meant" not in message:
+            names = [n for a in self._subparsers._group_actions for n in a.choices]
+            near = difflib.get_close_matches(found.group(1), names, n=1, cutoff=0.6)
+            if near:
+                print("cargo rattle: no command `%s`; did you mean `%s`?" % (found.group(1), near[0]),
+                      file=sys.stderr)
+            else:
+                print("cargo rattle: no command `%s`" % found.group(1), file=sys.stderr)
+        super().error(message)
+
+
 def main():
-    ap = argparse.ArgumentParser(prog="cargo rattle", description=__doc__.split("\n")[0])
+    ap = _Parser(prog="cargo rattle", description=__doc__.split("\n")[0])
     ap.add_argument("--version", action="version", version="cargo rattle " + VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
 

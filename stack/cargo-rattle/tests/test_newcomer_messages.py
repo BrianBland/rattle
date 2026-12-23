@@ -176,5 +176,28 @@ class NewInAPackage(Base):
         self.assertNotIn("cargo rattle init", err)
 
 
+class UnknownCommand(Base):
+    def test_the_nearest_command_is_named_before_the_list(self):
+        for given, near in (("prov", "prove"), ("biuld", "build"), ("statsu", "status"), ("ruin", "run")):
+            with self.subTest(given=given):
+                code, _, err = self.run_in(self.work, given)
+                self.assertEqual(code, 2)
+                first = err.index("did you mean `%s`?" % near)
+                self.assertLess(first, err.index("usage:"))
+                self.assertLess(first, err.index("choose from"))
+                self.assertIn("`%s`" % given, err.splitlines()[0])
+
+    def test_a_word_that_is_near_nothing_names_nothing(self):
+        code, _, err = self.run_in(self.work, "zzzzzz")
+        self.assertEqual(code, 2)
+        self.assertNotIn("did you mean", err)
+        self.assertIn("invalid choice", err)
+
+    def test_a_command_that_exists_is_not_touched(self):
+        code, out, err = self.run_in(self.work, "--version")
+        self.assertEqual(code, 0)
+        self.assertNotIn("did you mean", err)
+
+
 if __name__ == "__main__":
     unittest.main()
