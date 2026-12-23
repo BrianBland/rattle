@@ -47,6 +47,14 @@ class TestWheel(unittest.TestCase):
                 self.assertEqual(set(recorded.keys()), set(names))
                 self.assertEqual(recorded[record_name], ("", ""))
 
+                if library:
+                    # The library in the wheel is the one that was given, not one that rustc built.
+                    packed = zf.read(f"rattle_py/{_kernel_lib_name()}")
+                    self.assertEqual(
+                        hashlib.sha256(packed).hexdigest(),
+                        hashlib.sha256(Path(library).read_bytes()).hexdigest(),
+                    )
+
                 for name in names:
                     if name == record_name:
                         continue
