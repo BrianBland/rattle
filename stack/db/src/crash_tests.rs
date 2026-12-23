@@ -140,3 +140,199 @@ fn a_bare_path_is_in_the_folder_dot() {
     assert_eq!(folder_of(Path::new("a/x.db")), Path::new("a"));
     assert_eq!(folder_of(Path::new("/x.db")), Path::new("/"));
 }
+
+/// A folder of its own for one test, which the test may stop from being
+/// opened. It is made open again and removed when the test ends, so that a
+/// failed test leaves no folder that nobody can remove.
+#[cfg(unix)]
+struct Folder(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("db-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Folder(dir)
+    }
+
+    fn file(&self) -> std::path::PathBuf {
+        self.0.join("a.db")
+    }
+
+    /// Whether the folder is stopped now, as `stop_opening` says.
+    fn stop(&self) -> bool {
+        stop_opening(&self.0)
+    }
+
+    fn heal(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Folder {
+    fn drop(&mut self) {
+        self.heal();
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A database with the table `a`, and the folder it is in.
+#[cfg(unix)]
+fn with_table(name: &str) -> (Folder, Database) {
+    let folder = Folder::new(name);
+    let mut db = Database::open(&folder.file()).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    (folder, db)
+}
+
+/// What a new `Database` reads from the file: the rows of `a`.
+#[cfg(unix)]
+fn in_the_file(folder: &Folder) -> Vec<i64> {
+    let rows = Database::open(&folder.file()).unwrap().execute("SELECT x FROM a", &[]).unwrap().rows;
+    rows.into_iter().map(|row| if let Value::Int(n) = row[0] { n } else { panic!("{row:?}") }).collect()
+}
+
+#[cfg(unix)]
+fn not_durable(result: Result<crate::engine::Output, String>) {
+    let error = result.unwrap_err();
+    assert!(error.contains("may not be durable"), "{error}");
+}
+
+/// After "the change may not be durable" the file has the new tables and the
+/// handle the old ones. A COMMIT that leaves the tables as the handle has them
+/// must not say `Ok` while the file holds something else.
+#[cfg(unix)]
+#[test]
+fn a_commit_after_a_commit_that_may_not_be_durable_writes_the_file() {
+    let (folder, mut db) = with_table("commit-again");
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("COMMIT", &[]));
+    // The row is gone from the transaction, so its tables are the old ones.
+    db.execute("DELETE FROM a WHERE x = 1", &[]).unwrap();
+    // The folder still can't be flushed, so the file isn't known to be durable.
+    not_durable(db.execute("COMMIT", &[]));
+    folder.heal();
+    db.execute("COMMIT", &[]).unwrap();
+    assert!(!db.in_transaction());
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_commit_that_changes_nothing_writes_over_the_file_when_the_disk_is_back() {
+    let (folder, mut db) = with_table("commit-healed");
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("COMMIT", &[]));
+    folder.heal();
+    db.execute("DELETE FROM a WHERE x = 1", &[]).unwrap();
+    db.execute("COMMIT", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+}
+
+/// The same for a statement outside BEGIN that leaves the tables as they are.
+#[cfg(unix)]
+#[test]
+fn a_statement_after_one_that_may_not_be_durable_writes_the_file() {
+    let (folder, mut db) = with_table("autocommit-again");
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("INSERT INTO a VALUES (1)", &[]));
+    // This handle has no row 1, so the DELETE changes nothing in memory.
+    not_durable(db.execute("DELETE FROM a WHERE x = 1", &[]));
+    folder.heal();
+    db.execute("DELETE FROM a WHERE x = 1", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+    assert!(db.execute("SELECT x FROM a", &[]).unwrap().rows.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_statement_that_changes_nothing_writes_over_the_file_when_the_disk_is_back() {
+    let (folder, mut db) = with_table("autocommit-healed");
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("INSERT INTO a VALUES (1)", &[]));
+    folder.heal();
+    db.execute("DELETE FROM a WHERE x = 1", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+    // A DROP that finds nothing is a statement that writes, too.
+    let (folder, mut db) = with_table("drop-healed");
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("INSERT INTO a VALUES (1)", &[]));
+    folder.heal();
+    db.execute("DROP TABLE IF EXISTS nothing", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+}
+
+/// ROLLBACK forgets every change since BEGIN, also the one that the file has.
+#[cfg(unix)]
+#[test]
+fn a_rollback_after_a_commit_that_may_not_be_durable_undoes_the_file() {
+    let (folder, mut db) = with_table("rollback-healed");
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("COMMIT", &[]));
+    folder.heal();
+    db.execute("ROLLBACK", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), Vec::<i64>::new());
+}
+
+/// If the file can't be written back, ROLLBACK says so, and still ends the
+/// transaction, so that a caller who ignores the error isn't left in it. The
+/// next write puts the file right.
+#[cfg(unix)]
+#[test]
+fn a_rollback_that_cant_undo_the_file_says_so_and_ends_the_transaction() {
+    let (folder, mut db) = with_table("rollback");
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("COMMIT", &[]));
+    not_durable(db.execute("ROLLBACK", &[]));
+    assert!(!db.in_transaction());
+    folder.heal();
+    db.execute("INSERT INTO a VALUES (2)", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), vec![2]);
+}
+
+/// Once a write has gone through, a commit that changes nothing writes nothing:
+/// the mark is gone, and nothing is written for every call.
+#[cfg(unix)]
+#[test]
+fn a_write_that_goes_through_ends_the_rewriting() {
+    let (folder, mut db) = with_table("settled");
+    if !folder.stop() {
+        return;
+    }
+    not_durable(db.execute("INSERT INTO a VALUES (1)", &[]));
+    folder.heal();
+    db.execute("INSERT INTO a VALUES (2)", &[]).unwrap();
+    assert_eq!(in_the_file(&folder), vec![2]);
+    // Stopped again, a call that has nothing to write is not an error.
+    assert!(folder.stop());
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("COMMIT", &[]).unwrap();
+    db.execute("DELETE FROM a WHERE x = 99", &[]).unwrap();
+    db.execute("BEGIN", &[]).unwrap();
+    db.execute("ROLLBACK", &[]).unwrap();
+}
