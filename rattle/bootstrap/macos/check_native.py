@@ -7,6 +7,36 @@ import tempfile
 
 TESTS = Path(__file__).resolve().parent / 'tests'
 
+# An unproved build's `as` keeps the low bits, as in Rust, through these items of `core` (#943). The minimal
+# fixture cores predate that, so each gets them here.
+CASTS = '''
+#[intrinsic = "truncating_cast"]
+#[lang = "truncating_cast"]
+pub fn truncating_cast<From, To>(value: From) -> To;
+#[intrinsic = "rounding_cast"]
+#[lang = "rounding_cast"]
+pub fn rounding_cast<From, To>(value: From) -> To;
+#[intrinsic = "saturating_cast"]
+#[lang = "saturating_cast"]
+pub fn saturating_cast<From, To>(value: From) -> To;
+#[lang = "float_cast"]
+pub trait FloatCast<To> {
+    fn cast(self) -> To;
+}
+impl FloatCast<f32> for f32 {
+    fn cast(self) -> f32 { self }
+}
+impl FloatCast<f64> for f32 {
+    fn cast(self) -> f64 { rounding_cast(self) }
+}
+impl FloatCast<f32> for f64 {
+    fn cast(self) -> f32 { rounding_cast(self) }
+}
+impl FloatCast<f64> for f64 {
+    fn cast(self) -> f64 { self }
+}
+'''
+
 
 def private_io_test(source):
     # Use a private file. The bundled test writes to a fixed name under /tmp.
@@ -29,13 +59,14 @@ def check(compiler, folder, suite, args, expected, stdout):
     if suite == 'registers':
         main = TESTS / 'registers/main.rt'
     core = lib / 'core/src/lib.rt'
-    if suite != 'smoke':
-        # These minimal fixtures originally targeted the older stage-0 frontend.
-        text = core.read_text().replace(
-            'spawn_thread(entry: fn(*mut u8), arg: *mut u8, stack: usize)',
-            'spawn_thread<T>(entry: unsafe fn(*mut T), arg: *mut T, stack: u64)')
-        core = folder / 'core.rt'
-        core.write_text('#[lang = "prelude"] pub mod prelude { pub use crate::Drop; }\n' + text)
+    # These minimal fixtures originally targeted the older stage-0 frontend.
+    text = core.read_text().replace(
+        'spawn_thread(entry: fn(*mut u8), arg: *mut u8, stack: usize)',
+        'spawn_thread<T>(entry: unsafe fn(*mut T), arg: *mut T, stack: u64)')
+    # Declaring the prelude makes the crate `core`, which alone may declare an intrinsic.
+    prelude = 'pub mod prelude {}' if suite == 'smoke' else 'pub mod prelude { pub use crate::Drop; }'
+    core = folder / 'core.rt'
+    core.write_text(f'#[lang = "prelude"] {prelude}\n' + text + CASTS)
     binary = folder / suite
     sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
             '--crate-name', 'app', '--output', binary, '--library-crates', 'core,std',
@@ -117,11 +148,27 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def check_debug_info(compiler, folder):
+    """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
+    source = folder / 'debug_info.rt'
+    source.write_text('fn main() {}\n')
+    for target in ('arm64-macos', 'aarch64-linux'):
+        for args in ([], ['--baseline'], ['-O3'], ['--incremental']):
+            binary = folder / 'debug_info'
+            run = sp.run([compiler, 'build', '--unproved', '-g', '--target', target, *args, '--crate-name', 'app',
+                          '--output', binary, f'app={source}'], cwd=folder, capture_output=True, text=True,
+                         stdin=sp.DEVNULL, timeout=30)
+            if run.returncode == 0 or 'the ARM64 backend writes no line tables' not in run.stderr or binary.exists():
+                raise SystemExit(f'-g {target} {args}: exit={run.returncode}, {run.stderr!r}')
+        print(f'-g {target} refused OK', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     compiler = parser.parse_args().compiler.resolve()
     with tempfile.TemporaryDirectory() as temp:
+        check_debug_info(compiler, Path(temp))
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback']):
             check(compiler, Path(temp), 'smoke', args, 55, b'Hello from native Rattle ARM64 on macOS!\n')
             check(compiler, Path(temp), 'features', args, 0, b'ALL 7 SUITES PASSED OK!\n')
