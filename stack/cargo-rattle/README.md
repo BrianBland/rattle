@@ -30,7 +30,7 @@ $ cargo rattle publish [FOLDER] # check a package against the index's rules; pri
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
 $ cargo rattle uninstall NAME      # remove a program that install put there
-$ cargo rattle doctor              # check that the system is ready to build and prove
+$ cargo rattle doctor [--quick]     # say what is missing for building, running and proving; --json for tools
 $ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep several compilers, choose one
 ```
 
@@ -218,6 +218,19 @@ again; for a small program that is 0.3 seconds), and a dependency's `requires`.
 
 A package is a `.zip` of source files with a manifest, `Rattle.json`, at the
 root of its one top folder. Nothing in it runs when it is fetched.
+
+## Doctor
+
+`cargo rattle doctor` says what is missing on this machine, one line for each thing, and the one
+command or page that mends it. It looks at Python, the system, the compiler (found as `build` finds it,
+and started), the standard library, the proof kit (read as `prove` reads it), free memory, AVX2 (Linux),
+a C compiler, AnTT, the toolchain and the home folder. Then it makes a new package in a temporary folder
+and builds, runs and proves it, which takes about 15 seconds. On Windows the proof is left out, and the
+line says so and how to get to Linux (`wsl --install`).
+
+The exit status is 0 when there is no error, so a machine that passes can build, run and (on Linux) prove
+a new package; a warning (no C compiler, little memory) does not stop that. It is 101 otherwise.
+`--quick` leaves the trial package out, and `--json` prints the same lines for a tool.
 
 ## Prove a package
 

@@ -8798,7 +8798,8 @@ def _doctor_check_os():
         return "ok", "Linux", detail.strip(), None
     if system == "Windows":
         return "ok", "Windows", _platform.version(), None
-    return "warning", "OS", "%s (untested)" % system, None
+    return ("warning", "OS", "%s (untested)" % system,
+            "only Linux, Windows and macOS are tried; see %s" % _INSTALL_URL)
 
 
 def _doctor_check_arch():
@@ -8811,7 +8812,8 @@ def _doctor_check_arch():
     elif machine in ("arm64", "aarch64"):
         label = "arm64"
     if machine not in known:
-        return "warning", "Architecture", "%s (untested)" % machine, None
+        return ("warning", "Architecture", "%s (untested)" % machine,
+                "there is no compiler package for this processor; see %s" % _INSTALL_URL)
     # On arm64 there is no compiler package yet.
     if label == "arm64":
         system = _platform.system()
@@ -8824,6 +8826,12 @@ def _doctor_check_arch():
 
 
 _INSTALL_URL = "https://rattle-foundation.github.io/install/"
+# Proofs run on Linux only; on Windows the way there is WSL.
+_WSL_FIX = ("proofs need Linux: run `wsl --install` in PowerShell, unpack the Linux compiler package "
+            "from %s inside it, and run cargo rattle there" % _INSTALL_URL)
+_FOLDER_FIX = "run this from a folder that exists and that you can read, and check that your home folder is there"
+_DOCTOR_SECONDS = 180  # one step of the trial package; a step that takes longer is a hang
+_MIN_FREE_MEMORY = 1536 << 20  # the proof of the smallest package peaks at about 1.15 GiB
 
 
 def _doctor_check_compiler(compiler, compiler_error=None):
@@ -8846,54 +8854,68 @@ def _doctor_check_compiler(compiler, compiler_error=None):
 
 
 def _doctor_check_compiler_runs(compiler):
-    """The compiler answers --help."""
+    """The compiler answers --help, with something to read."""
     if compiler is None:
         return "skip", "Compiler runs", "no compiler", None
+    again = ("unpack the compiler package again from %s; if it still fails, run `%s --help` "
+             "and read what it says" % (_INSTALL_URL, compiler.exe))
     try:
         done = subprocess.run([str(compiler.exe), "--help"], capture_output=True,
-                              text=True, timeout=10)
-        if done.returncode == 0:
-            return "ok", "Compiler runs", "exit 0", None
-        return "error", "Compiler runs", "exit %d" % done.returncode, None
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return "error", "Compiler runs", str(e), None
+                              text=True, errors="replace", timeout=10)
+    except subprocess.TimeoutExpired:
+        return "error", "Compiler runs", "no answer within 10 seconds", again
+    except OSError as e:
+        return "error", "Compiler runs", str(e), again
+    if done.returncode != 0:
+        return "error", "Compiler runs", "exit %d" % done.returncode, again
+    if not (done.stdout + done.stderr).strip():
+        return "error", "Compiler runs", "exit 0, but it printed nothing", again
+    return "ok", "Compiler runs", "exit 0", None
 
 
 def _doctor_check_stdlib(compiler):
     """The standard library beside the compiler: at least core, alloc, std."""
     if compiler is None:
         return "skip", "Standard library", "no compiler", None
-    missing = []
-    for crate in ("core", "alloc", "std"):
-        if not (compiler.std / (crate + ".rti")).is_file():
-            missing.append(crate)
-    if missing:
-        return "error", "Standard library", "missing: %s" % ", ".join(missing), None
-    count = sum(1 for f in compiler.std.iterdir()
-                if f.is_file() and f.suffix == ".rti")
+    again = "keep `std/` beside `rattle`: unpack the whole package again from %s" % _INSTALL_URL
+    try:
+        missing = [crate for crate in ("core", "alloc", "std")
+                   if not (compiler.std / (crate + ".rti")).is_file()]
+        if missing:
+            return "error", "Standard library", "missing: %s" % ", ".join(missing), again
+        count = sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
+    except OSError as e:
+        return "error", "Standard library", str(e), again
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
 def _doctor_check_prove_kit(compiler):
-    """The proof kit (prove/KIT.json) beside the compiler, needed for `cargo rattle prove`."""
+    """The proof kit (prove/KIT.json) beside the compiler, read as `prove` reads it: every file
+    there, with its size and hash, and the kit made for this very compiler."""
+    if IS_WINDOWS:
+        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
-    if IS_WINDOWS:
-        return "skip", "Proof kit", "proofs need Linux or WSL", None
-    kit_file = compiler.exe.parent / KIT_FOLDER / "KIT.json"
-    if kit_file.is_file():
-        return "ok", "Proof kit", str(compiler.exe.parent / KIT_FOLDER), None
-    return "warning", "Proof kit", "not found (proving will not work)", \
-        "use a compiler package that ships %s/" % KIT_FOLDER
+    try:
+        kit = Kit.load(compiler)
+    except SystemExit as e:  # die() has the reason: a file missing, another compiler, a changed file
+        return ("error", "Proof kit", str(e).replace("cargo rattle: ", "", 1),
+                "use the cargo-rattle and the rattle of one Linux package from %s" % _INSTALL_URL)
+    except OSError as e:
+        return "error", "Proof kit", str(e), "unpack the package again from %s" % _INSTALL_URL
+    return "ok", "Proof kit", "%d files, as listed, in %s" % (len(kit.data["files"]), kit.folder), None
 
 
 def _doctor_check_avx2():
     """AVX2 support on Linux, which the compiler package requires."""
     if _platform.system() != "Linux":
         return "skip", "AVX2", "not Linux", None
+    if _platform.machine().lower() not in ("x86_64", "amd64"):
+        return "skip", "AVX2", "not an x86 processor", None
     try:
         cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
-        if "avx2" in cpuinfo.lower():
+        if any("avx2" in line.lower().split() for line in cpuinfo.splitlines()
+               if line.lower().startswith("flags")):
             return "ok", "AVX2", "supported", None
         return "error", "AVX2", "not found in /proc/cpuinfo", \
             "the compiler package needs AVX2; this CPU does not have it"
@@ -8920,8 +8942,10 @@ def _doctor_check_c_compiler():
         return "ok", "C compiler", version, None
     system = _platform.system()
     if system == "Darwin":
-        return "warning", "C compiler", "not found", "xcode-select --install"
-    return "warning", "C compiler", "not found", "install gcc or clang"
+        return ("warning", "C compiler", "not found (a program that calls C code needs one)",
+                "xcode-select --install")
+    return ("warning", "C compiler", "not found (a program that calls C code needs one)",
+            "install gcc or clang")
 
 
 def _doctor_check_antt(compiler):
@@ -8957,7 +8981,9 @@ def _doctor_check_toolchain(compiler_error):
         return "skip", "Toolchain", "see Compiler above", None
     try:
         active = active_toolchain(Path.cwd().resolve())
-    except (OSError, SystemExit) as e:
+    except (OSError, RuntimeError) as e:
+        return "error", "Toolchain", "cannot read the current folder or home: %s" % e, _FOLDER_FIX
+    except SystemExit as e:
         # die() had the right reason (broken toolchain, bad sha256, …).
         return "error", "Toolchain", "configuration error", str(e)
     if active is None:
@@ -8985,10 +9011,124 @@ def _doctor_check_home_dir():
     # The parent must be writable so .rattle can be created.
     if os.access(home, os.W_OK):
         return "ok", "Home directory", "%s (will be created)" % rattle_dir, None
-    return "warning", "Home directory", "home is not writable", None
+    return ("warning", "Home directory", "home is not writable",
+            "chmod u+w %s, or run as the user who owns it" % home)
 
 
-def _run_doctor_checks():
+def _doctor_check_memory():
+    """Free memory, where it can be read (Linux, also inside a container with a limit)."""
+    if _platform.system() != "Linux":
+        return "skip", "Memory", "not measured here", None
+    try:
+        info = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            name, _, rest = line.partition(":")
+            info[name] = int(rest.split()[0]) << 10 if rest.split() else 0
+        free, total = info["MemAvailable"], info["MemTotal"]
+        try:  # a container's limit counts, when it is lower
+            limit = Path("/sys/fs/cgroup/memory.max").read_text().strip()
+            if limit.isdigit() and int(limit) < total:
+                total = int(limit)
+                used = int(Path("/sys/fs/cgroup/memory.current").read_text().strip())
+                try:  # file cache is counted as used, and is given back when a program asks for memory
+                    stat = dict(l.split() for l in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
+                    used -= int(stat.get("inactive_file", 0)) + int(stat.get("active_file", 0))
+                except (OSError, ValueError):
+                    pass
+                free = min(free, total - used)
+        except (OSError, ValueError):
+            pass
+    except (OSError, KeyError, ValueError):
+        return "skip", "Memory", "cannot read /proc/meminfo", None
+    detail = "%s free of %s" % (_bytes(free), _bytes(total))
+    if free < _MIN_FREE_MEMORY:
+        return ("warning", "Memory", detail,
+                "the proof of the smallest package needs about 1.2 GiB, and a bigger one more: "
+                "close programs, or use a machine with more memory")
+    return "ok", "Memory", detail, None
+
+
+def _stop_tree(proc):
+    """Stop `proc` and what it started: a compiler that hangs would otherwise stay in memory."""
+    if IS_WINDOWS:
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        try:
+            subprocess.run([taskkill, "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, 9)  # it has a process group of its own (start_new_session)
+        except OSError:
+            pass
+    proc.kill()
+
+
+def _doctor_step(args, cwd, compiler):
+    """One command of this script, started in `cwd` with `compiler`: (exit status, the line that says
+    what went wrong, what it printed, seconds). A step that takes too long is stopped, with what it
+    started, and has no status."""
+    env = dict(os.environ, RATTLE_COMPILER=str(compiler.exe))
+    start = time.time()
+    try:
+        proc = subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, cwd=str(cwd), env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=not IS_WINDOWS)
+    except OSError as e:
+        return -1, "cannot start %s: %s" % (sys.executable, e), "", 0.0
+    try:
+        out, err = proc.communicate(timeout=_DOCTOR_SECONDS)
+    except subprocess.TimeoutExpired:
+        _stop_tree(proc)
+        proc.communicate()
+        return None, "it took more than %d seconds" % _DOCTOR_SECONDS, "", time.time() - start
+    out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    said = [l.strip() for l in (err + "\n" + out).splitlines() if l.strip()]
+    errors = [l for l in said if l.startswith(("error", "cargo rattle:"))]
+    return proc.returncode, (errors or said or ["it said nothing"])[-1], out, time.time() - start
+
+
+_LOW_MEMORY = ("the system stopped it for lack of memory (the proof of the smallest package needs about "
+               "1.2 GiB): close programs, or use a machine with more memory")
+
+
+def _doctor_trial(compiler):
+    """A new package, made in a temporary folder, built, run and (on Linux) proved with `compiler`:
+    the one way to know that all of it works together. Returns the results of `Trial build` and
+    `Trial proof`."""
+    skipped = ("skip", "Trial proof", "no working trial build", None)
+    try:
+        folder = tempfile.TemporaryDirectory(prefix="rattle-doctor-", ignore_cleanup_errors=True)
+    except OSError as e:
+        return [("error", "Trial build", "no temporary folder: %s" % e,
+                 "free disk space, or set TMPDIR (TEMP on Windows) to a folder that you can write to"),
+                ("skip", "Trial proof", "no trial package", None)]
+    with folder as base:
+        package = Path(base) / "hello"
+        for args in (["new", "hello"], ["build"], ["run"]):
+            status, said, out, _ = _doctor_step(args, Path(base) if args[0] == "new" else package, compiler)
+            if status == 0 and args[0] == "run" and "42" not in out:
+                status, said = 1, "the program printed %r instead of its answer" % out.strip()[:60]
+            if status != 0:
+                what = "%s failed" % args[0] if status is not None else args[0]
+                fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else
+                       "run `cargo rattle new hello` and `cargo rattle %s` yourself to read the whole "
+                       "message. The trial uses the temporary folder: if it is full, or does not allow "
+                       "programs to run (a `noexec` mount), set TMPDIR (TEMP on Windows) to another folder"
+                       % args[0])
+                return [("error", "Trial build", "%s: %s" % (what, said), fix), skipped]
+        build = ("ok", "Trial build", "a new package built and ran", None)
+        if IS_WINDOWS:
+            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]
+        status, said, _, seconds = _doctor_step(["prove"], package, compiler)
+        if status == 0:
+            return [build, ("ok", "Trial proof", "a new package was proved in %.0f s" % seconds, None)]
+        fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else
+               "run `cargo rattle new hello` and `cargo rattle prove` yourself to read the whole message")
+        return [build, ("error", "Trial proof", "%s: %s" % ("prove failed" if status else "prove", said), fix)]
+
+
+def _run_doctor_checks(quick=False):
     """All checks, in order. Returns a list of (status, label, detail, remedy)."""
     results = []
     results.append(_doctor_check_python())
@@ -9002,15 +9142,28 @@ def _run_doctor_checks():
     except SystemExit as e:
         compiler = None
         compiler_error = str(e)
+    except (OSError, RuntimeError) as e:  # the folder was removed, or cannot be read; no home folder
+        compiler = None
+        compiler_error = "cannot look for a compiler (%s). %s" % (e, _FOLDER_FIX)
     results.append(_doctor_check_compiler(compiler, compiler_error))
     results.append(_doctor_check_compiler_runs(compiler))
     results.append(_doctor_check_stdlib(compiler))
     results.append(_doctor_check_prove_kit(compiler))
+    results.append(_doctor_check_memory())
     results.append(_doctor_check_avx2())
     results.append(_doctor_check_c_compiler())
     results.append(_doctor_check_antt(compiler))
     results.append(_doctor_check_toolchain(compiler_error))
     results.append(_doctor_check_home_dir())
+    working = compiler is not None and all(r[0] == "ok" for r in results if r[1] in ("Compiler runs", "Standard library"))
+    if quick:
+        results += [("skip", "Trial build", "left out by --quick", None),
+                    ("skip", "Trial proof", "left out by --quick", None)]
+    elif working:
+        results += _doctor_trial(compiler)
+    else:
+        results += [("skip", "Trial build", "no working compiler", None),
+                    ("skip", "Trial proof", "no working compiler", None)]
     return results
 
 
@@ -9031,8 +9184,8 @@ def _doctor_text(results):
         else:
             tag = "-"
         lines.append("  %-18s %-8s %s" % (label, tag, detail))
-        if remedy and status in ("error", "warning"):
-            lines.append("  %-18s          fix: %s" % ("", remedy))
+        if remedy and status != "ok":
+            lines.append("  %-18s          %s: %s" % ("", "fix" if status in ("error", "warning") else "note", remedy))
     lines.append("")
     if errors:
         lines.append("  %d error%s found." % (errors, "" if errors == 1 else "s"))
@@ -9048,7 +9201,7 @@ def _doctor_json(results):
     checks = []
     for status, label, detail, remedy in results:
         entry = {"name": label, "status": status, "detail": detail}
-        if remedy and status in ("error", "warning"):
+        if remedy and status != "ok":
             entry["remedy"] = remedy
         checks.append(entry)
     errors = sum(1 for r in results if r[0] == "error")
@@ -9057,9 +9210,9 @@ def _doctor_json(results):
 
 def cmd_doctor(args):
     _safe_streams()
-    results = _run_doctor_checks()
+    results = _run_doctor_checks(quick=getattr(args, "quick", False))
     if getattr(args, "json", False):
-        print(json.dumps(_doctor_json(results), indent=2, ensure_ascii=False))
+        print(json.dumps(_doctor_json(results), indent=2))  # ASCII: a console that cannot show a letter would break it
     else:
         print(_doctor_text(results))
     if any(r[0] == "error" for r in results):
@@ -10065,9 +10218,11 @@ def main():
         "doctor", help="check that the system is ready to build and prove",
         description="Check the system for a working Rattle setup: Python version, compiler, "
                     "standard library, proof kit, AVX2, C linker, AnTT proof checker, "
-                    "toolchain and home directory. "
-                    "Exit 0 when everything is in order, 101 when a required part is missing.")
+                    "toolchain and home directory, then builds, runs and proves a new package in a temporary folder. "
+                    "Exit 0 when that works (no error), 101 when a required part is missing.")
     p.add_argument("--json", action="store_true", help="print the results as JSON")
+    p.add_argument("--quick", action="store_true",
+                   help="do not build, run and prove a new package (it takes a few seconds)")
     p.set_defaults(fn=cmd_doctor)
 
     p = sub.add_parser(

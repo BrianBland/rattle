@@ -45,7 +45,7 @@ def _fake_compiler(tmp, *, with_std=True, crates=("core", "alloc", "std"),
 
 
 def _doctor_results(**overrides):
-    """Return a list of 12 (status, label, detail, remedy) tuples that look
+    """Return a list of 15 (status, label, detail, remedy) tuples that look
     like an all-ok run, with any *overrides* patched in by label name.
 
     Use ``_doctor_results(Python=("error", "Python", "3.9", "install 3.11+"))``
@@ -59,11 +59,14 @@ def _doctor_results(**overrides):
         ("ok", "Compiler runs", "exit 0", None),
         ("ok", "Standard library", "3 crates in /usr/local/std", None),
         ("ok", "Proof kit", "/usr/local/prove", None),
+        ("ok", "Memory", "5.0GiB free of 8.0GiB", None),
         ("skip", "AVX2", "not Linux", None),
         ("ok", "C compiler", "clang 16.0", None),
         ("ok", "AnTT", "/usr/local/bin/antt", None),
         ("ok", "Toolchain", "stable (default)", None),
         ("ok", "Home directory", "/Users/x/.rattle", None),
+        ("ok", "Trial build", "a new package built and ran", None),
+        ("ok", "Trial proof", "a new package was proved in 12 s", None),
     ]
     result = []
     for status, label, detail, remedy in defaults:
@@ -245,7 +248,7 @@ class DoctorCheckCompilerRunsTests(unittest.TestCase):
     def test_compiler_works(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _fake_compiler(tmp)
-            done = subprocess.CompletedProcess([], 0)
+            done = subprocess.CompletedProcess([], 0, stdout="usage: rattle STEP\n", stderr="")
             with mock.patch.object(cargo_rattle.subprocess, "run", return_value=done):
                 status, _, detail, remedy = cargo_rattle._doctor_check_compiler_runs(compiler)
         self.assertEqual(status, "ok")
@@ -255,7 +258,7 @@ class DoctorCheckCompilerRunsTests(unittest.TestCase):
     def test_compiler_bad_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _fake_compiler(tmp)
-            done = subprocess.CompletedProcess([], 42)
+            done = subprocess.CompletedProcess([], 42, stdout="", stderr="")
             with mock.patch.object(cargo_rattle.subprocess, "run", return_value=done):
                 status, _, detail, _ = cargo_rattle._doctor_check_compiler_runs(compiler)
         self.assertEqual(status, "error")
@@ -308,9 +311,13 @@ class DoctorCheckProveKitTests(unittest.TestCase):
         self.assertEqual(status, "skip")
 
     def test_kit_present(self):
+        """A kit that Kit.load accepts (its own tests are in test_prove.py)."""
         with tempfile.TemporaryDirectory() as tmp:
             compiler = _fake_compiler(tmp, with_prove_kit=True)
-            status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
+            kit = mock.Mock(data={"files": {"a": 1, "b": 2}}, folder=Path(tmp) / "prove")
+            with mock.patch.object(cargo_rattle, "IS_WINDOWS", False), \
+                 mock.patch.object(cargo_rattle.Kit, "load", return_value=kit):
+                status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
         self.assertEqual(status, "ok")
         self.assertIn("prove", detail)
 
@@ -319,8 +326,8 @@ class DoctorCheckProveKitTests(unittest.TestCase):
             compiler = _fake_compiler(tmp, with_prove_kit=False)
             with mock.patch.object(cargo_rattle, "IS_WINDOWS", False):
                 status, _, detail, remedy = cargo_rattle._doctor_check_prove_kit(compiler)
-        self.assertEqual(status, "warning")
-        self.assertIn("not found", detail)
+        self.assertEqual(status, "error")  # a machine that cannot prove has not passed
+        self.assertIn("no proof kit", detail)
         self.assertIsNotNone(remedy)
 
     def test_windows_skips(self):
@@ -537,7 +544,7 @@ class DoctorCheckToolchainTests(unittest.TestCase):
                                return_value=(None, Path("/opt/rattle"), "$RATTLE_COMPILER")):
             status, _, detail, _ = cargo_rattle._doctor_check_toolchain(None)
         self.assertEqual(status, "ok")
-        self.assertIn("/opt/rattle", detail)
+        self.assertIn(str(Path("/opt/rattle")), detail)
         self.assertIn("$RATTLE_COMPILER", detail)
         self.assertNotIn("None", detail)
 
@@ -667,7 +674,7 @@ class DoctorJsonOutputTests(unittest.TestCase):
         data = cargo_rattle._doctor_json(results)
         self.assertTrue(data["ok"])
         self.assertEqual(data["errors"], 0)
-        self.assertEqual(len(data["checks"]), 12)
+        self.assertEqual(len(data["checks"]), 15)
         for check in data["checks"]:
             self.assertIn("name", check)
             self.assertIn("status", check)
@@ -684,13 +691,13 @@ class DoctorJsonOutputTests(unittest.TestCase):
         self.assertEqual(compiler_check["remedy"], "download from releases")
 
     def test_no_remedy_key_for_ok(self):
-        """ok/skip checks must not have a 'remedy' key in JSON, even if the
-        internal tuple has one."""
+        """An ok check has no 'remedy' key in JSON, even if the internal tuple has one;
+        a skip keeps its note (`proofs need Linux` says how to get there)."""
         results = [("ok", "Python", "3.12.0", "needs 3.11+"),
-                   ("skip", "AVX2", "not Linux", "some note")]
+                   ("skip", "Proof kit", "proofs need Linux", "use WSL")]
         data = cargo_rattle._doctor_json(results)
-        for check in data["checks"]:
-            self.assertNotIn("remedy", check)
+        self.assertNotIn("remedy", data["checks"][0])
+        self.assertEqual(data["checks"][1]["remedy"], "use WSL")
 
     def test_warning_has_remedy_key(self):
         results = [("warning", "C compiler", "not found", "install gcc")]
@@ -735,6 +742,12 @@ class DoctorCommandTests(unittest.TestCase):
                                   return_value="flags : avx2\n"))
             patches.enter_context(
                 mock.patch.object(cargo_rattle, "IS_WINDOWS", False))
+            kit = mock.Mock(data={"files": {}}, folder=Path(tmp) / "prove")
+            patches.enter_context(mock.patch.object(cargo_rattle.Kit, "load", return_value=kit))
+            patches.enter_context(  # the trial runs this script again: test_doctor_real.py does that
+                mock.patch.object(cargo_rattle, "_doctor_trial", return_value=[
+                    ("ok", "Trial build", "a new package built and ran", None),
+                    ("ok", "Trial proof", "a new package was proved in 1 s", None)]))
             done = subprocess.CompletedProcess([], 0, stdout="ok\n", stderr="")
             patches.enter_context(
                 mock.patch.object(cargo_rattle.subprocess, "run", return_value=done))
@@ -755,7 +768,7 @@ class DoctorCommandTests(unittest.TestCase):
         data = json.loads(out)
         self.assertTrue(data["ok"])
         self.assertEqual(data["errors"], 0)
-        self.assertEqual(len(data["checks"]), 12)
+        self.assertEqual(len(data["checks"]), 15)
 
     def test_doctor_no_fix_line_when_all_ok(self):
         """When all checks pass, no 'fix:' line must appear."""
