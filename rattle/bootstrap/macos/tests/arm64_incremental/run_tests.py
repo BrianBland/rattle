@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Automated correctness, error-recovery, and non-regression suite for ARM64 `--incremental`.
 
-Verifies across 8 consecutive rounds in a single `--incremental` session:
+Verifies across 12 consecutive rounds in a single `--incremental` session:
   0. Cold initial build
   1. Edit 1: Function body edit (changed arithmetic + return/exit code)
   2. Edit 2: New concrete + generic helper functions added & called
@@ -13,6 +13,9 @@ Verifies across 8 consecutive rounds in a single `--incremental` session:
   6. Error 1: Syntax error -> `failed`, diagnostics on stderr, NO stale output binary
   7. Error 2: Type error -> `failed`, diagnostics on stderr, NO stale output binary
   8. Recovery: Valid edit -> `ok`, runnable binary matching fresh full build 100%
+  9. Callback 1: libc's `qsort` calls a new `extern "C" fn`
+  10. Callback 2: Its body edited
+  11. Callback 3: Another one, which a static holds
 
 Exercises BOTH:
   - Native Apple Silicon (`arm64-macos` with `build/rattle` + `codesign -v -v`)
@@ -304,6 +307,42 @@ fn main() -> ExitCode {
 }
 """
 
+SRC_V9_CALLBACK = """#![targets("x86_64-linux")]
+
+use std::ffi::c_int;
+use std::process::ExitCode;
+
+unsafe extern "C" {
+    safe fn qsort(all: &mut [i32], size: usize, by: extern "C" fn(&i32, &i32) -> c_int);
+}
+
+extern "C" fn compare(a: &i32, b: &i32) -> c_int {
+    if *a < *b { -1 } else if *a > *b { 1 } else { 0 }
+}
+
+fn main() -> ExitCode {
+    let mut all = vec![5, -3, 9, 0];
+    qsort(all.as_mut_slice(), 4, compare);
+    println!("sorted={} {} {} {}", all[0], all[1], all[2], all[3]);
+    ExitCode::from(19)
+}
+"""
+
+SRC_V10_CALLBACK_EDIT = SRC_V9_CALLBACK.replace("*a < *b", "*b < *a").replace("*a > *b", "*b > *a")
+
+SRC_V11_STATIC_CALLBACK = (
+    SRC_V10_CALLBACK_EDIT
+    .replace("fn main()", """extern "C" fn by_size(a: &i32, b: &i32) -> c_int {
+    compare(&b.wrapping_abs(), &a.wrapping_abs())
+}
+
+static BY_SIZE: extern "C" fn(&i32, &i32) -> c_int = by_size;
+
+fn main()""")
+    .replace("4, compare)", "4, BY_SIZE)")
+    .replace("from(19)", "from(20)")
+)
+
 SQLITE_V0 = """#![targets("x86_64-linux")]
 
 use std::ffi::{c_char, c_int, c_void};
@@ -424,7 +463,7 @@ def run_fresh_and_exec(
 
 
 def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | None, jobs: int) -> None:
-    print(f"=== Running 8-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
+    print(f"=== Running 12-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
     with tempfile.TemporaryDirectory(prefix=f"rattle-arm64-inc-{target}-") as tmp:
         tmp_dir = Path(tmp)
         if std_cache is not None:
@@ -459,6 +498,9 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
             ("R6-syntax-error", SRC_ERR_SYNTAX, False, None, None),
             ("R7-type-error", SRC_ERR_TYPE, False, None, None),
             ("R8-recover-valid", SRC_V8_RECOVERED, True, 18, "banner=v8-recovered-cleanly id=5 label=phoenix val=58\n"),
+            ("R9-callback", SRC_V9_CALLBACK, True, 19, "sorted=-3 0 5 9\n"),
+            ("R10-callback-edit", SRC_V10_CALLBACK_EDIT, True, 19, "sorted=9 5 0 -3\n"),
+            ("R11-static-callback", SRC_V11_STATIC_CALLBACK, True, 20, "sorted=0 -3 5 9\n"),
         ]
 
         for idx, (label, text, expect_ok, expect_rc, expect_out) in enumerate(rounds):

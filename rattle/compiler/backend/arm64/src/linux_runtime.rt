@@ -11,13 +11,15 @@
 
 use crate::arm64::*;
 use crate::buf::*;
-use crate::runtime::{emit_stack_size, rt_key};
+use crate::runtime::{
+    emit_create_locals_key, emit_forget_locals, emit_note_locals, emit_stack_size, rt_key,
+};
 
-/// Return the 7 fixed base libc GOT imports for dynamic-PIE ARM64 Linux executables.
+/// Return the 10 fixed base libc GOT imports for dynamic-PIE ARM64 Linux executables.
 ///
 /// - glibc / musl boot via `__libc_start_main`
 /// - Android Bionic (`/system/bin/linker64`) boots via `__libc_init`
-pub fn linux_base_imports(is_bionic: bool) -> [&'static str; 7] {
+pub fn linux_base_imports(is_bionic: bool) -> [&'static str; 10] {
     [
         if is_bionic { "__libc_init" } else { "__libc_start_main" },
         "exit",
@@ -26,13 +28,16 @@ pub fn linux_base_imports(is_bionic: bool) -> [&'static str; 7] {
         "pthread_attr_init",
         "pthread_attr_setstacksize",
         "pthread_attr_destroy",
+        "pthread_key_create",
+        "pthread_setspecific",
+        "pthread_getspecific",
     ]
 }
 
 /// Fixed `libc.so.6` GOT slots used ONLY when emitting a dynamic-PIE ARM64 Linux executable.
 ///
 /// Static-PIE executables emit zero dynamic imports and never reference these slots.
-pub const LINUX_BASE_IMPORTS: [&str; 7] = [
+pub const LINUX_BASE_IMPORTS: [&str; 10] = [
     "__libc_start_main",
     "exit",
     "pthread_create",
@@ -40,6 +45,9 @@ pub const LINUX_BASE_IMPORTS: [&str; 7] = [
     "pthread_attr_init",
     "pthread_attr_setstacksize",
     "pthread_attr_destroy",
+    "pthread_key_create",
+    "pthread_setspecific",
+    "pthread_getspecific",
 ];
 pub const LINUX_IMP_LIBC_START_MAIN: u32 = 0;
 pub const LINUX_IMP_EXIT: u32 = 1;
@@ -48,6 +56,9 @@ pub const LINUX_IMP_PTHREAD_DETACH: u32 = 3;
 pub const LINUX_IMP_PTHREAD_ATTR_INIT: u32 = 4;
 pub const LINUX_IMP_PTHREAD_ATTR_SETSTACKSIZE: u32 = 5;
 pub const LINUX_IMP_PTHREAD_ATTR_DESTROY: u32 = 6;
+pub const LINUX_IMP_PTHREAD_KEY_CREATE: u32 = 7;
+pub const LINUX_IMP_PTHREAD_SETSPECIFIC: u32 = 8;
+pub const LINUX_IMP_PTHREAD_GETSPECIFIC: u32 = 9;
 
 // ---- Linux aarch64 (asm-generic) syscall numbers (passed in X8)
 
@@ -1277,7 +1288,7 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
 /// relocations before jumping here, with `X0 = rtld_fini` (glibc/musl) and `[SP] = argc`.
 /// Booting through libc initializes `__environ`, `malloc`, stdio, `atexit`, and main-thread
 /// `TPIDR_EL0` before entering `rattle_c_main(argc, argv, envp)`.
-pub fn emit_start_dynamic(main_key: ItemKey, is_bionic: bool) -> CodeBuf {
+pub fn emit_start_dynamic(main_key: ItemKey, is_bionic: bool, has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let start_label = b.new_label();
     let c_main = b.new_label();
@@ -1335,6 +1346,9 @@ pub fn emit_start_dynamic(main_key: ItemKey, is_bionic: bool) -> CodeBuf {
     emit_init_bounds_and_limit(&mut b);
 
     b.emit(movz(TLS_REG, 0, 0));
+    if has_callbacks {
+        emit_create_locals_key(&mut b, true);
+    }
     b.call_item(main_key);
     b.emit(uxt(Width::B8, X0, X0));
 
@@ -1355,7 +1369,7 @@ pub fn emit_start_dynamic(main_key: ItemKey, is_bionic: bool) -> CodeBuf {
 /// Gives every Rattle worker thread a genuine glibc/musl `TPIDR_EL0` TCB so concurrent calls
 /// into foreign shared libraries (`malloc`, `errno`, `pthread_self`, Rust `std` TLS in
 /// `libantt_facade.so`) execute safely without sharing the main thread's TCB.
-pub fn emit_spawn_dynamic() -> CodeBuf {
+pub fn emit_spawn_dynamic(has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let fail_early = b.new_label();
     let skip_tls = b.new_label();
@@ -1515,12 +1529,18 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     b.b_cond(Cond::Ls, limit_ok);
     b.emit(sub_reg(LIMIT_REG, X10, X9));
     b.bind(limit_ok);
+    if has_callbacks {
+        emit_note_locals(&mut b, true);
+    }
 
     // Invoke *(entry_desc - 8)(arg)
     b.emit(mov_reg(X0, X20));
     b.emit(ldur(Width::B64, X16, X19, -8));
     b.emit(blr(X16));
 
+    if has_callbacks {
+        emit_forget_locals(&mut b, true);
+    }
     // Free per-thread Rattle TLS if allocated
     b.cbz(X21, no_tls_free);
     b.emit(mov_reg(X0, X21));

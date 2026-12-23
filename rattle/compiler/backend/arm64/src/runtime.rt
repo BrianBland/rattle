@@ -7,6 +7,9 @@
 use crate::arm64::*;
 use crate::buf::*;
 use crate::darwin::*;
+use crate::linux_runtime::{
+    LINUX_IMP_PTHREAD_GETSPECIFIC, LINUX_IMP_PTHREAD_KEY_CREATE, LINUX_IMP_PTHREAD_SETSPECIFIC,
+};
 use foreign::Crossing;
 use layout::{Concrete, Types, View};
 use mir::{Format, IntTy, Ty};
@@ -283,7 +286,7 @@ pub fn emit_stack_size(b: &mut CodeBuf, size: u32, fail: usize) {
     b.emit(add_reg(size, size, X9));
 }
 
-pub fn emit_spawn() -> CodeBuf {
+pub fn emit_spawn(has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let fail_early = b.new_label();
     let skip_tls = b.new_label();
@@ -365,6 +368,14 @@ pub fn emit_spawn() -> CodeBuf {
     b.call_import(IMP_PTHREAD_ATTR_SETSTACKSIZE);
     b.cbnz(X0, create_fail);
 
+    // Create the thread detached (PTHREAD_CREATE_DETACHED is 2 on macOS). Nobody calls pthread_join, so
+    // otherwise libSystem keeps every finished thread, about 16 KB of its stack, for as long as the
+    // process lives. The `join` in the library waits on its own, so it does not need the thread's handle.
+    b.emit(add_imm(X0, SP, 64));
+    b.emit(movz(X1, 2, 0));
+    b.call_import(IMP_PTHREAD_ATTR_SETDETACHSTATE);
+    b.cbnz(X0, create_fail);
+
     b.emit(add_imm(X0, SP, 128));
     b.emit(add_imm(X1, SP, 64));
     b.adr_label(X2, trampoline);
@@ -413,10 +424,16 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(sub_reg(X9, X9, X10));
     b.emit(sub_sp_reg(LIMIT_REG, SP, X9));
 
+    if has_callbacks {
+        emit_note_locals(&mut b, false);
+    }
     b.emit(ldr_uoff(Width::B64, X10, X19, 0)); // entry_desc
     b.emit(ldr_uoff(Width::B64, X0, X19, 1));  // arg
     b.emit(ldur(Width::B64, X16, X10, -8));    // *(entry_desc - 8)
     b.emit(blr(X16));
+    if has_callbacks {
+        emit_forget_locals(&mut b, false);
+    }
 
     b.emit(cmp_imm(X20, 0));
     b.b_cond(Cond::Eq, no_tls_free);
@@ -1696,7 +1713,7 @@ fn emit_copy_list(b: &mut CodeBuf) {
     b.emit(add_imm(X23, X23, 8));
 }
 
-pub fn emit_start(main_key: ItemKey) -> CodeBuf {
+pub fn emit_start(main_key: ItemKey, has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let reloc_loop = b.new_label();
     let reloc_done = b.new_label();
@@ -1768,6 +1785,9 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
     b.emit(movz(TLS_REG, 0, 0));
     b.emit(movz(FP, 0, 0));
     b.sub_const(LIMIT_REG, SP, 0x1E0_0000); // 30 MiB stack budget on main thread (32 MiB LC_MAIN stack)
+    if has_callbacks {
+        emit_create_locals_key(&mut b, false);
+    }
     b.call_item(main_key);
 
     // 4. Exit with main's return status in X0
@@ -2395,6 +2415,680 @@ pub fn emit_foreign_adapter(
     }
 
     // 5. Epilogue
+    b.emit(mov_sp(SP, FP));
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    Ok(b)
+}
+
+// ---- Calls from C
+
+/// In the value that a thread keeps under `RT_LOCALS_KEY`, beside its `TLS_REG`, whose low bits are zero:
+/// it is there. The main thread's `TLS_REG` is zero.
+const LOCALS_NOTED: u32 = 1;
+/// C started the thread, so `RT_THREAD_END` has to drop its locals.
+const LOCALS_BORROWED: u32 = 2;
+
+/// `X0 = pthread_getspecific(key)`, which is zero on a thread that C started, at its first call.
+fn emit_get_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.load_item_addr(X9, rt_key(RT_LOCALS_KEY), 0);
+    b.emit(ldr_uoff(Width::B64, X0, X9, 0));
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_GETSPECIFIC } else { IMP_PTHREAD_GETSPECIFIC });
+}
+
+/// `pthread_setspecific(key, X1)`. A thread that can't note its locals would use another's, so stop there.
+fn emit_set_locals(b: &mut CodeBuf, is_linux: bool) {
+    let ok = b.new_label();
+    b.load_item_addr(X9, rt_key(RT_LOCALS_KEY), 0);
+    b.emit(ldr_uoff(Width::B64, X0, X9, 0));
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_SETSPECIFIC } else { IMP_PTHREAD_SETSPECIFIC });
+    b.cbz(X0, ok);
+    b.emit(brk(2));
+    b.bind(ok);
+}
+
+/// Note the `TLS_REG` of a thread that Rattle started. C code keeps the register for its caller but can
+/// use it meanwhile, so a callback can't take it from there.
+pub fn emit_note_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.emit(add_imm(X1, TLS_REG, LOCALS_NOTED));
+    emit_set_locals(b, is_linux);
+}
+
+/// The locals are gone, so a destructor of C's that calls back later gets new ones.
+pub fn emit_forget_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.emit(movz(X1, 0, 0));
+    emit_set_locals(b, is_linux);
+}
+
+/// On the main thread, before `main`.
+pub fn emit_create_locals_key(b: &mut CodeBuf, is_linux: bool) {
+    let ok = b.new_label();
+    b.load_item_addr(X0, rt_key(RT_LOCALS_KEY), 0);
+    b.load_item_addr(X1, rt_key(RT_THREAD_END), 0);
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_KEY_CREATE } else { IMP_PTHREAD_KEY_CREATE });
+    b.cbz(X0, ok);
+    b.emit(brk(2));
+    b.bind(ok);
+    emit_note_locals(b, is_linux);
+}
+
+/// `LIMIT_REG = saturating_sub(SP, 384 KiB)`: C may call on a thread whose stack has only 512 KiB.
+///
+/// A callback runs on the stack that C gives it. x86-64 borrows a whole one for it, which this backend does not
+/// do yet, so a deep callback on a small stack ends in a fault instead.
+fn emit_limit_below_sp(b: &mut CodeBuf) {
+    b.emit(mov_sp(X9, SP));
+    b.sub_const(X10, X9, 0x6_0000);
+    b.emit(cmp_reg(X9, X10));
+    b.emit(csel(LIMIT_REG, X10, XZR, Cond::Hi));
+}
+
+/// Set `BASE_REG`, and `TLS_REG` to the current thread's locals. A thread that C started gets its own at
+/// its first call.
+pub fn emit_enter(is_linux: bool) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let known = b.new_label();
+    let has_locals = b.new_label();
+    let mapped = b.new_label();
+    let note = b.new_label();
+    let done = b.new_label();
+
+    // This has to be the first instruction.
+    b.emit(adr(BASE_REG, 0));
+    b.load_item_offset(X9, rt_key(RT_ENTER), 0);
+    b.emit(sub_reg(BASE_REG, BASE_REG, X9));
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+
+    emit_get_locals(&mut b, is_linux);
+    b.cbnz(X0, known);
+
+    // The pages are zero, as each thread local is at first.
+    b.load_item_offset(X0, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.cbnz(X0, has_locals);
+    b.emit(movz(TLS_REG, 0, 0));
+    b.emit(movz(X1, LOCALS_NOTED, 0));
+    b.b(note);
+    b.bind(has_locals);
+    b.call_item(rt_key(RT_MAP_PAGES));
+    b.cbnz(X0, mapped);
+    b.emit(brk(2));
+    b.bind(mapped);
+    b.load_item_addr(X9, rt_key(MARKER_LOCALS_START), 0);
+    b.emit(sub_reg(TLS_REG, X0, X9));
+    b.emit(add_imm(X1, TLS_REG, LOCALS_NOTED | LOCALS_BORROWED));
+    b.bind(note);
+    emit_set_locals(&mut b, is_linux);
+    b.b(done);
+
+    b.bind(known);
+    b.emit(lsr_imm(X0, X0, 2));
+    b.emit(lsl_imm(TLS_REG, X0, 2));
+    b.bind(done);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+/// The destructor of `RT_LOCALS_KEY`. `destroy_locals` is the library's function that drops them, if the
+/// program has it.
+pub fn emit_thread_end(destroy_locals: Option<ItemKey>, is_linux: bool) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let borrowed = b.new_label();
+
+    // This has to be the first instruction. X16 and X17 are free, and BASE_REG belongs to the caller.
+    b.emit(adr(X17, 0));
+    b.emit(lsl_imm(X9, X0, 62));
+    b.emit(lsr_imm(X9, X9, 63));
+    b.cbnz(X9, borrowed);
+    b.emit(RET);
+
+    b.bind(borrowed);
+    b.emit(stp_pre(FP, LR, SP, -6));
+    b.emit(stp_off(X19, TLS_REG, SP, 2));
+    b.emit(stp_off(BASE_REG, LIMIT_REG, SP, 4));
+    b.emit(mov_sp(FP, SP));
+    b.load_item_offset(X9, rt_key(RT_THREAD_END), 0);
+    b.emit(sub_reg(BASE_REG, X17, X9));
+    b.emit(mov_reg(X19, X0));
+    b.emit(lsr_imm(TLS_REG, X0, 2));
+    b.emit(lsl_imm(TLS_REG, TLS_REG, 2));
+    emit_limit_below_sp(&mut b);
+
+    // libc has cleared the value. A destructor may call C, which may call back.
+    b.emit(mov_reg(X1, X19));
+    emit_set_locals(&mut b, is_linux);
+    if let Some(destroy) = destroy_locals {
+        b.call_item(destroy);
+    }
+    emit_forget_locals(&mut b, is_linux);
+    b.load_item_addr(X0, rt_key(MARKER_LOCALS_START), 0);
+    b.emit(add_reg(X0, X0, TLS_REG));
+    b.load_item_offset(X1, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.call_item(rt_key(RT_UNMAP_PAGES));
+
+    b.emit(ldp_off(BASE_REG, LIMIT_REG, SP, 4));
+    b.emit(ldp_off(X19, TLS_REG, SP, 2));
+    b.emit(ldp_post(FP, LR, SP, 6));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+#[derive(Clone, Copy)]
+enum CInLoc {
+    Gpr(u32),
+    Fp(u32),
+    Stack { off: u64, size: u64 },
+}
+
+#[derive(Clone, Copy)]
+enum EntryParamAction {
+    Zero { r_idx: usize },
+    Word { r_idx: usize, src: CInLoc, mask_bool: bool, width: Width },
+    Hfa2F32Word { r_idx: usize, lo: CInLoc, hi: CInLoc },
+    SliceBuf { r_idx: usize, buf_depth: u64, ptr_src: CInLoc, len_src: CInLoc },
+    SmallBuf { r_idx: usize, buf_depth: u64, src: CInLoc, size: u64 },
+    PairGprBuf { r_idx: usize, buf_depth: u64, lo_gpr: u32, hi_gpr: u32, size: u64 },
+    HfaRegBuf { r_idx: usize, buf_depth: u64, first_v: u32, count: usize, is_double: bool },
+    StackAddr { r_idx: usize, c_stack_off: u64 },
+    DirectPtr { r_idx: usize, src: CInLoc },
+}
+
+fn c_in_gpr_fp_off(k: u32) -> i64 {
+    (-96i64).wrapping_sub((k as i64).wrapping_mul(8))
+}
+
+fn c_in_fp_fp_off(k: u32) -> i64 {
+    (-160i64).wrapping_sub((k as i64).wrapping_mul(8))
+}
+
+fn emit_load_c_in(b: &mut CodeBuf, loc: CInLoc, dst: u32) {
+    match loc {
+        CInLoc::Gpr(k) => {
+            b.load_at(Width::B64, dst, FP, c_in_gpr_fp_off(k));
+        }
+        CInLoc::Fp(k) => {
+            b.load_at(Width::B64, dst, FP, c_in_fp_fp_off(k));
+        }
+        CInLoc::Stack { off, size } => {
+            emit_load_nbytes(b, dst, FP, 16u64.wrapping_add(off), size);
+        }
+    }
+}
+
+fn emit_entry_arg_val(b: &mut CodeBuf, act: EntryParamAction, dst: u32) {
+    match act {
+        EntryParamAction::Zero { .. } => {
+            b.emit(movz(dst, 0, 0));
+        }
+        EntryParamAction::Word { src, mask_bool, width, .. } => {
+            emit_load_c_in(b, src, dst);
+            if mask_bool {
+                b.emit(movz(X11, 1, 0));
+                b.emit(and_reg(dst, dst, X11));
+            } else if !matches!(width, Width::B64) {
+                b.emit(uxt(width, dst, dst));
+            }
+        }
+        EntryParamAction::Hfa2F32Word { lo, hi, .. } => {
+            emit_load_c_in(b, lo, dst);
+            b.emit(uxt(Width::B32, dst, dst));
+            emit_load_c_in(b, hi, X12);
+            b.emit(lsl_imm(X12, X12, 32));
+            b.emit(orr_reg(dst, dst, X12));
+        }
+        EntryParamAction::SliceBuf { buf_depth, .. }
+        | EntryParamAction::SmallBuf { buf_depth, .. }
+        | EntryParamAction::PairGprBuf { buf_depth, .. }
+        | EntryParamAction::HfaRegBuf { buf_depth, .. } => {
+            b.sub_const(dst, FP, buf_depth);
+        }
+        EntryParamAction::StackAddr { c_stack_off, .. } => {
+            b.add_const(dst, FP, 16u64.wrapping_add(c_stack_off));
+        }
+        EntryParamAction::DirectPtr { src, .. } => {
+            emit_load_c_in(b, src, dst);
+        }
+    }
+}
+
+fn entry_action_r_idx(act: EntryParamAction) -> usize {
+    match act {
+        EntryParamAction::Zero { r_idx }
+        | EntryParamAction::Word { r_idx, .. }
+        | EntryParamAction::Hfa2F32Word { r_idx, .. }
+        | EntryParamAction::SliceBuf { r_idx, .. }
+        | EntryParamAction::SmallBuf { r_idx, .. }
+        | EntryParamAction::PairGprBuf { r_idx, .. }
+        | EntryParamAction::HfaRegBuf { r_idx, .. }
+        | EntryParamAction::StackAddr { r_idx, .. }
+        | EntryParamAction::DirectPtr { r_idx, .. } => r_idx,
+    }
+}
+
+/// Emit the AAPCS64 trampoline that C calls for an `extern "C" fn`.
+///
+/// Preserves all AAPCS64 callee-saved registers (`FP`, `LR`, `X19..X28`), finds the thread's
+/// `BASE_REG` and `TLS_REG` (by `RT_ENTER`), sets `LIMIT_REG` safely below `SP`, marshals C arguments (`X0..X7`, `V0..V7`, stack, `X8` indirect return) into Rattle's
+/// calling convention, invokes `target_key`, and marshals the return value back to C.
+#[partial]
+pub fn emit_export_trampoline(
+    crossing: &Crossing,
+    target_key: ItemKey,
+    types: &mut Types<'_>,
+    is_linux: bool,
+    short_branches: bool,
+) -> Result<CodeBuf, String> {
+    let header = crossing.header().get();
+    let mut g_args = Vec::new();
+    let mut g: u32 = 0;
+    while g < header.generics.parameter_count {
+        g_args.push(Concrete::scalar(Ty::Unit));
+        g = g.wrapping_add(1);
+    }
+    let env = types
+        .instantiate(&header.generics, &g_args)
+        .map_err(|_| String::from("arm64: export trampoline instantiate failed"))?;
+
+    let mut actions: Vec<EntryParamAction> = Vec::new();
+    let mut ngrn: u32 = 0;
+    let mut nsrn: u32 = 0;
+    let mut nsaa: u64 = 0;
+    // Fixed save area occupies [FP - 224 .. FP]
+    let mut buf_cursor: u64 = 224;
+
+    let mut r_idx: usize = 0;
+    for pty in header.parameters.clone() {
+        let concrete = env
+            .resolve(pty)
+            .map_err(|_| String::from("arm64: export trampoline param resolve failed"))?;
+        let layout = types
+            .layout(concrete)
+            .map_err(|_| String::from("arm64: export trampoline param layout failed"))?;
+        let sz = layout.size();
+        let nat_align = layout.align().max(1);
+        let param_is_word = is_word_type(types, concrete);
+
+        if crossing.is_slice(r_idx) {
+            let ptr_src = if ngrn < 8 {
+                let s = CInLoc::Gpr(ngrn);
+                ngrn = ngrn.wrapping_add(1);
+                s
+            } else {
+                nsaa = align_up_u64(nsaa, 8);
+                let s = CInLoc::Stack { off: nsaa, size: 8 };
+                nsaa = nsaa.wrapping_add(8);
+                s
+            };
+            let len_src = if ngrn < 8 {
+                let s = CInLoc::Gpr(ngrn);
+                ngrn = ngrn.wrapping_add(1);
+                s
+            } else {
+                nsaa = align_up_u64(nsaa, 8);
+                let s = CInLoc::Stack { off: nsaa, size: 8 };
+                nsaa = nsaa.wrapping_add(8);
+                s
+            };
+            buf_cursor = align_up_u64(buf_cursor.wrapping_add(16), 16);
+            actions.push(EntryParamAction::SliceBuf {
+                r_idx,
+                buf_depth: buf_cursor,
+                ptr_src,
+                len_src,
+            });
+        } else if sz == 0 {
+            actions.push(EntryParamAction::Zero { r_idx });
+        } else if let Some(is_double) = scalar_float_format(types, concrete) {
+            let w = if is_double { Width::B64 } else { Width::B32 };
+            let src = if nsrn < 8 {
+                let s = CInLoc::Fp(nsrn);
+                nsrn = nsrn.wrapping_add(1);
+                s
+            } else {
+                let align = if is_linux { 8 } else { sz };
+                let slot = if is_linux { 8 } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                let s = CInLoc::Stack { off: nsaa, size: sz };
+                nsaa = nsaa.wrapping_add(slot);
+                s
+            };
+            actions.push(EntryParamAction::Word {
+                r_idx,
+                src,
+                mask_bool: false,
+                width: w,
+            });
+        } else if let Some((is_double, count)) = detect_hfa(types, concrete, sz) {
+            let elem_sz: u64 = if is_double { 8 } else { 4 };
+            let elem_w = if is_double { Width::B64 } else { Width::B32 };
+            if nsrn.wrapping_add(count as u32) <= 8 {
+                let first_v = nsrn;
+                nsrn = nsrn.wrapping_add(count as u32);
+                if param_is_word {
+                    if count == 1 {
+                        actions.push(EntryParamAction::Word {
+                            r_idx,
+                            src: CInLoc::Fp(first_v),
+                            mask_bool: false,
+                            width: elem_w,
+                        });
+                    } else {
+                        actions.push(EntryParamAction::Hfa2F32Word {
+                            r_idx,
+                            lo: CInLoc::Fp(first_v),
+                            hi: CInLoc::Fp(first_v.wrapping_add(1)),
+                        });
+                    }
+                } else {
+                    buf_cursor = align_up_u64(buf_cursor.wrapping_add(sz), 16);
+                    actions.push(EntryParamAction::HfaRegBuf {
+                        r_idx,
+                        buf_depth: buf_cursor,
+                        first_v,
+                        count,
+                        is_double,
+                    });
+                }
+            } else {
+                nsrn = 8;
+                let align = if is_linux { elem_sz.max(8) } else { elem_sz };
+                let slot = if is_linux { align_up_u64(sz, 8) } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                if param_is_word {
+                    actions.push(EntryParamAction::Word {
+                        r_idx,
+                        src: CInLoc::Stack { off: nsaa, size: sz },
+                        mask_bool: false,
+                        width: Width::from_bytes(sz),
+                    });
+                } else {
+                    actions.push(EntryParamAction::StackAddr {
+                        r_idx,
+                        c_stack_off: nsaa,
+                    });
+                }
+                nsaa = nsaa.wrapping_add(slot);
+            }
+        } else if sz <= 8 {
+            let is_bool = matches!(types.view(concrete), View::Scalar(Ty::Bool));
+            let src = if ngrn < 8 {
+                let s = CInLoc::Gpr(ngrn);
+                ngrn = ngrn.wrapping_add(1);
+                s
+            } else {
+                let is_scalar = matches!(types.view(concrete), View::Scalar(_));
+                let align = if is_linux || !is_scalar { 8 } else { nat_align.min(8) };
+                let slot = if is_linux || !is_scalar { 8 } else { sz };
+                nsaa = align_up_u64(nsaa, align);
+                let s = CInLoc::Stack { off: nsaa, size: sz };
+                nsaa = nsaa.wrapping_add(slot);
+                s
+            };
+            if param_is_word {
+                actions.push(EntryParamAction::Word {
+                    r_idx,
+                    src,
+                    mask_bool: is_bool,
+                    width: Width::from_bytes(sz),
+                });
+            } else {
+                buf_cursor = align_up_u64(buf_cursor.wrapping_add(16), 16);
+                actions.push(EntryParamAction::SmallBuf {
+                    r_idx,
+                    buf_depth: buf_cursor,
+                    src,
+                    size: sz,
+                });
+            }
+        } else if sz <= 16 {
+            if is_linux && nat_align == 16 && (ngrn & 1) != 0 {
+                ngrn = ngrn.wrapping_add(1);
+            }
+            if ngrn.wrapping_add(2) <= 8 {
+                buf_cursor = align_up_u64(buf_cursor.wrapping_add(16), 16);
+                actions.push(EntryParamAction::PairGprBuf {
+                    r_idx,
+                    buf_depth: buf_cursor,
+                    lo_gpr: ngrn,
+                    hi_gpr: ngrn.wrapping_add(1),
+                    size: sz,
+                });
+                ngrn = ngrn.wrapping_add(2);
+            } else {
+                ngrn = 8;
+                let align = nat_align.max(8);
+                nsaa = align_up_u64(nsaa, align);
+                actions.push(EntryParamAction::StackAddr {
+                    r_idx,
+                    c_stack_off: nsaa,
+                });
+                nsaa = nsaa.wrapping_add(align_up_u64(sz, 8));
+            }
+        } else {
+            let src = if ngrn < 8 {
+                let s = CInLoc::Gpr(ngrn);
+                ngrn = ngrn.wrapping_add(1);
+                s
+            } else {
+                nsaa = align_up_u64(nsaa, 8);
+                let s = CInLoc::Stack { off: nsaa, size: 8 };
+                nsaa = nsaa.wrapping_add(8);
+                s
+            };
+            actions.push(EntryParamAction::DirectPtr { r_idx, src });
+        }
+        r_idx = r_idx.wrapping_add(1);
+    }
+
+    let param_count = r_idx;
+    let ret_concrete = env
+        .resolve(header.result)
+        .map_err(|_| String::from("arm64: export trampoline result resolve failed"))?;
+    let ret_layout = types
+        .layout(ret_concrete)
+        .map_err(|_| String::from("arm64: export trampoline result layout failed"))?;
+    let ret_sz = ret_layout.size();
+    let ret_is_word = is_word_type(types, ret_concrete);
+    let ret_float = scalar_float_format(types, ret_concrete);
+    let ret_hfa = if ret_float.is_none() {
+        detect_hfa(types, ret_concrete, ret_sz)
+    } else {
+        None
+    };
+    let ret_indirect_x8 = ret_sz > 16 && ret_hfa.is_none();
+
+    let ret_buf_depth = if ret_sz > 0 && !ret_is_word && !ret_indirect_x8 {
+        buf_cursor = align_up_u64(buf_cursor.wrapping_add(ret_sz), 16);
+        buf_cursor
+    } else {
+        0
+    };
+
+    let extra_rattle_args = if param_count > 6 {
+        (param_count.wrapping_sub(6) as u64).wrapping_mul(8)
+    } else {
+        0
+    };
+    let total_frame = align_up_u64(buf_cursor.wrapping_add(extra_rattle_args), 16);
+
+    let mut b = CodeBuf::new();
+    b.short_branches = short_branches;
+
+    // 1. Prologue: save FP/LR, allocate frame, save X19..X28, X8, X0..X7, D0..D7
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+    b.sub_const(SP, SP, total_frame);
+
+    b.emit(stp_off(X19, X20, FP, -2));
+    b.emit(stp_off(X21, X22, FP, -4));
+    b.emit(stp_off(X23, X24, FP, -6));
+    b.emit(stp_off(X25, TLS_REG, FP, -8));
+    b.emit(stp_off(BASE_REG, LIMIT_REG, FP, -10));
+
+    b.store_at(Width::B64, RES_REG, FP, -88);
+    let mut k: u32 = 0;
+    while k < 8 {
+        b.store_at(Width::B64, arg_reg(k as usize), FP, c_in_gpr_fp_off(k));
+        k = k.wrapping_add(1);
+    }
+    k = 0;
+    while k < 8 {
+        b.emit(fmov_to_gpr(true, X9, k));
+        b.store_at(Width::B64, X9, FP, c_in_fp_fp_off(k));
+        k = k.wrapping_add(1);
+    }
+
+    // 2. Initialize Rattle runtime registers (`BASE_REG`, `TLS_REG`, `LIMIT_REG`)
+    b.call_item(rt_key(RT_ENTER));
+    emit_limit_below_sp(&mut b);
+
+    // 3. Materialize local parameter buffers & outgoing Rattle stack args (r_idx >= 6)
+    let mut ai: usize = 0;
+    while ai < actions.len() {
+        if let Some(act) = actions.get(ai).copied() {
+            match act {
+                EntryParamAction::SliceBuf { buf_depth, ptr_src, len_src, .. } => {
+                    emit_load_c_in(&mut b, ptr_src, X10);
+                    // C may pass NULL for an empty slice; normalize NULL to non-null aligned 4096.
+                    b.emit(cmp_imm(X10, 0));
+                    b.load_imm(X12, 4096);
+                    b.emit(csel(X10, X12, X10, Cond::Eq));
+                    b.sub_const(X9, FP, buf_depth);
+                    b.store_at(Width::B64, X10, X9, 0);
+                    emit_load_c_in(&mut b, len_src, X10);
+                    b.store_at(Width::B64, X10, X9, 8);
+                }
+                EntryParamAction::SmallBuf { buf_depth, src, size, .. } => {
+                    emit_load_c_in(&mut b, src, X10);
+                    b.sub_const(X9, FP, buf_depth);
+                    emit_store_nbytes(&mut b, X10, X9, 0, size);
+                }
+                EntryParamAction::PairGprBuf { buf_depth, lo_gpr, hi_gpr, size, .. } => {
+                    b.sub_const(X9, FP, buf_depth);
+                    b.load_at(Width::B64, X10, FP, c_in_gpr_fp_off(lo_gpr));
+                    emit_store_nbytes(&mut b, X10, X9, 0, 8);
+                    b.load_at(Width::B64, X10, FP, c_in_gpr_fp_off(hi_gpr));
+                    emit_store_nbytes(&mut b, X10, X9, 8, size.wrapping_sub(8));
+                }
+                EntryParamAction::HfaRegBuf { buf_depth, first_v, count, is_double, .. } => {
+                    let elem_sz: u64 = if is_double { 8 } else { 4 };
+                    let elem_w = if is_double { Width::B64 } else { Width::B32 };
+                    b.sub_const(X9, FP, buf_depth);
+                    let mut j: usize = 0;
+                    while j < count {
+                        b.load_at(
+                            Width::B64,
+                            X10,
+                            FP,
+                            c_in_fp_fp_off(first_v.wrapping_add(j as u32)),
+                        );
+                        b.store_at(elem_w, X10, X9, (j as i64).wrapping_mul(elem_sz as i64));
+                        j = j.wrapping_add(1);
+                    }
+                }
+                EntryParamAction::Zero { .. }
+                | EntryParamAction::Word { .. }
+                | EntryParamAction::Hfa2F32Word { .. }
+                | EntryParamAction::StackAddr { .. }
+                | EntryParamAction::DirectPtr { .. } => {}
+            }
+            let r_i = entry_action_r_idx(act);
+            if r_i >= 6 {
+                emit_entry_arg_val(&mut b, act, X10);
+                let sp_off = (r_i.wrapping_sub(6) as i64).wrapping_mul(8);
+                b.store_at(Width::B64, X10, SP, sp_off);
+            }
+        }
+        ai = ai.wrapping_add(1);
+    }
+
+    // 4. Populate Rattle register args (X0..X5) and RES_REG (X8)
+    ai = 0;
+    while ai < actions.len() {
+        if let Some(act) = actions.get(ai).copied() {
+            let r_i = entry_action_r_idx(act);
+            if r_i < 6 {
+                emit_entry_arg_val(&mut b, act, arg_reg(r_i));
+            }
+        }
+        ai = ai.wrapping_add(1);
+    }
+    if ret_indirect_x8 {
+        b.load_at(Width::B64, RES_REG, FP, -88);
+    } else if ret_sz > 0 && !ret_is_word {
+        b.sub_const(RES_REG, FP, ret_buf_depth);
+    }
+
+    // 5. Call the compiled Rattle function
+    b.call_item(target_key);
+
+    // 6. Marshal Rattle return value back to AAPCS64 C registers
+    if ret_sz > 0 {
+        if let Some(is_double) = ret_float {
+            b.emit(fmov_from_gpr(is_double, 0, X0));
+        } else if let Some((is_double, count)) = ret_hfa {
+            let elem_sz: u64 = if is_double { 8 } else { 4 };
+            let elem_w = if is_double { Width::B64 } else { Width::B32 };
+            if ret_is_word {
+                b.emit(fmov_from_gpr(is_double, 0, X0));
+                if count == 2 && !is_double {
+                    b.emit(lsr_imm(X9, X0, 32));
+                    b.emit(fmov_from_gpr(false, 1, X9));
+                }
+            } else {
+                b.sub_const(X9, FP, ret_buf_depth);
+                let mut j: usize = 0;
+                while j < count {
+                    b.load_at(elem_w, X10, X9, (j as i64).wrapping_mul(elem_sz as i64));
+                    b.emit(fmov_from_gpr(is_double, j as u32, X10));
+                    j = j.wrapping_add(1);
+                }
+            }
+        } else if ret_sz <= 8 {
+            if ret_is_word {
+                match types.view(ret_concrete) {
+                    View::Scalar(Ty::Bool | Ty::Int(IntTy::U8)) => {
+                        b.emit(uxt(Width::B8, X0, X0));
+                    }
+                    View::Scalar(Ty::Int(IntTy::U16)) => {
+                        b.emit(uxt(Width::B16, X0, X0));
+                    }
+                    View::Scalar(Ty::Int(IntTy::U32)) => {
+                        b.emit(uxt(Width::B32, X0, X0));
+                    }
+                    View::Scalar(Ty::Int(IntTy::I8)) => {
+                        b.emit(sxt(Width::B8, X0, X0));
+                    }
+                    View::Scalar(Ty::Int(IntTy::I16)) => {
+                        b.emit(sxt(Width::B16, X0, X0));
+                    }
+                    View::Scalar(Ty::Int(IntTy::I32)) => {
+                        b.emit(sxt(Width::B32, X0, X0));
+                    }
+                    _ => {}
+                }
+            } else {
+                b.sub_const(X9, FP, ret_buf_depth);
+                emit_load_nbytes(&mut b, X0, X9, 0, ret_sz);
+            }
+        } else if ret_sz <= 16 {
+            b.sub_const(X9, FP, ret_buf_depth);
+            emit_load_nbytes(&mut b, X0, X9, 0, 8);
+            emit_load_nbytes(&mut b, X1, X9, 8, ret_sz.wrapping_sub(8));
+        }
+        // ret_sz > 16 (non-HFA): Rattle already wrote directly into C's [X8] buffer!
+    }
+
+    // 7. Epilogue: restore callee-saved registers and return to C
+    b.emit(ldp_off(BASE_REG, LIMIT_REG, FP, -10));
+    b.emit(ldp_off(X25, TLS_REG, FP, -8));
+    b.emit(ldp_off(X23, X24, FP, -6));
+    b.emit(ldp_off(X21, X22, FP, -4));
+    b.emit(ldp_off(X19, X20, FP, -2));
     b.emit(mov_sp(SP, FP));
     b.emit(ldp_post(FP, LR, SP, 2));
     b.emit(RET);
