@@ -299,6 +299,33 @@ class DoctorCheckStdlibTests(unittest.TestCase):
         self.assertEqual(status, "error")
         self.assertIn("core", detail)
 
+    def test_stdlib_permission_denied_returns_error_not_crash(self):
+        """On Python 3.13+, a locked parent (0o444) makes Path.is_file() raise
+        PermissionError. The doctor uses os.path.isfile() which returns False."""
+        _real_isfile = os.path.isfile
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = _fake_compiler(tmp, with_std=True)
+            std_dir = str(compiler.std)
+            # Only intercept checks inside the std directory; let everything
+            # else (tempfile cleanup, test infrastructure) use the real isfile.
+            with mock.patch("os.path.isfile",
+                            side_effect=lambda p: False if p.startswith(std_dir) else _real_isfile(p)):
+                status, _, detail, _ = cargo_rattle._doctor_check_stdlib(compiler)
+        self.assertEqual(status, "error")
+        # All three should appear missing, since isfile returned False for each.
+        self.assertIn("core", detail)
+        self.assertIn("alloc", detail)
+        self.assertIn("std", detail)
+
+    def test_stdlib_listdir_oserror_uses_fallback_count(self):
+        """When os.listdir raises OSError, the crate count falls back to 3."""
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = _fake_compiler(tmp, with_std=True)
+            with mock.patch("os.listdir", side_effect=OSError("Permission denied")):
+                status, _, detail, _ = cargo_rattle._doctor_check_stdlib(compiler)
+        self.assertEqual(status, "ok")
+        self.assertIn("3 crates", detail)
+
 
 class DoctorCheckProveKitTests(unittest.TestCase):
     """_doctor_check_prove_kit: prove/KIT.json beside the compiler."""
@@ -330,6 +357,21 @@ class DoctorCheckProveKitTests(unittest.TestCase):
                 status, _, detail, _ = cargo_rattle._doctor_check_prove_kit(compiler)
         self.assertEqual(status, "skip")
         self.assertIn("Linux", detail)
+
+    def test_kit_permission_denied_returns_warning_not_crash(self):
+        """os.path.isfile returns False on a locked parent instead of raising."""
+        _real_isfile = os.path.isfile
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = _fake_compiler(tmp, with_prove_kit=True)
+            prove_dir = str(compiler.exe.parent / "prove")
+            # Only intercept checks inside the prove directory.
+            with mock.patch.object(cargo_rattle, "IS_WINDOWS", False), \
+                 mock.patch("os.path.isfile",
+                            side_effect=lambda p: False if p.startswith(prove_dir) else _real_isfile(p)):
+                status, _, detail, remedy = cargo_rattle._doctor_check_prove_kit(compiler)
+        self.assertEqual(status, "warning")
+        self.assertIn("not found", detail)
+        self.assertIsNotNone(remedy)
 
 
 class DoctorCheckAvx2Tests(unittest.TestCase):
@@ -643,7 +685,9 @@ class DoctorTextOutputTests(unittest.TestCase):
         results = _doctor_results(
             AnTT=("skip", "AnTT", "not found (optional)", None))
         text = cargo_rattle._doctor_text(results)
-        self.assertIn("-", text)
+        # The dash must appear as the status tag for the AnTT line, not just
+        # anywhere in the output (paths contain dashes too).
+        self.assertRegex(text, r"AnTT\s+-\s+")
 
     def test_multiple_errors_plural(self):
         results = _doctor_results(
@@ -665,6 +709,7 @@ class DoctorJsonOutputTests(unittest.TestCase):
     def test_all_ok_json(self):
         results = _doctor_results()
         data = cargo_rattle._doctor_json(results)
+        self.assertEqual(data["schema_version"], 1)
         self.assertTrue(data["ok"])
         self.assertEqual(data["errors"], 0)
         self.assertEqual(len(data["checks"]), 12)
@@ -753,9 +798,18 @@ class DoctorCommandTests(unittest.TestCase):
             code, out, err = run_cargo_rattle("doctor", "--json")
         self.assertEqual(code, 0, out + err)
         data = json.loads(out)
+        self.assertEqual(data["schema_version"], 1)
         self.assertTrue(data["ok"])
         self.assertEqual(data["errors"], 0)
         self.assertEqual(len(data["checks"]), 12)
+        # Every expected check name must appear exactly once.
+        expected_names = [
+            "Python", "Linux", "Architecture", "Compiler", "Compiler runs",
+            "Standard library", "Proof kit", "AVX2", "C compiler", "AnTT",
+            "Toolchain", "Home directory",
+        ]
+        actual_names = [c["name"] for c in data["checks"]]
+        self.assertEqual(actual_names, expected_names)
 
     def test_doctor_no_fix_line_when_all_ok(self):
         """When all checks pass, no 'fix:' line must appear."""
@@ -823,6 +877,46 @@ class DoctorCommandTests(unittest.TestCase):
         self.assertIn("nightly", out)
         # Toolchain line should say "see Compiler above", not repeat the error.
         self.assertIn("see Compiler above", out)
+
+    def test_doctor_locate_compiler_oserror(self):
+        """End-to-end: locate_compiler raises OSError (e.g. PermissionError on
+        a locked ~/.rattle on Python 3.13+). Doctor must not crash."""
+        with mock.patch.object(cargo_rattle, "locate_compiler",
+                               side_effect=OSError("Permission denied: '/home/x/.rattle'")), \
+             mock.patch.object(cargo_rattle, "find_c_compiler",
+                               return_value=Path("/usr/bin/cc")), \
+             mock.patch.object(cargo_rattle, "which_on_path", return_value=None), \
+             mock.patch.object(cargo_rattle, "IS_WINDOWS", False), \
+             mock.patch.object(cargo_rattle._platform, "machine", return_value="x86_64"), \
+             mock.patch.object(cargo_rattle._platform, "system", return_value="Linux"), \
+             mock.patch.object(Path, "read_text", return_value="flags : avx2\n"), \
+             mock.patch.object(cargo_rattle.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, stdout="ok\n")):
+            code, out, err = run_cargo_rattle("doctor")
+        self.assertEqual(code, cargo_rattle.FAILED)
+        self.assertIn("configuration error", out)
+        self.assertIn("Permission denied", out)
+
+    def test_doctor_locate_compiler_oserror_json(self):
+        """OSError from locate_compiler appears in JSON output too."""
+        with mock.patch.object(cargo_rattle, "locate_compiler",
+                               side_effect=PermissionError("[Errno 13] Permission denied")), \
+             mock.patch.object(cargo_rattle, "find_c_compiler",
+                               return_value=Path("/usr/bin/cc")), \
+             mock.patch.object(cargo_rattle, "which_on_path", return_value=None), \
+             mock.patch.object(cargo_rattle, "IS_WINDOWS", False), \
+             mock.patch.object(cargo_rattle._platform, "machine", return_value="x86_64"), \
+             mock.patch.object(cargo_rattle._platform, "system", return_value="Linux"), \
+             mock.patch.object(Path, "read_text", return_value="flags : avx2\n"), \
+             mock.patch.object(cargo_rattle.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, stdout="ok\n")):
+            code, out, err = run_cargo_rattle("doctor", "--json")
+        self.assertEqual(code, cargo_rattle.FAILED)
+        data = json.loads(out)
+        self.assertFalse(data["ok"])
+        compiler_check = [c for c in data["checks"] if c["name"] == "Compiler"][0]
+        self.assertEqual(compiler_check["status"], "error")
+        self.assertIn("Permission denied", compiler_check["remedy"])
 
 
 if __name__ == "__main__":

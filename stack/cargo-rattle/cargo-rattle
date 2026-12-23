@@ -8055,13 +8055,17 @@ def _doctor_check_stdlib(compiler):
     if compiler is None:
         return "skip", "Standard library", "no compiler", None
     missing = []
+    std_dir = str(compiler.std)
     for crate in ("core", "alloc", "std"):
-        if not (compiler.std / (crate + ".rti")).is_file():
+        if not os.path.isfile(os.path.join(std_dir, crate + ".rti")):
             missing.append(crate)
     if missing:
         return "error", "Standard library", "missing: %s" % ", ".join(missing), None
-    count = sum(1 for f in compiler.std.iterdir()
-                if f.is_file() and f.suffix == ".rti")
+    try:
+        count = sum(1 for name in os.listdir(std_dir)
+                    if name.endswith(".rti") and os.path.isfile(os.path.join(std_dir, name)))
+    except OSError:
+        count = len(("core", "alloc", "std"))  # we know at least these three exist
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
@@ -8071,8 +8075,8 @@ def _doctor_check_prove_kit(compiler):
         return "skip", "Proof kit", "no compiler", None
     if IS_WINDOWS:
         return "skip", "Proof kit", "proofs need Linux or WSL", None
-    kit_file = compiler.exe.parent / KIT_FOLDER / "KIT.json"
-    if kit_file.is_file():
+    kit_file = os.path.join(str(compiler.exe.parent), KIT_FOLDER, "KIT.json")
+    if os.path.isfile(kit_file):
         return "ok", "Proof kit", str(compiler.exe.parent / KIT_FOLDER), None
     return "warning", "Proof kit", "not found (proving will not work)", \
         "use a compiler package that ships %s/" % KIT_FOLDER
@@ -8121,7 +8125,7 @@ def _doctor_check_antt(compiler):
     found = None
     if compiler is not None:
         beside = compiler.exe.parent / antt_name
-        if beside.is_file():
+        if os.path.isfile(str(beside)):
             found = beside
     if found is None:
         found = which_on_path(antt_name)
@@ -8190,7 +8194,7 @@ def _run_doctor_checks():
     compiler_error = None
     try:
         compiler = locate_compiler(None)
-    except SystemExit as e:
+    except (SystemExit, OSError) as e:
         compiler = None
         compiler_error = str(e)
     results.append(_doctor_check_compiler(compiler, compiler_error))
@@ -8243,7 +8247,7 @@ def _doctor_json(results):
             entry["remedy"] = remedy
         checks.append(entry)
     errors = sum(1 for r in results if r[0] == "error")
-    return {"checks": checks, "errors": errors, "ok": errors == 0}
+    return {"schema_version": 1, "checks": checks, "errors": errors, "ok": errors == 0}
 
 
 def cmd_doctor(args):
@@ -9174,9 +9178,9 @@ def main():
 
     p = sub.add_parser(
         "doctor", help="check that the system is ready to build and prove",
-        description="Check the system for a working Rattle setup: Python version, compiler, "
-                    "standard library, proof kit, AVX2, C linker, AnTT proof checker, "
-                    "toolchain and home directory. "
+        description="Check the system for a working Rattle setup: Python version, OS, "
+                    "architecture, compiler, compiler execution, standard library, proof kit, "
+                    "AVX2 (Linux), C compiler, AnTT proof checker, toolchain and home directory. "
                     "Exit 0 when everything is in order, 101 when a required part is missing.")
     p.add_argument("--json", action="store_true", help="print the results as JSON")
     p.set_defaults(fn=cmd_doctor)
