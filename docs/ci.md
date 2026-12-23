@@ -197,6 +197,15 @@ by tools without everything that was merged since (pull request 191 ran with the
 `rattle-*` jobs were skipped, though it changed 66 files of the compiler). The changed files are the diff to the first parent
 of the merge commit that GitHub checks out.
 
+The plan job resolves that tip once and gives it out as `tools_sha`. Every later job that needs the tools, and the gate, check out
+exactly that commit, so a merge into `main` during a run cannot give the plan and the gate two different versions of the rules.
+The gate also lists the keys of the plan that the workflow reads (`PLAN_KEYS` in `gate.py`; a test keeps the list equal to what
+`plan.py` writes and to what `ci.yml` reads) and is red when the plan lacks one: a plan from another version of the planner is
+never read as "nothing is required".
+
+Tests and proofs are two jobs that always start, each with at least one shard. A change that reaches only proofs gets an empty
+test shard that passes by saying so; a change that reaches only tests the same for the proofs. A skipped one is red in `ci-ok`.
+
 A change under `rattle/compiler`, `rattle/library`, `rattle/bazel`, `rattle/bootstrap`, `rattle/reference` or `rattle/bootstrap.sh`
 requires the job `rattle-compiler`: the compiler is built from the change, and the tests and proofs use that one. `ci-ok` is red
 when that job was skipped, and red when targets that the change reaches did not fit the shards (`rattle-select` says how many):

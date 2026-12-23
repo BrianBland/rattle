@@ -184,6 +184,19 @@ class Actions(unittest.TestCase):
         head = job[:job.index("steps:")]
         self.assertIn("""contains(fromJSON('["success", "failure"]'), needs.rattle-tests.result)""", head)
 
+    def test_neither_rattle_job_waits_for_the_other_kind_to_have_targets(self):
+        """A change that selects only proofs (or only tests) must not skip the other job: it starts with one empty shard and passes."""
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        if "rattle-proofs:" not in text:
+            self.skipTest("this tree has no Bazel jobs")
+        for name in ("rattle-tests", "rattle-proofs"):
+            job = text[text.index(f"\n  {name}:\n"):]
+            head = job[:job.index("steps:")]
+            cond = head[head.index("    if:"):head.index("runs-on")]
+            self.assertNotIn("outputs.tests", cond, name)
+            self.assertNotIn("outputs.proofs", cond, name)
+            self.assertNotIn("not_run", cond, name)
+
     def test_the_bazel_action_looks_for_the_checkout_at_the_root_unless_told_otherwise(self):
         """Every job of ci.yml checks the change out at the workspace root; `subject/` exists nowhere."""
         path = ROOT / ".github/actions/bazel/action.yml"

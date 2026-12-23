@@ -250,6 +250,21 @@ class Run(unittest.TestCase):
             raise AssertionError("bazel was called")
         self.assertEqual(B.run_shard({"tests": [], "proofs": []}, "tests", 1, ".", runner=never), 0)
 
+    def test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer(self):
+        """Both jobs always start (the matrix has one entry): the kind without targets passes by saying so, the other runs."""
+        for have, empty in (("proofs", "tests"), ("tests", "proofs")):
+            sel = {"tests": [], "proofs": [], "notes": [], "errors": [], "reason": "", "full": {}}
+            sel[have] = [("rattle", f"//p{i}:t") for i in range(3)]
+            sh = B.split(sel, {})
+            for kind in ("tests", "proofs"):
+                self.assertEqual(B.matrix(sh, kind), {"include": [{"index": 1, "of": 1}]}, kind)
+            calls = []
+            with tempfile.TemporaryDirectory() as t:
+                self.assertEqual(B.run_shard(sh, empty, 1, t, runner=lambda c, cwd: calls.append(c) or 1, free=lambda p: 100.0), 0)
+                self.assertEqual(calls, [], f"no {empty} target: bazel must not be called")
+                B.run_shard(sh, have, 1, t, runner=lambda c, cwd: calls.append(c) or 0, free=lambda p: 100.0)
+                self.assertTrue(calls, f"the {have} must run")
+
     def test_a_shard_that_the_file_does_not_have_is_a_failure(self):
         sh = {"tests": [{"ws": "rattle", "labels": ["//a:b"], "seconds": 5}], "proofs": []}
         self.assertEqual(B.run_shard(sh, "tests", 2, ".", runner=lambda c, cwd: 0), 1)

@@ -207,9 +207,30 @@ class Workflow(unittest.TestCase):
         self.assertIn("github.event.pull_request.base.ref", plan_job)
         self.assertIn('python3 -B "$DIR/tools/ci/plan.py"', plan_job)
         block = self.text[self.text.index("\n  ci-ok:\n"):]
-        self.assertIn("github.event.pull_request.base.ref", block)
         # base.sha is the tip of the base branch when the pull request was opened: tools from there are stale
         self.assertNotIn("pull_request.base.sha", self.text.replace("MG_BASE", ""))
+
+    def test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit(self):
+        plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
+        self.assertIn("tools_sha: ${{ steps.tip.outputs.tools_sha }}", plan_job)
+        self.assertIn('git -C trusted rev-parse HEAD', plan_job)
+        rest = self.text[self.text.index("\n  stage1-repo:\n"):]
+        self.assertNotIn("pull_request.base.ref", rest)    # a push to main during the run must not give the gate other rules
+        self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 5)    # select, compiler, tests, proofs, ci-ok
+        self.assertEqual(self.text.count("path: trusted"), 6)
+
+    def test_the_gate_knows_exactly_the_keys_the_planner_writes_and_the_workflow_reads(self):
+        import gate
+        p = P.build(["rattle/tests/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        for key, sub in gate.PLAN_KEYS.items():
+            self.assertIn(key, p)
+            if sub:
+                self.assertEqual(sorted(sub), sorted(p[key]), key)
+        read = set(re.findall(r"fromJSON\(needs\.plan\.outputs\.plan\)\.([a-z0-9]+)(?:\.([a-z]+))?", self.text))
+        for key, k in read:
+            self.assertIn(key, gate.PLAN_KEYS, key)
+            if k:
+                self.assertIn(k, gate.PLAN_KEYS[key] or (), f"{key}.{k}")
 
     def test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so(self):
         import os
@@ -284,6 +305,17 @@ class Rattle(unittest.TestCase):
             self.assertEqual(gate.judge(n), [], path)
             n["rattle-compiler"]["result"] = "skipped"
             self.assertTrue(any("rattle-compiler" in t for t in gate.judge(n)), path)
+
+    def test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is(self):
+        """A change that selects only proofs, or only tests: both jobs are required and both must have passed."""
+        import gate
+        p = P.build(["rattle/tests/a.rt"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)
+        for skipped in ("rattle-tests", "rattle-proofs"):
+            n = {j: {"result": "success", "outputs": {}} for j in p["required"]}
+            n["plan"]["outputs"] = {"plan": json.dumps(p)}
+            self.assertEqual(gate.judge(n), [])
+            n[skipped]["result"] = "skipped"
+            self.assertTrue(any(skipped in t for t in gate.judge(n)), skipped)
 
     def test_a_change_that_reaches_no_bazel_package_requires_none_of_them(self):
         p = P.build(["docs/a.md"], "pull_request", GRAPH, root=ROOT, timings=TIMINGS, pinned=True)

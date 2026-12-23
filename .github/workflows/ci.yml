@@ -42,6 +42,9 @@ jobs:
     permissions:
       contents: read
     outputs:
+      # The commit of the tools, resolved once: every later job and the gate check out exactly this, so a push to the base
+      # branch during the run cannot give the plan and the gate two different states of the rules.
+      tools_sha: ${{ steps.tip.outputs.tools_sha }}
       plan: ${{ steps.plan.outputs.plan }}
       antt_shards: ${{ steps.plan.outputs.antt_shards }}
       stack_parts: ${{ steps.plan.outputs.stack_parts }}
@@ -54,6 +57,8 @@ jobs:
           path: trusted
           sparse-checkout: tools/ci
           persist-credentials: false
+      - id: tip
+        run: echo "tools_sha=$(git -C trusted rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: subject
@@ -434,7 +439,7 @@ jobs:
       # The tools that decide what runs and which compiler is trusted come from the base of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.sha }}
+          ref: ${{ needs.plan.outputs.tools_sha }}
           path: trusted
           sparse-checkout: |
             tools/ci
@@ -480,7 +485,7 @@ jobs:
       # The tools that decide what runs and which compiler is trusted come from the base of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.sha }}
+          ref: ${{ needs.plan.outputs.tools_sha }}
           path: trusted
           sparse-checkout: |
             tools/ci
@@ -506,7 +511,7 @@ jobs:
       # The tools that decide what runs and which compiler is trusted come from the base of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.sha }}
+          ref: ${{ needs.plan.outputs.tools_sha }}
           path: trusted
           sparse-checkout: |
             tools/ci
@@ -544,7 +549,7 @@ jobs:
       # The tools that decide what runs and which compiler is trusted come from the base of the change.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.sha }}
+          ref: ${{ needs.plan.outputs.tools_sha }}
           path: trusted
           sparse-checkout: |
             tools/ci
@@ -665,7 +670,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}
+          ref: ${{ needs.plan.outputs.tools_sha }}
           path: trusted
           sparse-checkout: tools/ci
           persist-credentials: false

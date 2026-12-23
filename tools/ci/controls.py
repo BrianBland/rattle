@@ -256,9 +256,9 @@ CONTROLS = [
      "      # the rule that says what it must pass. The change itself is only read as data.\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n",
      "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
     # The gate is taken from the change itself.
-    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
+    (WF, "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ needs.plan.outputs.tools_sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
      "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: trusted\n          sparse-checkout: tools/ci\n          persist-credentials: false\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path: subject\n",
-     "test_plan", "test_the_planner_and_the_gate_come_from_the_base_of_the_change"),
+     "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
     # The fallback is taken even when the base has the tools: the change judges itself.
     (WF, "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=trusted\"",
      "          WHAT: plan.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
@@ -336,9 +336,23 @@ CONTROLS = [
     # ... or not required and not said: a green run that hides what it did not check.
     (CI + "plan.py", '    if b["run"] and not b["enabled"]:', "    if False:",
      "test_plan", "test_with_no_compiler_pinned_nothing_of_rattle_is_required_and_the_plan_says_so"),
+    # A kind of target that the change does not reach makes the job vanish, and ci-ok never knows.
+    (CI + "bazel_select.py", "    n = max(1, len(shards_file[kind]))", "    n = len(shards_file[kind])",
+     "test_bazel_select", ("test_the_matrix_has_at_least_one_entry_per_kind", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
+    (CI + "bazel_select.py", "that is the answer, not a skipped job)\")\n        return 0", "that is the answer, not a skipped job)\")\n        return 1",
+     "test_bazel_select", ("test_an_empty_shard_says_so_and_succeeds_without_calling_bazel", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
+    (WF, "    needs: [plan, rattle-select, rattle-compiler, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-select.result == 'success' &&",
+     "    needs: [plan, rattle-select, rattle-compiler, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-select.outputs.proofs != '' && needs.rattle-select.result == 'success' &&",
+     "test_workflow_rules", "test_neither_rattle_job_waits_for_the_other_kind_to_have_targets"),
+    # The plan and the gate use one commit of the tools; a push to main in between must not split them.
+    (WF, "          ref: ${{ needs.plan.outputs.tools_sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n", "          ref: ${{ github.event.pull_request.base.ref || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n",
+     "test_plan", "test_the_tools_are_resolved_once_in_the_plan_job_and_every_later_job_and_the_gate_use_that_commit"),
+    (CI + "gate.py", "    lacks = missing_keys(plan)\n    if lacks:", "    lacks = []\n    if lacks:",
+     "test_gate", "test_a_plan_that_lacks_a_key_the_gate_knows_is_red_not_nothing_to_do"),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
-     "test_plan", "test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip"),
+     "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
+                  "test_a_skipped_tests_or_proofs_job_is_red_also_when_the_other_kind_is_all_there_is")),
     # A change to the library or to Bazel's rules is judged by an old compiler.
     (CI + "plan.py", 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|library/|bazel/|', 'COMPILER_INPUTS = re.compile(r"^rattle/(compiler/|',
      "test_plan", ("test_a_change_to_the_compiler_the_library_bazel_or_the_bootstrap_needs_a_compiler_built_from_the_change",
