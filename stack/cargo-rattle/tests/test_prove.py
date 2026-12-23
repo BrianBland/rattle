@@ -311,6 +311,13 @@ class Refusals(ProveBase):
         self.assertNotEqual(got, 0)
         self.assertNotIn("Proved", err)
 
+    def test_on_windows_prove_asks_for_no_package_and_no_compiler_first(self):
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True), \
+             mock.patch.object(cargo_rattle, "locate_compiler", return_value=None):
+            got, out, err = self.run_in(self.work, "prove")
+        self.assertNotEqual(got, 0)
+        self.assertIn("`prove` is for Linux only", err)
+
     def test_check_kit_alone_says_only_that_the_files_are_whole(self):
         got, out, err = self.run_in(self.work, "prove", "--check-kit", "--compiler", str(self.compiler))
         self.assertEqual(got, 0, err)
