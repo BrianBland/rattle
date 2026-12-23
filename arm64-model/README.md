@@ -66,5 +66,10 @@ when `A64Test` builds, in the style of x86-model's example library.
 
 ## Co-simulation
 
-Not done yet: the model has not been run against ARM64 hardware or Sail-arm.
-Tracked in #7.
+`oracle/` runs random instructions of every form above on a processor and
+asks the model about the same cases: `lake build a64-oracle`, then
+`python3 oracle/compare.py` on an ARM64 machine (see `oracle/README.md`).
+`.github/workflows/arm64-oracle.yml` does this on `ubuntu-24.04-arm` and
+`macos-15` for every change to this folder. It covers one instruction at a
+time; sequences, 32-bit forms, SP as a store base and Sail-arm are not
+compared. Tracked in #7 and #136.
