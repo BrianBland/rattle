@@ -60,7 +60,7 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`deploy`](deploy/README.md) | Deploy files for Fly.io, Cloud Run, Azure Container Apps and Kubernetes from one app description, non-root and read-only | |
 | [`cbindgen`](cbindgen/README.md) | The `cbindgen` command: a C header for the functions that a crate exports, which compiles alone as C and as C++ | |
 | [`serverless`](serverless/README.md) | Runs the same router as an AWS Lambda function behind a function URL or API Gateway | `http`, `json`, `server`, `client` |
-| [`azure-blob`](azure-blob/README.md) | Azure Blob Storage: get, put, head and delete of a blob signed with the account's Shared Key, and links that read one blob for a while; plain HTTP until `client` has TLS | `crypto`, `datetime`, `client` |
+| [`azure-blob`](azure-blob/README.md) | Azure Blob Storage: get, put, head and delete of a blob signed with the account's Shared Key, and links that read one blob for a while; `https://`, or `http://` on loopback | `crypto`, `datetime`, `client` |
 | [`crypto`](crypto/README.md) | SHA-2 (256/512), HMAC-SHA-256, SHA-1 and HMAC-SHA-1 (for one-time codes only), HKDF, PBKDF2, ChaCha20-Poly1305, AES-128-GCM and AES-256-GCM, X25519, ECDSA P-256, random bytes from the OS and constant-time compare | `foreign` (Windows) |
 | [`uuid`](uuid/README.md) | UUIDs (RFC 9562): parse and format the canonical 8-4-4-4-12 form in either case, the nil and max UUIDs, version and variant, version 4 from the OS random source, version 7 from a Unix time and random bytes with a monotonic generator | `crypto` |
 | [`compress`](compress/README.md) | DEFLATE, gzip and zlib (RFC 1951, 1952, 1950): an encoder, a decoder with a limit on the output, CRC-32 and Adler-32 | |
