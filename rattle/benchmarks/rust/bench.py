@@ -7,9 +7,9 @@
 
 Needs: python3.11+, rustc and cargo (stable), taskset, and an unpacked Rattle package (--pkg). `perf` is optional.
 Everything is measured one command at a time; the order inside every round is shuffled (fixed seed).
-Each sample is the wall clock, the CPU time of the child (user + system, from wait4) and its largest resident set.
+Each sample is the wall clock and the CPU time of the child (user + system, from wait4).
 """
-import argparse, resource, json, os, platform, random, re, shutil, statistics, subprocess, sys, time
+import argparse, json, os, platform, random, re, shutil, statistics, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROGRAMS = ["sha256", "sieve", "matmul", "nbody", "sort", "wordcount", "binary_trees", "numbers"]
@@ -40,7 +40,8 @@ def sh(cmd, **kw):
 
 
 def timed(cmd, env=None, cwd=None, stdout=None, pin=None, perf=False):
-    """Run cmd once. Returns a dict of wall, cpu (user+sys), user, sys, maxrss_kb, exit status, plus perf counters."""
+    """Run cmd once. Returns a dict of wall, cpu (user+sys), user, sys, exit status, plus perf counters.
+    The largest resident set is not recorded: Linux hands a child the peak of the process that started it, so a small program would show Python's."""
     full = list(cmd)
     if pin is not None:
         full = ["taskset", "-c", str(pin)] + full
@@ -53,7 +54,7 @@ def timed(cmd, env=None, cwd=None, stdout=None, pin=None, perf=False):
     _, status, ru = os.wait4(p.pid, 0)
     wall = time.perf_counter() - t0
     r = {"wall": wall, "user": ru.ru_utime, "sys": ru.ru_stime, "cpu": ru.ru_utime + ru.ru_stime,
-         "maxrss_kb": ru.ru_maxrss, "status": os.waitstatus_to_exitcode(status)}
+         "status": os.waitstatus_to_exitcode(status)}
     if pf and os.path.exists(pf):
         for line in open(pf):
             f = line.strip().split(",")
@@ -194,6 +195,7 @@ class Bench:
         combos = [(v, p) for v in variants for p in self.programs]
         for v, p in combos:                       # warm-up: one untimed build, which also leaves the artefact
             self.build_once(v, p)
+        self.compare_outputs("build", variants, "small", self.programs)      # all seven builds, the plain rustc ones too, before any is timed
         samples = {f"{v}/{p}": [] for v, p in combos}
         for rnd in range(self.a.runs):
             self.rng.shuffle(combos)
@@ -235,13 +237,9 @@ class Bench:
         extra = {"sha256": [str(self.a.sha_rounds if scale == "big" else 1)]}
         return [self.inp(scale, p)] + extra.get(p, [])
 
-    def run_stage(self, key, variants, scale, programs=None):
-        progs = programs or self.programs
-        combos = [(v, p) for v in variants for p in progs]
-        for v, p in combos:
-            if not os.path.exists(self.build_cmd(v, p)[2]):
-                self.build_once(v, p)
-        for p in progs:                  # outputs must be identical, and are written down
+    def compare_outputs(self, key, variants, scale, progs):
+        """Every build of a program must print the same bytes; they are written down. Nothing is timed here."""
+        for p in progs:
             outs = {}
             for v in variants:
                 path = self.build_cmd(v, p)[2]
@@ -251,6 +249,14 @@ class Bench:
             if first[0] != 0 or any(x != first for x in outs.values()):
                 raise SystemExit(f"outputs differ or fail for {p}: { {v: (c, o[:80]) for v, (c, o) in outs.items()} }")
             self.res["outputs"][f"{key}/{p}"] = first[1]
+
+    def run_stage(self, key, variants, scale, programs=None):
+        progs = programs or self.programs
+        combos = [(v, p) for v in variants for p in progs]
+        for v, p in combos:
+            if not os.path.exists(self.build_cmd(v, p)[2]):
+                self.build_once(v, p)
+        self.compare_outputs(key, variants, scale, progs)
         for v, p in combos:                      # warm-up
             for _ in range(self.a.warmup):
                 timed([self.build_cmd(v, p)[2]] + self.run_args(scale, p), pin=self.pin)
@@ -298,10 +304,10 @@ class Bench:
             p = subprocess.Popen(["taskset", "-c", cpus, "cargo-rattle", "prove"], cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             out = p.communicate()[0]
             wall = time.perf_counter() - t0
-            ru = resource.getrusage(resource.RUSAGE_CHILDREN)
             m = re.search(r"Proved `[^`]*` \((\d+) steps?, ([\d.]+)s\)", out)
-            return {"wall": wall, "status": p.returncode, "proved": bool(m), "step_seconds": float(m.group(2)) if m else 0.0,
-                    "tail": "" if m else out[-300:]}
+            if not m or p.returncode != 0:      # a refused proof is a failure like a failed build, not a time
+                raise SystemExit(f"proof refused: {name} on {ncpu} processors (exit {p.returncode}); the end of the output:\n{out[-600:]}")
+            return {"wall": wall, "status": p.returncode, "proved": True, "step_seconds": float(m.group(2))}
         for ncpu in counts:                            # one untimed run per processor count, which also fills the caches
             once(subjects[0][0], ncpu)
         samples = {f"{n}@{c}cpu": [] for n, c in combos}
