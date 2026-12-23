@@ -4,14 +4,21 @@
 // `END gcm/src/gcm.rt`; gcm.rs's test `proved::text_is_that_of_gcm_rt` checks that. Change both together.
 
 use core::marker::Model;
+use crate::ghash::ghash_of;
+use aead::aead::Error;
+use aead::ct;
 
 /// Bytes in the nonce.
 pub const NONCE_LEN: usize = 12;
 /// Bytes in the tag that `seal` appends.
 pub const TAG_LEN: usize = 16;
+/// The longest message in bytes: 2^36 - 32 (SP 800-38D section 5.2.1.1).
+pub const MAX_PLAINTEXT: u64 = (1 << 36) - 32;
+/// The longest additional data in bytes: below 2^64 bits.
+pub const MAX_AAD: u64 = (1 << 61) - 1;
 
 /// A block cipher of 16-byte blocks, as `Gcm` needs it. `key` is the key that its blocks are encrypted under.
-pub trait BlockCipher {
+trait BlockCipher {
     ghost key: { Self → List ℕ };
 
     /// One block.
@@ -43,6 +50,7 @@ impl<C: BlockCipher> Model for Gcm<C> {
 }
 
 impl<C: BlockCipher> Gcm<C> {
+    #[total]
     fn new(aes: C) -> Gcm<C>
         ensures { result C-BlockCipher.key ≡ (C-BlockCipher.key aes, specs.hash_key (C-BlockCipher.key aes)) }
     {
@@ -51,6 +59,7 @@ impl<C: BlockCipher> Gcm<C> {
     }
 
     /// XORs the keystream `E(nonce || 2), E(nonce || 3), ...` into `data`, 4 blocks at a time.
+    #[total]
     fn apply_keystream(&self, nonce: &[u8; NONCE_LEN], data: &mut [u8])
         requires { length data.old ≤ 2 ^ 36 - 32 }
         ensures { data.new ≡ specs.gctr ((self.now C-BlockCipher.key).0) nonce.now 2 data.old }
@@ -69,9 +78,108 @@ impl<C: BlockCipher> Gcm<C> {
             i += 64;
         }
     }
+
+    /// The tag over the additional data and the ciphertext (section 7.1).
+    #[total]
+    fn tag(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_LEN]
+        requires {
+            (length aad.now < 2 ^ 61) × (length ciphertext.now < 2 ^ 61)
+                × ((self.now C-BlockCipher.key).1 ≡ specs.hash_key ((self.now C-BlockCipher.key).0))
+        }
+        ensures { result ≡ specs.gcm_tag ((self.now C-BlockCipher.key).0) nonce.now aad.now ciphertext.now }
+    {
+        let mut tag = ghash_of(&self.h, aad, ciphertext);
+        let j0 = counter_block(nonce, 1);
+        let mask = self.aes.encrypt_block(&j0);
+        let mut j = 0usize;
+        while j < 16 {
+            tag[j] ^= mask[j];
+            j += 1;
+        }
+        tag
+    }
+
+    #[total]
+    fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error>
+        ensures long_text { specs.max_plaintext < text → specs.is_ok result ≡ false }
+        ensures long_aad { specs.max_aad < length aad.now → specs.is_ok result ≡ false }
+        ensures fine { text ≤ specs.max_plaintext → length aad.now ≤ specs.max_aad → specs.is_ok result ≡ true }
+    {
+        if text > MAX_PLAINTEXT || aad.len() as u64 > MAX_AAD {
+            return Err(Error::TooLong);
+        }
+        Ok(())
+    }
+
+    /// Encrypts the message in `buf` and appends the tag: `buf` becomes `ciphertext || tag`, 16 bytes longer.
+    /// On an error `buf` is not changed.
+    #[total]
+    fn seal_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error>
+        requires {
+            (specs.key_ok ((self.now C-BlockCipher.key).0) ≡ true)
+                × ((self.now C-BlockCipher.key).1 ≡ specs.hash_key ((self.now C-BlockCipher.key).0))
+        }
+        ensures refused_text { specs.max_plaintext < length buf.old → (specs.is_ok result ≡ false) × (buf.new ≡ buf.old) }
+        ensures refused_aad { specs.max_aad < length aad.now → (specs.is_ok result ≡ false) × (buf.new ≡ buf.old) }
+        ensures sealed {
+            length buf.old ≤ specs.max_plaintext → length aad.now ≤ specs.max_aad →
+                (specs.is_ok result ≡ true)
+                    × (buf.new ≡ specs.gcm_seal ((self.now C-BlockCipher.key).0) nonce.now aad.now buf.old)
+        }
+    {
+        match Self::check_lengths(aad, buf.len() as u64) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+        self.apply_keystream(nonce, buf.as_mut_slice());
+        let t = self.tag(nonce, aad, buf.as_slice());
+        buf.extend_from_slice(&t);
+        Ok(())
+    }
+
+    /// Checks the tag of the `ciphertext || tag` in `buf`; only if it is right, decrypts, removes the tag and
+    /// leaves the plaintext in `buf`. On any error `buf` is exactly as it was: nothing is decrypted before the tag
+    /// has been compared.
+    fn open_in_place(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], buf: &mut Vec<u8>) -> Result<(), Error>
+        requires {
+            (specs.key_ok ((self.now C-BlockCipher.key).0) ≡ true)
+                × ((self.now C-BlockCipher.key).1 ≡ specs.hash_key ((self.now C-BlockCipher.key).0))
+        }
+        ensures failed {
+            specs.gcm_open ((self.now C-BlockCipher.key).0) nonce.now aad.now buf.old ≡ None →
+                (specs.is_ok result ≡ false) × (buf.new ≡ buf.old)
+        }
+        ensures opened {
+            (p : List ℕ) → length buf.old ≤ specs.max_plaintext + 16 → length aad.now ≤ specs.max_aad →
+                specs.gcm_open ((self.now C-BlockCipher.key).0) nonce.now aad.now buf.old ≡ Some p →
+                    (specs.is_ok result ≡ true) × (buf.new ≡ p)
+        }
+        ensures refused {
+            (specs.max_aad < length aad.now) ⊎ (specs.max_plaintext + 16 < length buf.old) →
+                (specs.is_ok result ≡ false) × (buf.new ≡ buf.old)
+        }
+    {
+        let text_len = match buf.len().checked_sub(TAG_LEN) {
+            Some(n) => n,
+            None => return Err(Error::TooShort),
+        };
+        match Self::check_lengths(aad, text_len as u64) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+        let (ciphertext, given) = buf.as_slice().split_at(text_len);
+        let expected = self.tag(nonce, aad, ciphertext);
+        if !ct::eq(&expected, given) {
+            return Err(Error::Forged);
+        }
+        buf.truncate(text_len);
+        self.apply_keystream(nonce, buf.as_mut_slice());
+        Ok(())
+    }
 }
 
 /// The counter block of the nonce and a counter: `nonce || counter`, the counter as 4 big-endian bytes.
+#[total]
 fn counter_block(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 16]
     ensures { result ≡ specs.counter_block nonce.now counter }
 {
@@ -82,6 +190,7 @@ fn counter_block(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 16]
 }
 
 /// The counter blocks of four counters in a row, which wrap at 2^32 (`inc32`, section 6.2).
+#[total]
 fn counter_blocks(nonce: &[u8; NONCE_LEN], counter: u32) -> [u8; 64]
     ensures {
         result ≡ specs.counter_block nonce.now counter ++ specs.counter_block nonce.now (counter + 1)
