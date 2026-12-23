@@ -63,7 +63,8 @@ class OurOwnPlaces(unittest.TestCase):
         a name like `you`: not a host that someone else could hand out."""
         text = (TOOL / "cargo-rattle").read_text(encoding="utf-8")
         hosts = set(re.findall(r"https://([A-Za-z0-9.-]+)", text))
-        allowed = {"github.com", "raw.githubusercontent.com", "example.org", "index.example.org"}
+        allowed = {"github.com", "raw.githubusercontent.com", "example.org", "index.example.org",
+                   "rattle-foundation.github.io"}  # the last is the project's own site
         self.assertEqual({h for h in hosts if h not in allowed and "." in h}, set(), hosts)
 
 

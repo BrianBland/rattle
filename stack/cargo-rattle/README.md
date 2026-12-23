@@ -29,7 +29,7 @@ $ cargo rattle publish [FOLDER] # check a package against the index's rules; pri
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
 $ cargo rattle uninstall NAME      # remove a program that install put there
-$ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep several compilers, choose one
+$ cargo rattle toolchain install|update|link|list|default|show|which|uninstall   # keep several compilers, choose one
 ```
 
 Short names for commands, and other indexes than the public one, go in
@@ -1095,15 +1095,21 @@ Differences from `cargo install`, each deliberate:
 ## Toolchains
 
 `cargo rattle toolchain` keeps several compilers and chooses one, as rustup does. A toolchain is
-a compiler package: a folder with `rattle` and `std/`, the one that `--compiler` names. **No
-compiler is published yet**, so you link one that you built, or install an archive that someone
-gives you with its sha256.
+a compiler package: a folder with `rattle` and `std/`, the one that `--compiler` names. You
+install a published version by its name, or an archive that someone gives you with its sha256,
+or you link a folder that you built.
 
 ```console
+$ cargo rattle toolchain list --available                         # what is published
+0.1.0-preview.2  2026-12-23  preview  latest
+0.1.0-preview.1  2026-12-22  preview
+$ cargo rattle toolchain install 0.1.0-preview.2                  # or v0.1.0-preview.2, or latest
+$ cargo rattle toolchain update                                   # the newest, and the default
 $ cargo rattle toolchain link dev /work/compiler                  # a folder; it stays where it is
 $ cargo rattle toolchain install a1 a1.tar.gz --sha256 988fe8...  # a file or an https:// URL
 $ cargo rattle toolchain list
-a1 (default)
+0.1.0-preview.2 (default)
+a1
 dev -> /work/compiler
 $ cargo rattle +dev bench                                         # for one command
 $ cargo rattle toolchain default dev
@@ -1127,19 +1133,36 @@ sha256 = "988fe8..."                    # optional
   `bench` and `fuzz`. With nothing chosen, `build`, `run` and `check` look on `PATH` and in the
   folders of a downloaded package, as before. A Bazel build does not use it: it uses the
   compiler that its module names.
-- **`install` with no name** installs what the file pins. It is the only command that downloads,
-  so entering a folder with a pin fetches nothing. With a `sha256` in the file, a toolchain of
-  that name from another archive, or a linked one, is refused.
-- **What is checked.** The sha256 first. Then the archive (`.tar.gz`, `.tar.xz` or `.tar.bz2`,
-  with or without one top folder) may hold only files and folders, at paths inside it, each once.
-  The toolchain appears whole or not at all, and `--force` keeps the old one if the new one is
-  refused. The `._NAME` entries that the `tar` of macOS adds are left out.
-- **The sha256 says that you have the archive that was meant, not that it is good.** A compiler
-  runs with your rights: install one only from people you trust.
-- **Where.** `~/.rattle/toolchains/NAME`, and the default in `~/.rattle/settings.toml`.
-- **Not there:** `stable` and other published versions, `update`, targets, components,
-  `override set` (use the file) and `run` (use `which`). `link` makes a symbolic link, which
-  Windows allows only in developer mode or to an administrator.
+- **`install` with no name** installs what the file pins: its `url` and `sha256`, or, for a
+  channel that is a published version such as `0.1.0-preview.2`, that version. `install`,
+  `update` and `list --available` are the only commands that download, so entering a folder
+  with a pin fetches nothing; a pinned version that is missing says the command to run. With a
+  `sha256` in the file, a toolchain of that name from another archive, or a linked one, is
+  refused.
+- **Published versions.** `install VERSION` reads the list of releases, takes the file for this
+  system and processor (Linux or Windows, x86-64), and says what exists instead where there is
+  none, as on a Mac or on ARM64. A version that is installed is not downloaded again and needs
+  no network. `latest` is the newest version; `update` installs it if it is missing and makes it
+  the default, and keeps the older ones until you `uninstall` them. The free disk is checked
+  first: the download plus what it unpacks to, about 3.8 GB for the Linux package.
+- **What is checked.** The size and the sha256 of a download first, before anything is unpacked.
+  Then the archive (`.tar.gz`, `.tar.xz`, `.tar.bz2` or `.zip`, with or without one top folder)
+  may hold only files and folders, at paths inside it, each once. A symbolic link to a file of the
+  archive (the package has `std/NAME.rts -> NAME.rto`) is written as a copy, and any other link is
+  refused. The toolchain appears whole or not at all: a download that stops, or a run that is
+  killed, leaves nothing that counts, and two runs at the same time end with one whole toolchain.
+  `--force` keeps the old one if the new one is refused. The `._NAME` entries that the `tar` of macOS adds are left out.
+- **Trust.** The list of releases comes over HTTPS from the project's site, and the files from
+  GitHub with a `SHA256SUMS`; a file is used only if both give the same sha256, which protects
+  you from a damaged, cut or swapped download and from one of the two places being wrong. Nothing
+  is signed, so it does not protect you from someone who controls both places or the project's
+  accounts, and a compiler runs with your rights: install one only from people you trust.
+- **Where.** `~/.rattle/toolchains/NAME`, and the default in `~/.rattle/settings.toml`. The
+  install scripts of the project's site use `~/.rattle/versions` and `~/.rattle/current` in the
+  same folder, so both ways can be used side by side; each removes only its own.
+- **Not there:** targets, components, `override set` (use the file) and `run` (use `which`).
+  `link` makes a symbolic link, which Windows allows only in developer mode or to an
+  administrator.
 
 ## Fuzzing
 
@@ -1248,6 +1271,10 @@ and blocks nothing else; the network is blocked.
 
 `tests/test_toolchain.py` covers `toolchain`: the archives that are refused and that nothing is left of them, `--force`,
 the order of the choice, the pin and its sha256, and links. Its compilers are stand-ins, and its downloads a fake.
+
+`tests/test_toolchain_published.py` covers installing by version, `update` and `list --available` against a web server on this
+computer that plays the site and GitHub: a wrong checksum or size, a download that stops, an archive with `../` or a link, an
+unknown version, no network, a second run after an interrupted one, and two runs at the same time. Its archives are a few bytes.
 
 `tests/test_fuzz.py` covers `fuzz`: each mutator, the shrinking and the loop as pure functions with fixed seeds, the
 running against a stand-in compiler (a crash, a signal, a hang, `--seed`, the corpus, `tmin`, each refusal); with
