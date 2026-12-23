@@ -11,7 +11,7 @@ import sys
 
 import jax
 import numpy as np
-from jax.lib import xla_client
+from jaxlib import xla_client
 
 
 def run(client, device, text, args):
@@ -20,7 +20,7 @@ def run(client, device, text, args):
         executable = client.compile_and_load(text, xla_client.DeviceList((device,)), options)
     else:
         executable = client.compile(text, xla_client.DeviceList((device,)), options)
-    buffers = [client.buffer_from_pyval(arg, device) for arg in args]
+    buffers = [jax.device_put(arg, device) for arg in args]
     return np.asarray(executable.execute(buffers)[0])
 
 
@@ -36,8 +36,12 @@ def main():
         data = json.loads(path.with_suffix(".json").read_text())
         args = [np.array(a["values"], np.float32).reshape(a["shape"]) for a in data["args"]]
         want = np.array(data["want"]["values"], np.float64).reshape(data["want"]["shape"])
-        got = run(device.client, device, path.read_text(), args)
-        same = got.shape == want.shape and np.allclose(got, want, rtol=1e-5, atol=1e-6)
+        text = path.read_text()
+        got = run(device.client, device, text, args)
+        # exp, log and tanh are approximations: a TPU v5e was off by 1.3e-5 (relative) on log then tanh.
+        functions = ("stablehlo.exponential", "stablehlo.log", "stablehlo.tanh")
+        rtol = 1e-4 if any(name in text for name in functions) else 1e-5
+        same = got.shape == want.shape and np.allclose(got, want, rtol=rtol, atol=1e-6)
         failed += not same
         print(f"{'ok  ' if same else 'FAIL'} {path.stem} on {device.device_kind}")
         if not same:

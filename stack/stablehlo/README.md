@@ -40,9 +40,9 @@ python stack/stablehlo/run.py /tmp/cases cpu   # or: tpu
   `dot_error_bound_with_underflow` when operands or products may underflow
   (`gamma_n * sum_abs_products + 2 * n * eta`). Also, `precision = DEFAULT` on
   a TPU may round `f32` inputs to `bf16`, which invalidates `u = 2^-24`.
-- Emitted MLIR text has not yet been validated against OpenXLA's
-  `stablehlo-translate` / `stablehlo-opt` / XLA compiler or executed on Google
-  TPU or AWS Trainium hardware.
+- The six modules of `src/main.rs` were compiled and run through JAX 0.11.2 on a Google TPU v5e (Colab), and
+  agree with the evaluator: within `1e-5` (relative), or `1e-4` where `exp`, `log` or `tanh` is used. Other
+  modules and types (`f16`, `bf16`, `i32`) have not been run, and nothing has run on AWS Trainium.
 - Nothing here is proved (level A1 at best, once connected to a compiler
   backend and formal model).
 
