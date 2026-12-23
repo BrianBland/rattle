@@ -29,6 +29,7 @@ $ cargo rattle publish [FOLDER] # check a package against the index's rules; pri
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
 $ cargo rattle uninstall NAME      # remove a program that install put there
+$ cargo rattle doctor              # check that the system is ready to build and prove
 $ cargo rattle toolchain install|link|list|default|show|which|uninstall   # keep several compilers, choose one
 ```
 
