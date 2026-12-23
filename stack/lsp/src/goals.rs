@@ -1,0 +1,385 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Open proof goals. A command that the editor's settings give, such as
+//! `cargo rattle prove --message-format json`, runs when a file is saved, one at
+//! a time, and it can be stopped. What it prints on standard output is read as
+//! the lines that `stack/cargo-rattle/PROVE-JSON.md` describes.
+
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use json::Value;
+
+use crate::shadow::Shadow;
+use crate::place::units;
+
+/// The version of the lines that this reads. A line of another one is not read.
+const VERSION: f64 = 1.0;
+
+/// The most of a run's output that is read: a report, and the end of what it said on standard error.
+const MAX_REPORT: u64 = 8 << 20;
+const MAX_SAID: u64 = 8 << 10;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    Open,
+    Refused,
+    TimedOut,
+}
+
+impl Status {
+    pub fn words(self) -> &'static str {
+        match self {
+            Status::Open => "open",
+            Status::Refused => "refused",
+            Status::TimedOut => "timed out",
+        }
+    }
+}
+
+/// A text that the compiler says to put into `proofs/`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paste {
+    pub purpose: String,
+    /// As the compiler names it: `proofs/` stands for any file there.
+    pub file: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Goal {
+    pub status: Status,
+    pub declaration: String,
+    pub name: String,
+    pub message: String,
+    pub file: String,
+    /// From 1, and the column in characters from 1.
+    pub line: usize,
+    pub column: usize,
+    pub facts: Vec<(String, String)>,
+    pub notes: Vec<String>,
+    pub paste: Vec<Paste>,
+}
+
+/// An error or warning of a step that is not about a goal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Other {
+    pub is_error: bool,
+    pub message: String,
+    pub place: Option<(String, usize, usize)>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Report {
+    pub goals: Vec<Goal>,
+    pub others: Vec<Other>,
+    /// The `verdict` and `message` of the last line, if the report has one.
+    pub end: Option<(String, Option<String>)>,
+    /// How many lines were not read: not JSON, or of a version or a reason that is not known.
+    pub skipped: usize,
+}
+
+/// Reads what a run printed. A line that is not understood is counted and left out.
+pub fn read(report: &str) -> Report {
+    let mut read = Report::default();
+    for line in report.lines().filter(|line| !line.trim().is_empty()) {
+        let Ok(line) = json::decode(line) else {
+            read.skipped += 1;
+            continue;
+        };
+        if line.get("version").and_then(Value::as_f64) != Some(VERSION) {
+            read.skipped += 1;
+            continue;
+        }
+        match line.get("reason").and_then(Value::as_str) {
+            Some("goal") => match goal(&line) {
+                Some(goal) => read.goals.push(goal),
+                None => read.skipped += 1,
+            },
+            Some("error") => match other(&line) {
+                Some(other) => read.others.push(other),
+                None => read.skipped += 1,
+            },
+            Some("prove-finished") => {
+                let verdict = line.get("verdict").and_then(Value::as_str);
+                let message = line.get("message").and_then(Value::as_str).map(str::to_owned);
+                read.end = verdict.map(|verdict| (verdict.to_owned(), message));
+            }
+            _ => read.skipped += 1,
+        }
+    }
+    read
+}
+
+fn text(line: &Value, name: &str) -> Option<String> {
+    line.get(name).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn number(line: &Value, name: &str) -> Option<usize> {
+    line.get(name).and_then(Value::as_f64).filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| n as usize)
+}
+
+fn list(line: &Value, name: &str) -> Vec<Value> {
+    match line.get(name) {
+        Some(Value::Array(all)) => all.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn goal(line: &Value) -> Option<Goal> {
+    let status = match line.get("status").and_then(Value::as_str)? {
+        "open" => Status::Open,
+        "refused" => Status::Refused,
+        "timed_out" => Status::TimedOut,
+        _ => return None,
+    };
+    let facts = list(line, "facts").iter().filter_map(|fact| Some((text(fact, "name")?, text(fact, "text")?))).collect();
+    let notes = list(line, "notes").iter().filter_map(|note| note.as_str().map(str::to_owned)).collect();
+    let paste = list(line, "paste")
+        .iter()
+        .filter_map(|paste| Some(Paste { purpose: text(paste, "purpose")?, file: text(paste, "file")?, text: text(paste, "text")? }))
+        .collect();
+    Some(Goal {
+        status,
+        declaration: text(line, "declaration")?,
+        name: text(line, "name")?,
+        message: text(line, "message")?,
+        file: text(line, "file")?,
+        line: number(line, "line")?,
+        column: number(line, "column")?,
+        facts,
+        notes,
+        paste,
+    })
+}
+
+fn other(line: &Value) -> Option<Other> {
+    let place = match (text(line, "file"), number(line, "line"), number(line, "column")) {
+        (Some(file), Some(line), Some(column)) => Some((file, line, column)),
+        _ => None,
+    };
+    Some(Other { is_error: line.get("severity").and_then(Value::as_str) != Some("warning"), message: text(line, "message")?, place })
+}
+
+/// A text for hover: the goal, what may be used for it, and what the compiler said under it.
+pub fn hover(goal: &Goal) -> String {
+    let fence = "`".repeat(3.max(longest_run(&goal.message) + 1));
+    let mut text = format!("Goal `{}` of `{}` is {}.\n\n{fence}\n{}\n{fence}", goal.name, goal.declaration, goal.status.words(), goal.message);
+    if !goal.facts.is_empty() {
+        text.push_str("\n\nWhat may be used:\n");
+        for (name, claim) in &goal.facts {
+            text.push_str(&format!("\n- `{name}` : {}", one_line(claim)));
+        }
+    }
+    if !goal.notes.is_empty() {
+        text.push_str(&format!("\n\n{}", goal.notes.join("\n\n")));
+    }
+    text
+}
+
+/// A claim on one line, in backticks that its own do not end.
+fn one_line(claim: &str) -> String {
+    let flat = claim.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fence = "`".repeat(longest_run(&flat) + 1);
+    format!("{fence} {flat} {fence}")
+}
+
+/// The most backticks in a row.
+fn longest_run(text: &str) -> usize {
+    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
+/// Where a text goes into a file: before this column of this line, in UTF-16 units.
+#[derive(Debug, PartialEq)]
+pub struct Insert {
+    pub line: usize,
+    pub column: usize,
+    pub text: String,
+}
+
+/// What puts an answer that the compiler printed into the text of `proofs/Lib.antt`, or `None` if it has the
+/// answer already. A file with a `mod` line has the compiler's own two lines: they are left out, the imports go
+/// after the `mod` line, and the rest goes to the end. A file with none (one that only has the line for the
+/// default tactic) gets the two lines and the imports at its start, which is where the compiler wants them.
+pub fn answer(existing: Option<&str>, paste: &str) -> Option<Vec<Insert>> {
+    let paste = if paste.ends_with('\n') { paste.to_owned() } else { format!("{paste}\n") };
+    let Some(existing) = existing.filter(|text| !text.trim().is_empty()) else {
+        return Some(vec![Insert { line: 0, column: 0, text: paste }]);
+    };
+    let name = paste.lines().find_map(|line| line.strip_prefix("pub ")?.split_whitespace().next());
+    if let Some(name) = name
+        && existing.lines().any(|line| line.strip_prefix("pub ").and_then(|rest| rest.split_whitespace().next()) == Some(name))
+    {
+        return None;
+    }
+    let is_header = |line: &str| line.starts_with("from RattleGenerated.Prelude use ThisTarget") || (line.starts_with("mod ") && line.trim_end().ends_with("where"));
+    let (mut imports, mut body) = (String::new(), String::new());
+    let header = existing.lines().position(|line| line.starts_with("mod ") && line.trim_end().ends_with("where"));
+    for line in paste.lines().filter(|line| !is_header(line)) {
+        let is_import = line.starts_with("from ") || line.starts_with("use ");
+        if is_import {
+            if !existing.lines().any(|have| have.trim() == line.trim()) {
+                imports.push_str(&format!("{line}\n"));
+            }
+        } else {
+            body.push_str(&format!("{line}\n"));
+        }
+    }
+    let mut inserts = Vec::new();
+    if let Some(header) = header {
+        if !imports.is_empty() {
+            inserts.push(Insert { line: header + 1, column: 0, text: imports });
+        }
+    } else {
+        let start: String = paste.lines().filter(|line| is_header(line)).map(|line| format!("{line}\n")).collect();
+        inserts.push(Insert { line: 0, column: 0, text: format!("{start}{imports}") });
+    }
+    if !body.trim().is_empty() {
+        let lines: Vec<&str> = existing.split('\n').collect();
+        // After the last line break there is the empty rest of the file, or the last line without a break.
+        let (line, last) = (lines.len() - 1, lines[lines.len() - 1].trim_end_matches('\r'));
+        let before = if last.is_empty() { "\n" } else { "\n\n" };
+        inserts.push(Insert { line, column: units(last), text: format!("{before}{body}") });
+    }
+    Some(inserts)
+}
+
+/// A program that is stopped, with whatever it started, when this is dropped.
+struct Program(Child);
+
+impl Program {
+    fn stop(&mut self) {
+        stop_group(&mut self.0);
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// The command is started as the first of a group of its own, and `cargo rattle prove` starts the compiler:
+/// both have to end, and only the group can say so with no more than the standard library.
+#[cfg(unix)]
+fn stop_group(child: &mut Child) {
+    let _ = Command::new("kill").args(["-KILL", "--"]).arg(format!("-{}", child.id())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+#[cfg(not(unix))]
+fn stop_group(_: &mut Child) {}
+
+#[cfg(unix)]
+fn in_own_group(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(not(unix))]
+fn in_own_group(_: &mut Command) {}
+
+/// A run that ended, with what it printed.
+pub struct Ended {
+    pub report: String,
+    /// The end of what it said on standard error.
+    pub said: String,
+    pub took: Duration,
+}
+
+struct Running {
+    program: Program,
+    scratch: Shadow,
+    began: Instant,
+}
+
+pub struct Goals {
+    command: Vec<String>,
+    /// Whether a file was saved since the last start.
+    wanted: bool,
+    running: Option<Running>,
+}
+
+impl Goals {
+    pub fn new(command: Vec<String>) -> Goals {
+        Goals { command, wanted: false, running: None }
+    }
+
+    pub fn is_set(&self) -> bool {
+        !self.command.is_empty()
+    }
+
+    pub fn is_idle(&self) -> bool {
+        !self.wanted && self.running.is_none()
+    }
+
+    /// Asks for a run, and stops the one that runs, since its files are old.
+    pub fn save(&mut self) {
+        if self.is_set() {
+            self.running = None;
+            self.wanted = true;
+        }
+    }
+
+    /// Stops the run and the wish for one. Whether there was a run.
+    pub fn stop(&mut self) -> bool {
+        self.wanted = false;
+        self.running.take().is_some()
+    }
+
+    /// Starts the run that was asked for, if none runs.
+    pub fn start(&mut self, root: &Path) -> io::Result<()> {
+        if !self.wanted || self.running.is_some() {
+            return Ok(());
+        }
+        self.wanted = false;
+        let scratch = Shadow::bare()?;
+        let (words, out, said) = (&self.command, File::create(scratch.file("out"))?, File::create(scratch.file("said"))?);
+        let Some((program, arguments)) = words.split_first() else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the command for goals is empty"));
+        };
+        // A name alone is looked for on PATH; a relative path starts at the workspace.
+        let program: PathBuf = if program.contains('/') { root.join(program) } else { PathBuf::from(program) };
+        let mut command = Command::new(program);
+        command.args(arguments).current_dir(root).stdin(Stdio::null()).stdout(out).stderr(said);
+        in_own_group(&mut command);
+        let program = Program(command.spawn()?);
+        self.running = Some(Running { program, scratch, began: Instant::now() });
+        Ok(())
+    }
+
+    /// The run that ended, once.
+    pub fn end(&mut self) -> io::Result<Option<Ended>> {
+        let Some(running) = &mut self.running else {
+            return Ok(None);
+        };
+        if let Ok(None) = running.program.0.try_wait() {
+            return Ok(None);
+        }
+        let Some(Running { scratch, began, .. }) = self.running.take() else {
+            return Ok(None);
+        };
+        let report = text_of(&scratch.file("out"), MAX_REPORT, false)?;
+        let said = text_of(&scratch.file("said"), MAX_SAID, true)?;
+        Ok(Some(Ended { report, said, took: began.elapsed() }))
+    }
+}
+
+/// A file as text, with what is beyond `most` bytes left out: its end if `end`, its start if not.
+fn text_of(path: &Path, most: u64, end: bool) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    let mut file = File::open(path)?;
+    if end {
+        let length = fs::metadata(path)?.len();
+        if length > most {
+            io::Seek::seek(&mut file, io::SeekFrom::Start(length - most))?;
+        }
+    }
+    file.take(most).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}

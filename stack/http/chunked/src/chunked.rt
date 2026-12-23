@@ -1,0 +1,220 @@
+#![dialect(Rust)]
+
+//! The decoder of a chunked body: `feed` does what reading one byte at a time does, however the bytes arrive.
+//! `specs/` says what a byte does, and `proofs/` shows it.
+
+/// Longest chunk size line: digits, extension and CRLF.
+pub const MAX_CHUNK_LINE: usize = 1024;
+/// Longest trailer section, in bytes.
+pub const MAX_TRAILER_BYTES: usize = 8 * 1024;
+/// Most trailer fields.
+pub const MAX_TRAILERS: usize = 32;
+/// Most bytes that the size lines may have beyond what their chunks account
+/// for: 16 for each chunk, and two for each byte of data.
+pub const MAX_EXCESS: usize = 16 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The most data bytes, all chunks together.
+    pub max_body: usize,
+    /// The most bytes in one chunk size line.
+    pub max_line: usize,
+    /// The most bytes in the trailer section.
+    pub max_trailer_bytes: usize,
+    /// The most fields in the trailer section.
+    pub max_trailers: usize,
+}
+
+impl Limits {
+    /// This crate's limits for a line and the trailers, with a body limit of the caller's.
+    #[total]
+    pub fn new(max_body: usize) -> Limits
+        ensures { result ≡ record { max_body = max_body; max_line = 1024; max_trailer_bytes = 8192; max_trailers = 32 } }
+    {
+        Limits { max_body, max_line: MAX_CHUNK_LINE, max_trailer_bytes: MAX_TRAILER_BYTES, max_trailers: MAX_TRAILERS }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// Not a chunked body; answer 400.
+    Malformed,
+    /// The data would pass `max_body`; answer 413.
+    BodyTooLarge,
+    /// A size line or the trailers are past their limits; answer 431.
+    LineTooLong,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Hexadecimal digits of a chunk size.
+    Size,
+    /// Blanks after the size, before `;` or CR.
+    Blanks,
+    /// A chunk extension, which is read and dropped.
+    Extension,
+    SizeLf,
+    /// This many data bytes are still to come.
+    Data(usize),
+    DataCr,
+    DataLf,
+    /// The start of a trailer line: a field name, or CR when the section ends.
+    TrailerStart,
+    TrailerName,
+    TrailerValue,
+    TrailerLf,
+    EndLf,
+    Done,
+}
+
+pub struct Decoder {
+    state: State,
+    size: usize,
+    digits: usize,
+    /// Bytes of the size line being read.
+    line: usize,
+    /// See `MAX_EXCESS`.
+    excess: usize,
+    trailer_bytes: usize,
+    trailers: usize,
+    limits: Limits,
+    body: Vec<u8>,
+}
+
+impl Decoder {
+    #[total]
+    pub fn new(limits: Limits) -> Decoder
+        ensures { result ≡ specs.start limits }
+    {
+        Decoder { state: State::Size, size: 0, digits: 0, line: 0, excess: 0, trailer_bytes: 0, trailers: 0, limits, body: Vec::new() }
+    }
+
+    /// Whether the last chunk and the trailer section have been read.
+    #[total]
+    pub fn is_done(&self) -> bool
+        ensures { result ≡ specs.is_done self.now.state }
+    {
+        matches!(self.state, State::Done)
+    }
+
+    /// The data read so far; all of it once `is_done`.
+    #[total]
+    pub fn body(&self) -> &[u8]
+        ensures { result.now ≡ self.now.body }
+    {
+        &self.body
+    }
+
+    #[total]
+    pub fn into_body(self) -> Vec<u8>
+        ensures { result ≡ self.body }
+    {
+        self.body
+    }
+
+    /// Takes bytes from the start of `input` and returns how many it took:
+    /// all of them, or up to the end of the body, after which `is_done`.
+    /// Stop at the first error. Discard the decoder before reading another message.
+    #[total]
+    pub fn feed(&mut self, input: &[u8]) -> Result<usize, Error>
+        requires countable { specs.Countable (2 ^ usize_bits) self.old.limits }
+        requires within { specs.WithinLimits self.old }
+        ensures value { specs.Feeds (specs.run self.old input.now) result self.new }
+        ensures body { length self.new.body ≤ self.old.limits.max_body }
+        ensures again { (n : ℕ) → result ≡ Ok n → specs.WithinLimits self.new × self.new.limits ≡ self.old.limits }
+    {
+        let mut i = 0;
+        while i < input.len() && !self.is_done() {
+            if let State::Data(left) = self.state {
+                let n = left.min(input.len() - i);
+                self.body.extend_from_slice(&input[i..i + n]);
+                i += n;
+                self.state = if n == left { State::DataCr } else { State::Data(left - n) };
+            } else {
+                self.step(input[i])?;
+                i += 1;
+            }
+        }
+        Ok(i)
+    }
+
+    #[total]
+    fn step(&mut self, b: u8) -> Result<(), Error>
+        requires countable { specs.Countable (2 ^ usize_bits) self.old.limits }
+        requires within { specs.WithinLimits self.old }
+        ensures value { specs.Steps (specs.frame self.old b) result self.new }
+        ensures body { self.new.body ≡ self.old.body }
+    {
+        let in_trailers = matches!(self.state, State::TrailerStart | State::TrailerName | State::TrailerValue | State::TrailerLf | State::EndLf);
+        if in_trailers {
+            self.trailer_bytes += 1;
+            if self.trailer_bytes > self.limits.max_trailer_bytes {
+                return Err(Error::LineTooLong);
+            }
+        } else {
+            self.line += 1;
+            if self.line > self.limits.max_line {
+                return Err(Error::LineTooLong);
+            }
+        }
+        let control = (b < b' ' && b != b'\t') || b == 0x7f;
+        self.state = match (self.state, b) {
+            (State::Size, _) if b.is_ascii_hexdigit() => {
+                let digit = (b as char).to_digit(16).unwrap_or(0) as usize;
+                // Past what a usize holds is past any limit.
+                self.size = self.size.checked_mul(16).and_then(|s| s.checked_add(digit)).ok_or(Error::BodyTooLarge)?;
+                if self.size > self.limits.max_body - self.body.len() {
+                    return Err(Error::BodyTooLarge);
+                }
+                self.digits += 1;
+                State::Size
+            }
+            (State::Size | State::Blanks, b' ' | b'\t') if self.digits > 0 => State::Blanks,
+            (State::Size | State::Blanks, b';') if self.digits > 0 => State::Extension,
+            (State::Size | State::Blanks | State::Extension, b'\r') if self.digits > 0 => State::SizeLf,
+            (State::Extension, _) if !control => State::Extension,
+            (State::SizeLf, b'\n') if self.size > 0 => {
+                // Else a body of 1 MiB, a byte in each chunk and 1 KiB in each
+                // size line, would have us read 1 GiB (in Go, CVE-2023-39326).
+                let fair = self.size.saturating_mul(2).saturating_add(16);
+                self.excess = (self.excess + self.line).saturating_sub(fair);
+                if self.excess > MAX_EXCESS {
+                    return Err(Error::LineTooLong);
+                }
+                self.line = 0;
+                State::Data(self.size)
+            }
+            (State::SizeLf, b'\n') => State::TrailerStart,
+            (State::DataCr, b'\r') => State::DataLf,
+            (State::DataLf, b'\n') => {
+                (self.size, self.digits, self.line) = (0, 0, 0);
+                State::Size
+            }
+            (State::TrailerStart, b'\r') => State::EndLf,
+            (State::TrailerStart, _) if is_token_byte(b) => {
+                self.trailers += 1;
+                if self.trailers > self.limits.max_trailers {
+                    return Err(Error::LineTooLong);
+                }
+                State::TrailerName
+            }
+            (State::TrailerName, _) if is_token_byte(b) => State::TrailerName,
+            (State::TrailerName, b':') => State::TrailerValue,
+            (State::TrailerValue, b'\r') => State::TrailerLf,
+            (State::TrailerValue, _) if !control => State::TrailerValue,
+            (State::TrailerLf, b'\n') => State::TrailerStart,
+            (State::EndLf, b'\n') => State::Done,
+            _ => return Err(Error::Malformed),
+        };
+        Ok(())
+    }
+}
+
+/// RFC 9110 `token` characters, which field names are made of.
+#[total]
+fn is_token_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_token_byte b }
+{
+    b.is_ascii_alphanumeric()
+        || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+}

@@ -1,5 +1,5 @@
 //! Download functions: an answer of bytes, of any size, sent and read as
-//! it is made. See issue #337.
+//! it is made.
 //!
 //! Owns: the framing of a download and its reader on the client. A body
 //! declared with [`download_fn!`](crate::download_fn) gives a [`Download`]

@@ -5,6 +5,7 @@ use crate::{fallible, handle, parse_more, run, serve, Call, Failure, Handler, Li
 use http::request::{parse, Parsed, Refused, MAX_HEAD};
 use http::response::Response;
 use http::router::Router;
+use std::cell::RefCell;
 use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -494,6 +495,13 @@ fn a_head_that_arrives_in_pieces_is_looked_at_once() {
         assert_eq!(seen, cut);
         assert_eq!(parse_more(head, &mut seen), parse(head), "{cut}");
     }
+    // Across successive reads, even one byte at a time, seen never runs ahead.
+    let mut seen = 0;
+    for end in 0..head.len() {
+        assert_eq!(parse_more(&head[..end], &mut seen), Ok(Parsed::Incomplete));
+        assert_eq!(seen, end);
+    }
+    assert_eq!(parse_more(head, &mut seen), parse(head));
     // The part that was looked at is not looked at again: a blank line there is not found.
     let more = [&head[..], b"more"].concat();
     assert_eq!(parse_more(&more, &mut head.len()), Ok(Parsed::Incomplete));
@@ -537,13 +545,17 @@ fn a_chunked_body_reaches_the_handler_decoded_and_the_next_request_is_answered()
     let inner = "3\r\nGET\r\n0\r\n\r\n";
     let out = exchange(&router, format!("{post}{inner}POST /echo/d HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nz").as_bytes());
     assert_eq!((answers(&out), out.contains("c GET"), out.ends_with("d z")), (2, true, true), "{out}");
+    // The same however the bytes are divided.
+    for step in [2, 3, 7, 64] {
+        assert_eq!(exchange_in_steps(&router, format!("{post}{inner}POST /echo/d HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nz").as_bytes(), step), out, "by {step}");
+    }
     // Exactly the limit is accepted, as one chunk or many.
     let half = MAX_BODY / 2;
     let body = "x".repeat(half);
     let big = format!("{post}{half:x}\r\n{body}\r\n{half:x}\r\n{body}\r\n0\r\n\r\n");
     let out = exchange(&router, big.as_bytes());
     assert_eq!((status(&out), out.len() > MAX_BODY), ("200", true));
-    assert_eq!(calls.load(Ordering::SeqCst), 2 + 4 + 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 2 + 4 + 2 * 4 + 2);
 }
 
 #[test]
@@ -585,7 +597,44 @@ fn a_chunked_body_that_is_refused_closes_the_connection_and_never_reaches_a_hand
         let out = exchange(&router, format!("{head}{te}\r\n{cut}").as_bytes());
         assert_eq!(status(&out), "400", "{cut:?}: {out}");
     }
+    // One byte past the limit, in the second chunk, is seen from its size however the bytes arrive.
+    let over = format!("{head}{te}\r\n5\r\nhello\r\n{:x}\r\n{lookalike}", MAX_BODY - 4);
+    for step in [1, 2, 3, 7, 64, usize::MAX] {
+        let out = exchange_in_steps(&router, over.as_bytes(), step);
+        assert_eq!((answers(&out), status(&out)), (1, "413"), "by {step}: {out}");
+        assert!(out.contains("Connection: close\r\n") && out.ends_with("body too large"), "by {step}: {out}");
+    }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_chunked_body_is_refused_or_ends_early_the_same_however_it_arrives() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let router = router(Arc::clone(&calls));
+    let head = "POST /echo/c HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let next = "GET /hi HTTP/1.1\r\nHost: a\r\n\r\n";
+    let trailers = format!("0\r\n{}\r\n", "T: 1\r\n".repeat(33));
+    let refused = [
+        ("5\r\nhelloX\r\n0\r\n\r\n", "400", "bad chunked body"),
+        ("5\r\nhello\r\n0\r\n\n", "400", "bad chunked body"),
+        (trailers.as_str(), "431", "chunk line or trailers too large"),
+    ];
+    let body = "5;x=y\r\nhello\r\n0\r\nT: 1\r\n\r\n";
+    for step in [1, 2, 3, 7, 64, usize::MAX] {
+        // The first error is the answer, and the last one: what follows it is no request.
+        for (bad, want, why) in refused {
+            let out = exchange_in_steps(&router, format!("{head}{bad}{next}").as_bytes(), step);
+            assert_eq!((answers(&out), status(&out)), (1, want), "{bad:?} by {step}: {out}");
+            assert!(out.contains("Connection: close\r\n") && out.ends_with(why), "{bad:?} by {step}: {out}");
+        }
+        // The client stops before the end, wherever that is.
+        for cut in 0..body.len() {
+            let out = exchange_in_steps(&router, format!("{head}{}", &body[..cut]).as_bytes(), step);
+            assert_eq!((answers(&out), status(&out)), (1, "400"), "{cut} by {step}: {out}");
+            assert!(out.ends_with("the body ended early"), "{cut} by {step}: {out}");
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "a handler saw a body that did not end");
 }
 
 #[test]
@@ -1226,6 +1275,35 @@ fn a_client_that_reads_slowly_cannot_hold_a_response_or_a_streamed_piece_past_th
     let mut client = Slow::new(GET_BIG, usize::MAX, 1000, Duration::from_millis(1));
     serve_slow(&mut client, &big(), Duration::from_secs(30)).unwrap();
     assert!(client.output.len() > 40_000);
+}
+
+/// The socket is told what is left of the one deadline, not the whole time again: a call that moved some bytes used
+/// part of it. (So an answer in one piece is one `put`, and the socket gets all that is left.)
+#[test]
+fn the_socket_is_given_only_what_is_left_after_each_piece() {
+    let never = AtomicBool::new(false);
+    let timeout = Duration::from_secs(30);
+    let pause = Duration::from_millis(2);
+    let chunked = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n14\r\nabcdefghijabcdefghij\r\n0\r\n\r\n";
+    let length = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 20\r\n\r\nabcdefghijabcdefghij";
+    for request in [chunked, length] {
+        let (reads, writes) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let (read, write) = (|left| reads.borrow_mut().push(left), |left| writes.borrow_mut().push(left));
+        let mut client = Slow::new(request.as_bytes(), 10, 10, pause);
+        let life = Life { stopping: &never, set_timeout: Some(&read), set_write_timeout: Some(&write), timeout, peer: None, can_switch: false, prior_knowledge: false, reserve: None };
+        let began = Instant::now();
+        run(&mut client, &big(), &life).map(drop).unwrap();
+        let took = began.elapsed();
+        // The ticks of the wait for the first byte come before the request.
+        let reads: Vec<Duration> = reads.into_inner().into_iter().filter(|left| *left > crate::IDLE_TICK).collect();
+        for (what, given) in [("read", reads), ("write", writes.into_inner())] {
+            assert!(given.len() > 5, "{what}: {given:?}");
+            assert!(given[0] <= timeout, "{what}: {given:?}");
+            // Between two calls lies one piece, which took about `pause` (a sleep may end a little early).
+            assert!(given.windows(2).all(|two| two[1] + pause / 2 <= two[0]), "{what}: {given:?}");
+            assert!(given[given.len() - 1] + took >= timeout, "{what}: less than what is left, {given:?}");
+        }
+    }
 }
 
 #[test]

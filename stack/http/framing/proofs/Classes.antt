@@ -1,0 +1,73 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Classes ⦃this_target : ThisTarget⦄ where
+
+from Rattle.framing.specs use
+    BadLength, ChunkedBody, Codings, Counted, Faulty, LengthOf, Malformed, Named, OneChunked, Unsupported, items,
+    transfer_encoding
+from RattleGenerated.Prelude use List, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌, refl, inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The fields have one list of codings.
+pub codings_one : (fields : List (List ℕ × List ℕ)) (a b : List (List ℕ)) → Codings fields a → Codings fields b → a ≡ b
+codings_one [] a b x y = x ∙ sym y
+codings_one (field ∷ fields) a b (inl x) (inl y) =
+    let same : x.1.0 ≡ y.1.0 = codings_one fields x.1.0 y.1.0 x.1.1.1 y.1.1.1 in
+    x.1.1.0 ∙ ap (λ r. items field.1 ++ r) same ∙ sym y.1.1.0
+codings_one (field ∷ fields) a b (inr x) (inr y) = codings_one fields a b x.1 y.1
+codings_one (field ∷ fields) a b (inl x) (inr y) = absurd (y.0 x.0)
+codings_one (field ∷ fields) a b (inr x) (inl y) = absurd (x.0 y.0)
+
+-- One length.
+pub length_one : (fields : List (List ℕ × List ℕ)) (n m : ℕ) → LengthOf fields n → LengthOf fields m → n ≡ m
+length_one fields n m (inl a) (inl b) = a.1 ∙ sym b.1
+length_one fields n m (inl a) (inr b) = absurd (a.0 b.0.0 b.0.1)
+length_one fields n m (inr a) (inl b) = absurd (b.0 a.0.0 a.0.1)
+length_one fields n m (inr a) (inr b) =
+    let one = a.2 a.0.0 a.0.1 in
+    let two = b.2 a.0.0 a.0.1 in
+    sym one.2 ∙ two.2
+
+pub length_not_bad : (fields : List (List ℕ × List ℕ)) (n : ℕ) → LengthOf fields n → BadLength fields → ⊥
+length_not_bad fields n (inl a) (inl bad) = a.0 bad.0 bad.1.0
+length_not_bad fields n (inl a) (inr two) = a.0 two.0 two.4.0
+length_not_bad fields n (inr a) (inl bad) = bad.1.1 n a.1 (a.2 bad.0 bad.1.0)
+length_not_bad fields n (inr a) (inr two) =
+    let one = a.2 two.0 two.4.0 in
+    let other = a.2 two.1 two.4.1 in
+    let first : two.2 ≡ n = sym two.4.2.2 ∙ one.2 in
+    let second : two.3 ≡ n = sym two.4.3.2 ∙ other.2 in
+    two.4.4 (first ∙ sym second)
+
+counted_not_chunked : (fields : List (List ℕ × List ℕ)) (n : ℕ) (http10 : Type 0) → Counted fields n → ChunkedBody fields http10 → ⊥
+counted_not_chunked fields n http10 a b =
+    let same : [] ≡ b.0 = codings_one fields [] b.0 a.0 b.1.0 in
+    let one = b.1.1 in
+    absurd (grind only (same, one.1.0))
+
+pub counted_alone : (fields : List (List ℕ × List ℕ)) (n : ℕ) (http10 : Type 0) → Counted fields n
+    → (ChunkedBody fields http10 → ⊥) × (Malformed fields http10 → ⊥) × (Unsupported fields http10 → ⊥)
+counted_alone fields n http10 a =
+    (counted_not_chunked fields n http10 a,
+     λ bad. elim bad [
+     | inl length ↦ length_not_bad fields n a.1 length.1
+     | inr te ↦ te.1.1 (codings_one fields te.0 [] te.1.0 a.0)
+     ],
+     λ other. other.1.1 (codings_one fields other.0 [] other.1.0 a.0))
+
+pub chunked_alone : (fields : List (List ℕ × List ℕ)) (http10 : Type 0) → ChunkedBody fields http10
+    → (Malformed fields http10 → ⊥) × (Unsupported fields http10 → ⊥)
+chunked_alone fields http10 a =
+    (λ bad. elim bad [
+     | inl length ↦
+        let same : [] ≡ a.0 = codings_one fields [] a.0 length.0 a.1.0 in
+        absurd (grind only (same, a.1.1.1.0))
+     | inr te ↦ a.1.2 (subst (λ c. Faulty fields c http10) (codings_one fields te.0 a.0 te.1.0 a.1.0) te.1.2)
+     ],
+     λ other. other.1.2 (subst (λ c. OneChunked c) (codings_one fields a.0 other.0 a.1.0 other.1.0) a.1.1))
+
+pub malformed_not_unsupported : (fields : List (List ℕ × List ℕ)) (http10 : Type 0)
+    → Malformed fields http10 → Unsupported fields http10 → ⊥
+malformed_not_unsupported fields http10 (inl length) other = other.1.1 (codings_one fields other.0 [] other.1.0 length.0)
+malformed_not_unsupported fields http10 (inr te) other =
+    other.1.3 (subst (λ c. Faulty fields c http10) (codings_one fields te.0 other.0 te.1.0 other.1.0) te.1.2)

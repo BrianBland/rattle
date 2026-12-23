@@ -1,4 +1,4 @@
-//! `runtime`: an async runtime on one thread. See issue #240 (part of #69).
+//! `runtime`: an async runtime on one thread.
 //!
 //! Owns: `executor` (`block_on`, `spawn`, join handles, abort and
 //! `yield_now`), `future` (`join`, `join_all`, `select`, `select_all` and

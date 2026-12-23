@@ -8,8 +8,8 @@
 //! `END aead/src/NAME.rt`, and a test in that file calls [`same_text`]. Change the two together.
 
 /// `rt` without what rustc can't read: its header (comments that start `//!`, and blank lines), the
-/// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, and each
-/// `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
+/// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, each
+/// `impl Model for` block with its doc comment, and each `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
 /// goes back to the line before.
 fn without_clauses(rt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -26,6 +26,14 @@ fn without_clauses(rt: &str) -> Vec<String> {
             depth = braces;
             continue;
         }
+        if text.starts_with("impl Model for ") {
+            while out.last().is_some_and(|l| l.trim_start().starts_with("///")) {
+                out.pop();
+            }
+            depth = braces;
+            after_attribute = true;
+            continue;
+        }
         if text.starts_with("#![dialect(") || text.starts_with("#![targets(") || text.starts_with("ghost {") {
             // The blank line that follows one of these goes with it.
             after_attribute = true;
@@ -39,7 +47,7 @@ fn without_clauses(rt: &str) -> Vec<String> {
             continue;
         }
         after_attribute = false;
-        if line == "{" && !out.is_empty() {
+        if line.trim() == "{" && !out.is_empty() {
             out.last_mut().unwrap().push_str(" {");
             continue;
         }

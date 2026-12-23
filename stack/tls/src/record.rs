@@ -723,6 +723,43 @@ mod tests {
         assert_eq!((opened.content_type, opened.content, opened.padding), (ContentType::Handshake, b"hello".to_vec(), 3));
     }
 
+    #[test]
+    fn the_gcm_sealer_has_the_empty_content_rules_of_the_proved_one() {
+        let mut s = GcmSealer::new(&secret(2));
+        for content_type in [ContentType::Handshake, ContentType::Alert] {
+            assert_eq!(s.seal(content_type, b"", 0), Err(SealError::EmptyContent));
+        }
+        assert!(s.seal(ContentType::ApplicationData, b"", 0).is_ok());
+    }
+
+    #[test]
+    fn the_gcm_halves_stop_at_the_last_sequence_number_and_do_not_wrap() {
+        let mut s = GcmSealer::new(&secret(2));
+        s.next = None;
+        assert_eq!(s.seal(ContentType::ApplicationData, b"x", 0), Err(SealError::SequenceExhausted));
+        let good = GcmSealer::new(&secret(2)).seal(ContentType::ApplicationData, b"x", 0).unwrap();
+        let mut o = GcmOpener::new(&secret(2));
+        o.next = None;
+        assert_eq!(o.open(&good), Err(OpenError::SequenceExhausted));
+    }
+
+    #[test]
+    fn the_gcm_opener_refuses_the_malformed_records_the_proved_one_refuses() {
+        let good = GcmSealer::new(&secret(2)).seal(ContentType::ApplicationData, b"x", 0).unwrap();
+        let mut longer = good.clone();
+        longer.push(0);
+        assert_eq!(GcmOpener::new(&secret(2)).open(&longer), Err(OpenError::Malformed));
+        assert_eq!(GcmOpener::new(&secret(2)).open(&good[..HEADER_LEN - 1]), Err(OpenError::Malformed));
+        let mut other = good.clone();
+        other[0] = 22;
+        assert_eq!(GcmOpener::new(&secret(2)).open(&other), Err(OpenError::NotProtected));
+        let n = MAX_PROTECTED_LEN + 1;
+        let mut big = vec![23, 3, 3, (n >> 8) as u8, n as u8];
+        big.extend(vec![0; n]);
+        assert_eq!(GcmOpener::new(&secret(2)).open(&big), Err(OpenError::RecordOverflow));
+        assert!(GcmOpener::new(&secret(2)).open(&good).is_ok());
+    }
+
     /// A pair that talk to each other.
     fn pair() -> (Sealer, Opener) {
         (Sealer::new(&secret(1)), Opener::new(&secret(1)))

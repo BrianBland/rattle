@@ -10,7 +10,7 @@ The outputs below are real, with long paths and hashes shortened. They come from
 |---|---|---|
 | Start a package, build it, run it | `new`, `init`, `build`, `run`, `check`, `clean` | Python, and a [compiler package](README.md#start-a-program) |
 | Make an archive of a package | `pack` | Python |
-| Use a package in a program | `add URL` | Python, and the network for an `https://` URL |
+| Use a package in a program | `add URL`, `add NAME` | Python, the network for an `https://` URL, and the index for a `NAME` |
 | Use a folder in place of a package | `add --path DIR` | Python |
 | See the dependencies | `metadata`, `tree` | Python |
 | Pin and copy them | `lock`, `vendor` | Python |
@@ -22,8 +22,9 @@ The outputs below are real, with long paths and hashes shortened. They come from
 | Install a program | `install --path DIR`, `uninstall` | Bazel |
 | Keep and choose compilers | `toolchain` | Python; a compiler that you built or were given |
 | Show a `proved` mark | `proof-status` | A `rattle.toml` |
+| List what each function stands on | `status` | The source, and `target/prove` if `prove` ran |
 
-`new` starts a package and `run` builds it with a downloaded compiler and runs it, with no proofs ([Start a program](README.md#start-a-program) says how; it never starts a compiler that lies in the current folder or above it, only one that you name or that is on `PATH`, beside the script or in `~/.rattle`, `~/Downloads` or `~`). The sections below write a package by hand, which is what `new` does for you, and publish it. Bazel builds and proves it ([Use a package](#use-a-package)).
+`new` starts a package and `run` builds it with a downloaded compiler and runs it, with no proofs ([Start a program](README.md#start-a-program) says how; it never starts a compiler that lies in the current folder or above it, only one that you name or that is on `PATH`, beside the script or in `~/.rattle`, `~/Downloads` or `~`). What `new` writes already proves: `cargo rattle prove` in the new folder ends in `Proved`. The sections below write a package by hand, which is what `new` does for you, and publish it. Bazel builds and proves it ([Use a package](#use-a-package)).
 
 ## Install
 
@@ -89,7 +90,7 @@ pub fn add(a: u32, b: u32) -> u32 {
 
 The rules that `pack` and the index apply, so that you meet them here and not later:
 
-- **A name** is lowercase letters and digits, and starts with a letter: `tiny`, not `tiny-text` or `Tiny`. The index wants 3 to 32 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
+- **A name** is lowercase letters, digits, `-` and `_`, and starts with a letter: `tiny` or `tiny-text`, not `Tiny`. In code each `-` is a `_`: the crate of `tiny-text` is `tiny_text`. So `tiny-text` and `tiny_text` are one name, and a program can use only one of them. The index wants 3 to 32 characters and refuses a few reserved names. A name cannot be the name of a crate in Rattle's own library.
 - **A version** is three numbers, like `0.1.0`.
 - **Crates are named after the package**: `tiny`, or `tiny_` and more. A crate is known by its name alone, so two packages cannot share one.
 - **Only some files are seen.** Below each crate's `src/`, `specs/`, `lemmas/` and `proofs/`, the build sees `.rt`, `.rs` and `.antt` files. A build file (`BUILD.bazel`, a `.bzl` file) or a symbolic link there is an error, and `pack` leaves build files out. The build writes its own.
@@ -108,7 +109,7 @@ cargo rattle: wrote tiny-0.1.0.zip (759 bytes)
 
 The same files always give the same bytes, whatever their times and whatever machine packs them. So anyone can pack your commit and compare the hash. A second `pack` of this folder printed the same sha256.
 
-Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. Package names there cannot have dashes.
+Without a `Rattle.json`, `pack` makes one from a `rattle.toml` and a `BUILD.bazel`, so that an older repository can be packed. If no crate there fits the repository's name (`rattle-json` with the crate `json`), the package gets the name of its crate.
 
 ## Test and time it
 
@@ -143,7 +144,7 @@ cargo rattle: added tiny 0.1.0
   wrote the entry into Rattle.json; Bazel fetches the archive and checks the hash at build time, so nothing here has to be believed
 ```
 
-`add` takes an `https://` or a `file:///` URL. It does not take a name yet. It downloads the archive, checks its manifest and writes `Rattle.json`:
+`add` takes an `https://` or a `file:///` URL. It downloads the archive, checks its manifest and writes `Rattle.json`:
 
 ```json
 {
@@ -156,6 +157,8 @@ cargo rattle: added tiny 0.1.0
   }
 }
 ```
+
+A name from the index does the same without a download: `cargo rattle add tiny` writes the entry of the newest version that is not yanked, and `cargo rattle add tiny@0.1.0` that of one version.
 
 That file is also the lock file: a build reads nothing else, and it checks the hash. A new release by someone else cannot change your build. While you work on a package and its user together, give a folder instead of a URL. `cargo rattle add --path ../tiny` writes `"tiny": {"version": "0.1.0", "path": "../tiny"}`, in place of the entry that was there.
 
@@ -284,7 +287,6 @@ $ cargo rattle uninstall NAME
 |---|---|
 | `doc` | Not a command. The [`docs` command](../docs/README.md) writes API pages |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
-| `add NAME` | `add` takes a URL. The reader of the index is not in `add` yet |
 | A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
 | A filled index | The repository `rattle-foundation/crates-index` does not exist yet. Until it does, `add NAME`, `search`, `publish` and `install NAME` stop with `refused (index-absent): there is no package index yet, ...` and name what works: `add --path DIR` and `add URL`. |
 | `audit`, `review`, `owners` | Planned in the RFCs, not commands |
@@ -292,6 +294,7 @@ $ cargo rattle uninstall NAME
 | Test of one test | The unit is a Bazel target |
 | `bench` of one call | A sample is one run of a whole program |
 | `proof-status` as a proof | It prints the `proved` mark and the `[proof]` table of `rattle.toml`. It checks nothing |
+| `status` as a proof | It reads the source and `target/prove`, and starts no compiler. A verdict counts only while the SHA-256 of every file that the proof read, of the verdict, of the compiler and of the proof kit is the one that `prove` recorded; file times are never looked at. It lists no function that a macro writes, and it cannot say which functions the tests run, so it never says "tested" |
 
 Packages are unproved as shipped: a build proves them from their source on your machine, and the mark on a website would only be a statement by whoever runs it.
 

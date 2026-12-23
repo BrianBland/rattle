@@ -1,0 +1,253 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bits
+pub mod Clmul
+pub mod Mul
+pub mod Bytes
+pub mod State
+pub mod Padded
+pub mod Finish
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
+from Rattle.gcm.specs use clm, clm_low
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
+from Rattle.gcm.crate.proofs.Clmul use bf
+from native.Bits use test_bit, two-pow-pos
+from native.Nat use mod-lt
+from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
+from Rattle.gcm.specs use ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Finish use big-be, chain-all, ghash-final, ghash-key
+from Rattle.gcm.crate.proofs.Padded use run-end-full, run-end-tail, run-step
+from Rattle.gcm.crate.proofs.State use Q-zero, bow-items, bow-lt, bow-wob, mulh-lt, step-words
+from Rattle.gcm.crate.proofs.Mul use Q
+from Prim.Native.Nat use bit_xor
+from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use take, drop, drop-replicate, get_or, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from native.Bits use eq_of_test_bit-eq_of_lt
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.gcm.crate.proofs.Mul use Cm, CwOf, CwOf-congr, bw, isitem, mul-final, mul-hi, mul-lo
+from RattleGenerated.Prelude use inl, inr, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+
+pub ruleset default_tactic = (auto)
+
+pub ghash-reverse_bits-returns {𝓁} : ghash-reverse_bits-returns-goal {𝓁}
+ghash-reverse_bits-returns known =
+    let r = known.swap_bytes.result in
+    eq_of_test_bit-eq_of_lt 64 r (reverse64 known.args.x) known.swap_bytes.range (reverse_low-lt 64 known.args.x)
+      λ i hi.
+        grind_qf (swap_digit r (S4 (S2 (S1 known.args.x))) i known.swap_bytes.ensures.value.0 hi,
+          inner known.args.x (8 * (7 - i / 8) + i % 8) omega, reverse_low-digit 64 known.args.x i)
+
+pub ghash-clmul_low-returns {𝓁} : ghash-clmul_low-returns-goal {𝓁}
+ghash-clmul_low-returns known =
+    eq_of_test_bit-eq_of_lt 64 _ (clm_low known.args.x known.args.y)
+      (r-lt known.z0.result known.z1.result known.z2.result known.z3.result)
+      (omega (mod-lt (clm known.args.x known.args.y 64) (two-pow-pos 64)))
+      λ k hk. go k hk (k % 4) refl
+  where
+    go : (k : ℕ) → k < 64 → (c : ℕ) → k % 4 ≡ c →
+        test_bit (bit_or (bit_or (bit_or (bit_and known.z0.result 1229782938247303441)
+          (bit_and known.z1.result 2459565876494606882)) (bit_and known.z2.result 4919131752989213764))
+          (bit_and known.z3.result 9838263505978427528)) k ≡ test_bit (clm_low known.args.x known.args.y) k
+    go k hk zero e =
+        let zb = ap (λ t. bf t k) known.z0.is ∙ z0-bit known.args.x known.args.y k known.wrapping_mul.result known.wrapping_mul-2.result known.wrapping_mul-3.result known.wrapping_mul-4.result hk e (ap (λ t. bf t k) known.wrapping_mul.ensures.value ∙ pair-bit 0 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-2.ensures.value ∙ pair-bit 1 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-3.ensures.value ∙ pair-bit 2 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-4.ensures.value ∙ pair-bit 3 1 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z0.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc zero) e =
+        let zb = ap (λ t. bf t k) known.z1.is ∙ z1-bit known.args.x known.args.y k known.wrapping_mul-5.result known.wrapping_mul-6.result known.wrapping_mul-7.result known.wrapping_mul-8.result hk e (ap (λ t. bf t k) known.wrapping_mul-5.ensures.value ∙ pair-bit 0 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-6.ensures.value ∙ pair-bit 1 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-7.ensures.value ∙ pair-bit 2 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-8.ensures.value ∙ pair-bit 3 2 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z1.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc zero)) e =
+        let zb = ap (λ t. bf t k) known.z2.is ∙ z2-bit known.args.x known.args.y k known.wrapping_mul-9.result known.wrapping_mul-10.result known.wrapping_mul-11.result known.wrapping_mul-12.result hk e (ap (λ t. bf t k) known.wrapping_mul-9.ensures.value ∙ pair-bit 0 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-10.ensures.value ∙ pair-bit 1 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-11.ensures.value ∙ pair-bit 2 0 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-12.ensures.value ∙ pair-bit 3 3 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z2.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc (suc zero))) e =
+        let zb = ap (λ t. bf t k) known.z3.is ∙ z3-bit known.args.x known.args.y k known.wrapping_mul-13.result known.wrapping_mul-14.result known.wrapping_mul-15.result known.wrapping_mul-16.result hk e (ap (λ t. bf t k) known.wrapping_mul-13.ensures.value ∙ pair-bit 0 3 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-14.ensures.value ∙ pair-bit 1 2 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-15.ensures.value ∙ pair-bit 2 1 known.args.x known.args.y k omega omega hk omega) (ap (λ t. bf t k) known.wrapping_mul-16.ensures.value ∙ pair-bit 3 0 known.args.x known.args.y k omega omega hk omega) in
+        rw (r-bit known.z0.result known.z1.result known.z2.result known.z3.result k, e)
+          (grind_qf (test-of-bf known.z3.result (clm_low known.args.x known.args.y) k
+            (zb ∙ sym (clm_low-bit known.args.x known.args.y k known.ranges.x hk)), hk))
+    go k hk (suc (suc (suc (suc c)))) e = absurd omega
+
+pub ghash-clmul-returns {𝓁} : ghash-clmul-returns-goal {𝓁}
+ghash-clmul-returns known =
+    let e_low : known.clmul_low.result ≡ clm_low (reverse64 known.args.x) (reverse64 known.args.y) =
+      known.clmul_low.ensures.value
+      ∙ ap₂ (λ a b. clm_low a b) known.reverse_bits.ensures.value known.reverse_bits-2.ensures.value in
+    let e_high : known.high.result ≡ reverse64 (clm_low (reverse64 known.args.x) (reverse64 known.args.y)) / 2 =
+      known.high.is ∙ ap (λ t. t / 2) (known.reverse_bits-3.ensures.value ∙ ap (λ t. reverse64 t) e_low) in
+    ap₂ (λ a b. (a, b)) known.clmul_low-low.ensures.value
+      (e_high ∙ high-spec known.args.x known.args.y known.ranges.x known.ranges.y)
+
+pub ghash-mul-returns {𝓁} : ghash-mul-returns-goal {𝓁}
+ghash-mul-returns known =
+    let a = known.element-x.value in
+    let b = known.element-x-2.value in
+    let c = known.element-y.value in
+    let d = known.element-y-2.value in
+    let e0 = known.clmul-lo0.ensures.value in
+    let e1 = known.clmul-lo1.ensures.value in
+    let e2 = known.clmul-lo2.ensures.value in
+    let hlo = mul-lo known.clmul-lo0.result.0 known.clmul-lo0.result.1 known.clmul-lo1.result.0 known.clmul-lo1.result.1
+        known.clmul-lo2.result.0 known.clmul-lo2.result.1 known.over.result known.over_folded.result known.lo.result
+        known.clmul-lo0.range-field-0 known.clmul-lo0.range-field-1 known.clmul-lo1.range-field-0 known.clmul-lo1.range-field-1
+        known.clmul-lo2.range-field-0 known.clmul-lo2.range-field-1 known.over.is known.over_folded.is known.lo.is in
+    let hhi = mul-hi known.clmul-lo0.result.0 known.clmul-lo0.result.1 known.clmul-lo1.result.0 known.clmul-lo1.result.1
+        known.clmul-lo2.result.0 known.clmul-lo2.result.1 known.hi.result
+        known.clmul-lo0.range-field-0 known.clmul-lo0.range-field-1 known.clmul-lo1.range-field-0 known.clmul-lo1.range-field-1
+        known.clmul-lo2.range-field-0 known.clmul-lo2.range-field-1 known.hi.is in
+    let cg = CwOf-congr _ _ _ _ _ _ _ _ _ _ _ _ (ap (λ r. r.0) e0) (ap (λ r. r.1) e0) (ap (λ r. r.0) e1) (ap (λ r. r.1) e1)
+        (ap (λ r. r.0) e2) (ap (λ r. r.1) e2) in
+    let bwx = ap₂ (λ u v. reverse64 u * 2 ^ 64 + reverse64 v) (isitem known.args.x 0 a known.element-x.is)
+        (isitem known.args.x 1 b known.element-x-2.is) ∙ bw a b in
+    let bwy = ap₂ (λ u v. reverse64 u * 2 ^ 64 + reverse64 v) (isitem known.args.y 0 c known.element-y.is)
+        (isitem known.args.y 1 d known.element-y-2.is) ∙ bw c d in
+    ap₂ (λ u v. u ∷ v ∷ []) (hlo ∙ ap (λ t. t % 2 ^ 64) cg) (hhi ∙ ap (λ t. t / 2 ^ 64) cg)
+    ∙ sym (ap₂ (λ u v. words_of_block (mulh u v)) bwx bwy
+        ∙ mul-final a b c d known.ranges-x.value known.ranges-x-2.value known.ranges-y.value known.ranges-y-2.value)
+
+pub ghash-load-returns {𝓁} : ghash-load-returns-goal {𝓁}
+ghash-load-returns known =
+    let a-eq : known.borrow-copy_from_slice.new ≡ take 8 known.args.block.now =
+      known.copy_from_slice.ensures.value ∙ known.checked_subslice.ensures.picks in
+    let b-eq : known.borrow-copy_from_slice-2.new ≡ drop 8 known.args.block.now =
+      known.copy_from_slice-2.ensures.value ∙ known.checked_subslice-2.ensures.picks in
+    let hA : known.from_be_bytes.result ≡ of_big_endian (take 8 known.args.block.now) =
+      known.from_be_bytes.ensures.value.0 ∙ ap of_big_endian a-eq in
+    let hB : known.from_be_bytes-2.result ≡ of_big_endian (drop 8 known.args.block.now) =
+      known.from_be_bytes-2.ensures.value.0 ∙ ap of_big_endian b-eq in
+    let num : be_num known.args.block.now ≡ known.from_be_bytes.result * 2 ^ 64 + known.from_be_bytes-2.result =
+      load-num known.args.block.now known.ranges.block-length ∙ sym (ap₂ (λ p q. p * 2 ^ 64 + q) hA hB) in
+    let rA : be_num known.args.block.now / 2 ^ 64 ≡ known.from_be_bytes.result =
+      ap (λ n. n / 2 ^ 64) num ∙ (omega only (known.from_be_bytes.range, known.from_be_bytes-2.range)) in
+    let rB : be_num known.args.block.now % 2 ^ 64 ≡ known.from_be_bytes-2.result =
+      ap (λ n. n % 2 ^ 64) num ∙ (omega only (known.from_be_bytes.range, known.from_be_bytes-2.range)) in
+    (ap₂ ◌∷◌ (known.reverse_bits.ensures.value ∙ ap reverse64 (sym rA))
+      (ap₂ ◌∷◌ (known.reverse_bits-2.ensures.value ∙ ap reverse64 (sym rB)) refl),
+     omega (num, known.from_be_bytes.range, known.from_be_bytes-2.range))
+
+pub ghash-store-returns {𝓁} : ghash-store-returns-goal {𝓁}
+ghash-store-returns known =
+    let x : known.reverse_bits.result ≡ reverse64 (get_or known.args.words 0 0) =
+      known.reverse_bits.ensures.value ∙ ap reverse64 (sym (isitem known.args.words 0 _ known.element-words.is)) in
+    let y : known.reverse_bits-2.result ≡ reverse64 (get_or known.args.words 1 0) =
+      known.reverse_bits-2.ensures.value ∙ ap reverse64 (sym (isitem known.args.words 1 _ known.element-words-2.is)) in
+    let first : known.checked_subslice.result.new ≡ big_endian 8 known.reverse_bits.result =
+      known.copy_from_slice.ensures.value ∙ known.to_be_bytes.ensures.value in
+    let second : known.checked_subslice-2.result.new ≡ big_endian 8 known.reverse_bits-2.result =
+      known.copy_from_slice-2.ensures.value ∙ known.to_be_bytes-2.ensures.value in
+    known.checked_subslice-2.ensures.picks.1 ∙ ap₂ ◌++◌ (ap (take 8) known.checked_subslice.ensures.picks.1 ∙ take-eight _ _ (ap length known.copy_from_slice.ensures.value ∙ known.to_be_bytes.range-length) ∙ first) second
+      ∙ sym (store-num _ _ (omega) (omega) ∙ grind_qf)
+
+pub ghash-impl-GHash-new-returns {𝓁} : ghash-impl-GHash-new-returns-goal {𝓁}
+ghash-impl-GHash-new-returns known =
+    let e = known.load.ensures.value in
+    ( ap₂ (λ a b. (a, b)) (ap block_of_words e.0 ∙ bow-wob _ e.1) (bw 0 0 ∙ ap₂ (λ u v. u * 2 ^ 64 + v) Q-zero Q-zero ∙ omega)
+    , e.1 )
+
+pub ghash-impl-GHash-update_block-returns {𝓁} : ghash-impl-GHash-update_block-returns-goal {𝓁}
+ghash-impl-GHash-update_block-returns known =
+    let fh = known.fields_of-self.h in
+    let fy = known.fields_of-self.y in
+    let y0 = known.element-self-y.value in
+    let y1 = known.element-self-y-2.value in
+    let b0 = known.element-b.value in
+    let b1 = known.element-b-2.value in
+    let old : known.args.self.old ≡ (block_of_words fh, block_of_words fy) = known.fields_of-self.is in
+    let o0 : known.args.self.old.0 ≡ block_of_words fh = ap (λ s. s.0) old in
+    let o1 : known.args.self.old.1 ≡ block_of_words fy = ap (λ s. s.1) old in
+    let lb = known.load-b.ensures.value in
+    let n : block_of_words known.load-b.result ≡ be_num known.args.block.now = ap block_of_words lb.0 ∙ bow-wob _ lb.1 in
+    let nb : block_of_words known.load-b.result ≡ Q b0 * 2 ^ 64 + Q b1 =
+      bow-items known.load-b.result b0 b1 known.element-b.is known.element-b-2.is in
+    let yb : block_of_words fy ≡ Q y0 * 2 ^ 64 + Q y1 = bow-items fy y0 y1 known.element-self-y.is known.element-self-y-2.is in
+    let bx = step-words y0 y1 b0 b1 known.ranges-self-y.value known.ranges-self-y-2.value known.ranges-b.value known.ranges-b-2.value
+      ∙ sym (ap₂ bit_xor yb (sym n ∙ nb)) in
+    let m = ap block_of_words known.mul-y.ensures.value
+      ∙ bow-wob _ (mulh-lt _ _ (bow-lt (bit_xor y0 b0 ∷ bit_xor y1 b1 ∷ [])) (bow-lt fh)) in
+    known.end-self ∙ ap₂ (λ a b. (a, b)) (sym o0)
+      (m ∙ ap₂ mulh (bx ∙ ap (λ t. bit_xor t (be_num known.args.block.now)) (sym o1)) (sym o0))
+
+pub ghash-impl-GHash-update_padded-loop-data-preserved {𝓁} : ghash-impl-GHash-update_padded-loop-data-preserved-goal {𝓁}
+ghash-impl-GHash-update_padded-loop-data-preserved known =
+    let inv = known.loop-data.invariant in
+    let fits = known.checked_subslice.ensures.fits in
+    let b = known.copy_from_slice.ensures.value ∙ known.checked_subslice.ensures.picks in
+    ( omega only (known.i.is, inv.0)
+    , omega only (known.i.is, fits.1)
+    , run-step _ _ _ _ _ _ _ _ inv.0 fits.1 known.i.is inv.2 known.update_block.ensures.value b )
+
+pub ghash-impl-GHash-update_padded-returns {𝓁} : ghash-impl-GHash-update_padded-returns-goal {𝓁}
+ghash-impl-GHash-update_padded-returns known =
+    let inv = known.loop-data.invariant in
+    let n1 = known.len.ensures.value in
+    let n2 = known.len-2.ensures.value in
+    elim known.if-i-len.branch [
+      inl way ↦
+        let n3 = way.len-then-i-len.ensures.value in
+        let mid : way.checked_subslice-then-i-len.result.new ≡ drop known.loop-data.i known.args.data.now =
+          way.copy_from_slice-then-i-len.ensures.value ∙ way.checked_subslice-then-i-len-2.ensures.picks in
+        let tl : drop (way.len-then-i-len.result - known.loop-data.i) (replicate 16 0)
+            ≡ replicate (16 - (length known.args.data.now - known.loop-data.i)) 0 =
+          drop-replicate _ 16 0 ∙ ap (λ k. replicate (16 - k) 0) (omega only (n3, n1)) in
+        let hb = way.checked_subslice-then-i-len.ensures.picks.1 ∙ ap₂ ◌++◌ mid tl in
+        run-end-tail _ _ _ _ _ _ _ inv.0 (omega only (way.if-i-len.is, n2)) (omega only (known.loop-data-test.is, n1))
+          inv.2 way.update_block-then-i-len.ensures.value hb
+    | inr way ↦
+        way.end-self ∙ run-end-full _ _ _ _ _ inv.0 inv.1 (omega only (way.if-i-len.is, n2)) inv.2 ]
+
+pub ghash-impl-GHash-finish-returns {𝓁} : ghash-impl-GHash-finish-returns-goal {𝓁}
+ghash-impl-GHash-finish-returns known = λ aad ct la lc hy.
+    let first : known.checked_subslice.result.new ≡ be_bytes 8 (8 * length aad) =
+      known.copy_from_slice.ensures.value ∙ known.to_be_bytes.ensures.value ∙ big-be _
+      ∙ ap (be_bytes 8) (omega only la) in
+    let second : known.checked_subslice-2.result.new ≡ be_bytes 8 (8 * length ct) =
+      known.copy_from_slice-2.ensures.value ∙ known.to_be_bytes-2.ensures.value ∙ big-be _
+      ∙ ap (be_bytes 8) (omega only lc) in
+    let lens : known.borrow-checked_subslice-2.new ≡ be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct) =
+      known.checked_subslice-2.ensures.picks.1
+      ∙ ap₂ ◌++◌ (ap (take 8) known.checked_subslice.ensures.picks.1
+          ∙ take-eight _ _ (ap length known.copy_from_slice.ensures.value ∙ known.to_be_bytes.range-length) ∙ first) second in
+    let hnew = known.update_block.ensures.value
+      ∙ ap (λ b. (known.args.self.0, ghash_step known.args.self.0 known.args.self.1 (be_num b))) lens in
+    let eq : (block_of_words known.fields_of-self.h, block_of_words known.fields_of-self.y)
+        ≡ (known.args.self.0, ghash_step known.args.self.0 known.args.self.1
+            (be_num (be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct)))) =
+      sym known.fields_of-self.is ∙ hnew in
+    let hh : block_of_words known.fields_of-self.h ≡ known.args.self.0 = ap (λ s. s.0) eq in
+    let hy2 : block_of_words known.fields_of-self.y
+        ≡ ghash_step known.args.self.0 known.args.self.1
+            (be_num (be_bytes 8 (8 * length aad) ++ be_bytes 8 (8 * length ct))) = ap (λ s. s.1) eq in
+    known.store.ensures.value ∙ ap (be_bytes 16) hy2
+      ∙ ghash-final known.args.self.0 known.args.self.1 aad ct (omega only (hh, bow-lt known.fields_of-self.h)) hy
+
+pub ghash-ghash_of-returns {𝓁} : ghash-ghash_of-returns-goal {𝓁}
+ghash-ghash_of-returns known =
+    let s0 = known.new-hash.ensures.value in
+    let u1 = known.update_padded.ensures.value in
+    let u2 = known.update_padded-2.ensures.value in
+    let st0 : known.new-hash.result ≡ (be_num known.args.h.now, 0) = s0.0 in
+    let st1 : known.borrow-update_padded.new
+        ≡ (be_num known.args.h.now, ghash_run (be_num known.args.h.now) 0 (known.args.aad.now ++ zero_pad known.args.aad.now)
+            ((length known.args.aad.now + 15) / 16)) =
+      u1 ∙ ap (λ s. (s.0, ghash_run s.0 s.1 (known.args.aad.now ++ zero_pad known.args.aad.now) ((length known.args.aad.now + 15) / 16))) st0 in
+    let st2 : known.borrow-update_padded-2.new
+        ≡ (be_num known.args.h.now, ghash_run (be_num known.args.h.now)
+            (ghash_run (be_num known.args.h.now) 0 (known.args.aad.now ++ zero_pad known.args.aad.now) ((length known.args.aad.now + 15) / 16))
+            (known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) ((length known.args.ciphertext.now + 15) / 16)) =
+      u2 ∙ ap (λ s. (s.0, ghash_run s.0 s.1 (known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now)
+            ((length known.args.ciphertext.now + 15) / 16))) st1 in
+    known.finish.ensures.value known.args.aad.now known.args.ciphertext.now (sym known.len.ensures.value) (sym known.len-2.ensures.value)
+      (ap (λ s. s.1) st2 ∙ chain-all _ known.args.aad.now known.args.ciphertext.now ∙ sym (ap (λ s. ghash_run s.0 0 (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) (length (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) / 16)) st2))
+      ∙ ap (λ s. ghash (be_bytes 16 s) known.args.aad.now known.args.ciphertext.now) (ap (λ s. s.0) st2)
+      ∙ ghash-key known.args.h.now known.args.aad.now known.args.ciphertext.now s0.1

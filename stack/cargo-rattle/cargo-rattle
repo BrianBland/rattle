@@ -26,6 +26,8 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle add --path DIR   use the package in a folder, in place of any other
                                 version of it
   cargo rattle proof-status     render the verdict table: what proved what
+  cargo rattle status           list each function: proved, unproved, without a contract,
+                                or foreign and assumed (--json for tools)
   cargo rattle metadata [FOLDER]
                                 print the package and its dependencies as JSON,
                                 from local files only
@@ -93,10 +95,31 @@ MANIFEST = "Rattle.json"
 PROGRAM_MANIFEST = "Rattle.json"  # a program's dependency list shares the name
 # The largest archive, in bytes. A package is source code. Mirrors crates.bzl.
 MOST_BYTES = 32 << 20
-# A package name: lowercase letters and digits, starting with a letter. What
-# crates.bzl accepts. Dashes (the rattle-* repo convention) are refused there,
-# so a package is named by its crate, not by its repo.
-_NAME_OK = re.compile(r"[a-z][a-z0-9]*\Z")  # `$` would also take a newline at the end
+# A package name: lowercase letters, digits, underscores and dashes, starting with
+# a letter. Mirrors crates.bzl and crate_index.py. Dashes become underscores in
+# Rust crate names, as in Cargo.
+_NAME_OK = re.compile(r"[a-z][a-z0-9_-]*\Z")  # `$` would also take a newline at the end
+
+
+def crate_name_for(package_name):
+    """The Rust crate name for a package name: dashes become underscores, as in Cargo."""
+    return package_name.replace("-", "_")
+
+
+def _crate_name_collision(names, candidate=None):
+    """If two names in `names` (or `candidate` against `names`) share a normalized crate
+    name (e.g. `a-b` and `a_b`), return `(first, second, crate_name)`. Else None."""
+    by_crate = {}
+    for name in sorted(names):
+        cname = crate_name_for(name)
+        if cname in by_crate and by_crate[cname] != name:
+            return by_crate[cname], name, cname
+        by_crate[cname] = name
+    if candidate is not None:
+        cname = crate_name_for(candidate)
+        if cname in by_crate and by_crate[cname] != candidate:
+            return by_crate[cname], candidate, cname
+    return None
 # Build wiring, in lowercase, the files crates.bzl's _sources refuses inside a
 # crate folder (it regenerates the build file from the manifest, so a package
 # carries none). Plus .git. Everything else is package content and goes in.
@@ -186,14 +209,18 @@ def package_manifest(folder):
     if not _NAME_OK.match(name):
         crate = next((c for c in sorted(crates) if _NAME_OK.match(c)), None)
         if crate is None:
-            die("package name %r is not a package name (lowercase letters and "
-                "digits, starting with a letter), and no crate in %s is either — "
-                "name the package by its crate, not by its repo"
+            die("package name %r is not a package name (lowercase letters, digits, "
+                "underscores and dashes, starting with a letter), and no crate in %s is "
+                "either — name the package by its crate, not by its repo"
                 % (name, folder))
         name = crate
+    elif crates and ("-" in name or "_" in name) and not any(
+            c == crate_name_for(name) or c.startswith(crate_name_for(name) + "_") for c in crates):
+        # Such a name was not a package name before, and these crates do not fit it.
+        name = next((c for c in sorted(crates) if _NAME_OK.match(c)), name)
     version = pkg.get("version") or "0.1.0"
     if not crates:
-        crates = {name: {"path": "."}}
+        crates = {crate_name_for(name): {"path": "."}}
     return {"name": name, "version": version, "crates": crates}, True
 
 
@@ -209,9 +236,9 @@ def pack_folder(folder):
     if not name or not version or type(name) is not str or type(version) is not str:
         die("the manifest needs a name and a version, both as texts")
     if not _NAME_OK.fullmatch(name):
-        die("package name %r is not a package name (lowercase letters and "
-            "digits, starting with a letter) — name the package by its crate, "
-            "not by its repo" % name)
+        die("package name %r is not a package name (lowercase letters, digits, "
+            "underscores and dashes, starting with a letter) — name the package by its "
+            "crate, not by its repo" % name)
     # The version is part of the archive's file name, so it is checked before anything is
     # written: a `/` in it would make the name a path. Whether it is three numbers is the
     # index's rule (`vers-form`), which `publish` reports.
@@ -277,8 +304,13 @@ def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    old = prog_manifest.setdefault("packages", {}).get(name)
-    prog_manifest["packages"][name] = entry
+    packages = prog_manifest.setdefault("packages", {})
+    clash = _crate_name_collision(packages, name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
+    old = packages.get(name)
+    packages[name] = entry
     prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
     return old
@@ -330,10 +362,25 @@ def add_from_index(args):
           "the build checks the archive against this sha256" % PROGRAM_MANIFEST)
 
 
+def refuse_add_at_workspace_root():
+    """`add` writes `packages` into the manifest here, and a workspace root holds only
+    `workspace`: refuse before the package is resolved or the manifest is changed."""
+    prog = Path.cwd() / PROGRAM_MANIFEST
+    if not prog.is_file():
+        return
+    try:
+        data = read_json(prog)
+    except (OSError, ValueError):
+        return  # the command that reads it reports what is wrong with it
+    if type(data) is dict and "workspace" in data:
+        die("%s is a workspace root: run `cargo rattle add` in a member folder" % prog)
+
+
 def cmd_add_any(args):
     """`add`: an archive URL, a package name of the index, or --path DIR."""
     if (args.url is None) == (args.path is None):
         die("add takes the archive's URL, or --path DIR for a folder, and one of the two")
+    refuse_add_at_workspace_root()
     if args.path is not None:
         return add_folder(args.path)
     if re.match(r"^(https://|file:///)", args.url):
@@ -364,8 +411,8 @@ def add_folder(given):
     name = _text_field(manifest, "name", file)
     version = _text_field(manifest, "version", file)
     if not _NAME_OK.match(name):
-        die("%s names the package %r; a build takes lowercase letters and digits, starting "
-            "with a letter" % (file, name))
+        die("%s names the package %r; a build takes lowercase letters, digits, underscores "
+            "and dashes, starting with a letter" % (file, name))
     if type(manifest.get("crates")) is not dict or not manifest["crates"]:
         die("%s has no `crates`, so it is not a package that a build can use" % file)
     try:
@@ -382,6 +429,10 @@ def add_folder(given):
         die("%s is not valid JSON: %s" % (prog, e))
     if type(program) is not dict or type(program.setdefault("packages", {})) is not dict:
         die("%s has to be a JSON object, and its `packages` too" % prog)
+    clash = _crate_name_collision(program["packages"], name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], prog, clash[2]))
     old = program["packages"].get(name)
     new = {"version": version, "path": path}
     if old == new:
@@ -432,7 +483,12 @@ def cmd_add(args):
 
     prog = Path.cwd() / PROGRAM_MANIFEST
     prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    prog_manifest.setdefault("packages", {})[name] = {
+    packages = prog_manifest.setdefault("packages", {})
+    clash = _crate_name_collision(packages, name)
+    if clash:
+        die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
+            % (name, clash[0], PROGRAM_MANIFEST, clash[2]))
+    packages[name] = {
         "version": version, "url": url, "sha256": digest}
     prog.write_text(json.dumps(prog_manifest, indent=2) + "\n",
                     encoding="utf-8", newline="\n")
@@ -934,6 +990,14 @@ def locate(folder):
         "or to `exclude`" % (folder, ws.root / MANIFEST))
 
 
+def _refuse_one_crate_twice(packages, where, own=None):
+    """Die if two of the names in `packages`, or one of them and `own`, are one crate name."""
+    clash = _crate_name_collision(packages, own)
+    if clash:
+        die("packages `%s` and `%s` in %s both normalize to the crate name `%s`"
+            % (clash[0], clash[1], where, clash[2]))
+
+
 def _describe(entry):
     where = entry.get("path") or entry.get("url") or "?"
     return "%s from %s" % (entry.get("version", "?"), where)
@@ -948,6 +1012,8 @@ def workspace_packages(ws):
         listed = member.data.get("packages", {})
         if type(listed) is not dict:
             die("`packages` of %s has to be an object" % member.manifest_path)
+        own = member.data.get("name")
+        _refuse_one_crate_twice(listed, member.manifest_path, own if type(own) is str else None)
         for name in sorted(listed):
             entry = listed[name]
             if type(entry) is not dict or type(entry.get("version")) is not str:
@@ -970,6 +1036,7 @@ def workspace_packages(ws):
     if clashes:
         die("the members disagree about %d package(s); a workspace has one version of each, "
             "as a program does:\n%s" % (len(clashes), "\n".join("  " + c for c in clashes)))
+    _refuse_one_crate_twice(merged, "the workspace %s" % ws.root)
     return merged
 
 
@@ -1108,6 +1175,8 @@ def read_graph(folder, archives=None):
     packages = data.get("packages", {})
     if type(packages) is not dict:
         die("`packages` of %s has to be an object" % manifest_path)
+    own = data.get("name")
+    _refuse_one_crate_twice(packages, manifest_path, own if type(own) is str else None)
     problems = []
     loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
               for n in sorted(packages)}
@@ -1243,17 +1312,29 @@ LOCK_FORMAT_VERSION = 1
 
 def _lock_problems(lock):
     """What is wrong with the choice of versions in LOCK, as the build sees it: a
-    required package that is not listed, or listed with a version too old."""
+    required package that is not listed, or listed with a version too old, or two
+    packages whose crate names collide (e.g. `a-b` and `a_b`)."""
     versions = {p["name"]: p["version"] for p in lock["packages"]}
     problems = []
+    by_crate = {}
+    for p in lock["packages"]:
+        cname = crate_name_for(p["name"])
+        if cname in by_crate and by_crate[cname] != p["name"]:
+            problems.append("packages `%s` and `%s` both normalize to the crate name `%s`; "
+                            "a lock file cannot hold both"
+                            % (by_crate[cname], p["name"], cname))
+        else:
+            by_crate[cname] = p["name"]
     holders = [("the program", lock["requires"])] if not lock.get("members") else []
     holders += [("the member %s" % q(m["path"]), m["requires"]) for m in lock.get("members", [])]
     holders += [(p["name"], p["requires"]) for p in lock["packages"]]
     for holder, requires in holders:
         for dep, want in sorted(requires.items()):
             if dep not in versions:
-                problems.append("%s requires %s %s, and `packages` has no %s"
-                                % (holder, dep, want, dep))
+                other = by_crate.get(crate_name_for(dep))
+                problems.append("%s requires %s %s, and `packages` has no %s%s"
+                                % (holder, dep, want, dep,
+                                   " (did you mean `%s`?)" % other if other else ""))
             elif version_satisfies(versions[dep], want) is not True:
                 problems.append("%s requires %s %s, and `packages` lists %s"
                                 % (holder, dep, want, versions[dep]))
@@ -1316,6 +1397,10 @@ def _read_lock(path):
                 or type(m.get("requires")) is not dict for m in lock["members"]))):
         die("%s is not a lock file that this command wrote; run `cargo rattle lock` to "
             "write it again" % path)
+    clash = _crate_name_collision([p["name"] for p in lock["packages"]])
+    if clash:
+        die("%s has both `%s` and `%s`, which both normalize to the crate name `%s`; "
+            "a lock file cannot hold both" % (path, clash[0], clash[1], clash[2]))
     return lock
 
 
@@ -1557,6 +1642,8 @@ def cmd_vendor(args):
         members = None
         if type(packages) is not dict:
             die("`packages` of %s has to be an object" % manifest_file)
+        own = data.get("name")
+        _refuse_one_crate_twice(packages, manifest_file, own if type(own) is str else None)
     out = Path(args.path or VENDOR_FOLDER).resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
@@ -1567,8 +1654,8 @@ def cmd_vendor(args):
     for name in sorted(packages):
         entry = packages[name]
         if not _NAME_OK.match(name):
-            problems.append((name, "that is not a package name (lowercase letters and "
-                             "digits, starting with a letter)"))
+            problems.append((name, "that is not a package name (lowercase letters, digits, "
+                             "underscores and dashes, starting with a letter)"))
         elif type(entry) is not dict or type(entry.get("version")) is not str:
             problems.append((name, "the entry needs a `version` text"))
         elif "path" in entry:
@@ -1696,7 +1783,7 @@ MOST_FOLDERS_DEEP = 16  # V5
 
 _VERS = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_INDEX_NAME = re.compile(r"[a-z][a-z0-9]*")
+_INDEX_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _CRATE_TAIL = re.compile(r"[a-z0-9_]*")
@@ -1722,7 +1809,7 @@ _WINDOWS_FILE_DEVICES = _WINDOWS_DEVICES | frozenset(["conin$", "conout$"])
 _WINDOWS_CHARACTERS = re.compile(r'[<>:"|?*]')
 _BAZEL_FILES = frozenset(["build", "build.bazel", "module.bazel", "repo.bazel",
                           "workspace", "workspace.bazel"])
-_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789_-"
 
 
 class Refusal(Exception):
@@ -1957,8 +2044,9 @@ def _license(value):
 def _crate_ok(crate, name):
     """crates.bzl: a crate is named NAME, or NAME_ and more lowercase letters, digits
     and underscores."""
-    return crate == name or (crate.startswith(name + "_")
-                             and _CRATE_TAIL.fullmatch(crate[len(name) + 1:]) is not None)
+    prefix = crate_name_for(name)
+    return crate == prefix or (crate.startswith(prefix + "_")
+                               and _CRATE_TAIL.fullmatch(crate[len(prefix) + 1:]) is not None)
 
 
 def check_version_record(record, name):
@@ -1978,11 +2066,12 @@ def check_version_record(record, name):
     crates = record["crates"]
     if type(crates) is not list or not crates or any(type(it) is not str for it in crates):
         raise Refusal("crates-form", "`crates` has to be a list of one or more crate names")
+    prefix = crate_name_for(name)
     for crate in crates:
         if len(crate) > 64 or not _crate_ok(crate, name):
             raise Refusal("crates-form", "the crate %s has to be named %s, or %s and more "
                           "lowercase letters, digits and underscores"
-                          % (q(crate), q(name), q(name + "_")))
+                          % (q(crate), q(prefix), q(prefix + "_")))
     if crates != sorted(set(crates)):
         raise Refusal("crates-form", "`crates` has to be sorted, with no name twice")
     requires = record["requires"]
@@ -1991,10 +2080,16 @@ def check_version_record(record, name):
     if len(requires) > MOST_REQUIRES:
         raise Refusal("requires-form", "`requires` names %d packages, and the most is %d"
                       % (len(requires), MOST_REQUIRES))
+    seen_req = {}
     for key, version in requires.items():
-        if not _INDEX_NAME.fullmatch(key) or len(key) > LONGEST_NAME or key == name:
+        if not _INDEX_NAME.fullmatch(key) or len(key) > LONGEST_NAME or crate_name_for(key) == prefix:
             raise Refusal("requires-form", "`requires` has the name %s, and has to name "
                           "other packages" % q(key))
+        ckey = crate_name_for(key)
+        if ckey in seen_req:
+            raise Refusal("requires-form", "`requires` names both %s and %s, which share "
+                          "the crate name %s" % (q(seen_req[ckey]), q(key), q(ckey)))
+        seen_req[ckey] = key
         if type(version) is not str or not _VERS.fullmatch(version):
             raise Refusal("requires-form", "`requires` asks for %s of %s, and has to ask "
                           "for a version like \"0.1.0\"" % (q(version), q(key)))
@@ -2043,7 +2138,7 @@ def build_version(manifest, *, url, sha256, size, license, description=None,
     if (type(name) is not str or not _INDEX_NAME.fullmatch(name)
             or not SHORTEST_NAME <= len(name) <= LONGEST_NAME):
         raise Refusal("manifest-name", "the manifest's name %s is not %d to %d lowercase "
-                      "letters and digits, starting with a letter"
+                      "letters, digits, underscores and dashes, starting with a letter"
                       % (q(name), SHORTEST_NAME, LONGEST_NAME))
     crates = manifest["crates"]
     if type(crates) is not dict or not crates:
@@ -2088,8 +2183,8 @@ def build_owners(ident, login):
 # --- Names (V2).
 
 def confusable_key(name):
-    """`0` read as `o`, `1` as `l`, `rn` as `m`."""
-    return name.replace("0", "o").replace("1", "l").replace("rn", "m")
+    """`0` read as `o`, `1` as `l`, `rn` as `m`, `-` as `_`."""
+    return re.sub(r"[-_]+", "_", name).rstrip("_").replace("0", "o").replace("1", "l").replace("rn", "m")
 
 
 def _neighbors(name):
@@ -2111,8 +2206,8 @@ def check_new_name(name, others, reserved):
     """V2 for a new name. Returns a warning (a maintainer decides) or None, or
     raises Refusal."""
     if not _INDEX_NAME.fullmatch(name) or not SHORTEST_NAME <= len(name) <= LONGEST_NAME:
-        raise Refusal("name-form", "the name %s is not %d to %d lowercase letters and "
-                      "digits, starting with a letter"
+        raise Refusal("name-form", "the name %s is not %d to %d lowercase letters, digits, "
+                      "underscores and dashes, starting with a letter"
                       % (q(name), SHORTEST_NAME, LONGEST_NAME))
     if name in reserved or name in _WINDOWS_DEVICES:
         raise Refusal("name-reserved", "the name %s is reserved" % q(name))
@@ -5322,6 +5417,8 @@ def _crate_path(folder, text, where):
 
 
 def _read_crates(project, package, manifest, manifest_file):
+    if type(manifest.get("requires")) is dict:
+        _refuse_one_crate_twice(manifest["requires"], manifest_file, package.name)
     crates = manifest.get("crates")
     if type(crates) is not dict or not crates:
         die("`crates` of %s has to be an object with at least one crate" % manifest_file)
@@ -5330,6 +5427,8 @@ def _read_crates(project, package, manifest, manifest_file):
         entry = crates[name]
         if type(entry) is not dict or not _CRATE_NAME.fullmatch(name):
             die("%s has to be an object, named with lowercase letters, digits and `_`" % where)
+        if name in _WINDOWS_DEVICES:
+            die("%s: `%s` is the name of a device of Windows" % (where, name))
         folder = _crate_path(package.folder, entry.get("path", "."), where)
         deps = entry.get("deps", [])
         if type(deps) is not list or any(type(d) is not str for d in deps):
@@ -5407,14 +5506,18 @@ def _package_entry(project, name, entry, args):
     """Make the package that an entry of `packages` names available, and read its crates."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
         die("the entry for %r in `packages` needs a `version` text" % name)
+    if "package" in entry:
+        die("the entry for %r in `packages` has `package`, which Cargo uses to rename a "
+            "dependency. It is not taken: a crate is known by its name alone" % name)
     if "path" in entry:
         folder = (project.folder / str(entry["path"])).resolve()
         source = "path"
     elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
         # Both go into a path.
         if not _NAME_OK.fullmatch(name) or not _VERS.fullmatch(entry["version"]):
-            die("the entry for %r in `packages`: a name has only lowercase letters and digits, and a "
-                "version three numbers, as in 1.2.3, not %r" % (name, entry["version"]))
+            die("the entry for %r in `packages`: a name has only lowercase letters, digits, "
+                "underscores and dashes, and a version three numbers, as in 1.2.3, not %r"
+                % (name, entry["version"]))
         folder = target_dir(project, args) / "packages" / ("%s-%s" % (name, entry["version"]))
         guard(project, folder.parent)  # the folder itself, if a link, is put away by _unpacked_package
         source = entry["url"]
@@ -5534,11 +5637,13 @@ def load_project(args):
         die("%s has no `crates`: it is a program's list of packages, which Bazel builds, and "
             "`cargo rattle build` builds a package (`cargo rattle new NAME` writes one)" % file)
     if type(name) is not str or type(version) is not str or not _NAME_OK.match(name):
-        die("%s needs a `name` (lowercase letters and digits) and a `version`, both text" % file)
+        die("%s needs a `name` (lowercase letters, digits, underscores and dashes) and a "
+            "`version`, both text" % file)
     project = Project(file.parent, Package(name, version, file.parent, "path"))
     packages = manifest.get("packages", {})
     if type(packages) is not dict:
         die("`packages` of %s has to be an object" % file)
+    _refuse_one_crate_twice(packages, file, name)
     for dep in sorted(packages):
         _package_entry(project, dep, packages[dep], args)
     _read_crates(project, project.package, manifest, file)
@@ -5945,6 +6050,804 @@ class Build:
         say("Finished", "%s target(s) in %.2fs" % (profile, time.monotonic() - self.started),
             self.quiet)
         print(NOT_CHECKED if self.mode == "check" else NOT_PROVED, file=sys.stderr)
+        if not self.quiet:
+            print_status_summary(self.project, self.args)
+
+
+# --- status: what each function of a package stands on -----------------------------------------
+#
+# `cargo rattle status` lists the functions of a package and says, for each, how far the build
+# that was made stands behind it. It reads the source and the files of `cargo rattle prove`; it
+# starts no compiler, so it takes milliseconds. The words (rattle/docs/THREAT_MODEL.md says what
+# a verdict means; `proved` never says "nothing is assumed"):
+#
+#   proved        in a program whose verdict is vouched for by contents, and it states a contract
+#   proved-up-to  the same, but the program's crates declare foreign functions, whose contracts
+#                 are taken as axioms; the list names them
+#   unproved      it states a contract that no verdict covers (every `cargo rattle build`)
+#   no-contract   it states none, so nothing is claimed beyond "no undefined behavior", and that
+#                 only where a verdict covers it
+#   foreign       declared in an `extern` block: no body here, its contract is assumed
+#   not-compiled  the scan finds it, the proof does not name it, and it is under a `cfg`
+#
+# "Only tested" is not a word here. Nothing runs the tests to see which functions they reach, so
+# a list that said it would be guessing. A function that no verdict covers is `unproved`, tested
+# or not.
+#
+# What the scan cannot see is said, not guessed: a function that a macro writes is not listed
+# (the crate's `macros` count says that macros are there).
+#
+# A verdict counts by contents, never by file times (`cp -p`, `tar x`, `git stash`, a clock that went
+# back and an edit in the same tick all make times lie). `prove` writes target/prove/record.json after
+# the verdicts exist: the SHA-256 of each verdict, of every file that the proof read, of the compiler
+# and of the proof kit's KIT.json. `status` says `proved` only if the record is whole and every sum
+# agrees now; the first thing that differs is named. A missing or damaged record counts for nothing.
+# It guards against a stale answer; it is not a signature: whoever can write target/ can write a record.
+#
+# `proved` also comes only from what the proof names. A function under a `cfg` that is off (a `.rs`
+# file may have one; a `.rt` file takes only `cfg(test)`) is in the source and not in the compiler's.
+# So `prove` writes, per crate, the spellings in the `interface` line of
+# `NAME.theorem.cache/Rattle-NAME-crate-src.oantt` (the module that the theorem step writes of the
+# crate's source: `mod-name`, `Trait-name`, `impl-Type-name`, `impl-Trait-for-Type-name`), and `status`
+# takes a function as proved only if its spelling is there, once, and nothing on it, its impl, trait,
+# module or file (`cfg`, `cfg_attr`, `path`, an attribute with a path) says that the compiler may have
+# read other text. With no list from the compiler, only the second rule is left.
+
+STATUS_FORMAT = 1
+# What a clause starts with (rattle/docs/REFERENCE.md, "Each clause"), and the marks that give a
+# function a contract without one.
+_CLAUSES = ("requires", "ensures", "total_if", "panics_only_if", "canceled", "always", "spec")
+_MARKS = ("total", "never_panics")
+# Attributes that look like a way to claim a proof. Rattle has none of them: they prove nothing.
+_LOOKS_TRUSTED = re.compile(r"^(trusted|verified|proved|proven|assume\w*|axiom\w*|external_body|"
+                            r"unchecked|skip_proof|verifier\b.*)$")
+_NOT_FOREIGN = ("Rattle",)  # `extern "Rattle"` is defined in Rattle, by another crate
+_RESTS_ON = ("the compiler, the proof checker and the standard library's contracts "
+                 "(rattle/docs/THREAT_MODEL.md)")
+_LEXEME = re.compile(r'r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\w.]*|"[^"\n]*"|->|::|=>|\S')
+
+
+def _blank(text):
+    """TEXT with the insides of comments, strings and character literals replaced by spaces, so
+    that nothing in them is read as code. Newlines stay, so a position keeps its line."""
+    out, i, n = [], 0, len(text)
+
+    def gap(a, b):
+        return "".join(c if c == "\n" else " " for c in text[a:b])
+
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(gap(i, j))
+            i = j
+        elif text.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append(gap(i, j))
+            i = j
+        elif c == "r" and re.match(r'r#*"', text[i:i + 40]) and (i == 0 or not text[i - 1].isalnum() and text[i - 1] != "_"):
+            hashes = len(re.match(r"r(#*)", text[i:]).group(1))
+            end = text.find('"' + "#" * hashes, i + 2 + hashes)
+            j = n if end < 0 else end + 1 + hashes
+            out.append(gap(i, j))
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            if re.search(r"\bextern\s*$", "".join(out[-14:])):
+                out.append(text[i:j])  # the ABI of an extern block or function
+            else:
+                out.append('"' + gap(i + 1, j - 1) + '"' if j - i >= 2 else gap(i, j))
+            i = j
+        elif c == "'":
+            match = re.match(r"'(?:\\[^']*|[^\\'\n])'", text[i:i + 12])
+            if match:  # a character; `'a` with no closing quote is a lifetime and stays
+                out.append(gap(i, i + match.end()))
+                i += match.end()
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+class _Function:
+    """One function that the scan found."""
+
+    def __init__(self, name, path, file, line):
+        self.name, self.path, self.file, self.line = name, path, file, line
+        self.kind = "fn"  # "fn", "foreign" or "test"
+        self.abi = None
+        self.contract = []  # the clauses and marks that state one
+        self.notes = []
+        self.has_body = True
+        self.spelling = name  # as the compiler spells it in the module that it writes: `mod-Trait-name`
+        self.doubts = []  # why the compiler may not have seen it as written (a cfg, a path, a macro)
+
+
+class _Scan:
+    """What the scan found in the files of one crate."""
+
+    def __init__(self, crate):
+        self.crate, self.functions, self.macros, self.problems = crate, [], 0, []
+        self.files = 0
+
+
+def _module_file(folder, name):
+    """(file, why): the file of `mod NAME;` in a module whose children are in FOLDER, as the compiler
+    finds it (`children_of` in driver/src/modules/paths.rt, `file_in` in driver/src/modules.rt): the
+    children of a module are always in the folder with its name, and only the crate's root has them
+    beside it; the file is `NAME.rt`, `NAME.rs` or `NAME/mod.rs`, and there is no `NAME/mod.rt`. More than
+    one of them is an error of the compiler, so there is no file then, and WHY names them. A file counts
+    only if a listing of its folder has exactly its name (a disk may ignore case), and is no link."""
+    found = []
+    for rel in (name + ".rt", name + ".rs", name + "/mod.rs"):
+        place = folder / rel
+        try:
+            names = os.listdir(place.parent)
+        except OSError:
+            continue
+        if place.name in names and not place.is_symlink() and place.is_file():
+            found.append(place)
+    if len(found) > 1:
+        return None, "has two files, which the compiler refuses, so none is read: %s" % (" and ".join(
+            "`%s`" % p.relative_to(folder.parent).as_posix() if _under(p, folder.parent) else str(p)
+            for p in found))
+    return (found[0] if found else None), None
+
+
+def _impl_label(head):
+    """The name that a function of this `impl` or `trait` goes under: the type, or the trait."""
+    words = head[1:]
+    if head[0] == "impl":
+        if "for" in words:
+            words = words[words.index("for") + 1:]
+        elif words[:1] == ["<"]:  # `impl<T> Type<T>`: skip the generics
+            depth = 0
+            for k, w in enumerate(words):
+                depth += (w == "<") - (w == ">")
+                if depth == 0:
+                    words = words[k + 1:]
+                    break
+    names = [w for w in words if re.fullmatch(r"[A-Za-z_]\w*", w) and w not in ("dyn", "mut", "where")]
+    return names[0] if names else "?"
+
+
+def _impl_spelling(head):
+    """The part of a function's spelling that its `impl` or `trait` gives: `Trait` for a trait,
+    `impl-Type` for an inherent impl and `impl-Trait-for-Type` for a trait's impl, as the compiler
+    spells them. A type with a path or generics may be spelled otherwise: then the proof's list does
+    not name the function, and it counts for nothing."""
+    words = head[1:]
+    if head[0] == "trait":
+        return _impl_label(head)
+    if words[:1] == ["<"]:
+        depth = 0
+        for k, w in enumerate(words):
+            depth += (w == "<") - (w == ">")
+            if depth == 0:
+                words = words[k + 1:]
+                break
+    if "for" in words:
+        at = words.index("for")
+        return "impl-%s-for-%s" % (_impl_label(["impl"] + words[:at]), _impl_label(["impl"] + words[at + 1:]))
+    return "impl-%s" % _impl_label(["impl"] + words)
+
+
+def _doubt_of(body):
+    """Why an attribute (its lexemes) means that the compiler may not have seen the item as written,
+    or None. `cfg(test)` is not one: a test is counted apart. Rattle takes only `cfg(test)` in a `.rt`
+    file, but a `.rs` file takes any condition, so a function there may be left out."""
+    text = "".join(body)
+    if not body:
+        return None
+    if body[0] == "cfg" and not ("test" in body and "not" not in body):
+        return "`#[%s]`" % text
+    if body[0] in ("cfg_attr", "path", "macro_use", "macro_export") or "::" in body:
+        return "`#[%s]`" % text
+    return None
+
+
+def _scan_crate(crate, root_folder):
+    scan = _Scan(crate)
+    seen = set()
+
+    def read(file, folder, path, defaults, in_test=False, trail=(), doubt=()):
+        if file in seen:
+            return
+        seen.add(file)
+        try:
+            text = file.read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            scan.problems.append("%s: %s" % (file, e))
+            return
+        scan.files += 1
+        _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test, trail, doubt)
+
+    read(crate.root, crate.root.parent, [crate.name], set())
+    count = {}
+    for fn in scan.functions:
+        count[fn.spelling] = count.get(fn.spelling, 0) + 1
+    for fn in scan.functions:
+        if count[fn.spelling] > 1 and fn.kind != "foreign":
+            fn.doubts.append("another function of this crate is spelled `%s` too" % fn.spelling)
+    return scan
+
+
+def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_test_file, trail=(), doubt=()):
+    rel = file.relative_to(root_folder).as_posix() if _under(file, root_folder) else file.as_posix()
+    blanked = _blank(text)
+    lexemes, line, last = [], 1, 0
+    for match in _LEXEME.finditer(blanked):
+        line += blanked.count("\n", last, match.start())
+        last = match.start()
+        lexemes.append((match.group(), line))
+    is_rs = file.suffix == ".rs"
+    n = len(lexemes)
+
+    def skip_balanced(i):
+        """Index after the group that opens at lexemes[i] ({, ( or [)."""
+        pairs = {"{": "}", "(": ")", "[": "]"}
+        stack = [pairs[lexemes[i][0]]]
+        i += 1
+        while i < n and stack:
+            t = lexemes[i][0]
+            if t in pairs:
+                stack.append(pairs[t])
+            elif t == stack[-1]:
+                stack.pop()
+            i += 1
+        return i
+
+    def skip_item(i):
+        """Index after an item that this scan does not look into."""
+        while i < n:
+            t = lexemes[i][0]
+            if t == ";":
+                return i + 1
+            if t in "([":
+                i = skip_balanced(i)
+            elif t == "{":
+                i = skip_balanced(i)
+                if i < n and lexemes[i][0] == ";":
+                    i += 1
+                return i
+            elif t == "}":
+                return i
+            else:
+                i += 1
+        return i
+
+    def header(i, fn):
+        """Read what follows `fn NAME` up to the body or `;`: the clauses go to FN. Returns the
+        index after the item."""
+        j = i
+        while j < n:
+            t = lexemes[j][0]
+            if t in ("(", "["):
+                j = skip_balanced(j)
+                continue
+            if t == ";":
+                fn.has_body = False
+                return j + 1
+            if t == "{":
+                near = lexemes[max(j - 4, 0):j]
+                words = [x[0] for x in near]
+                kw = None
+                for k in range(len(words) - 1, -1, -1):
+                    if words[k] in _CLAUSES or words[k] == "ghost":
+                        kw = words[k]
+                        break
+                    if not (re.fullmatch(r"[A-Za-z_]\w*|\*|:", words[k])):
+                        break
+                if kw is not None and not is_rs:
+                    fn.contract.append(kw)
+                    j = skip_balanced(j)
+                    continue
+                return skip_balanced(j)
+            if t == "}":
+                return j
+            j += 1
+        return j
+
+    def attributes(i):
+        """The outer attributes at lexemes[i]: (names, inner names, index after them)."""
+        outer, inner = [], []
+        while i < n and lexemes[i][0] == "#":
+            j = i + 1
+            is_inner = j < n and lexemes[j][0] == "!"
+            if is_inner:
+                j += 1
+            if j >= n or lexemes[j][0] != "[":
+                break
+            end = skip_balanced(j)
+            body = [x[0] for x in lexemes[j + 1:end - 1]]
+            (inner if is_inner else outer).append(body)
+            i = end
+        return outer, inner, i
+
+    def items(i, folder, path, flags, in_test, until_brace, trail, doubt):
+        while i < n:
+            if lexemes[i][0] == "}":
+                return i + 1 if until_brace else i
+            outer, inner, i = attributes(i)
+            for body in inner:
+                if body[:2] == ["cfg", "("] and "test" in body and "not" not in body:
+                    in_test = True  # `#![cfg(test)]`: the whole file or module is for tests
+                if _doubt_of(body):
+                    doubt = doubt + (_doubt_of(body) + " on the file or module",)
+                if body and body[0] in _MARKS and body[1:] != ["(", "derives", ")"]:
+                    flags.add(body[0])
+                if body and body[0] == "partial":
+                    flags.discard("total")
+            if i >= n or lexemes[i][0] == "}":
+                continue
+            names = [b[0] for b in outer if b]
+            here = tuple(d for d in (_doubt_of(b) for b in outer) if d)
+            cfg_test = any(b[:2] == ["cfg", "("] and "test" in b and "not" not in b for b in outer)
+            marks = [m for m in _MARKS if m in names]
+            while i < n and lexemes[i][0] in ("pub", "unsafe", "async", "const", "default", "safe",
+                                             "extern", "("):
+                if lexemes[i][0] == "(":  # `pub(crate)`
+                    i = skip_balanced(i)
+                    continue
+                if lexemes[i][0] == "extern":
+                    break
+                i += 1
+            word = lexemes[i][0] if i < n else ""
+            if word == "extern":
+                j = i + 1
+                abi = "C"
+                if j < n and lexemes[j][0].startswith('"'):
+                    abi, j = lexemes[j][0].strip('"'), j + 1
+                if j < n and lexemes[j][0] == "{":
+                    # An extern block: each `fn` in it is declared here and defined elsewhere.
+                    i = foreign_block(j, path, abi)
+                    continue
+                i = j  # `extern "C" fn name() {..}` is defined here, so it reads as a fn
+                word = lexemes[i][0] if i < n else ""
+            if word == "fn" and i + 1 < n:
+                name, line = lexemes[i + 1][0], lexemes[i + 1][1]
+                fn = _Function(name, path + [name], rel, line)
+                fn.spelling = "-".join(list(trail) + [name])
+                fn.doubts = list(doubt + here)
+                if trail and trail[-1].startswith("impl-") and "-for-" in trail[-1]:
+                    fn.notes.append("in a trait's impl: its contract is the trait's, which this list does not read")
+                fn.contract += marks
+                fn.contract += [m for m in sorted(flags) if m not in marks
+                                and not (m == "total" and "partial" in names)]
+                if "test" in names or in_test:
+                    fn.kind = "test"
+                if "unconfined" in names:
+                    fn.notes.append("unconfined")
+                for body in outer:
+                    if body and _LOOKS_TRUSTED.match(body[0]):
+                        fn.notes.append("`#[%s]` is not a Rattle attribute and proves nothing"
+                                        % " ".join(body))
+                i = header(i + 2, fn)
+                if fn.has_body:
+                    scan.functions.append(fn)
+                continue
+            if word == "mod" and i + 1 < n:
+                name = lexemes[i + 1][0]
+                # a `.rs` file may move a module with `#[path]`; a `.rt` file's is ignored by the compiler
+                moved = is_rs and any(b[:1] == ["path"] for b in outer)
+                inner_folder = None if (moved or folder is None) else folder / name
+                if i + 2 < n and lexemes[i + 2][0] == "{":
+                    i = items(i + 3, inner_folder, path + [name], set(flags), in_test or cfg_test, True,
+                              trail + (name,), doubt + here)
+                else:
+                    found, why = (None, "has a `#[path]`, which this scan does not follow") if moved else (
+                        (None, "its folder is not known") if folder is None else _module_file(folder, name))
+                    if found is None:
+                        scan.problems.append("%s:%d: %s" % (rel, lexemes[i][1], "`mod %s;` %s" % (name, why)
+                                                          if why else "no file for `mod %s;`" % name))
+                    else:
+                        read(found, inner_folder, path + [name], set(flags), in_test or cfg_test,
+                             trail + (name,), doubt + here)
+                    i = skip_item(i)
+                continue
+            if word in ("impl", "trait"):
+                j = i + 1
+                while j < n and lexemes[j][0] not in ("{", ";"):
+                    j += 1
+                label = _impl_label([x[0] for x in lexemes[i:j]])
+                if j < n and lexemes[j][0] == "{":
+                    i = items(j + 1, folder, path + [label], set(flags), in_test or cfg_test, True,
+                              trail + (_impl_spelling([x[0] for x in lexemes[i:j]]),), doubt + here)
+                else:
+                    i = j + 1
+                continue
+            if word == "macro_rules":
+                scan.macros += 1
+                i = skip_item(i)
+                continue
+            if i + 1 < n and lexemes[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
+                scan.macros += 1  # a call at item level may write functions
+                i = skip_item(i)
+                continue
+            i = skip_item(i)
+        return i
+
+    def foreign_block(i, path, abi):
+        """The `fn`s of the extern block that opens at lexemes[i]. Returns the index after it."""
+        end = skip_balanced(i)
+        j = i + 1
+        while j < end - 1:
+            if lexemes[j][0] == "fn" and j + 1 < end:
+                name, line = lexemes[j + 1][0], lexemes[j + 1][1]
+                fn = _Function(name, path + [name], rel, line)
+                fn.kind, fn.abi, fn.has_body = "foreign", abi, False
+                if abi not in _NOT_FOREIGN:  # `extern "Rattle"` is defined in a crate below
+                    scan.functions.append(fn)
+            j += 1
+        return end
+
+    items(0, folder, path, defaults, in_test_file, False, tuple(trail), tuple(doubt))
+
+
+def _shown(path, folder):
+    return path.relative_to(folder).as_posix() if _under(path, folder) else path.as_posix()
+
+
+def _under(file, folder):
+    try:
+        file.relative_to(folder)
+        return True
+    except ValueError:
+        return False
+
+
+RECORD_FORMAT = 1
+RECORD_FILE = "record.json"  # in target/prove
+_SUM = re.compile(r"[0-9a-f]{64}")
+
+
+def _proof_input_files(name, folder):
+    """{"NAME:REL": path}: the files of a crate in FOLDER that a proof reads (what `snapshot` copies):
+    the sources, specs, lemmas and proofs. Links and other files are not read, so they are not here."""
+    found = {}
+    for part in ("src", "specs", "lemmas", "proofs"):
+        base = Path(folder) / part
+        if base.is_symlink() or not base.is_dir():
+            continue
+        for dirpath, _, names in os.walk(base):
+            for file in names:
+                path = Path(dirpath) / file
+                if file.endswith(_PROVE_SOURCES) and not path.is_symlink() and path.is_file():
+                    found["%s:%s" % (name, path.relative_to(folder).as_posix())] = path
+    return found
+
+
+def _manifest_files(project, names):
+    """{slot: path}: the manifests that say which crates there are, what they need and how they are set,
+    for the crates NAMES: the manifest of each one's package and of the project."""
+    folders = [project.package.folder] + [project.crates[n].package.folder for n in names]
+    found = {}
+    for folder in folders:
+        path = Path(folder) / MANIFEST
+        if path.is_file() and not path.is_symlink():
+            found["manifest:" + _shown(path, project.folder)] = path
+    return found
+
+
+def _named_functions(theorem):
+    """The functions that the proof names: the spellings in the list of exports that the theorem step
+    wrote of the crate's source module (`NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, its `interface`
+    line). None if there is no such list that can be read: nothing may then be taken from it."""
+    name = Path(theorem).name[:-len(".theorem")]
+    file = Path(str(theorem) + ".cache") / ("Rattle-%s-crate-src.oantt" % name)
+    try:
+        data = read_regular(file, _PROVE_CRATE_BYTES)
+        line = next(ln for ln in data.split(b"\n") if ln.startswith(b"--@ interface "))
+        exports = json.loads(line[len(b"--@ interface "):].decode("utf-8"))["exports"]
+        spellings = sorted({e["spelling"] for e in exports})
+        return spellings if all(type(x) is str for x in spellings) else None
+    except (OSError, StopIteration, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _sum_of(path):
+    try:
+        return _hash_file(path)
+    except OSError:
+        return None
+
+
+def _wording(slot):
+    """How a slot of the record reads in a sentence."""
+    where, _, rel = slot.partition(":")
+    return "`%s`" % rel if where == "manifest" else "`%s` of the crate `%s`" % (rel, where)
+
+
+def _load_record(target):
+    """(record, None), or (None, why not): the record that `prove` left, if it is whole."""
+    file = target / "prove" / RECORD_FILE
+    if file.is_symlink() or not file.exists():
+        return None, "no proof has left a record in %s" % _shown(file, target.parent)
+    try:
+        data = json.loads(read_regular(file, _PROVE_KIT_TEXT).decode("utf-8"))
+        ok = (type(data) is dict and data["format"] == RECORD_FORMAT and type(data["programs"]) is dict
+              and all(type(data[k]) is str and _SUM.fullmatch(data[k]) for k in ("compiler_sha256", "kit_sha256")))
+        for entry in (data["programs"].values() if ok else ()):
+            ok = ok and type(entry) is dict and type(entry["verdict"]) is str and _SUM.fullmatch(entry["verdict"]) \
+                and type(entry["crates"]) is list and all(type(c) is str for c in entry["crates"])
+            for part in ("files", "manifests"):
+                ok = ok and type(entry[part]) is dict and all(
+                    type(k) is str and type(v) is str and _SUM.fullmatch(v) for k, v in entry[part].items())
+            named = entry["named"] if ok else None  # null: the compiler gave no list, and nothing is taken from one
+            ok = ok and (named is None or (type(named) is dict and all(
+                type(k) is str and type(v) is list and all(type(x) is str for x in v) for k, v in named.items())))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        ok = False
+    if not ok:
+        return None, "the record of the last proof (%s) is damaged or cut short" % _shown(file, target.parent)
+    return data, None
+
+
+def _differs(recorded, now):
+    """The first difference between the sums in RECORDED and the files NOW, as a sentence, or None."""
+    for slot in sorted(set(recorded) & set(now)):
+        if _sum_of(now[slot]) != recorded[slot]:
+            return "%s changed after the proof" % _wording(slot)
+    for slot in sorted(set(now) - set(recorded)):
+        return "%s was added after the proof" % _wording(slot)
+    for slot in sorted(set(recorded) - set(now)):
+        return "%s was removed after the proof" % _wording(slot)
+    return None
+
+
+def _tools_problem(record, option):
+    """Why the compiler and proof kit at hand are not those that proved, or None."""
+    try:
+        compiler = locate_compiler(option)
+    except SystemExit as e:
+        return "the compiler that proved it cannot be found (%s)" % str(e.code).replace("cargo rattle: ", "", 1)
+    if compiler is None:
+        return "no compiler was found to check the one that proved it (name it with --compiler)"
+    try:
+        kit = Kit.load(compiler)
+    except SystemExit as e:
+        return "the proof kit beside %s cannot be used: %s" % (
+            compiler.exe, str(e.code).replace("cargo rattle: ", "", 1))
+    if kit.data["compiler_sha256"] != record["compiler_sha256"]:
+        return "the compiler %s is not the one that proved it" % compiler.exe
+    if kit.json_sha != record["kit_sha256"]:
+        return "the proof kit beside %s is not the one that proved it" % compiler.exe
+    return None
+
+
+def status_report(project, target, everything=False, compiler=None):
+    """The report of PROJECT as a dictionary (the JSON of `status`). TARGET is the target folder;
+    COMPILER is the --compiler option, to find the compiler that a record names."""
+    crates = project.crates
+    scans = {name: _scan_crate(c, c.folder if _under(c.root, c.folder) else c.root.parent)
+             for name, c in crates.items()}
+    own = project.package
+
+    def closure(name):
+        return crate_order(project, [name])
+
+    def blocked(name):
+        """Why `prove` cannot cover this crate or one below it, or None: it refuses a setting such
+        as `proved: false` or `axioms`, so a verdict cannot have taken it in."""
+        for b in closure(name):
+            odd = sorted(k for k in crates[b].settings if k not in _PROVE_SETTINGS_IGNORED)
+            if odd:
+                return "`%s` sets `%s`, which `cargo rattle prove` does not take, so no verdict covers it" % (
+                    b, "`, `".join(odd))
+        return None
+
+    shared = {}  # the record and the check of the compiler: once for all programs
+
+    def problem_of(name):
+        """Why no verdict of program NAME counts now, or None. By contents, never by file times."""
+        if "record" not in shared:
+            shared["record"] = _load_record(target)
+        record, why = shared["record"]
+        if record is None:
+            return why
+        entry = record["programs"].get(name)
+        if entry is None:
+            return "the last proof made no verdict of this program"
+        below = closure(name)
+        verdict = target / "prove" / "bin" / name
+        if verdict.is_symlink() or not verdict.is_file():
+            return "there is no verdict in %s" % _shown(verdict, project.folder)
+        if _sum_of(verdict) != entry["verdict"]:
+            return "%s is not the verdict that the proof made" % _shown(verdict, project.folder)
+        if sorted(entry["crates"]) != sorted(below):
+            return "the crates below `%s` are not those that were proved" % name
+        files = {}
+        for b in below:
+            files.update(_proof_input_files(b, crates[b].folder))
+        found = _differs(entry["files"], files) or _differs(
+            entry["manifests"], _manifest_files(project, below))
+        if found:
+            return found
+        if "tools" not in shared:
+            shared["tools"] = _tools_problem(record, compiler)
+        return shared["tools"]
+
+    # A program's verdict counts when its record agrees with the files, the compiler and the kit now.
+    covered, why_not = {}, {}
+    for name, c in crates.items():
+        if c.kind != "bin" or blocked(name):
+            continue
+        why_not[name] = problem_of(name)
+        for b in closure(name):
+            if why_not[name] is None:
+                covered.setdefault(b, []).append(name)
+
+    assumptions = []
+    for name in crate_order(project, list(crates)):
+        for fn in sorted(scans[name].functions, key=lambda f: (f.file, f.line)):
+            if fn.kind == "foreign":
+                assumptions.append({"kind": "foreign", "crate": name, "name": "::".join(fn.path),
+                                    "file": fn.file, "line": fn.line, "abi": fn.abi})
+
+    report_crates, counts = [], {k: 0 for k in ("proved", "proved-up-to", "unproved", "no-contract",
+                                                "foreign", "not-compiled", "tests")}
+    for name in crate_order(project, list(crates)):
+        c, scan = crates[name], scans[name]
+        is_own = c.package is own
+        if not is_own and not everything:
+            continue
+        below = closure(name)
+        needs = [a for a in assumptions if a["crate"] in below]
+        if blocked(name):
+            state, why = "unproved", blocked(name)
+        elif name in covered:
+            why = "covered by the verdict of %s" % ", ".join("`%s`" % p for p in sorted(covered[name]))
+            state = "proved"
+        elif c.kind == "bin":
+            state, why = "unproved", why_not[name]
+        else:
+            over = ["the program `%s` over it: %s" % (p, why_not[p]) for p in sorted(why_not)
+                    if name in closure(p)]
+            state, why = "unproved", "no verdict covers this library (a library alone is not enough)" + (
+                "; " + "; ".join(over) if over else "")
+        functions = []
+        # The functions that the proof names. `proved` comes only from them: what the scan finds and the
+        # proof does not name was perhaps never compiled (a `cfg` that is off), and a verdict says
+        # nothing of it. With no list, only a function with no doubt on it is taken.
+        named = None
+        if state == "proved":
+            named = shared["record"][0]["programs"][sorted(covered[name])[0]]["named"]
+            named = None if named is None else set(named.get(name, ()))
+        for fn in sorted(scan.functions, key=lambda f: (f.file, f.line)):
+            if fn.kind == "test":
+                counts["tests"] += 1
+                continue
+            notes = list(fn.notes)
+            if fn.kind == "foreign":
+                word = "foreign"
+            elif state == "proved":
+                if fn.doubts:
+                    why_not_seen = "under " + ", ".join(fn.doubts) + ", so the compiler may not have seen it as written"
+                elif named is not None and fn.spelling not in named:
+                    why_not_seen = "the proof names no function `%s`" % fn.spelling
+                else:
+                    why_not_seen = None
+                if why_not_seen is None:
+                    word = "no-contract" if not fn.contract else ("proved-up-to" if needs else "proved")
+                else:
+                    notes.append(why_not_seen)
+                    cfg_off = named is not None and fn.spelling not in named and any(
+                        d.startswith("`#[cfg") for d in fn.doubts)
+                    word = "not-compiled" if cfg_off else ("unproved" if fn.contract else "no-contract")
+            else:
+                word = "unproved" if fn.contract else "no-contract"
+            counts[word] += 1
+            item = {"name": "::".join(fn.path), "file": fn.file, "line": fn.line, "state": word,
+                    "contract": sorted(set(fn.contract)), "notes": notes}
+            if fn.abi:
+                item["abi"] = fn.abi
+            if word == "proved-up-to":
+                item["up_to"] = sorted({a["name"] for a in needs})
+            functions.append(item)
+        report_crates.append({"name": name, "package": c.package.name, "kind": c.kind,
+                              "state": state, "why": why, "files": scan.files,
+                              "macros": scan.macros, "problems": scan.problems,
+                              "functions": functions})
+    return {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
+            "summary": counts, "assumptions": assumptions, "rests_on": _RESTS_ON,
+            "crates": report_crates}
+
+
+def status_lines(report):
+    """The three lines at the end of a build."""
+    s = report["summary"]
+    total = sum(s[k] for k in ("proved", "proved-up-to", "unproved", "no-contract", "foreign", "not-compiled"))
+    proved = s["proved"] + s["proved-up-to"]
+    first = ("note: of %d functions, %d are proved, %d state a contract that nothing checked, "
+             "%d state none, and %d are foreign" % (total, proved, s["unproved"] + s["not-compiled"],
+                                                     s["no-contract"],
+                                                     s["foreign"]))
+    foreign = report["assumptions"]
+    second = ("note: assumed and not proved: %s, and %s"
+              % ("%d foreign function%s (%s)" % (len(foreign), "" if len(foreign) == 1 else "s",
+                                                 ", ".join(a["name"] for a in foreign[:3])
+                                                 + (", ..." if len(foreign) > 3 else ""))
+                 if foreign else "no foreign function", report["rests_on"]))
+    third = "note: `cargo rattle status` lists every function; `--json` gives the same for tools"
+    return [first, second, third]
+
+
+def status_text(report):
+    out = ["%s v%s" % (report["package"]["name"], report["package"]["version"])]
+    for c in report["crates"]:
+        out.append("")
+        out.append("%s (%s, %d file%s): %s" % (c["name"], "program" if c["kind"] == "bin" else
+                                                 "library", c["files"], "" if c["files"] == 1 else "s",
+                                                 c["state"]))
+        out.append("  " + c["why"])
+        if c["macros"]:
+            out.append("  %d macro%s here may write functions that are not listed"
+                       % (c["macros"], "" if c["macros"] == 1 else "s"))
+        for problem in c["problems"]:
+            out.append("  not read: " + problem)
+        width = max([len(f["state"]) for f in c["functions"]] + [0])
+        for f in c["functions"]:
+            extra = []
+            if f["contract"]:
+                extra.append("contract: " + ", ".join(f["contract"]))
+            if f["state"] == "proved-up-to":
+                extra.append("up to " + ", ".join(f["up_to"]))
+            if f["state"] == "foreign":
+                extra.append('extern "%s": its contract is an axiom' % f["abi"])
+            extra += f["notes"]
+            out.append("  %-*s  %s  %s:%d%s" % (width, f["state"], f["name"], f["file"], f["line"],
+                                                ("  (" + "; ".join(extra) + ")") if extra else ""))
+    out.append("")
+    s = report["summary"]
+    out.append("%d proved, %d proved up to assumptions, %d unproved, %d with no contract, %d foreign"
+               % (s["proved"], s["proved-up-to"], s["unproved"], s["no-contract"], s["foreign"]))
+    if s["not-compiled"]:
+        out.append("%d not compiled: the proof does not name them, and they are under a `cfg`" % s["not-compiled"])
+    if s["tests"]:
+        out.append("%d #[test] functions are not counted" % s["tests"])
+    if report["assumptions"]:
+        out.append("assumed, not proved:")
+        out += ["  %s (%s:%d, extern \"%s\")" % (a["name"], a["file"], a["line"], a["abi"])
+                for a in report["assumptions"]]
+    out.append("every proof rests on " + report["rests_on"])
+    return "\n".join(out)
+
+
+def cmd_status(args):
+    _safe_streams()
+    project = load_project(args)
+    report = status_report(project, target_dir(project, args), getattr(args, "all", False),
+                           getattr(args, "compiler", None))
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        print(status_text(report))
+
+
+def print_status_summary(project, args):
+    """The three lines under a build's note. The build is done by then, so a failure here only
+    shows as a line of its own."""
+    try:
+        report = status_report(project, target_dir(project, args), compiler=getattr(args, "compiler", None))
+        for line in status_lines(report):
+            print(line, file=sys.stderr)
+    except (OSError, ValueError, KeyError, IndexError, SystemExit) as e:
+        print("note: could not list what the functions stand on: %s" % (e or type(e).__name__),
+              file=sys.stderr)
 
 
 def pick_targets(project, args, mode):
@@ -6022,6 +6925,9 @@ def cmd_check(args):
 # every file of the kit is as listed in its KIT.json.
 
 KIT_FOLDER = "prove"
+# What the compiler says when a package has no default tactic, and when a function prints with no mark.
+_NEEDS_TACTIC = re.compile(r"put this line in proofs/Lib\.antt")
+_NEEDS_UNCONFINED = re.compile(r"mark the function `#\[unconfined\]`")
 KIT_FORMAT = 1
 _PROVE_SETTINGS_IGNORED = ("large", "threads", "proof_megabytes")  # they change time and memory only
 _PROVE_SOURCES = (".antt", ".rs", ".rt")  # the files of a package that crates.bzl takes
@@ -6108,8 +7014,8 @@ class Kit:
         file = folder / "KIT.json"
         if folder.is_symlink() or not file.is_file():
             die("this compiler package has no proof kit (%s is missing), so it cannot prove anything. "
-                "Download `rattle-prove-x86_64-linux.tar.gz` from the same release as the compiler and unpack it "
-                "in the folder that holds `rattle`, so that it adds a `%s/` folder there" % (file, KIT_FOLDER))
+                "The Linux package of a release, `rattle-x86_64-linux.tar.gz`, brings the kit in its folder `%s/`: "
+                "use the `cargo-rattle` and the `rattle` of that package" % (file, KIT_FOLDER))
         try:
             text = read_regular(file, _PROVE_KIT_TEXT)
             data = json.loads(text.decode("utf-8"))
@@ -6126,6 +7032,7 @@ class Kit:
             die("%s lists %r, which is a place outside the proof kit" % (file, outside[0]))
         # Its files first: the recipe is one of them, and is read only once it is known to be the listed one.
         kit = Kit(folder, data)
+        kit.json_sha = hashlib.sha256(text).hexdigest()
         kit.verify(say_to)
         kit.read_recipe()
         return kit
@@ -6259,6 +7166,7 @@ class Prove:
         text = out_text, err_text
         if status != 0:
             self.print_text(text)
+            self.hint(text)
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
             raise Refused("the %s said that it checks no proof" % what)
@@ -6277,6 +7185,19 @@ class Prove:
         for t, stream in zip(text, (sys.stdout, sys.stderr)):
             if t.strip():
                 print(self.shown(t).rstrip("\n"), file=stream)
+
+    def hint(self, text):
+        """One line for each of two errors that every first proof meets, and that a package from an older
+        `new` still has: no default tactic, and a function that prints. Only for people: not in JSON."""
+        if self.json is not None:
+            return
+        joined = "\n".join(text)
+        if _NEEDS_TACTIC.search(joined):
+            print("help: make proofs/Lib.antt with the line `%s`" % DEFAULT_TACTIC, file=sys.stderr)
+        if _NEEDS_UNCONFINED.search(joined):
+            print("help: put `#[unconfined]` above the function that the error names (a package from "
+                  "`cargo rattle new` marks `main` so): it may then print, and no contract speaks for it",
+                  file=sys.stderr)
 
     def source_line(self, path, number):
         """Line `number` (from 1) of a file that a step named, as the step read it, or None."""
@@ -6660,6 +7581,9 @@ class Prove:
         elif self.out.exists():
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         self.out.mkdir(parents=True)
+        # the manifests as the proof reads them, before anything else is done (they are not copied)
+        self.manifest_sums = {k: _hash_file(p) for k, p in
+                              _manifest_files(self.project, list(self.project.crates)).items()}
         if getattr(self.args, "recheck", False):
             self.recheck_library()
         for name in order:
@@ -6677,7 +7601,31 @@ class Prove:
             results.append(self.verdict(self.items[name]))
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
+        self.write_record(programs, results)
         return order, results
+
+    def write_record(self, programs, results):
+        """target/prove/record.json, only now that every verdict exists: the SHA-256 of each verdict and
+        of each file that its proof read, as the copies in target/prove/in held them, and of the compiler
+        and the proof kit. `status` trusts a verdict only while all of them are as they were."""
+        entries = {}
+        for (name, _), verdict in zip(programs, results):
+            closure = [c for c in self.postorder(name) if c in self.items]
+            files = {}
+            for c in closure:
+                for key, path in _proof_input_files(c, self.items[c]["crate"].folder).items():
+                    files[key] = _hash_file(path)
+            manifests = {k: self.manifest_sums[k]
+                         for k in _manifest_files(self.project, closure) if k in self.manifest_sums}
+            lists = {c: _named_functions(self.items[c]["pc"].theorem) for c in closure}
+            entries[name] = {"verdict": _hash_file(verdict), "crates": closure, "files": files,
+                             "manifests": manifests,
+                             "named": None if any(v is None for v in lists.values()) else lists}
+        record = {"format": RECORD_FORMAT, "compiler_sha256": self.kit.data["compiler_sha256"],
+                  "kit_sha256": self.kit.json_sha, "programs": entries}
+        tmp = self.out / (RECORD_FILE + ".tmp")
+        tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, self.out / RECORD_FILE)
 
     def finish(self, order, results):
         what = "rechecked from its texts" if self.recheck_dir else "taken from the proof kit, which was checked when it was made"
@@ -7025,6 +7973,8 @@ fn double(x: u8) -> u8
     x + x
 }
 
+// `main` prints, so it needs `#[unconfined]`: it may do output, and no contract speaks for it.
+#[unconfined]
 fn main() {
     println!("Hello, Rattle! Twice 21 is {}.", double(21));
 }
@@ -7040,19 +7990,27 @@ pub fn double(x: u8) -> u8
     x + x
 }
 """
+# The default tactic: `prove` needs one, or an answer for each goal in proofs/.
+DEFAULT_TACTIC = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic"
+PROOFS_LIB = ("-- Turns on the default tactic, which tries to prove every goal that your contracts leave open.\n"
+              + DEFAULT_TACTIC + "\n")
 GITIGNORE = "/target\n"
 
 
 def package_name_problem(name):
     """Why `name` is not a package name, or None."""
-    if _NAME_OK.match(name) and name not in _DOC_LIBRARIES:
+    cname = crate_name_for(name)
+    if cname in _WINDOWS_DEVICES:
+        return "`%s` is the name of a device of Windows" % name
+    if _NAME_OK.match(name) and cname not in _DOC_LIBRARIES:
         return None
-    if name in _DOC_LIBRARIES:
+    if cname in _DOC_LIBRARIES:
         return "`%s` is a crate of the standard library" % name
-    guess = re.sub(r"[^a-z0-9]", "", name.lower())
-    hint = " (try `%s`)" % guess if _NAME_OK.match(guess) and guess not in _DOC_LIBRARIES else ""
-    return ("`%s` is not a package name: use lowercase letters and digits, starting with a "
-            "letter%s" % (name, hint))
+    guess = re.sub(r"[^a-z0-9_-]", "", name.lower().replace(" ", "-"))
+    hint = (" (try `%s`)" % guess
+            if _NAME_OK.match(guess) and crate_name_for(guess) not in _DOC_LIBRARIES else "")
+    return ("`%s` is not a package name: use lowercase letters, digits, underscores and "
+            "dashes, starting with a letter%s" % (name, hint))
 
 
 def _write_new(folder, name, library):
@@ -7065,12 +8023,16 @@ def _write_new(folder, name, library):
     for file in (other, other.with_suffix(".rs")):
         if file.exists():
             die("%s is there already, so this cannot be a %s" % (file, "library" if library else "program"))
+    crate = crate_name_for(name)
     text = json.dumps({"name": name, "version": "0.1.0",
-                       "crates": {name: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
+                       "crates": {crate: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
     (folder / "src").mkdir(parents=True, exist_ok=True)
     files = [(manifest, text)]
     if not source.exists() and not source.with_suffix(".rs").exists():
         files.append((source, LIB_RT if library else MAIN_RT))
+        # The proofs of the template: only with the template, so that code that is there keeps its own.
+        if not (folder / "proofs").exists():
+            files.append((folder / "proofs" / "Lib.antt", PROOFS_LIB))
     ignore = folder / ".gitignore"
     if not ignore.exists():
         files.append((ignore, GITIGNORE))
@@ -7078,6 +8040,7 @@ def _write_new(folder, name, library):
         old = ignore.read_text(encoding="utf-8")
         files.append((ignore, old + ("" if old.endswith("\n") or not old else "\n") + GITIGNORE))
     for file, content in files:  # LF on every system: the same bytes everywhere
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(content.encode("utf-8"))
     say("Created", "%s `%s` package" % ("library" if library else "binary (application)", name), False)
 
@@ -7539,6 +8502,23 @@ def main():
                    "of https:// dependencies, as NAME-VERSION.zip, to read what they "
                    "require; one is used only when its sha256 is the one in the entry")
     p.set_defaults(fn=cmd_remove)
+
+    p = sub.add_parser(
+        "status", help="list what each function of the package stands on",
+        description="List each function of the package and say whether a verdict covers it "
+                    "(proved), covers it up to foreign functions that it assumes "
+                    "(proved-up-to), states a contract that no verdict covers (unproved), "
+                    "states none (no-contract), or is declared in an extern block (foreign). "
+                    "Reads the source and target/prove, and checks by the contents of files "
+                    "(not their times) that a verdict still stands; starts no compiler. It does not say "
+                    "which functions the tests run: nothing here can know that.")
+    p.add_argument("--json", action="store_true", help="the same as JSON, with `format` 1")
+    p.add_argument("--all", action="store_true", help="also list the crates of dependencies")
+    p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
+    p.add_argument("--target-dir", metavar="DIR", help="the folder that `prove` wrote to")
+    p.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` that `prove` "
+                   "used: a verdict counts only if this compiler and its proof kit are the ones that made it")
+    p.set_defaults(fn=cmd_status)
 
     p = sub.add_parser("proof-status", help="render the verdict table (what proved what)")
     p.add_argument("--json", action="store_true", help="machine-readable output")

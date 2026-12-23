@@ -1,20 +1,54 @@
-# The stack's cloud lane: started by hand for now (see docs/project/CICD.yaml). Builds the notes example's container on
-# free GitHub-hosted runners, x86-64 and arm64, and runs the smoke test
-# against it. Nothing is pushed to a registry.
+# The stack's cloud lane: builds the notes example's container on free GitHub-hosted runners, x86-64 and
+# arm64, and runs the smoke test against it. Nothing is pushed to a registry. Nightly on main when main changed
+# since the last green run, on a pull request only when it touches the lane's own files, and by hand. A red lane
+# opens (or updates) one issue; it is closed when green again.
 name: stack cloud
 
 on:
+  schedule:
+    - cron: "41 3 * * *"
+  pull_request:
+    paths:
+      - .github/workflows/stack-cloud.yml
+      - stack/cloud/**
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
+# one group for each way of starting: a hand start must not cancel the night, or the night reads as red
 concurrency:
-  group: stack-cloud-${{ github.ref }}
+  group: stack-cloud-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  # Nightly, a lane runs only if main moved since its last green run. A pull request or a hand start always runs it.
+  changed:
+    name: has main changed since the last green run
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      changed: ${{ steps.ask.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 -B tools/ci/lanes.py changed --repo "$REPO" --workflow stack-cloud.yml --sha "$SHA" --github-output "$GITHUB_OUTPUT"
+
   container:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.changed != 'false' }}
+    permissions:
+      contents: read
     name: container (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -32,3 +66,33 @@ jobs:
         run: docker build -f stack/cloud/Containerfile -t notes:ci .
       - name: Smoke test the running container
         run: stack/cloud/smoke.sh notes:ci
+
+  # One issue per lane: opened when the lane is red, commented while it stays red, closed when it is green again.
+  report:
+    name: tell people when the lane is red
+    needs: [changed, container]
+    # A lane that runs into its time limit ends in the state the clock gives it, and that is red at night too.
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.container.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RESULT: ${{ needs.container.result }}
+          EVENT: ${{ github.event_name }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # a person who cancels a run by hand has not found a fault; a run that the clock cancelled has
+          if [ "$RESULT" = cancelled ] && [ "$EVENT" != schedule ]; then echo "cancelled by hand: nothing to report"; exit 0; fi
+          state=red
+          if [ "$RESULT" = success ]; then state=green; fi
+          python3 -B tools/ci/lanes.py report --repo "$REPO" --title "CI lane red: stack cloud" --state "$state" --url "$URL" --sha "$SHA"

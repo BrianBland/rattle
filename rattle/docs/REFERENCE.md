@@ -389,6 +389,11 @@ Code that uses raw pointers is [proved by hand](BY_HAND.md) in separation logic,
 This function is in a crate named `spikes`, whose `specs.above` counts a list's numbers that are above a limit.
 
 ```antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
 abbrev pub above : ℕ → List ℕ → ℕ
 above _ [] = 0
 above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
@@ -445,16 +450,16 @@ A `rattle_logic` lists the axioms that its libraries use or declare, and a crate
 
 ## The language
 
+[The language reference](language/README.md) has a page for each construct, and a test for each statement on it.
+
 ### Operators need a proof
+
+What the operators on integers and `as` between integers need is on [the page for integers](language/integers.md#overflow-in-other-modules). The others are here.
 
 | You write | You prove |
 |---|---|
-| `a + b`, `a - b`, `a * b`, `-a` | It doesn't overflow. |
-| `a / b`, `a % b` | `b` isn't zero, and the quotient doesn't overflow. |
-| `a << n`, `a >> n` | `n` isn't negative, and is less than `a`'s number of bits. |
 | `a[i]` | `i` is in bounds. |
 | `&a[i..j]` | The range fits, and on text it falls on characters' boundaries. |
-| `n as u8` | The number fits. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
 None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
@@ -538,6 +543,7 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 - A written `PartialEq` or `Ord` states its function in `specs/Impls.antt`, and proves its laws in `proofs/Impls.antt`.
 - `unsafe` marks where the borrow checker isn't enough and safety is shown in the logic, as in a `Drop` impl with `#[may_dangle]`.
 - A function assumes that the borrows in each of its type arguments last through the call. One that marks a type parameter `#[may_dangle]`, or whose impl does, doesn't assume it of that one. So it can pass that type only for parameters that are marked too. It can't call a function pointer or a `dyn` that mentions that type. It may call the methods of a bound that mentions it, except in a `drop`, which may only drop it. A destructor's callers may still have to keep `T` alive if a bound with an associated type names it, as `V: Visit<Item = T>` does.
+- A type with its own `nth` can't become a `dyn Iterator`, nor one with its own `nth_back` a `dyn DoubleEndedIterator`: a `dyn` has only `next`, so its own would not be called, as it would be in Rust. The same holds of a library adapter that wraps such a type, as `take` does. The compiler refuses the step and names the type, where it knows the impl, also for a `dyn DoubleEndedIterator` and for a `dyn` of a trait that has `Iterator` as a supertrait. It doesn't where the type is only a bound of a generic function: there `nth` on the `dyn` still skips the type's own (see the threat model). A type without its own `nth` can, and `nth` on the `dyn` steps through `next`, as the default does.
 - A type holds the impl of each of its bounds that has an associated type, and two routes to one impl can make two types. So `struct Map<R: Region>(R::Place)` may not pass through a `dyn Survey<R>`, a trait whose bounds name each other, or a second subtrait of `Region`. In the first two, nor may an associated type itself. Make each associated type a parameter, as in `struct Map<Place>(Place)` and `trait Survey<R: Region<Place = Place>, Place>`.
 - A contract ignores the `where Self: 'a` of an associated type with a bound, such as `type Edges<'a>: Iterator`, if its trait has a method that takes a closure over that type. So generic code may get no proof when it passes such an impl at its own parameter `W`. Write `W: 'static`.
 - Pinning is part of the language, so a future is polled through `&pin mut`. A field of a pinned value is pinned if it is marked `pin`. A type can be `Unpin` only if those fields are. It doesn't get that from one if any impl of `Unpin` for that field's struct or enum, or for one inside it, names `'static`, repeats a parameter, relates two lifetimes, or has a function pointer, a `dyn` or an associated type in its header. In a proved crate, one with such a field and an `impl Owns` must not be. A variable that has been pinned can't move, unless its type is `Unpin`. A closure can't pin a variable that it captures.

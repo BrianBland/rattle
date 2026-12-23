@@ -1,0 +1,214 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A chunked body (RFC 9112 section 7.1) read one byte at a time, with the decoder's limits. `run` is the whole
+-- specification: `Decoder::feed` copies data in blocks, and its contract says that it does what `run` does.
+
+pub mod Grammar
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.chunked.types use
+    Blanks, BodyTooLarge, Data, DataCr, DataLf, Decoder, Done, EndLf, Error, Extension, Limits, LineTooLong,
+    Malformed, Size, SizeLf, State, TrailerLf, TrailerName, TrailerStart, TrailerValue
+from Rattle.core.specs.Text.Char use digit_value, is_ascii_alphanumeric, is_ascii_hexdigit
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- Bytes
+
+-- RFC 9110 section 5.6.2, a `tchar`.
+abbrev pub is_token_byte : ℕ → Bool
+is_token_byte b =
+    is_ascii_alphanumeric b || eqb b 33 || eqb b 35 || eqb b 36 || eqb b 37 || eqb b 38 || eqb b 39 || eqb b 42
+    || eqb b 43 || eqb b 45 || eqb b 46 || eqb b 94 || eqb b 95 || eqb b 96 || eqb b 124 || eqb b 126
+
+-- A control byte, other than HTAB.
+abbrev pub is_control : ℕ → Bool
+is_control b = (ltb b 32 && not (eqb b 9)) || eqb b 127
+
+-- ---- One byte of framing
+
+abbrev pub Step : Type 0
+Step = Result Decoder Error
+
+abbrev pub go : State → Decoder → Step
+go next d = Ok (record d { state = next })
+
+abbrev pub refuse : Step
+refuse = Err Malformed
+
+-- The byte counts for the size line: up to `max_line` since the line, or the chunk's end before it, began.
+abbrev pub in_line : Decoder → (Decoder → Step) → Step
+in_line d then = cond (ltb d.limits.max_line (d.line + 1)) (Err LineTooLong) (then (record d { line = d.line + 1 }))
+
+-- The byte counts for the trailer section.
+abbrev pub in_trailers : Decoder → (Decoder → Step) → Step
+in_trailers d then =
+    cond (ltb d.limits.max_trailer_bytes (d.trailer_bytes + 1)) (Err LineTooLong)
+      (then (record d { trailer_bytes = d.trailer_bytes + 1 }))
+
+-- A digit of the size. The size is refused once it passes what is left of `max_body`.
+abbrev pub digit : Decoder → ℕ → Step
+digit d b =
+    let size = d.size * 16 + digit_value b in
+    cond (ltb (d.limits.max_body - length d.body) size) (Err BodyTooLarge)
+      (Ok (record d { size = size; digits = d.digits + 1; state = Size }))
+
+-- What may follow the digits, or the blanks after them.
+abbrev pub after_size : Decoder → ℕ → Step
+after_size d b =
+    cond (ltb 0 d.digits)
+      (cond (eqb b 32 || eqb b 9) (go Blanks d) (cond (eqb b 59) (go Extension d) (cond (eqb b 13) (go SizeLf d) refuse)))
+      refuse
+
+-- The end of a size line: the last chunk's, or one before data. A line may have 16 bytes and two for each byte of
+-- its data; what it has beyond that adds up over the lines, to at most 16 KiB.
+abbrev pub line_end : Decoder → Step
+line_end d =
+    let excess = (d.excess + d.line) - (d.size * 2 + 16) in
+    cond (ltb 0 d.size)
+      (cond (ltb 16384 excess) (Err LineTooLong) (Ok (record d { excess = excess; line = 0; state = Data d.size })))
+      (go TrailerStart d)
+
+-- The first byte of a trailer's name.
+abbrev pub trailer : Decoder → Step
+trailer d =
+    cond (ltb d.limits.max_trailers (d.trailers + 1)) (Err LineTooLong)
+      (Ok (record d { trailers = d.trailers + 1; state = TrailerName }))
+
+-- What a byte that is no data does.
+abbrev pub frame : Decoder → ℕ → Step
+frame d b = elim d.state [
+  | Size ↦ in_line d λ d. cond (is_ascii_hexdigit b) (digit d b) (after_size d b)
+  | Blanks ↦ in_line d λ d. after_size d b
+  | Extension ↦ in_line d λ d.
+      cond (eqb b 13 && ltb 0 d.digits) (go SizeLf d) (cond (is_control b) refuse (go Extension d))
+  | SizeLf ↦ in_line d λ d. cond (eqb b 10) (line_end d) refuse
+  | Data _ ↦ in_line d λ _. refuse
+  | DataCr ↦ in_line d λ d. cond (eqb b 13) (go DataLf d) refuse
+  | DataLf ↦ in_line d λ d. cond (eqb b 10) (Ok (record d { size = 0; digits = 0; line = 0; state = Size })) refuse
+  | TrailerStart ↦ in_trailers d λ d.
+      cond (eqb b 13) (go EndLf d) (cond (is_token_byte b) (trailer d) refuse)
+  | TrailerName ↦ in_trailers d λ d.
+      cond (is_token_byte b) (go TrailerName d) (cond (eqb b 58) (go TrailerValue d) refuse)
+  | TrailerValue ↦ in_trailers d λ d.
+      cond (eqb b 13) (go TrailerLf d) (cond (is_control b) refuse (go TrailerValue d))
+  | TrailerLf ↦ in_trailers d λ d. cond (eqb b 10) (go TrailerStart d) refuse
+  | EndLf ↦ in_trailers d λ d. cond (eqb b 10) (go Done d) refuse
+  | Done ↦ in_line d λ _. refuse
+]
+
+-- ---- One byte, and many
+
+-- One byte of data, of `left` that are still to come.
+abbrev pub data_byte : Decoder → ℕ → ℕ → Decoder
+data_byte d left b = record d { state = cond (eqb left 1) DataCr (Data (left - 1)); body = d.body ++ [ b ] }
+
+abbrev pub byte : Decoder → ℕ → Step
+byte d b = elim d.state [
+  | Data left ↦ Ok (data_byte d left b)
+  | Size ↦ frame d b
+  | Blanks ↦ frame d b
+  | Extension ↦ frame d b
+  | SizeLf ↦ frame d b
+  | DataCr ↦ frame d b
+  | DataLf ↦ frame d b
+  | TrailerStart ↦ frame d b
+  | TrailerName ↦ frame d b
+  | TrailerValue ↦ frame d b
+  | TrailerLf ↦ frame d b
+  | EndLf ↦ frame d b
+  | Done ↦ frame d b
+]
+
+abbrev pub is_done : State → Bool
+is_done = elim [
+  | Done ↦ true
+  | Size ↦ false
+  | Blanks ↦ false
+  | Extension ↦ false
+  | SizeLf ↦ false
+  | Data _ ↦ false
+  | DataCr ↦ false
+  | DataLf ↦ false
+  | TrailerStart ↦ false
+  | TrailerName ↦ false
+  | TrailerValue ↦ false
+  | TrailerLf ↦ false
+  | EndLf ↦ false
+]
+
+-- The decoder after some bytes and how many it took, or the first error.
+abbrev pub Fed : Type 0
+Fed = Result (Decoder × ℕ) Error
+
+-- `n` bytes were taken before these.
+abbrev pub more : ℕ → Fed → Fed
+more n (Ok (d, used)) = Ok (d, n + used)
+more _ (Err e) = Err e
+
+abbrev pub and_then : Step → (Decoder → Fed) → Fed
+and_then (Ok d) then = then d
+and_then (Err e) _ = Err e
+
+-- One byte at a time, until the body ends, the bytes do or one is refused.
+unfoldable pub run : Decoder → List ℕ → Fed
+run d [] = Ok (d, 0)
+run d (b ∷ bs) = cond (is_done d.state) (Ok (d, 0)) (and_then (byte d b) λ d. more 1 (run d bs))
+
+abbrev pub fed_then : Fed → (Decoder → Fed) → Fed
+fed_then (Ok (d, used)) then = more used (then d)
+fed_then (Err e) _ = Err e
+
+-- The same bytes in pieces, one call of `feed` for each.
+unfoldable pub run_pieces : Decoder → List (List ℕ) → Fed
+run_pieces d [] = Ok (d, 0)
+run_pieces d (piece ∷ pieces) = fed_then (run d piece) λ d. run_pieces d pieces
+
+-- ---- What a decoder keeps
+
+abbrev pub start : Limits → Decoder
+start limits = record {
+  state = Size; size = 0; digits = 0; line = 0; excess = 0; trailer_bytes = 0; trailers = 0; limits = limits; body = [];
+}
+
+-- Limits whose counters fit in a `usize` with room to spare. `max_body` may be anything.
+abbrev pub Countable : (space : ℕ) → Limits → Type 0
+Countable space limits =
+    limits.max_line + 16384 < space × limits.max_trailer_bytes + 1 < space × limits.max_trailers + 1 < space
+
+-- The size that was read, or what is left of it, fits in `max_body` after the data so far.
+abbrev pub HasRoom : Decoder → Type 0
+HasRoom d = elim d.state [
+  | Size ↦ d.digits ≤ d.line × length d.body + d.size ≤ d.limits.max_body
+  | Blanks ↦ length d.body + d.size ≤ d.limits.max_body
+  | Extension ↦ length d.body + d.size ≤ d.limits.max_body
+  | SizeLf ↦ length d.body + d.size ≤ d.limits.max_body
+  | Data left ↦ 0 < left × length d.body + left ≤ d.limits.max_body
+  | DataCr ↦ Unit
+  | DataLf ↦ Unit
+  | TrailerStart ↦ Unit
+  | TrailerName ↦ Unit
+  | TrailerValue ↦ Unit
+  | TrailerLf ↦ Unit
+  | EndLf ↦ Unit
+  | Done ↦ Unit
+]
+
+abbrev pub WithinLimits : Decoder → Type 0
+WithinLimits d =
+    length d.body ≤ d.limits.max_body × d.line ≤ d.limits.max_line × d.excess ≤ 16384
+    × d.trailer_bytes ≤ d.limits.max_trailer_bytes × d.trailers ≤ d.limits.max_trailers × HasRoom d
+
+-- ---- What the functions of the crate promise
+
+abbrev pub Steps : Step → Result Unit Error → Decoder → Type 0
+Steps (Ok d) result new = result ≡ Ok tt × new ≡ d
+Steps (Err e) result _ = result ≡ Err e
+
+abbrev pub Feeds : Fed → Result ℕ Error → Decoder → Type 0
+Feeds (Ok (d, used)) result new = result ≡ Ok used × new ≡ d
+Feeds (Err e) result _ = result ≡ Err e

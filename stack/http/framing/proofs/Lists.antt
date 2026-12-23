@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.framing.specs use Absent, First, Fixed, Has, HasEmpty, IsChunked, Named, content_length
+from RattleGenerated.Prelude use List, ℕ, [], ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌, ◌≤◌, ◌⊎◌, inl, inr, length, refl, take
+from native.List use get_elem?
+from std.List use append-nil, append_assoc, map
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Numbers.Decimal use IsNumeral
+
+pub map_get : {A : Type 0} (f : A → List ℕ) (xs : List A) (j : ℕ) (x : A) → get_elem? xs j ≡ some x
+    → get_elem? (map f xs) j ≡ some (f x)
+map_get f [] j x bad = absurd (grind only (get_elem?, bad))
+map_get f (y ∷ ys) zero x found = ap (λ o. elim o [ none ↦ none | some v ↦ some (f v) ]) found
+map_get f (y ∷ ys) (suc j) x found = map_get f ys j x found
+
+pub length_map : {A : Type 0} (f : A → List ℕ) (xs : List A) → length (map f xs) ≡ length xs
+length_map f [] = refl
+length_map f (x ∷ xs) = ap suc (length_map f xs)
+
+pub has_here : (literal : List ℕ) (done : List (List ℕ × List ℕ)) (field : List ℕ × List ℕ) (rest : List (List ℕ × List ℕ))
+    → Named literal field.0 → Has literal (done ++ (field ∷ rest)) field.1
+has_here literal [] field rest named = inl (named, refl)
+has_here literal (d ∷ done) field rest named = inr (has_here literal done field rest named)
+
+pub first_here : (literal : List ℕ) (done : List (List ℕ × List ℕ)) (field : List ℕ × List ℕ) (rest : List (List ℕ × List ℕ))
+    → Absent literal done → Named literal field.0 → First literal (done ++ (field ∷ rest)) field.1
+first_here literal [] field rest _ named = inl (named, refl)
+first_here literal (d ∷ done) field rest absent named =
+    inr (λ earlier. absent d.1 (inl (earlier, refl)),
+         first_here literal done field rest (λ value found. absent value (inr found)) named)
+
+pub first_has : (literal : List ℕ) (fields : List (List ℕ × List ℕ)) (value : List ℕ)
+    → First literal fields value → Has literal fields value
+first_has literal [] value bad = bad
+first_has literal (field ∷ fields) value (inl here) = inl here
+first_has literal (field ∷ fields) value (inr later) = inr (first_has literal fields value later.1)
+
+pub has_inside : (literal : List ℕ) (done rest : List (List ℕ × List ℕ)) (value : List ℕ)
+    → Has literal done value → Has literal (done ++ rest) value
+has_inside literal [] rest value bad = absurd bad
+has_inside literal (d ∷ done) rest value (inl here) = inl here
+has_inside literal (d ∷ done) rest value (inr later) = inr (has_inside literal done rest value later)
+
+pub has_snoc : (literal : List ℕ) (done : List (List ℕ × List ℕ)) (field : List ℕ × List ℕ) (value : List ℕ)
+    → Has literal (done ++ [ field ]) value
+    → Has literal done value ⊎ ((Named literal field.0) × (field.1 ≡ value))
+has_snoc literal [] field value (inl here) = inr here
+has_snoc literal [] field value (inr bad) = absurd bad
+has_snoc literal (d ∷ done) field value (inl here) = inl (inl here)
+has_snoc literal (d ∷ done) field value (inr later) =
+    elim (has_snoc literal done field value later) [ inl before ↦ inl (inr before) | inr new ↦ inr new ]
+
+pub one_more : (done : List (List ℕ × List ℕ)) (field : List ℕ × List ℕ) (rest : List (List ℕ × List ℕ))
+    → done ++ (field ∷ rest) ≡ (done ++ [ field ]) ++ rest
+one_more done field rest = sym (append_assoc done [ field ] rest)

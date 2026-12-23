@@ -1,7 +1,4 @@
 //! `rpc`: server functions, called from the client like local ones.
-//! See issues #258 (server functions), #339 (request access), #340
-//! (middleware and sign-in), #341 (wire formats), #335 (streams of
-//! events), #338 (forms) and #337 (uploads).
 //!
 //! Owns: the call protocol. A function declared with [`server_fn!`] is
 //! one module: `NAME`, `FORMAT` and `call` on every build, and `route`

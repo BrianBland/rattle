@@ -1,0 +1,278 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contract of `Decoder::feed` gives its caller, who feeds pieces: `feed` does what `run` does, and these are
+-- facts on `run`. That the pieces may be any is `run-split` in Runs.antt.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chunked.crate.proofs.Runs use byte-within, run-byte, run-done, run-none, run-split
+from Rattle.chunked.specs use
+    Countable, Fed, Step, WithinLimits, and_then, byte, is_done, more, run, run_pieces, start
+from Rattle.chunked.types use
+    Blanks, BodyTooLarge, Data, DataCr, DataLf, Decoder, Done, EndLf, Error, Extension, Limits, LineTooLong,
+    Malformed, Size, SizeLf, State, TrailerLf, TrailerName, TrailerStart, TrailerValue
+from RattleGenerated.Prelude use Err, Ok
+from native.List use length, take, take-nil
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, flatten, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- A run that ends well, by its bytes
+
+-- Such a run took none of its bytes, or a first one that is a step and then such a run.
+pub run-cases : (d : Decoder) (b : ℕ) (bs : List ℕ) (new : Decoder) (used : ℕ)
+    → run d (b ∷ bs) ≡ Ok (new, used)
+    → ((is_done d.state ≡ true) × (new ≡ d) × (used ≡ 0))
+      ⊎ ((next : Decoder) × (rest : ℕ) × (is_done d.state ≡ false) × (byte d b ≡ Ok next)
+        × (run next bs ≡ Ok (new, rest)) × (used ≡ suc rest))
+run-cases d b bs new used ran = go (is_done d.state) refl
+  where
+    second : (going : is_done d.state ≡ false) (s : Step) → byte d b ≡ s
+        → and_then s (λ d. more 1 (run d bs)) ≡ Ok (new, used)
+        → (next : Decoder) × (rest : ℕ) × (is_done d.state ≡ false) × (byte d b ≡ Ok next)
+          × (run next bs ≡ Ok (new, rest)) × (used ≡ suc rest)
+    second going (Ok next) stepped all = third (run next bs) refl all
+      where
+        third : (r : Fed) → run next bs ≡ r → more 1 r ≡ Ok (new, used)
+            → (next : Decoder) × (rest : ℕ) × (is_done d.state ≡ false) × (byte d b ≡ Ok next)
+              × (run next bs ≡ Ok (new, rest)) × (used ≡ suc rest)
+        third (Ok (last, rest)) ended all =
+            (next, rest, going, stepped, ended ∙ ap (λ d. Ok (d, rest)) (grind_qf only all), grind only all)
+        third (Err e) _ all = absurd (grind_qf only all)
+    second going (Err e) _ all = absurd (grind_qf only all)
+    go : (done : Bool) → is_done d.state ≡ done
+        → ((is_done d.state ≡ true) × (new ≡ d) × (used ≡ 0))
+          ⊎ ((next : Decoder) × (rest : ℕ) × (is_done d.state ≡ false) × (byte d b ≡ Ok next)
+            × (run next bs ≡ Ok (new, rest)) × (used ≡ suc rest))
+    go true done =
+        let all : Ok (d, 0) ≡ Ok (new, used) = sym (run-done d (b ∷ bs) done) ∙ ran in
+        inl (done, grind_qf only all, grind_qf only all)
+    go false going = inr (second going (byte d b) refl (sym (run-byte d b bs going) ∙ ran))
+
+-- The limits stay as they were, and the decoder within them: the data so far is at most `max_body` bytes.
+pub run-within : (d : Decoder) (bs : List ℕ) (new : Decoder) (used : ℕ)
+    → WithinLimits d → run d bs ≡ Ok (new, used) → WithinLimits new × (new.limits ≡ d.limits)
+run-within d [] new used within ran =
+    let same : new ≡ d = grind_qf only (sym (run-none d) ∙ ran) in
+    (subst WithinLimits (sym same) within, ap (λ d. d.limits) same)
+run-within d (b ∷ bs) new used within ran = elim (run-cases d b bs new used ran) [
+  | inl (_, same, _) ↦ (subst WithinLimits (sym same) within, ap (λ d. d.limits) same)
+  | inr (next, rest, _, stepped, ended, _) ↦
+      let first = byte-within d next b within stepped in
+      let others = run-within next bs new rest first.0 ended in
+      (others.0, others.1 ∙ first.1)
+]
+
+-- It takes no more than there is, and all of it unless the body ended.
+pub run-takes : (d : Decoder) (bs : List ℕ) (new : Decoder) (used : ℕ)
+    → run d bs ≡ Ok (new, used)
+    → (used ≤ length bs) × (is_done new.state ≡ false → used ≡ length bs)
+run-takes d [] new used ran =
+    let none : used ≡ 0 = grind_qf only (sym (run-none d) ∙ ran) in (omega (none), λ _. none)
+run-takes d (b ∷ bs) new used ran = elim (run-cases d b bs new used ran) [
+  | inl (done, same, none) ↦
+      (omega (none), λ going. absurd (grind_qf only (done, going, ap (λ d. is_done d.state) same)))
+  | inr (next, rest, _, _, ended, one) ↦
+      let others = run-takes next bs new rest ended in
+      (omega (others.0, one), λ going. one ∙ ap suc (others.1 going))
+]
+
+-- The bytes it took are enough, whatever comes after them: a body that has ended leaves what follows alone.
+pub run-stops : (d : Decoder) (bs : List ℕ) (new : Decoder) (used : ℕ) (after : List ℕ)
+    → run d bs ≡ Ok (new, used) → is_done new.state ≡ true → run d (take used bs ++ after) ≡ Ok (new, used)
+run-stops d [] new used after ran done =
+    let start : Ok (d, 0) ≡ Ok (new, used) = sym (run-none d) ∙ ran in
+    let same : new ≡ d = grind_qf only start in
+    let none : used ≡ 0 = grind_qf only start in
+    ap (λ n. run d (take n [] ++ after)) none ∙ run-done d after (ap (λ d. is_done d.state) (sym same) ∙ done) ∙ start
+run-stops d (b ∷ bs) new used after ran done = elim (run-cases d b bs new used ran) [
+  | inl (ended, same, none) ↦
+      ap (λ n. run d (take n (b ∷ bs) ++ after)) none ∙ run-done d after ended ∙ sym (run-done d (b ∷ bs) ended) ∙ ran
+  | inr (next, rest, going, stepped, ended, one) ↦
+      let others = run-stops next bs new rest after ended done in
+      ap (λ n. run d (take n (b ∷ bs) ++ after)) one
+      ∙ run-byte d b (take rest bs ++ after) going
+      ∙ ap (λ s. and_then s λ d. more 1 (run d (take rest bs ++ after))) stepped
+      ∙ ap (more 1) others
+      ∙ ap (λ n. Ok (new, n)) (omega (one))
+]
+
+-- And none of them is too many: after fewer, the body has not ended.
+pub run-needs : (d : Decoder) (bs : List ℕ) (new : Decoder) (used fewer : ℕ)
+    → run d bs ≡ Ok (new, used)
+    → fewer < used
+    → (mid : Decoder) × (run d (take fewer bs) ≡ Ok (mid, fewer)) × (is_done mid.state ≡ false)
+run-needs d [] new used fewer ran less =
+    let none : used ≡ 0 = grind_qf only (sym (run-none d) ∙ ran) in absurd (omega (none, less))
+run-needs d (b ∷ bs) new used zero ran less = elim (run-cases d b bs new used ran) [
+  | inl (_, _, none) ↦ absurd (omega (none, less))
+  | inr (_, _, going, _, _, _) ↦ (d, run-none d, going)
+]
+run-needs d (b ∷ bs) new used (suc fewer) ran less = elim (run-cases d b bs new used ran) [
+  | inl (_, _, none) ↦ absurd (omega (none, less))
+  | inr (next, rest, going, stepped, ended, one) ↦
+      let others = run-needs next bs new rest fewer ended (omega (less, one)) in
+      (others.0,
+        run-byte d b (take fewer bs) going
+        ∙ ap (λ s. and_then s λ d. more 1 (run d (take fewer bs))) stepped
+        ∙ ap (more 1) others.1
+        ∙ ap (λ n. Ok (others.0, n)) omega,
+        others.2)
+]
+
+-- ---- The end of the body
+
+EndsWith : (tail seen : List ℕ) → Type 0
+EndsWith tail seen = (front : List ℕ) × (seen ≡ front ++ tail)
+
+-- What the bytes `seen` so far end with, by the state after them.
+LastBytes : State → List ℕ → Type 0
+LastBytes state seen = elim state [
+  | Size ↦ Unit
+  | Blanks ↦ Unit
+  | Extension ↦ Unit
+  | SizeLf ↦ EndsWith [ 13 ] seen
+  | Data _ ↦ Unit
+  | DataCr ↦ Unit
+  | DataLf ↦ Unit
+  | TrailerStart ↦ EndsWith [ 13, 10 ] seen
+  | TrailerName ↦ Unit
+  | TrailerValue ↦ Unit
+  | TrailerLf ↦ EndsWith [ 13 ] seen
+  | EndLf ↦ EndsWith [ 13, 10, 13 ] seen
+  | Done ↦ EndsWith [ 13, 10, 13, 10 ] seen
+]
+
+-- How a byte leads to the states that end a line.
+Led : State → State → ℕ → Type 0
+Led old new b = elim new [
+  | Size ↦ Unit
+  | Blanks ↦ Unit
+  | Extension ↦ Unit
+  | SizeLf ↦ b ≡ 13
+  | Data _ ↦ Unit
+  | DataCr ↦ Unit
+  | DataLf ↦ Unit
+  | TrailerStart ↦ ((old ≡ SizeLf) ⊎ (old ≡ TrailerLf)) × (b ≡ 10)
+  | TrailerName ↦ Unit
+  | TrailerValue ↦ Unit
+  | TrailerLf ↦ b ≡ 13
+  | EndLf ↦ (old ≡ TrailerStart) × (b ≡ 13)
+  | Done ↦ (old ≡ EndLf) × (b ≡ 10)
+]
+
+led : (d new : Decoder) (b : ℕ) → byte d b ≡ Ok new → Led d.state new.state b
+unfolding Led
+led d new b stepped = grind_qf
+
+one_more : (tail seen : List ℕ) (b c : ℕ) → EndsWith tail seen → b ≡ c → EndsWith (tail ++ [ c ]) (seen ++ [ b ])
+unfolding EndsWith
+one_more tail seen b c (front, ends) same =
+    (front, ap (λ b. seen ++ [ b ]) same ∙ ap (λ s. s ++ [ c ]) ends ∙ append_assoc front tail [ c ])
+
+last-byte : (old new : State) (b : ℕ) (seen : List ℕ) → LastBytes old seen → Led old new b → LastBytes new (seen ++ [ b ])
+unfolding LastBytes Led EndsWith
+last-byte old Size b seen _ _ = tt
+last-byte old Blanks b seen _ _ = tt
+last-byte old Extension b seen _ _ = tt
+last-byte old SizeLf b seen _ cr = (seen, ap (λ b. seen ++ [ b ]) cr)
+last-byte old (Data _) b seen _ _ = tt
+last-byte old DataCr b seen _ _ = tt
+last-byte old DataLf b seen _ _ = tt
+last-byte old TrailerStart b seen last (inl from, lf) =
+    one_more [ 13 ] seen b 10 (subst (λ s. LastBytes s seen) from last) lf
+last-byte old TrailerStart b seen last (inr from, lf) =
+    one_more [ 13 ] seen b 10 (subst (λ s. LastBytes s seen) from last) lf
+last-byte old TrailerName b seen _ _ = tt
+last-byte old TrailerValue b seen _ _ = tt
+last-byte old TrailerLf b seen _ cr = (seen, ap (λ b. seen ++ [ b ]) cr)
+last-byte old EndLf b seen last (from, cr) =
+    one_more [ 13, 10 ] seen b 13 (subst (λ s. LastBytes s seen) from last) cr
+last-byte old Done b seen last (from, lf) =
+    one_more [ 13, 10, 13 ] seen b 10 (subst (λ s. LastBytes s seen) from last) lf
+
+run-last : (d : Decoder) (seen bs : List ℕ) (new : Decoder) (used : ℕ)
+    → LastBytes d.state seen → run d bs ≡ Ok (new, used) → LastBytes new.state (seen ++ take used bs)
+run-last d seen [] new used last ran =
+    let same : new ≡ d = grind_qf only (sym (run-none d) ∙ ran) in
+    let whole : seen ≡ seen ++ take used [] =
+        sym (append-nil seen) ∙ ap (λ s. seen ++ s) (sym (take-nil used)) in
+    subst (LastBytes new.state) whole (subst (λ d. LastBytes d.state seen) (sym same) last)
+run-last d seen (b ∷ bs) new used last ran = elim (run-cases d b bs new used ran) [
+  | inl (_, same, none) ↦
+      let whole : seen ≡ seen ++ take used (b ∷ bs) =
+          sym (append-nil seen) ∙ ap (λ n. seen ++ take n (b ∷ bs)) (sym none) in
+      subst (LastBytes new.state) whole (subst (λ d. LastBytes d.state seen) (sym same) last)
+  | inr (next, rest, _, stepped, ended, one) ↦
+      let after = last-byte d.state next.state b seen last (led d next b stepped) in
+      let others = run-last next (seen ++ [ b ]) bs new rest after ended in
+      let whole : (seen ++ [ b ]) ++ take rest bs ≡ seen ++ take used (b ∷ bs) =
+          append_assoc seen [ b ] (take rest bs) ∙ ap (λ n. seen ++ take n (b ∷ bs)) (sym one) in
+      subst (LastBytes new.state) whole others
+]
+
+-- ---- All of it, for a new decoder and any pieces
+
+pub start-within : (limits : Limits) → WithinLimits (start limits)
+start-within limits = (omega, omega, omega, omega, omega, (omega, omega))
+
+-- The limits that `Limits::new` gives are counted in a `usize`, also one of 32 bits.
+pub new-countable : (space max_body : ℕ) → 2 ^ 32 ≤ space
+    → Countable space (record { max_body = max_body; max_line = 1024; max_trailer_bytes = 8192; max_trailers = 32 })
+new-countable space max_body wide = (omega (wide), omega (wide), omega (wide))
+
+-- A body that a new decoder reads to its end from any pieces. It is the one that it reads from the same bytes at
+-- once, within `max_body`; the bytes taken end with the blank line after the trailers, none of them is too many, and
+-- with any other bytes after them the decoder does the same.
+pub body-ends : (limits : Limits) (pieces : List (List ℕ)) (new : Decoder) (used : ℕ)
+    → run_pieces (start limits) pieces ≡ Ok (new, used)
+    → is_done new.state ≡ true
+    → (run (start limits) (flatten pieces) ≡ Ok (new, used))
+      × (length new.body ≤ limits.max_body)
+      × ((front : List ℕ) × (take used (flatten pieces) ≡ front ++ [ 13, 10, 13, 10 ]))
+      × ((fewer : ℕ) → fewer < used
+        → (mid : Decoder) × (run (start limits) (take fewer (flatten pieces)) ≡ Ok (mid, fewer))
+          × (is_done mid.state ≡ false))
+      × ((after : List ℕ) → run (start limits) (take used (flatten pieces) ++ after) ≡ Ok (new, used))
+unfolding LastBytes EndsWith
+body-ends limits pieces new used ran done =
+    let bs = flatten pieces in
+    let whole = sym (run-split (start limits) pieces) ∙ ran in
+    let within = run-within (start limits) bs new used (start-within limits) whole in
+    let ended : new.state ≡ Done = grind_qf only done in
+    let last = subst (λ s. LastBytes s (take used bs)) ended (run-last (start limits) [] bs new used tt whole) in
+    (whole,
+      subst (λ l. length new.body ≤ l.max_body) within.1 within.0.0,
+      last,
+      λ fewer less. run-needs (start limits) bs new used fewer whole less,
+      λ after. run-stops (start limits) bs new used after whole done)
+
+-- ---- Runs that end each way, so that none of this is about nothing
+
+small : Limits
+small = record { max_body = 2; max_line = 8; max_trailer_bytes = 8; max_trailers = 1 }
+
+-- `1 CRLF a CRLF 0 CRLF CRLF`, then a `G` that it leaves.
+reads-body : (new : Decoder)
+    × (run (start small) [ 49, 13, 10, 97, 13, 10, 48, 13, 10, 13, 10, 71 ] ≡ Ok (new, 11))
+    × (is_done new.state ≡ true) × (new.body ≡ [ 97 ])
+unfolding run small
+reads-body = (_, refl, refl, refl)
+
+-- `1 CRLF a`: all of it, and there is more to come.
+waits : (new : Decoder) × (run (start small) [ 49, 13, 10, 97 ] ≡ Ok (new, 4)) × (new.state ≡ DataCr)
+unfolding run small
+waits = (_, refl, refl)
+
+-- `3`, a size over `max_body`; `g`; and nine digits, a line over `max_line`.
+refuses-size : run (start small) [ 51 ] ≡ Err BodyTooLarge
+unfolding run small
+refuses-size = refl
+
+refuses-byte : run (start small) [ 103 ] ≡ Err Malformed
+unfolding run small
+refuses-byte = refl
+
+refuses-line : run (start small) [ 48, 48, 48, 48, 48, 48, 48, 48, 48 ] ≡ Err LineTooLong
+unfolding run small
+refuses-line = refl

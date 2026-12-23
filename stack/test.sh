@@ -96,6 +96,8 @@ CRATES=(
   "aws-live:aws_live:client,json,object_store,secrets,monitoring,postgres,datetime,tls,aws"
   "google:google:client,json"
   "google-live:google_live:client,json,tls,google"
+  "vulkan:vulkan:"
+  "stablehlo:stablehlo:"
 )
 
 # A typo must not report success without running any tests. Check the
@@ -159,7 +161,17 @@ for spec in "${CRATES[@]}"; do
   if [ "$name" = crypto ] && [ -z "${STACK_RUSTFLAGS:-}" ]; then
     flags+=(-C opt-level=1 -C debug-assertions=on)
   fi
-  if [ -n "$stale" ]; then
+  # A control run (STACK_REUSE) that tests one crate builds its library only for what reads it: another crate it
+  # builds, the crate's own program, or a test that opens the .rlib. When none does, the library is not built: the
+  # tests are, and they decide the control. The full run, with no STACK_REUSE, builds every library.
+  unread=
+  if [ -n "$stale" ] && [ -n "${STACK_REUSE:-}" ] && [ $# -eq 1 ] && [ "$folder" = "$1" ] \
+    && [ -z "${STACK_BUILD_ONLY:-}" ] && [ ! -f "$folder/src/main.rs" ] && ! grep -rqs --include='*.rs' --include='*.py' rlib "$folder"; then
+    unread=1
+  fi
+  if [ -n "$unread" ]; then
+    :
+  elif [ -n "$stale" ]; then
     rustc "${flags[@]}" --crate-type rlib --crate-name "$name" "$folder/src/lib.rs" -o "$out/lib$name.rlib"
   else
     ln -sf "$STACK_REUSE/lib$name.rlib" "$out/lib$name.rlib"

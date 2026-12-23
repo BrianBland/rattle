@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `ui-pwa`: an installable web app, with its manifest and a service worker
-//! that keeps it working offline. Issue #352.
+//! that keeps it working offline.
 //!
 //! Owns: the web app manifest, the service worker's text, the version that
 //! names its cache, and writing both into a site's folder. Never absorbs:
@@ -182,7 +182,7 @@ pub fn worker(version: &str, files: &[String], shell: &str) -> String {
     let quoted = |s: &str| json::encode(&Value::String(s.to_owned()));
     let list = json::encode(&Value::Array(files.iter().map(|f| Value::String(format!("./{f}"))).collect()));
     format!(
-        "// Written by ui-pwa (issue #352). Do not edit: it is written again with each version.\n\
+        "// Written by ui-pwa. Do not edit: it is written again with each version.\n\
 const CACHE = {cache};\n\
 const FILES = {list};\n\
 const SHELL = {shell};\n\

@@ -1,0 +1,7 @@
+//! The part of `crypto` that this crate proves against SP 800-38D and FIPS 197: the constants of AES-GCM, GHASH (the product in GF(2^128)) and, in later steps, counter mode, the tag and `seal` and `open`.
+
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+pub mod gcm;
+pub mod ghash;

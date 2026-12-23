@@ -3,9 +3,11 @@
 //! The reader of a request head: where its parts are, or `None`. It keeps to the grammar of
 //! `rattle/examples/http` and refuses more than the grammar does, and `proofs/` shows it.
 
-ghost { from native.List use drop, take };
+ghost { from native.List use drop, get_elem?, take };
 ghost { from std.List use reverse };
 ghost { from Rattle.head.specs.Scan use count };
+ghost { from Rattle.head.specs.Boundary use EndsAt, FirstEnd, FirstFrom, Long, NoEnd, NoneFrom, Waits };
+ghost { from std.Logic use ◌⊎◌ };
 ghost { from Rattle.head.specs.Reading use after, digit as read_digit, version };
 ghost { from Rattle.head.specs.Grammar use crlf };
 ghost { from std.Bool use cond };
@@ -213,6 +215,7 @@ fn digits_end(text: &[u8], start: usize) -> usize
 fn byte_at(text: &[u8], at: usize, want: u8) -> bool
     ensures { after [ want ] (drop at text.now) ≡ cond result (some (drop (at + 1) text.now)) none }
     ensures { result ≡ true → at < length text.now }
+    ensures { result ≡ true → get_elem? text.now at ≡ Some want }
 {
     at < text.len() && text[at] == want
 }
@@ -222,6 +225,7 @@ fn byte_at(text: &[u8], at: usize, want: u8) -> bool
 fn crlf_at(text: &[u8], at: usize) -> bool
     ensures { after crlf (drop at text.now) ≡ cond result (some (drop (at + 2) text.now)) none }
     ensures { result ≡ true → at + 2 ≤ length text.now }
+    ensures { result ≡ true → get_elem? text.now at ≡ Some 13 × get_elem? text.now (at + 1) ≡ Some 10 }
 {
     byte_at(text, at, CR) && byte_at(text, at + 1, LF)
 }
@@ -304,6 +308,7 @@ fn field_line(text: &[u8], at: usize) -> Option<(Line, usize)>
     ensures { (p : _) → result ≡ Some p → p.0.start ≡ at }
     ensures { (p : _) → result ≡ Some p → p.1 ≤ length text.now }
     ensures { (p : _) → result ≡ Some p → line_ok text.now p.0.start p.0.name_end p.0.value_start p.0.value_end ≡ true }
+    ensures { (p : _) → result ≡ Some p → 2 ≤ p.1 × get_elem? text.now (p.1 - 2) ≡ Some 13 × get_elem? text.now (p.1 - 1) ≡ Some 10 }
 {
     let name_end = tchar_end(text, at);
     if name_end == at || !byte_at(text, name_end, COLON) {
@@ -323,8 +328,10 @@ fn field_line(text: &[u8], at: usize) -> Option<(Line, usize)>
 #[never_panics]
 fn field_lines(text: &[u8], at: usize, most: usize, limit: usize, fields: &mut Vec<Line>) -> Option<usize>
     requires { at ≤ length text.now }
+    requires { 2 ≤ at × get_elem? text.now (at - 2) ≡ Some 13 × get_elem? text.now (at - 1) ≡ Some 10 }
     ensures { (used : _) → result ≡ Some used → and_then (read_field_lines most (drop at text.now)) (prepend (fields_of fields.old (λ l. field_of text.now l.start l.name_end l.value_start l.value_end))) ≡ some (fields_of fields.new (λ l. field_of text.now l.start l.name_end l.value_start l.value_end), drop used text.now) }
     ensures { (used : _) → result ≡ Some used → all_ok fields.old (λ l. line_ok text.now l.start l.name_end l.value_start l.value_end) ≡ true → all_ok fields.new (λ l. line_ok text.now l.start l.name_end l.value_start l.value_end) ≡ true }
+    ensures { (used : _) → result ≡ Some used → EndsAt text.now used }
 {
     if crlf_at(text, at) {
         return Some(at + 2);
@@ -569,12 +576,92 @@ fn framing(text: &[u8], major: u8, minor: u8, fields: &[Line]) -> Option<(bool, 
     None
 }
 
+/// Whether `text` begins with CR LF CR LF. They are compared as one word: `from_be_bytes` has a contract.
+#[inline]
+#[total]
+fn blank_first(text: &[u8]) -> bool
+    ensures { result ≡ true ↔ EndsAt text.now 4 }
+{
+    match text.first_chunk() {
+        Some(&word) => u32::from_be_bytes(word) == u32::from_be_bytes([CR, LF, CR, LF]),
+        None => false,
+    }
+}
+
+/// Where the first CR LF CR LF of `text` that begins at `from` or after it ends.
+///
+/// Four positions are tried each turn, and the last ones one at a time.
+#[inline]
+#[total]
+fn find_end(text: &[u8], from: usize) -> Option<usize>
+    ensures found { (k : ℕ) → result ≡ Some k → FirstFrom text.now from k }
+    ensures missing { result ≡ None → NoneFrom text.now from }
+{
+    let mut rest = text.get(from..)?;
+    while rest.len() >= 7 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        if blank_first(&rest[1..]) {
+            return Some(text.len() - rest.len() + 5);
+        }
+        if blank_first(&rest[2..]) {
+            return Some(text.len() - rest.len() + 6);
+        }
+        if blank_first(&rest[3..]) {
+            return Some(text.len() - rest.len() + 7);
+        }
+        rest = &rest[4..];
+    }
+    while rest.len() >= 4 {
+        if blank_first(rest) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        rest = &rest[1..];
+    }
+    None
+}
+
+/// What a reader does with the bytes it has, before it looks at what they say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// No blank line yet: read more.
+    Wait,
+    /// The head is longer than the limit.
+    TooLarge,
+    /// The head, blank line included, is this many bytes.
+    End(usize),
+}
+
+/// Where the head at the start of `text` ends, if it has at most `limit` bytes.
+#[total]
+pub fn cut(text: &[u8], limit: usize) -> Cut
+    ensures wait { result ≡ types.Wait ↔ Waits text.now limit }
+    ensures too_large { result ≡ types.TooLarge ↔ Long text.now limit }
+    ensures end { (k : ℕ) → result ≡ types.End k ↔ FirstEnd text.now k × (k ≤ limit) }
+{
+    match find_end(text, 0) {
+        Some(end) => if end > limit { Cut::TooLarge } else { Cut::End(end) },
+        None => if text.len() >= limit { Cut::TooLarge } else { Cut::Wait },
+    }
+}
+
+/// Whether a CR LF CR LF lies in `text` at `from` or after it.
+#[inline]
+#[total]
+pub fn blank_line_from(text: &[u8], from: usize) -> bool
+    ensures { result ≡ true ↔ (j : ℕ) × EndsAt text.now j × (from + 4 ≤ j) }
+{
+    find_end(text, from).is_some()
+}
+
 /// Reads the request head at the start of `text`: it is the grammar's `request`, and stricter (HTTP/1.0 and 1.1 only, a
 /// target that starts with `/`, at most `limit` field lines), with one reading of where the body ends or none.
 #[never_panics]
 pub fn read(text: &[u8], limit: usize) -> Option<Read>
     ensures { (r : _) → result ≡ Some r → request text.now ≡ some (head_of text.now r.method_end r.target_start r.target_end r.major r.minor (fields_of r.fields (λ l. field_of text.now l.start l.name_end l.value_start l.value_end)), drop r.used text.now) }
     ensures { (r : _) → result ≡ Some r → Framed r.major r.minor (fields_of r.fields (λ l. field_of text.now l.start l.name_end l.value_start l.value_end)) r.chunked r.length }
+    ensures { (r : _) → result ≡ Some r → EndsAt text.now r.used }
 {
     let method_end = tchar_end(text, 0);
     if method_end == 0 || !byte_at(text, method_end, SPACE) {

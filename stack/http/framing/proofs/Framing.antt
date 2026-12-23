@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod Framing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.framing.crate.needs use impl-Request-framing-returns-then-is_some-clause-refused-goal
+from Rattle.framing.specs use Codings, Has, Faulty, Http10, content_length
+from Rattle.framing.crate.proofs.Lists use first_has
+from Rattle.framing.types use Malformed
+from RattleGenerated.Prelude use Bool, List, Some, None, Option, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌, refl, inl, inr, true, false, length, Err
+from std.List use map
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub no_codings : {A : Type 0} (f : A → List ℕ) (found : List A) → map f found ≡ [] → length found ≡ 0
+no_codings f [] _ = refl
+no_codings f (x ∷ xs) bad = absurd (grind only (bad))
+
+some_of : {A : Type 0} (o : Option A) (r : Bool) → r ≡ elim o [ Some _ ↦ true | None ↦ false ] → r ≡ true
+    → (v : A) × (o ≡ Some v)
+some_of None r shape said = absurd (grind only (shape, said))
+some_of (Some v) r shape said = (v, refl)
+
+pub impl-Request-framing-returns-then-is_some-clause-refused {𝓁}
+    : impl-Request-framing-returns-then-is_some-clause-refused-goal {𝓁}
+impl-Request-framing-returns-then-is_some-clause-refused known e same =
+    let headers = known.args.self.now.headers in
+    let found = map (λ c. c.now) known.codings_of-codings.result in
+    let codings : Codings headers found =
+        subst (λ h. Codings h found) known.deref.ensures.value known.codings_of-codings.ensures.value in
+    let some_codings : found ≡ [] → ⊥ = λ none.
+        let zero = no_codings (λ c. c.now) known.codings_of-codings.result none in
+        grind only (zero, known.is_empty.ensures.value, known.if-is_empty.is) in
+    let faulty : Faulty headers found (Http10 known.args.self.now.version.0 known.args.self.now.version.1) =
+        elim known.after-if-eq-2.branch [
+        | inl way ↦ inl (grind (known.eq.ensures.value, way.if-eq.is))
+        | inr way ↦
+            let value = some_of way.header.result way.is_some.result way.is_some.ensures.value way.if-is_some.is in
+            inr (inl (value.0.now,
+                first_has content_length headers value.0.now (way.header.ensures.found value.0 value.1)))
+        ] in
+    let refused : e ≡ Malformed = grind only (same) in
+    inl (refused, inr (found, (codings, some_codings, faulty)))

@@ -1,5 +1,5 @@
 //! `files`: serve a folder of static files, with `ETag`, conditional
-//! requests and `Range`. See issue #275 (part of #69).
+//! requests and `Range`.
 //!
 //! Owns: the decisions (which file a path means, whether a condition holds,
 //! which bytes are sent, where the redirect from `/folder` to `/folder/`

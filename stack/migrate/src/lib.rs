@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `migrate`: schema migrations for the embedded `db` and for `postgres`.
-//! Issue #281 (part of #69).
 //!
 //! ```text
 //! const MIGRATIONS: &[Migration] = &[

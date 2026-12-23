@@ -43,7 +43,7 @@ refused rather than cut to fit.
 ## SHA-256 is proved
 
 Rattle proves that `sha256`, `compress256` and the streaming `Sha256` compute the SHA-256 of
-FIPS 180-4 (#1037, point 2). Three things hold the proof:
+FIPS 180-4. Three things hold the proof:
 
 - `specs/Lib.antt`: FIPS 180-4's SHA-256 in AnTT, written from the standard. Each definition names its
   section: the functions of 4.1.2, the constants of 4.2.2, the padding of 5.1.1, the blocks and words of
@@ -82,7 +82,7 @@ What the proof does not say:
 - **It is partial.** Each contract holds if the function returns. That every loop ends and that
   nothing panics (an index, the `+=` on the length) is not proved. A panic stops the program; it never
   gives a wrong digest.
-- **Nothing about time.** Constant time is out of scope (#1037).
+- **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `src/sha256.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same. That this text
   means the same thing to rustc and to Rattle is assumed, and neither compiler is verified.
@@ -93,7 +93,7 @@ What the proof does not say:
 ## SHA-512 and SHA-384 are proved
 
 Rattle proves that `sha512`, `sha384`, `compress512` and the streaming `Sha512` and `Sha384` compute the
-SHA-512 and the SHA-384 of FIPS 180-4 (#1037), the same way as SHA-256 above. The crate is a Bazel package of
+SHA-512 and the SHA-384 of FIPS 180-4, the same way as SHA-256 above. The crate is a Bazel package of
 its own, `sha512/`, since a package's `specs/` and `proofs/` belong to its one crate:
 
 - `sha512/specs/Lib.antt`: FIPS 180-4's SHA-512 and SHA-384 in AnTT, written from the standard. Each
@@ -141,7 +141,7 @@ What the proof does not say, as for SHA-256:
   (an index, the `+=` on the length, the `* 8` that turns it into bits) is not proved. A panic stops the
   program; it never gives a wrong digest. The length is a `u128`, so only a message of 2^125 bytes or more
   would make the `* 8` overflow.
-- **Nothing about time.** Constant time is out of scope (#1037).
+- **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `sha512/src/sha512.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same.
 - **`Clone`** has no contract.
@@ -151,7 +151,7 @@ What the proof does not say, as for SHA-256:
 ## HMAC-SHA-256 is proved
 
 Rattle proves that `hmac_sha256` and the streaming `HmacSha256` compute the HMAC of FIPS 198-1 and
-RFC 2104 with SHA-256 (#1037, point 2), on top of the proved SHA-256 above. It is a crate of its own,
+RFC 2104 with SHA-256, on top of the proved SHA-256 above. It is a crate of its own,
 `hmac/`, which depends on the `sha256` crate, since a crate's proofs are its folder's `proofs/`:
 
 - `hmac/specs/Lib.antt`: FIPS 198-1's HMAC in AnTT, over the SHA-256 of `specs/Lib.antt`. K0 is the key
@@ -197,7 +197,7 @@ time, and trusts both compilers):
 ## HKDF-SHA-256 is proved
 
 Rattle proves that `extract`, `expand` and `expand_label` compute the HKDF of RFC 5869 with HMAC-SHA-256
-and the `HKDF-Expand-Label` of TLS 1.3 (RFC 9846, 7.1) (#1037, point 2), on top of the proved HMAC-SHA-256
+and the `HKDF-Expand-Label` of TLS 1.3 (RFC 9846, 7.1), on top of the proved HMAC-SHA-256
 above. It is a crate of its own, `hkdf/`, which depends on the `hmac` crate:
 
 - `hkdf/specs/Lib.antt`: RFC 5869 in AnTT, over the HMAC of `hmac/specs/Lib.antt`. `extract salt IKM` is
@@ -248,7 +248,7 @@ time, and trusts both compilers):
 ## PBKDF2-HMAC-SHA-256 is proved
 
 Rattle proves that `pbkdf2_sha256` computes PBKDF2 of RFC 8018, 5.2, with HMAC-SHA-256 as the PRF
-(#1037, point 2), on top of the proved HMAC-SHA-256 above. It is a crate of its own, `pbkdf2/`, which
+on top of the proved HMAC-SHA-256 above. It is a crate of its own, `pbkdf2/`, which
 depends on the `hmac` crate:
 
 - `pbkdf2/specs/Lib.antt`: RFC 8018, 5.2, in AnTT, over the HMAC of `hmac/specs/Lib.antt`. `INT i` is `i`
@@ -291,8 +291,7 @@ time, and trusts both compilers):
 
 ## ChaCha20 is proved
 
-Rattle proves that `block` and `apply` compute the ChaCha20 of RFC 8439, sections 2.1 to 2.4 (#1037,
-point 3). It is a crate of its own, `chacha20/`, with no other dependency than `std`:
+Rattle proves that `block` and `apply` compute the ChaCha20 of RFC 8439, sections 2.1 to 2.4. It is a crate of its own, `chacha20/`, with no other dependency than `std`:
 
 - `chacha20/specs/Lib.antt`: RFC 8439's ChaCha20 in AnTT, written from the RFC. Each definition names its
   section: the quarter round on four words with `+` modulo 2^32, `^` and `<<<` (2.1), `QUARTERROUND` on the
@@ -339,8 +338,7 @@ time, and trusts both compilers):
 
 ## Poly1305 is proved
 
-Rattle proves that `mac` and the streaming `Poly1305` compute the Poly1305 of RFC 8439, section 2.5 (#1037,
-point 3), and that the arithmetic in five limbs under them is arithmetic modulo p = 2^130 − 5. It is a crate of
+Rattle proves that `mac` and the streaming `Poly1305` compute the Poly1305 of RFC 8439, section 2.5, and that the arithmetic in five limbs under them is arithmetic modulo p = 2^130 − 5. It is a crate of
 its own, `poly1305/`, which uses only Rattle's `std`:
 
 - `poly1305/specs/Lib.antt`: section 2.5 in AnTT, over natural numbers with no bound, with the names of the
@@ -349,7 +347,7 @@ its own, `poly1305/`, which uses only Rattle's `std`:
   last one maybe shorter, is read with the byte 1 after it and added to the accumulator, which is then
   multiplied by r modulo p; the tag is the accumulator plus s, written as its 16 low bytes, little-endian
   (so modulo 2^128). `pad16` is the zero padding of section 2.8. The example of 2.5.2 and the eleven test
-  vectors of appendix A.3 (#5 to #11 are the edge cases of the final reduction and of the addition of s) are
+  vectors of appendix A.3 (5 to 11 are the edge cases of the final reduction and of the addition of s) are
   computed from it and must give the published tags, or the specification does not check; all twelve take
   well under a second.
 - `poly1305/src/poly1305.rt`: the code of `src/poly1305.rs` (its constants, `limbs`, `mul`, `carry`, `freeze`,
@@ -399,7 +397,7 @@ time, and trusts both compilers):
 ## ChaCha20-Poly1305 is proved
 
 Rattle proves that `seal`, `open` and their `_in_place` variants compute the AEAD of RFC 8439, section 2.8, over
-the ChaCha20 and the Poly1305 that the two sections above prove, and that `ct::eq` is equality (#1037, point 3).
+the ChaCha20 and the Poly1305 that the two sections above prove, and that `ct::eq` is equality.
 It is a crate of its own, `aead/`, with two modules, `ct` and `aead`. It uses the crates `chacha20` and
 `poly1305`, so what it knows of them is their contracts, and `std`:
 
@@ -444,8 +442,8 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **Block counter 0 is the key's.** `seal` starts the data at block 1, as 2.8 says, and the limit of 2^38 − 64
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
-- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). No code is proved against it yet, and nothing here is proved about constant time.
-- **TLS and the rest** of `crypto` are not proved.
+- **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). Of the code, `reverse_bits`, `clmul_low`, `clmul`, `mul`, `load`, `store`, `GHash::new`, `GHash::update_block`, `GHash::update_padded`, `GHash::finish` and `ghash_of` of `ghash.rs` are proved against it. `ghash_of` is what `gcm.rs` calls for the tag (new, the additional data, the ciphertext, `finish`), and its result is `specs.ghash` of the key, the additional data and the ciphertext, for lengths below 2^61. Nothing else of AES-GCM is proved yet. Nothing here is proved about constant time.
+- **What has no crate with a `BUILD.bazel` of its own** (AES, X25519, RSA, the curves, SHA-1) is not proved. The TLS 1.3 key schedule and record layer are, in the next section.
 
 ## The TLS 1.3 key schedule is proved
 
@@ -540,7 +538,7 @@ records under one key get the same nonce, up to the limit where the code stops w
 
 What the record proof does not say:
 
-- **AES-128-GCM** (`TLS_AES_128_GCM_SHA256`, added by PR 84) is beside the proved text, not in it: `GcmSealer` and
+- **AES-128-GCM** (`TLS_AES_128_GCM_SHA256`, added by [pull request 84](https://github.com/rattle-foundation/rattle/pull/84)) is beside the proved text, not in it: `GcmSealer` and
   `GcmOpener` in `stack/tls/src/record.rs` repeat the checks of `seal` and `open` around `crypto::gcm`, which has no
   specification in AnTT, and use the proved `nonce`, `header`, `after`, `inner_plaintext` and `split_inner`.
   `SuiteSealer` and `SuiteOpener` choose between the two. When `crypto::gcm` is specified, the GCM halves move into
@@ -1040,7 +1038,7 @@ ChaCha20 and Poly1305, which are proved (see above).
 
 ## Random bytes
 
-Step 2 of [the HTTPS plan](../../rfcs/0000-https.md) (issue 242): `random::fill(&mut buf)` fills the buffer from
+Step 2 of [the HTTPS plan](../../rfcs/0000-https.md): `random::fill(&mut buf)` fills the buffer from
 the operating system or returns an `Error`. `random::array::<N>()` is the same for a new array. Plain Rust, `std`
 only, no `unsafe`, and no dependency but [`foreign`](../foreign/README.md) (a crate of this stack, used on Windows). The module doc has the reasoning; in short:
 

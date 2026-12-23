@@ -1,4 +1,4 @@
-//! `server`: the I/O half of the Rattle back end. See issue #69 (B1).
+//! `server`: the I/O half of the Rattle back end.
 //!
 //! Owns: the socket. It reads a request, routes it with `http::router`,
 //! calls the handler and writes the response, and does so again while the
@@ -49,7 +49,7 @@
 //!
 //! A handler must return an error, not panic. What is said here of a panic
 //! holds under rustc only: a program built with Rattle aborts on a panic, so
-//! one bad request would end the server (issue #1162).
+//! one bad request would end the server.
 //!
 //! A shortage of the system costs the connection that meets it, never the
 //! server: an `accept` that fails (no file descriptors left, no memory) is
@@ -63,7 +63,7 @@
 //! `tests/h2.rs`): the client preface means HTTP/2, anything else is
 //! HTTP/1.1 as above. A handler is the same for both.
 //!
-//! `Server` adds a clean stop (issue #279). `Stopper::stop(deadline)`, from
+//! `Server` adds a clean stop. `Stopper::stop(deadline)`, from
 //! any thread, refuses new connections from then on (the listener is
 //! closed), closes a connection that is waiting for a request within
 //! `IDLE_TICK`, finishes a request in hand and answers it with
@@ -87,7 +87,7 @@
 //! One case is lost on purpose: a request still in transit at the very
 //! moment of the stop may be dropped, as if it had come a moment later.
 //!
-//! `Server::serve_async` (issue #270, `asynch.rs`) serves the same requests with the same answers, limits and
+//! `Server::serve_async` (`asynch.rs`) serves the same requests with the same answers, limits and
 //! timeouts on a fixed number of threads, `loops + workers` of its `AsyncConfig`, however many connections are
 //! open: the event loops of `runtime` wait for all of them, and a handler runs on a worker. `serve` stays as it is,
 //! one thread per connection. Plain HTTP only, since a `Transport` sets a connection up with blocking calls.
@@ -102,7 +102,7 @@ mod h2;
 pub use h2::MAX_STREAMS;
 
 use http::chunked::{self, Decoder};
-use http::request::{parse, Framing, Parsed, Refused, Request, MAX_HEAD};
+use http::request::{blank_line_from, parse, Framing, Parsed, Refused, Request, MAX_HEAD};
 use http::response::{Response, Takeover, Wire, LAST_CHUNK};
 use http::router::{Found, Router};
 use std::cell::Cell;
@@ -1029,9 +1029,10 @@ struct Answer {
 /// square of it.
 fn parse_more(buffer: &[u8], seen: &mut usize) -> Result<Parsed, Refused> {
     // The line may have begun in the last three bytes of the part that was looked at.
+    debug_assert!(*seen <= buffer.len());
     let from = seen.saturating_sub(3);
     *seen = buffer.len();
-    if buffer.len() < MAX_HEAD && !buffer[from..].windows(4).any(|end| end == b"\r\n\r\n") {
+    if buffer.len() < MAX_HEAD && !blank_line_from(buffer, from) {
         return Ok(Parsed::Incomplete);
     }
     parse(buffer)

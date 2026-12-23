@@ -174,6 +174,8 @@ class RtFile:
         self.fns = {}  # key -> Fn
         self.macros = {}  # name -> (tokens, line, has_clauses)
         self.items = {}  # key of an impl, mod or trait -> marks
+        self.binds = {}  # a name that `use`, `mod x;` or `mod x {` binds -> what it means
+        self.modules = {}  # `mod x;` -> the conditions (`cfg`) it carries
 
 
 def match_close(toks, i, opener, closer):
@@ -190,6 +192,42 @@ def match_close(toks, i, opener, closer):
                 return i
         i += 1
     return n
+
+
+def use_leaves(toks):
+    """[(name, path)] that a `use` tree binds; a glob binds `*` plus its prefix. One pass, no recursion."""
+    out = []
+    bases = [""]
+    cur = ""
+    for t in toks:
+        t = t[0]
+        if t == "{":
+            bases.append(bases[-1] + cur)
+            cur = ""
+        elif t in (",", "}"):
+            if cur:
+                out.append(bases[-1] + cur)
+            cur = ""
+            if t == "}" and len(bases) > 1:
+                bases.pop()
+        elif t == "as":
+            cur += " as "
+        else:
+            cur += t
+    if cur:
+        out.append(bases[-1] + cur)
+    leaves = []
+    for leaf in out[:2000]:
+        path, _, alias = leaf.partition(" as ")
+        last = path.rsplit("::", 1)[-1]
+        if last == "*":
+            leaves.append(("*" + path, path))
+        elif last == "self":
+            parts = path.split("::")
+            leaves.append((alias or (parts[-2] if len(parts) > 1 else path), path))
+        else:
+            leaves.append((alias or last, path))
+    return leaves
 
 
 def parse_rt(text):
@@ -221,7 +259,10 @@ def parse_tokens(toks):
             if j < n and toks[j][0] == "[":
                 end = match_close(toks, j, "[", "]")
                 if j + 1 < n and j + 1 < end and is_word(toks[j + 1][0][0]):
-                    pending.setdefault(toks[j + 1][0], toks[j + 1][1])
+                    name = toks[j + 1][0]
+                    if name in ("cfg", "cfg_attr"):  # the condition decides whether the item exists
+                        name = " ".join(x[0] for x in toks[j + 1 : end])
+                    pending.setdefault(name, toks[j + 1][1])
                 i = end + 1
                 continue
         if t == "{":
@@ -232,7 +273,7 @@ def parse_tokens(toks):
             while scopes and scopes[-1][0] > depth:
                 scopes.pop()
             pending = {}
-        elif t == ";" or t in ("struct", "enum", "union", "type", "use", "static"):
+        elif t == ";" or t in ("struct", "enum", "union", "type", "static"):
             pending = {}
         elif t == "macro_rules" and i + 2 < n and toks[i + 1][0] == "!":
             name = toks[i + 2][0]
@@ -246,15 +287,28 @@ def parse_tokens(toks):
             pending = {}
             i = end + 1
             continue
+        elif t == "use" and i + 1 < n and (i == 0 or toks[i - 1][0] != "."):
+            j = i + 1
+            while j < n and toks[j][0] != ";":
+                j += 1
+            public = "pub " if i and toks[i - 1][0] in ("pub", ")") else ""
+            for name, target in use_leaves(toks[i + 1 : j]):
+                result.binds[name] = public + target
+            pending = {}
+            i = j + 1
+            continue
         elif t in ("impl", "trait", "mod") and i + 1 < n:
             j = i + 1
             while j < n and toks[j][0] not in ("{", ";"):
                 j += 1
+            if t == "mod" and j == i + 2 and j < n and is_word(toks[i + 1][0][0]):
+                result.binds[toks[i + 1][0]] = "mod" if toks[j][0] == ";" else "mod {}"
+                if toks[j][0] == ";":
+                    result.modules[toks[i + 1][0]] = tuple(sorted(m for m in pending if m.startswith("cfg")))
             label = " ".join(x[0] for x in toks[i:j])[:200]
             if j < n and toks[j][0] == "{":
                 key = unique("scope " + qualified(label))
-                if pending:
-                    result.items[key] = dict(pending)
+                result.items[key] = dict(pending)
                 depth += 1
                 scopes.append((depth, label))
                 i = j + 1
@@ -436,6 +490,12 @@ def diff_fns(old, new, path_old, path_new, rows):
     for mark in sorted(set(old.marks) - set(new.marks)):
         if mark in STRONG_MARKS:
             rows.append(Row(WEAKER, "mark dropped #[%s]" % mark, line=new.line, before="#[%s]" % mark, **where))
+    if old.clauses or new.clauses or old.key.startswith("scope "):
+        for mark in sorted(set(old.marks) ^ set(new.marks)):
+            if mark.startswith("cfg"):  # a condition can switch a contract off, as `#[cfg(any())]` does
+                added = mark in new.marks
+                rows.append(Row(UNKNOWN, "condition %s" % ("added" if added else "dropped"), line=new.marks.get(mark, new.line),
+                                before="" if added else "#[%s]" % mark, after="#[%s]" % mark if added else "", **where))
     kinds = []
     for kind, _, _, _ in old.clauses + new.clauses:
         if kind not in kinds:
@@ -570,6 +630,25 @@ def parse_antt(text):
     return {k: (v[0], tuple(v[1]), v[2]) for k, v in items.items()}
 
 
+def antt_imports(text):
+    """{name: module} for the `from M use a, b` lines of a spec file."""
+    out = {}
+    module = None
+    for raw in antt_lines(text):
+        if not raw.strip():
+            continue
+        if raw[0].isspace():
+            names = raw if module else ""
+        else:
+            words = raw.split()
+            module = words[1] if words[0] == "from" and "use" in words[2:] and len(words) > 3 else None
+            names = " ".join(words[words.index("use") + 1 :]) if module else ""
+        for piece in names.split(","):
+            if piece.strip():
+                out[piece.strip()] = module
+    return out
+
+
 def is_spec_path(path):
     return "/specs/" in "/" + path or path.startswith("rattle/logic/")
 
@@ -640,6 +719,62 @@ def bazel_tokens(text):
     return out
 
 
+def assignment_end(toks, i):
+    """Index after the value of the top-level `NAME = value` that starts at i (a new line at depth 0 ends it)."""
+    depth = 0
+    for j in range(i + 2, len(toks)):
+        t = toks[j][0]
+        depth += 1 if t in ("[", "(", "{") else -1 if t in ("]", ")", "}") else 0
+        if depth <= 0 and j + 1 < len(toks) and toks[j + 1][1] > toks[j][1] and t not in ("+", "=", ",", "(", "[", "{") \
+                and toks[j + 1][0] not in ("+", ".", "for", "if", "else", "in", "and", "or"):
+            return j + 1
+    return len(toks)
+
+
+def expand_names(tokens, consts):
+    """The tokens with each name that the file assigned at top level replaced by its value, in parentheses."""
+    for _ in range(3):
+        out = []
+        changed = False
+        for k, t in enumerate(tokens):
+            if t in consts and not (k + 1 < len(tokens) and tokens[k + 1] == "="):
+                out += ["("] + consts[t] + [")"]
+                changed = True
+            else:
+                out.append(t)
+        tokens = out
+        if not changed or len(tokens) > 20000:
+            break
+    return tokens
+
+
+def srcs_parts(tokens):
+    """(patterns, excluded, other) of a `srcs`-like value: its strings, the strings in `exclude = [...]`,
+    and every word or sign that is neither (select, +, for, a name, allow_empty, ...)."""
+    include, exclude, other = set(), set(), set()
+    depth = 0
+    skip_to = None  # depth at which an exclude list closes
+    k = 0
+    while k < len(tokens):
+        t = tokens[k]
+        if t in ("[", "(", "{"):
+            depth += 1
+        elif t in ("]", ")", "}"):
+            depth -= 1
+            if skip_to is not None and depth < skip_to:
+                skip_to = None
+        elif t[:1] in "\"'":
+            (exclude if skip_to is not None else include).add(t)
+        elif t == "exclude" and k + 2 < len(tokens) and tokens[k + 1] == "=":
+            other.add("exclude")
+            skip_to = depth + 1
+            k += 1
+        elif t not in (",", "=", "glob"):
+            other.add(t)
+        k += 1
+    return include, exclude, other
+
+
 def parse_bazel(text):
     """Rules as {key: (kind, attrs, line)} and loops as {key: items}; attrs map a name to its tokens."""
     toks = bazel_tokens(text)
@@ -651,8 +786,11 @@ def parse_bazel(text):
     i = 0
     first_call = {}
     calls_in = []
+    consts = {}  # NAME = value at top level, so that `srcs = NAME` is read with its value
     while i < n:
         t = toks[i][0]
+        if not opened and i + 2 < n and is_word(t[0]) and toks[i + 1][0] == "=" and toks[i + 2][0] != "=":
+            consts[t] = [x[0] for x in toks[i + 2 : assignment_end(toks, i)]][:5000]
         if t in ("[", "(", "{"):
             opened.append((i, len(calls_in)))
             if t == "(" and i > 0 and is_word(toks[i - 1][0][0]) and toks[i - 1][0] not in ("for", "in", "if", "not", "else", "and", "or"):
@@ -661,7 +799,7 @@ def parse_bazel(text):
                 attrs = {}
                 for arg in args:
                     if len(arg) >= 2 and arg[1] == "=" and is_word(arg[0][0]):
-                        attrs[arg[0]] = arg[2:]
+                        attrs[arg[0]] = expand_names(arg[2:], consts) if consts else arg[2:]
                 if "name" in attrs:
                     kind = toks[i - 1][0]
                     base = "%s %s" % (kind, " ".join(attrs["name"]))
@@ -765,6 +903,14 @@ def rule_rows(path, old, new, rows):
                     rows.append(Row(NOTE, "%s shrank" % sw, path, subject, line, before=" ".join(a), after=" ".join(b)))
                 else:
                     rows.append(Row(UNKNOWN, "%s changed" % sw, path, subject, line, before=" ".join(a), after=" ".join(b)))
+        for sw in ("srcs", "root", "src"):  # a file that leaves the target takes its contracts with it
+            a, b = oattrs.get(sw), attrs.get(sw)
+            if a is not None and a != b:
+                ai, ae, ao = srcs_parts(a)
+                bi, be, bo = srcs_parts(b or [])
+                # a target keeps its files only if every old pattern stays and nothing is excluded or computed anew
+                if b is None or not ai or ai - bi or be - ae or bo - ao:
+                    rows.append(Row(UNKNOWN, "%s of a target changed" % sw, path, subject, line, before=" ".join(a), after=" ".join(b or [])))
         a, b = oattrs.get("tags", []), attrs.get("tags", [])
         if a != b and '"manual"' in b and '"manual"' not in a:
             rows.append(Row(UNKNOWN, "target tagged manual", path, subject, line, before=" ".join(a), after=" ".join(b)))
@@ -773,7 +919,7 @@ def rule_rows(path, old, new, rows):
                 if oattrs.get(sw) != attrs.get(sw):
                     rows.append(Row(UNKNOWN, "%s of a test changed" % sw, path, subject, line,
                                     before=" ".join(oattrs.get(sw, ["(none)"])), after=" ".join(attrs.get(sw, ["(none)"]))))
-            for sw in ("deps", "srcs", "data", "args", "crate", "program"):
+            for sw in ("deps", "data", "args", "crate", "program"):
                 a, b = oattrs.get(sw), attrs.get(sw)
                 if a != b and a is not None:
                     ai = set(x for x in a if x not in "[](),")
@@ -851,9 +997,9 @@ class Source:
                 pos = eol + 1 + size + 1
         return out
 
-    def grep(self, rev, words, glob):
-        """Paths in rev whose text holds one of the words."""
-        args = ["grep", "-l", "-I", "-w", "-F", "--no-color", "-z"]
+    def grep(self, rev, words, glob, whole_word=True):
+        """Paths in rev whose text holds one of the words (or, whole_word False, one of the strings)."""
+        args = ["grep", "-l", "-I", "-F", "--no-color", "-z"] + (["-w"] if whole_word else [])
         for w in words:
             args += ["-e", w]
         try:
@@ -911,6 +1057,10 @@ class Snapshot:
         self.defs = {}  # (crate, key) -> (kinds, tokens, line, path)
         self.axioms = defaultdict(list)  # (crate, name) -> [(path, line)]
         self.bazel = {}  # path -> (rules, loops)
+        self.binds = {}  # path -> what each name that `use` and `mod` bind means
+        self.modules = {}  # path -> `mod x;` -> its conditions
+        self.clause_words = {}  # path -> every token of its contract clauses
+        self.imports = {}  # path -> spec imports: name -> module
 
 
 def snapshot(entries, rows, base_side):
@@ -924,20 +1074,22 @@ def snapshot(entries, rows, base_side):
             if path.endswith(".rt"):
                 parsed = parse_rt(text)
                 crate = rt_crate(path)
-                interesting = WEAK_MARKS | STRONG_MARKS | {"test"}
                 for key, fn in parsed.fns.items():
-                    if fn.clauses or set(fn.marks) & interesting:
-                        snap.fns[(path, key)] = (fn, path)
+                    snap.fns[(path, key)] = (fn, path)  # also one with no contract: a name that lost its promise
+                snap.binds[path] = parsed.binds
+                snap.modules[path] = parsed.modules
+                snap.clause_words[path] = {t for fn in parsed.fns.values() for c in fn.clauses for t in c[2]}
                 for key, (body, line, inner) in parsed.macros.items():
                     snap.macros[(path, key)] = (tuple(body), line, inner, path)
                 for key, marks in parsed.items.items():
-                    if set(marks) & (WEAK_MARKS | STRONG_MARKS):
-                        scope = Fn(key, key, 0)
-                        scope.marks = marks
-                        snap.fns[(path, key)] = (scope, path)
+                    scope = Fn(key, key, 0)
+                    scope.marks = marks
+                    snap.fns[(path, key)] = (scope, path)
             elif path.endswith(".antt"):
                 spec = is_spec_path(path)
                 crate = antt_crate(path)
+                if spec:
+                    snap.imports[path] = antt_imports(text)
                 for key, (kinds, toks, line) in parse_antt(text).items():
                     if set(kinds) & AXIOM_WORDS:
                         snap.axioms[(crate, key)].append((path, line))
@@ -1006,6 +1158,43 @@ def diff_snapshots(old, new, rows):
     for path, fns in sorted(added_by_path.items()):
         rows.append(Row(ADDED, "%d function%s with %d clauses added" % (len(fns), "" if len(fns) == 1 else "s", sum(len(f.clauses) for f in fns)),
                         path, fns[0].name if len(fns) == 1 else path, fns[0].line))
+    # names: modules a crate holds, and what `use` and `mod` make a name mean
+    held = {(rt_crate(p), m) for p, mods in new.modules.items() for m in mods}
+    for path in sorted(set(old.binds) | set(new.binds)):
+        ob, nb = old.binds.get(path, {}), new.binds.get(path, {})
+        om, nm = old.modules.get(path, {}), new.modules.get(path, {})
+        for m in sorted(set(om) - set(nm)):
+            if (rt_crate(path), m) not in held:
+                rows.append(Row(UNKNOWN, "module taken out of the crate", path, m, 0, before="mod %s;" % m, base_side=True))
+        for m in sorted(set(om) & set(nm)):
+            if om[m] != nm[m]:
+                rows.append(Row(UNKNOWN, "condition on a module changed", path, m, 0, before=" ".join(om[m]), after=" ".join(nm[m])))
+        if path not in old.binds:
+            continue  # a new file binds what it likes
+        was = old.clause_words.get(path, set())  # what the contracts of the base already said
+        used = was | new.clause_words.get(path, set())
+        found = []
+        for name in sorted(set(ob) | set(nb)):
+            o, n_ = ob.get(name), nb.get(name)
+            if o == n_:
+                continue
+            if not used and not (o and n_ or name.startswith("*")) or not used and not "pub " in (o or "") + (n_ or ""):
+                continue  # a file with no contract: only a re-export that points elsewhere matters
+            if name.startswith("*"):
+                found.append(Row(UNKNOWN, "glob import changed", path, name[1:], 0, before=o or "", after=n_ or ""))
+            elif not used or (name in used if o and n_ else name in was):
+                what = "bound to something else" if o and n_ else "bound anew" if n_ else "no longer bound here"
+                found.append(Row(UNKNOWN, "a name that a contract uses is %s" % what, path, name, 0, before=o or "", after=n_ or ""))
+        rows.extend(found if len(found) <= 5 else [Row(UNKNOWN, "%d names or globs that contracts use are bound differently" % len(found), path, path, 0,
+                                                       before=", ".join(r.subject for r in found[:6]))])
+    for path in sorted(set(old.imports) | set(new.imports)):
+        oi, ni = old.imports.get(path, {}), new.imports.get(path, {})
+        local = {k[1].split("#")[0].split("::")[-1] for k in new.defs if k[0] == path}
+        for name in sorted(oi):
+            if name in ni and oi[name] != ni[name]:
+                rows.append(Row(UNKNOWN, "a spec's import now comes from elsewhere", path, name, 0, before=oi[name], after=ni[name]))
+            elif name not in ni and name in local:
+                rows.append(Row(UNKNOWN, "a spec definition now shadows an import", path, name, 0, before=oi[name]))
     # macros: what they promise is what their clauses say
     mac_new = Counter(v[0] for v in new.macros.values())
     for key in sorted(set(old.macros) | set(new.macros)):
@@ -1130,6 +1319,29 @@ def _visible(def_crates, crate, tokens_here):
 
 # ---------------------------------------------------------------- the whole comparison
 
+def same_name_crates(source, base, old, new, rows):
+    """A library added under a name that another library already has: which one a dependent means is then unclear."""
+    added = {}  # the written name -> [(path, line)]
+    for path, (rules, _) in sorted(new.bazel.items()):
+        before = old.bazel.get(path, ({}, {}))[0]
+        for key, (kind, attrs, line) in rules.items():
+            literal = attrs.get("name", [])
+            if key not in before and "library" in kind and len(literal) == 1 and literal[0][:1] in "\"'":
+                added.setdefault(literal[0], []).append((path, line))
+    for literal, where in sorted(added.items())[:40]:
+        found = [p for p in source.grep(base, ["name = " + literal], ":(glob)**/BUILD.bazel", whole_word=False)
+                 if p not in [w[0] for w in where]]
+        others = []
+        for p, text in source.read_many(base, found[:20]).items():  # a rule of that name, and a library
+            if text is not None and any("library" in k and a.get("name") == [literal] for k, a, _ in parse_bazel(text)[0].values()):
+                others.append(p)
+        others += [w[0] for w in where[1:]]
+        if others:
+            in_tests = any(part in ("tests", "test", "examples") for p in [where[0][0], others[0]] for part in p.split("/"))
+            rows.append(Row(NOTE if in_tests else UNKNOWN, "a library named like an existing one (%s)" % cell(others[0], 60), where[0][0], literal.strip("\"'"),
+                            where[0][1], after="name = " + literal))
+
+
 def analyze(source, base, head, cite_rev=None):
     rows = []
     files = [f for f in source.changed(base, head) if relevant(f[0])]
@@ -1141,6 +1353,7 @@ def analyze(source, base, head, cite_rev=None):
     old = snapshot([(p, old_text.get(s)) for p, s, _ in files if s], rows, True)
     new = snapshot([(p, new_text.get(s)) for p, _, s in files if s], rows, False)
     changed = diff_snapshots(old, new, rows)
+    same_name_crates(source, base, old, new, rows)
     if changed:
         found = citations(source, cite_rev or head, changed)
         for row in rows:

@@ -484,6 +484,16 @@ class Splitting(World):
         self.send(p, "maint", "/split confirm", assoc="MEMBER")
         self.assertEqual(len(self.g.issues[p]["sub"]), 2, "confirming twice makes no more parts")
 
+    def test_an_issue_of_somebody_else_with_the_hidden_line_is_not_taken_for_a_part(self):
+        p = self.parent()
+        event = self.g.say(p, "alice", "/split\n- One\n- Two")
+        self.new().handle_event(event)
+        cid = event["comment"]["id"]
+        forged = self.g.add_issue("Not a part", f"<!-- tasks:part parent={p} cid={cid} n=1 -->", user="mallory")
+        self.send(p, "maint", "/split confirm", assoc="MEMBER")
+        self.assertEqual(len(self.g.issues[p]["sub"]), 2)
+        self.assertNotIn(forged, self.g.issues[p]["sub"])
+
     def test_a_list_edited_after_the_member_was_asked_is_not_confirmed(self):
         p = self.parent()
         event = self.g.say(p, "alice", "/split\n- One\n- Two")

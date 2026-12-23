@@ -228,10 +228,10 @@ class Refusals(ProveBase):
         self.prove_refused(self.lib(), "no proof kit")
         self.assertEqual(self.exec.calls, [])
 
-    def test_the_message_for_a_missing_kit_names_the_archive_and_where_to_unpack_it(self):
+    def test_the_message_for_a_missing_kit_names_the_package_that_brings_it(self):
         (self.kit / "KIT.json").unlink()
         text = self.prove_refused(self.lib(), "no proof kit")
-        for words in ("rattle-prove-x86_64-linux.tar.gz", "same release", "folder that holds `rattle`", "`prove/`"):
+        for words in ("`rattle-x86_64-linux.tar.gz`", "of a release", "`prove/`", "use the `cargo-rattle` and the `rattle` of that package"):
             self.assertIn(words, text)
 
     def test_a_file_that_differs_from_the_kit_is_refused(self):

@@ -1,12 +1,12 @@
 //! `metrics`: counters, gauges, histograms, health checks and a way to count
-//! requests, for the Rattle back end. See issues #288 (this) and #70.
+//! requests, for the Rattle back end.
 //!
 //! Owns: `Registry` and its metrics, the Prometheus text they are written
 //! in (`registry`, `expose`); `Health`, the alive and ready answers
 //! (`health`); `Instrument`, which counts and times a `server` handler
 //! (`instrument`).
 //! Never absorbs: who may read `/metrics` (the caller binds it to a private
-//! address or checks a credential), logs and traces (#283), the checks
+//! address or checks a credential), logs and traces, the checks
 //! themselves (the caller's functions).
 //!
 //! The text is the Prometheus text format, version 0.0.4, not OpenMetrics:

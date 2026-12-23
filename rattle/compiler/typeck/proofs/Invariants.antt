@@ -122,6 +122,7 @@ pub from Rattle.typeck.crate.invariants.Checker.Goals {𝓁} use
     checker-goals-impl-Checker-require_within
 pub from Rattle.typeck.crate.invariants.Checker.Goals.NamedImpls {𝓁} use
     checker-goals-named_impls-impl-Checker-src-bypasses_import,
+    checker-goals-named_impls-impl-Checker-src-check_dyn_tables,
     checker-goals-named_impls-impl-Checker-src-check_named_impls,
     checker-goals-named_impls-impl-Checker-src-check_parts_kept,
     checker-goals-named_impls-impl-Checker-src-check_real_witnesses,

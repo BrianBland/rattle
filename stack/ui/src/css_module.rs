@@ -1,5 +1,5 @@
 //! CSS modules: a component's classes declared once, named in code and
-//! made unique to the module that declares them. See issue #324.
+//! made unique to the module that declares them.
 //!
 //! Owns: `css_module!`, `class_name` and `sheet`. Never absorbs: the
 //! declaration checks (`style.rs`), the head (`head.rs`) or rendering.

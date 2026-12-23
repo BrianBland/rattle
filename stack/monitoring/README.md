@@ -35,8 +35,9 @@ separately once RSA signing is available.
 - **AWS CloudWatch Logs (`put_log_events`)**: the target log group and log
   stream must already exist before calling `put_log_events`. Events must be in
   non-decreasing chronological order and span at most 24 hours (`86_400_000`
-  ms). Temporary STS credentials require `x-amz-security-token` support in
-  `object_store::sigv4` (tracked in #62).
+  ms).
+- **Temporary AWS credentials (STS)**: both calls send the session token as
+  `X-Amz-Security-Token` and sign it.
 - **Azure Monitor (`ingest_logs` / `send_custom_metric`)**: for `ingest_logs`,
   the Data Collection Rule (DCR) stream declaration or KQL transformation must
   declare the `TimeGenerated`, `Severity`, and `Message` columns. For
