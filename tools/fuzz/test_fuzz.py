@@ -47,6 +47,30 @@ class Generate(unittest.TestCase):
                      ".push(", ".iter_mut()", "return ", "break 'l", "continue 'l", ".unwrap()"):
             self.assertIn(part, text)
 
+    GROUPS = {"ints": ("u128", "i128", "usize", "isize"), "intops": (".leading_zeros()", ".abs_diff(", ".rem_euclid(", "from_be_bytes"),
+              "floats": ("f64", ".sqrt()", "fb64(", ".mul_add("), "refs": ("let r = &mut", "std::mem::swap(", ".split_at_mut("),
+              "slices": ("@ ..", ".partition_point(", "let [d", ".windows(2)"), "strings": ("String::from(", ".parse::<", ".char_indices()"),
+              "fmt": ("{:#?}", "{:x}", "derive(Clone, Copy, Debug)"), "closures": ("|z: ", ".inspect(|x|", "move |z"),
+              "traits": ("trait Acc0", "impl Iterator for Count0", "partial_cmp"), "dyn": ("Box<dyn Animal>", "Rc::downgrade", "make("),
+              "drop": ("impl Drop for D", "drop(", "mem::forget"), "order": ("fn tv<X>", "tv(", "let mut x"),
+              "consts": ("const K0", "static TABLE", "const fn cf0"), "atomics": ("compare_exchange(", "fetch_update", "Ordering::SeqCst"),
+              "collections": ("BinaryHeap", "BTreeMap", "HashMap"), "unsafe": ("write_unaligned", "as_mut_ptr()", "unsafe {"),
+              "layout": ("offset_of!", "size_of::<", "#[repr(C)]"), "patterns": ("enum Pm0", " @ ", "Pm0::V"),
+              "abi": ("fn af0(", "fn(", "arec(")}
+
+    def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
+        self.assertEqual(sorted(self.GROUPS), sorted(generate.FEATURES))
+        for group, parts in self.GROUPS.items():
+            text = "".join(generate.generate(seed, [group]) for seed in range(60))
+            for part in parts:
+                self.assertIn(part, text, group)
+            self.assertNotIn(parts[0], "".join(generate.generate(seed, []) for seed in range(60)), group)
+
+    def test_leaving_a_group_out_changes_no_other_choice_of_the_seed(self):
+        for seed in range(20):
+            self.assertEqual(generate.Generator(seed).risky, generate.Generator(seed, []).risky)
+            self.assertEqual(generate.generate(seed, []), generate.generate(seed, []))
+
     def test_the_arguments_of_a_call_hide_no_name_of_the_state(self):
         # Seed 1760 passed a struct as `a4`, which hid the array `a4` that the next statement indexed (rustc: E0608).
         for seed in list(range(300)) + [1760]:
@@ -58,10 +82,10 @@ class Generate(unittest.TestCase):
     @unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
     def test_rustc_accepts_the_programs_and_they_end(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
-            for seed in [1760] + list(range(6)):
-                Path(work, "p.rs").write_text(generate.generate(seed), encoding="utf-8")
+            for seed, only in [(1760, None)] + [(s, None) for s in range(6)] + [(s, [g]) for g in generate.FEATURES for s in range(2)]:
+                Path(work, "p.rs").write_text(generate.generate(seed, only), encoding="utf-8")
                 built = run.limited(["rustc", *run.RUSTC_FLAGS, "p.rs", "-o", "p" + run.EXE], work, 300)
-                self.assertEqual(built.status, 0, built.err.decode())
+                self.assertEqual(built.status, 0, f"seed {seed} {only}: " + built.err.decode())
                 got = run.limited([str(Path(work, "p" + run.EXE))], work, 30)
                 self.assertIn(got.status, (0, 101))
                 self.assertTrue(got.out or got.status == 101)

@@ -13,13 +13,35 @@ import random
 import struct
 import sys
 
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from gen_refs import MAX_LEN, Refs  # noqa: E402
+from gen_abi import Abi  # noqa: E402
+from gen_closures import Closures  # noqa: E402
+from gen_effects import Effects  # noqa: E402
+from gen_patterns import Patterns  # noqa: E402
+from gen_text import Text  # noqa: E402
+from gen_traits import Traits  # noqa: E402
+from gen_unsafe import Unsafe  # noqa: E402
+
 INTS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64,
         "i128": 128, "u128": 128, "isize": 64, "usize": 64}
 NARROW = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"]
-MAX_VEC = 12
+MAX_VEC = MAX_LEN
 # Groups of constructs. A seed takes each group with probability FEATURE_P, so that a construct that Rattle refuses
 # spoils only the seeds that have it. `generate(seed, allowed)` leaves out the groups that are not in `allowed`.
-FEATURES = ["ints", "intops", "floats"]
+FEATURES = ["ints", "intops", "floats", "refs", "slices", "strings", "fmt", "closures", "traits", "dyn", "drop", "order", "consts",
+            "atomics", "collections", "unsafe", "layout", "patterns", "abi"]
+FLOAT_KINDS = ["flet", "fassign", "fcompound", "fprint", "fif", "fto"]
+REFS_KINDS = ["rscalar", "rarray", "rstruct", "rswap"]
+SLICE_KINDS = ["sread", "swrite", "spattern", "sdestructure"]
+TEXT_KINDS = ["tlet", "tset", "tmut", "tint", "tprint", "tmatch", "tchar", "tparse"]
+FMT_KINDS = ["fmt", "fmtc", "fmtb"]
+CLOSURE_KINDS = ["cchain", "ccollect", "cmut", "cmove", "cfn"]
+TRAIT_KINDS = ["gtrait", "gops"]
+DYN_KINDS = ["dbox", "drc"]
+EFFECT_KINDS = {"dropk": "drop_statement", "order": "order_statement", "shadow": "shadow_statement", "consts": "consts_statement",
+                "atomic": "atomic_statement", "collect": "collection_statement", "unsafek": "unsafe_statement",
+                "layoutk": "layout_statement", "patternk": "patterns_statement", "abik": "abi_statement"}
 FEATURE_P = 0.5
 
 
@@ -173,6 +195,7 @@ class Scope:
         self.structs = []  # (name, index of the struct, is a `&mut`)
         self.enums = []    # (name, index of the enum, may be assigned)
         self.floats = []   # (name, type, may be assigned)
+        self.strs = []     # (name, may be assigned): a String
 
     def copy(self):
         other = Scope()
@@ -181,10 +204,16 @@ class Scope:
         return other
 
 
-class Generator(Floats):
+class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns, Abi):
     def __init__(self, seed, allowed=None):
         self.rng = random.Random(seed)
         self.risky = self.rng.random() < 0.2
+        self.items = {}         # name of a template -> its lines: declared once, when a statement first needs it
+        self.families = {}      # number of a family of traits -> its two types
+        self.const_made, self.const_names, self.static_names = None, [], []
+        self.layout_made, self.layouts, self.reprs = None, [], []
+        self.pat_enums = []
+        self.abi_structs, self.abi_fns, self.abi_rec = [], [], None
         # One draw for every group, allowed or not, so that `allowed` changes no other choice of the seed.
         taken = {name for name in FEATURES if self.rng.random() < FEATURE_P}
         self.features = taken if allowed is None else taken & set(allowed)
@@ -197,19 +226,74 @@ class Generator(Floats):
         kinds = []
         if "floats" in self.features:
             kinds += ["flet", "fassign", "fassign", "fcompound", "fprint", "fto"] + (["fif"] if depth > 0 else [])
+        if "refs" in self.features:
+            kinds += ["rscalar", "rscalar", "rarray", "rarray", "rstruct", "rswap"]
+        if "slices" in self.features:
+            kinds += ["sread", "sread", "swrite", "spattern", "sdestructure"]
+        if "strings" in self.features:
+            kinds += ["tlet", "tset", "tmut", "tmut", "tint", "tprint", "tmatch", "tchar", "tparse"]
+        if "fmt" in self.features:
+            kinds += ["fmt", "fmt", "fmtc", "fmtc", "fmtb"]
+        if "closures" in self.features:
+            kinds += ["cchain", "cchain", "ccollect", "cmut", "cmove", "cfn", "cfn"]
+        if "traits" in self.features:
+            kinds += ["gtrait", "gtrait", "gops", "gops"]
+        if "dyn" in self.features:
+            kinds += ["dbox", "drc"]
+        if "drop" in self.features and not self.risky:
+            kinds += ["dropk", "dropk"]  # a panic aborts in Rattle, and unwinds (dropping) in rustc: the programs do not panic
+        if "order" in self.features:
+            kinds += ["order", "order", "shadow"]
+        if "consts" in self.features:
+            kinds += ["consts"]
+        if "atomics" in self.features:
+            kinds += ["atomic"]
+        if "collections" in self.features:
+            kinds += ["collect"]
+        if "unsafe" in self.features:
+            kinds += ["unsafek", "unsafek", "unsafek"]
+        if "layout" in self.features:
+            kinds += ["layoutk", "layoutk"]
+        if "patterns" in self.features:
+            kinds += ["patternk", "patternk", "patternk"]
+        if "abi" in self.features:
+            kinds += ["abik", "abik", "abik"]
         return kinds
 
     def extra_statement(self, kind, scope, depth, loops, ret):
-        return self.float_statement(kind, scope, depth, loops, ret)
+        if kind in FLOAT_KINDS:
+            return self.float_statement(kind, scope, depth, loops, ret)
+        if kind in REFS_KINDS:
+            return self.refs_statement(kind, scope, depth, loops, ret)
+        if kind in SLICE_KINDS:
+            return self.slices_statement(kind, scope, depth, loops, ret)
+        if kind in TEXT_KINDS:
+            return self.text_statement(kind, scope, depth, loops, ret)
+        if kind in FMT_KINDS:
+            return self.fmt_statement(kind, scope, depth, loops, ret)
+        if kind in CLOSURE_KINDS:
+            return self.closures_statement(kind, scope, depth, loops, ret)
+        if kind in TRAIT_KINDS:
+            return self.traits_statement(kind, scope, depth, loops, ret)
+        if kind in DYN_KINDS:
+            return self.dyn_statement(kind, scope, depth, loops, ret)
+        return getattr(self, EFFECT_KINDS[kind])(kind, scope, depth, loops, ret)
+
+    def reg(self, key, lines):
+        self.items.setdefault(key, lines)
 
     def extra_main(self, scope):
-        return self.float_main(scope) if "floats" in self.features else []
+        return (self.float_main(scope) if "floats" in self.features else []) + (self.text_main(scope) if "strings" in self.features else [])
 
     def extra_final(self, scope):
-        return self.float_final(scope) if "floats" in self.features else []
+        return (self.float_final(scope) if "floats" in self.features else []) + (self.text_final(scope) if "strings" in self.features else [])
 
     def extra_items(self):
-        return self.float_items() if "floats" in self.features else []
+        lines = (self.float_items() if {"floats", "strings", "abi"} & self.features else []) + (
+            self.text_items() if "strings" in self.features else [])
+        for text in self.items.values():
+            lines += text
+        return lines
 
     def name(self, prefix):
         self.names += 1
@@ -280,7 +364,7 @@ class Generator(Floats):
         d = depth - 1
         a, b = self.expr(scope, t, d), self.expr(scope, t, d)
         bits = INTS[t]
-        extras = [name for name, group in (("int_op", "intops"), ("float_cast", "floats")) if group in self.features]
+        extras = [name for name, group in (("int_op", "intops"), ("float_cast", "floats"), ("string_int", "strings")) if group in self.features]
         kind = self.rng.randrange(13 + len(extras))
         if kind >= 13:
             return getattr(self, extras[kind - 13])(scope, t, a, b, d)
@@ -658,12 +742,15 @@ class Generator(Floats):
 
     # The program
 
+    def derive(self):
+        return "Clone, Copy, Debug" if "fmt" in self.features else "Clone, Copy"
+
     def declare(self):
         lines = []
         for k in range(self.rng.randint(1, 2)):
             fields = [(f"f{i}", self.ty()) for i in range(self.rng.randint(1, 5))] + [("arr", self.ty())]
             self.structs.append(fields)
-            lines += ["#[derive(Clone, Copy)]", f"struct S{k} {{"]
+            lines += [f"#[derive({self.derive()})]", f"struct S{k} {{"]
             lines += [f"    {f}: [{t}; 3]," if f == "arr" else f"    {f}: {t}," for f, t in fields]
             lines += ["}", ""]
         for k in range(self.rng.randint(1, 2)):
@@ -671,7 +758,7 @@ class Generator(Floats):
                         ("D", "named", [self.ty(), self.ty()])]
             variants = variants[:self.rng.randint(2, 4)]
             self.enums.append(variants)
-            lines += ["#[derive(Clone, Copy)]", f"enum E{k} {{"]
+            lines += [f"#[derive({self.derive()})]", f"enum E{k} {{"]
             for variant, shape, types in variants:
                 if shape == "unit":
                     lines.append(f"    {variant},")
@@ -690,10 +777,11 @@ class Generator(Floats):
         enum, result = rng.randrange(len(self.enums)), self.ty()
         scope = Scope()
         scope.scalars = [(f"p{i}", t, True) for i, t in enumerate(params)]
-        scope.structs = [("q", by_value, False), ("r", by_ref, True)]
-        scope.enums = [("e", enum, False)]
+        # Not q, r and e: the templates of the groups bind those names themselves.
+        scope.structs = [("hq", by_value, False), ("hr", by_ref, True)]
+        scope.enums = [("he", enum, False)]
         signature = [f"mut p{i}: {t}" for i, t in enumerate(params)]
-        signature += [f"mut q: S{by_value}", f"e: E{enum}", f"r: &mut S{by_ref}"]
+        signature += [f"mut hq: S{by_value}", f"he: E{enum}", f"hr: &mut S{by_ref}"]
         body = []
         for _ in range(rng.randint(2, 5)):
             body += self.statement(scope, 2, [], result)
@@ -759,10 +847,13 @@ class Generator(Floats):
         return lines
 
     def program(self):
-        lines = self.declare() + self.extra_items()
+        lines = self.declare()
+        helpers = []
         for _ in range(self.rng.randint(1, 3)):
-            lines += self.helper()
-        return "\n".join(lines + self.main()) + "\n"
+            helpers += self.helper()
+        main = self.main()
+        # The templates that the statements asked for come after all of them are known.
+        return "\n".join(lines + self.extra_items() + helpers + main) + "\n"
 
 
 def generate(seed, allowed=None):
