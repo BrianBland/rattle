@@ -7,7 +7,10 @@
 use crate::arm64::Width;
 use crate::data::Interner;
 use crate::emit::{atomic_width, compile_function, refuse_missing};
-use crate::arm64::{cmp_imm, movz, str_uoff, Cond, NOP, SP, X0, X1, X2, X10};
+use crate::arm64::{
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X10, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg, movk, movz,
+    str_uoff, stp_pre, sub_imm, sub_sp_reg,
+};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
 use crate::runtime::{emit_foreign_adapter, emit_syscall};
@@ -15,7 +18,7 @@ use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use base::{IdVec, ItemId, Name};
 use foreign::Crossing;
 use layout::{ItemMap, Types};
-use limits::CompilationConfig;
+use limits::{CompilationConfig, MAX_TYPE_BYTES};
 use mir::{
     BinaryOp, BodyBuf, Entry, Format, Function, FunctionRef, Generics, IntTy, List, Local, Operand, PackedFunction,
     Statement, Term, Ty,
@@ -344,4 +347,112 @@ fn a_variadic_argument_is_like_any_other_on_linux() {
 fn a_crossing_with_another_mark_is_none() {
     assert!(import(&[INT], &[3]).is_some());
     assert!(import(&[INT], &[4]).is_none());
+}
+
+/// Runs the few instructions that a stack check is made of, up to the first that is another one or the end of the code.
+/// `x` holds the registers, and SP is the last. Gives where it stopped.
+fn run(words: &[u32], x: &mut [u64; 32]) -> usize {
+    let mut pc = 0;
+    let (mut left, mut right) = (0u64, 0u64);
+    while pc < words.len() {
+        let word = words[pc];
+        let (d, n, m) = ((word & 31) as usize, (word >> 5 & 31) as usize, (word >> 16 & 31) as usize);
+        let (wide, at) = ((word >> 5 & 0xffff) as u64, (word >> 21 & 3) * 16);
+        let twelve = (word >> 10 & 0xfff) as u64;
+        pc += 1;
+        if word & 0xff80_0000 == movz(0, 0, 0) {
+            x[d] = wide << at;
+        } else if word & 0xff80_0000 == movk(0, 0, 0) {
+            x[d] = x[d] & !(0xffff << at) | wide << at;
+        } else if word & 0xff80_0000 == sub_imm(0, 0, 0) {
+            x[d] = x[n].wrapping_sub(twelve << ((word >> 22 & 1) * 12));
+        } else if word & 0xffe0_fc00 == sub_sp_reg(0, 0, 0) {
+            x[d] = x[n].wrapping_sub(x[m]);
+        } else if word & 0xffe0_fc1f == cmp_reg(0, 0) {
+            (left, right) = (x[n], x[m]);
+        } else if word & 0xff00_0000 == b_cond(Cond::Eq, 0) {
+            let is_taken = match word & 15 {
+                1 => left != right,
+                2 => left >= right,
+                10 => left.cast_signed() >= right.cast_signed(),
+                _ => panic!("another condition"),
+            };
+            if is_taken {
+                pc += (word >> 5 & 0x3ffff) as usize - 1;
+            }
+        } else if word & 0xfc00_0000 == b_rel(0) {
+            pc += (word & 0x1ff_ffff) as usize - 1;
+        } else {
+            return pc - 1;
+        }
+    }
+    pc
+}
+
+/// Whether the function goes on past its stack check. If not, it goes to `RT_OVERFLOW`.
+fn enters(code: &CodeBuf, sp: u64, limit: u64) -> bool {
+    let mut x = [0; 32];
+    x[SP as usize] = sp;
+    x[LIMIT_REG as usize] = limit;
+    let at = run(&code.words, &mut x);
+    if code.words[at] == stp_pre(FP, LR, SP, -2) {
+        return true;
+    }
+    assert_eq!(code.words[at], add_reg(X16, BASE_REG, X16));
+    false
+}
+
+/// A function with `count` arrays of `size` bytes, as variables or in storage inside one another.
+fn with_arrays(size: u64, count: usize, is_in_storage: bool) -> CodeBuf {
+    let array = Ty::Term(0);
+    let mut variables = vec![Ty::NonNull];
+    let mut body = BodyBuf::new();
+    for _ in 0..count {
+        if is_in_storage {
+            let mut outer = BodyBuf::new();
+            outer.push_storage(0, array, &mut body);
+            body = outer;
+        } else {
+            variables.push(array);
+        }
+    }
+    compiled(&[Term::FixedArray(Ty::Int(IntTy::U8), size)], &variables, &body).unwrap()
+}
+
+#[test]
+fn a_frame_may_end_at_the_limit_and_no_lower() {
+    for size in [8, 4000, 5000, 1 << 20, (1 << 24) + 8, 5 << 30, 1 << 40] {
+        for is_in_storage in [false, true] {
+            let code = with_arrays(size, 1, is_in_storage);
+            assert!(code.frame >= size);
+            for limit in [0, 1 << 20, 0x1_6d00_0000] {
+                // The two registers that the function saves first are above its frame.
+                let least = limit + code.frame + 16;
+                assert!(enters(&code, least, limit));
+                assert!(!enters(&code, least - 16, limit));
+                assert!(!enters(&code, limit, limit));
+            }
+        }
+    }
+}
+
+/// SP is one of a main thread on macOS, and the highest with 47, 48 and 52 bits of address.
+#[test]
+fn a_frame_that_is_larger_than_the_stack_does_not_fit() {
+    let sizes = [
+        9_000_000_000, 1 << 47, 1 << 52, (1 << 56) - 4096, 1 << 56, (1 << 57) - 6000, 3 << 61, (1 << 62) - 200, 1 << 62,
+        MAX_TYPE_BYTES - 4095, MAX_TYPE_BYTES,
+    ];
+    for size in sizes {
+        for count in 1..6 {
+            for is_in_storage in [false, true] {
+                let code = with_arrays(size, count, is_in_storage);
+                for sp in [0x1_6f00_0000, (1 << 47) - 16, (1 << 48) - 16, (1 << 52) - 16] {
+                    assert!(!enters(&code, sp, sp - (30 << 20)));
+                    // On Linux the limit is 0 if the budget is more than SP.
+                    assert!(enters(&code, sp, 0) == (size as u128 * count as u128 + 200 < sp as u128));
+                }
+            }
+        }
+    }
 }

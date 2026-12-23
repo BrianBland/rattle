@@ -119,27 +119,29 @@ fn neg_off(d: u64) -> i64 {
     0i64.wrapping_sub(d as i64)
 }
 
+/// Stops at `u64::MAX`, as all that adds up a frame does: a frame of a few types can pass 2^64 bytes, and
+/// `function_code` has to see that it is large.
 fn align_up(v: u64, align: u64) -> u64 {
     let a = align.max(1);
     let rem = v.checked_rem(a).unwrap_or(0);
     if rem == 0 {
         v
     } else {
-        v.wrapping_add(a.wrapping_sub(rem))
+        v.saturating_add(a.wrapping_sub(rem))
     }
 }
 
 /// The depth of a slot of `size` bytes below `depth`. `measure_body` and the emitter both ask here, since a slot
 /// that one of them puts deeper than the other is outside the frame.
 fn slot_below(depth: u64, size: u64, align: u64) -> u64 {
-    align_up(depth.wrapping_add(size.max(8)), align)
+    align_up(depth.saturating_add(size.max(8)), align)
 }
 
 /// The depth of a `WithStorage` below `depth`. A frame is only 16-aligned, so more than that takes `align` more
 /// bytes, among which `make_storage` finds an aligned address.
 fn storage_below(depth: u64, size: u64, align: u64) -> u64 {
     let next = slot_below(depth, size, align.min(16));
-    if align > 16 { next.wrapping_add(align) } else { next }
+    if align > 16 { next.saturating_add(align) } else { next }
 }
 
 /// The depth of the slot that a call makes below `depth` for an argument, if it is a constant that is passed by its
@@ -3046,13 +3048,17 @@ fn function_code(
     }
 
     // Reserve 16-byte scratch slot right after homes
-    cursor = align_up(cursor.wrapping_add(16), 16);
+    cursor = slot_below(cursor, 16, 16);
     let scratch_depth = cursor;
     let mut max_depth = cursor;
     let mut max_call_extra: u64 = 0;
     measure_body(types, &env, interner, &func.body, cursor, &mut max_depth, &mut max_call_extra);
 
-    let frame_total = align_up(max_depth.wrapping_add(max_call_extra.wrapping_mul(8)), 16);
+    let frame_total = align_up(max_depth.saturating_add(max_call_extra.saturating_mul(8)), 16);
+    if frame_total >= MAX_FRAME {
+        // No stack has room for this, so the function ends the program as it starts.
+        return Err(Stop::NoRoom);
+    }
 
     let mut ctx = FnCtx {
         types,
@@ -3072,12 +3078,7 @@ fn function_code(
 
     // ---- Prologue: stack limit check, frame setup, then arguments directly to homes.
     ctx.b.short_branches = short_branches;
-    let ok_stack = ctx.b.new_label();
-    ctx.b.sub_const(X9, SP, frame_total.wrapping_add(16));
-    ctx.b.emit(cmp_reg(X9, LIMIT_REG));
-    ctx.b.b_cond(Cond::Hs, ok_stack);
-    ctx.b.jump_item(rt_key(RT_OVERFLOW));
-    ctx.b.bind(ok_stack);
+    ctx.b.check_stack(frame_total.wrapping_add(16));
 
     ctx.b.emit(stp_pre(FP, LR, SP, -2));
     ctx.b.emit(mov_sp(FP, SP));

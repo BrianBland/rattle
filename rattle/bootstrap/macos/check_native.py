@@ -2,6 +2,7 @@
 """Run ARM64 engine regressions through the installed Rattle driver, without a network."""
 from pathlib import Path
 import argparse
+import signal
 import subprocess as sp
 import tempfile
 
@@ -282,6 +283,17 @@ def check_constant_arguments(compiler, folder, args):
     print(f'constant_arguments {args[0]} OK', flush=True)
 
 
+def check_large_frames(compiler, folder, args):
+    """A function whose frame doesn't fit in the stack ends the program as a stack overflow, on any thread."""
+    binary = build_with_library(compiler, folder, args, 'large_frames')
+    for thread in ([], ['thread']):
+        for frame in range(11):
+            run = sp.run([binary, str(frame), *thread], cwd=folder, capture_output=True, timeout=30)
+            if run.returncode != (42 if frame == 0 else -signal.SIGTRAP):
+                raise SystemExit(f'large_frames {args} {frame} {thread}: exit={run.returncode}, {run.stderr!r}')
+    print(f'large_frames {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -318,6 +330,7 @@ def main():
             check_casts(compiler, Path(temp), args)
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_constant_arguments(compiler, Path(temp), args)
+            check_large_frames(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
