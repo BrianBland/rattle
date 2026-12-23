@@ -762,7 +762,7 @@ CONTROLS = [
      "test_a_long_queue_stops_the_shard_politely_and_it_is_green"),
     # a difference does not make the night red
     (CI + "free_night.py", 'or kinds["differs"] > 0 or kinds["crashed"] > 0', 'or kinds["crashed"] > 0', "test_free_night",
-     "test_a_difference_is_red_and_says_how_to_repeat_it"),
+     ("test_a_difference_is_red_and_says_how_to_repeat_it", "test_every_level_that_run_py_can_name_is_read_and_counted")),
     # a level that run.py names with a space or with another word than `baseline` is not read: the night counts nothing for it
     (CI + "free_night.py", 'LINE = re.compile(r"^\\s+(\\S.*?)\\s+(same|differs|crashed|refused|slow|generator)\\s+(\\d+)\\s*$", re.M)',
      'LINE = re.compile(r"^\\s+(baseline|-O3)\\s+(\\w+)\\s+(\\d+)\\s*$", re.M)',
