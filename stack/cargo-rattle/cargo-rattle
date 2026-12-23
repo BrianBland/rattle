@@ -5703,7 +5703,7 @@ def say(verb, text, quiet=False):
 
 
 def _safe_streams():
-    """Text that the console's code page cannot show (a path in Chinese) must not stop a build."""
+    """Text that the console's code page cannot show (a path in Chinese) must not stop a command."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             try:
@@ -8025,6 +8025,12 @@ def _write_new(folder, name, library):
     for file in (other, other.with_suffix(".rs")):
         if file.exists():
             die("%s is there already, so this cannot be a %s" % (file, "library" if library else "program"))
+    ignore = folder / ".gitignore"
+    try:  # before anything is written
+        ignored = ignore.read_text(encoding="utf-8") if ignore.exists() else None
+    except UnicodeDecodeError:
+        die("%s is not UTF-8 text (the `>` of Windows PowerShell writes UTF-16): save it as UTF-8, "
+            "then run this again" % ignore)
     crate = crate_name_for(name)
     text = json.dumps({"name": name, "version": "0.1.0",
                        "crates": {crate: {"path": ".", "deps": ["std"]}}}, indent=2) + "\n"
@@ -8035,12 +8041,10 @@ def _write_new(folder, name, library):
         # The proofs of the template: only with the template, so that code that is there keeps its own.
         if not (folder / "proofs").exists():
             files.append((folder / "proofs" / "Lib.antt", PROOFS_LIB))
-    ignore = folder / ".gitignore"
-    if not ignore.exists():
+    if ignored is None:
         files.append((ignore, GITIGNORE))
-    elif GITIGNORE.strip() not in ignore.read_text(encoding="utf-8").split():
-        old = ignore.read_text(encoding="utf-8")
-        files.append((ignore, old + ("" if old.endswith("\n") or not old else "\n") + GITIGNORE))
+    elif GITIGNORE.strip() not in ignored.split():
+        files.append((ignore, ignored + ("" if ignored.endswith("\n") or not ignored else "\n") + GITIGNORE))
     for file, content in files:  # LF on every system: the same bytes everywhere
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(content.encode("utf-8"))
@@ -8944,4 +8948,5 @@ def main():
 
 
 if __name__ == "__main__":
+    _safe_streams()
     main()
