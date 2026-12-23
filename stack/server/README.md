@@ -164,6 +164,10 @@ app.example.com {
 }
 ```
 
+## Under load
+
+[LOAD.md](LOAD.md) has requests a second and latency percentiles under [`load`](../load/README.md), with and without kept connections, next to nginx on the same machine, and a soak of 30 minutes.
+
 ## Tests
 
 Each case in the tables above has a test (the async mode's in `src/tests/asynch.rs`) (the transport ones with a small greeting protocol that can be left half done, in `src/tests/transport.rs`), run over an in-memory pipe (a byte at a time and all at once) and over a real loopback socket.

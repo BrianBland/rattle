@@ -46,4 +46,3 @@ gcm-impl-Gcm-C-tag generics = record {
   loop-j = λ now. (now.j ≤ 16)
     × (now.tag ≡ ([] ++ xor_bytes (take now.j (drop 0 now.tag-initial)) now.mask) ++ drop (0 + now.j) now.tag-initial);
 }
-
