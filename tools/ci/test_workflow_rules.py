@@ -183,12 +183,15 @@ class Actions(unittest.TestCase):
             if "bazel_select.py" not in text:
                 self.skipTest("this tree has no Bazel jobs")
             first, second = ("rattle-tests", "rattle-proofs") if name == "ci.yml" else ("tests", "proofs")
+            for which in (first, second):
+                job = text[text.index(f"\n  {which}:\n"):]
+                job = job[:job.index("\n\n", 5)] if "\n\n" in job[5:] else job
+                head = job[:job.index("steps:")]
+                self.assertIn("timeout-minutes: ${{ matrix.limit }}", head, f"{name} {which}")
+                self.assertIn("LIMIT: ${{ matrix.limit }}", job, f"{name} {which}")
+                self.assertIn('--limit-minutes "$LIMIT"', job, f"{name} {which}")
             job = text[text.index(f"\n  {second}:\n"):]
-            head = job[:job.index("steps:")]
-            self.assertNotIn(first, head.split("needs:")[1].split("\n")[0], name)
-            self.assertIn("timeout-minutes: ${{ matrix.limit }}", head, name)
-            self.assertIn("LIMIT: ${{ matrix.limit }}", job, name)
-            self.assertIn('--limit-minutes "$LIMIT"', job, name)
+            self.assertNotIn(first, job[:job.index("steps:")].split("needs:")[1].split("\n")[0], name)
 
     def test_neither_rattle_job_waits_for_the_other_kind_to_have_targets(self):
         """A change that selects only proofs (or only tests) must not skip the other job: it starts with one empty shard and passes."""

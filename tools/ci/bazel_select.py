@@ -42,11 +42,14 @@ MAX_SHARDS = {"tests": 6, "proofs": 6}
 # Seconds per target when nothing was measured: a proof checks a whole library, a test runs one program.
 DEFAULT_SECONDS = {"tests": 30.0, "proofs": 120.0}
 VERDICTS = "//compiler:verdicts"
-# A proof target whose dependencies reach at least this share of all the packages that the proofs of the selection reach "needs the
-# proofs of the whole compiler" (a verdict of the compiler itself). A shard starts without the results of the others, so such a
-# target costs the whole closure again: it gets one shard of its own, with its own limit, first in the list. Found in the dependency
-# graph, never by name: a list by hand goes stale. Measured on GitHub (run 51236800267): a shard of 19 targets with one such target took 96
-# minutes and one with another was stopped at 120; the 14 shards without took 25 to 66.
+# A verdict (a target of the rule `_verdict_test`, or what `reach.built_not_tested` returns: `//compiler:verdicts`) whose dependencies
+# reach at least this share of all the packages that the proofs of the selection reach "needs the proofs of the whole compiler": it
+# needs the theorems of everything below it, where a theorem test asks for one crate. A shard starts without the results of the
+# others, so such a target costs the whole closure again: it gets one shard of its own, with its own limit, first in the list. Found by
+# the kind of rule and the dependency graph, never by name: a list by hand goes stale. The package graph alone does not tell a
+# verdict from a theorem test (`driver_tests_test` reaches as many packages as `bootstrap_verdict_test`), hence the kind.
+# Measured on GitHub (run 51236800267): a shard of 19 targets with one such target took 96 minutes and one with another was
+# stopped at 120; the 14 shards without took 25 to 66.
 HEAVY_SHARE = 1 / 3
 HEAVY_MIN_PACKAGES = 50       # a closure of fewer packages is never "the whole compiler", whatever the share
 HEAVY_SECONDS = 9000          # 150 minutes of work (the night's shard of 102 proofs with one of them took 134)
@@ -134,10 +137,11 @@ def bazel_query(expr, cwd, bazel="bazel"):
 
 def graph_query(expr, cwd, bazel="bazel"):
     """The edges of the dependency graph under `expr` as text (`"a" -> "b"` lines): the only thing the heavy-target rule reads."""
-    done = subprocess.run([bazel, "query", expr, lockfile_flag(cwd), "--keep_going", "--noshow_progress", "--noimplicit_deps",
-                           "--output=graph"], cwd=cwd, capture_output=True, text=True)
-    if done.returncode not in (0, 3):
-        raise RuntimeError(f"bazel query (graph) failed in {cwd} (exit {done.returncode}): {done.stderr[-600:]}")
+    done = subprocess.run([bazel, "query", expr, lockfile_flag(cwd), "--noshow_progress", "--noimplicit_deps",
+                           "--output=graph", "--nograph:factored"], cwd=cwd, capture_output=True, text=True)
+    if done.returncode != 0 or "digraph" not in done.stdout:
+        raise RuntimeError(f"bazel query (graph) failed in {cwd} (exit {done.returncode}, no graph is not 'nothing is heavy'): "
+                           f"{done.stderr[-600:]}")
     return done.stdout
 
 
@@ -166,10 +170,12 @@ def package_closures(graph_text, labels):
     return {l: len(reach(l)) for l in labels}, len(set().union(*[reach(l) for l in labels])) if labels else 0
 
 
-def heavy_targets(graph_text, labels, share=HEAVY_SHARE):
-    """-> (heavy labels, {label: packages reached}, packages reached by all): the targets that need `share` of everything."""
+def heavy_targets(graph_text, labels, share=HEAVY_SHARE, candidates=None):
+    """-> (heavy labels, {label: packages reached}, packages reached by all): the `candidates` (all labels when None) that need
+    `share` of everything."""
     sizes, whole = package_closures(graph_text, labels)
-    return sorted(l for l, n in sizes.items() if whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES), sizes, whole
+    pool = set(labels if candidates is None else candidates)
+    return sorted(l for l, n in sizes.items() if l in pool and whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES), sizes, whole
 
 
 def changed_paths(root, base, head):
@@ -215,10 +221,12 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
                 mine = sorted({l for l in labels if l in proved} | set(reach.built_not_tested(plan, ws)))
                 proofs += [(ws, l) for l in mine]
                 if mine:
-                    h, sizes, whole = heavy_targets(graph("deps(set(" + " ".join(mine) + "))", cwd, bazel), mine)
+                    verdicts, _ = query('kind("_verdict_test rule", set(' + " ".join(mine) + "))", cwd, bazel)
+                    candidates = set(verdicts) | set(reach.built_not_tested(plan, ws))
+                    h, sizes, whole = heavy_targets(graph("deps(set(" + " ".join(mine) + "))", cwd, bazel), mine, candidates=candidates)
                     heavy += [(ws, l) for l in h]
                     closures.update({l: n for l, n in sizes.items()})
-                    notes.append(f"the proofs of {ws} reach {whole} packages together; {len(h)} target(s) reach at least a third of them"
+                    notes.append(f"the proofs of {ws} reach {whole} packages together; {len(h)} verdict(s) reach at least a third of them"
                                  + (": " + ", ".join(f"`{l}` ({sizes[l]})" for l in h[:12]) if h else ""))
             else:
                 proofs += [(ws, l) for l in labels]
@@ -302,8 +310,9 @@ def free_gb(path):
     return shutil.disk_usage(path).free / 2**30
 
 
-def finished_targets(bep_files):
-    """The labels whose result is in the build event files so far (a file may end in the middle of a line)."""
+def finished_targets(bep_files, keys=("testSummary", "targetCompleted")):
+    """The labels whose result is in the build event files so far (a file may end in the middle of a line). For tests only
+    `testSummary` is a result: `targetCompleted` comes when the test is built, before it runs."""
     done = set()
     for path in bep_files:
         try:
@@ -315,7 +324,7 @@ def finished_targets(bep_files):
                 ident = json.loads(line).get("id", {})
             except ValueError:
                 continue
-            for key in ("testSummary", "targetCompleted"):
+            for key in keys:
                 label = (ident.get(key) or {}).get("label")
                 if label:
                     done.add(label)
@@ -353,7 +362,8 @@ def run_shard(shards_file, kind, index, root, bazel="bazel", runner=subprocess.c
     seen = []          # the build event files of this shard
 
     def warn():
-        text = warning_text(s["labels"], finished_targets(seen), limit_minutes)
+        text = warning_text(s["labels"], finished_targets(seen, ("testSummary",) if kind == "tests" else ("testSummary", "targetCompleted")),
+                            limit_minutes)
         print(text)
         if summary:
             with open(summary, "a", encoding="utf-8") as fh:

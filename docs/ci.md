@@ -165,18 +165,30 @@ sat in a shard of 102 proofs that took 134 minutes.
 `PASSED in 0.0s` because the proof is checked in the build, and the build prints no time per target. So every weight in
 `bazel_timings.json` comes from the time of whole shards, and it falls when a shard holds more targets (the closures are shared
 inside a shard): a proof costs 120 seconds in a shard of 19, 56 to 114 in a shard of 77 to 102; a test 8 to 12 seconds in a shard of
-156 and 5 to 6.6 in a shard of 552. The defaults (100 seconds a proof, 7 a test) are scaled to the shard sizes that a pull request
+156, 4.3 to 7 in a shard of about 450 (the by-hand run 51258369794 of this change, 10 shards: 32, 36, 40, 41, 42, 47, 51, 52 and 54 minutes for the nine that finished; the tenth was cancelled after more than 55; the red one failed only on `//compiler/cli/tests/recursion:rattle_test`, a known red of `main`) and 5 to 6.6 in a shard of 552. The defaults (100 seconds a proof, 7 a test) are scaled to the shard sizes that a pull request
 cuts and are not a measurement of one target; `packages` stays empty because no per-target time exists yet. A profile of another run, on a larger machine
 shared with other work, gives the own time of each theorem check (the longest: 651, 603, 368 and 334 seconds), but five theorems were
 red there, so it has no verdict test, and its seconds are inflated by the sharing: it was not used for weights.
 
-**Heavy proofs.** `select` asks Bazel for the dependency graph of the proofs it selected (one `bazel query`, nothing is built) and
-counts, for each proof target, the packages that its dependencies reach. A target that reaches at least a third of all the
-packages the selection reaches, and at least 50, "needs the proofs of the whole compiler" (`HEAVY_SHARE`, `HEAVY_MIN_PACKAGES`
-in `bazel_select.py`). Those targets (the verdict tests of the compiler's programs, `//compiler:verdicts`, and whatever else gets
-there) are **one shard of their own, first in the list, with a limit of 300 minutes** (150 expected); every other shard keeps 120
-(the night 350). The summary names them. They are found by what they depend on, never by their names, so a new target of that
-kind lands there without anyone listing it.
+**Heavy proofs.** What costs is a verdict: it needs the theorems of everything below it, where a theorem test asks for the theorem
+of one crate. The package graph alone does not tell them apart: `driver_tests_test` reaches as many packages as
+`bootstrap_verdict_test` (277), `cli_test` 276 and `lemmas_test` 320, and shards 7, 4 and 13 of pull request 240 that held them
+took 25, 31 and 31 minutes; shard 14 with `bootstrap_verdict_test` took 96 and shard 16 with `rattle_verdict_test` was stopped at
+120. So `select` takes as candidates the targets of the rule `_verdict_test` (`kind("_verdict_test rule", ...)`) and what
+`reach.built_not_tested` returns (`//compiler:verdicts`), asks Bazel once for the dependency graph of the selected proofs
+(`--output=graph --nograph:factored`, nothing is built; a failing or empty answer stops the run instead of meaning "nothing is
+heavy"), and counts the packages that each candidate reaches. A candidate that reaches at least a third of all the packages the
+selection reaches, and at least 50 (`HEAVY_SHARE`, `HEAVY_MIN_PACKAGES`), is **heavy: all of them are one shard of their own, first
+in the list, with a limit of 300 minutes** (150 expected, the night's shard of 102 proofs with one of them took 134). On a full run
+that should be `bootstrap`, `rattle`, `verified` and `//compiler:verdicts`; the summary names the ones it found, so look there
+when a run is slow. They are found by the kind of rule and by what they depend on, never by name, so a new verdict lands there
+without anyone listing it. Not yet seen on GitHub: the first run with this rule.
+
+A profile of another run (on a larger machine, shared with other work, five theorems red) cannot show the cost of the big verdicts
+either: it has no verdict action of `rattle`, `bootstrap` or `verified`, only small ones (25 to 65 seconds of own time each) because it
+counted every theorem once, from a warm cache. What stands out there are single theorem checks (`proof_terms` 651 seconds,
+`simplify` 603, `core` 368, `std` 334). Both fit: a verdict's own action is short, and what a cold shard pays is the theorems below
+it.
 
 **A shard says when it is late.** `run` writes a build event file and, at 80 percent of the limit of the shard (the matrix gives
 `limit`), adds to the job summary which targets have a result and which are left. A shard stopped at its limit then shows what was
@@ -204,7 +216,7 @@ A whole night is about 900 runner minutes (without the compiler job). The first 
   Start it again when the pull requests are through.
 
 What each way of starting does (the steps of the job `changed` run with bash and a fake `gh` in
-`tools/ci/test_lanes.py`, class `Chain`, so this table is tested; change one and the other):
+`tools/ci/test_night.py`, class `Chain`, so this table is tested; change one and the other):
 
 | Start | A pull request that touches `rattle/` runs | Colour of the run | `changed` output | `report` (the issue) | What the next scheduled night sees |
 |---|---|---|---|---|---|

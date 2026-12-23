@@ -389,8 +389,9 @@ CONTROLS = [
     (CI + "lanes.py", "        if code != 0:\n            waiting.append(-1)\n", "        if code != 0:\n            pass\n",
      "test_lanes", "test_a_question_that_github_cannot_answer_counts_as_busy_and_is_said"),
     # The proofs that need the whole compiler are found by their dependencies, and they get a shard of their own.
-    (CI + "bazel_select.py", "if whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES", "if False", "test_bazel_select",
-     ("test_a_target_that_reaches_much_of_the_graph_is_heavy_by_its_dependencies", "test_a_new_target_of_that_kind_lands_there_whatever_it_is_called",
+    (CI + "bazel_select.py", "if l in pool and whole and n >= share * whole and n >= HEAVY_MIN_PACKAGES", "if False", "test_bazel_select",
+     ("test_a_verdict_that_reaches_much_of_the_graph_is_heavy_by_its_dependencies", "test_a_new_verdict_lands_there_whatever_it_is_called",
+      "test_a_theorem_test_with_as_large_a_closure_as_a_verdict_is_not_heavy", "test_a_verdict_that_reaches_less_than_a_third_of_the_packages_is_not_heavy",
       "test_select_asks_the_graph_and_hands_the_heavy_ones_on")),
     (CI + "bazel_select.py", "        out[kind] = first + [dict(s, limit=shard_limit) for s in shards_]", "        out[kind] = [dict(s, limit=shard_limit) for s in shards_] + first",
      "test_bazel_select", "test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first"),
@@ -400,8 +401,9 @@ CONTROLS = [
      "test_bazel_select", "test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first"),
     # A shard at its limit does not say which targets are done.
     (CI + "bazel_select.py", "    if limit_minutes:\n        timer = threading.Timer(", "    if False:\n        timer = threading.Timer(",
-     "test_bazel_select", "test_a_shard_that_reaches_80_percent_of_its_limit_writes_the_warning_to_the_summary"),
-    (CI + "bazel_select.py", 'for key in ("testSummary", "targetCompleted"):', 'for key in ("testSummary",):',
+     "test_bazel_select", ("test_a_shard_that_reaches_80_percent_of_its_limit_writes_the_warning_to_the_summary",
+                           "test_a_test_that_is_only_built_is_not_done")),
+    (CI + "bazel_select.py", '            for key in keys:', '            for key in ("testSummary",):',
      "test_bazel_select", ("test_finished_targets_are_read_from_the_event_file_even_when_its_last_line_is_cut",
                            "test_a_shard_that_reaches_80_percent_of_its_limit_writes_the_warning_to_the_summary")),
     # tools_sha is always empty: every job after the plan checks out the change's own tools.
@@ -420,6 +422,33 @@ CONTROLS = [
     # The report starts for a night whose changed output is anything at all.
     (".github/workflows/nightly.yml", "github.event_name != 'pull_request' && needs.changed.outputs.changed == 'true' }}", "github.event_name != 'pull_request' && needs.changed.outputs.changed != '' }}",
      "test_lanes", "test_busy_comes_before_ask_so_that_a_night_that_waits_has_no_changed_output_and_opens_no_issue"),
+    # The night's shards stop at 120 minutes, and one took 146.
+    (".github/workflows/nightly.yml", " --max-shards 10 --shard-limit 350 --out", " --max-shards 10 --out",
+     "test_lanes", "test_the_night_looks_for_a_pull_request_first_and_takes_at_most_eight_slots"),
+    # No graph is read as "nothing is heavy", and nobody is told.
+    (CI + "bazel_select.py", '    if done.returncode != 0 or "digraph" not in done.stdout:', "    if False:",
+     "test_bazel_select", "test_the_graph_is_asked_unfactored_and_a_failing_or_empty_answer_stops_the_run"),
+    (CI + "bazel_select.py", '"--output=graph", "--nograph:factored"]', '"--output=label"]',
+     "test_bazel_select", "test_the_graph_is_asked_unfactored_and_a_failing_or_empty_answer_stops_the_run"),
+    # A share of almost nothing: every verdict is heavy.
+    (CI + "bazel_select.py", "HEAVY_SHARE = 1 / 3\n", "HEAVY_SHARE = 0.05\n",
+     "test_bazel_select", "test_a_verdict_that_reaches_less_than_a_third_of_the_packages_is_not_heavy"),
+    # The heavy shard is not counted in the cap of the shards.
+    (CI + "bazel_select.py", "max(0, cap_kind - len(first))", "cap_kind",
+     "test_bazel_select", "test_the_heavy_ones_are_one_shard_of_their_own_with_a_limit_of_their_own_and_it_comes_first"),
+    # A test that is only built counts as done.
+    (CI + "bazel_select.py", '("testSummary",) if kind == "tests" else ("testSummary", "targetCompleted")', '("testSummary", "targetCompleted")',
+     "test_bazel_select", "test_a_test_that_is_only_built_is_not_done"),
+    # Every target with a large closure is heavy, verdict or not.
+    (CI + "bazel_select.py", "    pool = set(labels if candidates is None else candidates)", "    pool = set(labels)",
+     "test_bazel_select", ("test_a_theorem_test_with_as_large_a_closure_as_a_verdict_is_not_heavy",
+                           "test_select_asks_the_graph_and_hands_the_heavy_ones_on")),
+    (CI + "bazel_select.py", "                    candidates = set(verdicts) | set(reach.built_not_tested(plan, ws))", "                    candidates = set(mine)",
+     "test_bazel_select", "test_select_asks_the_graph_and_hands_the_heavy_ones_on"),
+    # The tests of a pull request keep a limit of 120 minutes whatever select wrote.
+    (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
+     "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
+     "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",

@@ -200,6 +200,7 @@ class Workflows(unittest.TestCase):
         text = self.nightly()
         self.assertIn("tools/ci/lanes.py busy", text)
         self.assertIn("--workflow ci.yml --prefix rattle/ --prefix antt/", text)
+        self.assertIn("--budget 5400 --max-shards 10 --shard-limit 350", text)    # the night's shards run to 146 minutes, not 120
         self.assertNotIn("pull-requests", text)    # not needed: a run showed the files of a pull request are readable with actions and contents
         for name in ("tests", "proofs"):
             job = text[text.index(f"\n  {name}:\n"):]
