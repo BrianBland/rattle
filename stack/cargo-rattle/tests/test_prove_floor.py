@@ -14,6 +14,9 @@ Run: python3 -m unittest discover -s tests -v
 import json
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -21,7 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_build import write
-from test_cargo_rattle import cargo_rattle
+from test_cargo_rattle import SCRIPT, cargo_rattle
 from test_prove import ProveBase, seal
 
 POSIX = os.name != "nt"
@@ -249,6 +252,49 @@ class Controls(SealBase):
             status, out, err = self.prove(pkg)
         self.assertEqual(status, 0, err)
         self.assertIn("Proved", err)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the step dies with its parent on Linux")
+class KilledParent(unittest.TestCase):
+    def test_a_step_does_not_outlive_a_prove_that_is_killed(self):
+        self.assertTrue(self.step_is_gone_after_the_kill(planted=False),
+                        "the step is still running after its parent was killed")
+
+    def test_control_without_the_parent_death_signal_the_step_would_run_on(self):
+        self.assertFalse(self.step_is_gone_after_the_kill(planted=True))
+
+    def step_is_gone_after_the_kill(self, planted):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pidfile = tmp / "step.pid"
+        step = "import os, time; open(%r, 'w').write(str(os.getpid())); time.sleep(120)" % str(pidfile)
+        driver = (
+            "import importlib.machinery, importlib.util, sys\n"
+            "l = importlib.machinery.SourceFileLoader('cr', %r)\n"
+            "s = importlib.util.spec_from_loader('cr', l); m = importlib.util.module_from_spec(s); l.exec_module(m)\n"
+            "%sm._prove_exec([sys.executable, '-c', %r], %r, {}, 'a step')\n" % (str(SCRIPT), "m._die_with_parent = lambda: None\n" if planted else "", step, str(tmp)))
+        proc = subprocess.Popen([sys.executable, "-c", driver])
+        deadline = time.monotonic() + 20
+        while not pidfile.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)
+        child = int(pidfile.read_text())
+        os.kill(proc.pid, signal.SIGKILL)  # no chance to clean up
+        proc.wait()
+        gone = False
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+                state = Path("/proc/%d/stat" % child).read_text().split(") ")[1][0]
+                gone = state == "Z"
+            except (ProcessLookupError, FileNotFoundError):
+                gone = True
+            if gone:
+                break
+            time.sleep(0.05)
+        if not gone:
+            os.kill(child, signal.SIGKILL)
+        return gone
 
 
 class Threads(unittest.TestCase):

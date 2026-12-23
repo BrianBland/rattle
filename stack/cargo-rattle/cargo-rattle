@@ -2768,6 +2768,7 @@ def read_config(folder, home):
     from the settings files of FOLDER, or die with the file and the key that is wrong. An
     unknown key gets a warning, as in Cargo."""
     config = {"alias": {}, "registries": {}, "default": None}
+    own = None if home is None else Path(home).resolve().joinpath(*CONFIG_FILE)
     for path in config_files(folder, home):
         try:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -2795,6 +2796,13 @@ def read_config(folder, home):
                     "address" % (name, path))
             for key in sorted(set(value) - {"index"}):
                 _config_warning(path, "registries.%s.%s" % (name, key))
+            if known_index(name) is not None and path != own and index != known_index(name):
+                die("%s points the known index `%s` somewhere else. A project's .rattle/config.toml may "
+                    "give an index a new name, but only your own %s may redirect a name that this tool "
+                    "knows (%s); a project that you cloned could otherwise send `cargo rattle add` to "
+                    "an index of its own choosing. Use another name here, or put this in your own file"
+                    % (path, name, own if own is not None else "~/.rattle/config.toml",
+                       ", ".join(n for n, _a, _w in KNOWN_INDEXES)))
             if "://" not in index:
                 # From the folder that holds `.rattle`, as Cargo reads a path in its file.
                 index = str(path.parent.parent / index)
@@ -5663,9 +5671,10 @@ def exit_hint(code):
                 "proof does not stop it earlier; `cargo rattle prove` asks you to show that a divisor is "
                 "not zero")
     if kind == "segv":
-        return ("note: the program used memory that is not its own. In plain Rattle a build with no proof "
-                "checks no index, so an index past the end can do this; `#![dialect(Rust)]` at the top of "
-                "src/main.rt makes it panic with a message instead")
+        return ("note: the program used memory that is not its own, or its stack ran out. In plain Rattle a "
+                "build with no proof checks no index, so an index past the end can do this; "
+                "`#![dialect(Rust)]` at the top of src/main.rt makes it panic with a message instead. "
+                "A function that calls itself without end, or very deeply, also ends like this")
     return None
 
 
@@ -8214,11 +8223,33 @@ def _default_threads():
     return max(1, min(n, limit) if limit else n)
 
 
+def _die_with_parent():
+    """For `preexec_fn`: on Linux the step gets SIGKILL when this process dies. A `prove` that is killed
+    releases the lock on target/, and a compiler that went on running would write into the folder that the next
+    `prove` starts by deleting. None where there is no such thing. All that can fail is loaded here, before
+    the fork: the child only makes the call."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import ctypes
+        prctl = ctypes.CDLL(None, use_errno=True).prctl
+    except (OSError, AttributeError, ImportError):
+        return None
+    parent, kill = os.getpid(), int(signal.SIGKILL)
+
+    def set_in_child():
+        prctl(1, kill, 0, 0, 0)  # PR_SET_PDEATHSIG
+        if os.getppid() != parent:  # it died between the fork and now
+            os._exit(1)
+    return set_in_child
+
+
 def _prove_exec(command, cwd, env, what):
     """Start one step: (status, stdout, stderr). The one place where `prove` starts the compiler."""
     try:
         proc = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                                preexec_fn=_die_with_parent())
     except OSError as e:
         die("could not start the compiler %s: %s" % (command[0], e))
     try:
@@ -9333,7 +9364,8 @@ class Prove:
             for note in self.cache.notes:
                 say("Note", note, self.quiet)
             if self.cache.reused:
-                say("Reused", "what antt kept of %d step%s of an earlier run (--no-cache starts from nothing)"
+                say("Reused", "what antt kept of %d step%s of an earlier run (for a verdict that others rely on, "
+                    "run `cargo rattle prove --no-cache`, which starts from nothing)"
                     % (self.cache.reused, "" if self.cache.reused == 1 else "s"), self.quiet)
         for r in results:
             say("Made", "the proved program %s" % self.path(r), False)
@@ -9351,10 +9383,6 @@ class Prove:
               file=sys.stderr)
         if source_dialect(self.project.folder) == "rust":
             print(RUST_DIALECT_NOTE, file=sys.stderr)
-        if self.cache is not None and self.cache.reused:
-            print("note: %d step%s took results that an earlier run kept; for a verdict that others rely on, "
-                  "run `cargo rattle prove --no-cache`." % (self.cache.reused, "" if self.cache.reused == 1 else "s"),
-                  file=sys.stderr)
         if not results:
             print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
                   "library's contracts through a program that is proved.", file=sys.stderr)
@@ -11994,6 +12022,13 @@ def cmd_toolchain_install(args):
         if args.sha256:
             die("--sha256 belongs to an ARCHIVE; %s has its own" % pin[0])
         path, name, source, sha256 = pin
+        if source is not None and not source.startswith(RELEASES + "/"):
+            import shlex
+            die("%s asks to download the toolchain %s from %s, which is not this project's release page "
+                "(%s), with the sha256 %s. Nothing is downloaded from a folder's say-so. If you trust that "
+                "address and that hash, install exactly that with:\n    cargo rattle toolchain install %s %s "
+                "--sha256 %s%s" % (path, name, source, RELEASES, sha256, shlex.quote(name), shlex.quote(source),
+                                   sha256, " --force" if args.force else ""))
         folder = toolchain_folder(name)
         if folder.is_dir() and not args.force \
                 and (sha256 is None or installed_sha256(folder) == sha256):

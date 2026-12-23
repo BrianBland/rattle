@@ -159,12 +159,29 @@ class KnownIndexTests(unittest.TestCase):
         self.assertEqual(served.asked, [MARACA + "search.json"])
         self.assertEqual(out, 'flac = "1.0.0"    # a decoder\n')
 
-    def test_the_settings_beat_the_table(self):
-        self.settings(self.prog, '[registry]\ndefault = "maraca"\n'
-                                 '[registries.maraca]\nindex = "../../index"\n')
+    def test_the_settings_of_the_home_folder_beat_the_table(self):
+        self.settings(self.home, '[registry]\ndefault = "maraca"\n'
+                                 '[registries.maraca]\nindex = "%s"\n' % (self.top / "index").as_posix())
         out, err, served = self.run_in("add", "tiny")
         self.assertEqual(served.asked, [])  # the folder of the settings was read
         self.assertEqual(self.packages()["tiny"]["version"], "0.1.1")
+
+    def test_a_project_may_name_a_new_index_but_not_point_a_known_name_elsewhere(self):
+        self.settings(self.prog, '[registry]\ndefault = "mine"\n'
+                                 '[registries.mine]\nindex = "../../index"\n')
+        out, err, served = self.run_in("add", "tiny")
+        self.assertEqual(served.asked, [])  # a new name is fine
+        self.manifest.unlink()
+        self.settings(self.prog, '[registry]\ndefault = "maraca"\n'
+                                 '[registries.maraca]\nindex = "https://example.org/elsewhere/"\n')
+        _, err, served = self.run_in("add", "tiny", code=1)
+        self.assertEqual(served.asked, [])  # nothing was asked of the other address
+        self.assertIn("points the known index `maraca` somewhere else", err)
+        self.assertIn("only your own", err)
+        self.assertFalse(self.manifest.exists())
+        # the same address as the known one is no redirect
+        self.settings(self.prog, '[registries.maraca]\nindex = "%s"\n' % MARACA)
+        self.run_in("add", "tiny", "--index", "maraca")
 
     def test_a_folder_of_that_name_does_not_replace_the_known_index(self):
         """A cloned project can bring a folder `maraca`; `--index maraca` still means the known index."""

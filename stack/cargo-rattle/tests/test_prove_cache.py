@@ -110,8 +110,9 @@ class Keeping(CacheBase):
         for _, _, before in self.exec.seen:
             self.assertEqual(sorted(before), ["module.oantt", "records/pack.oantt"])
         self.assertIn("Reused what antt kept of 3 steps", err)
-        self.assertIn("took results that an earlier run kept", err)
-        self.assertIn("--no-cache", err.split("took results that an earlier run kept")[1])
+        self.assertEqual(err.count("Reused"), 1)
+        self.assertNotIn("took results that an earlier run kept", err)
+        self.assertIn("--no-cache", err.split("Reused")[1])
         record = json.loads((pkg / "target/prove/record.json").read_text())
         self.assertEqual(record["reused"], 3)
         status, out, err = self.run_in(pkg, "status", "--compiler", str(self.compiler))
