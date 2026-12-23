@@ -36,6 +36,7 @@ _CORE = ["//library/core:core_files"]
         ("owed", "large", []),
         ("paths", "medium", _CORE),
         ("printing", "large", []),
+        ("process", "medium", []),
         ("recorded", "medium", []),
         ("refusals", "large", ["//bazel:hash_library.sh"]),
         ("slices", "medium", []),

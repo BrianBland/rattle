@@ -65,6 +65,7 @@ def repo_steps(base, upstream):
     add("mistakes", "repo", "every lesson in MISTAKES has a guard", script("mistakes.py", "--commits", f"{base}..HEAD"))
     add("secrets", "repo", "no key or token in a commit", script("no_secrets.py", base, "HEAD"))
     add("binaries", "repo", "no build output or large binary is tracked", script("tracked_binaries.py"))
+    add("layout", "repo", "root folder and stack/ stay within their lists", script("repo_layout.py"))
     return s
 
 

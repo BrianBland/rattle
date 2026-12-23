@@ -131,6 +131,7 @@ impl Store {
                 client::Error::Io(_) => "the connection failed",
                 client::Error::Malformed(_) => "the answer is malformed",
                 client::Error::TooLarge(_) => "the answer is too large",
+                client::Error::Tunnel(_) => "the proxy refused the tunnel",
                 // A client that speaks TLS has one more kind.
                 #[allow(unreachable_patterns)]
                 _ => "the connection could not be secured",

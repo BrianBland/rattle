@@ -253,3 +253,12 @@ logic_test(
     program = "casts.sh",
     tags = ["runs_program"],
 )
+
+logic_test(
+    name = "editions_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//library/core"],
+    program = "editions.sh",
+    tags = ["runs_program"],
+)

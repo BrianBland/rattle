@@ -1,0 +1,62 @@
+// GHASH of ghash.rs, with the contracts that Rattle proves: `bazel build //:gcm` in stack/crypto checks them against
+// specs/Lib.antt here, which is SP 800-38D. Below this header, the file is the text that ghash.rs has between its marks
+// `BEGIN gcm/src/ghash.rt` and `END gcm/src/ghash.rt`, once the clauses are taken out; ghash.rs's test
+// `proved::text_is_that_of_ghash_rt` checks that. Change both together. Only what has been proved so far is in it.
+
+/// Reverses the order of the 64 bits.
+fn reverse_bits(mut x: u64) -> u64
+    ensures { result ≡ specs.reverse64 x }
+{
+    x = ((x >> 1) & 0x5555_5555_5555_5555) | ((x & 0x5555_5555_5555_5555) << 1);
+    x = ((x >> 2) & 0x3333_3333_3333_3333) | ((x & 0x3333_3333_3333_3333) << 2);
+    x = ((x >> 4) & 0x0f0f_0f0f_0f0f_0f0f) | ((x & 0x0f0f_0f0f_0f0f_0f0f) << 4);
+    x.swap_bytes()
+}
+
+/// The low 64 bits of the carry-less product of `x` and `y`.
+fn clmul_low(x: u64, y: u64) -> u64
+    ensures { result ≡ specs.clm_low x y }
+{
+    const M0: u64 = 0x1111_1111_1111_1111;
+    const M1: u64 = M0 << 1;
+    const M2: u64 = M0 << 2;
+    const M3: u64 = M0 << 3;
+    let (x0, x1, x2, x3) = (x & M0, x & M1, x & M2, x & M3);
+    let (y0, y1, y2, y3) = (y & M0, y & M1, y & M2, y & M3);
+    // The product of the class i bits and the class j bits lands in class (i + j) mod 4. Only that
+    // class of the result is kept: the others hold carries and the other terms' bits.
+    let z0 = x0.wrapping_mul(y0) ^ x1.wrapping_mul(y3) ^ x2.wrapping_mul(y2) ^ x3.wrapping_mul(y1);
+    let z1 = x0.wrapping_mul(y1) ^ x1.wrapping_mul(y0) ^ x2.wrapping_mul(y3) ^ x3.wrapping_mul(y2);
+    let z2 = x0.wrapping_mul(y2) ^ x1.wrapping_mul(y1) ^ x2.wrapping_mul(y0) ^ x3.wrapping_mul(y3);
+    let z3 = x0.wrapping_mul(y3) ^ x1.wrapping_mul(y2) ^ x2.wrapping_mul(y1) ^ x3.wrapping_mul(y0);
+    (z0 & M0) | (z1 & M1) | (z2 & M2) | (z3 & M3)
+}
+
+/// The carry-less product of two 64-bit values as (low 64 bits, high 64 bits).
+fn clmul(x: u64, y: u64) -> (u64, u64)
+    ensures { result ≡ (specs.clm_low x y, specs.clm_high x y) }
+{
+    let low = clmul_low(x, y);
+    // Bit `k` of the product of the reversed values is bit `126 - k` of the real product.
+    let high = reverse_bits(clmul_low(reverse_bits(x), reverse_bits(y))) >> 1;
+    (low, high)
+}
+
+/// `x * y` in GF(2^128), both as (low word, high word), bit `i` being the coefficient of `x^i`.
+fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2]
+    ensures { result ≡ specs.words_of_block (specs.mulh (specs.block_of_words x) (specs.block_of_words y)) }
+{
+    let (lo0, hi0) = clmul(x[0], y[0]);
+    let (lo2, hi2) = clmul(x[1], y[1]);
+    let (lo1, hi1) = clmul(x[0] ^ x[1], y[0] ^ y[1]);
+    // Karatsuba: the middle term is (x0 + x1)(y0 + y1) + x0 y0 + x1 y1.
+    let (mid_lo, mid_hi) = (lo1 ^ lo0 ^ lo2, hi1 ^ hi0 ^ hi2);
+    let (r0, r1, r2, r3) = (lo0, hi0 ^ mid_lo, lo2 ^ mid_hi, hi2);
+    // Fold the high half (r2, r3) with x^128 = x^7 + x^2 + x + 1. The bits that the shifts push past
+    // x^127 are `over`, at x^128 and up, and are folded in the same way: they are fewer than 7 bits.
+    let over = (r3 >> 63) ^ (r3 >> 62) ^ (r3 >> 57);
+    let over_folded = over ^ (over << 1) ^ (over << 2) ^ (over << 7);
+    let lo = r0 ^ r2 ^ (r2 << 1) ^ (r2 << 2) ^ (r2 << 7) ^ over_folded;
+    let hi = r1 ^ r3 ^ ((r3 << 1) | (r2 >> 63)) ^ ((r3 << 2) | (r2 >> 62)) ^ ((r3 << 7) | (r2 >> 57));
+    [lo, hi]
+}

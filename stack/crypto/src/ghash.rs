@@ -19,9 +19,11 @@
 //! * **Reduction.** The 255-bit product is folded back with `x^128 = x^7 + x^2 + x + 1`: the high half
 //!   is added in shifted by 0, 1, 2 and 7, and the few bits that overflow past `x^127` once more.
 //!
-//! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. Not
-//! proved, not measured for timing, no outside review.
+//! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. The
+//! three functions between the marks below are proved against `gcm/specs/Lib.antt`; the rest is not
+//! proved. Not measured for timing, no outside review.
 
+// BEGIN gcm/src/ghash.rt, without its clauses. The test `proved::text_is_that_of_ghash_rt` checks it.
 /// Reverses the order of the 64 bits.
 fn reverse_bits(mut x: u64) -> u64 {
     x = ((x >> 1) & 0x5555_5555_5555_5555) | ((x & 0x5555_5555_5555_5555) << 1);
@@ -71,6 +73,7 @@ fn mul(x: [u64; 2], y: [u64; 2]) -> [u64; 2] {
     let hi = r1 ^ r3 ^ ((r3 << 1) | (r2 >> 63)) ^ ((r3 << 2) | (r2 >> 62)) ^ ((r3 << 7) | (r2 >> 57));
     [lo, hi]
 }
+// END gcm/src/ghash.rt
 
 /// A block as the two words of `mul`.
 fn load(block: &[u8; 16]) -> [u64; 2] {
@@ -288,5 +291,13 @@ mod tests {
             }
             assert_eq!(got, y, "aad {alen} text {tlen}");
         }
+    }
+}
+
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_ghash_rt() {
+        crate::proved::same_text(include_str!("ghash.rs"), include_str!("../gcm/src/ghash.rt"), "gcm/src/ghash.rt");
     }
 }
