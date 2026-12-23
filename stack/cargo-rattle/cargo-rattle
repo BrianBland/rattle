@@ -12141,7 +12141,7 @@ def _run_doctor_checks(quick=False):
     compiler_error = None
     try:
         compiler = locate_compiler(None)
-    except (SystemExit, OSError) as e:
+    except SystemExit as e:
         compiler = None
         compiler_error = str(e)
     except (OSError, RuntimeError) as e:  # the folder was removed, or cannot be read; no home folder
