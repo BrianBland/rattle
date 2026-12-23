@@ -537,7 +537,22 @@ def generate(seed):
     return Generator(seed).program()
 
 
+def main(argv):
+    usage = "usage: generate.py SEED"
+    if argv in (["-h"], ["--help"]):
+        print(usage)
+        return 0
+    if len(argv) != 1:
+        print(usage, file=sys.stderr)
+        return 2
+    try:
+        seed = int(argv[0])
+    except ValueError:
+        print(f"generate.py: seed must be an integer: {argv[0]}", file=sys.stderr)
+        return 2
+    sys.stdout.write(generate(seed))
+    return 0
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: generate.py SEED")
-    sys.stdout.write(generate(int(sys.argv[1])))
+    raise SystemExit(main(sys.argv[1:]))
