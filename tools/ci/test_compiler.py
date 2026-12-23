@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -170,6 +171,63 @@ class Fetch(unittest.TestCase):
         self.assertEqual(C.main(["sha256", "--pin", str(f)]), 1)
         f.write_text(json.dumps({"seed": {"url": "ftp://x", "sha256": "1"}}))
         self.assertEqual(C.main(["status", "--pin", str(f)]), 2)
+
+
+def rust_code(text):
+    """The text of a Rust source with every comment (line, doc and block, which nest) blanked out and nothing else changed:
+    a `//` inside a string, a raw string or a character literal is not a comment, and what follows it stays."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        two = text[i:i + 2]
+        if two == "//":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif two == "/*":
+            depth = 0
+            while i < n:
+                if text[i:i + 2] == "/*":
+                    depth, i = depth + 1, i + 2
+                elif text[i:i + 2] == "*/":
+                    depth, i = depth - 1, i + 2
+                    if depth == 0:
+                        break
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            out.append(" ")
+        elif c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) and text[i + 1:i + 2] in ('"', "#"):
+            j = i + 1
+            while j < n and text[j] == "#":
+                j += 1
+            if j < n and text[j] == '"':
+                close = '"' + "#" * (j - i - 1)
+                end = text.find(close, j + 1)
+                end = n if end < 0 else end + len(close)
+                out.append(text[i:end])
+                i = end
+            else:
+                out.append(c)
+                i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == "'":
+            # a character literal ('a', '\n', '"') is closed within a few characters; a lifetime ('a) is not
+            lit = re.match(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'])'", text[i:i + 12])
+            if lit:
+                out.append(lit.group(0))
+                i += len(lit.group(0))
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 class Stamp(unittest.TestCase):
@@ -342,7 +400,7 @@ class Stamp(unittest.TestCase):
                 rel = f.relative_to(antt).as_posix()
                 if {"tests", "examples", "benches"} & set(rel.split("/")[:3]) or mounted_for_tests(f):
                     continue
-                text = f.read_text(encoding="utf-8", errors="replace")
+                text = rust_code(f.read_text(encoding="utf-8", errors="replace"))
                 for m in found.finditer(text):
                     lit = literal.match(text, m.end())
                     if not lit:
@@ -357,6 +415,20 @@ class Stamp(unittest.TestCase):
                             bad.append(f"{rel}: {lit.group(1)} (is not an input)")
                             break
         self.assertEqual(bad[:10], [], f"{len(bad)} include(s) that the stamp cannot see")
+
+    def test_a_comment_is_not_an_include_and_a_string_does_not_hide_one(self):
+        code = rust_code
+        for comment in ("// depend on antt-text can include!() it.\nfn a() {}", "/// docs: include_str!(x)\nfn a() {}", "//! include!(x)\n",
+                        "/* include!(a) */ fn a() {}", "/* outer /* include!(a) */ include!(b) */ fn a() {}",
+                        "fn a() {} // #[path = \"x\"]"):
+            self.assertNotRegex(code(comment), r"include|path", comment)
+        # a `//` in a string, a raw string and a character literal opens no comment: the include after it is code
+        for real in ('let u = "http://x"; include!("a.rs");', 'let u = r#"//"#; include!("a.rs");', "let q = '\"'; include!(\"a.rs\");",
+                     "let q = '/'; let r = '/'; include!(\"a.rs\");", 'let u = "\\"//"; include!("a.rs");',
+                     "fn f<'a>(x: &'a str) { include!(\"a.rs\"); }"):
+            self.assertIn('include!("a.rs")', code(real), real)
+        self.assertEqual(code("a // b\nc"), "a \nc")
+        self.assertEqual(code("a /* b\nc */ d").count("\n"), 1)
 
     def _only_for_tests(self, f):
         """True when the module of this file, or of a folder above it inside src, is mounted only under #[cfg(test)]."""

@@ -477,13 +477,13 @@ CONTROLS = [
     (CI + "compiler.py", '["git", "ls-tree", "-r", "-z", rev, "--", "rattle", "antt", "x86-model"]', '["git", "ls-tree", "-r", "-z", "HEAD", "--", "rattle", "antt", "x86-model"]',
      "test_compiler", "test_a_tree_at_another_revision_is_read_from_git_not_from_the_files"),
     # --- what the stamp and the plan call the inputs of the compiler
-    (CI + "compiler.py", '"rattle/antt/", "x86-model/", "antt/")', '"rattle/antt/", "x86-model/")',
+    (CI + "compiler.py", '"rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")', '"rattle/antt/", "rattle/third_party/", "x86-model/")',
      "test_compiler", ("test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp", "test_a_path_is_an_input_only_by_the_rule",
                        "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key")),
     (CI + "compiler.py", '"rattle/reference/", "rattle/logic/",', '"rattle/reference/",',
      "test_compiler", ("test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp", "test_a_path_is_an_input_only_by_the_rule",
                        "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key")),
-    (CI + "compiler.py", '"rattle/antt/", "x86-model/", "antt/")', '"rattle/antt/", "antt/")',
+    (CI + "compiler.py", '"rattle/antt/", "rattle/third_party/", "x86-model/", "antt/")', '"rattle/antt/", "rattle/third_party/", "antt/")',
      "test_compiler", ("test_every_folder_that_the_bootstrap_scripts_read_is_in_the_stamp", "test_a_path_is_an_input_only_by_the_rule",
                        "test_stale_a_change_to_any_tree_of_the_compiler_changes_the_key")),
     # antt/tools/cfg is read by the build
