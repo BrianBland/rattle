@@ -13,10 +13,17 @@
 //! `Database` doesn't. The `Database` remembers that (`unsettled`), and until
 //! a write has gone through whole, every COMMIT, every statement outside BEGIN
 //! that changes something, and every ROLLBACK writes its tables, even if they
-//! are the ones that it holds already. So no `Ok` comes while the file holds
-//! something else. Outside BEGIN each statement that
-//! changes something commits on its own; inside, COMMIT writes them all
-//! at once and ROLLBACK (or dropping the `Database`) forgets them.
+//! are the ones that it holds already. So none of these three answers `Ok`
+//! while the file holds something else. SELECT, BEGIN and the statements
+//! inside a transaction still do: they speak of what this `Database` holds.
+//! The mark is gone with the `Database`. One that opens the file afterwards
+//! takes what is there, and `open` flushes no folder, so a power cut may
+//! still take back what it shows.
+//!
+//! Outside BEGIN each statement that changes something commits on its own;
+//! inside, COMMIT writes them all at once and ROLLBACK forgets them. Dropping
+//! the `Database` forgets them too, unless a COMMIT has put them into the file
+//! and could not make them durable: only ROLLBACK takes them out again then.
 //!
 //! One process at a time: two that open the same file each keep their own
 //! copy, and the last commit wins.
