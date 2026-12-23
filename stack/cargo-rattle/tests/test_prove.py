@@ -25,7 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_build import Base, make_compiler, write
-from test_cargo_rattle import cargo_rattle
+from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
 
 LIBRARY = ["core", "os", "access", "global", "alloc", "heap", "std"]
 LIB_DEPS = {"core": [], "os": ["core"], "global": ["core"], "access": ["core", "os"],
@@ -209,6 +209,53 @@ class Steps(ProveBase):
         self.assertTrue((pkg / "target" / "prove" / "bin" / "app").is_file())
 
 
+class ConstantsOfDependencies(ProveBase):
+    """A constant of a type that a crate below describes (`str`, `Option`) needs the codegen interface of
+    that crate in every step that runs the crate's constants: the contracts and the theorems, as in the
+    Bazel rules with `const_eval = True`. The steps that only check types and logic take none."""
+
+    def interfaces(self, i):
+        return [Path(w).name for w in self.exec.words(i, "--codegen-interface")]
+
+    def test_the_theorems_and_the_contracts_get_the_codegen_interfaces_of_the_kit_and_of_the_package(self):
+        pkg = self.package(self.work / "p", {
+            "app_a": ("lib", ["std"], {}), "app_b": ("lib", ["std", "app_a"], {})})
+        self.assertEqual(self.prove(pkg)[0], 0)
+        wanted = ["%s.rtc" % n for n in ["core", "std", "app_a"]]
+        seen = 0
+        for i, (command, _) in enumerate(self.exec.calls):
+            step = command[1]
+            if "app_b" not in command or step not in ("interface", "theorem", "contracts", "typing", "verdict"):
+                continue
+            if step in ("typing", "verdict"):
+                self.assertEqual(self.interfaces(i), [], step)
+                continue
+            self.assertEqual(self.interfaces(i), wanted, step)
+            interfaces = [Path(w).name for w in self.exec.words(i, "--interface")]
+            self.assertEqual(interfaces, [n[:-1] + "i" for n in wanted], step)  # one for each --interface
+            seen += 1
+        self.assertEqual(seen, 4)  # interface, the tests' theorem, contracts, theorem
+
+    def test_a_program_gets_them_in_both_of_its_theorems_and_in_its_bodies(self):
+        pkg = self.package(self.work / "p", {"app": ("bin", ["std"], {})})
+        self.assertEqual(self.prove(pkg)[0], 0)
+        for i, (command, _) in enumerate(self.exec.calls):
+            if command[1] in ("bodies", "theorem"):
+                self.assertEqual(self.interfaces(i), ["core.rtc", "std.rtc"], command[1])
+
+    def test_the_files_are_those_of_the_kit_whose_hashes_were_checked(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        self.assertEqual(self.prove(pkg)[0], 0)
+        for path in self.exec.words(1, "--codegen-interface"):
+            self.assertTrue(Path(path).is_relative_to(self.kit / "prebuilt" / "library"), path)
+
+    def test_a_kit_without_the_codegen_interface_of_a_crate_is_refused(self):
+        (self.kit / "prebuilt/library/core/core.rtc").unlink()
+        got, out, err = self.prove(self.package(self.work / "p", {"sift": ("lib", ["std"], {})}))
+        self.assertNotEqual(got, 0)
+        self.assertNotIn("Proved", err)
+
+
 class Refusals(ProveBase):
     def prove_refused(self, pkg, text, status=1):
         got, out, err = self.prove(pkg)
@@ -285,11 +332,35 @@ class Refusals(ProveBase):
 
     def test_a_setting_that_prove_does_not_know_is_refused_before_any_step(self):
         for key, value in (("unproved", ["m"]), ("axioms", ["Prim.Axiom.lem"]), ("sliced", True),
-                           ("const_eval", True), ("test_deps", []), ("unproved_tests", [])):
+                           ("test_deps", []), ("unproved_tests", [])):
             with self.subTest(key):
                 self.exec.calls.clear()
                 self.prove_refused(self.lib(**{key: value}), "does not support yet")
                 self.assertEqual(self.exec.calls, [])
+
+    def test_const_eval_is_taken_as_a_boolean_and_nothing_else(self):
+        for value in (True, False):
+            with self.subTest(value):
+                self.assertEqual(self.prove(self.lib(const_eval=value))[0], 0)
+        for value in ("yes", 1, None):
+            with self.subTest(value):
+                self.prove_refused(self.lib(const_eval=value), "has to be a boolean")
+
+    def test_a_constant_that_nothing_describes_says_what_to_do_in_the_words_of_cargo_rattle(self):
+        self.exec.fail_on = "theorem"
+        self.exec.say_on = None
+        text = ("error: the codegen interfaces don't describe `core::str::RefStr`, so one is out of date, "
+                "or a constant needs it and the crate's rule lacks `const_eval = True`\n")
+        real = self.exec.__call__
+
+        def say(command, cwd, env, what):
+            if command[1] == "theorem":
+                return 1, "", text
+            return real(command, cwd, env, what)
+        with mock.patch.object(cargo_rattle, "_prove_exec", say):
+            err = self.prove_refused(self.lib(), "nothing is proved", status=101)
+        self.assertIn("`core::str::RefStr` is in none of them", err)
+        self.assertIn("`deps` of this crate in Rattle.json", err)
 
     def test_settings_that_change_only_time_are_allowed(self):
         self.assertEqual(self.prove(self.lib(large=True, threads=4, proof_megabytes=9000))[0], 0)
@@ -664,6 +735,16 @@ class Controls(ProveBase):
         self.assertIn("Proved", err)
 
 
+class ConstantControls(ProveBase):
+    def test_with_the_old_words_the_theorem_of_the_tests_would_have_no_codegen_interface(self):
+        pkg = self.package(self.work / "p", {"sift": ("lib", ["std"], {})})
+        real = cargo_rattle.Prove.interface_words
+        with mock.patch.object(cargo_rattle.Prove, "interface_words",
+                               lambda self, item, codegen: real(self, item, False)):
+            self.assertEqual(self.prove(pkg)[0], 0)
+        self.assertEqual(self.exec.words(1, "--codegen-interface"), [])  # the planted fault: the test above fails
+
+
 class HardeningControls(ProveBase):
     """Each plants the fault that a `Hardening` test is about, and shows that the test would then fail."""
 
@@ -699,6 +780,54 @@ class Real(unittest.TestCase):
     def test_the_proof_kit_of_the_package_is_whole(self):
         compiler = cargo_rattle._named_compiler(os.environ["RATTLE_COMPILER"], "$RATTLE_COMPILER")
         cargo_rattle.Kit.load(compiler)
+
+
+REAL = unittest.skipUnless(os.environ.get("RATTLE_COMPILER") and
+                           (Path(os.environ.get("RATTLE_COMPILER", ".")) / "prove" / "KIT.json").is_file(),
+                           "needs $RATTLE_COMPILER, a compiler package with a prove/ folder")
+
+# A constant of a struct with a `&'static str` and an `Option<&'static str>`, used by a contract.
+CONSTANT = '#![targets("x86_64-linux")]\n#![total]\n\npub struct Spec {\n    pub name: &\'static str,\n    pub help: Option<&\'static str>,\n}\n\nconst S: Spec = Spec { name: "sub", help: None };\n\npub fn sub_len() -> usize\n    panics_only_if { ⊥ }\n    ensures { result ≡ 3 }\n{\n    let s: &Spec = &S;\n    s.name.len()\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn it_is_three()\n        panics_only_if { ⊥ }\n    {\n        assert!(sub_len() == 3);\n    }\n}\n'
+TACTIC = "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n"
+
+
+@REAL
+class RealConstants(unittest.TestCase):
+    """With the real compiler and its proof kit: a constant of a type from the standard library (`str`,
+    `Option`) is proved on its value, and a contract that the value does not meet is refused."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.work = Path(self.dir.name)
+
+    def package(self, text, name="mini"):
+        folder = self.work / name
+        write(folder / "Rattle.json", json.dumps({"name": name, "version": "0.1.0", "crates": {
+            name: {"path": ".", "deps": ["std"]}}}))
+        write(folder / "src/lib.rt", text)
+        write(folder / "proofs/Lib.antt", TACTIC)
+        return folder
+
+    def prove(self, folder):
+        with _cwd(folder):
+            return run_cargo_rattle("prove", "--compiler", os.environ["RATTLE_COMPILER"])
+
+    def test_a_constant_with_a_str_and_an_option_is_proved_on_its_value(self):
+        got, out, err = self.prove(self.package(CONSTANT))
+        self.assertEqual(got, 0, err)
+        self.assertIn("Proved `mini`", err)
+
+    def test_a_contract_that_the_value_does_not_meet_is_refused(self):
+        got, out, err = self.prove(self.package(CONSTANT.replace("== 3", "== 4").replace("result \u2261 3", "result \u2261 4")))
+        self.assertNotEqual(got, 0)
+        self.assertNotIn("Proved", err)
+        self.assertIn("has goals that its tactic doesn't prove", err)
+
+    def test_the_constant_of_a_test_module_is_proved(self):
+        text = (Path(__file__).parent / "fixtures" / "const-test.rt").read_text(encoding="utf-8")
+        got, out, err = self.prove(self.package(text))
+        self.assertEqual(got, 0, err)
 
 
 if __name__ == "__main__":
