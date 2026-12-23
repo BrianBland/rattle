@@ -5622,7 +5622,7 @@ CONTROLS = [
      "&(text_len * 8).to_be_bytes()", "&text_len.to_be_bytes()",
      "padded_updates_and_the_length_block_follow_the_standard"),
     ("crypto", "crypto/src/ghash.rs",
-     "if !rest.is_empty() {", "if false {",
+     "if i < data.len() {", "if false {",
      "padded_updates_and_the_length_block_follow_the_standard"),
     ("crypto", "crypto/src/ghash.rs",
      "(r3 >> 57)", "(r3 >> 58)",

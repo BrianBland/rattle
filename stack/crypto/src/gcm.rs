@@ -28,7 +28,7 @@
 
 use crate::aes::Aes;
 use crate::ct;
-use crate::ghash::GHash;
+use crate::ghash::ghash_of;
 
 pub use crate::aead::Error;
 
@@ -83,10 +83,7 @@ impl Gcm {
 
     /// The tag over the additional data and the ciphertext (section 7.1).
     fn tag(&self, nonce: &[u8; NONCE_LEN], aad: &[u8], ciphertext: &[u8]) -> [u8; TAG_LEN] {
-        let mut hash = GHash::new(&self.h);
-        hash.update_padded(aad);
-        hash.update_padded(ciphertext);
-        let mut tag = hash.finish(aad.len() as u64, ciphertext.len() as u64);
+        let mut tag = ghash_of(&self.h, aad, ciphertext);
         let mut j0 = [0u8; 16];
         j0[..NONCE_LEN].copy_from_slice(nonce);
         j0[15] = 1;
