@@ -1028,6 +1028,18 @@ files:
   - {"path": "rattle/compiler/traits/proofs/Invariants/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
   - {"path": "rattle/compiler/traits/proofs/Answers/Mixing.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
   - {"path": "rattle/compiler/cli/rattle/src/build/whole.rt", "change": "edited", "why": "A whole-program build with no theorem links the routines of the calls that no proof covers when its first link names one, so `Command` starts programs at O3 (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/corpus/BUILD.bazel", "change": "edited", "why": "Dependencies of the helper that links the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/corpus/src/lib.rt", "change": "edited", "why": "The routines of the calls that no proof covers go beside the pieces of `std`, as a build with no theorem passes them, since all of `std` has `std::process` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/floor/src/main.rt", "change": "edited", "why": "It links through the corpus's `link_pieces`, which puts those routines beside the pieces (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/BUILD.bazel", "change": "edited", "why": "A dependency of the test of `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/extras.rt", "change": "edited", "why": "A program that calls `fork` is refused by the link that a theorem covers, which names the call, and is built with the routines beside it (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/samples.rt", "change": "edited", "why": "The program that calls `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/steps.rt", "change": "edited", "why": "`finish_beside` links with the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/stdout", "change": "edited", "why": "The two lines of the test of `fork` (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/BUILD.bazel", "change": "edited", "why": "Dependencies of the helper that links the routines of the calls that no proof covers (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/src/main.rt", "change": "edited", "why": "It links through the test's own `link_parts` (#12)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/src/steps.rt", "change": "edited", "why": "The routines of the calls that no proof covers go beside the pieces of `std`, as a build with no theorem passes them, since all of `std` has `std::process` (#12)"}
+  - {"path": "rattle/tests/prover/BUILD.bazel", "change": "edited", "why": "The test `process`: no verdict for a program that starts another, at every level (#12)"}
   - {"path": "rattle/compiler/backend/build/specializing/src/lib.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
   - {"path": "rattle/compiler/backend/build/specializing/src/linked.rt", "change": "edited", "why": "`link_beside` is public, so a test can link the code of functions that have no MIR beside parts (#12)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "The integer operators move to the language reference page for integers, the language reference is linked, and the spec of the loop example gets the imports it needs"}

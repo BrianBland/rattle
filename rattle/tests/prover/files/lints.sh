@@ -131,4 +131,3 @@ fi
 quiet "#[allow(always_true, reason = \"one \\\" quote\")] fn f(x: u8) -> u8 ensures { ⊤ } { x } $main"
 quiet "#[allow(always_true, reason = \"the \\\"]\\\" case\")] fn f(x: u8) -> u8 ensures { ⊤ } { x } $main"
 warns unmet_requires "#[allow(always_true, reason = \"a \\\", unmet_requires, \\\"\")] fn f(x: u8) -> u8 requires { x < x } { x } $main"
-
