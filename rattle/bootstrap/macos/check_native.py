@@ -163,6 +163,26 @@ def check_thread_leak(compiler, folder, args):
     print(f'thread_leak {args[0]} OK ({regions} stack regions)', flush=True)
 
 
+def check_callbacks(compiler, folder, args):
+    """C calls an `extern "C" fn` on each kind of thread, with that thread's own locals."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    callers = folder / 'libcallers.dylib'
+    sp.run(['cc', '-O1', '-dynamiclib', '-install_name', callers, '-o', callers, TESTS / 'callbacks/callers.c'],
+           check=True, timeout=60)
+    binary = folder / 'callbacks'
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, '--image', callers,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+            f'app={TESTS}/callbacks/src/main.rt,core,os,access,std'], cwd=folder, check=True, timeout=90)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
+    if run.returncode != 42:
+        raise SystemExit(f'callbacks {args}: exit={run.returncode}, {run.stderr!r}')
+    print(f'callbacks {args[0]} OK', flush=True)
+
+
 def check_casts(compiler, folder, args):
     """Casts to and from 128 bits, in both dialects, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -210,6 +230,7 @@ def main():
             check_sockets(compiler, Path(temp), args)
             check_thread_stack(compiler, Path(temp), args)
             check_thread_leak(compiler, Path(temp), args)
+            check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
 
 

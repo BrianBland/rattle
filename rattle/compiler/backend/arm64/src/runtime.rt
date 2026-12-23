@@ -7,6 +7,9 @@
 use crate::arm64::*;
 use crate::buf::*;
 use crate::darwin::*;
+use crate::linux_runtime::{
+    LINUX_IMP_PTHREAD_GETSPECIFIC, LINUX_IMP_PTHREAD_KEY_CREATE, LINUX_IMP_PTHREAD_SETSPECIFIC,
+};
 use foreign::Crossing;
 use layout::{Concrete, Types, View};
 use mir::{Format, IntTy, Ty};
@@ -283,7 +286,7 @@ pub fn emit_stack_size(b: &mut CodeBuf, size: u32, fail: usize) {
     b.emit(add_reg(size, size, X9));
 }
 
-pub fn emit_spawn() -> CodeBuf {
+pub fn emit_spawn(has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let fail_early = b.new_label();
     let skip_tls = b.new_label();
@@ -421,10 +424,16 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(sub_reg(X9, X9, X10));
     b.emit(sub_sp_reg(LIMIT_REG, SP, X9));
 
+    if has_callbacks {
+        emit_note_locals(&mut b, false);
+    }
     b.emit(ldr_uoff(Width::B64, X10, X19, 0)); // entry_desc
     b.emit(ldr_uoff(Width::B64, X0, X19, 1));  // arg
     b.emit(ldur(Width::B64, X16, X10, -8));    // *(entry_desc - 8)
     b.emit(blr(X16));
+    if has_callbacks {
+        emit_forget_locals(&mut b, false);
+    }
 
     b.emit(cmp_imm(X20, 0));
     b.b_cond(Cond::Eq, no_tls_free);
@@ -1704,7 +1713,7 @@ fn emit_copy_list(b: &mut CodeBuf) {
     b.emit(add_imm(X23, X23, 8));
 }
 
-pub fn emit_start(main_key: ItemKey) -> CodeBuf {
+pub fn emit_start(main_key: ItemKey, has_callbacks: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
     let reloc_loop = b.new_label();
     let reloc_done = b.new_label();
@@ -1776,6 +1785,9 @@ pub fn emit_start(main_key: ItemKey) -> CodeBuf {
     b.emit(movz(TLS_REG, 0, 0));
     b.emit(movz(FP, 0, 0));
     b.sub_const(LIMIT_REG, SP, 0x1E0_0000); // 30 MiB stack budget on main thread (32 MiB LC_MAIN stack)
+    if has_callbacks {
+        emit_create_locals_key(&mut b, false);
+    }
     b.call_item(main_key);
 
     // 4. Exit with main's return status in X0
@@ -2412,13 +2424,154 @@ pub fn emit_foreign_adapter(
 
 // ---- Calls from C
 
-/// Set `BASE_REG` for a call that comes from C.
-pub fn emit_lib_init() -> CodeBuf {
+/// In the value that a thread keeps under `RT_LOCALS_KEY`, beside its `TLS_REG`, whose low bits are zero:
+/// it is there. The main thread's `TLS_REG` is zero.
+const LOCALS_NOTED: u32 = 1;
+/// C started the thread, so `RT_THREAD_END` has to drop its locals.
+const LOCALS_BORROWED: u32 = 2;
+
+/// `X0 = pthread_getspecific(key)`, which is zero on a thread that C started, at its first call.
+fn emit_get_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.load_item_addr(X9, rt_key(RT_LOCALS_KEY), 0);
+    b.emit(ldr_uoff(Width::B64, X0, X9, 0));
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_GETSPECIFIC } else { IMP_PTHREAD_GETSPECIFIC });
+}
+
+/// `pthread_setspecific(key, X1)`. A thread that can't note its locals would use another's, so stop there.
+fn emit_set_locals(b: &mut CodeBuf, is_linux: bool) {
+    let ok = b.new_label();
+    b.load_item_addr(X9, rt_key(RT_LOCALS_KEY), 0);
+    b.emit(ldr_uoff(Width::B64, X0, X9, 0));
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_SETSPECIFIC } else { IMP_PTHREAD_SETSPECIFIC });
+    b.cbz(X0, ok);
+    b.emit(brk(2));
+    b.bind(ok);
+}
+
+/// Note the `TLS_REG` of a thread that Rattle started. C code keeps the register for its caller but can
+/// use it meanwhile, so a callback can't take it from there.
+pub fn emit_note_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.emit(add_imm(X1, TLS_REG, LOCALS_NOTED));
+    emit_set_locals(b, is_linux);
+}
+
+/// The locals are gone, so a destructor of C's that calls back later gets new ones.
+pub fn emit_forget_locals(b: &mut CodeBuf, is_linux: bool) {
+    b.emit(movz(X1, 0, 0));
+    emit_set_locals(b, is_linux);
+}
+
+/// On the main thread, before `main`.
+pub fn emit_create_locals_key(b: &mut CodeBuf, is_linux: bool) {
+    let ok = b.new_label();
+    b.load_item_addr(X0, rt_key(RT_LOCALS_KEY), 0);
+    b.load_item_addr(X1, rt_key(RT_THREAD_END), 0);
+    b.call_import(if is_linux { LINUX_IMP_PTHREAD_KEY_CREATE } else { IMP_PTHREAD_KEY_CREATE });
+    b.cbz(X0, ok);
+    b.emit(brk(2));
+    b.bind(ok);
+    emit_note_locals(b, is_linux);
+}
+
+/// `LIMIT_REG = saturating_sub(SP, 384 KiB)`: C may call on a thread whose stack has only 512 KiB.
+///
+/// A callback runs on the stack that C gives it. x86-64 borrows a whole one for it, which this backend does not
+/// do yet, so a deep callback on a small stack ends in a fault instead.
+fn emit_limit_below_sp(b: &mut CodeBuf) {
+    b.emit(mov_sp(X9, SP));
+    b.sub_const(X10, X9, 0x6_0000);
+    b.emit(cmp_reg(X9, X10));
+    b.emit(csel(LIMIT_REG, X10, XZR, Cond::Hi));
+}
+
+/// Set `BASE_REG`, and `TLS_REG` to the current thread's locals. A thread that C started gets its own at
+/// its first call.
+pub fn emit_enter(is_linux: bool) -> CodeBuf {
     let mut b = CodeBuf::new();
+    let known = b.new_label();
+    let has_locals = b.new_label();
+    let mapped = b.new_label();
+    let note = b.new_label();
+    let done = b.new_label();
+
     // This has to be the first instruction.
     b.emit(adr(BASE_REG, 0));
-    b.load_item_offset(X9, rt_key(RT_LIB_INIT), 0);
+    b.load_item_offset(X9, rt_key(RT_ENTER), 0);
     b.emit(sub_reg(BASE_REG, BASE_REG, X9));
+    b.emit(stp_pre(FP, LR, SP, -2));
+    b.emit(mov_sp(FP, SP));
+
+    emit_get_locals(&mut b, is_linux);
+    b.cbnz(X0, known);
+
+    // The pages are zero, as each thread local is at first.
+    b.load_item_offset(X0, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.cbnz(X0, has_locals);
+    b.emit(movz(TLS_REG, 0, 0));
+    b.emit(movz(X1, LOCALS_NOTED, 0));
+    b.b(note);
+    b.bind(has_locals);
+    b.call_item(rt_key(RT_MAP_PAGES));
+    b.cbnz(X0, mapped);
+    b.emit(brk(2));
+    b.bind(mapped);
+    b.load_item_addr(X9, rt_key(MARKER_LOCALS_START), 0);
+    b.emit(sub_reg(TLS_REG, X0, X9));
+    b.emit(add_imm(X1, TLS_REG, LOCALS_NOTED | LOCALS_BORROWED));
+    b.bind(note);
+    emit_set_locals(&mut b, is_linux);
+    b.b(done);
+
+    b.bind(known);
+    b.emit(lsr_imm(X0, X0, 2));
+    b.emit(lsl_imm(TLS_REG, X0, 2));
+    b.bind(done);
+    b.emit(ldp_post(FP, LR, SP, 2));
+    b.emit(RET);
+    b.resolve_labels();
+    b
+}
+
+/// The destructor of `RT_LOCALS_KEY`. `destroy_locals` is the library's function that drops them, if the
+/// program has it.
+pub fn emit_thread_end(destroy_locals: Option<ItemKey>, is_linux: bool) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    let borrowed = b.new_label();
+
+    // This has to be the first instruction. X16 and X17 are free, and BASE_REG belongs to the caller.
+    b.emit(adr(X17, 0));
+    b.emit(lsl_imm(X9, X0, 62));
+    b.emit(lsr_imm(X9, X9, 63));
+    b.cbnz(X9, borrowed);
+    b.emit(RET);
+
+    b.bind(borrowed);
+    b.emit(stp_pre(FP, LR, SP, -6));
+    b.emit(stp_off(X19, TLS_REG, SP, 2));
+    b.emit(stp_off(BASE_REG, LIMIT_REG, SP, 4));
+    b.emit(mov_sp(FP, SP));
+    b.load_item_offset(X9, rt_key(RT_THREAD_END), 0);
+    b.emit(sub_reg(BASE_REG, X17, X9));
+    b.emit(mov_reg(X19, X0));
+    b.emit(lsr_imm(TLS_REG, X0, 2));
+    b.emit(lsl_imm(TLS_REG, TLS_REG, 2));
+    emit_limit_below_sp(&mut b);
+
+    // libc has cleared the value. A destructor may call C, which may call back.
+    b.emit(mov_reg(X1, X19));
+    emit_set_locals(&mut b, is_linux);
+    if let Some(destroy) = destroy_locals {
+        b.call_item(destroy);
+    }
+    emit_forget_locals(&mut b, is_linux);
+    b.load_item_addr(X0, rt_key(MARKER_LOCALS_START), 0);
+    b.emit(add_reg(X0, X0, TLS_REG));
+    b.load_item_offset(X1, rt_key(MARKER_LOCALS_SIZE), 0);
+    b.call_item(rt_key(RT_UNMAP_PAGES));
+
+    b.emit(ldp_off(BASE_REG, LIMIT_REG, SP, 4));
+    b.emit(ldp_off(X19, TLS_REG, SP, 2));
+    b.emit(ldp_post(FP, LR, SP, 6));
     b.emit(RET);
     b.resolve_labels();
     b
@@ -2518,9 +2671,8 @@ fn entry_action_r_idx(act: EntryParamAction) -> usize {
 
 /// Emit the AAPCS64 trampoline that C calls for an `extern "C" fn`.
 ///
-/// Preserves all AAPCS64 callee-saved registers (`FP`, `LR`, `X19..X28`), initializes Rattle's
-/// `BASE_REG` (by `RT_LIB_INIT`), `TLS_REG = 0`, and `LIMIT_REG` safely below
-/// `SP`, marshals C arguments (`X0..X7`, `V0..V7`, stack, `X8` indirect return) into Rattle's
+/// Preserves all AAPCS64 callee-saved registers (`FP`, `LR`, `X19..X28`), finds the thread's
+/// `BASE_REG` and `TLS_REG` (by `RT_ENTER`), sets `LIMIT_REG` safely below `SP`, marshals C arguments (`X0..X7`, `V0..V7`, stack, `X8` indirect return) into Rattle's
 /// calling convention, invokes `target_key`, and marshals the return value back to C.
 #[partial]
 pub fn emit_export_trampoline(
@@ -2791,14 +2943,8 @@ pub fn emit_export_trampoline(
     }
 
     // 2. Initialize Rattle runtime registers (`BASE_REG`, `TLS_REG`, `LIMIT_REG`)
-    b.call_item(rt_key(RT_LIB_INIT));
-    b.emit(movz(TLS_REG, 0, 0));
-    // Set LIMIT_REG = saturating_sub(SP, 384 KiB) so Rattle stack checks succeed safely on
-    // both main threads and 512 KiB pthreads without risking stack overflow.
-    b.emit(mov_sp(X9, SP));
-    b.sub_const(X10, X9, 0x6_0000);
-    b.emit(cmp_reg(X9, X10));
-    b.emit(csel(LIMIT_REG, X10, XZR, Cond::Hi));
+    b.call_item(rt_key(RT_ENTER));
+    emit_limit_below_sp(&mut b);
 
     // 3. Materialize local parameter buffers & outgoing Rattle stack args (r_idx >= 6)
     let mut ai: usize = 0;

@@ -288,6 +288,8 @@ fn emit_program(
     let mut locals: HashMap<u64, &PackedDeclaration> = HashMap::new();
     let mut owned_crossings: Vec<(u64, Crossing)> = Vec::new();
     let mut foreign_adapter_ids: HashSet<u64> = HashSet::new();
+    // The library's function that drops a thread's locals.
+    let mut destroy_locals: Option<ItemId> = None;
 
     // Seed type/item declarations and foreign crossings from `original_crates` first,
     // because whole-program MIR pruning vacates unreferenced `extern-crossing` statics.
@@ -297,6 +299,9 @@ fn emit_program(
             item_map.insert(d.id(), &decl);
             if let Declaration::Static(st) = &decl {
                 if let Some(crossing) = extract_crossing(d.id(), st) {
+                    if matches!(crossing.role(), Role::ThreadEnd) {
+                        destroy_locals = Some(crossing.function());
+                    }
                     if has_adapter(&crossing) {
                         let adapter = foreign::adapter_name(crossing.name().as_str());
                         let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
@@ -380,6 +385,7 @@ fn emit_program(
     let mut linux_imports: Vec<String> = Vec::new();
     let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
     let mut uses_foreign_dylib = false;
+    let mut has_callbacks = false;
     let mut linux_dynamic = is_linux && (foreign_dylib.is_some() || dynamic_linker.is_some());
 
     let mut i: usize = 0;
@@ -434,8 +440,8 @@ fn emit_program(
     let mut local_items: Vec<(ItemKey, u64, u64)> = Vec::new();
     // `extern "C" fn` pointers: the constant that holds each one, and the adapter that C calls.
     let mut entry_redirects: Vec<(ItemKey, ItemKey)> = Vec::new();
-    let mut linux_start_idx: Option<usize> = None;
-    let mut linux_spawn_idx: Option<usize> = None;
+    let mut start_idx: Option<usize> = None;
+    let mut spawn_idx: Option<usize> = None;
 
     // Code that opens a table compares it with each table there is, so it is compiled again
     // once all are known.
@@ -581,11 +587,11 @@ fn emit_program(
             }
         } else if key.kind == KIND_RUNTIME {
             if key.id == RT_START {
+                start_idx = Some(code_items.len());
                 let buf = if is_linux {
-                    linux_start_idx = Some(code_items.len());
                     linux_runtime::emit_start(main_key)
                 } else {
-                    runtime::emit_start(main_key)
+                    runtime::emit_start(main_key, false)
                 };
                 code_items.push((key, buf));
             } else if key.id == RT_PANIC {
@@ -628,11 +634,11 @@ fn emit_program(
                 };
                 code_items.push((key, buf));
             } else if key.id == RT_SPAWN {
+                spawn_idx = Some(code_items.len());
                 let buf = if is_linux {
-                    linux_spawn_idx = Some(code_items.len());
                     linux_runtime::emit_spawn()
                 } else {
-                    runtime::emit_spawn()
+                    runtime::emit_spawn(false)
                 };
                 code_items.push((key, buf));
             } else if key.id == RT_SETTINGS {
@@ -641,8 +647,17 @@ fn emit_program(
                 bss_items.push((key, 32, 8));
             } else if key.id == RT_BOUNDS {
                 bss_items.push((key, 48, 8));
-            } else if key.id == RT_LIB_INIT {
-                code_items.push((key, runtime::emit_lib_init()));
+            } else if key.id == RT_ENTER {
+                code_items.push((key, runtime::emit_enter(is_linux)));
+            } else if key.id == RT_THREAD_END {
+                let mut destroy: Option<ItemKey> = None;
+                if let Some(id) = destroy_locals && funcs.contains_key(&id.to_bits()) {
+                    let id = interner.intern_callee(id, Vec::new());
+                    destroy = Some(ItemKey { kind: KIND_FUNCTION, id, extra: 0 });
+                }
+                code_items.push((key, runtime::emit_thread_end(destroy, is_linux)));
+            } else if key.id == RT_LOCALS_KEY {
+                bss_items.push((key, 8, 8));
             }
         } else if key.kind == KIND_SYSCALL {
             let Some(name) = interner.syscalls.get(key.id as usize) else {
@@ -662,6 +677,7 @@ fn emit_program(
                 return Err(String::from("arm64: internal missing foreign crossing"));
             };
             if matches!(crossing.role(), Role::Entry) {
+                has_callbacks = true;
                 if is_linux {
                     linux_dynamic = true;
                 }
@@ -673,7 +689,9 @@ fn emit_program(
                 }
                 let id = interner.intern_callee(crossing.function(), Vec::new());
                 let target = ItemKey { kind: KIND_FUNCTION, id, extra: 0 };
-                interner.enqueue(rt_key(RT_LIB_INIT));
+                interner.enqueue(rt_key(RT_ENTER));
+                interner.enqueue(rt_key(RT_THREAD_END));
+                interner.enqueue(rt_key(RT_LOCALS_KEY));
                 let buf = runtime::emit_export_trampoline(
                     crossing, target, &mut types, is_linux, short_branches,
                 )?;
@@ -741,15 +759,24 @@ fn emit_program(
 
     // Upgrade Linux `_start` and `spawn` to hosted libc (`__libc_start_main`/`__libc_init` + `pthread_create`)
     // when emitting a dynamic-PIE ELF64 binary; static-PIE keeps raw `_start` + `clone(220)`.
-    if is_linux && linux_dynamic {
-        if let Some(idx) = linux_start_idx {
+    // On either system, a program that C calls back also has to note where each thread's locals are.
+    if linux_dynamic || has_callbacks {
+        if let Some(idx) = start_idx {
             if let Some(slot) = code_items.get_mut(idx) {
-                slot.1 = linux_runtime::emit_start_dynamic(main_key, is_bionic);
+                slot.1 = if is_linux {
+                    linux_runtime::emit_start_dynamic(main_key, is_bionic, has_callbacks)
+                } else {
+                    runtime::emit_start(main_key, has_callbacks)
+                };
             }
         }
-        if let Some(idx) = linux_spawn_idx {
+        if let Some(idx) = spawn_idx {
             if let Some(slot) = code_items.get_mut(idx) {
-                slot.1 = linux_runtime::emit_spawn_dynamic();
+                slot.1 = if is_linux {
+                    linux_runtime::emit_spawn_dynamic(has_callbacks)
+                } else {
+                    runtime::emit_spawn(has_callbacks)
+                };
             }
         }
     }

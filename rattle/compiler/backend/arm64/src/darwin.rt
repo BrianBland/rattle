@@ -3,7 +3,7 @@
 
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
-pub const LIBSYSTEM_IMPORTS: [&str; 96] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 99] = [
     "__exit",                                //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -100,6 +100,9 @@ pub const LIBSYSTEM_IMPORTS: [&str; 96] = [
     "_renameatx_np",                         // 93
     "_signal",                               // 94
     "_pthread_attr_setdetachstate",          // 95
+    "_pthread_key_create",                   // 96
+    "_pthread_setspecific",                  // 97
+    "_pthread_getspecific",                  // 98
 ];
 
 pub const IMP_EXIT: u32 = 0;
@@ -195,6 +198,9 @@ pub const IMP_UTIMENSAT: u32 = 92;
 pub const IMP_RENAMEATX_NP: u32 = 93;
 pub const IMP_SIGNAL: u32 = 94;
 pub const IMP_PTHREAD_ATTR_SETDETACHSTATE: u32 = 95;
+pub const IMP_PTHREAD_KEY_CREATE: u32 = 96;
+pub const IMP_PTHREAD_SETSPECIFIC: u32 = 97;
+pub const IMP_PTHREAD_GETSPECIFIC: u32 = 98;
 
 pub const F_GETFL: u32 = 3;
 
