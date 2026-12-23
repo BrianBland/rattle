@@ -299,6 +299,29 @@ class StatusTests(ProveBase):
         self.assertIn(why, "\n".join(c["why"] for c in report["crates"]))
         return report
 
+    def assert_needs_linux(self):
+        with mock.patch.object(cargo_rattle, "IS_WINDOWS", True):
+            report, text = self.report(), self.status()
+        self.assertEqual(report["summary"]["proved"] + report["summary"]["proved-up-to"], 0, report)
+        for crate in report["crates"]:
+            self.assertEqual(crate["state"], "unproved", crate)
+            self.assertIn("proofs need Linux", crate["why"])
+        self.assertNotIn("cargo rattle prove", text)
+        self.assertNotIn("record", text)
+
+    def test_on_windows_each_crate_says_that_proofs_need_linux(self):
+        write_package(self.dir, {
+            "app": {"path": ".", "deps": ["std"]},
+            "base": {"path": "base", "deps": ["std"]},
+            "odd": {"path": "odd", "deps": ["std"], "axioms": True}}, {
+            "src/main.rt": "fn main() {}", "base/src/lib.rt": "pub fn f() {}",
+            "odd/src/lib.rt": "pub fn g() {}"})
+        self.assert_needs_linux()
+
+    def test_on_windows_a_verdict_brought_from_linux_does_not_count(self):
+        self.stand()
+        self.assert_needs_linux()
+
     def test_prove_records_the_sum_of_what_it_read_and_of_its_tools(self):
         self.stand()
         record = json.loads((self.dir / "target/prove/record.json").read_text(encoding="utf-8"))
