@@ -1053,3 +1053,19 @@ files:
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
   - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "`front` passes `--lossy-casts`, since `build --unproved` keeps the low bits of each `as` and the steps do so only when told"}
   - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "The steps give the executable of `build --unproved --baseline` only with `--lossy-casts` for each crate"}
+  - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/crates/antt-values/src/raw.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
+  - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "Run metered work inline on WebAssembly, where no second thread can be had"}
+  - {"path": "antt/crates/antt-elab/src/artifact.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/ast.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/atomic_write.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/interface.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/message.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-elab/src/session/below.rs", "change": "edited", "why": "Build for WebAssembly: constant build id, 64-bit-only size asserts, seek-based reads, no process id"}
+  - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt/src/main.rs", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt/Cargo.toml", "change": "edited", "why": "WebAssembly: an allocator that ends the run with exit status 3 at the end of memory, no mimalloc, a process id that does not panic"}
+  - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
+  - {"path": "antt/crates/antt-terms/src/stack.rs", "change": "edited", "why": "A 900 KiB stack budget on WebAssembly, where the engine's call stack is about 1 MB"}
