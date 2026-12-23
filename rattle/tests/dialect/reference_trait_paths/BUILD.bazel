@@ -6,6 +6,5 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "reference_trait_paths",
     output = "expected.txt",
-    proved = False,
     deps = ["//library/std"],
 )

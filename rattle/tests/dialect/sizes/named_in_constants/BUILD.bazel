@@ -8,6 +8,5 @@ program_test(
     name = "named_in_constants",
     output = "expected.txt",
     const_eval = True,
-    proved = False,
     deps = ["//library/std"],
 )

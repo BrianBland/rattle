@@ -6,6 +6,5 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "pointer_cast_targets",
     output = "expected.txt",
-    proved = False,
     deps = ["//library/std"],
 )

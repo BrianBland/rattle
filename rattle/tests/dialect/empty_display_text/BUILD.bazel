@@ -6,6 +6,5 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "empty_display_text",
     output = "expected.txt",
-    proved = False,
     deps = ["//library/std"],
 )

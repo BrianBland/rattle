@@ -6,6 +6,5 @@ load("//tests:defs.bzl", "program_test")
 program_test(
     name = "dyn_nth_not_refused",
     output = "expected.txt",
-    proved = False,
     deps = ["//library/std"],
 )
