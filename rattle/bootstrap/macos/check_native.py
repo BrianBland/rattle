@@ -235,6 +235,29 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def build_with_library(compiler, folder, args, name, *options):
+    """Builds the program in the folder `name` with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / name
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{crate}={lib}/{crate}/src/lib.rt{uses}' for crate, uses in crates.items()),
+            f'app={TESTS}/{name}/src/main.rt,core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+    return binary
+
+
+def check_constant_arguments(compiler, folder, args):
+    """Constants of 16 bytes in calls of up to eleven arguments."""
+    binary = build_with_library(compiler, folder, args, 'constant_arguments')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'constant_arguments {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'constant_arguments {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -268,6 +291,8 @@ def main():
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+        for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
+            check_constant_arguments(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

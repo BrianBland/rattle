@@ -5,13 +5,18 @@
 //! Linux and Darwin give differently. None of this runs ARM64 code.
 
 use crate::arm64::Width;
-use crate::emit::{atomic_width, refuse_missing};
+use crate::data::Interner;
+use crate::emit::{atomic_width, compile_function, refuse_missing};
 use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
 use crate::runtime::emit_syscall;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
-use mir::BinaryOp;
+use base::ItemId;
+use layout::{ItemMap, Types};
+use limits::CompilationConfig;
+use mir::{BinaryOp, BodyBuf, Entry, Function, FunctionRef, Generics, IntTy, List, Local, Operand, Statement, Term, Ty};
+use std::collections::HashSet;
 
 #[test]
 fn the_three_bit_operations_are_refused() {
@@ -222,4 +227,54 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
+}
+
+/// Compiles a function with no parameters.
+fn compiled(terms: &[Term<'_>], variables: &[Ty], body: &BodyBuf) -> Result<CodeBuf, String> {
+    let items = ItemMap::new(CompilationConfig::default());
+    let mut types = Types::new(&items);
+    let function = Function {
+        generics: Generics { parameter_count: 0, terms: List::new(terms) },
+        parameters: List::empty(),
+        result: Ty::Unit,
+        variables: List::new(variables),
+        entry: Entry::Start,
+        body: body.as_body(),
+    };
+    compile_function(&mut types, &function, &[], &mut Interner::new(), &HashSet::new(), false, false)
+}
+
+/// Bit `i` of `wide` says whether argument `i` is a constant of 16 bytes, which gets a slot, or a word.
+fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool) -> bool {
+    let pointer: Local = 0;
+    let mut arguments = Vec::new();
+    for i in 0..count {
+        arguments.push(if wide >> i & 1 == 1 {
+            Operand::WideConstant(Ty::Int(IntTy::U128), 7)
+        } else {
+            Operand::Constant(Ty::Int(IntTy::U64), 7)
+        });
+    }
+    let callee = FunctionRef::Function(ItemId::root("callee"), List::empty());
+    let mut call = BodyBuf::new();
+    call.push(&Statement::Call(1, callee, List::new(&arguments)));
+    let mut body = BodyBuf::new();
+    if is_in_storage {
+        body.push_storage(pointer, Ty::Int(IntTy::U64), &mut call);
+    } else {
+        body.append(&mut call);
+    }
+    compiled(&[], &[Ty::NonNull, Ty::Unit], &body).is_ok()
+}
+
+/// The emitter refuses a function that uses more of its frame than was measured. The storage of eight bytes makes
+/// the slots of the constants start between multiples of 16 bytes.
+#[test]
+fn a_frame_has_room_for_the_constants_and_the_arguments_of_a_call() {
+    for count in 0..13 {
+        for wide in 0..1 << count {
+            assert!(a_call_fits_its_frame(count, wide, false));
+            assert!(a_call_fits_its_frame(count, wide, true));
+        }
+    }
 }

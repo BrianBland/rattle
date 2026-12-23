@@ -97,7 +97,7 @@ fn add_homes(
         let l = types.layout(c).map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let size = l.size();
         let align = l.align().max(8).min(16);
-        let depth = align_up(cursor.wrapping_add(size.max(8)), align);
+        let depth = slot_below(*cursor, size, align);
         *cursor = depth;
         homes.push(Home { depth, size, align, ty: c, is_word: is_word_type(types, c) });
     }
@@ -129,7 +129,35 @@ fn align_up(v: u64, align: u64) -> u64 {
     }
 }
 
-/// Measure peak `WithStorage` stack usage and maximum outgoing call stack args in a MIR body.
+/// The depth of a slot of `size` bytes below `depth`. `measure_body` and the emitter both ask here, since a slot
+/// that one of them puts deeper than the other is outside the frame.
+fn slot_below(depth: u64, size: u64, align: u64) -> u64 {
+    align_up(depth.wrapping_add(size.max(8)), align)
+}
+
+/// The depth of a `WithStorage` below `depth`. A frame is only 16-aligned, so more than that takes `align` more
+/// bytes, among which `make_storage` finds an aligned address.
+fn storage_below(depth: u64, size: u64, align: u64) -> u64 {
+    let next = slot_below(depth, size, align.min(16));
+    if align > 16 { next.wrapping_add(align) } else { next }
+}
+
+/// The depth of the slot that a call makes below `depth` for an argument, if it is a constant that is passed by its
+/// address. Any other argument has a home or is a word.
+fn argument_below(types: &mut Types<'_>, env: &Environment, argument: Operand, depth: u64) -> Option<u64> {
+    let (Operand::Constant(ty, _) | Operand::WideConstant(ty, _)) = argument else {
+        return None;
+    };
+    let c = env.resolve(ty).ok()?;
+    if is_word_type(types, c) {
+        return None;
+    }
+    let size = types.layout(c).map(|l| l.size()).unwrap_or(16);
+    Some(slot_below(depth, size, 16))
+}
+
+/// Measure peak stack usage of `WithStorage`s and of calls' constants, and maximum outgoing call stack args in a
+/// MIR body.
 #[partial]
 fn measure_body(
     types: &mut Types<'_>,
@@ -147,12 +175,7 @@ fn measure_body(
                     Some(l) => (l.size(), l.align().max(8)),
                     None => (8, 8),
                 };
-                let next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
-                let next_depth = if al > 16 {
-                    next_depth.wrapping_add(al)
-                } else {
-                    next_depth
-                };
+                let next_depth = storage_below(cur_depth, sz, al);
                 if next_depth > *max_depth {
                     *max_depth = next_depth;
                 }
@@ -167,20 +190,14 @@ fn measure_body(
                     }
                 }
                 // Reserve room for any non-word constant arguments passed by address
-                let mut const_room: u64 = 0;
+                let mut depth = cur_depth;
                 for arg in args.clone() {
-                    if let Operand::Constant(ty, _) | Operand::WideConstant(ty, _) = arg {
-                        if let Ok(c) = env.resolve(ty) {
-                            if !is_word_type(types, c) {
-                                let sz = types.layout(c).map(|l| l.size()).unwrap_or(16);
-                                const_room = const_room.wrapping_add(align_up(sz.max(8), 16));
-                            }
-                        }
+                    if let Some(slot) = argument_below(types, env, arg, depth) {
+                        depth = slot;
                     }
                 }
-                let need = cur_depth.wrapping_add(const_room);
-                if need > *max_depth {
-                    *max_depth = need;
+                if depth > *max_depth {
+                    *max_depth = depth;
                 }
             }
             Statement::Cond(_, t, f) => {
@@ -351,6 +368,15 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         }
         self.b.emit(brk(3));
         self.b.bind(done);
+        Ok(())
+    }
+
+    /// Fails unless the frame has room for the slots down to `depth` and, at its other end, for `outgoing` bytes of
+    /// a call's arguments. Otherwise each would overwrite the other: `measure_body` has missed something.
+    fn within_frame(&self, depth: u64, outgoing: u64) -> Result<(), Stop> {
+        if depth.saturating_add(outgoing) > self.b.frame {
+            return Err(unsupported("arm64: a function uses more of its frame than was measured"));
+        }
         Ok(())
     }
 
@@ -2474,6 +2500,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 Ok(env) => {
                     match add_homes(self.types, &env, variables, &mut self.homes, &mut depth) {
                         Ok(()) => {
+                            self.within_frame(depth, 0)?;
                             let outer = std::mem::replace(&mut self.env, env);
                             let outcome = self.emit_body(inner, depth);
                             self.env = outer;
@@ -2501,9 +2528,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             .layout(c)
             .map_err(|error| stopped(error, "arm64: storage layout failed"))?;
         let (sz, al) = (l.size(), l.align().max(8));
-        let mut next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
+        let next_depth = storage_below(cur_depth, sz, al);
+        self.within_frame(next_depth, 0)?;
         if al > 16 {
-            next_depth = next_depth.wrapping_add(al);
             self.b.sub_const(X9, FP, next_depth);
             self.b.load_imm(X10, al.wrapping_sub(1));
             self.b.emit(add_reg(X9, X9, X10));
@@ -2706,19 +2733,16 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let mut ai: usize = 0;
                     while ai < arg_ops.len() {
                         let op = *arg_ops.get(ai).unwrap_or(&Operand::Copy(0));
-                        let mut slot = None;
-                        if matches!(op, Operand::Constant(..) | Operand::WideConstant(..)) {
-                            let ty = self.operand_ty(op)?;
-                            if !is_word_type(self.types, ty) {
-                                let sz = self.types.layout(ty).map(|l| l.size()).unwrap_or(16);
-                                tmp_depth = align_up(tmp_depth.wrapping_add(sz.max(8)), 16);
-                                self.write_operand_to(op, FP, neg_off(tmp_depth))?;
-                                slot = Some(tmp_depth);
-                            }
+                        let slot = argument_below(self.types, &self.env, op, tmp_depth);
+                        if let Some(depth) = slot {
+                            tmp_depth = depth;
+                            self.write_operand_to(op, FP, neg_off(depth))?;
                         }
                         const_depths.push(slot);
                         ai = ai.wrapping_add(1);
                     }
+                    let on_stack = (arg_ops.len() as u64).saturating_sub(6);
+                    self.within_frame(tmp_depth, on_stack.wrapping_mul(8))?;
 
                     // Dynamic calls need X16 before argument setup. Direct calls need no scratch.
                     let direct = self.resolve_callee(&fref)?;
@@ -2993,7 +3017,7 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: param layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
+        cursor = slot_below(cursor, sz, al);
         homes.push(Home {
             depth: cursor,
             size: sz,
@@ -3011,7 +3035,7 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
+        cursor = slot_below(cursor, sz, al);
         homes.push(Home {
             depth: cursor,
             size: sz,
