@@ -8,9 +8,12 @@
 //! `END aead/src/NAME.rt`, and a test in that file calls [`same_text`]. Change the two together.
 
 /// `rt` without what rustc can't read: its header (comments that start `//!`, and blank lines), the
-/// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, each
-/// `impl Model for` block with its doc comment, and each `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
-/// goes back to the line before.
+/// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, and each
+/// `requires` or `ensures` clause, to the line where its braces close. It also leaves out each
+/// `impl Model for` or `impl<C: BlockCipher> Model for` block with its doc comment, and each `ghost NAME: TYPE;`
+/// line (the `ghost key` of a trait). When a clause of a trait function closes with `};`, the `;` of the
+/// function is put back on the line before, since the clause was what ended it. A `{` that is alone on its
+/// line goes back to the line before.
 fn without_clauses(rt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut depth = 0i64;
@@ -20,13 +23,23 @@ fn without_clauses(rt: &str) -> Vec<String> {
         let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
         if depth > 0 {
             depth += braces;
+            if depth == 0 && text.ends_with("};") {
+                out.last_mut().unwrap().push(';');
+            }
             continue;
         }
         if text.starts_with("requires ") || text.starts_with("ensures ") {
             depth = braces;
+            if depth == 0 && text.ends_with("};") {
+                out.last_mut().unwrap().push(';');
+            }
             continue;
         }
-        if text.starts_with("impl Model for ") {
+        if text.starts_with("ghost ") && text.ends_with("};") && !text.starts_with("ghost {") {
+            after_attribute = true;
+            continue;
+        }
+        if text.starts_with("impl<C: BlockCipher> Model for ") || text.starts_with("impl Model for ") {
             while out.last().is_some_and(|l| l.trim_start().starts_with("///")) {
                 out.pop();
             }

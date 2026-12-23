@@ -42,26 +42,32 @@ Rattle is a language that looks like Rust and lets you prove what a function pro
 On Linux with an x86-64 processor (AVX2) and Python 3.11 or newer:
 
 ```sh
-curl -LO https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/rattle-x86_64-linux.tar.gz
-tar xzf rattle-x86_64-linux.tar.gz && export PATH="$PWD/rattle-x86_64-linux:$PATH"
-cargo-rattle new hello && cd hello && cargo-rattle run
+curl -fsSL https://rattle-foundation.github.io/install.sh | sh
+. ~/.rattle/env
+cargo-rattle new hello && cd hello && cargo-rattle run && cargo-rattle prove
 ```
 
-Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and has known security bugs, so use it only on code that you trust.
+The script checks the SHA-256 of the download and unpacks it in your home folder, without root. [By hand](https://rattle-foundation.github.io/install/#by-hand) works too.
+
+Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and nobody has audited it, so use it only on code that you trust.
 
 <details>
 <summary><b>Windows</b></summary>
 
 <br>
 
-In PowerShell. Programs build and run on Windows, but nothing is proved there yet.
+In PowerShell, with Python 3.11 or newer. Programs build and run on Windows, but nothing is proved there yet.
 
 ```powershell
-curl.exe -LO https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/rattle-x86_64-windows.zip
-Expand-Archive rattle-x86_64-windows.zip -DestinationPath .
-cd rattle-x86_64-windows
-.\build.cmd hello.rt hello.exe
-.\hello.exe
+irm https://rattle-foundation.github.io/install.ps1 | iex
+cargo-rattle new hello; cd hello; cargo-rattle run
+```
+
+Or with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add rattle https://github.com/rattle-foundation/scoop-bucket
+scoop install rattle
 ```
 
 Windows may warn that the programs are not signed. Choose "More info", then "Run anyway".
@@ -73,7 +79,7 @@ Windows may warn that the programs are not signed. Choose "More info", then "Run
 
 <br>
 
-There is no download for the Mac yet. It is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) looks for maintainers. Until then, the compiler runs in [a Linux VM](antt/docs/building-on-macos.md).
+AnTT, the proof checker, has [a package for Apple silicon](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/antt-aarch64-macos.tar.gz). The compiler is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) says who does what. Until then, it runs in [a Linux VM](antt/docs/building-on-macos.md).
 
 </details>
 
@@ -82,7 +88,7 @@ There is no download for the Mac yet. It is being built in this repository, and 
 
 <br>
 
-Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.1/SHA256SUMS). Put it beside the archive.
+Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/SHA256SUMS). Put it beside the archive.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -104,7 +110,7 @@ Nothing is signed, so the checksums show that a file is the one published, not w
 
 <br>
 
-Download `antt-x86_64-linux.tar.gz` or `antt-x86_64-windows.zip` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.1), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
+Download `antt-x86_64-linux.tar.gz`, `antt-x86_64-windows.zip` or, for Apple silicon, `antt-aarch64-macos.tar.gz` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
 
 To build it yourself on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
 
@@ -235,6 +241,7 @@ Projects by other people that we build with, test for, or learn from. Each keeps
 | Project | What it is | What we are working on together |
 |---|---|---|
 | [Bob](https://github.com/Bndrwe/bob) | A 3D renderer in 1.16 MB, with every index and cast proved safe | Building and proving it with each preview before that preview goes out |
+| [maraca](https://github.com/apenugon/maraca) | A package manager and [registry](https://maraca.dev) with more than 600 packages | One package format, so that `cargo rattle` can use its packages |
 | [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | Trying it on the contracts of our library |
 | [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | Native ARM64 for the Mac, aiming at a full proof | Using its hardware tests to check our ARM64 model against a real processor |
 

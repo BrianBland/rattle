@@ -1,7 +1,7 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, true
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bits
@@ -11,17 +11,24 @@ pub mod Bytes
 pub mod State
 pub mod Padded
 pub mod Finish
+pub mod Open
+pub mod Counter
+pub mod Stream
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.needs use ghash-impl-GHash-update_padded-loop-data-preserved-goal, ghash-impl-GHash-update_padded-returns-goal, ghash-impl-GHash-finish-returns-goal, ghash-ghash_of-returns-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal, gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal, gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal, gcm-impl-Gcm-C-apply_keystream-returns-goal, gcm-impl-Gcm-C-tag-loop-j-preserved-goal, gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed-goal, gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened-goal, gcm-impl-Gcm-C-open_in_place-returns-clause-failed-goal, gcm-counter_block-returns-goal, gcm-counter_blocks-returns-goal, ghash-clmul-returns-goal, ghash-mul-returns-goal, ghash-load-returns-goal, ghash-store-returns-goal, ghash-impl-GHash-new-returns-goal, ghash-impl-GHash-update_block-returns-goal, ghash-clmul_low-returns-goal, ghash-reverse_bits-returns-goal
 from Rattle.gcm.crate.proofs.Clmul use high-spec, clm_low-bit, pair-bit, r-bit, r-lt, test-of-bf, z0-bit, z1-bit, z2-bit, z3-bit
 from Rattle.gcm.specs use clm, clm_low
-from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
+from Prim.Native.Nat use ◌≤◌, bit_and, bit_or, suc, zero, ℕ, ◌<◌, ◌^◌
 from Rattle.gcm.crate.proofs.Clmul use bf
 from native.Bits use test_bit, two-pow-pos
 from native.Nat use mod-lt
 from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
-from Rattle.gcm.specs use ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.gcm.crate.proofs.Open use bytes-eq-same, bytes-eq-true, open-is, open-some
+from Rattle.gcm.specs use bytes_eq, gcm_tag, gctr, xor_bytes, aes_encrypt, block, counter_block, ecb, ghash, ghash_run, zero_pad, be_bytes, be_num, block_of_words, ghash_step, mulh, reverse64, words_of_block
+from Rattle.gcm.crate.proofs.Stream use Ok, cb-eq, cb-len, ks, gctr-xor, ks-add, ks-len, ks4, ok-plus4, ok4, xor-app, xor-len, xor-set
+from Rattle.gcm.crate.proofs.Counter use big-be4, cb-wrap, take-n, write-mid
 from Rattle.gcm.crate.proofs.Finish use big-be, chain-all, ghash-final, ghash-key
 from Rattle.gcm.crate.proofs.Padded use run-end-full, run-end-tail, run-step
 from Rattle.gcm.crate.proofs.State use Q-zero, bow-items, bow-lt, bow-wob, mulh-lt, step-words
@@ -29,10 +36,10 @@ from Rattle.gcm.crate.proofs.Mul use Q
 from Prim.Native.Nat use bit_xor
 from Rattle.gcm.crate.proofs.Bytes use load-num, store-num, take-eight
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from native.List use take, drop, drop-replicate, get_or, length, replicate, take
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.List use drop, drop-replicate, get_elem?, set, get_or, length, length-append, length-drop, length-take_of_le, replicate, take, take-add, take_of_length-le, drop_of_length-le
+from std.List use append-nil, List, [], ◌++◌, ◌∷◌
 from native.Bits use eq_of_test_bit-eq_of_lt
-from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use transport, ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.gcm.crate.proofs.Mul use Cm, CwOf, CwOf-congr, bw, isitem, mul-final, mul-hi, mul-lo
 from RattleGenerated.Prelude use inl, inr, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 
@@ -251,3 +258,222 @@ ghash-ghash_of-returns known =
       (ap (λ s. s.1) st2 ∙ chain-all _ known.args.aad.now known.args.ciphertext.now ∙ sym (ap (λ s. ghash_run s.0 0 (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) (length (known.args.aad.now ++ zero_pad known.args.aad.now ++ known.args.ciphertext.now ++ zero_pad known.args.ciphertext.now) / 16)) st2))
       ∙ ap (λ s. ghash (be_bytes 16 s) known.args.aad.now known.args.ciphertext.now) (ap (λ s. s.0) st2)
       ∙ ghash-key known.args.h.now known.args.aad.now known.args.ciphertext.now s0.1
+
+pub gcm-counter_block-returns {𝓁} : gcm-counter_block-returns-goal {𝓁}
+gcm-counter_block-returns known =
+    let n : length known.args.nonce.now ≡ 12 = known.ranges.nonce-length in
+    let c : be_bytes 4 (known.args.counter % 2 ^ 32) ≡ big_endian 4 known.args.counter = sym (big-be4 _ known.ranges.counter) in
+    known.checked_subslice-2.ensures.picks.1
+      ∙ ap₂ ◌++◌ (ap (take 12) known.checked_subslice.ensures.picks.1
+          ∙ take-n _ _ 12 (ap length known.copy_from_slice.ensures.value ∙ n) ∙ known.copy_from_slice.ensures.value)
+        (known.copy_from_slice-2.ensures.value ∙ known.to_be_bytes.ensures.value ∙ sym c)
+pub gcm-counter_blocks-returns {𝓁} : gcm-counter_blocks-returns-goal {𝓁}
+gcm-counter_blocks-returns known =
+    let r1 = known.checked_subslice.result.new in
+    let r2 = known.checked_subslice-2.result.new in
+    let r3 = known.checked_subslice-3.result.new in
+    let r4 = known.checked_subslice-4.result.new in
+    let f1 : r1 ≡ counter_block known.args.nonce.now known.args.counter = known.copy_from_slice.ensures.value ∙ known.counter_block.ensures.value in
+    let f2 : r2 ≡ counter_block known.args.nonce.now (known.args.counter + 1)
+        = known.copy_from_slice-2.ensures.value ∙ known.counter_block-2.ensures.value
+          ∙ cb-wrap _ _ _ known.wrapping_add.ensures.value in
+    let f3 : r3 ≡ counter_block known.args.nonce.now (known.args.counter + 2)
+        = known.copy_from_slice-3.ensures.value ∙ known.counter_block-3.ensures.value
+          ∙ cb-wrap _ _ _ known.wrapping_add-2.ensures.value in
+    let f4 : r4 ≡ counter_block known.args.nonce.now (known.args.counter + 3)
+        = known.copy_from_slice-4.ensures.value ∙ known.counter_block-4.ensures.value
+          ∙ cb-wrap _ _ _ known.wrapping_add-3.ensures.value in
+    let L1 : length r1 ≡ 16 = ap length known.copy_from_slice.ensures.value ∙ known.counter_block.range-length in
+    let L2 : length r2 ≡ 16 = ap length known.copy_from_slice-2.ensures.value ∙ known.counter_block-2.range-length in
+    let L3 : length r3 ≡ 16 = ap length known.copy_from_slice-3.ensures.value ∙ known.counter_block-3.range-length in
+    let M2 : length (r1 ++ r2) ≡ 32 = omega (length-append r1 r2, L1, L2) in
+    let M3 : length ((r1 ++ r2) ++ r3) ≡ 48 = omega (length-append (r1 ++ r2) r3, M2, L3) in
+    let S1 : known.borrow-checked_subslice.new ≡ r1 ++ drop 16 (replicate {A = ℕ} 64 0) = known.checked_subslice.ensures.picks.1 in
+    let S2 : known.borrow-checked_subslice-2.new ≡ (r1 ++ r2) ++ drop 32 (replicate {A = ℕ} 64 0)
+        = known.checked_subslice-2.ensures.picks.1
+          ∙ ap (λ X. take 16 (take 32 X) ++ r2 ++ drop 32 X) S1
+          ∙ write-mid r1 (drop 16 (replicate {A = ℕ} 64 0)) r2 (replicate {A = ℕ} 64 0) 16 L1 L2 refl in
+    let S3 : known.borrow-checked_subslice-3.new ≡ ((r1 ++ r2) ++ r3) ++ drop 48 (replicate {A = ℕ} 64 0)
+        = known.checked_subslice-3.ensures.picks.1
+          ∙ ap (λ X. take 32 (take 48 X) ++ r3 ++ drop 48 X) S2
+          ∙ write-mid (r1 ++ r2) (drop 32 (replicate {A = ℕ} 64 0)) r3 (replicate {A = ℕ} 64 0) 32 M2 L3 refl in
+    let S4 : known.borrow-checked_subslice-4.new ≡ ((r1 ++ r2) ++ r3) ++ r4
+        = known.checked_subslice-4.ensures.picks.1
+          ∙ ap (λ X. take 48 X ++ r4) S3
+          ∙ ap (λ u. u ++ r4) (take-n ((r1 ++ r2) ++ r3) _ 48 M3) in
+    S4 ∙ ap₂ ◌++◌ (ap₂ ◌++◌ (ap₂ ◌++◌ f1 f2) f3) f4
+
+pub gcm-impl-Gcm-C-apply_keystream-loop-i-init {𝓁} : gcm-impl-Gcm-C-apply_keystream-loop-i-init-goal {𝓁}
+gcm-impl-Gcm-C-apply_keystream-loop-i-init generics known = (omega, omega, omega, refl, refl)
+
+pub gcm-impl-Gcm-C-apply_keystream-loop-k-init {𝓁} : gcm-impl-Gcm-C-apply_keystream-loop-k-init-goal {𝓁}
+gcm-impl-Gcm-C-apply_keystream-loop-k-init generics known =
+    let inv = known.loop-i.invariant in
+    let nl : length known.args.nonce.now ≡ 12 = known.ranges.nonce-length in
+    let ct = known.counter_blocks-blocks.ensures.value in
+    let es = known.encrypt_blocks-stream.ensures.value in
+    let w : ℕ = known.loop-i.counter in
+    let n : List ℕ = known.args.nonce.now in
+    let c0 : ℕ = 2 + known.loop-i.i / 16 in
+    let hw : w ≡ c0 % 2 ^ 32 = inv.2 in
+    let ha : counter_block n w ≡ counter_block n c0 = cb-eq n w c0 (omega hw) in
+    let hb : counter_block n (w + 1) ≡ counter_block n (c0 + 1) = cb-eq n (w + 1) (c0 + 1) (omega hw) in
+    let hc : counter_block n (w + 2) ≡ counter_block n (c0 + 2) = cb-eq n (w + 2) (c0 + 2) (omega hw) in
+    let hd : counter_block n (w + 3) ≡ counter_block n (c0 + 3) = cb-eq n (w + 3) (c0 + 3) (omega hw) in
+    let la = cb-len n w nl in
+    let lb = cb-len n (w + 1) nl in
+    let lc = cb-len n (w + 2) nl in
+    let ld = cb-len n (w + 3) nl in
+    let sk : known.encrypt_blocks-stream.result ≡ ks (generics.C-BlockCipher.key known.fields_of-self.aes) n c0 4 =
+      es.0 ∙ ap (λ X. ecb (generics.C-BlockCipher.key known.fields_of-self.aes) X 4) ct
+        ∙ ks4 (generics.C-BlockCipher.key known.fields_of-self.aes) n (counter_block n w) (counter_block n (w + 1))
+            (counter_block n (w + 2)) (counter_block n (w + 3)) c0 la lb lc ld ha hb hc hd in
+    let e0 : known.loop-i.i + 0 ≡ known.loop-i.i = omega in
+    ( inv.0
+    , omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.data-keeps_length)
+    , omega, omega
+    , inv.3
+    , sk
+    , ok4 (generics.C-BlockCipher.key known.fields_of-self.aes) n (counter_block n w) (counter_block n (w + 1))
+        (counter_block n (w + 2)) (counter_block n (w + 3)) c0 la lb lc ld ha hb hc hd
+        (ap (λ X. length (aes_encrypt (generics.C-BlockCipher.key known.fields_of-self.aes) (block X 0))) (sym ct) ∙ es.1)
+        (ap (λ X. length (aes_encrypt (generics.C-BlockCipher.key known.fields_of-self.aes) (block X 1))) (sym ct) ∙ es.2)
+        (ap (λ X. length (aes_encrypt (generics.C-BlockCipher.key known.fields_of-self.aes) (block X 2))) (sym ct) ∙ es.3)
+        (ap (λ X. length (aes_encrypt (generics.C-BlockCipher.key known.fields_of-self.aes) (block X 3))) (sym ct) ∙ es.4)
+    , inv.4 ∙ ap₂ ◌++◌ (sym (append-nil _)) (ap (λ t. drop t known.args.data.old) (sym e0)) )
+
+pub gcm-impl-Gcm-C-apply_keystream-loop-k-preserved {𝓁} : gcm-impl-Gcm-C-apply_keystream-loop-k-preserved-goal {𝓁}
+gcm-impl-Gcm-C-apply_keystream-loop-k-preserved generics known =
+    let inv = known.loop-k.invariant in
+    let key = generics.C-BlockCipher.key known.fields_of-self.aes in
+    let d0 : List ℕ = known.args.data.old in
+    let i : ℕ = known.loop-i.i in
+    let k : ℕ = known.loop-k.k in
+    let lKS : length (ks key known.args.nonce.now 2 (i / 16)) ≡ 16 * (i / 16) = ks-len key known.args.nonce.now 2 (i / 16) inv.4 in
+    let lT : length (take i d0) ≡ i = length-take_of_le i d0 (omega (known.if-k-lt64.is, known.k.is, known.if-add-len.is, known.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2)) in
+    let lX : length (xor_bytes (take i d0) (ks key known.args.nonce.now 2 (i / 16))) ≡ i =
+      xor-len (take i d0) (ks key known.args.nonce.now 2 (i / 16)) (omega (lKS, lT, inv.0)) ∙ lT in
+    let lS : length known.encrypt_blocks-stream.result ≡ 64 = known.encrypt_blocks-stream.range-length in
+    let x = xor-set d0 known.encrypt_blocks-stream.result (xor_bytes (take i d0) (ks key known.args.nonce.now 2 (i / 16)))
+        known.loop-k.data i k known.element-data.value known.element-stream.value lX (omega (known.if-k-lt64.is, known.k.is, known.if-add-len.is, known.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2)) (omega (known.if-k-lt64.is, known.k.is, known.if-add-len.is, known.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, lS))
+        inv.7 known.element-data.is known.element-stream.is in
+    ( inv.0, inv.1, omega (known.if-k-lt64.is, known.k.is, known.if-add-len.is, known.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2), omega (known.if-k-lt64.is, known.k.is, known.if-add-len.is, known.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2), inv.4, inv.5, inv.6
+    , x ∙ ap (λ kk. (xor_bytes (take i d0) (ks key known.args.nonce.now 2 (i / 16))
+          ++ xor_bytes (take kk (drop i d0)) known.encrypt_blocks-stream.result) ++ drop (i + kk) d0) (sym known.k.is) )
+
+pub gcm-impl-Gcm-C-apply_keystream-loop-i-preserved {𝓁} : gcm-impl-Gcm-C-apply_keystream-loop-i-preserved-goal {𝓁}
+gcm-impl-Gcm-C-apply_keystream-loop-i-preserved generics known =
+    let inv = known.loop-k.invariant in
+    let key = generics.C-BlockCipher.key known.fields_of-self.aes in
+    let n : List ℕ = known.args.nonce.now in
+    let d0 : List ℕ = known.args.data.old in
+    let i : ℕ = known.loop-i.i in
+    let k : ℕ = known.loop-k.k in
+    let r : List ℕ = drop i d0 in
+    let S : List ℕ = known.encrypt_blocks-stream.result in
+    let KS : List ℕ = ks key n 2 (i / 16) in
+    let X : List ℕ = xor_bytes (take i d0) KS in
+    let lr : length r ≡ length d0 - i = length-drop i d0 in
+    let ch : (take k r ≡ take 64 r) × (drop (i + k) d0 ≡ drop (i + 64) d0) =
+      elim known.not-then-k-lt64.branch [
+        inl way ↦ let e64 : k ≡ 64 = omega (way.if-k-lt64.is, inv.2) in (ap (λ m. take m r) e64, ap (λ m. drop (i + m) d0) e64)
+      | inr way ↦
+          ( take_of_length-le r {i = k} (omega (lr, way.if-add-len.is, way.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, inv.3))
+              ∙ sym (take_of_length-le r {i = 64} (omega (lr, way.if-k-lt64.is, way.if-add-len.is, way.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, inv.3)))
+          , drop_of_length-le d0 {i = i + k} (omega (way.if-add-len.is, way.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, inv.3))
+              ∙ sym (drop_of_length-le d0 {i = i + 64} (omega (way.if-k-lt64.is, way.if-add-len.is, way.len-then-k-lt64.ensures.value, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, inv.3))) ) ] in
+    let lKS : length KS ≡ 16 * (i / 16) = ks-len key n 2 (i / 16) inv.4 in
+    let lT : length (take i d0) ≡ i = length-take_of_le i d0 (omega (inv.1, known.loop-k.data-keeps_length, known.loop-i.data-keeps_length, inv.0, inv.1, inv.2, inv.3)) in
+    let e16 : known.i.result / 16 ≡ i / 16 + 4 = omega (known.i.is, inv.0) in
+    let xs : xor_bytes (take (i + 64) d0) (ks key n 2 (i / 16 + 4)) ≡ X ++ xor_bytes (take 64 r) S =
+      ap₂ xor_bytes (take-add i 64 d0) (ks-add key n 2 (i / 16) 4 ∙ ap (λ u. KS ++ u) (sym inv.5))
+        ∙ xor-app (take i d0) (take 64 r) KS S (omega (lKS, lT, inv.0)) in
+    ( omega (known.i.is, inv.0)
+    , omega (known.i.is, inv.1)
+    , omega (known.wrapping_add-counter.ensures.value, known.i.is, inv.0, known.loop-i.invariant.2)
+    , transport (sym (ap (Ok key n 2) e16)) (ok-plus4 key n 2 (i / 16) inv.4 inv.6)
+    , inv.7 ∙ ap₂ (λ y z. (X ++ xor_bytes y S) ++ z) ch.0 ch.1 ∙ ap (λ u. u ++ drop (i + 64) d0) (sym xs)
+        ∙ ap₂ (λ a b. xor_bytes (take a d0) (ks key n 2 b) ++ drop a d0) (sym known.i.is) (sym e16) )
+
+pub gcm-impl-Gcm-C-apply_keystream-returns {𝓁} : gcm-impl-Gcm-C-apply_keystream-returns-goal {𝓁}
+gcm-impl-Gcm-C-apply_keystream-returns generics known =
+    let inv = known.loop-i.invariant in
+    let key = generics.C-BlockCipher.key known.fields_of-self.aes in
+    let n : List ℕ = known.args.nonce.now in
+    let d0 : List ℕ = known.args.data.old in
+    let i : ℕ = known.loop-i.i in
+    let lens = known.loop-i.data-keeps_length in
+    let lt : length d0 ≤ i = omega (known.loop-i-test.is, known.len.ensures.value, lens) in
+    let ke : (known.args.self.now generics.C-BlockCipher.key).0 ≡ key = ap (λ s. (s generics.C-BlockCipher.key).0) known.fields_of-self.is in
+    let tk : take i d0 ≡ d0 = take_of_length-le d0 {i = i} lt in
+    let dr : drop i d0 ≡ [] = drop_of_length-le d0 {i = i} lt in
+    known.end-data ∙ inv.4
+      ∙ ap₂ (λ a b. xor_bytes a (ks key n 2 (i / 16)) ++ b) tk dr
+      ∙ append-nil (xor_bytes d0 (ks key n 2 (i / 16)))
+      ∙ sym (gctr-xor key n d0 2 (i / 16) inv.3 (omega (lt, inv.0)))
+      ∙ ap (λ kk. gctr kk n 2 d0) (sym ke)
+
+pub gcm-impl-Gcm-C-tag-loop-j-preserved {𝓁} : gcm-impl-Gcm-C-tag-loop-j-preserved-goal {𝓁}
+gcm-impl-Gcm-C-tag-loop-j-preserved generics known =
+    let inv = known.loop-j.invariant in
+    let j : ℕ = known.loop-j.j in
+    let Y : List ℕ = known.ghash_of-tag.result in
+    let e0 : 0 + j ≡ j = omega in
+    let e1 : j + 1 ≡ known.j.result = omega known.j.is in
+    let x = xor-set Y known.encrypt_block-mask.result [] known.loop-j.tag 0 j known.element-tag.value known.element-mask.value
+        refl (omega (known.ghash_of-tag.range-length, known.loop-j-test.is))
+        (omega (known.encrypt_block-mask.range-length, known.loop-j-test.is)) inv.1
+        (ap (λ n. get_elem? known.loop-j.tag n) e0 ∙ known.element-tag.is)
+        (known.element-mask.is) in
+    ( omega (known.loop-j-test.is, known.j.is)
+    , ap (λ n. set known.loop-j.tag n (bit_xor known.element-tag.value known.element-mask.value)) (sym e0) ∙ x
+        ∙ ap (λ n. ([] ++ xor_bytes (take n (drop 0 Y)) known.encrypt_block-mask.result) ++ drop (0 + n) Y) e1 )
+
+pub gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed {𝓁} : gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed-goal {𝓁}
+gcm-impl-Gcm-C-seal_in_place-returns-clause-sealed generics known =
+    λ h1 h2.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let b1 : known.borrow-as_mut_slice.new ≡ gctr key n 2 known.args.buf.old =
+      known.as_mut_slice.ensures.after ∙ known.end-value ∙ known.apply_keystream.ensures.value
+        ∙ ap (gctr key n 2) known.as_mut_slice.ensures.before in
+    ( refl
+    , equal_appends known.extend_from_slice.ensures.value
+        ∙ ap₂ ◌++◌ b1 (known.tag-t.ensures.value ∙ ap (gcm_tag key n aad) (known.as_slice.ensures.value ∙ b1)) )
+
+pub gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened {𝓁} : gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened-goal {𝓁}
+gcm-impl-Gcm-C-open_in_place-returns-then-not-eq-clause-opened generics known =
+    λ p h1 h2 hs.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let s = known.args.buf.old in
+    let os = open-some key n aad s p hs in
+    let be = bytes-eq-true _ _ os.1 in
+    let hm : known.in-Some.field-0 ≡ length s - 16 = grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value) in
+    let tc : known.split_at-ciphertext.result.0.now ≡ take (length s - 16) s =
+        known.split_at-ciphertext.ensures.front ∙ ap₂ take hm known.as_slice.ensures.value in
+    let gv : known.split_at-ciphertext.result.1.now ≡ drop (length s - 16) s =
+        known.split_at-ciphertext.ensures.rest ∙ ap₂ drop hm known.as_slice.ensures.value in
+    let same : known.tag-expected.result ≡ known.split_at-ciphertext.result.1.now =
+        known.tag-expected.ensures.value ∙ ap (gcm_tag key n aad) tc ∙ sym be ∙ sym gv in
+    let eqt : known.eq.result ≡ true = known.eq.ensures.same same in
+    grind_qf (eqt, known.if-not-eq.is)
+
+pub gcm-impl-Gcm-C-open_in_place-returns-clause-failed {𝓁} : gcm-impl-Gcm-C-open_in_place-returns-clause-failed-goal {𝓁}
+gcm-impl-Gcm-C-open_in_place-returns-clause-failed generics known =
+    λ hn.
+    let key = (known.args.self.now generics.C-BlockCipher.key).0 in
+    let n = known.args.nonce.now in
+    let aad = known.args.aad.now in
+    let s = known.args.buf.old in
+    let hm : known.in-Some.field-0 ≡ length s - 16 = grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value) in
+    let tc : known.split_at-ciphertext.result.0.now ≡ take (length s - 16) s =
+        known.split_at-ciphertext.ensures.front ∙ ap₂ take hm known.as_slice.ensures.value in
+    let gv : known.split_at-ciphertext.result.1.now ≡ drop (length s - 16) s =
+        known.split_at-ciphertext.ensures.rest ∙ ap₂ drop hm known.as_slice.ensures.value in
+    let same : drop (length s - 16) s ≡ gcm_tag key n aad (take (length s - 16) s) =
+        sym gv ∙ sym (known.eq.ensures.different known.if-not-eq.is) ∙ known.tag-expected.ensures.value ∙ ap (gcm_tag key n aad) tc in
+    let op = open-is key n aad s (grind_qf (known.checked_sub.ensures.value, known.in-Some.is, known.len.ensures.value)) (ap (λ t. bytes_eq (drop (length s - 16) s) t) (sym same) ∙ bytes-eq-same (drop (length s - 16) s)) in
+    grind_qf (op, hn)
