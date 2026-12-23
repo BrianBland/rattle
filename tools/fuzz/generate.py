@@ -19,6 +19,7 @@ from gen_abi import Abi  # noqa: E402
 from gen_closures import Closures  # noqa: E402
 from gen_effects import Effects  # noqa: E402
 from gen_patterns import Patterns  # noqa: E402
+from gen_kernels import Kernels  # noqa: E402
 from gen_text import Text  # noqa: E402
 from gen_traits import Traits  # noqa: E402
 from gen_unsafe import Unsafe  # noqa: E402
@@ -30,7 +31,7 @@ MAX_VEC = MAX_LEN
 # Groups of constructs. A seed takes each group with probability FEATURE_P, so that a construct that Rattle refuses
 # spoils only the seeds that have it. `generate(seed, allowed)` leaves out the groups that are not in `allowed`.
 FEATURES = ["ints", "intops", "floats", "refs", "slices", "strings", "fmt", "closures", "traits", "dyn", "drop", "order", "consts",
-            "atomics", "collections", "unsafe", "layout", "patterns", "abi"]
+            "atomics", "collections", "unsafe", "layout", "patterns", "abi", "kernels"]
 FLOAT_KINDS = ["flet", "fassign", "fcompound", "fprint", "fif", "fto"]
 REFS_KINDS = ["rscalar", "rarray", "rstruct", "rswap"]
 SLICE_KINDS = ["sread", "swrite", "spattern", "sdestructure"]
@@ -41,7 +42,7 @@ TRAIT_KINDS = ["gtrait", "gops"]
 DYN_KINDS = ["dbox", "drc"]
 EFFECT_KINDS = {"dropk": "drop_statement", "order": "order_statement", "shadow": "shadow_statement", "consts": "consts_statement",
                 "atomic": "atomic_statement", "collect": "collection_statement", "unsafek": "unsafe_statement",
-                "layoutk": "layout_statement", "patternk": "patterns_statement", "abik": "abi_statement"}
+                "layoutk": "layout_statement", "patternk": "patterns_statement", "abik": "abi_statement", "kernelk": "kernel_statement"}
 FEATURE_P = 0.5
 
 
@@ -204,7 +205,7 @@ class Scope:
         return other
 
 
-class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns, Abi):
+class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns, Abi, Kernels):
     def __init__(self, seed, allowed=None):
         self.rng = random.Random(seed)
         self.risky = self.rng.random() < 0.2
@@ -258,6 +259,8 @@ class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns,
             kinds += ["patternk", "patternk", "patternk"]
         if "abi" in self.features:
             kinds += ["abik", "abik", "abik"]
+        if "kernels" in self.features:
+            kinds += ["kernelk", "kernelk"]
         return kinds
 
     def extra_statement(self, kind, scope, depth, loops, ret):
@@ -289,7 +292,7 @@ class Generator(Floats, Refs, Text, Closures, Traits, Effects, Unsafe, Patterns,
         return (self.float_final(scope) if "floats" in self.features else []) + (self.text_final(scope) if "strings" in self.features else [])
 
     def extra_items(self):
-        lines = (self.float_items() if {"floats", "strings", "abi"} & self.features else []) + (
+        lines = (self.float_items() if {"floats", "strings", "abi", "kernels"} & self.features else []) + (
             self.text_items() if "strings" in self.features else [])
         for text in self.items.values():
             lines += text

@@ -3,14 +3,15 @@
 `generate.py` writes a small program from a seed. `run.py` builds it with rustc (overflow checks on) and with a Rattle
 compiler, runs both, and compares what they print and how they end.
 
-    python3 tools/fuzz/run.py --rattle PACKAGE/build.sh --seeds 50 --o3-every 10
+    python3 tools/fuzz/run.py --rattle PACKAGE/build.sh --seeds 50 --o3-every 10 --baseline-every 5
     python tools\fuzz\run.py --rattle %USERPROFILE%\.rattle\current\build.cmd --seeds 50 --o3-every 10
     python3 tools/fuzz/generate.py 17                                    the program of seed 17
     python3 tools/fuzz/generate.py 17 floats,slices                       only these groups of constructs
     python3 -m unittest discover -s tools/fuzz -p 'test_*.py'            no Rattle compiler needed
 
-It needs Python 3.12 or newer, rustc, and a Rattle package. Builds run one at a time. `--o3-every N` also builds every Nth seed
-with `-O3`, which takes much longer than the default build.
+It needs Python 3.12 or newer, rustc, and a Rattle package. Builds run one at a time. Every seed is built as a plain (dev)
+build, called `default` in the output. `--baseline-every N` also builds every Nth seed with `--baseline`, `--o3-every N` with
+`-O3` and `--whole-program-every N` with `-O3 --whole-program`; the last two take much longer than the default build.
 
 ## What a run says
 
@@ -67,6 +68,7 @@ same list a seed gives the same program again. `generate.py` has the list, `FEAT
 | `layout` | `size_of`, `align_of` and `offset_of!` of `repr(C)` types, `repr(u8)` enums, `transmute` |
 | `patterns` | enums with payloads of many shapes, and matches with nested patterns, `x @ 1..=5`, or-patterns, ranges, guards, a tuple of scrutinees, binding by reference |
 | `abi` | functions with up to 14 parameters (integers to 128 bits, floats, arrays, tuples, structs, `Option`, `Result`, `&mut`) and results of those shapes, called directly, through a function pointer and a closure, and recursion with big values |
+| `kernels` | loops of 20 to 700 rounds that an optimizer works on: division and remainder by constants of every integer type (powers of two, one off a power of two, primes, the largest values), wrapping induction variables, 128-bit multiplication and division, modular powers, sieves, three sorts, 4 by 4 matrices, prefix sums, bit counting, float iterations and casts |
 
 Not yet: threads, `async`, unions (Rattle refuses them), integer overflow in constants that rustc rejects, anything that reads a file or
 the clock. Nothing shrinks a failing program, and Rattle's interpreter is not compared.

@@ -5,7 +5,7 @@
 
     python3 tools/fuzz/run.py --rattle PACKAGE/build.sh                    on Linux
     python tools\\fuzz\\run.py --rattle %USERPROFILE%\\.rattle\\current\\build.cmd   on Windows
-    ... --start 100 --seeds 50 --o3-every 10 --out fuzz-out
+    ... --start 100 --seeds 50 --o3-every 10 --baseline-every 5 --whole-program-every 20 --out fuzz-out
 
 One build at a time. A program that differs, that Rattle refuses, or that crashes the compiler is kept in OUT/seed-N/.
 Exit status: 0 no difference, 1 a difference or a compiler crash, 2 the run cannot be trusted (rustc refused a generated
@@ -32,7 +32,14 @@ RUSTC_FLAGS = ["--edition", "2021", "-C", "overflow-checks=on", "-A", "warnings"
 RATTLE_PANIC = (0xC000001D,) if os.name == "nt" else (-4, 132)
 
 Result = collections.namedtuple("Result", "status out err")
+# The levels of a build, with what each adds to the command: a plain build is a dev build (specialized generics, inlining and
+# registers); --baseline is the baseline generator alone; -O3 runs every pass, and with --whole-program all crates as one.
+LEVELS = {"default": [], "--baseline": ["--baseline"], "-O3": ["-O3"], "-O3 --whole-program": ["-O3", "--whole-program"]}
 NO_PLACE = "(the panic report has no place)"
+# Rattle's panic in a signed 128-bit division does not tell a zero divisor from an overflow, and says both.
+MERGED = {"attempt to divide by zero, or with overflow": ("attempt to divide by zero", "attempt to divide with overflow"),
+          "attempt to calculate the remainder with a divisor of zero, or with overflow": (
+              "attempt to calculate the remainder with a divisor of zero", "attempt to calculate the remainder with overflow")}
 
 
 def limited(command, cwd, seconds):
@@ -71,7 +78,8 @@ def difference(reference, got):
         if got.status not in RATTLE_PANIC:
             return f"exit status: rustc's program panicked, Rattle's ended with {got.status}"
         theirs, ours = panic_of(reference.err), panic_of(got.err)
-        if ours is None or ours[1] != theirs[1] or (ours[0] is not None and ours[0] != theirs[0]):
+        if ours is None or (ours[1] != theirs[1] and theirs[1] not in MERGED.get(ours[1], ())) or (
+                ours[0] is not None and ours[0] != theirs[0]):
             return f"panic: rustc's {theirs}, Rattle's {ours}"
     elif got.status != reference.status:
         return f"exit status: rustc's {reference.status}, Rattle's {got.status}"
@@ -120,8 +128,8 @@ def run_seed(seed, options, levels):
             keep(options.out, seed, source, notes + ["rustc's side failed:", detail.decode("utf-8", "replace")])
             return [("generator", "rustc", first_error(built))], False
         for level in levels:
-            program = f"rattle{level}{EXE}"
-            command = [str(options.rattle), "p.rt", program] + (["-O3"] if level == "-O3" else [])
+            program = f"rattle{''.join(c for c in level if c.isalnum())}{EXE}"
+            command = [str(options.rattle), "p.rt", program] + LEVELS[level]
             built = limited(command, work, options.build_timeout)
             if built.status is None:
                 results.append(("slow", level, "the build did not end in time"))
@@ -149,6 +157,9 @@ def parse(argv):
     parser.add_argument("--start", type=int, default=0, help="the first seed (default 0)")
     parser.add_argument("--seeds", type=int, default=50, help="how many seeds (default 50)")
     parser.add_argument("--o3-every", type=int, default=0, metavar="N", help="also build every Nth seed with -O3 (default: none)")
+    parser.add_argument("--baseline-every", type=int, default=0, metavar="N", help="also build every Nth seed with --baseline (default: none)")
+    parser.add_argument("--whole-program-every", type=int, default=0, metavar="N",
+                        help="also build every Nth seed with -O3 --whole-program (default: none)")
     parser.add_argument("--features", metavar="LIST", help="only these groups of constructs, as in FEATURES of generate.py, "
                         "separated by commas; `none` for the plain programs (default: every group, taken by chance)")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="where programs are kept (default fuzz-out)")
@@ -170,8 +181,10 @@ def main(argv=None):
     options = parse(argv)
     count, errors, panics = collections.Counter(), collections.Counter(), 0
     for seed in range(options.start, options.start + options.seeds):
-        o3 = options.o3_every > 0 and (seed - options.start) % options.o3_every == 0
-        results, panicked = run_seed(seed, options, ["baseline", "-O3"] if o3 else ["baseline"])
+        due = lambda every: every > 0 and (seed - options.start) % every == 0
+        levels = ["default"] + [level for level, every in (("--baseline", options.baseline_every), ("-O3", options.o3_every),
+                                                          ("-O3 --whole-program", options.whole_program_every)) if due(every)]
+        results, panicked = run_seed(seed, options, levels)
         panics += panicked
         for kind, level, detail in results:
             count[kind, level] += 1

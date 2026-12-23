@@ -42,7 +42,7 @@ class Generate(unittest.TestCase):
         self.assertEqual(len({generate.generate(seed) for seed in range(20)}), 20)
 
     def test_the_programs_together_use_each_construct(self):
-        text = "".join(generate.generate(seed) for seed in range(40))
+        text = "".join(generate.generate(seed) for seed in range(100))
         for part in ("struct S0", "enum E0", "Vec<", "match ", "loop {", "while ", "for ", ".wrapping_", ".checked_",
                      ".push(", ".iter_mut()", "return ", "break 'l", "continue 'l", ".unwrap()"):
             self.assertIn(part, text)
@@ -56,7 +56,7 @@ class Generate(unittest.TestCase):
               "consts": ("const K0", "static TABLE", "const fn cf0"), "atomics": ("compare_exchange(", "fetch_update", "Ordering::SeqCst"),
               "collections": ("BinaryHeap", "BTreeMap", "HashMap"), "unsafe": ("write_unaligned", "as_mut_ptr()", "unsafe {"),
               "layout": ("offset_of!", "size_of::<", "#[repr(C)]"), "patterns": ("enum Pm0", " @ ", "Pm0::V"),
-              "abi": ("fn af0(", "fn(", "arec(")}
+              "abi": ("fn af0(", "fn(", "arec("), "kernels": ('println!("k',)}
 
     def test_every_group_is_tested_and_a_group_alone_makes_its_constructs(self):
         self.assertEqual(sorted(self.GROUPS), sorted(generate.FEATURES))
@@ -110,6 +110,13 @@ class Difference(unittest.TestCase):
         self.assertIsNone(run.difference(reference, ran(run.RATTLE_PANIC[0], err=b"panicked: attempt to add with overflow\n")))
         self.assertIn("panic", run.difference(reference, ran(run.RATTLE_PANIC[0], err=b"panicked: attempt to subtract with overflow\n")))
 
+    def test_a_signed_128_bit_division_says_zero_and_overflow_in_one_message(self):
+        divide = RUSTC_PANIC.replace(b"attempt to add with overflow", b"attempt to divide with overflow")
+        merged = b"panicked: attempt to divide by zero, or with overflow\n"
+        self.assertIsNone(run.difference(ran(101, err=divide), ran(run.RATTLE_PANIC[0], err=merged)))
+        self.assertIsNone(run.difference(ran(101, err=divide.replace(b"with overflow", b"by zero")), ran(run.RATTLE_PANIC[0], err=merged)))
+        self.assertIn("panic", run.difference(ran(101, err=RUSTC_PANIC), ran(run.RATTLE_PANIC[0], err=merged)))
+
     def test_a_panic_must_be_the_same_one(self):
         reference = ran(101, err=RUSTC_PANIC)
         for err in (RATTLE_PANIC.replace(b"add", b"subtract"), RATTLE_PANIC.replace(b":3:", b":4:"), b""):
@@ -149,15 +156,17 @@ class Run(unittest.TestCase):
             return status, said.getvalue(), kept
 
     def test_no_difference(self):
-        status, said, kept = self.campaign(extra=["--o3-every", "2"])
+        status, said, kept = self.campaign(extra=["--o3-every", "2", "--baseline-every", "2", "--whole-program-every", "1"])
         self.assertEqual((status, kept), (0, []))
         self.assertRegex(said, r"-O3 +same +1\b")
-        self.assertRegex(said, r"baseline +same +2\b")
+        self.assertRegex(said, r"--baseline +same +1\b")
+        self.assertRegex(said, r"-O3 --whole-program +same +2\b")
+        self.assertRegex(said, r"default +same +2\b")
 
     def test_a_difference_keeps_the_seed_and_the_file(self):
         status, said, kept = self.campaign(rattle_run=ran(out=b"2\n"))
         self.assertEqual(status, 1)
-        self.assertIn("seed 1: baseline differs", said)
+        self.assertIn("seed 1: default differs", said)
         self.assertEqual(kept[:3], ["seed-0/p.rs", "seed-0/p.rt", "seed-0/report.txt"])
 
     def test_a_refused_program_is_no_miscompilation(self):
