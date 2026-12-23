@@ -5829,6 +5829,25 @@ def find_program(name):
     return None
 
 
+def system_program(name):
+    """A program of Windows' own System32 folder as an absolute path, such as `taskkill.exe`. The folder is
+    asked of the system (`GetSystemDirectoryW`), not read from an environment variable that somebody else
+    could have set; only where that cannot be asked, `SystemRoot` is the fallback. A bare name is looked for
+    in the current folder first, and that can be a package that was downloaded."""
+    folder = None
+    try:
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(260)
+        size = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, 260)
+        if 0 < size < 260:
+            folder = buffer.value
+    except (AttributeError, ImportError, OSError):
+        pass
+    if not folder:
+        folder = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    return os.path.join(folder, name)
+
+
 def find_c_compiler():
     """The C compiler that links a program with libc: `cc`, `gcc` or `clang` in an absolute folder of
     PATH (the same search as the Rattle compiler's, so that a project cannot supply it), or None."""
@@ -8382,7 +8401,7 @@ def _prove_exec(command, cwd, env, what):
 class Kit:
     """The proof kit of a compiler package. `load` refuses a kit that is not whole."""
 
-    rows_digest, sealable = None, False
+    rows_digest, sealable, by_seal = None, False, False  # by_seal: `verify` took the hashes of an earlier check
 
     def __init__(self, folder, data):
         self.folder, self.data = Path(folder), data
@@ -8487,7 +8506,8 @@ class Kit:
             die("the proof kit has a file that its KIT.json does not list: %s" % extra[0])
         self.rows_digest = _stat_digest(rows)
         self.sealable = False
-        if facts is not None and facts["rows"] == self.rows_digest:
+        self.by_seal = facts is not None and facts["rows"] == self.rows_digest
+        if self.by_seal:
             return
         listed = time.time_ns()
 
@@ -8842,6 +8862,7 @@ class Prove:
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
         self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
         self.json = None
+        self.assumed = []  # the foreign functions that a `Proved` takes on trust
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         self.reporter = JsonReport(self.source_line, self.shown)
         if getattr(args, "message_format", "human") == "json":
@@ -9519,6 +9540,14 @@ class Prove:
               file=sys.stderr)
         if source_dialect(self.project.folder) == "rust":
             print(RUST_DIALECT_NOTE, file=sys.stderr)
+        self.assumed = _foreign_assumed(self.project, self.args)
+        if self.assumed:
+            many = len(self.assumed) != 1
+            print("note: proved up to assumptions: %d foreign function%s (%s) %s taken on trust, as the contract that "
+                  "is stated for %s says; `cargo rattle status` lists them"
+                  % (len(self.assumed), "s" if many else "", ", ".join(self.assumed[:3])
+                     + (", ..." if len(self.assumed) > 3 else ""), "are" if many else "is", "them" if many else "it"),
+                  file=sys.stderr)
         if not results:
             print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
                   "library's contracts through a program that is proved.", file=sys.stderr)
@@ -9718,9 +9747,12 @@ class JsonReport:
         self.ids += 1
         self.errors += 1
 
-    def finish(self, verdict, exit_status, message=None):
-        self.emit({"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
-                   "goals": self.goals, "errors": self.errors, "message": message})
+    def finish(self, verdict, exit_status, message=None, assumed=None):
+        line = {"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
+                "goals": self.goals, "errors": self.errors, "message": message}
+        if assumed:  # `proved` is up to these: their contracts are axioms (see `status`)
+            line["assumed"] = assumed
+        self.emit(line)
 
 
 # --- broken by: the values that a refused goal shows, in the user's names ------------------------
@@ -10378,13 +10410,23 @@ def _bb_annotate(text, by):
     return "\n".join(out)
 
 
-def _prove_json_end(job, wants_json, verdict, exit_status, message=None):
+def _foreign_assumed(project, args):
+    """The names of the foreign functions that a proof of PROJECT takes on trust (what `status` lists as
+    `assumed, not proved`), or [] when none, or when they cannot be read."""
+    try:
+        report = status_report(project, target_dir(project, args), compiler=getattr(args, "compiler", None))
+        return [a["name"] for a in report["assumptions"]]
+    except (OSError, ValueError, KeyError, IndexError, SystemExit):
+        return []
+
+
+def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None):
     """The last line of `--message-format json`, whatever way `prove` ended. A command that stopped before
     its steps (no proof kit, a bad setting) has no job to count with, and still says how it ended."""
     if not wants_json:
         return
     report = job.json if job is not None and job.json is not None else JsonReport(None, str)
-    report.finish(verdict, exit_status, message)
+    report.finish(verdict, exit_status, message, assumed)
 
 
 def cmd_prove(args):
@@ -10425,8 +10467,8 @@ def cmd_prove(args):
     finally:
         if job is not None and job.lock is not None:
             job.lock.close()  # the lock is only for the steps
-    _prove_json_end(job, wants_json, "proved", 0)
-    job.finish(order, results)
+    job.finish(order, results)  # first: it finds out what the proof takes on trust
+    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)
 
 
 def exit_text(code):
@@ -10694,7 +10736,7 @@ def _kill_tree(proc):
     if proc.poll() is not None:
         return
     if os.name == "nt":  # the system this runs on, not the compiler's target
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     else:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
@@ -10998,7 +11040,7 @@ class Watch:
             summary = report["summary"]
             held = summary["proved"] + summary["proved-up-to"]
             if held and not summary["unproved"]:
-                proof = {"state": "proved", "functions": held}
+                proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}
                 kept = now
             else:
                 why = next((c["why"] for c in report["crates"] if c["state"] not in ("proved", "proved-up-to")), "")
@@ -11052,10 +11094,25 @@ class Watch:
                 if entry.get("reason") == "prove-finished":
                     verdict = entry.get("verdict")
         if verdict == "proved":
-            self.proof = {"state": "proved", "functions": None, "seconds": phase.seconds}
+            self.proof = {"state": "proved", "functions": None, "up_to": 0, "seconds": phase.seconds}
             self.proved_hashes = getattr(phase, "hashes", None)
+            threading.Thread(target=self._count_proved, args=(self.scan_id, self.result.project), daemon=True).start()
         else:
             self.proof = {"state": "refused", "goals": goals, "errors": errors, "verdict": verdict or "failed"}
+
+    def _count_proved(self, scan_id, project):
+        """After this watch's own proof: how many functions it covers and how many only up to assumptions, from the
+        files, so that the line says what `status` says."""
+        try:
+            summary = status_report(project, target_dir(project, self.args),
+                                    compiler=getattr(self.args, "compiler", None))["summary"]
+        except (OSError, ValueError, KeyError, IndexError, SystemExit):
+            return
+        held = summary["proved"] + summary["proved-up-to"]
+        with self.lock:
+            if scan_id == self.scan_id and self.proof.get("state") == "proved" and held and not summary["unproved"]:
+                self.proof.update(functions=held, up_to=summary["proved-up-to"])
+                self.dirty = True
 
     def _hashes_for_proof(self, phase, project):
         try:
@@ -11152,6 +11209,8 @@ class Watch:
             return "proof  proving...  (a new save stops it)"
         if state == "proved":
             count = "%d functions" % s["functions"] if s.get("functions") else "the package"
+            if s.get("up_to"):  # the words of `status`
+                count += ", %d of them proved up to assumptions (foreign functions: `cargo rattle status`)" % s["up_to"]
             return p("good", "proof  PROVED") + "  %s%s" % (count, "  %.1f s" % s["seconds"] if s.get("seconds") else "")
         if state == "refused":
             return p("bad", "proof  NOT PROVED") + "  `cargo rattle prove` said %s (%d goals, %d errors); run it to read them" % (
@@ -11761,21 +11820,28 @@ def _doctor_check_stdlib(compiler):
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
-def _doctor_check_prove_kit(compiler):
+def _doctor_check_prove_kit(compiler, quick=False):
     """The proof kit (prove/KIT.json) beside the compiler, read as `prove` reads it: every file
-    there, with its size and hash, and the kit made for this very compiler."""
+    there, with its size and hash, and the kit made for this very compiler. `prove` may take a kit by the size and
+    times that an earlier full check sealed (see `_KitSeal`). `doctor` is the place that asks what is in the files
+    now, so it reads and hashes every file (about 2.4 s for the 10,838 files of a package, with 4 processors). Only
+    `--quick` takes the seal, and then it says so, and does not say that the files were read."""
     if IS_WINDOWS:
         return "skip", "Proof kit", "proofs need Linux", _WSL_FIX
     if compiler is None:
         return "skip", "Proof kit", "no compiler", None
     try:
-        kit = Kit.load(compiler)
+        kit = Kit.load(compiler, sealed=quick)
     except SystemExit as e:  # die() has the reason: a file missing, another compiler, a changed file
         return ("error", "Proof kit", str(e).replace("cargo rattle: ", "", 1),
                 "use the cargo-rattle and the rattle of one Linux package from %s" % _INSTALL_URL)
     except OSError as e:
         return "error", "Proof kit", str(e), "unpack the package again from %s" % _INSTALL_URL
-    return "ok", "Proof kit", "%d files, as listed, in %s" % (len(kit.data["files"]), kit.folder), None
+    if kit.by_seal:
+        return ("ok", "Proof kit", "%d files in %s: not read again, their size and times are those of the last full "
+                "check (`cargo rattle doctor` without --quick reads every file)" % (len(kit.data["files"]), kit.folder),
+                None)
+    return "ok", "Proof kit", "%d files, each read and hashed as listed, in %s" % (len(kit.data["files"]), kit.folder), None
 
 
 def _doctor_check_avx2():
@@ -11923,9 +11989,9 @@ def _doctor_check_memory():
 def _stop_tree(proc):
     """Stop `proc` and what it started: a compiler that hangs would otherwise stay in memory."""
     if IS_WINDOWS:
-        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
         try:
-            subprocess.run([taskkill, "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+            subprocess.run([system_program("taskkill.exe"), "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                           timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             pass
     else:
@@ -12024,7 +12090,7 @@ def _run_doctor_checks(quick=False):
     results.append(_doctor_check_compiler(compiler, compiler_error))
     results.append(_doctor_check_compiler_runs(compiler))
     results.append(_doctor_check_stdlib(compiler))
-    results.append(_doctor_check_prove_kit(compiler))
+    results.append(_doctor_check_prove_kit(compiler, quick))
     results.append(_doctor_check_memory())
     results.append(_doctor_check_avx2())
     results.append(_doctor_check_c_compiler())

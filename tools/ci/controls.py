@@ -1123,11 +1123,19 @@ CONTROLS = [
     # A job gets a permission beyond reading the repository.
     (".github/workflows/prove-package.yml", "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      actions: read\n",
      "test_prove_package_workflow", "test_it_starts_with_no_permission_and_each_job_reads_the_repository_only"),
+    # --- stack/cargo-rattle: what a verdict says, and the programs that are started by their full path
+    ("stack/cargo-rattle/cargo-rattle", 'subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
+     'subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
+     'test_windows_programs', 'test_both_places_that_end_a_tree_use_it'),
+    ("stack/cargo-rattle/cargo-rattle", '        kit = Kit.load(compiler, sealed=quick)\n    except SystemExit as e:  # die() has the reason', '        kit = Kit.load(compiler)\n    except SystemExit as e:  # die() has the reason',
+     'test_prove_floor', 'test_doctor_reads_every_file_and_does_not_trust_the_seal'),
+    ("stack/cargo-rattle/cargo-rattle", 'proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}', 'proof = {"state": "proved", "functions": held}',
+     'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
+    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)', '_prove_json_end(job, wants_json, "proved", 0)',
+     'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
-
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
 
 
 

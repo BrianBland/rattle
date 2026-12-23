@@ -71,7 +71,7 @@ When `holds` is `true` the values are no run of the program: the facts lack some
 `verdict` is `"proved"`, `"refused"` (a step failed: goals or errors came before), `"timed_out"` (a step ran for
 more than an hour) or `"failed"` (`prove` could not start or was stopped: `message` says why). `exit_status` is
 the status of `cargo rattle prove`. `goals` and `errors` count the lines above. Nothing is proved unless the verdict
-is `"proved"`; a stream that ends with no `prove-finished` line was cut off. `--check-kit` prints no JSON.
+is `"proved"`; a stream that ends with no `prove-finished` line was cut off. When the verdict is `"proved"` and the program declares foreign functions, the line also has `assumed`, the names of those functions: a proof is then "proved up to assumptions", as `status` says, because the contracts of foreign functions are taken on trust. Without foreign functions the key is not there. `--check-kit` prints no JSON.
 
 ## Example
 
