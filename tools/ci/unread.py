@@ -115,6 +115,7 @@ def strings(text):
 EXEMPT = {
     "rattle/bazel/crates.bzl": {'return "//" + name'},
     "rattle/compiler/backend/refinement/model/source/x86_model.bzl": {'deps = ["//" + it for it in _FOLDERS[:index]],'},
+    "rattle/logic/linux/table/model.bzl": {'workspace = rctx.path(Label("//:MODULE.bazel")).realpath.dirname'},
     "rattle/tests/packages/MODULE.bazel": {'crates.from_file(file = "//:Rattle.json")'},
 }
 
