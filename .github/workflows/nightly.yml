@@ -122,6 +122,7 @@ jobs:
   tests:
     name: tests, shard ${{ matrix.index }} of ${{ matrix.of }}
     needs: select
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
@@ -155,6 +156,7 @@ jobs:
   proofs:
     name: proofs, shard ${{ matrix.index }} of ${{ matrix.of }}
     needs: select
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
