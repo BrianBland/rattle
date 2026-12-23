@@ -1,0 +1,25 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bits
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.gcm.crate.needs use ghash-reverse_bits-returns-goal
+from Rattle.gcm.crate.proofs.Bits use S1, S2, S4, inner, reverse_low-digit, reverse_low-lt, swap_digit
+from Rattle.gcm.specs use reverse64
+from native.Bits use eq_of_test_bit-eq_of_lt
+from std.Path use ◌∙◌
+from RattleGenerated.Prelude use ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+
+pub ruleset default_tactic = (auto)
+
+pub ghash-reverse_bits-returns {𝓁} : ghash-reverse_bits-returns-goal {𝓁}
+ghash-reverse_bits-returns known =
+    let r = known.swap_bytes.result in
+    eq_of_test_bit-eq_of_lt 64 r (reverse64 known.args.x) known.swap_bytes.range (reverse_low-lt 64 known.args.x)
+      λ i hi.
+        grind_qf (swap_digit r (S4 (S2 (S1 known.args.x))) i known.swap_bytes.ensures.value.0 hi,
+          inner known.args.x (8 * (7 - i / 8) + i % 8) omega, reverse_low-digit 64 known.args.x i)

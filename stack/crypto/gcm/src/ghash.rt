@@ -1,0 +1,14 @@
+// GHASH of ghash.rs, with the contracts that Rattle proves: `bazel build //:gcm` in stack/crypto checks them against
+// specs/Lib.antt here, which is SP 800-38D. Below this header, the file is the text that ghash.rs has between its marks
+// `BEGIN gcm/src/ghash.rt` and `END gcm/src/ghash.rt`, once the clauses are taken out; ghash.rs's test
+// `proved::text_is_that_of_ghash_rt` checks that. Change both together. Only what has been proved so far is in it.
+
+/// Reverses the order of the 64 bits.
+fn reverse_bits(mut x: u64) -> u64
+    ensures { result ≡ specs.reverse64 x }
+{
+    x = ((x >> 1) & 0x5555_5555_5555_5555) | ((x & 0x5555_5555_5555_5555) << 1);
+    x = ((x >> 2) & 0x3333_3333_3333_3333) | ((x & 0x3333_3333_3333_3333) << 2);
+    x = ((x >> 4) & 0x0f0f_0f0f_0f0f_0f0f) | ((x & 0x0f0f_0f0f_0f0f_0f0f) << 4);
+    x.swap_bytes()
+}

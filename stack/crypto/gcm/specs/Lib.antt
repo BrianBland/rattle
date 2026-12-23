@@ -11,7 +11,7 @@
 -- what is computed, the tests at the end evaluate them on the published examples, and the contracts in src/ say
 -- that the code computes these functions.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from RattleGenerated.Prelude use Option, None, Some
 from native.Bool use eqb, ltb
 from native.List use drop, get_or, length, take
@@ -170,6 +170,16 @@ aes_encrypt key input =
     xor_bytes (shift_rows (sub_bytes (full_rounds words start (rounds_of key - 1)))) (round_key words (rounds_of key))
 
 -- ---- SP 800-38D: GCM
+
+-- The `n` low bits of `x` in the opposite order: bit i of x becomes bit n - 1 - i. A block of GHASH is read this way
+-- (6.3: bit 0 is the left bit), so that the bit of x^i is bit i.
+abbrev pub reverse_low : (n x : ℕ) → ℕ
+reverse_low zero _ = 0
+reverse_low (suc n) x = bit_or (x % 2 * 2 ^ n) (reverse_low n (x / 2))
+
+-- A 64-bit word with its bits in the opposite order.
+abbrev pub reverse64 : ℕ → ℕ
+reverse64 x = reverse_low 64 x
 
 -- 6.3, Algorithm 1: the product of two blocks in GF(2^128) with the polynomial 1 + x + x^2 + x^7 + x^128. Bit 0 is the
 -- left bit of the block, so a block is the number whose big-endian bytes it is and bit i is bit 127 - i of the number.
@@ -340,6 +350,12 @@ pub gcm-3-ghash :
   ≡ be_bytes 16 0x7f1b32b81b820d02614f8895ac1d4eac
 gcm-3-ghash = refl
 
+pub gcm-4-ghash :
+  ghash (be_bytes 16 0xb83b533708bf535d0aa6e52980d53b78) (be_bytes 20 0xfeedfacedeadbeeffeedfacedeadbeefabaddad2)
+    (be_bytes 60 0x42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091)
+  ≡ be_bytes 16 0x698e57f70e6ecc7fd9463b7260a9ae5f
+gcm-4-ghash = refl
+
 -- Case 1: no data, the tag is the encryption of J0.
 pub gcm-1 : gcm_seal (be_bytes 16 0x0) (be_bytes 12 0x0) [] [] ≡ be_bytes 16 0x58e2fccefa7e3061367f1d57a4e7455a
 gcm-1 = refl
@@ -410,3 +426,12 @@ gcm-4-open-bad-text = refl
 
 pub gcm-open-short : gcm_open (be_bytes 16 0x0) (be_bytes 12 0x0) [] (be_bytes 15 0x0) ≡ None
 gcm-open-short = refl
+
+pub reverse64-0 : reverse64 0 ≡ 0
+reverse64-0 = refl
+
+pub reverse64-1 : reverse64 1 ≡ 0x8000000000000000
+reverse64-1 = refl
+
+pub reverse64-2 : reverse64 0x0123456789abcdef ≡ 0xf7b3d591e6a2c480
+reverse64-2 = refl

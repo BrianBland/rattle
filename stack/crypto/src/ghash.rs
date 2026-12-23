@@ -22,6 +22,7 @@
 //! Every step is a multiplication, shift, AND or XOR, so the time does not depend on the data. Not
 //! proved, not measured for timing, no outside review.
 
+// BEGIN gcm/src/ghash.rt, without its clauses. The test `proved::text_is_that_of_ghash_rt` checks it.
 /// Reverses the order of the 64 bits.
 fn reverse_bits(mut x: u64) -> u64 {
     x = ((x >> 1) & 0x5555_5555_5555_5555) | ((x & 0x5555_5555_5555_5555) << 1);
@@ -29,6 +30,7 @@ fn reverse_bits(mut x: u64) -> u64 {
     x = ((x >> 4) & 0x0f0f_0f0f_0f0f_0f0f) | ((x & 0x0f0f_0f0f_0f0f_0f0f) << 4);
     x.swap_bytes()
 }
+// END gcm/src/ghash.rt
 
 /// The low 64 bits of the carry-less product of `x` and `y`.
 fn clmul_low(x: u64, y: u64) -> u64 {
@@ -288,5 +290,13 @@ mod tests {
             }
             assert_eq!(got, y, "aad {alen} text {tlen}");
         }
+    }
+}
+
+#[cfg(test)]
+mod proved {
+    #[test]
+    fn text_is_that_of_ghash_rt() {
+        crate::proved::same_text(include_str!("ghash.rs"), include_str!("../gcm/src/ghash.rt"), "gcm/src/ghash.rt");
     }
 }

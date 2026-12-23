@@ -443,7 +443,7 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
 - **AES-GCM** has its specification in `gcm/specs/Lib.antt`, FIPS 197 and SP 800-38D, which computes the published examples (`bazel build //:gcm`). No code is proved against it yet, and nothing here is proved about constant time.
-- **TLS and the rest** of `crypto` are not proved.
+- **What has no crate with a `BUILD.bazel` of its own** (AES, GHASH, X25519, RSA, the curves, SHA-1) is not proved. The TLS 1.3 key schedule and record layer are, in the next section.
 
 ## The TLS 1.3 key schedule is proved
 
