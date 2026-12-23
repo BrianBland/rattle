@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """unread.py: a file in a folder with no BUILD file reaches no target, unless the root BUILD file names it."""
+import random
 import subprocess
 import sys
 import tempfile
@@ -247,6 +248,18 @@ class RealTree(unittest.TestCase):
 
 
 
+    def test_the_strings_of_the_tree_are_complete_so_that_the_change_is_worth_it(self):
+        """With the rule that any label put together makes every file read, the tree itself must still leave files unread:
+        the labels of its BUILD and .bzl files are all plain, or one of the sites in U.EXEMPT. A new site that joins a label
+        fails here, and the change that adds it has to be read for what it does."""
+        if not (ROOT / "rattle/MODULE.bazel").exists():
+            self.skipTest("no rattle/")
+        labels = U.Labels(ROOT)
+        self.assertFalse(labels("some/folder/that/is/not/named.txt"), "a string of the tree is put together out of a label of the root package")
+        for site in U.EXEMPT:
+            self.assertTrue((ROOT / site).exists(), site)
+
+
 class MiddleLinks(unittest.TestCase):
     """A link that another link's path goes through: retargeting it changes what the first link reads."""
     BUILD = {"rattle/BUILD.bazel": ROOT_BUILD, "rattle/pkg/BUILD.bazel": "", "rattle/v1/f": "1", "rattle/v2/f": "2"}
@@ -391,6 +404,88 @@ class OtherWays(unittest.TestCase):
         for f in ("rattle/.bazelignore", "rattle/user.bazelrc", "x/rules.bzl", "rattle/a/BUILD", "rattle/MODULE.bazel.lock"):
             self.assertTrue(U.BAZEL_FILE.search(f), f)
         self.assertFalse(U.BAZEL_FILE.search("rattle/benchmarks/build.py"))
+
+
+class Joined(OtherWays):
+    """A label of the root package that is put together out of pieces. A file may be called unread only when every string of the BUILD
+    and .bzl files that could name it is a complete literal, given to a call or an attribute that takes labels; any other string that
+    is, or may become, a label of the root package makes every file read."""
+
+    SPELLINGS = (
+        '"//:bench/" + n', '"//:bench/%s" % n', '"//:%s" % n', '"//:{}".format(n)', '"//:ben" + n', '"@rattle//:bench/" + n',
+        '"//:" + n', '"//" + ":bench/" + n', '"".join(["//:", n])', '"//:bench/%s" % (n,)', '("//:bench/" + n)', '"//:bench/".join([n])',
+        '"//:bench/{}/x".format(n)', '("//:bench/%s") % n', '("//:{}").format(n)', '("//:ben") + n', '(("//:ben" )) + n', 'Label("//:ben") + n', 'Label("//:ben")[0:] + n', '"//:bench/" . format(n)', '"//:bench/"\n+ n', '"//:bench/" # a word\n+ n', '"//:bench/"[:] + n',
+    )
+
+    def test_a_label_put_together_in_a_build_file_makes_every_file_read(self):
+        for spelling in self.SPELLINGS:
+            text = f"n = 'x'\nfilegroup(name = 't', srcs = [{spelling}])\n"
+            self.assertTrue(self.labels({"rattle/pkg/BUILD.bazel": text})("benchmarks/rust/x.py"), spelling)
+
+    def test_a_label_put_together_in_a_bzl_file_makes_every_file_read(self):
+        for spelling in self.SPELLINGS:
+            text = f"def m(n):\n    native.filegroup(name = 't', srcs = [{spelling}])\n"
+            self.assertTrue(self.labels({"rattle/bazel/m.bzl": text})("benchmarks/rust/x.py"), spelling)
+            text = f"def m(n):\n    return {spelling}\n"
+            self.assertTrue(self.labels({"rattle/bazel/m.bzl": text})("benchmarks/rust/x.py"), spelling)
+
+    def test_a_literal_that_is_assigned_or_given_to_a_call_that_is_not_listed_is_in_doubt(self):
+        for text in ('prefix = "//:ben"\n', 'def f():\n    return "//:bench"\n', 'x = helper("//:bench/x.py")\n', 'x = {"k": "//:bench"}\n',
+                     'X = ["//:bench/x.py"]\n', 'f(a = g("@rattle//:bench/x.py"))\n'):
+            self.assertTrue(self.labels({"rattle/bazel/m.bzl": text})("anything/at/all.txt"), text)
+
+    def test_a_literal_given_plainly_reads_its_own_file_only(self):
+        for text in ('filegroup(name = "t", srcs = ["//:bench/x.py", "@rattle//:bench/y.py"])\n', 'f(default = Label("//:bench/x.py"))\n',
+                     'cc_library(name = "l", data = select({"//cond:a": ["//:bench/x.py"], "//conditions:default": []}))\n',
+                     'x = attr.label(default = "//:bench/x.py")\n'):
+            labels = self.labels({"rattle/bazel/m.bzl": text})
+            self.assertTrue(labels("bench/x.py"), text)
+            self.assertFalse(labels("bench/z.py"), text)
+
+    def test_a_joined_string_that_cannot_become_a_label_of_the_root_package_does_not_matter(self):
+        text = ('a = "//library/" + n\nb = "%s/%s" % (n, m)\nc = "/".join(x)\nd = "@other//:" + n\n'
+                'e = "".join(x)\nf = "cp %s $@" % n\ng = "//library/" + pkg\n')
+        self.assertFalse(self.labels({"rattle/bazel/m.bzl": text})("bench/x.py"))
+
+    def test_the_sites_of_the_tree_that_were_read_are_not_in_doubt_and_a_new_one_is(self):
+        site = 'def _dep(name):\n    return "//" + name\n'
+        self.assertFalse(self.labels({"rattle/bazel/crates.bzl": site})("bench/x.py"))
+        self.assertTrue(self.labels({"rattle/bazel/other.bzl": site})("bench/x.py"))
+        self.assertTrue(self.labels({"rattle/bazel/crates.bzl": site + 'def _x(name):\n    return "//" + name + ":x"\n'})("bench/x.py"), "a second site in the file")
+
+    def test_what_a_random_spelling_reads_is_never_called_unread(self):
+        rng = random.Random(363)
+        label = "//:bench/rust/x.py"
+        for case in range(200):
+            cuts = sorted(rng.sample(range(2, len(label)), rng.randint(0, 3)))
+            pieces = [label[a:b] for a, b in zip([0] + cuts, cuts + [len(label)])]
+            names, lines, parts = {}, [], []
+            for k, piece in enumerate(pieces):
+                if rng.random() < 0.5:
+                    names[f"v{k}"] = piece
+                    lines.append(f'v{k} = "{piece}"')
+                    parts.append(f"v{k}")
+                else:
+                    parts.append(f'"{piece}"')
+            how = rng.choice(("+", "%", "format", "join", "paren"))
+            if how == "+":
+                expr = " + ".join(parts)
+            elif how == "%":
+                expr = '"' + "%s" * len(parts) + '" % (' + ", ".join(parts) + ",)"
+            elif how == "format":
+                expr = '"' + "{}" * len(parts) + '".format(' + ", ".join(parts) + ")"
+            elif how == "join":
+                expr = '"".join([' + ", ".join(parts) + "])"
+            else:
+                expr = "(" + " + ".join(parts) + ")"
+            scope = {}
+            exec("\n".join(f"{n} = {v!r}" for n, v in names.items()), scope)
+            really = eval(expr, scope)
+            self.assertEqual(really, label, (case, expr))
+            body = "\n".join(lines) + f"\nfilegroup(name = 't', srcs = [{expr}])\n"
+            for path in ("rattle/pkg/BUILD.bazel", "rattle/bazel/m.bzl"):
+                text = body if path.endswith("BUILD.bazel") else "\n".join(lines) + f"\ndef m():\n    native.filegroup(name = 't', srcs = [{expr}])\n"
+                self.assertTrue(self.labels({path: text})(really.partition("//:")[2]), (path, text))
 
 
 if __name__ == "__main__":

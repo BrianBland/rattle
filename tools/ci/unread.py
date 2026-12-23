@@ -37,6 +37,128 @@ DOUBT = re.compile(r"[+%]|\b(?:load|def|lambda|for|select|subpackages|native|exe
 GLOB_ARGUMENT = re.compile(r"(?:\s|,|\[|\]|=|S|True|False|include|exclude|allow_empty)*")
 
 
+# What a string of a BUILD or .bzl file may be and still be judged by its own letters: a complete literal that is only given, as an
+# argument of a call, or of an attribute, that takes labels. A literal that is followed by `+`, `%`, `.` or `[` (also behind closing
+# brackets), is assigned to a name, is returned, or is handed to a call that is not listed, may be put together
+# with other text on its way to a label: then no file of the root package can be called unread. (A literal behind a `+` ends the label,
+# so what it names is what it says.)
+LABEL_CALLS = {"Label", "label", "label_list", "select", "glob", "exports_files", "filegroup", "alias"}
+LABEL_ATTRS = {"srcs", "data", "deps", "tools", "default", "build_setting_default", "actual", "visibility", "compile_data", "resources",
+               "outs", "src", "exports", "extra_srcs", "runtime_deps", "hdrs", "textual_hdrs", "proc_macro_deps", "env", "args"}
+# A label of the root package: `//:x`, `@rattle//:x`, `@@//:x`, and the pieces that may be completed to one: `//`, `@rattle`, `@ra`.
+# `//lib/` is a piece of a label of another package, and a lone `/` joins paths everywhere.
+LABEL_PIECE = re.compile(r"(?:@@?(?P<repo>[\w.~+-]*))?(?://:.*|//?|)")
+
+
+def strings(text):
+    """Every string of a BUILD or .bzl file as (value, joined, known, line), or None when the text cannot be read. `joined`: the string
+    is put together with other text, or formatted. `known`: it stands as an argument of a call or attribute that takes labels.
+    `line`: the line it is on, without its blanks."""
+    out, i, n = [], 0, len(text)
+    frames = []                    # [bracket, callee, keyword] of every bracket that is open
+    word, last = "", ""            # the last name; the last character that is not blank or comment ("a" for a name)
+    while i < n:
+        c = text[i]
+        if c == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c.isspace():
+            i += 1
+        elif c in "\"'":
+            q = c * 3 if text.startswith(c * 3, i) else c
+            j = i + len(q)
+            while j < n and not text.startswith(q, j):
+                if text[j] == "\n" and len(q) == 1:
+                    return None
+                j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                return None
+            value, begin, i = text[i + len(q):j], i, j + len(q)
+            k = i
+            while k < n and (text[k].isspace() or text[k] in "#)"):
+                if text[k] == "#":
+                    k = text.find("\n", k)
+                    if k < 0:
+                        k = n
+                else:
+                    k += 1
+            after = text[k] if k < n else ""
+            call = next((f for f in reversed(frames) if f[0] == "("), None)
+            known = call is not None and (call[1] in LABEL_CALLS or call[2] in LABEL_ATTRS)
+            joined = after in ("+", "%", ".", "[", "*")
+            line = text[text.rfind("\n", 0, begin) + 1:(text.find("\n", i) if text.find("\n", i) >= 0 else n)].strip()
+            out.append((value, joined, known, line))
+            last, word = '"', ""
+        elif c.isalnum() or c == "_":
+            j = i
+            while j < n and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            word, last, i = text[i:j], "a", j
+        else:
+            if c in "([{":
+                frames.append([c, word if c == "(" and last == "a" else None, None])
+            elif c in ")]}":
+                if frames:
+                    frames.pop()
+            elif c == "," and frames:
+                frames[-1][2] = None
+            elif c == "=" and last == "a" and frames and text[i + 1:i + 2] != "=":
+                frames[-1][2] = word
+            last, word = c, ""
+            i += 1
+    return out
+
+
+# The places in the tree that put a string together or give one to a call that is not listed, and that were read: each of them
+# builds the label of another package (`//` and the name of a crate or folder, which is a package) or names the one file that its tag
+# reads. A new one is in doubt. Changing the file is itself a change of a file that Bazel loads, which reads everything.
+EXEMPT = {
+    "rattle/bazel/crates.bzl": {'return "//" + name'},
+    "rattle/compiler/backend/refinement/model/source/x86_model.bzl": {'deps = ["//" + it for it in _FOLDERS[:index]],'},
+    "rattle/tests/packages/MODULE.bazel": {'crates.from_file(file = "//:Rattle.json")'},
+}
+
+
+def _checked(text, path):
+    """The strings of the text that are not exempt, as `strings` gives them; an exempt string that only names a file is
+    given as plain, so that it is read as such. None when the text cannot be read."""
+    found = strings(text)
+    if found is None:
+        return None
+    out = []
+    for value, joined, known, line in found:
+        if line in EXEMPT.get(path, ()):
+            if "//:" in value:
+                out.append((value, False, True, line))
+            continue
+        out.append((value, joined, known, line))
+    return out
+
+
+def piece(value):
+    """True when the string is, or may be completed to, a label of the root package: `//:x`, `@rattle//:x`, `//`, `@rattle`, `@ra`."""
+    m = LABEL_PIECE.fullmatch(value)
+    return bool(m) and value not in ("", "/") and "rattle".startswith(m.group("repo") or "")
+
+
+def in_doubt(text, path=""):
+    """True when a string of this BUILD or .bzl file may be put together into a label of the root package: a string that is
+    put together or formatted and looks like a piece of a label, or a literal label of the root package that is not
+    plainly given (assigned to a name, returned, or handed to a call that is not listed)."""
+    found = _checked(text, path)
+    if found is None:
+        return True
+    for value, joined, known, _ in found:
+        if (joined or not known) and piece(value):
+            return True
+    return False
+
+
+def plain_labels(text, path=""):
+    """The names that the plain labels of the root package in this text read: `//:x` and `@rattle//:x` stand for `x`."""
+    return [v.partition("//:")[2] for v, joined, known, _ in _checked(text, path) or () if not joined and known and "//:" in v]
+
+
 def _pattern(text):
     """A Bazel glob pattern as a regular expression: `*` stays inside a folder, `**` is whole folders."""
     out, i = "", 0
@@ -138,8 +260,8 @@ class Labels:
     def __init__(self, folder):
         self.folder, self.names = folder, None
 
-    def _grep(self, pattern, *globs):
-        done = subprocess.run(["git", "grep", "--no-index", "-o", "-E", pattern, "--", *globs], cwd=self.folder, capture_output=True,
+    def _grep(self, pattern, *globs, flags=("-o",)):
+        done = subprocess.run(["git", "grep", "--no-index", *flags, "-E", pattern, "--", *globs], cwd=self.folder, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=120)
         if done.returncode > 1:
             raise OSError("git grep failed")
@@ -147,11 +269,18 @@ class Labels:
 
     def _load(self):
         names = set()
-        for line in self._grep("//:[^\"']*", "*.bazel", "*.bzl", "BUILD", "*/BUILD"):
-            label = line.partition(":")[2][3:]       # after "file:" and "//:"
-            if not label.strip():
-                return False                       # `"//:" + name`: any file may be meant
-            names.add(label.strip().lower())
+        files = {}
+        for line in self._grep("^", "*.bazel", "*.bzl", "BUILD", "*/BUILD", flags=("-n",)):
+            path, _, rest = line.partition(":")
+            files.setdefault(path, []).append(rest.partition(":")[2])
+        for path, lines in files.items():
+            text = "\n".join(lines) + "\n"
+            if in_doubt(text, path):
+                return False                       # `"//:" + name`, `"//:%s" % name`, `x = "//:ben"`: any file may be meant
+            for label in plain_labels(text, path):
+                if not label.strip():
+                    return False
+                names.add(label.strip().rstrip("/").lower())
         # A repository rule or module extension reads files with a path that is not a label, and nothing says which: when one
         # writes a path that goes up (`../x`), any file may be meant.
         rules = {line.partition(":")[0] for line in self._grep("repository_rule\\(|module_extension\\(", "*.bzl")}
