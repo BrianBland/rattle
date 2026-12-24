@@ -161,7 +161,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::ops::add` | all |
 | `core::ops::assign` | all |
 | `core::ops::bits` | all |
-| `core::ops::bounds` | some |
+| `core::ops::bounds` | all |
 | `core::ops::div` | all |
 | `core::ops::flow` | all |
 | `core::ops::index` | some |
@@ -231,7 +231,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::slice::sort::order` | all |
 | `core::slice::sort::stable` | some |
 | `core::slice::sortedness` | all |
-| `core::slice::split` | some |
+| `core::slice::split` | all |
 | `core::slice::split_mut` | all |
 | `core::slice::trimming` | all |
 | `core::slice::views` | all |
@@ -242,10 +242,10 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::str::edges` | some |
 | `core::str::encodings` | all |
 | `core::str::index` | all |
-| `core::str::parse` | some |
+| `core::str::parse` | all |
 | `core::str::parse::radix` | all |
 | `core::str::parse::radix::wide` | all |
-| `core::str::parse_float` | none |
+| `core::str::parse_float` | all |
 | `core::str::parts` | all |
 | `core::str::parts::reverse` | all |
 | `core::str::pattern` | all |
@@ -273,7 +273,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::any` | none |
 | `std::ascii` | all |
 | `std::backtrace` | none |
-| `std::borrow` | some |
+| `std::borrow` | all |
 | `std::borrow::cow` | some |
 | `std::boxed` | some |
 | `std::collections::binary_heap` | some |
@@ -412,7 +412,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::process::child` | none |
 | `std::process::command` | none |
 | `std::process::launch` | none |
-| `std::process::status` | none |
+| `std::process::status` | some |
 | `std::rc` | all |
 | `std::rc::object::counts::unproved` | none |
 | `std::rc::raw` | all |
@@ -431,7 +431,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::string::capacity` | all |
 | `std::string::decoding` | some |
 | `std::string::drain` | some |
-| `std::string::editing` | some |
+| `std::string::editing` | all |
 | `std::string::extending` | all |
 | `std::string::from_str` | all |
 | `std::string::lossy` | all |

@@ -123,7 +123,6 @@ core::iter::collect::<(L, R) as Extend<(A, B)>>::extend: self
 core::iter::collect::FromIterator::from_iter: result
 core::iter::iterator::DynIterator::next: result
 core::iter::iterator::DynIterator::size_hint: result
-core::iter::iterator::Iterator::size_hint: result
 core::iter::parts::array_windows: result
 core::iter::parts::bytes: result
 core::iter::parts::chunks_exact: result
@@ -178,7 +177,6 @@ core::object::tail::field_from: result
 core::object::tail::size_from: result
 core::object::tail::value_from: result
 core::object::unproved::address_of_hidden: result
-core::ops::bounds::<Bound<T>>::map: result
 core::ops::index::DerefUnsizedMut::deref_mut: result, self
 core::option::deref::to_targets!::<$outer as $crate::option::ToTarget>::to_target: result
 core::panicking::Location::text: result
@@ -205,13 +203,7 @@ core::slice::places::<MutSlice<'a, T>>::as_mut_ptr_range: result
 core::slice::places::<RefSlice<'a, T>>::as_ptr_range: result
 core::slice::slots::clones_in_bulk: result
 core::slice::sort::stable::sort_stably: spare
-core::slice::split::<ChunkBy<'a, T, P> as Clone>::clone: result
-core::slice::split::<Split<'a, T, P> as Clone>::clone: result
-core::slice::split::<SplitInclusive<'a, T, P> as Clone>::clone: result
-core::slice::split::<SplitN<'a, T, P> as Clone>::clone: result
 core::str::edges::<RefStr<'a>>::as_ptr: result
-core::str::parse::ParseIntError::kind: result
-core::str::parse_float::ParseFloatError::kind: result
 core::sync::atomic::plain::operations!::<Atomic<$T>>::get_mut: result, self
 core::sync::atomic::plain::operations!::<Atomic<$T>>::swap: result
 core::sync::atomic::plain::sums!::<Atomic<$T>>::fetch_add: result
@@ -252,8 +244,6 @@ std::backtrace::Backtrace::capture: result
 std::backtrace::Backtrace::disabled: result
 std::backtrace::Backtrace::force_capture: result
 std::backtrace::Backtrace::status: result
-std::borrow::ToOwned::clone_into: target
-std::borrow::ToOwned::to_owned: result
 std::borrow::cow::<BoxSlice<T> as From<CowSlice<'a, T>>>::from: result
 std::borrow::cow::<Cow<R, O> as Debug>::fmt: result, f
 std::borrow::cow::<String as Extend<CowStr<'a>>>::extend: self
@@ -362,21 +352,14 @@ std::ffi::c_string::<FromVecWithNulError as Debug>::fmt: result, f
 std::ffi::c_string::<IntoStringError as Debug>::fmt: result, f
 std::ffi::c_string::<RefCStr<'_> as Debug>::fmt: result, f
 std::ffi::c_string::<RefCStr<'a>>::as_ptr: result
-std::ffi::c_string::<RefCStr<'a>>::to_str: result
-std::ffi::c_string::<RefCStr<'a>>::to_string_lossy: result
 std::ffi::c_string::<RefCStr<'b> as DerefUnsized<'a>>::deref: result
 std::ffi::c_string::<crate::io::Error as From<NulError>>::from: result
-std::ffi::c_string::CString::into_string: result
-std::ffi::c_string::IntoStringError::into_cstring: result
-std::ffi::c_string::IntoStringError::utf8_error: result
 std::ffi::os_string::<Display<'_> as Debug>::fmt: result, f
 std::ffi::os_string::<OsString as Debug>::fmt: result, f
 std::ffi::os_string::<OsString as DerefUnsized<'a>>::deref: result
 std::ffi::os_string::<RefOsStr<'_> as Debug>::fmt: result, f
 std::ffi::os_string::<RefOsStr<'a>>::display: result
-std::ffi::os_string::<RefOsStr<'a>>::to_string_lossy: result
 std::ffi::os_string::<RefOsStr<'b> as DerefUnsized<'a>>::deref: result
-std::ffi::os_string::OsString::capacity: result
 std::fmt::<&mut[T] as Debug>::fmt: result, f
 std::fmt::<BorrowError as Debug>::fmt: result, f
 std::fmt::<BorrowMutError as Debug>::fmt: result, f
@@ -930,8 +913,6 @@ std::process::launch::Command::spawn: result, self
 std::process::launch::Command::status: result, self
 std::process::status::<ExitStatus as Debug>::fmt: result, f
 std::process::status::<ExitStatus as Default>::default: result
-std::process::status::ExitStatus::code: result
-std::process::status::ExitStatus::success: result
 std::rc::object::counts::unproved::downcast!::<Rc<dyn Any + $bound + 'b>>::downcast: result
 std::rc::weak::<Rc<T>>::as_ptr: result
 std::rc::weak::<Rc<T>>::downgrade: result
@@ -976,9 +957,7 @@ std::string::byte_order::String::from_utf16le: result
 std::string::byte_order::String::from_utf16le_lossy: result
 std::string::decoding::String::from_utf16: result
 std::string::decoding::String::from_utf16_lossy: result
-std::string::decoding::String::from_utf8_lossy: result
 std::string::drain::<Drain<'_> as Debug>::fmt: result, f
-std::string::editing::String::capacity: result
 std::string::unproved::String::as_mut_vec: result, self
 std::sync::arc::object::counts::unproved::downcast!::<Arc<dyn Any + $bound + 'b>>::downcast: result
 std::sync::arc::object::forms::counted_pointers!::<$strong<D, $cell>>::downgrade: result
