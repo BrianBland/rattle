@@ -104,6 +104,7 @@ Nothing is written when any of these holds:
 - Sheets that name each other in a circle, a sheet that names itself included (`Circle`): no order of hashing exists.
 - A name that needs escaping in a URL (`BadPath`: anything but letters, digits and `-._~`), and a folder reached through a link (`LinkedFolder`), which could lead in a circle.
 - An output folder that is the source folder, or inside it, or holds it (`Overlap`).
+- A link on the way to the output folder, inside the folder that holds the source or the one you are in (`Write`): the files would go where it leads. Name that folder itself if you mean it.
 - With `image_widths`, a PNG or JPEG that is damaged (`Image`), and a file whose name a copy would take (`Clash`: `photo.480w.jpg` beside `photo.jpg` when 480 is asked for).
 
 Names that start with a dot, and everything below them, are left out: `.git` and `.env` are not assets.

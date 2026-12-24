@@ -222,6 +222,64 @@ fn make_folder_link(target: &Path, link: &Path) {
     }
 }
 
+/// A link at `link` that leads to `to`. On Windows a folder's is a junction, which needs no right, and there is
+/// none to a file.
+fn link(to: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(to, link).is_ok();
+    #[cfg(windows)]
+    return to.is_dir() && std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([link, to]).output().unwrap().status.success();
+}
+
+#[test]
+fn nothing_is_written_through_a_link_that_came_with_the_project() {
+    let (source, output) = site("links", &[("app.js", "export {}"), ("a/b.png", "x")]);
+    let root = source.parent().unwrap();
+    let mine = root.join("mine");
+    fs::create_dir(&mine).unwrap();
+    fs::write(mine.join("keep"), "mine").unwrap();
+    let kept = || {
+        assert_eq!(fs::read_to_string(mine.join("keep")).unwrap(), "mine");
+        assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
+    };
+    // The output folder, a folder on the way to it, and a folder in it.
+    assert!(link(&mine, &output));
+    for out in [output.clone(), output.join("assets"), output.join("")] {
+        let error = build(&source, &out).unwrap_err();
+        assert!(matches!(&error, AssetError::Write { error, .. } if error.contains("is a link")), "{error:?}");
+        kept();
+    }
+    let output = root.join("dist");
+    fs::create_dir(&output).unwrap();
+    assert!(link(&mine, &output.join("a")));
+    assert!(matches!(build(&source, &output), Err(AssetError::Write { error, .. }) if error.contains("is a link")));
+    kept();
+    // A folder that you name elsewhere is your own choice, a link or not.
+    let project = root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::rename(&source, project.join("src")).unwrap();
+    assert!(link(&mine, &root.join("elsewhere")));
+    build(&project.join("src"), &root.join("elsewhere")).unwrap();
+    assert!(mine.join(MANIFEST).is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_with_the_name_of_a_file_is_replaced_and_never_followed() {
+    let (source, output) = site("link-names", &[("app.js", "export {}")]);
+    let mine = source.with_file_name("mine");
+    fs::write(&mine, "mine").unwrap();
+    fs::create_dir(&output).unwrap();
+    let process = std::process::id();
+    for name in [MANIFEST.to_string(), format!("{MANIFEST}.partial"), format!("{MANIFEST}.{process}-0.partial"), format!("{MANIFEST}.{process}-1.partial")] {
+        assert!(link(&mine, &output.join(name)));
+    }
+    let manifest = build(&source, &output).unwrap();
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+    assert!(fs::symlink_metadata(output.join(MANIFEST)).unwrap().is_file());
+    assert_eq!(Manifest::read(&output.join(MANIFEST)).unwrap(), manifest);
+}
+
 #[test]
 fn the_manifest_is_written_and_read_back() {
     let (source, output) = site("manifest", &[("app.js", "export {}"), ("a/b.png", "x")]);

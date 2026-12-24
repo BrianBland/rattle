@@ -15,7 +15,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use assets::Manifest;
+use assets::{Manifest, place};
 use files::Files;
 use http::response::Response;
 use http::router::Router;
@@ -197,9 +197,10 @@ pub struct Bundled {
 /// A page that names a missing asset stops it before any page is written.
 pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
     let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
-    let dir = fs::canonicalize(dir).map_err(|e| shown(dir, e))?;
+    let named = dir;
+    let dir = fs::canonicalize(named).map_err(|e| shown(named, e))?;
     let out = out.map_or_else(|| dir.join(crate::args::DEFAULT_OUT), Path::to_path_buf);
-    fs::create_dir_all(&out).map_err(|e| shown(&out, e))?;
+    place::no_link(named, &out).and_then(|()| fs::create_dir_all(&out)).map_err(|e| shown(&out, e))?;
     let out = fs::canonicalize(&out).map_err(|e| shown(&out, e))?;
     if dir.starts_with(&out) {
         return Err(format!("{} would write over the app in {}", out.display(), dir.display()));
@@ -230,10 +231,7 @@ pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
         pages.push((name, text));
     }
     for (name, text) in &pages {
-        let path = out.join(name);
-        let beside = out.join(format!("{name}.partial"));
-        fs::write(&beside, text).map_err(|e| shown(&beside, e))?;
-        fs::rename(&beside, &path).map_err(|e| shown(&path, e))?;
+        place::write(&out, Path::new(name), text.as_bytes()).map_err(|e| shown(&out.join(name), e))?;
     }
     Ok(Bundled { out, pages: names, manifest })
 }
@@ -288,7 +286,7 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
             return Err(format!("{} is there and is not {}: move it away first", app.display(), config.id));
         }
     }
-    fs::create_dir_all(ask.out).map_err(|e| shown(ask.out, e))?;
+    place::no_link(beside_config, ask.out).and_then(|()| fs::create_dir_all(ask.out)).map_err(|e| shown(ask.out, e))?;
     let work = Work::new(ask.out)?;
     let new = work.0.join(format!("{}.app", config.name));
     let contents = new.join("Contents");
@@ -374,7 +372,7 @@ pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String>
         collect(&beside_config.join(folder), "", &mut resources)?;
     }
     let made = deb::build(&settings, name, &bytes, icon.as_deref(), &resources)?;
-    fs::create_dir_all(out).map_err(|e| shown(out, e))?;
+    place::no_link(beside_config, out).and_then(|()| fs::create_dir_all(out)).map_err(|e| shown(out, e))?;
     if let Some(folder) = &settings.resources {
         let whole = |path: &Path| fs::canonicalize(path).map_err(|e| shown(path, e));
         let folder = beside_config.join(folder);
@@ -382,12 +380,8 @@ pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String>
             return Err(format!("{} would be packed into the next package: write outside it", folder.display()));
         }
     }
-    let (place, partial) = (out.join(&made.name), out.join(format!("{}.partial", made.name)));
-    let written = fs::write(&partial, &made.bytes).and_then(|()| fs::rename(&partial, &place));
-    if let Err(e) = written {
-        let _ = fs::remove_file(&partial);
-        return Err(shown(&place, e));
-    }
+    let place = out.join(&made.name);
+    place::write(out, Path::new(&made.name), &made.bytes).map_err(|e| shown(&place, e))?;
     Ok(place)
 }
 
