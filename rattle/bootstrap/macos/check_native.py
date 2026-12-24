@@ -305,6 +305,18 @@ def check_foreign_thread(compiler, folder, args):
         print(f'foreign_thread {" ".join(options)} OK', flush=True)
 
 
+def check_c_enums(compiler, folder, args):
+    """C gets and gives an enum with no fields as the integer that it is, by Apple's rules for short ones."""
+    enums = folder / 'libenums.dylib'
+    sp.run(['cc', '-O1', '-dynamiclib', '-install_name', enums, '-o', enums, TESTS / 'c_enums/enums.c'],
+           check=True, timeout=60)
+    binary = build_with_library(compiler, folder, args, 'c_enums', '--image', enums)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'c_enums {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'c_enums {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -343,6 +355,7 @@ def main():
             check_large_frames(compiler, Path(temp), args)
             check_variadic(compiler, Path(temp), args)
             check_foreign_thread(compiler, Path(temp), args)
+            check_c_enums(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

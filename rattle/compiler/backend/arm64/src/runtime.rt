@@ -12,7 +12,7 @@ use crate::linux_runtime::{
 };
 use foreign::Crossing;
 use layout::{Concrete, Types, View};
-use mir::{Format, IntTy, Ty};
+use mir::{Declaration, Format, IntTy, Ty};
 
 pub fn rt_key(id: u64) -> ItemKey {
     ItemKey {
@@ -1889,6 +1889,26 @@ fn scalar_float_format(types: &Types<'_>, c: Concrete) -> Option<bool> {
     }
 }
 
+/// What C takes a value for. That is its type, but an enum with no fields is an integer to C: its tag.
+#[partial]
+fn to_c(types: &mut Types<'_>, c: Concrete) -> Concrete {
+    let tag = match types.view(c) {
+        View::Instance(id) => match types.declaration(id) {
+            Some(Declaration::Type(definition)) => definition.repr.tag,
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(int) = tag
+        && let Ok(whole) = types.layout(c)
+        && let Ok(alone) = types.layout(Concrete::scalar(Ty::Int(int)))
+        && whole.size() == alone.size()
+    {
+        return Concrete::scalar(Ty::Int(int));
+    }
+    c
+}
+
 /// Detect an AAPCS64 Homogeneous Floating-Point Aggregate (1..=4 fields all of `f32` or all of `f64`,
 /// packed without non-float fields or padding). Assumes `types.layout(root)` has already succeeded.
 #[partial]
@@ -2128,6 +2148,7 @@ pub fn emit_foreign_adapter(
         let concrete = env
             .resolve(pty)
             .map_err(|_| String::from("arm64: foreign adapter param resolve failed"))?;
+        let concrete = to_c(types, concrete);
         let layout = types
             .layout(concrete)
             .map_err(|_| String::from("arm64: foreign adapter param layout failed"))?;
@@ -2769,6 +2790,7 @@ pub fn emit_export_trampoline(
         let concrete = env
             .resolve(pty)
             .map_err(|_| String::from("arm64: export trampoline param resolve failed"))?;
+        let concrete = to_c(types, concrete);
         let layout = types
             .layout(concrete)
             .map_err(|_| String::from("arm64: export trampoline param layout failed"))?;
@@ -2952,6 +2974,7 @@ pub fn emit_export_trampoline(
     let ret_concrete = env
         .resolve(header.result)
         .map_err(|_| String::from("arm64: export trampoline result resolve failed"))?;
+    let ret_concrete = to_c(types, ret_concrete);
     let ret_layout = types
         .layout(ret_concrete)
         .map_err(|_| String::from("arm64: export trampoline result layout failed"))?;
