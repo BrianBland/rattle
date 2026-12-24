@@ -48,6 +48,13 @@ The name follows Cargo's rule for extra commands: any program named
 on `PATH` (or link it into `~/.cargo/bin`), then run `cargo rattle add URL`.
 Without Cargo, run `cargo-rattle add URL` directly; both forms do the same.
 
+A package of the compiler has two files in its place: `cargo-rattle` is [`starter.py`](starter.py), and the
+program is `cargo_rattle.py` beside it. Python compiles the file that it is given anew at each start, which is half
+the time of a short command, so the starter keeps the bytecode in `__pycache__` in that folder, and uses it only
+if it was made from these very bytes of the program. Nothing is kept in any other folder. If you can't write there
+(a package that root installed), each start compiles as before; whoever installs it can run
+`cargo-rattle --version` there once, with the Python that will be used.
+
 **On Windows**, `cargo rattle` does not find the script. On Windows, Cargo looks
 on `PATH` (and in `~/.cargo/bin`) for a file named `cargo-rattle.exe`, and only
 for that: a `cargo-rattle.cmd`, `.bat` or `.py`, or the bare script, is not
@@ -74,6 +81,9 @@ one-file program of about 250 KB that starts the script:
 same folder, on `PATH`. A Windows without Python needs one: either install it
 (<https://www.python.org/downloads/>), or unpack the embeddable package of Python 3.11 or later
 into a folder `python` beside `cargo-rattle.exe`, which both files look for first (10 MB).
+To look for a Python takes up to a second, so `cargo-rattle.exe` keeps the one that it found in
+`__pycache__\cargo-rattle.python` beside it, and looks again if `PATH`, the `py.exe` or `python.exe` there, or that
+Python changes. If you want it to look again for another reason, such as a newer Python, delete that file.
 Cargo itself is not needed for `cargo-rattle new hello`, only for `cargo rattle new hello`.
 
 ## Start a program
