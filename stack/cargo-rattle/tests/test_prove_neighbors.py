@@ -9,8 +9,10 @@ Run: python3 -m unittest test_prove_neighbors -v
 
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
-from test_prove import ProveBase
+from test_cargo_rattle import cargo_rattle
+from test_prove import LIBRARY, ProveBase
 
 
 class Neighbors(ProveBase):
@@ -52,6 +54,33 @@ class Neighbors(ProveBase):
     def test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them(self):
         self.proved(["heap"], ["sift"])
         self.same("sift", "interface", ["core", "std", "alloc", "heap"])
+
+
+class OneList(unittest.TestCase):
+    """`prove` and `build` take the neighbors of a crate from one list, and a crate that is added to one side only shows here.
+    The order is not compared: it does not change what the compiler finds (the same interface, codegen interface and MIR)."""
+
+    def prove_sees(self, crate):
+        job = SimpleNamespace(kit=SimpleNamespace(library=LIBRARY), project=SimpleNamespace(crates={}))
+        return cargo_rattle.Prove.direct(job, crate)
+
+    def build_sees(self, crate):
+        job = SimpleNamespace(libraries=lambda: LIBRARY, compiler=SimpleNamespace(windows=False))
+        return cargo_rattle.Build.visible(job, crate)
+
+    def test_the_two_give_the_same_crates_for_every_kind_and_for_deps_that_name_none_some_or_all_of_them(self):
+        for kind in ("lib", "bin"):
+            for deps in ([], ["core"], ["alloc"], ["std"], ["std", "alloc"], ["alloc", "std", "core"],
+                         ["heap"], ["std", "heap"], ["heap", "os", "access", "global"]):
+                with self.subTest(kind=kind, deps=deps):
+                    crate = SimpleNamespace(name="x", kind=kind, deps=deps)
+                    prove, build = self.prove_sees(crate), self.build_sees(crate)
+                    self.assertEqual(len(prove), len(set(prove)))
+                    self.assertEqual(sorted(prove), sorted(build))
+
+    def test_a_library_sees_alloc_and_a_program_does_not_name_it(self):
+        self.assertEqual(sorted(self.prove_sees(SimpleNamespace(name="x", kind="lib", deps=[]))), ["alloc", "core", "std"])
+        self.assertEqual(sorted(self.prove_sees(SimpleNamespace(name="x", kind="bin", deps=[]))), ["core", "std"])
 
 
 if __name__ == "__main__":

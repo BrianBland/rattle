@@ -5850,6 +5850,12 @@ _LINT = re.compile(r"^(warning|error): .* \[([a-z_]+)\]$", re.M)
 _LINTS_MOST = 8 << 20  # the most bytes of one crate's warnings that are read back
 _STD_NEEDED = ("core", "alloc", "std")  # the standard library crates that a library crate sees
 _STD_PROGRAM = ("core", "std")  # and a program
+
+
+def _usual_std(kind):
+    """The standard library crates that a crate of this kind sees without naming them: `build` and `prove` both take
+    them from here, so a crate is proved over the neighbors that it is built with."""
+    return _STD_PROGRAM if kind == "bin" else _STD_NEEDED
 _PROGRAM_SUFFIX = "_main"  # the program of a package that has src/main and src/lib
 _PROVE_TIME_SETTINGS = ("large", "threads", "proof_megabytes")  # also for such a program: they change time only
 _CRATE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
@@ -7053,7 +7059,7 @@ class Build:
     def visible(self, crate):
         """The standard library crates that `crate` may name: its `deps` that are the library's
         and the usual ones (all of them on Windows, as the package's build.cmd gives them)."""
-        usual = _STD_PROGRAM if crate.kind == "bin" else _STD_NEEDED
+        usual = _usual_std(crate.kind)
         wanted = list(self.libraries()) if self.compiler.windows else list(usual)
         wanted += [d for d in crate.deps if d in _DOC_LIBRARIES and d not in wanted]
         return [lib for lib in wanted if lib in self.libraries()]
@@ -10017,8 +10023,11 @@ class Prove:
     def direct(self, crate):
         """The crates that `crate` sees, in order: those that `build` gives every crate of its kind (`visible`), then
         its `deps`. A crate that names fewer would be proved over other neighbors than the ones it is built with."""
-        usual = _STD_PROGRAM if crate.kind == "bin" else ("core", "std", "alloc")  # `std` first: the order of the kit's libraries
-        names = list(usual) + [d for d in crate.deps if d not in usual]
+        usual = _usual_std(crate.kind)
+        # `core` first, then the others that the crate sees, those that need the most first (`std` before `alloc`): the
+        # order that the rules list them in, and the order of a crate that names `std`. It does not change what is found.
+        first = ["core"] + [c for c in reversed(self.kit.library) if c in usual and c != "core"]
+        names = first + [d for d in crate.deps if d not in first]
         for d in names:
             if d not in self.kit.library and d not in self.project.crates:
                 die("the crate `%s` needs `%s`, which the proof kit does not have (it has: %s)"
