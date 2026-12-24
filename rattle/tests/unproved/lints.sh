@@ -582,6 +582,88 @@ fails strict.rs \
     'strict.rs:3:33 error: function `old` is deprecated [deprecated]' \
     'strict.rs:4:14 warning: function `old` is deprecated [deprecated]'
 
+# rustc 1.97.1 warns at the same places: "this lint expectation is unfulfilled".
+cat > expected.rs <<'END'
+#[expect(unused_imports)] use std::rc::Rc;
+#[expect(unused_imports)] use std::rc::Weak;
+//       ^
+#[expect(unused_variables)] fn unused(it: u32) {}
+#[expect(unused_variables)] fn used(it: u32) { println!("{it}"); }
+//       ^
+#[expect(unused_variables)] fn read(it: u32) -> u32 { let all = it + 1; all }
+//       ^
+#[expect(unused_mut, unused_variables)] fn both() { let it = 1; }
+//       ^
+#[expect(unused_mut)] fn changed(it: &mut u32) { *it = 1; }
+//       ^
+#[expect(unused_must_use)] fn handled() { let _ = may_fail(); helper(); }
+//       ^
+#[expect(unused_must_use)] fn unhandled() { may_fail(); }
+#[expect(unreachable_code)] fn runs() { helper(); helper(); }
+//       ^
+#[expect(unreachable_code)] fn never_runs() { return; helper(); }
+#[expect(deprecated)] fn new_one() { helper(); }
+//       ^
+#[expect(deprecated)] fn old_one() { old(); }
+#[expect(dead_code)] fn helper() {}
+//       ^
+#[expect(dead_code)] fn dead() {}
+#[expect(unused_variables)] mod inner { #[allow(unused_variables)] pub fn it(it: u32) {} }
+//       ^
+#[expect(unused_variables)] #[expect(unused_variables)] fn twice(it: u32) {}
+//       ^
+#[expect(unused_mut)] #[allow(unused_mut)] fn outdone() { let mut it = 1; drop(it); }
+//       ^
+#[deprecated] fn old() {}
+fn may_fail() -> Result<(), u32> { Ok(()) }
+fn main() {
+    let weak: Weak<u32> = Weak::new();
+    #[expect(unused_variables)] let one = 1;
+    #[expect(unused_variables)] let two = 1;
+    //       ^
+    unused(two); used(1); read(1); both(); handled(); unhandled(); runs(); never_runs();
+    new_one(); old_one(); inner::it(1); twice(1); drop(weak);
+    changed(&mut 1); outdone();
+}
+END
+marked expected.rs unfulfilled_lint_expectations
+grep -qF 'nothing here gives the warning `unused_mut`, so take it out of the `#[expect(..)]`' printed
+
+# rustc finds something there that these lints don't, or it isn't sure, or nobody asked.
+cat > silent.rs <<'END'
+#![allow(unused_mut)]
+#![expect(unused)]
+macro_rules! make { () => { let mut it = 1; drop(it); } }
+#[expect(unused_variables)] fn shadowed(it: u32) { let it = 1; drop(it); }
+#[expect(unused_variables)] fn assigned() { let it; it = 1; }
+#[expect(unused_variables)] fn in_a_string(it: u32) { println!("it"); }
+#[expect(unused_variables)] fn field(x: u32) { let it = Point { x: 1 }; drop(it.x); }
+#[expect(unused_must_use)] fn method() { "a".len(); }
+#[expect(unused_must_use)] fn operator() { 1 + 1; }
+#[expect(deprecated)] fn elsewhere() { "a".trim_left(); }
+#[expect(unused_mut)] fn may_change() { let mut it = vec![1]; it.first(); }
+#[expect(dead_code)] struct Point { x: u32 }
+#[expect(dead_code)] fn circle() { back() }
+#[expect(dead_code)] fn back() { circle() }
+#[expect(unused_mut)] fn of_a_macro() { make!(); }
+#[expect(clippy::all)] fn of_another_tool() {}
+#[expect(non_snake_case)] fn of_another_lint() {}
+#[cfg(any())] #[expect(unused_mut)] fn gone() {}
+#[cfg(any())] mod left_out { fn it() { #![expect(unused_mut)] } }
+#[cfg_attr(all(), expect(unused_mut))] fn conditional() {}
+#[allow(unfulfilled_lint_expectations)] #[expect(unused_mut)] fn allowed() {}
+fn main() {}
+END
+marked silent.rs unfulfilled_lint_expectations
+
+# What sets a lint in code that a condition leaves out is no setting of the file.
+printf '#[cfg(any())]\nfn gone() { #![allow(unused_variables)] }\nfn main() { let it = 1; }\n' > left_out.rs
+finds left_out.rs 'left_out.rs:3:17 warning: unused variable: `it` [unused_variables]'
+
+printf '#![deny(unfulfilled_lint_expectations)]\n#[expect(unused_mut)]\nfn main() {}\n' > expects.rs
+fails expects.rs \
+    'expects.rs:2:10 error: nothing here gives the warning `unused_mut`, so take it out of the `#[expect(..)]` [unfulfilled_lint_expectations]'
+
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'
 #[allow(unused_imports)]
