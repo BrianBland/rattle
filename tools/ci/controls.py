@@ -750,6 +750,9 @@ CONTROLS = [
      "test_prove_recheck", "test_recheck_reads_the_recipe_before_its_first_step"),
     ("stack/cargo-rattle/cargo-rattle", "        less = [a for a in args if a in _RECIPE_LESS]", "        less = []",
      "test_prove_recheck", "test_a_step_that_is_another_or_checks_less_is_told"),
+    # --- the lock file of watch: a link is followed
+    ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
+     "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),

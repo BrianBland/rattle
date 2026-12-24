@@ -11471,7 +11471,18 @@ def watch_lock(args):
         target = manifest.parent / "target"
         refuse_links(manifest.parent, target)
     target.mkdir(parents=True, exist_ok=True)
-    file = open(target / "watch.lock", "a+b")
+    path = target / "watch.lock"  # which can have come with a cloned project: a link is not followed, a pipe not waited for
+    if is_link(path):
+        die("%s is a link, and this command locks a file of its own there: remove the link" % path)
+    try:
+        handle = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                         | getattr(os, "O_BINARY", 0), 0o644)
+    except OSError as e:
+        die("%s cannot be used as a lock: %s" % (path, e))
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        die("%s is not a plain file" % path)
+    file = os.fdopen(handle, "r+b")
     try:
         if os.name == "nt":
             import msvcrt
