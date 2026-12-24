@@ -113,7 +113,7 @@ lowest_bit-wrapping_neg w n fits =
           omega (isolated, left, is_lowest, bit_and-le_left n (n - 1))
     ]
 
--- Das höchste gesetzte Bit an einer bekannten Position.
+-- The highest set bit at a known position.
 pub highest_bit_and_place : (place x : ℕ) → 2 ^ place ≤ x → x < 2 ^ place * 2
     → bit_and x (2 ^ place) ≡ 2 ^ place
 highest_bit_and_place place x low high =
@@ -128,7 +128,7 @@ highest_bit_and_place place x low high =
 pub highest_bit_zero : highest_bit 0 ≡ 0
 highest_bit_zero = refl
 
--- Der Shiftbetrag reduziert modulo w auf log2 n, wenn 2^32 ein Vielfaches von w ist.
+-- The shift amount reduces modulo w to log2 n when 2^32 is a multiple of w.
 pub wrapping-shl-shift : (w ℓ count : ℕ)
     → 2 ^ 32 % w ≡ 0
     → ℓ + 1 + count ≡ w
