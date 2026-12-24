@@ -271,8 +271,8 @@ def main(argv):
         return 0
     if args.command in ("main-sums", "verify"):
         try:
-            stamp = args.stamp or stamp_of_key(args.key)
-            sums = main_sums(stamp, args.repo, os.environ.get("GH_TOKEN", ""))
+            trees = args.stamp or stamp_of_key(args.key)  # not `stamp`, which is the function that the command `stamp` calls
+            sums = main_sums(trees, args.repo, os.environ.get("GH_TOKEN", ""))
         except (ValueError, OSError) as e:
             print(f"cannot ask what main published: {e}", file=sys.stderr)
             return 2
@@ -283,9 +283,9 @@ def main(argv):
             ap.error("verify needs --file")
         mine = sha256_of(args.file)
         if mine in sums:
-            print(f"verified: main published {mine} for the trees {stamp}")
+            print(f"verified: main published {mine} for the trees {trees}")
             return 0
-        print(f"NOT verified: {mine} is not a compiler that main published for the trees {stamp} ({len(sums)} published)", file=sys.stderr)
+        print(f"NOT verified: {mine} is not a compiler that main published for the trees {trees} ({len(sums)} published)", file=sys.stderr)
         return 1
     seed = load(args.pin)
     if args.command == "key":

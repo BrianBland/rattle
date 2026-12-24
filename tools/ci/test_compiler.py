@@ -1,6 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """compiler.py: a download is used only when its sum is the pinned one, and only its one member is unpacked."""
+import contextlib
 import hashlib
 import io
 import json
@@ -372,6 +373,12 @@ class Stamp(unittest.TestCase):
 
     def key(self):
         return C.cache_key(self.seed, "HEAD", self.root)
+
+    def test_the_command_prints_the_stamp_that_the_key_ends_in(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(C.main(["stamp", "--root", self.root]), 0)
+        self.assertEqual(out.getvalue().strip(), C.stamp_of_key(self.key()))
 
     def test_fresh_the_same_trees_have_the_same_key_whatever_else_changed(self):
         before = self.key()
