@@ -32,6 +32,17 @@ STACK = os.path.dirname(os.path.abspath(__file__))
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ('cbindgen', 'cbindgen/src/parse.rs', 'self.at = self.ends.get(self.at).map_or(self.end, |end| (end + 1).min(self.end));', 'self.at = (self.ends[self.at] + 1).min(self.end);', 'a_file_that_ends_in_the_middle_is_read_to_its_end'),
+    ('bindgen', 'bindgen/src/lex.rs', '            line = line.saturating_add(1);  // a marker can name any line\n', '            line += 1;\n', 'a_line_marker_can_name_the_last_line'),
+    ('bindgen', 'bindgen/src/lex.rs', '        line = line.saturating_add(1);\n    }\n    let mut macros', '        line += 1;\n    }\n    let mut macros', 'a_line_marker_can_name_the_last_line'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', 'self.skipping = !self.pasting && is_cut;', 'self.skipping = !self.pasting && is_cut && false;', ('keys::an_unknown_sequence_gives_nothing', 'keys::no_key_is_lost_after_a_long_sequence')),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', '    pub fn quiet(&mut self) -> Vec<Input> {\n        self.skipping = false;\n', '    pub fn quiet(&mut self) -> Vec<Input> {\n', 'keys::no_key_is_lost_after_a_long_sequence'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', "Some([b'[', last @ b'A'..=b'E', ..]) => {", "Some([b'[', last @ b'A'..=b'D', ..]) => {", 'keys::keys_that_the_linux_console_and_rxvt_send_are_known'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', "if digits > 0 && bytes.get(2 + digits) == Some(&b'$') {", 'if false {', 'keys::keys_that_the_linux_console_and_rxvt_send_are_known'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', '    let bytes = &bytes[..bytes.len().min(LONGEST_SEQUENCE + 1)];\n', '', 'keys::a_sequence_that_never_ends_gives_the_same_however_the_reads_cut_it'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', "cut -= usize::from(bytes[cut - 1] == b'\\r' && bytes[cut] == b'\\n');", "while cut > 1 && (bytes[cut] & 0xc0 == 0x80 || bytes[cut - 1] == b'\\r') {\n        cut -= 1;\n    }", 'keys::a_long_paste_of_blank_lines_is_cut_in_large_parts'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', 'let start = (0..4).map(|back| LONGEST_PASTE - back).find(|&at| bytes[at] & 0xc0 != 0x80);\n    let mut cut = start.unwrap_or(LONGEST_PASTE);', 'let start = (0..LONGEST_PASTE - 1).map(|back| LONGEST_PASTE - back).find(|&at| bytes[at] & 0xc0 != 0x80);\n    let mut cut = start.unwrap_or(1);', 'keys::a_long_paste_of_blank_lines_is_cut_in_large_parts'),
+    ('ui-terminal', 'ui-terminal/src/keys.rs', 'Some(last) if !(0x20..=0x7e).contains(last) => {', 'Some(last) if false && !(0x20..=0x7e).contains(last) => {', 'keys::keys_that_the_linux_console_and_rxvt_send_are_known'),
     ("gpu", "gpu/src/cublas.rs",
      "if rem > 0x1000 || (rem == 0x1000 && (out_mant & 1) != 0) {", "if rem >= 0x1000 {",
      "f32_to_f16_bits_rounds_to_the_nearest_and_ties_to_even"),
@@ -457,7 +468,7 @@ CONTROLS = [
      "paste(&self.held[at..], self.searched)", "paste(&self.held[at..], self.searched * 0)",
      "keys::a_long_paste_is_searched_for_its_end_once"),
     ("ui-terminal", "ui-terminal/src/keys.rs",
-     ".saturating_sub(PASTE_END.len() - 1)", ".saturating_sub(0)",
+     "self.searched = (self.held.len() - at).saturating_sub(PASTE_END.len() - 1);", "self.searched = self.held.len() - at;",
      ("keys::the_end_of_a_paste_is_found_however_the_reads_cut_it", "keys::bytes_give_the_same_inputs_however_they_are_split")),
     ("ui-terminal", "ui-terminal/src/style.rs",
      "self.color = color(value).or(self.color)",
