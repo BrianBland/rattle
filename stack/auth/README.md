@@ -10,7 +10,7 @@ Password hashes, bearer tokens, one-time codes, recovery codes and the client si
 | `jwk` | `KeySet::from_json(text)` reads the public keys a sign-in provider publishes at its `jwks_uri` (RFC 7517) |
 | `id_token` | `verify(&keys, id_token, now, &Expected::new(issuer, client_id, nonce))` checks an OpenID Connect ID token signed with RS256 or ES256 and gives its `subject()` and claims |
 | `providers` | Addresses, scopes and quirks of Google, Apple, Microsoft, GitHub, Facebook, Amazon, X, Discord, LinkedIn and GitLab, each with a link to the provider's own page; `Profile::subject(body)`; `steam_id(claimed_id)` |
-| `discovery` | `url(issuer)` and `read(text, issuer)`: the same settings for any OpenID Connect provider, from its discovery document |
+| `discovery` | `url(issuer)` and `read(text, issuer)`: the same settings for any OpenID Connect provider, from its discovery document. `redirect_issuer()` is what to give `oauth::check_redirect` as the issuer |
 | `otp` | `Totp::default().verify(&secret, code, now, DEFAULT_WINDOW, last_step)` checks a TOTP code (RFC 6238); `hotp`, `hotp_verify` (RFC 4226); `generate_secret(len)`; `uri(issuer, account, &secret, &totp)` writes the `otpauth://totp/` link of a QR code |
 | `base32` | `encode(bytes)` and `decode(text)`: RFC 4648 without padding, the secret as an app shows it |
 | `recovery` | `generate(n)` makes `n` single-use codes (`CODE_CHARS` base32 characters spelling `CODE_BYTES` random bytes, 80 bits) from the OS random source and gives back the codes to show once and the `$recovery-sha256$` texts to store; `seal(code, &salt)` writes the stored text of a code; `verify(code, &stored)` checks a typed code against the stored texts and says which entry matched |
@@ -195,7 +195,7 @@ For an OpenID Connect sign-in, put `openid` in the scope and give a `Nonce`, mad
 - **Only S256.** The challenge is base64url of SHA-256 of the verifier (RFC 7636 section 4.2). The plain method is never offered.
 - **One buffer per secret.** The verifier and the state are both the base64url of the random bytes you give them, so one buffer passed to both makes the state equal to the verifier — and the state is written into the URL the browser sees, which discloses the verifier. Fill a separate buffer for each, as the example above does.
 - **The state is compared in constant time**, on every response including an error, so an injected error cannot skip the check. A repeated parameter, a wrong state is refused.
-- **An expected issuer is required.** With `Some(issuer)`, a redirect whose `iss` is missing or differs is refused (RFC 9207 section 2.4). Pass `None` only for a server whose metadata does not say `authorization_response_iss_parameter_supported`.
+- **An expected issuer is required.** With `Some(issuer)`, a redirect whose `iss` is missing or differs is refused (RFC 9207 section 2.4). Pass `None` only for a server whose metadata does not say `authorization_response_iss_parameter_supported`: `redirect_issuer()` of a document that `discovery::read` gave is the right argument.
 - **Secrets are never printed.** `Verifier`, `State` and the tokens of a `Token` have no readable `Debug`.
 - **Every value is percent-encoded.** A scope, a redirect URI or a resource cannot inject another parameter into the URL or the body.
 - **The responses are read strictly.** A missing or wrongly typed member is refused, not defaulted.
