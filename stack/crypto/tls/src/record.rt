@@ -253,6 +253,11 @@ fn split_inner(mut inner: Vec<u8>) -> Result<Opened, OpenError>
             × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
                 × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
     }
+    ensures within {
+        (o : _) → result ≡ Ok o
+        → (length o.content + 1 + o.padding ≤ 16385) × (length o.content ≡ 0 → o.content_type ≡ types.ApplicationData)
+        × (o.content_type ≢ types.ChangeCipherSpec)
+    }
     ensures accepted {
         (o : _) → result ≡ Ok o
         → (o.content_type ≡ types.Alert → inner ≡ specs.inner o.content 21 o.padding)
@@ -294,6 +299,16 @@ impl Sealer {
             → (result ≡ Err types.NotProtectable) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
             × (self.new.next ≡ self.old.next)
         }
+        ensures empty {
+            (content_type ≡ types.Alert) ⊎ (content_type ≡ types.Handshake) → length content.now ≡ 0
+            → (result ≡ Err types.EmptyContent) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+            × (self.new.next ≡ self.old.next)
+        }
+        ensures too_long {
+            16385 < length content.now + 1 + padding
+            → (is_ok result ≡ false) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
+            × (self.new.next ≡ self.old.next)
+        }
         ensures sealed {
             (n t : ℕ) → self.old.next ≡ Some n → (content_type ≢ types.ChangeCipherSpec)
             → (content_type ≡ types.Alert → t ≡ 21) → (content_type ≡ types.Handshake → t ≡ 22)
@@ -330,6 +345,7 @@ impl Opener {
     /// Opens one whole record: the 5 byte header and exactly the number of bytes its length field says. On any
     /// error the `Opener` is finished (see the table in the module doc).
     pub fn open(&mut self, record: &[u8]) -> Result<Opened, OpenError>
+        ensures fails { is_ok result ≡ false → self.new.failed ≡ true }
         ensures closed {
             (self.old.failed ≡ true) → (result ≡ Err types.Closed) × (self.new.failed ≡ true)
             × (self.new.next ≡ self.old.next) × (self.new.key ≡ self.old.key) × (self.new.iv ≡ self.old.iv)
@@ -343,6 +359,11 @@ impl Opener {
             × ((o : _) → result ≡ Ok o → (o.content ≡ c) × (o.padding ≡ p)
                 × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
                     × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
+        }
+        ensures within {
+            (o : _) → result ≡ Ok o
+            → (length o.content + 1 + o.padding ≤ 16385) × (length o.content ≡ 0 → o.content_type ≡ types.ApplicationData)
+            × (o.content_type ≢ types.ChangeCipherSpec)
         }
         ensures accepted {
             (n : ℕ) → self.old.failed ≡ false → self.old.next ≡ Some n → (o : _)
@@ -379,6 +400,11 @@ impl Opener {
             × ((o : _) → result ≡ Ok o → (o.content ≡ c) × (o.padding ≡ p)
                 × ((t ≡ 21 → o.content_type ≡ types.Alert) × (t ≡ 22 → o.content_type ≡ types.Handshake)
                     × (t ≡ 23 → o.content_type ≡ types.ApplicationData)))
+        }
+        ensures within {
+            (o : _) → result ≡ Ok o
+            → (length o.content + 1 + o.padding ≤ 16385) × (length o.content ≡ 0 → o.content_type ≡ types.ApplicationData)
+            × (o.content_type ≢ types.ChangeCipherSpec)
         }
         ensures accepted {
             (n : ℕ) → self.old.next ≡ Some n → (o : _) → result ≡ Ok o
