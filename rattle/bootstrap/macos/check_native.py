@@ -114,6 +114,23 @@ def check_spawn_failure(compiler, folder, args):
     print(f'spawn_failure {args[0]} OK', flush=True)
 
 
+def check_extremes(compiler, folder, args):
+    """The operators `min` and `max` of floats, which only a library crate can name."""
+    core = TESTS.parents[2] / 'library/core/src/lib.rt'
+    tests = TESTS / 'extremes'
+    # `app` has cases by hand, and `grid` has each pair of edge cases and random bits, also in vectors.
+    for name in ('app', 'grid'):
+        binary = folder / f'extremes-{name}'
+        sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+                '--crate-name', 'app', '--output', binary, '--library-crates', 'core,std',
+                f'core={core}', f'std={tests}/std/src/lib.rt,core',
+                f'app={tests}/{name}/src/main.rt,core,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+        run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+        if run.returncode != 55:
+            raise SystemExit(f'extremes {name} {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'extremes {args[0]} OK', flush=True)
+
+
 def check_sockets(compiler, folder, args):
     """Socket addresses, which have Linux's bytes in a program, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -351,6 +368,7 @@ def main():
             check_large_frames(compiler, Path(temp), args)
             check_mixed_homes(compiler, Path(temp), args)
             check_variadic(compiler, Path(temp), args)
+            check_extremes(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
