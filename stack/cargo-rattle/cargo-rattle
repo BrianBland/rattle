@@ -80,6 +80,7 @@ import difflib
 import errno
 import fnmatch
 import hashlib
+import http.client
 import io
 import json
 import lzma
@@ -203,10 +204,28 @@ def refuse_network_paths(data):
             refuse_network_paths(item)
 
 
+def manifest_bytes(path):
+    """The bytes of a manifest, a lock or a `rattle.toml`. OSError if it cannot be opened, ValueError if it is
+    no plain file (a link to one is) or has more than MOST_MANIFEST bytes: a cloned project can have a pipe, a
+    link to a device or a huge file there."""
+    if stat.S_ISREG(os.stat(path).st_mode):
+        with open(path, "rb") as f:
+            data = f.read(MOST_MANIFEST + 1)
+        if len(data) <= MOST_MANIFEST:
+            return data
+    raise ValueError("it is not a plain file of at most %d bytes" % MOST_MANIFEST)
+
+
 def _manifest_json(text):
     """The JSON of a manifest or a lock, with no path in it that leads to another computer."""
-    data = json.loads(text)
-    refuse_network_paths(data)
+    try:
+        data = json.loads(text)
+        refuse_network_paths(data)
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except RecursionError:
+        raise ValueError("it nests too deeply") from None
+    except UnicodeEncodeError:  # no path, no file and no output can have it
+        raise ValueError("a text in it has half of a surrogate pair") from None
     return data
 
 
@@ -279,16 +298,36 @@ _MANIFEST_READS = {}  # {absolute path: SHA-256 of the bytes} of the manifests t
 def _read_manifest(file):
     """The text of a manifest. Its SHA-256 is noted, the first time since `Prove` began: the record of a proof
     holds the sum of what was read, never of what a later look at the file finds."""
-    raw = Path(file).read_bytes()
+    raw = manifest_bytes(file)
     _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
-    return raw.decode("utf-8")
+    return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
 
 
 def read_json(path):
-    with open(path, "rb") as f:
-        data = json.load(f)
-    refuse_network_paths(data)
-    return data
+    try:
+        return _manifest_json(manifest_bytes(path))
+    except ValueError as e:
+        die("%s cannot be read: %s" % (path, e))
+
+
+def _toml(path):
+    """What a TOML file holds, or a ValueError or an OSError that says why it cannot be read."""
+    try:
+        return tomllib.loads(manifest_bytes(path).decode("utf-8-sig"))
+    except RecursionError:
+        raise ValueError("it nests too deeply") from None
+
+
+def _package_table(path):
+    """(the whole of a rattle.toml, its [package]), or the end of the command that says what is wrong."""
+    try:
+        data = _toml(path)
+    except (OSError, ValueError) as e:
+        die("%s cannot be read as TOML: %s" % (path, e))
+    package = data.get("package", {})
+    if type(package) is not dict:
+        die("`package` of %s has to be a table" % path)
+    return data, package
 
 
 def crate_names_from_build(root):
@@ -311,13 +350,14 @@ def package_manifest(folder):
         if file.exists() and not file.is_file():
             die("%s is not a plain file" % file)
     if bt.exists():
-        return read_json(bt), False
+        return _json_object(bt), False
     if not rt.exists():
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
-    with open(rt, "rb") as f:
-        t = tomllib.load(f)
-    pkg = t.get("package", {})
+    pkg = _package_table(rt)[1]
+    for key in ("name", "version"):
+        if type(pkg.get(key, "")) is not str:
+            die("`package.%s` of %s has to be a text" % (key, rt))
     crates = {c: {"path": "."} for c in crate_names_from_build(folder)}
     # A package is named by its crate (a package name), not by its repo: the
     # repo may carry a dash (rattle-json), the crate may not (json). Prefer a
@@ -339,6 +379,22 @@ def package_manifest(folder):
     if not crates:
         crates = {crate_name_for(name): {"path": "."}}
     return {"name": name, "version": version, "crates": crates}, True
+
+
+def _ignored_by_git(folder):
+    """The files below `folder` that Git ignores, as paths from it; an empty set where there is no Git, or it can't
+    say. The folder's own Git settings can name a program to look for changes with: that is switched off."""
+    git = find_program("git")
+    if git is None:
+        return set()
+    try:
+        done = subprocess.run([str(git), "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--others",
+                               "--ignored", "--exclude-standard", "-z", "--", ".", ":(exclude)target"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
+                              env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
 def pack_folder(folder):
@@ -363,6 +419,9 @@ def pack_folder(folder):
         die("version %r is not a version: it has to be three numbers, like 0.1.0, and no "
             "slash, space or other character that a file name cannot have" % version)
     top = "%s-%s" % (name, version)
+    if len(top) > MOST_PART_BYTES:
+        die("the name and the version have %d characters together, and an archive's folder has at most %d"
+            % (len(top), MOST_PART_BYTES))
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
@@ -401,6 +460,13 @@ def pack_folder(folder):
             die("%s is not a plain file, and a package has only files and folders" % path)
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
+    hidden = _ignored_by_git(folder)
+    hidden = [rel for rel, _ in members if rel in hidden]
+    if hidden:  # a file with a password is often one of these
+        print("cargo rattle: note: Git ignores %d file%s of this archive: %s%s. Whoever gets the package gets %s: "
+              "move what does not belong in it out of the folder" % (
+                  len(hidden), "" if len(hidden) == 1 else "s", ", ".join(q(rel, 100) for rel in hidden[:5]),
+                  ", ..." if len(hidden) > 5 else "", "it" if len(hidden) == 1 else "them"), file=sys.stderr)
 
     write_plain(out, b"")  # not through a link that has the archive's name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
@@ -434,8 +500,10 @@ def cmd_pack(args):
 def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
     prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
+    prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % PROGRAM_MANIFEST)
     clash = _crate_name_collision(packages, name)
     if clash:
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
@@ -619,8 +687,10 @@ def cmd_add(args):
         die("the manifest inside has no name/version")
 
     prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
+    prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % PROGRAM_MANIFEST)
     clash = _crate_name_collision(packages, name)
     if clash:
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
@@ -745,16 +815,16 @@ def cmd_proof_status(args):
     rt = root / "rattle.toml"
     if not rt.exists():
         die("no rattle.toml in %s" % root)
-    with open(rt, "rb") as f:
-        t = tomllib.load(f)
-    pkg = t.get("package", {})
+    t, pkg = _package_table(rt)
     proved = pkg.get("proved", False)
     if not isinstance(proved, bool):
         die("package.proved must be a TOML boolean")
+    if type(t.get("proof", {})) is not dict:
+        die("`proof` of %s has to be a table" % rt)
     rows = [(pkg.get("name", "."), proved, t.get("proof"))]
     if args.json:
         out = [{"package": n, "proved": p, "proof": pr} for n, p, pr in rows]
-        print(json.dumps(out, indent=2))
+        print(json.dumps(out, indent=2, default=str))  # TOML has dates, and JSON has none
         return
     marks = {True: "✓ proved", False: "✗ unproved"}
     try:  # a Windows pipe is often cp1252, which has no check mark
@@ -816,7 +886,7 @@ def _read_root_manifest(folder):
     path = folder / MANIFEST
     if path.exists():
         try:
-            data = _manifest_json(path.read_text(encoding="utf-8"))
+            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
         except (OSError, ValueError) as e:
             die("%s is not valid JSON: %s" % (path, e))
         if type(data) is not dict:
@@ -875,7 +945,7 @@ def _load_dependency(name, entry, base, archives, problems):
         folder = (base / str(entry["path"])).resolve()
         info["source"] = {"kind": "path", "path": entry["path"]}
         try:
-            manifest = _manifest_json((folder / MANIFEST).read_text(encoding="utf-8"))
+            manifest = _manifest_json(manifest_bytes(folder / MANIFEST).decode("utf-8-sig"))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
             info.update(status="path", local_path=folder.as_posix(), manifest=manifest)
@@ -965,7 +1035,7 @@ class Workspace:
 
 def _json_object(path):
     try:
-        data = _manifest_json(path.read_text(encoding="utf-8"))
+        data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s" % (path, e))
     if type(data) is not dict:
@@ -1011,7 +1081,7 @@ def _expand(root, pattern, must_exist):
                 found.append(path)
         return found
     folder = root / pattern
-    if must_exist and not folder.is_dir():
+    if must_exist and not os.path.isdir(folder):  # and not is_dir(), which raises for a name that is too long
         die("the member %s is not a folder in %s" % (q(pattern), root))
     return [folder]
 
@@ -1099,7 +1169,7 @@ def find_workspace_root(folder):
         if not path.is_file():
             continue
         try:
-            data = _manifest_json(path.read_text(encoding="utf-8"))
+            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
         except (OSError, ValueError):
             continue
         if type(data) is dict and "workspace" in data:
@@ -1521,7 +1591,7 @@ def _read_lock(path):
     if not path.is_file():
         return None
     try:
-        lock = _manifest_json(path.read_text(encoding="utf-8"))
+        lock = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s; run `cargo rattle lock` to write it again"
             % (path, e))
@@ -1708,7 +1778,7 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
         return None, "its archive is not here and --offline allows no download of %s" % url
     elif url.startswith("https://"):
         source = None
-        try:  # at most MOST_BYTES, in a minute, and only https:// all the way, as `add` does
+        try:  # at most MOST_BYTES, not too slowly, and only https:// all the way, as `add` does
             data = fetch(url, MOST_BYTES)
         except Refusal as refusal:
             return None, "could not download %s: %s" % (url, refusal.detail)
@@ -2595,6 +2665,44 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
 
 _offline = False
+_ANSWER_SECONDS = 120  # for the connection, three redirects and the head of the answer, all together
+_SLOW_SECONDS, _SLOW_BYTES = 60, 60_000  # a download that brings less than this in that time is given up
+
+
+def _ask(request, url):
+    """The answer to `request`, its head read. The limit of a connection counts only the silence before the next byte,
+    so a server that sends one now and then could hold the command for ever: this has a limit for the whole."""
+    import threading
+    got = []
+
+    def ask():
+        try:
+            got.append((urllib.request.build_opener(_Redirects).open(request, timeout=60), None))
+        except BaseException as error:  # raised again below, in the thread that asked
+            got.append((None, error))
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    asking.join(_ANSWER_SECONDS)
+    if not got:
+        raise Refusal("dl-slow", "%s gave no answer in %d seconds" % (q(url, 80), _ANSWER_SECONDS))
+    reply, error = got[0]
+    if error is not None:
+        raise error
+    return reply
+
+
+def _parts(reply, url):
+    """What `reply` holds, in pieces as they come, as long as they come fast enough."""
+    since, size = time.monotonic(), 0
+    while part := reply.read1(1 << 20):
+        yield part
+        size += len(part)
+        now = time.monotonic()
+        if now - since >= _SLOW_SECONDS:
+            if size < _SLOW_BYTES:
+                raise Refusal("dl-slow", "%s sent %d bytes in %d seconds, which is too slow to wait for"
+                              % (q(url, 80), size, now - since))
+            since, size = now, 0
 
 
 def fetch(url, most, missing_ok=False):
@@ -2605,21 +2713,23 @@ def fetch(url, most, missing_ok=False):
         raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     if not url.startswith("https://"):
         raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url))
-    request = urllib.request.Request(url, headers={
-        "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     try:
-        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
-            data = reply.read(most + 1)
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
+        with _ask(request, url) as reply:
+            data = bytearray()
+            for part in _parts(reply, url):
+                data += part
+                if len(data) > most:
+                    raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
     except urllib.error.HTTPError as error:
         if error.code == 404 and missing_ok:
             return None
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
-    except (urllib.error.URLError, OSError, ValueError) as error:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
         raise Refusal("dl-unreachable", "%s could not be read: %s"
                       % (q(url, 80), getattr(error, "reason", error))) from None
-    if len(data) > most:
-        raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
-    return data
+    return bytes(data)
 
 
 class IndexSource:
@@ -2718,8 +2828,14 @@ class PackageFile:
                 raise Refusal("index-invalid", "%s of the index is not valid: %s"
                               % (where, getattr(error, "detail", error))) from None
             kind = record.get("t") if type(record) is dict else None
+            if type(kind) is not str or kind in ("version", "yank", "unyank") and type(record.get("vers")) is not str:
+                raise Refusal("index-invalid", "%s of the index is no record: `t` and `vers` have to be texts" % where)
             if kind == "owners":
-                self.owners = record.get("github", [])
+                self.owners = record.get("github")
+                if type(self.owners) is not list or any(
+                        type(it) is not dict or type(it.get("id")) is not int for it in self.owners):
+                    raise Refusal("index-invalid", "%s of the index has `github` that is not a list of owners, "
+                                  "each with a numeric `id`" % where)
             elif kind == "version":
                 self.versions[record.get("vers")] = record
             elif kind == "yank":
@@ -2799,7 +2915,7 @@ def read_config(folder, home):
     own = None if home is None else Path(home).resolve().joinpath(*CONFIG_FILE)
     for path in config_files(folder, home):
         try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            data = _toml(path)
         except (OSError, ValueError) as e:
             die("%s cannot be read as TOML: %s" % (path, e))
         for table, keys in sorted(CONFIG_TABLES.items()):
@@ -3230,11 +3346,7 @@ def _package_settings(folder):
     """The [package] table of the folder's rattle.toml, if there is one."""
     if folder is None or not (Path(folder) / "rattle.toml").is_file():
         return {}
-    try:
-        with open(Path(folder) / "rattle.toml", "rb") as f:
-            return tomllib.load(f).get("package", {})
-    except (tomllib.TOMLDecodeError, OSError):
-        return {}
+    return _package_table(Path(folder) / "rattle.toml")[1]
 
 
 def refuse_submit_elsewhere(args):
@@ -3777,10 +3889,15 @@ def wrap_example(code):
 
 def module_files(root):
     """Each source file that the crate root reaches through `mod name;`: (file, module path).
-    A missing file is not an error here: the compiler says so when it builds the crate."""
-    out, todo = [], [(root, ())]
+    A missing file is not an error here: the compiler says so when it builds the crate. A file is read
+    once: a module line can lead back to a file above it (`mod lib;` in lib.rt), and that has no end."""
+    out, todo, seen = [], [(root, ())], set()
     while todo:
         file, prefix = todo.pop(0)
+        real = _resolved(file)
+        if real in seen:
+            continue
+        seen.add(real)
         try:
             text = file.read_text(encoding="utf-8")
         except OSError:
@@ -3808,8 +3925,7 @@ def package_root(start):
 
 def doc_crates(package):
     """(name, root file, direct dependencies) of each library crate of a package, by name."""
-    manifest = read_json(package / MANIFEST)
-    crates = manifest.get("crates") if type(manifest) is dict else None
+    crates = _json_object(package / MANIFEST).get("crates")
     if type(crates) is not dict:
         return []
     found = []
@@ -4238,7 +4354,7 @@ def read_saved_samples(path):
         return None, str(error)
     try:
         data = json.loads(text)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         return None, "not JSON (%s)" % error
     samples = data.get("samples_ns") if type(data) is dict else None
     if (type(data) is not dict or data.get("format") != _BENCH_FORMAT or type(samples) is not list
@@ -5275,7 +5391,7 @@ def read_listing(index):
                       "checkout of it with --index FOLDER" % q(address, 100))
     try:
         items = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise Refusal("search-invalid", "%s is not valid JSON" % q(address, 100)) from None
     if type(items) is not list:
         raise Refusal("search-invalid", "%s is not a list" % q(address, 100))
@@ -5418,7 +5534,7 @@ def read_install_record(root):
                     or not all(item.get(k) is None or type(item[k]) is str
                                for k in ("package", "version")):
                 raise ValueError("the entry %s is not of the form that `install` writes" % q(name))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         die("%s cannot be used (%s); move it away if you want a new record" % (file, e))
     return data["installs"]
 
@@ -6162,7 +6278,7 @@ def _holds_archive(folder, data):
         have = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*")
                 if p.is_symlink() or not p.is_dir()}
         return not folder.is_symlink() and have.keys() == want.keys() \
-            and all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())
+            and all(read_regular(p, len(want[k])) == want[k] for k, p in have.items())  # never a link or a pipe
     except (OSError, ValueError, EOFError, zlib.error, zipfile.BadZipFile, Refusal):
         return False
 
@@ -6267,16 +6383,23 @@ def find_manifest(manifest_path):
 
 
 def is_link(path):
-    """Whether `path` is a link: a symbolic link, or on Windows a junction or any other reparse point."""
+    """Whether `path` is a link: a symbolic link, or on Windows a junction or another entry that leads elsewhere."""
     path = Path(path)
     if path.is_symlink():
         return True
     if os.name == "nt":
         try:
-            return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return _leads_elsewhere(os.lstat(path))
         except OSError:
             return False
     return False
+
+
+def _leads_elsewhere(info):
+    """Whether an entry of Windows with this `lstat` stands for another place, as a junction does: it is a reparse
+    point, and its tag has the bit that says so (IsReparseTagNameSurrogate). The files and folders that OneDrive
+    keeps are reparse points without that bit, and lead nowhere."""
+    return bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)
 
 
 def refuse_links(base, path, instead="name another folder with --target-dir"):
@@ -8922,6 +9045,7 @@ class Prove:
         self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
+        self.alone = []  # the libraries that no program with a verdict uses: they were proved, and in no program
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         self.reporter = JsonReport(self.source_line, self.shown)
         if getattr(args, "message_format", "human") == "json":
@@ -9466,7 +9590,8 @@ class Prove:
         self.target.mkdir(parents=True, exist_ok=True)
         # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
         try:
-            handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+            handle = os.open(str(self.target / "prove.lock"),
+                             os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
         except OSError as e:
             die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
         if not stat.S_ISREG(os.fstat(handle).st_mode):
@@ -9529,6 +9654,8 @@ class Prove:
         for name, _ in programs:
             self.bodies_for(name, done)
             results.append(self.verdict(self.items[name]))
+        used = {below for name, _ in programs for below in self.postorder(name)}
+        self.alone = [name for name in order if name not in used]
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
         self.check_unedited()
@@ -9609,9 +9736,13 @@ class Prove:
                   % (len(self.assumed), "s" if many else "", ", ".join(self.assumed[:3])
                      + (", ..." if len(self.assumed) > 3 else ""), "are" if many else "is", "them" if many else "it"),
                   file=sys.stderr)
-        if not results:
-            print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
-                  "library's contracts through a program that is proved.", file=sys.stderr)
+        if self.alone:
+            print("note: %s. Some checks run only on a whole program, so rely on a library's contracts through a "
+                  "program that is proved." % (
+                      "this proved a library alone" if not results else "no program that was proved here uses the "
+                      "librar%s %s, which %s proved alone" % (
+                          "y" if len(self.alone) == 1 else "ies", ", ".join("`%s`" % n for n in self.alone),
+                          "was" if len(self.alone) == 1 else "were")), file=sys.stderr)
 
 
 # What a step of the compiler ends with: 1 is a refusal, 3 a limit that it met, 4 a file that changed while it
@@ -9808,11 +9939,13 @@ class JsonReport:
         self.ids += 1
         self.errors += 1
 
-    def finish(self, verdict, exit_status, message=None, assumed=None):
+    def finish(self, verdict, exit_status, message=None, assumed=None, alone=None):
         line = {"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
                 "goals": self.goals, "errors": self.errors, "message": message}
         if assumed:  # `proved` is up to these: their contracts are axioms (see `status`)
             line["assumed"] = assumed
+        if alone:  # `proved` says less of these: no program that was proved uses them
+            line["alone"] = alone
         self.emit(line)
 
 
@@ -10481,13 +10614,13 @@ def _foreign_assumed(project, args):
         return []
 
 
-def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None):
+def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None, alone=None):
     """The last line of `--message-format json`, whatever way `prove` ended. A command that stopped before
     its steps (no proof kit, a bad setting) has no job to count with, and still says how it ended."""
     if not wants_json:
         return
     report = job.json if job is not None and job.json is not None else JsonReport(None, str)
-    report.finish(verdict, exit_status, message, assumed)
+    report.finish(verdict, exit_status, message, assumed, alone)
 
 
 def cmd_prove(args):
@@ -10529,7 +10662,7 @@ def cmd_prove(args):
         if job is not None and job.lock is not None:
             job.lock.close()  # the lock is only for the steps
     job.finish(order, results)  # first: it finds out what the proof takes on trust
-    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)
+    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)
 
 
 def exit_text(code):
@@ -14660,7 +14793,7 @@ def _read_toml(path):
     try:
         if path.stat().st_size > MOST_FILE:
             raise ValueError("it is over %d bytes" % MOST_FILE)
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        return _toml(path)
     except (OSError, ValueError) as e:
         die("%s cannot be read: %s" % (path, e))
 
@@ -14811,24 +14944,17 @@ def _toolchain_url_ok(url):
 def _toolchain_stream(url, out, most):
     """Write what `url` serves to the binary file `out`, at most `most` bytes, by the rules of
     `fetch`. A download that stops, or is longer than `most`, is a Refusal."""
-    from http.client import HTTPException
     if _offline:
         raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     if not _toolchain_url_ok(url):
         raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url, 80))
-    request = urllib.request.Request(url, headers={
-        "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     size = 0
     try:
-        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
+        with _ask(request, url) as reply:
             announced = getattr(reply, "headers", {}).get("Content-Length", "")
-            while True:
-                part = reply.read(1 << 20)
-                if not part:
-                    if announced.isdigit() and size < int(announced):
-                        raise Refusal("dl-stopped", "%s stopped after %d of %s bytes"
-                                      % (q(url, 80), size, announced))
-                    return
+            for part in _parts(reply, url):
                 size += len(part)
                 if size > most:
                     raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
@@ -14836,10 +14962,12 @@ def _toolchain_stream(url, out, most):
                     out.write(part)
                 except OSError as error:
                     raise Refusal("dl-write", "could not write the download: %s" % error) from None
+            if announced.isdigit() and size < int(announced):
+                raise Refusal("dl-stopped", "%s stopped after %d of %s bytes" % (q(url, 80), size, announced))
     except urllib.error.HTTPError as error:
         error.close()
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
-    except HTTPException as error:  # the server stopped before the end: IncompleteRead
+    except http.client.HTTPException as error:  # the server stopped before the end: IncompleteRead
         raise Refusal("dl-stopped", "%s stopped after %d bytes (%s)"
                       % (q(url, 80), size, type(error).__name__)) from None
     except (urllib.error.URLError, OSError, ValueError) as error:
@@ -14915,11 +15043,25 @@ def _link_source(name, link):
     return resolved
 
 
+_TAR_EXTRAS = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
+               tarfile.SOLARIS_XHDTYPE)
+
+
+class _TarEntry(tarfile.TarInfo):
+    """An entry of a tar. A long name and a list of attributes are entries too, and tarfile reads each of them whole:
+    one that says it is over MOST_FILE bytes is refused before that."""
+
+    def _proc_member(self, tar):
+        if self.type in _TAR_EXTRAS and not 0 <= self.size <= MOST_FILE:
+            raise ValueError("a header in it says that it has %d bytes, and the most is %d" % (self.size, MOST_FILE))
+        return super()._proc_member(tar)
+
+
 def _unpack_tar(archive, stage):
     """Files and folders are written as they come. A symbolic link to a file of the archive is
     written as a copy of that file, after the others: nothing that is a link is on the disk."""
     state, links, files = _Stage(stage), [], {}
-    with tarfile.open(archive, "r:*") as tar:
+    with tarfile.open(archive, "r:*", tarinfo=_TarEntry) as tar:
         for member in tar:
             name = member.name.removeprefix("./")
             if member.isdir() and name in ("", "."):
@@ -15012,7 +15154,7 @@ def _remove_stale_installs(parent):
 
 
 def install_toolchain(name, source, sha256, force, size=None, sha512=None, record=None,
-                      need_free=None):
+                      need_free=None, may_be_default=True):
     """Install the archive `source` (a path or an https:// URL) as `name`. `size`, `sha512`
     and `need_free` (bytes of free disk that it takes) come from a published release; `record`
     is added to the toolchain's record."""
@@ -15074,8 +15216,12 @@ def install_toolchain(name, source, sha256, force, size=None, sha512=None, recor
                 from None
     print("cargo rattle: installed the toolchain %s" % name)
     if read_default_toolchain() is None:  # as rustup does for the first one
-        write_default_toolchain(name)
-        print("cargo rattle: %s is the default now" % name)
+        if may_be_default:
+            write_default_toolchain(name)
+            print("cargo rattle: %s is the default now" % name)
+        else:  # the project named it, and not you
+            print("cargo rattle: %s is for the projects that name it, and there is no default; "
+                  "`cargo rattle toolchain default %s` makes it that" % (name, name))
 
 
 # The published releases. The list is releases.json on the project's site; the files are on
@@ -15238,7 +15384,7 @@ def _installed_is_the_release(name):
         "--force replaces it" % (name, came))
 
 
-def install_published(spec, force):
+def install_published(spec, force, may_be_default=True):
     """Install the published version that `spec` names. Returns its name."""
     version = spec[1:] if spec[:1] == "v" else spec
     if spec != "latest" and _PUBLISHED_VERSION.fullmatch(version) \
@@ -15278,7 +15424,7 @@ def install_published(spec, force):
     install_toolchain(
         name, "%s/%s/%s" % (base, release["tag"], got["file"]), got["sha256"], force,
         size=got["bytes"], sha512=got["sha512"], need_free=got["bytes"] + got["unpacked"],
-        record={"version": name, "tag": release["tag"]})
+        record={"version": name, "tag": release["tag"]}, may_be_default=may_be_default)
     return name
 
 
@@ -15361,7 +15507,7 @@ def cmd_toolchain_install(args):
                     % (path, name))
             if sha256 is not None:
                 _check_pinned_release(path, name, sha256)
-            install_published(name, args.force)
+            install_published(name, args.force, may_be_default=False)
             return
     else:
         if args.archive is None:
@@ -15373,7 +15519,7 @@ def cmd_toolchain_install(args):
             die("--sha256 is required: the hash that whoever made the archive gives you")
         name, source = args.name, args.archive
         sha256 = _sha256_flag(args.sha256, "--sha256")
-    install_toolchain(name, source, sha256, args.force)
+    install_toolchain(name, source, sha256, args.force, may_be_default=args.name is not None)
 
 
 def _check_pinned_release(path, name, sha256):

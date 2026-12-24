@@ -1178,7 +1178,7 @@ CONTROLS = [
      'test_prove_floor', 'test_doctor_reads_every_file_and_does_not_trust_the_seal'),
     ("stack/cargo-rattle/cargo-rattle", 'proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}', 'proof = {"state": "proved", "functions": held}',
      'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
-    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)', '_prove_json_end(job, wants_json, "proved", 0)',
+    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)', '_prove_json_end(job, wants_json, "proved", 0)',
      'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
     ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
      'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
@@ -1190,6 +1190,50 @@ CONTROLS = [
      'test_delete_only_ours', 'test_prove_with_a_prove_folder_of_the_person_deletes_nothing'),
     ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])', '            ours = True',
      'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing')),
+    # --- the launcher makes everything below it ignore Ctrl+C, as a null handler does
+    ("stack/cargo-rattle/windows/launcher.rs", "SetConsoleCtrlHandler(Some(stay), 1);", "SetConsoleCtrlHandler(None, 1);",
+     "test_windows_ctrl_c", "test_the_launcher_never_asks_windows_to_ignore_ctrl_c"),
+    # --- every reparse point is a link: a project under OneDrive refuses its own target
+    ("stack/cargo-rattle/cargo-rattle", "stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)", "stat.FILE_ATTRIBUTE_REPARSE_POINT)",
+     "test_reparse_points", "test_a_junction_leads_elsewhere_and_what_onedrive_keeps_does_not"),
+    # --- a library that no proved program uses is called proved with no more words, when a program is beside it
+    ("stack/cargo-rattle/cargo-rattle", "        self.alone = [name for name in order if name not in used]\n", "        self.alone = [name for name in order if not programs]\n",
+     "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them")),
+    # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
+    ("stack/cargo-rattle/cargo-rattle", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)",
+     "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
+    # --- the toolchain that a project names becomes the default of every other
+    ("stack/cargo-rattle/cargo-rattle", "args.force, may_be_default=args.name is not None)", "args.force)",
+     "test_toolchain", "test_it_is_used_in_the_project_and_is_no_default"),
+    # --- a server that sends a byte now and then holds the command for ever
+    ("stack/cargo-rattle/cargo-rattle", "    asking.join(_ANSWER_SECONDS)", "    asking.join()",
+     "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
+    ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
+     "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
+    # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
+    ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
+     "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started")),
+    ("stack/cargo-rattle/cargo-rattle", '"-c", "core.fsmonitor=false", ', "",
+     "test_pack_ignored", "test_no_program_that_the_folder_s_settings_name_is_started"),
+    # --- a Rattle.json that PowerShell wrote is not readable
+    ("stack/cargo-rattle/cargo-rattle", 'raw.decode("utf-8-sig")', 'raw.decode("utf-8")',
+     "test_text_encodings", "test_a_manifest_that_powershell_wrote_is_read"),
+    # --- a file of an unpacked package is read without a look at what it is and how long
+    ("stack/cargo-rattle/cargo-rattle", "all(read_regular(p, len(want[k])) == want[k] for k, p in have.items())", "all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())",
+     "test_unpacked_package", ("test_a_pipe_in_the_place_of_a_file_does_not_stop_the_build", "test_a_file_is_read_no_further_than_the_one_of_the_archive_is_long")),
+    # --- the search for doc tests goes round a circle of module lines for ever
+    ("stack/cargo-rattle/cargo-rattle", "        if real in seen:\n            continue\n        seen.add(real)\n", "        seen.add(real)\n",
+     "test_doc_tests", "test_a_module_line_that_leads_back_to_a_file_does_not_read_it_again"),
+    # --- a header in a tar decides how much is read into memory
+    ("stack/cargo-rattle/cargo-rattle", "tarfile.open(archive, \"r:*\", tarinfo=_TarEntry)", "tarfile.open(archive, \"r:*\")",
+     "test_toolchain_headers", "test_a_header_of_two_mebibytes"),
+    # --- a manifest that is no plain file or has no end is read all the same; JSON that nests too deeply ends in a traceback
+    ("stack/cargo-rattle/cargo-rattle", "    if stat.S_ISREG(os.stat(path).st_mode):\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)", "    if True:\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)",
+     "test_manifest_reading", ("test_a_pipe_in_place_of_a_manifest_is_not_read", "test_a_pipe_in_place_of_a_dependencys_manifest_is_a_problem_of_that_package", "test_proof_status_does_not_wait_for_a_pipe")),
+    ("stack/cargo-rattle/cargo-rattle", "        if len(data) <= MOST_MANIFEST:\n            return data", "        return data",
+     "test_manifest_reading", "test_a_manifest_over_the_limit_is_not_read"),
+    ("stack/cargo-rattle/cargo-rattle", "    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:", "    except (urllib.error.URLError, OSError, ValueError) as error:",
+     "test_broken_input", "test_a_server_that_breaks_off_or_does_not_speak_http"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

@@ -151,7 +151,7 @@ checks the archive's `sha256` against the entry and the folder against the archi
 unpacks again what differs (`--offline` forbids to fetch). The same goes for `target/debug`, `target/release`
 and their `.fingerprint` folders: a link or a pipe in them, which a cloned project can ship, is removed before the
 build (the link, never what it leads to), so no output of the compiler is written through it and no read of it
-never ends. A download is made as `add` makes one: at most 32 MiB, one minute, https all the way. Bazel
+never ends. A download is made as `add` makes one: at most 32 MiB, https all the way, and given up when it brings less than 60 KB in a minute. Bazel
 refuses a manifest that has both `crates` and `packages`, so a package that uses `packages` this way is
 built here and not by `rattle_binary`; Bazel and these commands do not read each other's files.
 
@@ -487,7 +487,8 @@ null in the JSON ([PROVE-JSON.md](PROVE-JSON.md)).
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
 undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
-contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
+contracts through a program that is proved. `prove` says so, and names the library, whenever no program that it proved uses
+one (also when the package has another program), and `-q` does not hide it.
 
 **What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
@@ -1136,6 +1137,8 @@ Where it differs from Cargo, and why:
   limit, and a download that fails says why and writes nothing.
 - **32 MiB cap** mirrors `crates.bzl`'s `MOST_BYTES`: a package is source
   code, not a binary distribution.
+- **`pack` says which files Git ignores.** They go into the archive like every other file of the folder, and a note
+  names them, since a file with a password is often one of them.
 - **`pack` is reproducible.** Every entry has a fixed time and mode, the system that
   made it is always Unix, the entries are in the order of their names, and the files
   are stored, not deflated (a zlib build changes deflate's bytes). So the same files
@@ -1396,6 +1399,8 @@ url = "https://example.org/a1.tar.gz"   # optional; needs sha256
 sha256 = "988fe8..."                    # optional
 ```
 
+- **The default.** The first toolchain that you install by its name or from an archive becomes the default. One that
+  `toolchain install` takes from a project's `rattle-toolchain.toml` does not: it is for the projects that name it.
 - **The order.** `--compiler`, then `+NAME`, then `$RATTLE_COMPILER`, then the nearest
   `rattle-toolchain.toml`, then the default. `show` says which one it was, and `which` prints
   the path of its `rattle`. A pinned toolchain that is missing is an error, never the default.
