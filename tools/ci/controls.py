@@ -1209,6 +1209,13 @@ CONTROLS = [
     # --- a header in a tar decides how much is read into memory
     ("stack/cargo-rattle/cargo-rattle", "tarfile.open(archive, \"r:*\", tarinfo=_TarEntry)", "tarfile.open(archive, \"r:*\")",
      "test_toolchain_headers", "test_a_header_of_two_mebibytes"),
+    # --- a manifest that is no plain file or has no end is read all the same; JSON that nests too deeply ends in a traceback
+    ("stack/cargo-rattle/cargo-rattle", "    if stat.S_ISREG(os.stat(path).st_mode):\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)", "    if True:\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)",
+     "test_manifest_reading", ("test_a_pipe_in_place_of_a_manifest_is_not_read", "test_a_pipe_in_place_of_a_dependencys_manifest_is_a_problem_of_that_package", "test_proof_status_does_not_wait_for_a_pipe")),
+    ("stack/cargo-rattle/cargo-rattle", "        if len(data) <= MOST_MANIFEST:\n            return data", "        return data",
+     "test_manifest_reading", "test_a_manifest_over_the_limit_is_not_read"),
+    ("stack/cargo-rattle/cargo-rattle", "    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:", "    except (urllib.error.URLError, OSError, ValueError) as error:",
+     "test_broken_input", "test_a_server_that_breaks_off_or_does_not_speak_http"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
