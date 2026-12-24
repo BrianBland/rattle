@@ -137,6 +137,34 @@ If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling t
 
 To write for Windows only, put a file `NAME.windows.rt` beside `NAME.rt`: for Windows it takes the place of `NAME.rt`. A crate may list `#![targets("x86_64-windows")]`. [The reference](REFERENCE.md#a-crate) has the rules, and what a program may call: the Windows functions that it declares in `unsafe extern "win64"` blocks are checked against a closed list.
 
+## Where `std` answers otherwise than Rust's
+
+Built for Windows, `std` gives the answers that it gives on Linux, and Rust's gives Windows' own. A program that is right on both
+systems with Rust is mostly right here too. These are the places where one that only knows Windows can go wrong:
+
+| What the program does | Rust on Windows | Rattle on Windows |
+|---|---|---|
+| It reads `raw_os_error()`, or prints an error | Windows' number, and a text in the system's language | Linux's number and an English text: for a folder that isn't empty 39 and not 145. `kind()` is the same but for the rows below |
+| A socket's read runs into its timeout | `TimedOut` | `WouldBlock`. Ask for both, as Rust's documentation says |
+| It sets a socket's timeout to more than 24 days | Cut to 49 days | Cut to 24 days |
+| It receives a datagram into a buffer that is too small | An error | The part that fits. The rest is lost |
+| It accepts from a nonblocking listener | The new stream is nonblocking too | The new stream blocks |
+| `UdpSocket::send` with no peer | `NotConnected` | A kind with no name |
+| `set_ttl(0)` | Accepted | `InvalidInput` |
+| It opens a folder as a file | `PermissionDenied` | `File::open` works, and reading gives `IsADirectory`. `remove_file` of a folder gives that too |
+| It names a file in a way that Windows refuses (`a?b`, or 300 letters) | `InvalidFilename` | `InvalidInput` |
+| It writes to a file that is open for reading, or reads one that is open for writing | `PermissionDenied` | A kind with no name, and `InvalidInput` for `set_len` |
+| It renames a folder over a file | The file is replaced | `NotADirectory`, and the file stays |
+| It renames a file over an empty folder | `PermissionDenied` | `IsADirectory` |
+| `fs::read_link` of a file that is no link, or a seek before the start | A kind with no name | `InvalidInput` |
+| `fs::canonicalize` | `\\?\C:\Windows` | `C:\Windows` |
+| It computes with `SystemTime` | Steps of 100 ns, from the year 1601 to 30828 | Steps of 1 ns, and no such limits. The times of files have steps of 100 ns all the same |
+| It lists a folder with a name that is not valid UTF-16 | The name is kept, and opens the file | The wrong part becomes U+FFFD, and the name opens nothing |
+
+[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last, with the 100 lines or so of the
+same program that agree. It ran on Windows 11 on 24 December 2026, and was compared with rustc 1.97.1. It doesn't cover everything
+that `std` has.
+
 ## What is missing
 
 Taken from the pages named in each row. The numbers are those of the day they were measured.
