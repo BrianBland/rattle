@@ -12,7 +12,7 @@ With `MIR` and `LISTING` set, step 2 takes the modules from a file of MIR. That 
 
 The proof has to be for the compiler's default type depth, unless `MAX_TYPE_DEPTH` names another.
 
-Set `KERNEL=both` for a release too. By default only the kernel that AnTT itself uses runs, so proofs or caches that were crafted against a fault in it could pass. `both` adds AnTT's proved kernel, whose theorem doesn't cover sealing.
+Set `KERNEL=both` for a release too. By default only AnTT's proved kernel runs, whose theorem doesn't cover sealing. `both` adds the kernel that AnTT itself uses, so that proofs or caches crafted against a fault in one of them do not pass. `KERNEL=new` runs that other kernel alone.
 
 ## From source to a proved compiler
 

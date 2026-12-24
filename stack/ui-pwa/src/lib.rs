@@ -23,6 +23,7 @@
 //!   never serves half a worker.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use json::Value;
@@ -258,13 +259,23 @@ pub fn write(dir: &Path, manifest: &Manifest, shell: &str, files: &[&str]) -> Re
     Ok(written)
 }
 
+/// Write `bytes` to a new file at `path`. What an earlier run left there goes first. A link there goes
+/// itself and is not followed, and `create_new` opens nothing that is there.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
+}
+
 /// Write `bytes` beside `path` and move them into place.
 fn put(path: &Path, bytes: &[u8]) -> Result<(), PwaError> {
     let error = |e: std::io::Error| PwaError::Write { path: path.to_path_buf(), error: e.to_string() };
     let mut beside = path.as_os_str().to_owned();
     beside.push(".partial");
     let beside = PathBuf::from(beside);
-    fs::write(&beside, bytes).map_err(error)?;
+    write_new(&beside, bytes).map_err(error)?;
     fs::rename(&beside, path).map_err(|e| {
         let _ = fs::remove_file(&beside);
         error(e)

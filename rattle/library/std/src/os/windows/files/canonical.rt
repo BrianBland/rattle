@@ -1,0 +1,50 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one name that a file has when every link on the way to it is followed.
+
+use crate::os::windows::consts::{FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, OPEN_EXISTING};
+use crate::os::windows::error::errno_of;
+use crate::os::windows::handle::is_invalid;
+use crate::os::windows::kernel32::{CloseHandle, CreateFileW, GetLastError};
+use crate::os::windows::paths::pure::strip_verbatim;
+use crate::os::windows::paths::{c_string, final_path_of, resolve};
+use crate::os::windows::wide::from_wide;
+use crate::vec::Vec;
+
+/// The absolute name of the file or directory that `path` (`size` bytes, ending with its zero) leads to, in UTF-8: no
+/// `.` or `..`, no link, and each part in the case that the directory has it in.
+///
+/// Windows says it (`GetFinalPathNameByHandleW`, on the file opened by the name), as Rust's `canonicalize` and Python's
+/// `realpath` have it. It cannot be put together from the parts of the text: Windows takes `x\..` out of a name before
+/// it looks whether `x` is a link, and `C:x` starts from the working directory of the drive `C:`.
+///
+/// Its answer begins with `\\?\`. That is taken off, as Python does, if the file is found by the name without it. It
+/// is not for a name that Windows would read as another one (`dir.`, `nul`), which keeps the prefix.
+#[partial]
+#[unconfined]
+pub unsafe fn canonical(path: *const u8, size: usize) -> Result<Vec<u8>, u16> {
+    let full = final_name(unsafe { c_string(path, size) })?;
+    let plain = from_wide(&strip_verbatim(&full));
+    match final_name(&plain) {
+        Ok(found) if found == full => Ok(plain),
+        _ => Ok(from_wide(&full)),
+    }
+}
+
+/// `final_path_of` the file that `path` (no zero) leads to.
+#[partial]
+#[unconfined]
+fn final_name(path: &[u8]) -> Result<Vec<u16>, u16> {
+    let target = resolve(None, path)?;
+    let name = target.name.as_ptr();
+    let handle = unsafe {
+        CreateFileW(name, FILE_READ_ATTRIBUTES, 7, 0 as *mut u8, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0)
+    };
+    if is_invalid(handle) {
+        return Err(errno_of(unsafe { GetLastError() }));
+    }
+    let name = final_path_of(handle);
+    unsafe { CloseHandle(handle) };
+    name
+}

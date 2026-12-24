@@ -918,6 +918,30 @@ pub fn release(words: &[Cell<u64>]) {
         .for_each(|w| w.set(0));
 }
 
+// For the tests: Windows refuses the commit of more than so many bytes to this process from here on.
+#[cfg(all(test, windows, not(miri)))]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateJobObjectW(attributes: *mut u8, name: *const u16) -> isize;
+    fn SetInformationJobObject(job: isize, class: i32, info: *const u64, len: u32) -> i32;
+    fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
+    fn GetCurrentProcess() -> isize;
+}
+
+#[cfg(all(test, windows, not(miri)))]
+pub(crate) fn commit_at_most(bytes: u64) {
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION: the flags at byte 16, `ProcessMemoryLimit` at byte 112 (JOB_OBJECT_LIMIT_PROCESS_MEMORY)
+    let mut info = [0u64; 18];
+    (info[2], info[14]) = (0x100, bytes);
+    // SAFETY: plain calls of the system with a buffer of the size that it reads.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        assert!(job != 0);
+        assert!(SetInformationJobObject(job, 9, info.as_ptr(), 144) != 0);
+        assert!(AssignProcessToJobObject(job, GetCurrentProcess()) != 0);
+    }
+}
+
 impl Drop for Cells {
     fn drop(&mut self) {
         // SAFETY: the mapping is this value's own, and no borrow of it is left.

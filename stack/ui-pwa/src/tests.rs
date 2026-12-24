@@ -141,3 +141,18 @@ fn the_worker_deletes_only_its_own_older_caches_and_keeps_other_origins_out() {
     assert!(sw.contains(r#"event.data === "ui-pwa:apply""#), "{sw}");
     assert!(sw.contains(r#"cache: "reload""#), "{sw}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_where_a_file_is_made_is_replaced_and_not_followed() {
+    let dir = folder("links");
+    fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+    fs::write(dir.join("mine"), "mine").unwrap();
+    for name in [WORKER, MANIFEST] {
+        std::os::unix::fs::symlink(dir.join("mine"), dir.join(format!("{name}.partial"))).unwrap();
+        write(&dir, &Manifest::new("Hi"), "index.html", &["index.html"]).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("mine")).unwrap(), "mine", "written through {name}.partial");
+        assert!(fs::symlink_metadata(dir.join(name)).unwrap().is_file(), "{name} is a link");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

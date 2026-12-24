@@ -4,7 +4,8 @@ PNG and JPEG read and written, and pictures made smaller, in plain Rust, for the
 
 ```rust
 let (format, picture) = image::decode(&std::fs::read("photo.jpg")?)?;
-let width = 800;
+let width = picture.width().min(800);
+// `None` if the new size is over `MAX_PIXELS`, which no picture made smaller in proportion is.
 let small = image::resize(&picture, width, image::resize::height_for(&picture, width)).unwrap();
 let bytes = match format {
     image::Format::Jpeg => image::jpeg::encode(&small, 82).unwrap(),
