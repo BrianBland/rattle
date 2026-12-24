@@ -34,6 +34,18 @@ class Pipe(test_prove.ProveBase):
         self.assertIn("prove.lock", err)
         self.assertEqual(self.exec.steps(), [])
 
+    def test_prove_says_so_when_its_folder_is_a_pipe_or_a_file(self):
+        for make in (os.mkfifo, lambda path: path.write_text("x")):
+            with self.subTest(make=getattr(make, "__name__", "file")):
+                folder = self.package(self.work / ("p%d" % len(list(self.work.iterdir()))), {"p": ("bin", ["std"], {})})
+                (folder / "target").mkdir()
+                make(folder / "target/prove")
+                status, _, err = self.prove(folder)
+                self.assertEqual(status, 1, err)
+                self.assertIn("target/prove is not a folder", err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.exec.steps(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

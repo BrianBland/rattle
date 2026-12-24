@@ -10282,6 +10282,9 @@ class Prove:
         if self.out.is_symlink():
             self.out.unlink()  # the link, never what it leads to
         elif self.out.exists():
+            if not self.out.is_dir():  # a pipe or a file that came with a cloned project: not a folder to delete in
+                die("%s is not a folder, so `cargo rattle prove` cannot work in it: remove it, or name another "
+                    "folder with --target-dir" % self.out)
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         _forget_record(self.project)
         self.out.mkdir(parents=True)
