@@ -1302,6 +1302,8 @@ CONTROLS = [
      "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started")),
     ("stack/cargo-rattle/cargo-rattle", '"-c", "core.fsmonitor=false", ', "",
      "test_pack_ignored", "test_no_program_that_the_folder_s_settings_name_is_started"),
+    ("stack/cargo-rattle/cargo-rattle", ', "GIT_ALLOW_PROTOCOL": "none"}', "}",
+     "test_pack_ignored", "test_git_fetches_nothing_that_is_missing_in_the_folder"),
     # --- a Rattle.json that PowerShell wrote is not readable
     ("stack/cargo-rattle/cargo-rattle", 'raw.decode("utf-8-sig")', 'raw.decode("utf-8")',
      "test_text_encodings", "test_a_manifest_that_powershell_wrote_is_read"),
