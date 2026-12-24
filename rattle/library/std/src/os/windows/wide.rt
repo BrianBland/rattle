@@ -15,7 +15,7 @@ use crate::os::windows::error::EINVAL;
 
 /// The code point or lone surrogate that starts at `index`, and how many bytes it takes. `None` for anything else: a bad
 /// lead byte, a missing continuation byte, an overlong form, or a value above U+10FFFF.
-fn decode_one(bytes: &[u8], index: usize) -> Option<(u32, usize)> {
+pub fn decode_one(bytes: &[u8], index: usize) -> Option<(u32, usize)> {
     let first = bytes[index] as u32;
     if first < 0x80 {
         return Some((first, 1));
