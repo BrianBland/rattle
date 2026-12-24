@@ -69,7 +69,9 @@ of the change, and the text of the pull request reaches it through `env`.
 - **Clause words.** A word of the seven starts a clause only when `{`, `*` or a name follows it, so that a path or a
   type with the same word is none. No file of this repository is written otherwise.
 - **Proofs.** Theorem statements under `proofs/` (for example a `main_contract`) are not compared; only
-  axioms are.
+  axioms are, by their own text. `axiom trust : claim` with another definition of `claim` in the same or another
+  file of `proofs/`, another import or another parameter of its `mod` prints nothing, and a false `claim` makes
+  the axiom false. Read the definitions that an axiom names.
 - **Contracts that are not written as clauses.** A contract made by a macro call, by a `#[cfg]` that
   chooses between two, inherited from a trait to its impl, or one that a macro with no clause in its body
   generates. A macro that holds clauses is a row when its body changes, but nothing says what it expands to.

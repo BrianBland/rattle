@@ -1129,7 +1129,7 @@ class Snapshot:
         self.ghosts = {}  # (path, key) -> (tokens, line, declared)
         self.macros = {}  # (crate, key) -> (tokens, line, has clauses, path)
         self.defs = {}  # (crate, key) -> (kinds, tokens, line, path)
-        self.axioms = defaultdict(list)  # (crate, name) -> [(path, line)]
+        self.axioms = defaultdict(list)  # (crate, name) -> [(path, line, tokens)]
         self.bazel = {}  # path -> (rules, loops)
         self.binds = {}  # path -> what each name that `use` and `mod` bind means
         self.modules = {}  # path -> `mod x;` -> its conditions
@@ -1170,7 +1170,7 @@ def snapshot(entries, rows, base_side):
                     snap.imports[path] = antt_imports(text)
                 for key, (kinds, toks, line) in parse_antt(text).items():
                     if set(kinds) & AXIOM_WORDS:
-                        snap.axioms[(crate, key)].append((path, line))
+                        snap.axioms[(crate, key)].append((path, line, tuple(toks)))
                     if spec:
                         snap.defs[(path, key)] = (kinds, toks, line, path)
             else:
@@ -1303,14 +1303,29 @@ def diff_snapshots(old, new, rows):
             rows.append(Row(UNKNOWN if o[2] else NOTE, "ghost changed", path, name, n[1], before=before, after=after))
         elif o and not n and (key[1], o[0]) not in moved_ghosts:  # also when its file is gone or was renamed
             rows.append(Row(UNKNOWN if o[2] else NOTE, "ghost removed", path, name, o[1], before=" ".join(o[0][:40]), base_side=True))
-    # axioms
-    old_names = {name for (_, name) in old.axioms}
+    # axioms: BUILD.bazel allows one by its name, so what it states is compared and not only its name.
+    # Each old axiom accounts for one new one with the same statement, in its own crate first, else as a move.
     new_names = {name for (_, name) in new.axioms}
-    for (crate, name), where in sorted(new.axioms.items()):
-        if name not in old_names or len(where) > len(old.axioms.get((crate, name), [])) and (crate, name) in old.axioms:
-            path, line = where[-1]
-            outside = any(part in ("tests", "test", "fixtures", "examples") for part in path.split("/"))
-            rows.append(Row(NOTE if outside else WEAKER, "axiom added" + (" (in tests)" if outside else ""), path, name, line, after="axiom " + name))
+    left = Counter((key, toks) for key, where in old.axioms.items() for _, _, toks in where)
+    unmatched = []
+    for key, where in sorted(new.axioms.items()):
+        for path, line, toks in where:
+            if left[(key, toks)] > 0:
+                left[(key, toks)] -= 1
+            else:
+                unmatched.append((key, path, line, toks))
+    movable = Counter()
+    for ((_, name), toks), count in left.items():
+        movable[(name, toks)] += count
+    for (crate, name), path, line, toks in unmatched:
+        if movable[(name, toks)] > 0:
+            movable[(name, toks)] -= 1
+            continue
+        outside = any(part in ("tests", "test", "fixtures", "examples") for part in path.split("/"))
+        before = [it for it in old.axioms.get((crate, name), []) if left[((crate, name), it[2])] > 0]
+        kind = "axiom changed" if before else "axiom added"
+        rows.append(Row(NOTE if outside else WEAKER, kind + (" (in tests)" if outside else ""), path, name, line,
+                        before=" ".join(before[0][2][:40]) if before else "", after=" ".join(toks[:40]) if before else "axiom " + name))
     for (crate, name), where in sorted(old.axioms.items()):
         if name not in new_names:
             rows.append(Row(NOTE, "axiom removed", where[0][0], name, where[0][1], before="axiom " + name, base_side=True))

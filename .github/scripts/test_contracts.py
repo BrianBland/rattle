@@ -306,6 +306,29 @@ class Reading(unittest.TestCase):
         self.assertTrue(any(h.endswith(" within") for h in row.cited), row.cited)
         self.assertTrue(any(h.endswith(" seal") for h in row.cited), row.cited)
 
+    def test_an_allowed_axiom_with_another_statement_is_a_new_axiom(self):
+        # BUILD.bazel allows an axiom by its name, so only this row shows that it now says something else
+        proof = "stack/x/proofs/Trust.antt"
+        base = {**BASE, proof: "axiom trust : max ≡ 100\n"}
+        rows = run({**base, proof: "axiom trust : max ≡ 7\n"}, base)
+        self.assertEqual(kinds(rows), [(c.WEAKER, "axiom changed")])
+        rows = run({**base, proof: "-- why\naxiom  trust  :  max ≡ 100\n"}, base)
+        self.assertEqual(kinds(rows), [])
+
+    def test_an_axiom_named_as_one_of_another_crate_is_added(self):
+        here, there = "stack/x/proofs/Trust.antt", "stack/y/proofs/Trust.antt"
+        base = {**BASE, there: "axiom trust : max ≡ 100\n"}
+        # the other file has to change too: only changed files are read
+        rows = run({**base, there: "-- why\n" + base[there], here: base[there]}, base)
+        self.assertEqual(kinds(rows), [(c.WEAKER, "axiom added")])
+
+    def test_a_moved_axiom_shows_nothing_unless_it_says_something_else(self):
+        here, there = "stack/x/proofs/Trust.antt", "stack/y/proofs/Trust.antt"
+        base = {**BASE, there: "axiom trust : max ≡ 100\n"}
+        self.assertEqual(kinds(run({**BASE, here: base[there]}, base)), [])
+        rows = run({**BASE, here: "axiom trust : max ≡ 7\n"}, base)
+        self.assertIn((c.WEAKER, "axiom added"), kinds(rows))
+
     def test_a_spec_nobody_cites_is_a_note(self):
         base = dict(BASE)
         base[SPECP] += "\nabbrev pub unused : ℕ\nunused = 1\n"
