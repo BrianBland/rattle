@@ -338,6 +338,9 @@ CONTROLS = [
     # A pull request that touches rattle/ is not counted.
     (CI + "lanes.py", "        elif any(name.startswith(tuple(prefixes)) for name in out.split()):", "        elif False:",
      "test_lanes", ("test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait", "test_a_queued_run_counts_too")),
+    # The job that builds each program without proofs is green whatever it found.
+    (".github/workflows/nightly.yml", '          exit "$status"\n', "",
+     "test_lanes", "test_a_program_that_only_the_checks_at_run_time_break_makes_the_night_red"),
     # A night that tested nothing is green, and a red night leaves its run green.
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
      "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
