@@ -25,6 +25,9 @@
 #    for, in ticks, milliseconds and counts);
 #  * `files/positional/pure.rt` (which offsets and lengths Linux refuses, what a vector loop does after a short or failed step)
 #    runs here too, in a program of its own, `std_windows/positional_helpers/`;
+#  * `files/positional.rt` and `files/io.rt` themselves run here in `std_windows/positional_threads/`, over a `kernel32` of
+#    that program's own that gives another thread a turn after each call of Windows: what that thread reads or writes with
+#    the same descriptor is not lost;
 #  * the same for the plain code of `os/windows/env/` (the command line's rules against the C runtime's answers for 54
 #    command lines, the environment block, names, the mask of `sched_getaffinity`), and the table of command lines
 #    is what `windows/args/gen_table.py` writes;
@@ -34,6 +37,12 @@
 #    originals by `twins/check.py`;
 #  * the calls of the part `net` (`socket` to `poll`, and the 56 socket options) are bound in the twin of
 #    `os/linux.rt`, so that none of the area answers -38;
+#  * `net/resolve.rt` (which texts are looked up as names, and what Windows' answers become) runs here in
+#    `std_windows/lookup/`, over a `GetAddrInfoW` of the program's own;
+#  * `process/search.rt` (where a program is looked for, and the current directory that a child gets) runs here in
+#    `std_windows/process_helpers/`, with a `kernel32` of the program's own too;
+#  * `streams.rt` (what `is_terminal` asks: a console, or a pipe that is the window of a terminal) runs here in
+#    `std_windows/terminal/`, with a `kernel32` of the program's own too;
 #  * the programs of `std_windows/windows/` (which need a Windows machine to run) compile for Windows;
 #  * the closed list of Windows functions that a program may import (`compiler/backend/windows`) is what the
 #    `extern "win64"` blocks of `os/windows/` declare, so a new declaration without its row in the list fails here;
@@ -323,6 +332,24 @@ positional_last=$(grep -o 'return [0-9]*;' "$here/std_windows/positional_helpers
 [[ -n $positional_checks && $positional_checks == "$positional_last" ]] ||
     { echo "positional_helpers.exe ran '${positional_checks:-no}' checks, the source has $positional_last"; cat positional_helpers.out; exit 1; }
 
+# `pread64` and `pwrite64` themselves, over a `kernel32` of the program's own that gives another thread a turn after each
+# call of Windows. The program counts its checks as the one above does.
+rm -rf positional_threads
+cp -r "$here/std_windows/positional_threads" positional_threads
+mkdir -p positional_threads/os/windows/files/positional
+for module in error consts handle types files/io files/positional files/positional/pure; do
+    cp "$library/std/src/os/windows/$module.rt" "positional_threads/os/windows/$module.rt"
+done
+app linux positional_threads main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output positional_threads.exe app.linux "${objects[@]}"
+chmod +x positional_threads.exe
+status=0
+./positional_threads.exe > positional_threads.out || status=$?
+[[ $status == 0 ]] || { echo "positional_threads.exe exits with $status, the number of the check that failed"; cat positional_threads.out; exit 1; }
+threads_last=$(grep -o 'return [0-9]*;' "$here/std_windows/positional_threads/main.rt" | grep -o '[0-9]*' | sort -n | tail -1)
+grep -qx "positional_threads: $threads_last checks passed" positional_threads.out ||
+    { echo "positional_threads.exe did not run $threads_last checks"; cat positional_threads.out; exit 1; }
+
 # The plain code of `os/windows/env/` runs here as well, with a `kernel32` of the program's own. Its table of command
 # lines is what the generator writes from the C runtime's answers.
 python3 "$here/std_windows/windows/args/gen_table.py" "$here/std_windows/windows/args/cases.txt" \
@@ -342,6 +369,56 @@ chmod +x env_helpers.exe
 status=0
 ./env_helpers.exe || status=$?
 [[ $status == 0 ]] || { echo "env_helpers.exe exits with $status, the number of the check that failed"; exit 1; }
+
+# `net/resolve.rt` runs here too, over a `GetAddrInfoW` of the program's own.
+rm -rf lookup
+cp -r "$here/std_windows/lookup" lookup
+mkdir -p lookup/os/windows/net
+for module in consts error types wide net/names net/resolve; do
+    cp "$library/std/src/os/windows/$module.rt" "lookup/os/windows/$module.rt"
+done
+app linux lookup main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output lookup.exe app.linux "${objects[@]}"
+chmod +x lookup.exe
+status=0
+./lookup.exe > lookup.out || status=$?
+[[ $status == 0 ]] || { echo "lookup.exe exits with $status, the number of the check that failed"; cat lookup.out; exit 1; }
+grep -qx 'lookup: 18 checks passed' lookup.out || { echo "lookup.exe did not run 18 checks"; cat lookup.out; exit 1; }
+
+# So does the search for a program, and the choice of a child's current directory.
+rm -rf process_helpers
+cp -r "$here/std_windows/process_helpers" process_helpers
+mkdir -p process_helpers/os/windows/env process_helpers/os/windows/paths process_helpers/os/windows/process
+for module in consts error handle paths paths/pure types wide env/buffers process/search; do
+    cp "$library/std/src/os/windows/$module.rt" "process_helpers/os/windows/$module.rt"
+done
+app linux process_helpers main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output process_helpers.exe app.linux "${objects[@]}"
+chmod +x process_helpers.exe
+status=0
+./process_helpers.exe > process_helpers.out || status=$?
+[[ $status == 0 ]] || { echo "process_helpers.exe exits with $status, the number of the check that failed"; cat process_helpers.out; exit 1; }
+grep -qx 'process_helpers: 20 checks passed' process_helpers.out || { echo "process_helpers.exe did not run 20 checks"; cat process_helpers.out; exit 1; }
+# Nothing here runs `process/spawn.windows.rt`. A folder that `directory_for` refuses must be an error there: without one,
+# the child would start in the folder of its parent.
+grep -A2 'match search::directory_for(' "$library/std/src/process/spawn.windows.rt" | grep -q 'None => return Err(invalid_name()),' ||
+    { echo "process/spawn.windows.rt starts a child though directory_for refuses its folder"; exit 1; }
+
+# So does the question whether a descriptor is a terminal.
+rm -rf terminal
+cp -r "$here/std_windows/terminal" terminal
+mkdir -p terminal/os/windows/streams
+for module in consts error handle types streams streams/clock streams/console streams/exit streams/pure \
+    streams/random; do
+    cp "$library/std/src/os/windows/$module.rt" "terminal/os/windows/$module.rt"
+done
+app linux terminal main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output terminal.exe app.linux "${objects[@]}"
+chmod +x terminal.exe
+status=0
+./terminal.exe > terminal.out || status=$?
+[[ $status == 0 ]] || { echo "terminal.exe exits with $status, the number of the check that failed"; cat terminal.out; exit 1; }
+grep -qx 'terminal: 15 checks passed' terminal.out || { echo "terminal.exe did not run 15 checks"; cat terminal.out; exit 1; }
 
 # The conversions of the standard streams and the clock arithmetic (`streams/pure.rt`) are plain code, so they run
 # here too.
