@@ -1295,6 +1295,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             check_int_error(&mut b);
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Le, done);
+            b.cbz(X19, done); // the caller doesn't want the word
             // The word has Linux's form. A signal that ended the child is in bits 0 to 6, below the bit for a
             // core dump, and one that stopped it is in bits 8 to 15, above 0x7f. Only its number changes.
             b.emit(ldr_uoff(Width::B32, X9, X19, 0));
@@ -1321,8 +1322,11 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
         CallKind::Sigaction => {
             // Only the default action, which is all zeros on Linux, and without the old one. Any other would need
             // Darwin's form of the action, and a handler would get Darwin's numbers.
+            // With neither action, Linux only says whether there is such a signal, from 1 to 64.
             let refused = b.new_label();
+            let asks = b.new_label();
             b.cbnz(X2, refused);
+            b.cbz(X1, asks);
             for word in 0..4 {
                 b.emit(ldr_uoff(Width::B64, X9, X1, word));
                 b.cbnz(X9, refused);
@@ -1338,17 +1342,27 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(csel(X0, X0, XZR, Cond::Lt));
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
+            b.bind(asks);
+            b.emit(uxt(Width::B32, X0, X0));
+            b.emit(sub_imm(X9, X0, 1));
+            b.emit(cmp_imm(X9, 64));
+            b.emit(movn(X9, 21, 0)); // -22 (-EINVAL)
+            b.emit(csel(X0, XZR, X9, Cond::Lo));
+            b.emit(RET);
             b.bind(refused);
             answer_enosys(&mut b);
         }
         CallKind::Sigprocmask => {
             // Only SIG_SETMASK (2, and 3 on Darwin) with an empty set, and without the old one. Another set would
             // need each of its signals translated. Darwin's `sigprocmask` sets the mask of every thread.
+            // With neither set, Linux does nothing and doesn't look at the first argument.
             let refused = b.new_label();
+            let nothing = b.new_label();
+            b.cbnz(X2, refused);
+            b.cbz(X1, nothing);
             b.emit(uxt(Width::B32, X0, X0));
             b.emit(cmp_imm(X0, 2));
             b.b_cond(Cond::Ne, refused);
-            b.cbnz(X2, refused);
             b.emit(ldr_uoff(Width::B64, X9, X1, 0));
             b.cbnz(X9, refused);
             b.emit(stp_pre(FP, LR, SP, -2));
@@ -1360,6 +1374,9 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             map_errno(&mut b);
             b.emit(neg_reg(X0, X0));
             b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+            b.bind(nothing);
+            b.emit(movz(X0, 0, 0));
             b.emit(RET);
             b.bind(refused);
             answer_enosys(&mut b);
