@@ -89,8 +89,9 @@ fn accept_now(listener: &std::net::TcpListener) -> io::Result<(std::net::TcpStre
 }
 
 /// The same on Windows, where `accept` on a non-blocking socket waits all the same if another thread takes the
-/// connection through a clone of the listener at that moment. So the threads take turns. That covers one process: a
-/// listener that is shared with another process can still wait here.
+/// connection through a clone of the listener at that moment. So the threads take turns, one for all listeners.
+/// That covers the calls made here: this can still wait if another process, or an `accept` of `std` on a clone, takes
+/// the connection.
 #[cfg(windows)]
 fn accept_now(listener: &std::net::TcpListener) -> io::Result<(std::net::TcpStream, SocketAddr)> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
