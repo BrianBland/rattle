@@ -224,9 +224,10 @@ fn tcp() {
 fn connecting() {
     println!("# connecting");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    say("bind to a port in use", TcpListener::bind(address));
-    drop(listener);
+    say("bind to a port in use", TcpListener::bind(listener.local_addr().unwrap()));
+    // The near end of a connection that stays open: nothing listens there, and no other program can get the port.
+    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let address = held.local_addr().unwrap();
     say("connect to a closed port", TcpStream::connect(address));
     say("connect_timeout to a closed port, 300 ms", TcpStream::connect_timeout(&address, Duration::from_millis(300)));
     say("connect_timeout of 0", TcpStream::connect_timeout(&address, Duration::ZERO));
