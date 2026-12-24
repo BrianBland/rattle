@@ -7997,6 +7997,42 @@ def _keep_record(project, record):
     return None
 
 
+PROVE_LOCK_LEAF = "proof-locks"
+_LOCK_TRIES = 5  # how often `prove` locks the file again when its name has been taken from it meanwhile
+
+
+def _outer_lock(project, target, make):
+    """A file that stands for the target folder TARGET, to be locked with `target/prove.lock`, or None if there is none.
+    It lies in the user's folder, so it is still there when somebody removes `target` while a proof runs, and nothing
+    here removes it. The folder above TARGET is in its name by its inode too: two containers that share a home folder
+    may have two projects at one path."""
+    folder = None if IS_WINDOWS else _record_folder(project, make=make, leaf=PROVE_LOCK_LEAF)[0]
+    if folder is None:
+        return None
+    try:
+        place = os.path.realpath(target)
+        above = os.stat(os.path.dirname(place))
+        name = hashlib.sha256(json.dumps([place, above.st_dev, above.st_ino]).encode("utf-8")).hexdigest()[:40]
+        flags = os.O_RDWR | os.O_NOFOLLOW | (os.O_CREAT if make else 0)
+        return os.fdopen(os.open(str(folder / name), flags, 0o600), "r+")
+    except OSError:
+        return None
+
+
+def _lock_alone(file):
+    """Takes the lock of FILE (an open one, or None) until it is closed. False if another command holds it. A file system
+    that has no locks counts as free."""
+    try:
+        import fcntl
+        if file is not None:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except (ImportError, OSError):
+        pass
+    return True
+
+
 def _forget_record(project):
     """Removes the kept record of PROJECT, when a proof starts: a proof that stops half way leaves none."""
     folder, _ = _record_folder(project, make=False)
@@ -8039,14 +8075,16 @@ def _manifest_files(project, names):
     return found
 
 
+def _exports_of(theorem):
+    """The list of exports that the theorem step wrote of the crate's source module."""
+    return Path(str(theorem) + ".cache") / ("Rattle-%s-crate-src.oantt" % Path(theorem).name[:-len(".theorem")])
+
+
 def _named_functions(theorem):
-    """The functions that the proof names: the spellings in the list of exports that the theorem step
-    wrote of the crate's source module (`NAME.theorem.cache/Rattle-NAME-crate-src.oantt`, its `interface`
-    line). None if there is no such list that can be read: nothing may then be taken from it."""
-    name = Path(theorem).name[:-len(".theorem")]
-    file = Path(str(theorem) + ".cache") / ("Rattle-%s-crate-src.oantt" % name)
+    """The functions that the proof names: the spellings in `_exports_of` (its `interface` line). None if there is no
+    such list that can be read: nothing may then be taken from it."""
     try:
-        data = read_regular(file, _PROVE_CRATE_BYTES)
+        data = read_regular(_exports_of(theorem), _PROVE_CRATE_BYTES)
         line = next(ln for ln in data.split(b"\n") if ln.startswith(b"--@ interface "))
         exports = json.loads(line[len(b"--@ interface "):].decode("utf-8"))["exports"]
         spellings = sorted({e["spelling"] for e in exports})
@@ -9490,7 +9528,9 @@ class Prove:
         self.cache = ProveCache.for_job(self)
         self.items = {}
         self.unsnapped = []
-        self.lock = None
+        self.lock = self.outer_lock = None
+        self.made = {}  # {a file in target/prove: its SHA-256}, as this run left it (see `check_own`)
+        self.programs = []  # [(a program that this run put in target/prove/bin, its `_stat_key`)]
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
         self.owns_out = False  # the lock of the target folder is held and the folder is ours (set by `run_steps`)
         self.json = None
@@ -9524,6 +9564,7 @@ class Prove:
     def run_step(self, argv, cwd, what, outputs):
         """Run one step. It has to end with status 0 and leave each of `outputs`, or this stops."""
         self.planned += 1
+        self.check_lock()
         step_limit = getattr(self.args, "step_limit", None)
         if step_limit is not None and argv[0] in ("logic", "contracts", "theorem", "typing", "verdict"):
             argv = argv + ["--step-limit", step_limit]
@@ -9532,6 +9573,8 @@ class Prove:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
         kept = self.cache_before(argv, cwd)
         status, out_text, err_text = _prove_exec(command, cwd, self.env(), what)
+        self.note_made(outputs)
+        self.check_lock()
         if kept is not None:
             if status < 0 or status >= 128:
                 self.cache.drop(self.cache.entry(kept[0], kept[1]))  # cut off: its files may be half written
@@ -9767,7 +9810,7 @@ class Prove:
                     copy = target / path.relative_to(crate.folder)
                     copy.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, copy)
-                    self.read_sums[str(path)] = sha256_file(copy)
+                    self.read_sums[str(path)] = self.made[str(copy)] = sha256_file(copy)
         self.read_folders.append(crate.folder)
         if crate.program_of:
             # The proofs of the folder are the library's. The program gets the default tactic, which can only
@@ -10020,6 +10063,8 @@ class Prove:
         final.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(pc.verdict, final)
         os.chmod(final, 0o755)
+        self.made[str(final)] = self.made[str(pc.verdict)]
+        self.programs.append((final, _stat_key(os.stat(final))))
         return final
 
     def bodies_for(self, name, done):
@@ -10042,22 +10087,69 @@ class Prove:
         except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
             return
         self.target.mkdir(parents=True, exist_ok=True)
-        # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
-        try:
-            handle = os.open(str(self.target / "prove.lock"),
-                             os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
-        except OSError as e:
-            die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            os.close(handle)
-            die("%s is not a plain file" % (self.target / "prove.lock"))
-        self.lock = os.fdopen(handle, "w")
-        try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        for _ in range(_LOCK_TRIES):
+            # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
+            try:
+                handle = os.open(str(self.target / "prove.lock"),
+                                 os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
+            except OSError as e:
+                die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                os.close(handle)
+                die("%s is not a plain file" % (self.target / "prove.lock"))
+            self.lock = os.fdopen(handle, "w")
+            self.outer_lock = _outer_lock(self.project, self.target, make=True)
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if not _lock_alone(self.outer_lock):
+                    raise BlockingIOError
+            except OSError:
+                self.lock.close()
+                die("another `cargo rattle prove` is running with %s as its target folder: wait for it, or "
+                    "name another folder with --target-dir" % self.target)
+            if self.holds_lock():
+                return
+            # The file that was locked lost its name before the lock was taken (`clean`, `rm -r target`): a run that
+            # starts now would not meet this one. Lock the file that has the name now.
             self.lock.close()
-            die("another `cargo rattle prove` is running with %s as its target folder: wait for it, or "
-                "name another folder with --target-dir" % self.target)
+            if self.outer_lock is not None:
+                self.outer_lock.close()
+        self.lock = self.outer_lock = None
+        die("%s was removed and made again every time it was locked: stop what removes it" % (self.target / "prove.lock"))
+
+    def holds_lock(self):
+        """Whether the lock file is still the one that this run holds. Somebody may remove it (`clean` does), and then
+        the next `prove` makes a new one and works in the same folder."""
+        if self.lock is None:
+            return True
+        held = os.fstat(self.lock.fileno())
+        try:
+            there = os.lstat(self.target / "prove.lock")
+        except OSError:
+            return False
+        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)
+
+    def check_lock(self):
+        """Before and after each step, and before the record. Without its lock a run can't tell whose files its steps
+        read, so it ends with a no, also if no other run has begun."""
+        if not self.holds_lock():
+            raise Refused("%s was removed or replaced while the proof ran, and another `cargo rattle prove` may have "
+                          "worked in that folder" % self.path(self.target / "prove.lock"), _EXIT_EDITED)
+
+    def note_made(self, outputs):
+        """At once when a step has ended: what it made in the folder of a crate, for `check_own`."""
+        for path in outputs:
+            for file in (Path(path), _exports_of(path)):
+                if _under(file, self.out / "crates") and file.is_file():
+                    self.made[str(file)] = _hash_file(file)
+
+    def check_own(self):
+        """What lies in target/prove has to be what this run left there. An older run that has lost its lock ends only
+        with the step that it is in, which may write over a file of this one."""
+        for path, was in sorted(self.made.items()):
+            if not os.path.isfile(path) or _hash_file(path) != was:
+                raise Refused("%s is not as this proof left it: something else writes in the same folder"
+                              % self.path(Path(path)), _EXIT_EDITED)
 
     def run(self):
         """The whole proof. A run that ends in anything but a record leaves no program in `target/prove/bin`:
@@ -10065,10 +10157,23 @@ class Prove:
         come after the program is copied)."""
         try:
             return self.run_steps()
-        except BaseException:
+        except BaseException as why:
             if self.owns_out:  # not when another `prove` holds the lock: that is its folder
-                shutil.rmtree(self.out / "bin", ignore_errors=True)
+                self.drop_programs()
+            if isinstance(why, OSError):
+                self.check_lock()  # a file may be missing since the whole folder was removed
             raise
+
+    def drop_programs(self):
+        """If the lock is gone, `bin` may be another run's: then only what this one put there."""
+        if self.holds_lock():
+            shutil.rmtree(self.out / "bin", ignore_errors=True)
+        for path, was in self.programs:
+            try:
+                if _stat_key(os.lstat(path)) == was:
+                    os.unlink(path)
+            except OSError:
+                pass
 
     def run_steps(self):
         wanted = pick_targets(self.project, self.args, "prove")
@@ -10115,6 +10220,7 @@ class Prove:
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
         self.check_unedited()
+        self.check_own()
         if not self.kit.still_whole():
             for made in results:  # the program of a proof that is refused is not left to be run
                 try:
@@ -10149,6 +10255,7 @@ class Prove:
                   "kit_sha256": self.kit.json_sha, "programs": entries}
         if self.cache is not None and self.cache.reused:
             record["reused"] = self.cache.reused  # steps that took what an earlier run kept (see `status`)
+        self.check_lock()  # the last look: all that the record says was read before it
         tmp = self.out / (RECORD_FILE + ".tmp")
         tmp.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
         os.replace(tmp, self.out / RECORD_FILE)
@@ -11126,8 +11233,9 @@ def cmd_prove(args):
             _prove_json_end(job, wants_json, "failed", 1, stop.code)
         raise
     finally:
-        if job is not None and job.lock is not None:
-            job.lock.close()  # the lock is only for the steps
+        for lock in (job.lock, job.outer_lock) if job is not None else ():
+            if lock is not None:
+                lock.close()  # the locks are only for the steps
     job.finish(order, results)  # first: it finds out what the proof takes on trust
     _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, may_lack=bool(job.assumed_may_lack),
                     alone=job.alone)
@@ -12328,7 +12436,12 @@ def cmd_clean(args):
     # What is above the folder to remove must not be a link: the delete would go where it leads. The
     # folder itself may be one, and then only the link is removed.
     guard(project, doomed.parent)
+    held = [] if args.release else _locks_of_a_proof(project, target)
+    if not all(map(_lock_alone, held)):
+        die("a `cargo rattle prove` is running with %s as its target folder: wait for it, or stop it" % target)
     if not os.path.lexists(doomed):
+        if not args.release:
+            _forget_proof_cache(project)
         say("Removed", "0 files", False)
         return
     files, size = 0, 0
@@ -12350,6 +12463,17 @@ def cmd_clean(args):
     if not args.release:
         _forget_proof_cache(project)
     say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+
+
+def _locks_of_a_proof(project, target):
+    """The files that a `prove` with the target folder TARGET locks, opened, as far as there are any."""
+    held = [_outer_lock(project, target, make=False)]
+    try:
+        if not IS_WINDOWS and not is_link(target):
+            held.append(os.fdopen(os.open(str(target / "prove.lock"), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK), "r+"))
+    except OSError:
+        pass
+    return held
 
 
 def _forget_proof_cache(project):

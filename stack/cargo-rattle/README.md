@@ -186,7 +186,7 @@ into `target/check`: it reads the code and checks its types, which is what a typ
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
 `target` that is a link is unlinked and what it points to is left alone. `clean --release` with a link
 for `target` or anything above `release` stops and names it. A link inside what `clean` removes is removed
-itself, never followed.
+itself, never followed. While a `prove` runs with that `target`, `clean` says so and removes nothing.
 
 A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
 refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:

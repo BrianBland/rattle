@@ -1401,6 +1401,24 @@ CONTROLS = [
      "test_free_night", "test_no_program_of_a_difference_leaves_the_runner"),
     ("stack/cargo-rattle/cargo-rattle", "self.exe, self.std = Path(os.path.abspath(exe)), Path(os.path.abspath(std))", "self.exe, self.std = Path(exe), Path(std)",
      'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
+    # --- a proof keeps the target folder until its record is written: the lock is the file that has the name, it is looked at again, and `clean` waits for it
+    ("stack/cargo-rattle/cargo-rattle", "        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)\n", "        return True\n",
+     "test_prove_two_runs", ("test_a_run_that_lost_its_folder_to_another_says_no", "test_a_second_run_is_refused_also_once_the_lock_file_is_gone",
+      "test_another_project_at_the_same_path_is_not_kept_out", "test_the_first_run_never_says_proved_over_the_program_of_another_text")),
+    ("stack/cargo-rattle/cargo-rattle", "            if self.holds_lock():\n                return\n", "            if True:\n                return\n",
+     "test_prove_two_runs", ("test_a_file_that_loses_its_name_before_it_is_locked_is_replaced_by_one_that_is_locked", "test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence")),
+    ("stack/cargo-rattle/cargo-rattle", "        self.check_lock()  # the last look: all that the record says was read before it\n", "",
+     "test_prove_two_runs", "test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone"),
+    ("stack/cargo-rattle/cargo-rattle", "    if not all(map(_lock_alone, held)):\n", "    if False:\n",
+     "test_prove_two_runs", "test_clean_takes_no_folder_from_a_proof"),
+    ("stack/cargo-rattle/cargo-rattle", "        self.check_own()\n", "        pass\n",
+     "test_prove_two_runs", ("test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone", "test_a_run_whose_theorem_an_older_one_has_written_over_says_no",
+      "test_a_run_with_a_file_of_an_older_one_in_its_folder_says_no")),
+    ("stack/cargo-rattle/cargo-rattle", '        if self.holds_lock():\n            shutil.rmtree(self.out / "bin"', '        if True:\n            shutil.rmtree(self.out / "bin"',
+     "test_prove_two_runs", "test_a_run_that_lost_its_folder_to_another_says_no"),
+    ("stack/cargo-rattle/cargo-rattle", "                if not _lock_alone(self.outer_lock):\n                    raise BlockingIOError\n", "                if False:\n                    raise BlockingIOError\n",
+     "test_prove_two_runs", ("test_a_home_whose_file_system_has_no_locks_keeps_nobody_from_proving", "test_a_second_run_is_refused_also_once_the_lock_file_is_gone",
+      "test_clean_takes_no_folder_from_a_proof")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"]

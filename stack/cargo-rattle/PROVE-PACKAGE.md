@@ -57,4 +57,8 @@ is shared, and make a verdict that others rely on with `cargo rattle prove --no-
 from an earlier one, its last lines and `cargo rattle status` say how many steps did. The entries live in
 `proof-cache` beside the records of `status`; delete that folder by hand to forget all of them.
 
+Two runs of `prove` can't work in one target folder at the same time: the second one stops at once. A run locks
+`target/prove.lock`, and an empty file in `proof-locks`, beside `proof-cache`, that is still there if you delete
+`target` meanwhile. If its own lock file disappears, a run ends with status 4 and proves nothing: run it again.
+
 `std/`, `build.sh` and `hello.rt` are as in the plain compiler package: `build.sh` builds a program with no proofs.
