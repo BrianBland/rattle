@@ -4,7 +4,7 @@ use client::Options;
 use http::router::Router;
 use json::Value;
 use std::net::TcpListener;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 use ui::diff::{apply, Patch};
@@ -18,6 +18,7 @@ struct Counter;
 enum Msg {
     Add,
     Boom,
+    Wait,
 }
 
 impl App for Counter {
@@ -28,6 +29,7 @@ impl App for Counter {
         match msg {
             Msg::Add => *count += 1,
             Msg::Boom => panic!("the handler failed"),
+            Msg::Wait => GATE.wait(),
         }
     }
 
@@ -36,13 +38,14 @@ impl App for Counter {
             Element::node(Node::new("button").unwrap().attr("data-on-click", on).unwrap().child(Element::text(label)).unwrap())
         };
         let shown = Element::node(Node::new("span").unwrap().child(Element::text(&count.to_string())).unwrap());
-        Element::node(Node::new("div").unwrap().with_children([button("add", "+"), shown, button("boom", "!")]).unwrap())
+        Element::node(Node::new("div").unwrap().with_children([button("add", "+"), shown, button("boom", "!"), button("wait", "...")]).unwrap())
     }
 
     fn message(name: &str) -> Option<Msg> {
         match name {
             "add" => Some(Msg::Add),
             "boom" => Some(Msg::Boom),
+            "wait" => Some(Msg::Wait),
             _ => None,
         }
     }
@@ -50,6 +53,43 @@ impl App for Counter {
 
 const ADD: [usize; 1] = [0];
 const BOOM: [usize; 1] = [2];
+const WAIT: [usize; 1] = [3];
+
+/// Work of the app that takes as long as a test wants: whoever comes to
+/// `wait` is counted, and goes on once the gate is open.
+struct Gate {
+    /// How many came, and whether it is open.
+    state: Mutex<(usize, bool)>,
+    changed: Condvar,
+}
+
+impl Gate {
+    const fn new() -> Gate {
+        Gate { state: Mutex::new((0, false)), changed: Condvar::new() }
+    }
+
+    fn wait(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.0 += 1;
+        self.changed.notify_all();
+        // Never for good, so that a failed test ends too.
+        drop(self.changed.wait_timeout_while(state, Duration::from_secs(20), |state| !state.1).unwrap());
+    }
+
+    fn until_someone_waits(&self) {
+        let (state, late) = self.changed.wait_timeout_while(self.state.lock().unwrap(), Duration::from_secs(10), |state| state.0 == 0).unwrap();
+        drop(state);
+        assert!(!late.timed_out(), "nobody came to the gate");
+    }
+
+    fn open(&self) {
+        self.state.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+}
+
+/// Where `Msg::Wait` waits: one test uses it.
+static GATE: Gate = Gate::new();
 
 fn serve(live: Live<Counter>) -> (String, Arc<Live<Counter>>) {
     let live = Arc::new(live);
@@ -252,4 +292,54 @@ fn the_client_imports_only_what_the_renderer_it_is_served_with_exports() {
         assert!(exported.contains(name), "live.js imports {name}, which ui.js does not export: {exported:?}");
     }
     assert!(crate::CLIENT.contains("from \"./ui.js\""));
+}
+
+#[test]
+fn an_event_that_takes_long_holds_up_only_its_own_session() {
+    let (address, live) = serve(Live::new(|| 0));
+    let mut other = Browser::open(&address, None);
+    other.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut slow = Browser::open(&address, None);
+    slow.socket.get_ref().set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    thread::scope(|scope| {
+        let waits = scope.spawn(move || slow.click(&WAIT).is_some());
+        GATE.until_someone_waits();
+        // Another session's event, and a session that comes back.
+        let answered = other.click(&ADD).is_some();
+        let (session, counted) = (other.session.clone(), live.sessions());
+        drop(other);
+        GATE.open();
+        assert!(waits.join().unwrap(), "the slow event is answered in the end");
+        assert!(answered, "another session's event waited for the slow one");
+        assert_eq!(counted, 2);
+        assert_eq!(Browser::open(&address, Some(&session)).shown, Counter::view(&1));
+    });
+}
+
+#[test]
+fn an_app_that_starts_slowly_holds_up_only_its_own_session() {
+    static STARTS: Gate = Gate::new();
+    static STARTED: Mutex<usize> = Mutex::new(0);
+    let (address, live) = serve(Live::new(|| {
+        let mine = {
+            let mut started = STARTED.lock().unwrap();
+            *started += 1;
+            *started
+        };
+        if mine == 2 {
+            STARTS.wait();
+        }
+        0
+    }).limits(Duration::from_secs(60), 2));
+    let mut first = Browser::open(&address, None);
+    first.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    thread::scope(|scope| {
+        let slow = scope.spawn(|| Browser::open(&address, None).shown);
+        STARTS.until_someone_waits();
+        let answered = first.click(&ADD).is_some();
+        STARTS.open();
+        assert_eq!(slow.join().unwrap(), Counter::view(&0));
+        assert!(answered, "a session waited for the start of another one");
+    });
+    assert_eq!(live.sessions(), 2);
 }

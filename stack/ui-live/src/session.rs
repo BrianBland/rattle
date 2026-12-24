@@ -41,13 +41,20 @@ pub struct Live<A: App> {
 }
 
 struct Session<A: App> {
-    runtime: Runtime<A>,
-    /// How many frames the session has sent: an event names the one it saw.
-    seq: u32,
+    /// Behind a lock of its own: the app's code runs with this one held and
+    /// never with the table's, so a slow event holds up no other session.
+    page: Arc<Mutex<Page<A>>>,
     /// The connection that holds the session.
     owner: u64,
     /// When that connection dropped, if it did.
     left: Option<Instant>,
+}
+
+/// The app of one session.
+struct Page<A: App> {
+    runtime: Runtime<A>,
+    /// How many frames the session has sent: an event names the one it saw.
+    seq: u32,
 }
 
 /// What one message from the browser comes to.
@@ -140,55 +147,84 @@ where
     /// The session `asked` for if it is still kept, now held by `owner`, or
     /// a new one; and the first frame. `None` when there is no room.
     fn open(&self, asked: Option<&str>, owner: u64) -> Option<(String, String)> {
-        let mut sessions = lock(&self.sessions);
-        let now = Instant::now();
-        sessions.retain(|_, s| s.left.is_none_or(|left| now.duration_since(left) < self.keep));
-        if let Some(id) = asked.filter(|id| id::is_id(id))
-            && let Some(session) = sessions.get_mut(id)
-        {
-            session.owner = owner;
-            session.left = None;
-            return Some((id.to_owned(), tree_frame(Some(id), session)));
+        let kept = {
+            let mut sessions = lock(&self.sessions);
+            let now = Instant::now();
+            sessions.retain(|_, s| s.left.is_none_or(|left| now.duration_since(left) < self.keep));
+            let kept = asked.filter(|id| id::is_id(id)).and_then(|id| {
+                let session = sessions.get_mut(id)?;
+                session.owner = owner;
+                session.left = None;
+                Some((id.to_owned(), Arc::clone(&session.page)))
+            });
+            if kept.is_none() && self.is_full(&sessions) {
+                return None;
+            }
+            kept
+        };
+        // The table is free again: what follows runs the app's code, or waits
+        // for the last event of the connection that had the session.
+        if let Some((id, page)) = kept {
+            let frame = tree_frame(Some(&id), &lock(&page));
+            // That event may have panicked and ended the session.
+            if self.page(&id, owner).is_some() {
+                return Some((id, frame));
+            }
         }
-        if sessions.len() >= self.max {
+        let page = Page { runtime: Runtime::new((self.start)()), seq: 0 };
+        let id = id::new();
+        let frame = tree_frame(Some(&id), &page);
+        let mut sessions = lock(&self.sessions);
+        // Others may have come while the app started.
+        if self.is_full(&sessions) {
             return None;
         }
-        let id = id::new();
-        let session = Session { runtime: Runtime::new((self.start)()), seq: 0, owner, left: None };
-        let frame = tree_frame(Some(&id), &session);
-        sessions.insert(id.clone(), session);
+        sessions.insert(id.clone(), Session { page: Arc::new(Mutex::new(page)), owner, left: None });
         Some((id, frame))
     }
 
+    fn is_full(&self, sessions: &HashMap<String, Session<A>>) -> bool {
+        sessions.len() >= self.max
+    }
+
+    /// The page of session `id`, if `owner` holds the session.
+    fn page(&self, id: &str, owner: u64) -> Option<Arc<Mutex<Page<A>>>> {
+        lock(&self.sessions).get(id).filter(|s| s.owner == owner).map(|s| Arc::clone(&s.page))
+    }
+
     fn event(&self, id: &str, owner: u64, data: &[u8]) -> Step {
-        let mut sessions = lock(&self.sessions);
-        let Some(session) = sessions.get_mut(id).filter(|s| s.owner == owner) else { return Step::Gone };
+        let Some(page) = self.page(id, owner) else { return Step::Gone };
+        let mut page = lock(&page);
+        // Another connection may have taken the session while this one waited.
+        if self.page(id, owner).is_none() {
+            return Step::Gone;
+        }
         let Some((seen, frame)) = data.split_first_chunk::<4>() else { return Step::Ignore };
         let Some((path, event)) = ui_web::event(frame) else { return Step::Ignore };
         // The path was found in a tree older than the server's: send the
         // whole tree rather than run the event on the wrong element.
-        if u32::from_le_bytes(*seen) != session.seq {
-            return Step::Send(tree_frame(None, session));
+        if u32::from_le_bytes(*seen) != page.seq {
+            return Step::Send(tree_frame(None, &page));
         }
-        let Ok(result) = catch_unwind(AssertUnwindSafe(|| session.runtime.event_at(&path, event))) else {
+        let Ok(result) = catch_unwind(AssertUnwindSafe(|| page.runtime.event_at(&path, event))) else {
             // A handler panicked: the state may be half changed, so the
             // session ends rather than go on from it.
-            sessions.remove(id);
+            lock(&self.sessions).remove(id);
             return Step::Gone;
         };
-        session.seq = session.seq.wrapping_add(1);
+        page.seq = page.seq.wrapping_add(1);
         match result.patches {
             Ok(patches) => {
                 let (stop, prevent) = (result.control.propagation_stopped(), result.control.default_prevented());
                 let mut frame =
-                    format!(r#"{{"seq":{},"stop":{stop},"prevent":{prevent},"patches":"#, session.seq);
+                    format!(r#"{{"seq":{},"stop":{stop},"prevent":{prevent},"patches":"#, page.seq);
                 ui_web::list(&patches, &mut frame, ui_web::patch);
                 frame.push('}');
                 Step::Send(frame)
             }
             // The tree shown did not change, but the browser's view of it
             // is the one that counts: send it whole.
-            Err(_) => Step::Send(tree_frame(None, session)),
+            Err(_) => Step::Send(tree_frame(None, &page)),
         }
     }
 
@@ -200,15 +236,15 @@ where
     }
 }
 
-fn tree_frame<A: App>(id: Option<&str>, session: &Session<A>) -> String {
+fn tree_frame<A: App>(id: Option<&str>, page: &Page<A>) -> String {
     let mut frame = String::from("{");
     if let Some(id) = id {
         frame.push_str("\"session\":");
         quote(id, &mut frame);
         frame.push(',');
     }
-    frame.push_str(&format!(r#""seq":{},"tree":"#, session.seq));
-    ui_web::tree(session.runtime.shown(), &mut frame);
+    frame.push_str(&format!(r#""seq":{},"tree":"#, page.seq));
+    ui_web::tree(page.runtime.shown(), &mut frame);
     frame.push('}');
     frame
 }
