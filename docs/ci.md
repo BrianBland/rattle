@@ -349,6 +349,15 @@ The steps that every job repeated are composite actions in `.github/actions/`: `
 the cache that only `main` writes), `bazel` (pinned Bazel, a compiler), `compiler` (builds it) and `lean` (the pinned Lean
 release). `workflow_rules.py` reads them as well: pins, `persist-credentials`, no input inside a script, a `shell:` on every step.
 
+## What a job checks out
+
+A full checkout writes some 63,000 files (890 MB on disk; `antt/mathlib` is 45% of it), and a job that needs one folder
+waits for all of them. So a job that reads a small, known part of the repository names it under `sparse-checkout:`;
+git then fetches only those files. A job that walks the whole tree (`stage1-repo`, `stage1-scripts`), runs Bazel or AnTT
+over most of it, or runs `tools/ci/plan.py` (it searches the build files and reads every symlink, and with a file missing it
+would select too little and say nothing) checks out everything. When a step starts to read another folder, add the folder
+to the list. A missing file fails the step, unless a tool skips what it does not find: the list of `stack-tests` names the one case.
+
 ## Which tools judge a pull request, and what may not be skipped
 
 The planner, the gate and the Bazel tools are taken from the tip of the branch the pull request aims at (`base.ref`), not from

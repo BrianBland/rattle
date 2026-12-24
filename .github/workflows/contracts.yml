@@ -32,6 +32,14 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           filter: blob:none
+          # What contracts.py reads of the base through git: without these, git fetches them one by one
+          sparse-checkout: |
+            /.github/
+            *.rt
+            BUILD.bazel
+            specs/
+            /rattle/logic/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Fetch the change's commits as data
         env:
