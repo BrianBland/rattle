@@ -2,10 +2,11 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Checks that the ARM64 linker writes the same bytes however it was compiled itself. $RATTLE has it at O3, and the last
-# argument is the same linker at the dev level. An `as` whose number doesn't fit has no fixed value in a program that isn't
-# proved: at O3, `-3 as u32` gave the bits of -1, so each function saved X19 to X24 on top of its caller's FP, and
-# the program died at its first return. No ARM64 machine is needed.
+# Checks that the ARM64 linker writes the same bytes however it was compiled itself. $RATTLE has it at O3, which this
+# test assumes and can't see, and the last argument is the same linker at the dev level. An `as` whose number doesn't fit
+# has no fixed value in a crate that is to be proved, as the linker's is, and ordinary builds skip its proofs. At O3,
+# `-3 as u32` gave the bits of -1, so a function that saves X19 to X24 saved them on top of its caller's FP. It returned
+# with the wrong FP, and its caller could fail when it used that. No ARM64 machine is needed.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
@@ -102,7 +103,7 @@ for image in app.arm64-macos app.aarch64-linux app.dev; do
         }
         int($1 / 4194304) == 996 && int($1 / 1024) % 4096 < 2 { bad++ }
         END {
-            if (!saves) { print image ": no function saves X19 and X20, so this test checks nothing"; exit 1 }
             if (bad) { print image ": " bad " stores overwrite the FP or LR of their caller"; exit 1 }
+            if (!saves) { print image ": no function saves X19 and X20, so this test checks nothing"; exit 1 }
         }'
 done

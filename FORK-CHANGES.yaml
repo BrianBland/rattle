@@ -1224,6 +1224,7 @@ files:
   - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "Link MIR files to an ARM64 image"}
   - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "Test ARM64 debug flag refusals"}
   - {"path": "rattle/tests/unproved/refusals.sh", "change": "edited", "why": "Include the ARM64 target spellings in the target-list assertion"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Run `arm64_linker_test`, which compares the ARM64 linker at O3 with the same linker at the dev level"}
   - {"path": "antt/crates/antt-elab/src/tests/words.rs", "change": "edited", "why": "Exercise instance and instances after spaces, qualified names and similar suffixes"}
   - {"path": "antt/tools/words/words.json", "change": "edited", "why": "Record the lexer readings of those six instance examples"}
   - {"path": "antt/tools/antt_words.py", "change": "edited", "why": "Match a whole let or pub before an instance keyword even across extra spaces"}
