@@ -5708,7 +5708,7 @@ INSTALL_PAGE = "https://rattle-foundation.github.io/install/"
 LINUX_PACKAGE = "rattle-x86_64-linux.tar.xz"
 WINDOWS_PACKAGE = "rattle-x86_64-windows.zip"
 NOT_PROVED = "note: nothing was proved, so the program comes with no guarantee."
-NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts."
+NOT_CHECKED = "note: nothing was proved: this read the code and checked its types, not its contracts"
 # A package from `new` is plain Rattle. A build with no proof checks each index, sum, division and shift as the
 # program runs, as Rust's debug build does, and a proved build has none of those checks. A newcomer is told once
 # per build, in the one place they read.
@@ -5725,6 +5725,9 @@ _MOST_DIALECT_FILES = 400
 _MOST_DIALECT_BYTES = 1 << 20
 # The compiler prints its own note about this on every build; ours says it once, so that one goes.
 _COMPILER_NOTE = re.compile(r"^note: this build checks no proof\b")
+# What `rattle lint` says of a warning, and of one that a `#[deny(..)]` makes an error: its name is at the end.
+_LINT = re.compile(r"^(warning|error): .* \[([a-z_]+)\]$", re.M)
+_LINTS_MOST = 8 << 20  # the most bytes of one crate's warnings that are read back
 _STD_NEEDED = ("core", "alloc", "std")  # the standard library crates that a library crate sees
 _STD_PROGRAM = ("core", "std")  # and a program
 _PROGRAM_SUFFIX = "_main"  # the program of a package that has src/main and src/lib
@@ -7255,6 +7258,48 @@ class Build:
             self.remember(name, key, wanted)
         return True
 
+    def lint(self, order):
+        """Show the warnings of `rattle lint` for each crate of `order` that is in a folder of yours, and not for a
+        package that was downloaded. The step reads only the crate's text, so it comes after the steps that find
+        errors. What it said is kept: a crate that did not change shows its warnings again, as in Cargo.
+        False when a `#[deny(..)]` or `--warnings deny` makes a warning an error."""
+        wanted = getattr(self.args, "warnings", "warn")
+        if wanted == "allow":
+            return True
+        ok, found = True, 0
+        for name in order:
+            crate = self.project.crates[name]
+            if crate.package.source != "path":
+                continue
+            file = self.out / (name + ".lints")
+            key = self.key([name], ["lint"])
+            kept = read_regular(file, _LINTS_MOST) if self.is_fresh(file.name, key, [file]) else None
+            denied = False
+            if kept is not None:
+                said = kept.decode("utf-8", "replace")
+            else:
+                status, _, said = self.run(
+                    [str(self.compiler.exe), "lint", "--crate-name", name] + self.target_flags()
+                    + self.project.feature_flags([name]) + ["--output", self.path(file), self.path(crate.root)])
+                denied = any(m.group(1) == "error" for m in _LINT.finditer(said))
+                if status == 0:
+                    self.remember(file.name, key, [file])
+                elif not denied:  # an older compiler, or a file that it cannot read: the crate itself checks
+                    print("note: `rattle lint` could not run on `%s`, so none of its warnings are shown: %s"
+                          % (name, (said.strip().splitlines() or ["it said nothing"])[0]), file=sys.stderr)
+                    continue
+            found += sum(m.group(1) == "warning" for m in _LINT.finditer(said))
+            if denied or wanted == "deny" or not self.quiet:
+                self.show_output("", said)
+            if denied:
+                self.fail(crate)
+                ok = False
+        if wanted == "deny" and found:
+            print("error: %s, and `--warnings deny` makes a warning an error"
+                  % ("there is a warning" if found == 1 else "there are %d warnings" % found), file=sys.stderr)
+            ok = False
+        return ok
+
     def announce(self, names):
         """`Compiling` for each package that has a crate in `names`, once."""
         for package in self.project.packages:
@@ -8290,7 +8335,7 @@ def run_build(args, mode):
     try:
         if mode == "check":
             order = crate_order(job.project, wanted)
-            ok = job.steps(order, "bodies")
+            ok = job.steps(order, "bodies") and job.lint(order)
             programs = []
         else:
             ok, programs = True, []
@@ -10005,6 +10050,9 @@ def _parse_block(lines):
     """One block as a dict: its heading, its place (or None), and the lines below the excerpt, each with
     the four spaces that `diagnostic` puts before a message's later lines taken off."""
     severity, code, message = _BLOCK_HEAD.match(lines[0]).groups()
+    lint = _LINT.match(lines[0])
+    if code is None and lint:
+        code = lint.group(2)
     place, at = None, 1
     found = _BLOCK_PLACE.match(lines[1]) if len(lines) > 1 else None
     if found:
@@ -11074,7 +11122,7 @@ def check_once(args, out_name="check"):
                 guard(job.project, job.out / ".fingerprint")
                 job.drop_links()
             order = crate_order(job.project, pick_targets(job.project, args, "check"))
-            res.ok = job.steps(order, "bodies")
+            res.ok = job.steps(order, "bodies") and job.lint(order)
     except SystemExit as stop:
         res.problem = _problem_text(stop.code)
     except KeyboardInterrupt:
@@ -11542,8 +11590,10 @@ class Watch:
         if res.problem:
             head += _wrap("check  could not run: " + _plain(res.problem), w, p, "bad", 20)
         elif res.ok:
-            head.append(p("good", "check  ok") + _fit("  %.2f s  not a proof%s" % (
-                res.seconds, "  (names, types and borrows are fine)" if w >= 80 else ""), w - 9))
+            count = len(res.warnings)
+            more = "  %d warning%s" % (count, "" if count == 1 else "s") if count else (
+                "  (names, types and borrows are fine)" if w >= 80 else "")
+            head.append(p("good", "check  ok") + _fit("  %.2f s  not a proof%s" % (res.seconds, more), w - 9))
         else:
             errs, warns = res.errors, res.warnings
             head.append(p("bad", "check  %d error%s" % (len(errs), "" if len(errs) == 1 else "s"))
@@ -11735,6 +11785,9 @@ def cmd_watch(args):
 
 
 def check_flags(p):
+    p.add_argument("--warnings", choices=("allow", "warn", "deny"), default="warn",
+                   help="allow: leave out the warnings of `rattle lint` (an unused variable, import or item); "
+                   "deny: fail if there is one (default: %(default)s, show them)")
     p.add_argument("--message-format", choices=("human", "json"), default="human",
                    help="json: one JSON object per line on standard output, a line for each error or warning "
                    "and a last `check-finished` (see the README of cargo-rattle); the status lines stay on stderr")

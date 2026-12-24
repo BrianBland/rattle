@@ -720,15 +720,14 @@ class Build(Base):
         folder = self.two_crates()
         code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
         self.assertEqual(code, 0, err)
-        self.assertEqual(set(self.fake.steps()), {"interface", "bodies"})
-        self.assertEqual(self.fake.steps()[-2:], ["interface", "bodies"])
+        self.assertEqual(self.fake.steps(), ["interface", "bodies"] * 3 + ["lint"] * 3)
         self.assertTrue((folder / "target/check").is_dir())
         self.assertFalse((folder / "target/debug").exists())
         self.assertIn("checked its types, not its contracts", err)
         self.assertIn("Checking app v0.1.0", err)
         self.assertNotIn("Compiling", err)
         self.run_in(folder, "check", "--compiler", str(self.compiler))
-        self.assertEqual(len(self.fake.calls), 6)  # three crates, two steps; fresh the second time
+        self.assertEqual(len(self.fake.calls), 9)  # three crates, three steps; fresh the second time
 
     def test_a_failed_check_exits_101(self):
         folder = self.project()

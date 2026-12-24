@@ -171,7 +171,7 @@ stopped leaves no half of a program, and a build that fails leaves the old one. 
 build is not run again: the second `cargo rattle run` prints no `Compiling`. The compiler's own
 `--incremental` is a process that keeps running and builds again for each line it reads, and a build
 that ends has no use for it. A library is built by the compiler's steps (`interface`, `bodies`,
-`object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface` and `bodies` only,
+`object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface`, `bodies` and `lint` only,
 into `target/check`: it reads the code and checks its types, which is what a type error needs, and
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
 `target` that is a link is unlinked and what it points to is left alone. `clean --release` with a link
@@ -317,6 +317,13 @@ and names the command that proves (`note: nothing was proved: ... `cargo rattle 
 The exit status is 0 when the code checks, 101 when the compiler found errors, and 1 when it could not
 run (no compiler, a broken `Rattle.json`).
 
+When the code checks, it also shows the warnings of `rattle lint` for the crates of the package and of each
+package that it takes from a folder of yours: an unused variable, import, `mut`, item or result
+([the list](../../rattle/docs/REFERENCE.md#warnings)). A downloaded package gets none. A crate that did not
+change shows its warnings again, and `-q` hides them. They do not change the exit status, unless a
+`#[deny(..)]` makes one an error. `--warnings allow` does not look for them at all, so such an attribute then says
+nothing, and `--warnings deny` fails with status 101 if there is one, for a CI job. `watch` takes the same option.
+
 `cargo rattle watch` keeps running and checks again each time that you save a file of the package, of a
 package that it takes from a folder of yours, or `Rattle.json`. It looks at the files ten times a second
 (a few `stat` calls, nothing to install; about 0.3 % of one processor while idle), waits until a save is
@@ -362,7 +369,8 @@ nothing is cleared: each answer is printed below the last. `--color always|never
 
 `--message-format json` (on `check` and on `watch`) prints one JSON object per line on standard output,
 as `prove` does, with `version` 1 and `reason`: `error` (an error or warning, as in
-[PROVE-JSON.md](PROVE-JSON.md): `file`, `line`, `column`, `message`, `code`, `rendered`),
+[PROVE-JSON.md](PROVE-JSON.md): `file`, `line`, `column`, `message`, `code`, `rendered`; a warning's `code` is the
+name of its lint, such as `unused_variables`),
 `check-finished` (`verdict`: `checks`, `refused` or `failed`; `"proved": false` always; `errors`,
 `warnings`, `seconds`, `exit_status`), and for `watch` also `proof-state` (`state`: `looking`, `never`,
 `stale`, `proving`, `proved`, `refused`, with `changed`), `run-finished` and `test-finished`
