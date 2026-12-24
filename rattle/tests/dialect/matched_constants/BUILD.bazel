@@ -5,6 +5,8 @@ load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "matched_constants",
+    # Its constants hold types of other crates (`String`, slices, `Option`).
+    const_eval = True,
     output = "expected.txt",
     deps = ["//library/std"],
 )
