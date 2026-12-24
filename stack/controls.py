@@ -7902,6 +7902,9 @@ CONTROLS = [
     ("tls", "tls/src/stream.rs",
      "Some(left) => self.inner.set_write_timeout(Some(left)),", "Some(_) => Ok(()),",
      ("a_write_that_timed_out_leaves_no_hole_and_no_double", "dropping_a_stream_never_waits_for_a_peer_that_reads_nothing")),
+    ("tls", "tls/src/stream.rs",
+     "let _ = self.take_in();", "self.feed()?;",
+     "data_that_is_here_is_read_although_a_write_hangs"),
     # tls: a drop never waits for the socket
     ("tls", "tls/src/stream.rs",
      "            self.deadline = Some(self.deadline.map_or(soon, |deadline| deadline.min(soon)));\n", "            let _ = soon;\n",
@@ -7913,7 +7916,7 @@ CONTROLS = [
      "        if self.sent == self.outbox.len() {", "        if true {",
      "a_write_that_timed_out_leaves_no_hole_and_no_double"),
     ("tls", "tls/src/stream.rs",
-     "                Ok(0) => break,\n                Ok(n) => {\n                    self.pending.drain(..n);", "                Ok(0) => { self.pending.clear(); break }\n                Ok(n) => {\n                    self.pending.drain(..n);",
+     "                0 => break,\n                n => {\n                    self.pending.drain(..n);", "                0 => { self.pending.clear(); break }\n                n => {\n                    self.pending.drain(..n);",
      "a_full_read_queue_holds_the_input_until_it_is_read_and_loses_none"),
     ("tls", "tls/src/client.rs",
      "CertError::Bad | CertError::NotForName => AlertDescription::BadCertificate,", "CertError::Bad | CertError::NotForName => AlertDescription::CertificateUnknown,",
