@@ -8,13 +8,16 @@
 //
 //   node tools/wasm/fixtures.mjs --wasm target/wasm32-wasip1/release/antt.wasm \
 //        --native target/release/antt [--jobs 8] [--filter TEXT | --list FILE] [--cache DIR] [--limit N] \
-//        [--known tools/wasm/known-differences.txt]
+//        [--known tools/wasm/known-differences.txt] [--stack-kib 1100]
 //
 // What fails, always: a module that traps, and a fixture that the module ACCEPTS where native does not (counted on its own;
 // no file can excuse it). A difference that is not named in the known-differences file fails too. The file names the fixtures
-// on which the module ends in a limit of its own (its 900 KiB stack budget, its memory) where native answers, each with
+// on which the module ends in a limit of its own (its stack budget, its memory) where native answers, each with
 // the two exit statuses; such a difference is printed and counted, and does not fail. A fixture that the file names and that
 // no longer differs is reported (so that the file can shrink), and does not fail. A --filter or --list that selects nothing is an error.
+//
+// --stack-kib is the module's stack budget: 1100 unless it is given, which is what the project's web page sets (the module's own
+// default is 900, where a proof by `grind` on 32-bit numbers already ends in the limit).
 //
 // Without --native it only runs the module and reports exit statuses next to what the directory says
 // (accept/ 0, reject/ 1). Run it from antt's folder. Node 22.22.3 or later (exnref exceptions).
@@ -67,13 +70,13 @@ function normal(text) {
     .trim();
 }
 
-async function runWasm(module, file, flags, cache) {
+async function runWasm(module, file, flags, cache, stackKib) {
   const out = path.join(os.tmpdir(), `antt-wasm-${process.pid}-${Math.random().toString(36).slice(2)}`);
   const fd = fs.openSync(out, "w+");
   const wasi = new WASI({
     version: "preview1",
     args: ["antt", "check", ...flags, file],
-    env: { ANTT_CACHE_DIR: "/cache" },
+    env: { ANTT_CACHE_DIR: "/cache", ANTT_STACK_KIB: stackKib },
     preopens: { "/": here, "/cache": cache },
     stdout: fd,
     stderr: fd,
@@ -104,13 +107,13 @@ function runNative(bin, file, flags, cache) {
   return { status: r.status ?? -1, text: (r.stdout ?? "") + (r.stderr ?? "") };
 }
 
-async function job({ wasm, native, cacheWasm, cacheNative, files }) {
+async function job({ wasm, native, cacheWasm, cacheNative, stackKib, files }) {
   const module = await WebAssembly.compile(fs.readFileSync(wasm));
   const results = [];
   for (const file of files) {
     const rel = path.relative(here, file).replaceAll("\\", "/");
     const flags = flagsOf(file);
-    const w = await runWasm(module, rel, flags, cacheWasm);
+    const w = await runWasm(module, rel, flags, cacheWasm, stackKib);
     const n = native ? runNative(native, rel, flags, cacheNative) : null;
     const expected = rel.includes("/reject/") ? 1 : rel.includes("/accept/") ? 0 : null;
     results.push({
@@ -135,6 +138,11 @@ if (isMainThread) {
   const listFile = arg("list", null);
   const knownFile = arg("known", path.join(here, "tools/wasm/known-differences.txt"));
   const limit = Number(arg("limit", 0));
+  const stackKib = arg("stack-kib", "1100");
+  if (!/^[1-9]\d*$/.test(stackKib)) {
+    console.error(`--stack-kib is a whole number of KiB, not ${JSON.stringify(stackKib)}`);
+    process.exit(2);
+  }
   const cacheWasm = path.resolve(arg("cache", path.join(os.tmpdir(), "antt-wasm-cache")));
   const cacheNative = path.resolve(arg("native-cache", path.join(os.tmpdir(), "antt-native-cache")));
   fs.mkdirSync(cacheWasm, { recursive: true });
@@ -186,7 +194,7 @@ if (isMainThread) {
         (share) =>
           new Promise((resolve, reject) => {
             const w = new Worker(new URL(import.meta.url), {
-              workerData: { wasm, native, cacheWasm, cacheNative, files: share },
+              workerData: { wasm, native, cacheWasm, cacheNative, stackKib, files: share },
               execArgv: ["--no-warnings"],
             });
             w.on("message", resolve);
