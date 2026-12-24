@@ -767,6 +767,7 @@ fn map_sockaddr(b: &mut CodeBuf, addr: u32, len: u32) {
 
 /// Calls the import, and gives the address that it writes Linux's form: Darwin starts it with its length and a
 /// one-byte family, and Linux with a two-byte family, so [16, 2] becomes [2, 0] and [28, 30] becomes [10, 0].
+/// For a Unix socket with no name, Linux gives the family alone, and no bytes at all for a message's sender.
 #[partial]
 fn emit_sockaddr_result(b: &mut CodeBuf, imp: u32, addr: u32, len: u32) {
     let sized = b.new_label();
@@ -793,6 +794,9 @@ fn emit_sockaddr_result(b: &mut CodeBuf, imp: u32, addr: u32, len: u32) {
     b.emit(ldr_uoff(Width::B64, X12, SP, 2));
     b.emit(ldr_uoff(Width::B32, X11, X11, 0));
     map_family(b, X10, X12, X11);
+    b.emit(ldr_uoff(Width::B64, X13, SP, 1));
+    shorten_unnamed(b, X10, X12, X11, if imp == IMP_RECVFROM { 0 } else { 2 });
+    b.emit(str_uoff(Width::B32, X11, X13, 0));
 
     b.bind(done);
     b.emit(ldp_off(FP, LR, SP, 4));
@@ -814,6 +818,24 @@ fn map_family(b: &mut CodeBuf, addr: u32, room: u32, len: u32) {
     b.bind(keep_family);
     b.emit(str_uoff(Width::B8, X9, addr, 0));
     b.emit(str_uoff(Width::B8, XZR, addr, 1));
+    b.bind(done);
+}
+
+/// Darwin gives a Unix socket with no name 16 bytes, where the path is zeros, and to Linux those are an abstract name.
+/// The registers hold what they hold for `map_family`, which has run, and `len` becomes the size that Linux gives. A
+/// room of less than 3 bytes doesn't show the path, so there the length stays. It uses X9.
+fn shorten_unnamed(b: &mut CodeBuf, addr: u32, room: u32, len: u32, unnamed: u32) {
+    let done = b.new_label();
+    b.emit(cmp_imm(room, 3));
+    b.b_cond(Cond::Lo, done);
+    b.emit(cmp_imm(len, 3));
+    b.b_cond(Cond::Lo, done);
+    b.emit(ldr_uoff(Width::B8, X9, addr, 0));
+    b.emit(cmp_imm(X9, 1)); // AF_UNIX
+    b.b_cond(Cond::Ne, done);
+    b.emit(ldr_uoff(Width::B8, X9, addr, 2));
+    b.cbnz(X9, done);
+    b.emit(movz(len, unnamed, 0));
     b.bind(done);
 }
 
@@ -1503,6 +1525,8 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldr_uoff(Width::B32, X11, X19, 2));
             b.cbz(X10, done);
             map_family(&mut b, X10, X20, X11);
+            shorten_unnamed(&mut b, X10, X20, X11, 0);
+            b.emit(str_uoff(Width::B32, X11, X19, 2));
             b.b(done);
             b.bind(refused);
             b.emit(movn(X0, 94, 0)); // -95 (-EOPNOTSUPP)
