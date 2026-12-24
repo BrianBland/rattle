@@ -76,6 +76,10 @@ STRUCTS = {
     "IpMreq": ("IP_MREQ", ["imr_multiaddr", "imr_interface"]),
     "Ipv6Mreq": ("IPV6_MREQ", ["ipv6mr_multiaddr", "ipv6mr_interface"]),
     "IpAddrString": ("IP_ADDR_STRING", ["Next", "IpAddress", "IpMask", "Context"]),
+    "AddrInfo": (
+        "ADDRINFOW",
+        ["ai_flags", "ai_family", "ai_socktype", "ai_protocol", "ai_addrlen", "ai_canonname", "ai_addr", "ai_next"],
+    ),
     "SocketAddress": ("SOCKET_ADDRESS", ["lpSockaddr", "iSockaddrLength"]),
     "IpAdapterDnsServerAddress": ("IP_ADAPTER_DNS_SERVER_ADDRESS", ["Length", "Reserved", "Next", "Address"]),
     "IpAdapterAddresses": (
