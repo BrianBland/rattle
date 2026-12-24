@@ -28,6 +28,16 @@ env removed: None<lf>
 env_clear: Some("kept")<lf> Some(0)
 env unicode: Some("ä日")<lf>
 current_dir: WORK<lf>
+current_dir "": InvalidFilename
+current_dir " ": InvalidFilename
+current_dir "a<b": NotADirectory
+program ".\\a<b": InvalidFilename
+program ".\\a\"b": InvalidFilename
+program "a<b": NotFound
+C:ondrive: [drive]<lf>
+C:ondrive.exe: [drive]<lf>
+C:missing: NotFound
+C:: PermissionDenied
 null stdout: Some(0)
 stdin to stdout: through the pipe<crlf>second Some(0)
 [inherited]

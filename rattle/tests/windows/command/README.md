@@ -5,6 +5,7 @@
 - arguments with quotes, spaces, `%`, `^`, `&`, `|`, trailing backslashes, an empty one, a newline and Unicode;
 - a zero byte, a missing program, a directory, a file that is no program, a folder that is not there;
 - exit codes (0, 3, 255, 256, -1, 1000) of `cmd`, and those that a program gives to `process::exit` itself (all 32 bits), the environment (set, removed, cleared, Unicode) and the current folder;
+- folders and programs with a name that Windows refuses, and a program name that begins with a drive (`C:tool`);
 - the three streams, and a megabyte on each of two pipes read without a deadlock;
 - `try_wait`, `kill` and `wait`;
 - `.bat` and `.cmd` files: Rust passes an argument on to them only if it can quote it, and refuses the others with `InvalidInput`;
