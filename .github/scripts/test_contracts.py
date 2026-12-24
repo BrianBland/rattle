@@ -706,6 +706,16 @@ class EveryPromise(unittest.TestCase):
         rows = run({path: new}, {path: old})
         return [(r.kind, r.subject) for r in rows if r.risky]
 
+    def test_a_ghost_with_parameters_does_not_close_the_scopes_around_it(self):
+        old = "mod m { struct A { x: u8, ghost inv<T>: { p } } struct C { ghost z: { q } } }"
+        self.assertEqual(self.risky(old, old), [])
+        rows = run({LIBP: "mod m { struct A { x: u8 } struct C { ghost z: { q } } }"}, {LIBP: old})
+        self.assertEqual([r for r in rows if r.subject == "z"], [])
+
+    def test_a_ghost_with_a_plain_value_is_compared_as_a_note(self):
+        rows = run({LIBP: "trait T { ghost i = q; }"}, {LIBP: "trait T { ghost i = p; }"})
+        self.assertEqual([r.kind for r in rows if r.subject == "i"], ["ghost changed"])
+
     def test_a_weakening_in_each_form_is_risky(self):
         long = " × ".join("a%d" % i for i in range(400))
         for old, new in (
@@ -723,6 +733,12 @@ class EveryPromise(unittest.TestCase):
                 ("fn f() {}", "#[unconfined] fn f() {}"),
                 ("struct S { a: u8, ghost invariant: { a < 5 } }", "struct S { a: u8, ghost invariant: { ⊤ } }"),
                 ("struct S { a: u8, ghost invariant: { a < 5 } }", "struct S { a: u8 }"),
+                ("trait T { ghost source: { Source Self } = { a }; }", "trait T { ghost source: { Source Self } = { b }; }"),
+                ("trait T { ghost source: { Source Self } = { a }; }", "trait T { ghost source: { Source Self }; }"),
+                ("impl T for S { ghost source: { X } = { a }; }", "impl T for S { ghost source: { X } = { b }; }"),
+                ("struct S { ghost inv<T>: { a } }", "struct S { ghost inv<T>: { b } }"),
+                ("struct S { ghost inv<F: Fn() -> u8>: { a } }", "struct S { ghost inv<F: Fn() -> u8>: { b } }"),
+                ("trait T { ghost s: { X } = a; }", "trait T { ghost s: { X } = b; }"),
                 ("fn f() ensures { %s } {}" % long, "fn f() ensures { %s } {}" % long[:-9])):
             with self.subTest(old[:60]):
                 self.assertTrue(self.risky(old, new))

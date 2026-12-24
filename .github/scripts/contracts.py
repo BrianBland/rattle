@@ -277,13 +277,44 @@ def parse_tokens(toks):
                     marks.setdefault(name, toks[j + 1][1])
                 i = end + 1
                 continue
-        if t == "ghost" and i + 3 < n and is_word(toks[i + 1][0][0]) and toks[i + 2][0] in (":", "="):
-            j = i + 3
-            if toks[j][0] == "{":
+        if t == "ghost" and i + 3 < n and is_word(toks[i + 1][0][0]) and toks[i + 2][0] in (":", "=", "<"):
+            k = i + 2
+            if toks[k][0] == "<":  # `ghost inv<T>: { ... }`: the parameters are part of what it says
+                angle, m = 0, k
+                while m < n and toks[m][0] not in ("{", "}", ";", "ghost"):  # up to the next ghost at most
+                    if toks[m][0] == "<":
+                        angle += 1
+                    elif toks[m][0] == ">" and toks[m - 1][0] not in ("-", "="):  # not the arrow of `Fn() -> u8`
+                        angle -= 1
+                        if angle == 0:
+                            break
+                    m += 1
+                k = m + 1 if m < n and toks[m][0] == ">" else n
+            j = k + 1
+            if k < n and toks[k][0] in (":", "=") and j < n and toks[j][0] == "{":
                 end = match_close(toks, j, "{", "}")
+                said = [x[0] for x in toks[i + 2 : k]] + [x[0] for x in toks[j + 1 : end]]
+                if end + 2 < n and toks[end + 1][0] == "=" and toks[end + 2][0] == "{":  # `ghost x: { T } = { default }`
+                    end2 = match_close(toks, end + 2, "{", "}")
+                    said += ["="] + [x[0] for x in toks[end + 3 : end2]]
+                    end = end2
+                elif end + 1 < n and toks[end + 1][0] == "=":  # a default without braces: up to the `;`
+                    m = end + 1
+                    while m < n and toks[m][0] not in (";", "}", "ghost"):
+                        m += 1
+                    said += [x[0] for x in toks[end + 1 : m]]
+                    end = m - 1
                 key = unique("ghost " + qualified(toks[i + 1][0]))
-                result.ghosts[key] = (tuple(x[0] for x in toks[j + 1 : end]), line, toks[i + 2][0] == ":")
+                result.ghosts[key] = (tuple(said), line, toks[k][0] == ":")
                 i = end + 1
+                continue
+            elif k < n and toks[k][0] == "=":  # `ghost x = value;`: everything up to the `;`
+                m = k + 1
+                while m < n and toks[m][0] not in (";", "}", "ghost"):
+                    m += 1
+                key = unique("ghost " + qualified(toks[i + 1][0]))
+                result.ghosts[key] = (tuple(x[0] for x in toks[i + 2 : m]), line, False)
+                i = m
                 continue
         if t in ("struct", "enum", "union") and i + 1 < n and is_word(toks[i + 1][0][0]):
             inside = toks[i + 1][0]  # so that a ghost field is known by its type
