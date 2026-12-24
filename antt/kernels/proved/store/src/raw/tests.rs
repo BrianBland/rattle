@@ -276,7 +276,14 @@ mod refused_commit {
             grows: false,
             task: 0,
         };
-        (arena, Cells { from: base, to: base + size, clean: base })
+        (
+            arena,
+            Cells {
+                from: base,
+                to: base + size,
+                clean: base,
+            },
+        )
     }
 
     #[test]

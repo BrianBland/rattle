@@ -228,7 +228,8 @@ mod windows {
     /// For the tests: the next `madvise` takes its pages and is then refused them again, as when other processes have used up the
     /// commit limit in between.
     #[cfg(test)]
-    pub static REFUSE_RECOMMIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    pub static REFUSE_RECOMMIT: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
 
     #[cfg(test)]
     fn refused() -> bool {
