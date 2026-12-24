@@ -38,6 +38,8 @@
 #    originals by `twins/check.py`;
 #  * the calls of the part `net` (`socket` to `poll`, and the 56 socket options) are bound in the twin of
 #    `os/linux.rt`, so that none of the area answers -38;
+#  * `canonicalize` (`files/canonical.rt`, with the real `files/names.rt` and `paths.rt`) and `chdir` (`dirs/cwd.rt`)
+#    run here on a disk of a few names, with a `kernel32` of the program's own that follows Windows' rules for names;
 #  * `net/resolve.rt` (which texts are looked up as names, and what Windows' answers become) runs here in
 #    `std_windows/lookup/`, over a `GetAddrInfoW` of the program's own;
 #  * `process/search.rt` (where a program is looked for, and the current directory that a child gets) runs here in
@@ -390,6 +392,20 @@ chmod +x env_helpers.exe
 status=0
 ./env_helpers.exe || status=$?
 [[ $status == 0 ]] || { echo "env_helpers.exe exits with $status, the number of the check that failed"; exit 1; }
+
+# `canonicalize` and `chdir` run here on a disk of a few names, with a `kernel32` of the program's own.
+rm -rf canonicalize
+cp -r "$here/std_windows/canonicalize" canonicalize
+mkdir -p canonicalize/os/windows/dirs canonicalize/os/windows/files canonicalize/os/windows/paths
+for module in consts dirs/cwd dirs/pure error handle paths paths/pure files/canonical files/names types wide; do
+    cp "$library/std/src/os/windows/$module.rt" "canonicalize/os/windows/$module.rt"
+done
+app linux canonicalize main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output canonicalize.exe app.linux "${objects[@]}"
+chmod +x canonicalize.exe
+status=0
+./canonicalize.exe || status=$?
+[[ $status == 0 ]] || { echo "canonicalize.exe exits with $status, the number of the check that failed"; exit 1; }
 
 # `net/resolve.rt` runs here too, over a `GetAddrInfoW` of the program's own.
 rm -rf lookup
