@@ -1181,7 +1181,7 @@ ARCHIVE_CODES = {
     "zip-name-prefix": ("V5", "refuse", "an entry name that does not start with NAME-VERS/"),
     "zip-name-windows": ("V5", "refuse", "an entry name that Windows cannot have: a device name (CON, NUL, COM1), one of < > : \" | ? *, or a part that starts with a space"),
     "zip-name-bazel": ("V5", "refuse", "an entry named like a file for Bazel: BUILD, BUILD.bazel, MODULE.bazel, REPO.bazel, WORKSPACE, WORKSPACE.bazel or *.bzl"),
-    "zip-name-git": ("V5", "refuse", "an entry that makes Git take a folder as a repository: .git, .gitmodules, git~N, or HEAD beside commondir or beside objects and refs"),
+    "zip-name-git": ("V5", "refuse", "an entry that makes Git take a folder as a repository: .git, .gitmodules, git~N, gitmod~N, or HEAD beside commondir or beside objects and refs"),
     "zip-name-proof": ("V5", "refuse", "a proof file (`.antt` below specs/, lemmas/ or proofs/) whose name there has an equals sign or a part that starts with `-` or `@`: the compiler cannot take it"),
     "zip-name-depth": ("V5", "refuse", "an entry more than 16 folders below NAME-VERS/"),
     "zip-name-duplicate": ("V5", "refuse", "two entries with one name, also after case folding"),
@@ -1334,7 +1334,7 @@ def _name_parts(entry, prefix):
             raise _no("zip-name-form", "%s has a part of %d bytes, and a part has at most %d" % (entry.where(), len(part), most))
         if _WINDOWS_CHARACTERS.search(part) or part[0] == " " or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES:
             raise _no("zip-name-windows", "%s has the part %s, which Windows cannot have in a name" % (entry.where(), q(part)))
-        if part.lower() in (".git", ".gitmodules") or part.lower().startswith("git~"):  # as cargo-rattle refuses them
+        if part.lower() in (".git", ".gitmodules") or part.lower().startswith(("git~", "gitmod~")):  # as cargo-rattle refuses them
             raise _no("zip-name-git", "%s has the part %s, a name that Git reads as a repository" % (entry.where(), q(part)))
         if part.lower() in _BAZEL_FILES or part.lower().endswith(".bzl"):
             raise _no("zip-name-bazel", "%s has the part %s, a name that Bazel reads as a build file" % (entry.where(), q(part)))

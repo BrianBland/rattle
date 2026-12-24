@@ -2608,7 +2608,7 @@ def check_archive_names(infos, name, vers):
                     or part.split(".")[0].rstrip(" ").lower() in _WINDOWS_FILE_DEVICES):
                 raise Refusal("zip-name-windows", "the entry %s has the part %s, which "
                               "Windows cannot have in a name" % (q(text), q(part)))
-            if part.lower() in (".git", ".gitmodules") or part.lower().startswith("git~"):
+            if part.lower() in (".git", ".gitmodules") or part.lower().startswith(("git~", "gitmod~")):
                 raise Refusal("zip-name-git", "the entry %s has the part %s: a folder `.git` makes Git run "
                               "a program of the archive when it is looked at, and no package has one"
                               % (q(text), q(part)))

@@ -933,6 +933,7 @@ def zip_cases():
         ("a-git-folder-entry", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.git/", b"", attr=FOLDER)]))),
         ("a-file-named-git", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.git", b"x")]))),
         ("a-git-folder-by-its-short-name", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/GIT~1/config", b"x")]))),
+        ("a-gitmodules-file-by-its-short-name", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/GITMOD~1", b"x")]))),
         ("a-gitmodules-file", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.gitmodules", b"x")]))),
         ("a-bare-repository", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/" + n, b"x") for n in ("HEAD", "objects/k", "refs/k")]))),
         ("a-bare-repository-at-the-top", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/" + n, b"x") for n in ("refs/k", "head", "objects/k")]))),

@@ -40,6 +40,13 @@ class ArchiveGitTests(unittest.TestCase):
                     cargo_rattle.read_archive(archive(*names))
                 self.assertEqual(caught.exception.code, "zip-name-git")
 
+    def test_the_short_names_of_git_files_are_refused(self):
+        for name in ("gitmod~1", "GITMOD~2", "d/gitmod~1/x", "git~1", "d/GIT~3"):
+            with self.subTest(name):
+                with self.assertRaises(cargo_rattle.Refusal) as caught:
+                    cargo_rattle.read_archive(archive(name))
+                self.assertEqual(caught.exception.code, "zip-name-git")
+
     def test_files_with_one_of_these_names_are_taken(self):
         for names in (("d/HEAD",), ("d/commondir",), ("d/HEAD", "d/refs"), ("d/HEAD", "commondir"),
                       ("d/HEAD.txt", "d/commondir"), ("d/HEAD", "d/objects-old/k", "d/refs/k")):
