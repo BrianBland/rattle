@@ -473,8 +473,12 @@ def check_errors(builder, test):
         words += ["--codegen-interface", f"{dep.stem}.rtc"]
     run = subprocess.run([str(builder.compiler), *words, source.name], cwd=source.parent, stdin=subprocess.DEVNULL, capture_output=True, timeout=SECONDS)
     expected = path_of(absolute(given["expected"], package)).read_bytes()
-    if run.returncode != 1 or run.stderr != expected:
-        raise Failure(f"ended with {run.returncode} and {shown(run.stderr)!r}, not 1 and {shown(expected)!r}")
+    # Like _errors_test_impl in tests/defs.bzl, derive the exit code from the
+    # fixture. A limit set by an option exits with 3, an ordinary refusal with 1.
+    limit = (b"`--max-" in expected and b"` allows" in expected) or b"for `--search-depth`" in expected
+    status = 3 if limit else 1
+    if run.returncode != status or run.stderr != expected:
+        raise Failure(f"ended with {run.returncode} and {shown(run.stderr)!r}, not {status} and {shown(expected)!r}")
 
 
 def has_message(errors, text):
