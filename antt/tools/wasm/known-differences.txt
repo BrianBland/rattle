@@ -1,0 +1,44 @@
+# Fixtures on which the WebAssembly module ends in a limit of its own where native answers (tools/wasm/fixtures.mjs --known).
+# One line each: PATH wasm=EXIT native=EXIT, then # and what the limit is. A fixture that the module accepts and native does not may not be named here.
+fixtures/matches/M.rec-at-a-record-index/agree.antt wasm=3 native=0  # a limit of the module
+fixtures/matches/M.rec-at-a-record-index/hand.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/matches/R.21.2.21-two-large-numerals-equal/src.antt wasm=3 native=3  # the module memory
+fixtures/matches/R.21.2.21-two-large-numerals-told-apart/src.antt wasm=3 native=3  # the module memory
+fixtures/matches/W6.a30-rot/stated.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/matches/W6.a30b-rot-hfirst/agree.antt wasm=3 native=0  # a limit of the module
+fixtures/matches/W6.a30b-rot-hfirst/hand.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/matches/W6.a30c-rot-extblock/agree.antt wasm=3 native=0  # a limit of the module
+fixtures/matches/W6.a30c-rot-extblock/hand.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/matches/W6.a30c-rot-extblock/stated.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/matches/W6.a30d-rot-splitn/agree.antt wasm=3 native=0  # a limit of the module
+fixtures/matches/W6.a30d-rot-splitn/hand.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ABlankOfACallDiffersInTheCasesOfACatchAll.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ABlankOfARecursiveCallIsReadByWhatIsForced.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ABlankStandsBelowTheHeadOfAKeptPositionsType.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ABlankStandsInAParameterOfAKeptPositionsDataType.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ACallWaitsBesideRecursiveCallsOrStandsInAnAbsurdBlock.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ACatchAllStandsForItsCopies.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AKeptPatternLacksItsTypeWhileABlankIsOpenInAnEarlierArgument.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AKeptPatternsFieldLacksItsTypeWhileABlankIsOpenInTheCallsTerm.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AKeptTermThatIsNoFormIsAskedForItsOwnType.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AKeptTuplesPartLacksItsTypeWhileABlankIsOpenInAnotherPart.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ANamedTermIsNotMovedWithItsName.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/ARefusalAsReadAfterACallWithAnotherConstructorStillStartsTheNextAttempt.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AWhereBoundFunctionThatOnlyTheSecondAttemptAdmits.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/clauses/AfterAnOpenPartThatMayLackItsTypeNoLaterPartIsAskedOf.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/ACallThatWaitsInWhatCannotBeDropped.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/AComparisonBeginsAgainAndStillSolvesWhatItsRestDecides.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/ADearCaseInsideACaseCostsNoOtherBlank.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/ADearCaseIsBrokenOffAndALaterLetDecidesTheBlank.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/AStandInShedsItsBinderThroughALargeLet.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/core/NumeralThatIsLarge.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/cubical/CopyUnderAFaceFarDown.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/opaque/UnfoldInACaseBesideAWhereFunctionThatUnfolds.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/opaque/UnfoldInAClauseThatMatches.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/opaque/UnfoldInAMutualBlock.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/accept/records/OpenOfATermInAWhereBlock.antt wasm=3 native=0  # the 900 KiB stack budget
+fixtures/surface/reject/clauses/AFaultThatStopsTheReadingOfBlanksIsTold.antt wasm=1 native=1  # a limit of the module
+fixtures/surface/reject/core/AComparisonThatBeginsAgainStillFindsTheMismatch.antt wasm=3 native=1  # the 900 KiB stack budget
+fixtures/surface/report/LongConstraintIsCut.antt wasm=3 native=1  # the 900 KiB stack budget
+fixtures/surface/report/LongGoalIsCut.antt wasm=3 native=1  # the 900 KiB stack budget
+fixtures/surface/report/LongTypeIsCut.antt wasm=1 native=1  # the 900 KiB stack budget
