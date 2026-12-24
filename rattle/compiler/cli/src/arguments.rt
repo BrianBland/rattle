@@ -451,12 +451,7 @@ impl<'a> Arguments<'a> {
                 "error: this step makes or checks a proof, so it takes no `--lossy-casts`",
             ));
         }
-        if !arguments.checks.is_empty()
-            && matches!(
-                arguments.step,
-                Step::Logic | Step::Contracts | Step::Theorem | Step::Typing | Step::Verdict
-            )
-        {
+        if !arguments.checks.is_empty() && checks_proofs {
             return Err(String::from(
                 "error: this step makes or checks a proof, so it takes no `--checks`",
             ));
