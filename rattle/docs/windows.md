@@ -131,7 +131,7 @@ If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling t
         --library-crates $libraries --crate-name app --output hello.exe `
         @built "app=hello.rt,$libraries"
 
-`--whole-program` compiles only what the program reaches. Without it every crate is compiled in full, the library too, which takes longer. `-O3` reserves about 9 GB of memory for its tables before it starts. With less to reserve it uses fewer threads, and prints a note that says how many.
+`--whole-program` compiles only what the program reaches. Without it every crate is compiled in full, the library too, which takes longer. `-O3` needs about 1.5 GB of free memory for a crate of some size with eight threads. Its tables are much larger, 7 GB for each thread, but nearly empty: they are temporary files in your `TEMP` folder, `rattle-*.tmp`, which are gone when the compiler ends and are not written to the disk while there is memory. NTFS sets up to 100 MB aside for each. If that folder is not on a local NTFS disk with 8 GB free, `-O3` commits the 7 GB for each thread instead. It then uses fewer threads if there is too little memory, and says how many, or refuses.
 
 `build` keeps no cache, so each run compiles your sources again. `--incremental` and `--watch` are refused for Windows. [`tests/windows/build`](../tests/windows/build/README.md) says what else is checked, including a program that is still running when it is built again: Windows will not replace a running file, so the build stops and names it.
 
