@@ -14006,7 +14006,7 @@ def _try_register(tgt, file, item, what, cause, k, chain):
         """What a macro, or the text that a macro call is given, would have defined. It isn't parsed: a word after
         `fn` or `struct` is a name, unless the macro makes it (`$name`). A `fn` can be a method or stand alone."""
         for j in range(it.kw + 1, it.last):
-            word, name = toks[j][0], toks[j + 1][0]
+            word, name = toks[j][0], (toks[j + 1][0] if j + 1 < len(toks) else "")
             if word == "impl":
                 t, of = _try_impl_trait(toks, j, it.last)
                 if t in tgt.crate.defined:

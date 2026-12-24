@@ -304,6 +304,14 @@ pub fn plain() -> u32 { 2 }
         self.assertEqual((cause["key"], cause["places"]), ("union", 1))
         self.assertEqual(data["functions"]["built"], 1)
 
+    def test_a_macro_that_ends_the_file_is_read_to_its_end(self):
+        lib = ("pub union Strange { a: u32 }\npub fn plain() -> u32 { 2 }\n"
+               "macro_rules! sizes { ($t:ident) => { fn made(x: Strange) {} } }")
+        code, data, err = self.try_(self.project({"src/lib.rs": lib}), json_out=True)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(data["functions"]["built"], 1)
+
     def test_a_member_that_the_library_lacks_stays_a_cause_even_if_one_of_that_name_was_set_aside(self):
         lib = """\
 pub union Strange { a: u32 }
