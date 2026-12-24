@@ -24,7 +24,9 @@ An app's folder has its pages at the top (`index.html` and any other
   hyphens starting with a letter, and a folder that is already there.
 - `serve` listens on 127.0.0.1 only. A path that ends in `/` gets that
   folder's `index.html`; everything else is `files`, which never leaves the
-  folder and hides dot files.
+  folder and hides dot files. A request for another host than `localhost`,
+  `*.localhost`, `127.0.0.1` or `[::1]` gets a 403, so that a web page can't
+  read the folder through a name that its owner points at 127.0.0.1.
 - `serve` reloads hot. Each page gets a small script that
   listens on `/__app/changes`; the server looks at the folder four times a
   second. A changed style sheet is swapped in place, a changed page patches
