@@ -243,8 +243,13 @@ def file_url_path(url):
     Windows `file:///C:/x` becomes `C:\\x`, not `/C:/x` (RFC 8089, appendix E.2)."""
     raw = urlsplit(url).path
     refuse_network_path(raw)  # Python on some systems turns `//host/x` into `/host/x`: look before it does
-    path = urllib.request.url2pathname(raw)
+    try:
+        path = urllib.request.url2pathname(raw)
+    except UnicodeError:  # `%ff`: percent escapes that are no UTF-8
+        die("%s has a percent escape that is no text, so it is no path" % q(url))
     refuse_network_path(path)
+    if "\0" in path:  # `%00`: no call of the system takes it, and each fails with an error of its own
+        die("%s has a NUL in it, so it is no path that a file can have" % q(url))
     return path
 
 
@@ -6339,6 +6344,8 @@ def _read_crates(project, package, manifest, manifest_file):
         entry = crates[name]
         if type(entry) is not dict or not _CRATE_NAME.fullmatch(name):
             die("%s has to be an object, named with lowercase letters, digits and `_`" % where)
+        if len(name) > 200:  # a file name has at most 255 bytes, and a build adds to the crate's name
+            die("%s has a name of %d characters, and the most is 200" % (where, len(name)))
         if name in _WINDOWS_DEVICES:
             die("%s: `%s` is the name of a device of Windows" % (where, name))
         folder = _crate_path(package.folder, entry.get("path", "."), where)

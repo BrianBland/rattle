@@ -77,6 +77,28 @@ class Broken(test_build.Base):
             with self.subTest(command=argv[0]):
                 self.assertIn("is not a folder", self.refused(self.work, *argv))
 
+    def test_a_file_url_that_no_file_can_have(self):
+        for url in ("file:///a%00b.zip", "file:///a%ffb.zip"):
+            write(self.work / "Rattle.json", json.dumps({
+                "name": "hello", "version": "0.1.0", "crates": {"hello": {"path": "."}},
+                "packages": {"extra": {"version": "1.2.3", "url": url, "sha256": "0" * 64}}}))
+            for argv in (["tree"], ["lock", "--offline"], ["vendor", "--offline"],
+                         ["build", "--offline", "--compiler", str(self.compiler)]):
+                if argv[0] == "tree" and "00" not in url:
+                    continue  # it does not read the archive, and decodes the address only where Python does
+                with self.subTest(url[-6:], command=argv[0]):
+                    said = self.refused(self.work, *argv)  # code 1 and a sentence, as on every system
+                    if "00" in url:
+                        self.assertIn("no path that a file can have", said)
+
+    def test_a_name_of_a_crate_that_is_too_long_for_a_file(self):
+        write(self.work / "Rattle.json", json.dumps({"name": "hello", "version": "0.1.0",
+                                                     "crates": {"a" * 300: {"path": "."}}}))
+        write(self.work / "src/main.rt", "fn main() {}")
+        for argv in (["build", "--compiler", str(self.compiler)], ["check", "--compiler", str(self.compiler)]):
+            with self.subTest(command=argv[0]):
+                self.assertIn("the most is 200", self.refused(self.work, *argv))
+
     def test_a_name_that_is_too_long_for_an_archive(self):
         for name, version in (("a" * 300, "1.2.3"), ("hello", "1" * 300)):
             write(self.work / "Rattle.json", json.dumps({"name": name, "version": version, "crates": {}}))
