@@ -1505,3 +1505,6 @@ files:
   - {"path": "rattle/tests/errors/traits/fn_ptr.stderr", "change": "edited", "why": "The message about a constant in a pattern names function pointers and NaNs"}
   - {"path": "rattle/third_party/rust/compiler/elaborate/src/exhaustive.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item.antt", "change": "edited", "why": "The proofs of a header's encoding have one more step, for `is_matchable`"}
+  - {"path": "rattle/library/std/src/io/shared_stream.rt", "change": "edited", "why": "A formatted line that standard output could not take stays pending, as in Rust"}
+  - {"path": "rattle/library/std/src/fmt/printing.rt", "change": "edited", "why": "Say that the text comes from a macro"}
+  - {"path": "rattle/library/std/src/io/streams.rt", "change": "edited", "why": "Say that the bytes do not come from a macro"}
