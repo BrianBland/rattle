@@ -941,8 +941,8 @@ files:
   - {"path": "rattle/library/core/specs/Lemmas/Numbers/Integers/Bits.antt", "change": "edited", "why": "the bit-position and wrapping-shift lemmas used by the one-isolation proofs"}
   - {"path": "rattle/library/core/specs/Numbers/Bits.antt", "change": "edited", "why": "defines `highest_bit` as a power of two, with zero for zero"}
   - {"path": "rattle/library/core/src/num/nonzero/signed.rt", "change": "edited", "why": "adds the signed `NonZero` one-isolation contracts"}
-  - {"path": "rattle/library/core/src/num/signed/ones.rt", "change": "edited", "why": "adds the signed `usize` one-isolation contracts"}
-  - {"path": "rattle/library/core/src/num/unsigned/ones.rt", "change": "edited", "why": "adds the unsigned `usize` one-isolation contracts"}
+  - {"path": "rattle/library/core/src/num/signed/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every signed integer"}
+  - {"path": "rattle/library/core/src/num/unsigned/ones.rt", "change": "edited", "why": "adds the one-isolation contracts for every unsigned integer"}
   - {"path": "rattle/library/core/src/ops/flow.rt", "change": "edited", "why": "`break_ok` and `continue_ok` (#881)"}
   - {"path": "rattle/library/std/src/collections/linked_list.rt", "change": "edited", "why": "`push_front_mut` and `push_back_mut` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/num/signed/dividing.rt", "change": "edited", "why": "the wrapping, overflowing and strict Euclidean forms (#881)"}
