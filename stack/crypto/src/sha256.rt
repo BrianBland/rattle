@@ -187,6 +187,7 @@ impl Sha256 {
 }
 
 impl Default for Sha256 {
+    #[total]
     fn default() -> Self { Self::new() }
 }
 

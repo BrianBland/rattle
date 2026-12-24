@@ -20,6 +20,7 @@ impl Model for Aes128Gcm {
 }
 
 impl Clone for Aes128Gcm {
+    #[total]
     fn clone(&self) -> Aes128Gcm {
         Aes128Gcm { gcm: self.gcm.duplicate() }
     }
@@ -124,6 +125,7 @@ impl Model for Aes256Gcm {
 }
 
 impl Clone for Aes256Gcm {
+    #[total]
     fn clone(&self) -> Aes256Gcm {
         Aes256Gcm { gcm: self.gcm.duplicate() }
     }
