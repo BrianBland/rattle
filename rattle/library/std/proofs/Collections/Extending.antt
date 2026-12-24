@@ -30,7 +30,7 @@ pub collections-vec_deque-extending-impl-VecDeque-T-extend-returns :
 collections-vec_deque-extending-impl-VecDeque-T-extend-returns g known =
     let (added, drains, is) = known.push_all.ensures.value in
     let (xs, rest, same) =
-      maps_by g.I-Item-ItemFor.element g.I-IntoIter-Iterator.next_gives _ _ added
+      maps_by g.AnyCollection-TakesItem.element g.I-IntoIter-Iterator.next_gives _ _ added
         (rw known.map.ensures.value at drains) (λ _ _ _ _ gave. gave.lower) in
     (_, known.into_iter.ensures.value, (xs, rest, is ∙ ap (λ it. known.args.self.old ++ it) same))
 
@@ -46,7 +46,7 @@ collections-extending-impl-LinkedList-T-extend-loop-items-preserved g known =
     let x = known.in-Some.field-0 in
     let step = rw known.in-Some.is at known.next.ensures.value in
     ((xs ++ [ x ], yields_one_more g.I-IntoIter-Iterator.next_gives _ xs yields step,
-        one_more g.I-Item-ItemFor.element _ xs x _ _ so_far grind),
+        one_more g.AnyCollection-TakesItem.element _ xs x _ _ so_far grind),
       λ first. let fewer = g.I-IntoIter-Iterator.remaining.shrinks _ x _ step (finite first) in omega (finite first))
 
 pub collections-extending-impl-LinkedList-T-extend-returns :
@@ -69,7 +69,7 @@ collections-binary_heap-extending-add_items-loop-rest-preserved g known =
     let x = known.in-Some.field-0 in
     let step = rw known.in-Some.is at known.next.ensures.value in
     ((xs ++ [ x ], yields_one_more g.I-Iterator.next_gives _ xs yields step,
-        one_more g.X-ItemFor.element _ xs x _ _ so_far grind),
+        one_more g.AnyCollection-TakesItem.element _ xs x _ _ so_far grind),
       λ first. let fewer = g.I-Iterator.remaining.shrinks _ x _ step (finite first) in omega (finite first))
 
 pub collections-binary_heap-extending-add_items-returns :
@@ -83,7 +83,7 @@ pub collections-binary_heap-extending-add_items-returns-clause-front :
     needs.collections-binary_heap-extending-add_items-returns-clause-front-goal
 collections-binary_heap-extending-add_items-returns-clause-front g known =
     let (xs, _, so_far) = known.loop-rest.invariant.0 in
-    grind only (so_far, known.end-elements, take_left known.args.elements.old (map g.X-ItemFor.element xs))
+    grind only (so_far, known.end-elements, take_left known.args.elements.old (map g.AnyCollection-TakesItem.element xs))
 
 -- ---- Maps and sets
 
@@ -101,7 +101,7 @@ pub collections-extending-impl-BTreeMap-K-V-extend-returns-clause-adds :
 collections-extending-impl-BTreeMap-K-V-extend-returns-clause-adds g known =
     let (ys, drains, takes) = known.extend_each.ensures.value in
     let (xs, rest, same) =
-      maps_by g.I-Item-EntryFor.entry g.I-IntoIter-Iterator.next_gives _ _ ys
+      maps_by g.AnyCollection-TakesEntry.entry g.I-IntoIter-Iterator.next_gives _ _ ys
         (rw known.map.ensures.value at drains) (λ _ _ _ _ gave. gave.lower) in
     (_, known.into_iter-items.ensures.value, (xs, rest,
       rw (← same) takes))
@@ -118,7 +118,7 @@ pub collections-extending-impl-BTreeSet-K-extend-returns-clause-adds :
 collections-extending-impl-BTreeSet-K-extend-returns-clause-adds g known =
     let (ys, drains, takes) = known.extend_each.ensures.value in
     let (xs, rest, same) =
-      maps_by g.I-Item-ItemFor.element g.I-IntoIter-Iterator.next_gives _ _ ys
+      maps_by g.AnyCollection-TakesItem.element g.I-IntoIter-Iterator.next_gives _ _ ys
         (rw known.map.ensures.value at drains) (λ _ _ _ _ gave. gave.lower) in
     (_, known.into_iter-items.ensures.value, (xs, rest,
       rw (← same) takes))
@@ -135,7 +135,7 @@ pub collections-extending-impl-HashMap-K-V-S-extend-returns-clause-adds :
 collections-extending-impl-HashMap-K-V-S-extend-returns-clause-adds g known =
     let (ys, drains, takes) = known.extend_each.ensures.value in
     let (xs, rest, same) =
-      maps_by g.I-Item-EntryFor.entry g.I-IntoIter-Iterator.next_gives _ _ ys
+      maps_by g.AnyCollection-TakesEntry.entry g.I-IntoIter-Iterator.next_gives _ _ ys
         (rw known.map.ensures.value at drains) (λ _ _ _ _ gave. gave.lower) in
     (_, known.into_iter-items.ensures.value, _, known.reserve.ensures.value, (xs, rest,
       rw (← same) takes))
@@ -155,7 +155,7 @@ pub collections-extending-impl-HashSet-K-S-extend-returns-clause-adds :
 collections-extending-impl-HashSet-K-S-extend-returns-clause-adds g known =
     let (ys, drains, takes) = known.extend_each.ensures.value in
     let (xs, rest, same) =
-      maps_by g.I-Item-ItemFor.element g.I-IntoIter-Iterator.next_gives _ _ ys
+      maps_by g.AnyCollection-TakesItem.element g.I-IntoIter-Iterator.next_gives _ _ ys
         (rw known.map.ensures.value at drains) (λ _ _ _ _ gave. gave.lower) in
     (_, known.into_iter-items.ensures.value, _, known.reserve.ensures.value, (xs, rest,
       rw (← same) takes))

@@ -6,7 +6,7 @@
 use super::VecDeque;
 use super::capacity::make_room;
 use super::ring::{self, position};
-use crate::collections::extending::ItemFor;
+use crate::collections::extending::{AnyCollection, TakesItem};
 use crate::slot::Slot;
 use core::slot::{copy_from, fill};
 
@@ -19,16 +19,16 @@ impl<T> VecDeque<T> {
     where
         I: IntoIterator + Drop,
         I::IntoIter: Drop,
-        I::Item: ItemFor<T>,
+        AnyCollection: TakesItem<I::Item, T>,
         ensures {
             (made : I-IntoIter) × I-IntoIterator.into_iter_gives items made
-            × specs.lists.Extends I-IntoIter-Iterator.next_gives I-Item-ItemFor.element made self.old self.new
+            × specs.lists.Extends I-IntoIter-Iterator.next_gives AnyCollection-TakesItem.element made self.old self.new
         }
     {
         self.push_all(items.into_iter().map(
             |item: I::Item| -> T
-                ensures { result ≡ I-Item-ItemFor.element item }
-            { item.into_element() },
+                ensures { result ≡ AnyCollection-TakesItem.element item }
+            { AnyCollection::element_of(item) },
         ));
     }
 
