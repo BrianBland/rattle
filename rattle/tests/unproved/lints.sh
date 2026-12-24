@@ -792,4 +792,4 @@ done
     printf 'fn main() {}\n'
 } > circles.rs
 timeout 60 "$rattle" lint --crate-name app --output app.lints circles.rs 2> printed || { echo "circles.rs should be done in a minute"; exit 1; }
-grep -F "unused_must_use" printed && { echo "circles.rs: a call of a name that was not found must not warn"; exit 1; }
+if grep -qF "unused_must_use" printed; then echo "circles.rs: a call of a name that was not found must not warn"; exit 1; fi
