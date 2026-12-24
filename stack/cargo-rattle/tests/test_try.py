@@ -636,6 +636,22 @@ class Layout(Base):
                 self.assertEqual(code, 0, err)
                 self.assertEqual([p["name"] for p in data["packages"]], ["demo"] + (["util"] if "util" in members else []))
 
+    def test_the_folder_itself_is_not_searched_for(self):
+        """Python 3.11 and 3.12 end a search for `.` with an error of their own, and each later one with another."""
+        asked = []
+        glob = Path.glob
+
+        def noted(self, pattern, *more, **options):
+            asked.append(str(pattern))
+            return glob(self, pattern, *more, **options)
+
+        folder = self.tmp / "ws"
+        write(folder / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+        table = {"package": {"name": "demo"}, "workspace": {"members": [".", "./", "", "./.", "util"]}}
+        with mock.patch.object(Path, "glob", noted):
+            self.assertEqual(cargo_rattle._try_members(folder, table), [folder, folder / "util"])
+        self.assertEqual(asked, ["util"])
+
     def test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder(self):
         write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["demo"]\n')  # a dependency outside the workspace is not read
         write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')

@@ -14670,9 +14670,11 @@ def _try_members(folder, table):
         for pattern in ws.get("members", []):
             if not isinstance(pattern, str) or pattern.startswith("/") or ".." in Path(pattern).parts:
                 continue
+            if not Path(pattern).parts:  # `.`: the folder itself, in the list above (Python 3.11 and 3.12 can't glob it)
+                continue
             try:
                 hits = sorted(folder.glob(pattern))
-            except (ValueError, NotImplementedError):  # `.` (the folder itself, in the list above), `a**`, `C:/x`
+            except (ValueError, NotImplementedError):  # `a**`, `C:/x`
                 continue
             for hit in hits:
                 # a link in the middle of the way (`link/*`) leads out of the project, and a member is inside it
