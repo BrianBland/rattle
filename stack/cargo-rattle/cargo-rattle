@@ -14576,6 +14576,8 @@ def create_only(path, content):
     make the name, and the system refuses where anything is: a file, a folder, a link (also one that leads
     nowhere), or a file that came a moment ago. Nothing is ever opened for writing that was there."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    if os.name == "nt" and os.path.lexists(path):  # there O_EXCL follows a link that leads nowhere and makes its target
+        return False
     try:
         fd = os.open(path, flags, 0o644)
     except FileExistsError:
