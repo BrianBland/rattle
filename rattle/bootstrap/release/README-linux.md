@@ -32,7 +32,7 @@ You need Linux on x86-64 with AVX2, as the project's README asks, and Bash. It w
 |---|---|
 | `rattle` | the compiler |
 | `rattle_format` | lays out Rattle source: `rattle_format FILE..` rewrites each file in place. It reads only files, prints `error: FILE: ...` for one that it refuses and leaves that file as it is. `cargo rattle fmt` runs it on a package and keeps CRLF line ends |
-| `std/` | the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), compiled at `-O3` by `make-std.sh` |
+| `std/` | the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), compiled at `-O3` by `make-std.sh`, and the contracts of its traits' methods (`contracts.jsonl`, for `cargo rattle contracts`) |
 | `build.sh` | compiles one program |
 | `make-std.sh` | builds `std/` again from a checkout: `./make-std.sh PATH/TO/rattle` |
 | `hello.rt` | the example |

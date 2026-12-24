@@ -18,6 +18,7 @@ $ cargo rattle remove NAME...    # take dependencies out of Rattle.json, as carg
 $ cargo rattle add --path DIR   # use a package's folder, in place of the entry of that name
 $ cargo rattle proof-status     # render the verdict table: what proved what
 $ cargo rattle status           # list each function: proved, unproved, no contract, or foreign and assumed
+$ cargo rattle contracts        # each function's signature and contract (--message-format json for tools)
 $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
@@ -367,6 +368,21 @@ as `prove` does, with `version` 1 and `reason`: `error` (an error or warning, as
 `stale`, `proving`, `proved`, `refused`, with `changed`), `run-finished` and `test-finished`
 (`exit_status`, `output`) and `watch-stopped`. Each line of a `watch` has the `cycle` it belongs to. A
 reader skips a `reason` that it does not know.
+
+## Print the contracts
+
+`cargo rattle contracts` prints each function of the package with its header and its clauses, as the compiler
+reads them: after macros and names, and with the clauses of the trait's method for a method of a trait's `impl`.
+It needs no proof kit, and it says what a contract is, not that it is proved (`status` says that). It runs the
+compiler's `interface` step for each crate below and `contract-list` for each crate of the package, so a
+mistake in a body does not stop it, unless the body is one that other crates need.
+
+`--message-format json` prints one JSON object per line for a tool, a line for each function and each type of a
+signature, and a last `contracts-finished`: [the format](../../rattle/docs/CONTRACTS-JSON.md). `--tests` adds
+what only the test build has, and `--all` the crates of dependencies. The clauses of the standard library's
+traits come from `std/contracts.jsonl` of the compiler package. A package without that file leaves them out, and
+each line that lacks some says `"clauses_complete": false`. The exit status is 0, 101 when the compiler refuses
+the package, and 1 when it could not run.
 
 ## Prove a package
 

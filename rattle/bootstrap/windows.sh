@@ -177,7 +177,9 @@ done
 # The bodies are what `rattle build -O3` compiles again with the program (the `.object` files are for `--baseline`). The step needs no
 # Windows machine: `bodies --target x86_64-windows` runs on Linux and writes the same bytes as the same step on Windows, which
 # was checked once (the seven .bodies files). A crate's line lists the crates it needs, as the build files do.
+# contracts.jsonl has the contracts of the traits' methods, for `cargo rattle contracts`, as make-std.sh writes it.
 echo "bodies for -O3"
+: > "$out/std/contracts.jsonl"
 declare -A below=([core]="" [global]="core" [os]="core" [access]="core os" [heap]="core access os" [alloc]="core global"
   [std]="core access alloc global heap os")
 for crate in core global os access heap alloc std; do
@@ -185,6 +187,10 @@ for crate in core global os access heap alloc std; do
   for d in ${below[$crate]}; do options+=(--interface "$out/std/$d.interface" --codegen-interface "$out/std/$d.codegen-interface"); done
   "$compiler" bodies --target $target --library-crates "$libraries" --crate-name "$crate" --output "$out/std/$crate.bodies" \
     "${options[@]}" "$(root library/$crate)"
+  "$compiler" contract-list --target $target --library-crates "$libraries" --crate-name "$crate" --output "$out/$crate.contracts" \
+    "${options[@]}" "$(root library/$crate)"
+  sed -n '/"owner":{"kind":"trait"/p' "$out/$crate.contracts" >> "$out/std/contracts.jsonl"
+  rm "$out/$crate.contracts"
 done
 # The objects at -O3, one for each crate, over the bodies of those before it in the order of $libraries, as `rattle build -O3` makes
 # them for a program (and as make-std.sh does for Linux). `rattle build -O3 --target x86_64-windows` links such a file, NAME.rts beside
