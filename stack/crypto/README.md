@@ -289,11 +289,13 @@ Check the proof with:
 `//:pbkdf2` stands for `//pbkdf2`, and it checks the `hmac` and `sha256` crates too.
 `bazel run //pbkdf2:pbkdf2.dev` lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
 - **Step 1 is not in the code.** RFC 8018 refuses a dkLen over (2^32 − 1) × hLen ("derived key too
-  long"). The code does not check it, so the contract says nothing about an `out` over 128 GiB.
+  long"). The code does not check it, so of an `out` over 128 GiB the contract says only that
+  the function ends, perhaps in a panic (the number of the block no longer fits). For every other `out` it ends
+  and never panics.
 - **The second vector of RFC 7914 is not computed from the spec.** It has c = 80000, and evaluating the
   spec by reduction already stops at the kernel's step limit (50,000,000 steps a task) at c = 4000, while
   a check with c = 400 took about ten seconds in all. The proof covers every c; the vectors only check the spec. That vector
