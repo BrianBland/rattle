@@ -119,8 +119,11 @@ jobs:
         run: |
           export RATTLE="$PWD/rattle/build/rattle"
           bash rattle/bootstrap/release/make-std.sh rattle "$RUNNER_TEMP/std"
-          python3 -B rattle/tests/unproved/both_modes.py --rattle "$RATTLE" --std "$RUNNER_TEMP/std" | tee "$RUNNER_TEMP/both"
+          status=0
+          python3 -B rattle/tests/unproved/both_modes.py --rattle "$RATTLE" --std "$RUNNER_TEMP/std" > "$RUNNER_TEMP/both" || status=$?
+          cat "$RUNNER_TEMP/both"
           tail -n 40 "$RUNNER_TEMP/both" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   select:
     name: the targets of the night
