@@ -205,6 +205,13 @@ pub const IMP_PTHREAD_GETSPECIFIC: u32 = 98;
 
 pub const F_GETFL: u32 = 3;
 
+/// The most bytes that one call moves, as on Linux (`MAX_RW_COUNT`), where a call that asks for more moves up to this
+/// many. Darwin answers EINVAL to a call that asks for more than 0x7FFF_FFFF, also if a list of buffers has more in all.
+pub const MOST_BYTES: u64 = 0x7FFF_F000;
+
+/// The most buffers in a list, on both systems.
+pub const MOST_BUFFERS: u32 = 1024;
+
 /// Numbers that a program writes as Linux's, and that Darwin gives to something else, or gives to the
 /// same thing under another number. Each has one function that says what it becomes, and `runtime.rt` writes the
 /// code from that function, so the two can't differ. The table is in `rattle/bootstrap/macos/README.md`.
@@ -277,6 +284,8 @@ pub enum Form {
 #[derive(Clone, Copy)]
 pub enum CallKind {
     Direct(u32),
+    /// The third argument is how many bytes to move.
+    Counted(u32),
     Dirfd(u32),
     Dirfd2(u32),
     Symlinkat,
@@ -330,16 +339,16 @@ pub enum CallKind {
 
 pub fn lookup_syscall(name: &str) -> CallKind {
     match name {
-        "read" => CallKind::Direct(IMP_READ),
-        "write" => CallKind::Direct(IMP_WRITE),
+        "read" => CallKind::Counted(IMP_READ),
+        "write" => CallKind::Counted(IMP_WRITE),
         "readv" => CallKind::Vectored(IMP_READV),
         "writev" => CallKind::Vectored(IMP_WRITEV),
         "preadv" => CallKind::Vectored(IMP_PREADV),
         "pwritev" => CallKind::Vectored(IMP_PWRITEV),
         "close" => CallKind::Direct(IMP_CLOSE),
         "lseek" => CallKind::Lseek,
-        "pread64" => CallKind::Direct(IMP_PREAD),
-        "pwrite64" => CallKind::Direct(IMP_PWRITE),
+        "pread64" => CallKind::Counted(IMP_PREAD),
+        "pwrite64" => CallKind::Counted(IMP_PWRITE),
         "dup" => CallKind::Direct(IMP_DUP),
         "dup2" => CallKind::Direct(IMP_DUP2),
         "chdir" => CallKind::Direct(IMP_CHDIR),

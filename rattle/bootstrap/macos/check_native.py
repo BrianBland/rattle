@@ -289,6 +289,15 @@ def check_exit(compiler, folder, args):
     print(f'exit {args[0]} OK', flush=True)
 
 
+def check_large_counts(compiler, folder, args):
+    """A call that asks to move more bytes than Darwin takes moves fewer, and says how many."""
+    binary = build_with_library(compiler, folder, args, 'large_counts')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
+    if run.returncode != 42:
+        raise SystemExit(f'large_counts {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'large_counts {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -324,6 +333,7 @@ def main():
             check_casts(compiler, Path(temp), args)
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_exit(compiler, Path(temp), args)
+            check_large_counts(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

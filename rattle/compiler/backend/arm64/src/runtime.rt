@@ -845,6 +845,60 @@ pub fn translate_number(b: &mut CodeBuf, reg: u32, table: Translated, last: u32,
     b.bind(done);
 }
 
+/// Cuts a number of bytes to what one call may move. It uses X9.
+fn cap_count(b: &mut CodeBuf, count: u32) {
+    b.load_imm(X9, MOST_BYTES);
+    b.emit(cmp_reg(count, X9));
+    b.emit(csel(count, count, X9, Cond::Ls));
+}
+
+/// The same for the bytes that a list of buffers has in all. A list with more gives a copy below SP, of up to 16 KiB,
+/// whose last buffer is cut. So a datagram that is too long is still refused and not sent in part. Afterwards the
+/// caller takes SP from FP. It uses X9 to X14.
+fn cap_buffers(b: &mut CodeBuf, list: u32, count: u32) {
+    let next = b.new_label();
+    let cut = b.new_label();
+    let copy = b.new_label();
+    let copied = b.new_label();
+    let done = b.new_label();
+    b.emit(cmp_imm(count, MOST_BUFFERS));
+    b.b_cond(Cond::Hi, done); // Darwin refuses it.
+    b.load_imm(X9, MOST_BYTES); // what is left for the buffers from here on
+    b.emit(mov_reg(X10, list));
+    b.emit(lsl_imm(X11, count, 4));
+    b.emit(add_reg(X11, X11, list));
+    b.bind(next);
+    b.emit(cmp_reg(X10, X11));
+    b.b_cond(Cond::Eq, done);
+    b.emit(ldr_uoff(Width::B64, X12, X10, 1));
+    b.emit(cmp_reg(X12, X9));
+    b.b_cond(Cond::Hi, cut);
+    b.emit(sub_reg(X9, X9, X12));
+    b.emit(add_imm(X10, X10, 16));
+    b.b(next);
+
+    b.bind(cut);
+    b.emit(ldr_uoff(Width::B64, X12, X10, 0));
+    b.emit(sub_reg(X11, X10, list)); // the bytes of the list before this buffer
+    b.emit(sub_sp_reg(SP, SP, X11));
+    b.emit(sub_imm(SP, SP, 16));
+    b.emit(add_sp_reg(X10, SP, X11));
+    b.emit(stp_off(X12, X9, X10, 0));
+    b.emit(lsr_imm(count, X11, 4));
+    b.emit(add_imm(count, count, 1));
+    b.bind(copy);
+    b.cbz(X11, copied);
+    b.emit(sub_imm(X11, X11, 16));
+    b.emit(add_reg(X12, list, X11));
+    b.emit(ldp_off(X13, X14, X12, 0));
+    b.emit(add_sp_reg(X12, SP, X11));
+    b.emit(stp_off(X13, X14, X12, 0));
+    b.b(copy);
+    b.bind(copied);
+    b.emit(mov_sp(list, SP));
+    b.bind(done);
+}
+
 #[partial]
 pub fn emit_syscall(name: &str) -> CodeBuf {
     let mut b = CodeBuf::new();
@@ -857,6 +911,15 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
+        CallKind::Counted(slot) => {
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            cap_count(&mut b, X2);
+            b.call_import(slot);
+            check_posix_error(&mut b);
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
         CallKind::Vectored(slot) => {
             // A list of no buffers moves no bytes on Linux. Darwin refuses it.
             let empty = b.new_label();
@@ -864,8 +927,10 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.cbz(X2, empty);
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));
+            cap_buffers(&mut b, X1, X2);
             b.call_import(slot);
             check_posix_error(&mut b);
+            b.emit(mov_sp(SP, FP));
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
             b.bind(empty);
@@ -1156,6 +1221,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X0, 2, 0));
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));
+            cap_count(&mut b, X2);
             b.call_import(IMP_WRITE);
             check_posix_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
@@ -1426,6 +1492,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.cbnz(X5, refused);
             b.emit(uxt(Width::B32, X2, X2));
             b.cbz(X2, empty);
+            cap_buffers(&mut b, X1, X2);
             b.emit(cmn_imm(X3, 1));
             b.b_cond(Cond::Eq, at_position);
             b.call_import(positioned);
@@ -1441,6 +1508,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.bind(refused);
             b.emit(movn(X0, 94, 0)); // -95 (-EOPNOTSUPP)
             b.bind(done);
+            b.emit(mov_sp(SP, FP));
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1451,13 +1519,11 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             let done = b.new_label();
             b.emit(sub_imm(SP, SP, 208));
             b.emit(stp_off(FP, LR, SP, 24));
+            b.emit(add_imm(FP, SP, 192));
             b.emit(ldr_uoff(Width::B64, X9, X1, 5));
             b.cbnz(X9, refused);
             map_message_flags(&mut b, X2);
-            for word in [2u32, 3] {
-                b.emit(ldr_uoff(Width::B64, X9, X1, word));
-                b.emit(str_uoff(Width::B64, X9, SP, word.wrapping_add(16)));
-            }
+            b.emit(ldp_off(X5, X6, X1, 2)); // the list of buffers
             for word in [4u32, 5] {
                 b.emit(str_uoff(Width::B64, XZR, SP, word.wrapping_add(16)));
             }
@@ -1466,12 +1532,15 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             map_sockaddr(&mut b, X3, X4);
             b.emit(stp_off(X3, X4, SP, 16));
             b.emit(add_imm(X1, SP, 128));
+            cap_buffers(&mut b, X5, X6);
+            b.emit(stp_off(X5, X6, X1, 2));
             b.call_import(IMP_SENDMSG);
             check_posix_error(&mut b);
             b.b(done);
             b.bind(refused);
             b.emit(movn(X0, 94, 0)); // -95 (-EOPNOTSUPP)
             b.bind(done);
+            b.emit(sub_imm(SP, FP, 192));
             b.emit(ldp_off(FP, LR, SP, 24));
             b.emit(add_imm(SP, SP, 208));
             b.emit(RET);
@@ -1485,7 +1554,14 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.cbnz(X9, refused);
             b.emit(ldr_uoff(Width::B32, X20, X1, 2)); // the room for an address
             map_message_flags(&mut b, X2);
+            // The header has another list only during the call, since Linux leaves the program's there.
+            b.emit(ldp_off(X21, X22, X19, 2));
+            b.emit(mov_reg(X3, X21));
+            b.emit(mov_reg(X4, X22));
+            cap_buffers(&mut b, X3, X4);
+            b.emit(stp_off(X3, X4, X19, 2));
             b.call_import(IMP_RECVMSG);
+            b.emit(stp_off(X21, X22, X19, 2));
             check_posix_error(&mut b);
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Lt, done);
@@ -1507,6 +1583,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.bind(refused);
             b.emit(movn(X0, 94, 0)); // -95 (-EOPNOTSUPP)
             b.bind(done);
+            b.emit(mov_sp(SP, FP));
             leave(&mut b);
         }
         CallKind::Getsockopt(level, optname, form) => {
@@ -1656,6 +1733,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(sub_imm(SP, SP, 160));
             b.emit(stp_off(FP, LR, SP, 16));
             if imp == IMP_SENDTO {
+                cap_count(&mut b, X2);
                 map_message_flags(&mut b, X3);
             }
             map_sockaddr(&mut b, addr, len);
@@ -1667,6 +1745,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
         }
         CallKind::SockaddrResult(imp, addr, len) => {
             if imp == IMP_RECVFROM {
+                cap_count(&mut b, X2);
                 map_message_flags(&mut b, X3);
             }
             emit_sockaddr_result(&mut b, imp, addr, len);
@@ -1676,6 +1755,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             // Darwin reads a length even where there is no address.
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));
+            cap_count(&mut b, X2);
             map_message_flags(&mut b, X3);
             b.emit(movz(X4, 0, 0));
             b.emit(movz(X5, 0, 0));

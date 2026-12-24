@@ -6,9 +6,9 @@
 
 use crate::arm64::Width;
 use crate::emit::{atomic_width, refuse_missing};
-use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
+use crate::arm64::{cmp_imm, csel, movz, Cond, NOP, X0, X1, X2, X4, X6, X9};
 use crate::buf::CodeBuf;
-use crate::darwin::{darwin_value, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, NO_SUCH_NUMBER};
+use crate::darwin::{darwin_value, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER};
 use crate::runtime::emit_syscall;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use mir::BinaryOp;
@@ -228,4 +228,26 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
 fn a_program_ends_by_the_exit_that_runs_handlers() {
     // `__exit` is C's `_exit`, which flushes no stream and runs no handler.
     assert!(LIBSYSTEM_IMPORTS[IMP_EXIT as usize] == "_exit");
+}
+
+#[test]
+fn a_call_that_moves_bytes_cuts_their_number() {
+    assert!(MOST_BYTES == 0x7FFF_F000); // Linux's MAX_RW_COUNT
+    for name in ["read", "write", "pread64", "pwrite64", "sendto", "recvfrom", "recvfrom_no_address", "report"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, csel(X2, X2, X9, Cond::Ls)));
+    }
+}
+
+#[test]
+fn a_call_with_a_list_of_buffers_cuts_the_list() {
+    for (name, count) in [
+        ("readv", X2), ("writev", X2), ("preadv", X2), ("pwritev", X2), ("preadv2", X2), ("pwritev2", X2),
+        ("sendmsg", X6), ("recvmsg", X4),
+    ] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, cmp_imm(count, MOST_BUFFERS)));
+    }
 }
