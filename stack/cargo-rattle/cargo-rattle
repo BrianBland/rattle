@@ -13396,7 +13396,6 @@ class _TryEnv:
     def run(self, command, cwd):
         """(status, text) of one compiler step. A step that dies or takes too long is a failure that says so."""
         self.compiles += 1
-        limit = max(60, int(self.deadline - time.monotonic()) + 60)
         if self.verbose:
             print("     Running `%s`" % " ".join(command), file=sys.stderr)
         try:
