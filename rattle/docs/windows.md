@@ -131,7 +131,7 @@ If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling t
         --library-crates $libraries --crate-name app --output hello.exe `
         @built "app=hello.rt,$libraries"
 
-`--whole-program` compiles only what the program reaches. Without it every crate is compiled in full, the library too, which takes longer. `-O3` reserves about 9 GB of memory for its tables before it starts. With less to reserve it uses fewer threads, and prints a note that says how many.
+`--whole-program` compiles only what the program reaches. Without it every crate is compiled in full, the library too, which takes longer. `-O3` needs about 1.5 GB of free memory for a crate of some size with eight threads. Its tables are much larger, 7 GB for each thread, but nearly empty: they are temporary files in your `TEMP` folder, `rattle-*.tmp`, which are gone when the compiler ends and are not written to the disk while there is memory. NTFS sets up to 100 MB aside for each. If that folder is not on a local NTFS disk with 8 GB free, `-O3` commits the 7 GB for each thread instead. It then uses fewer threads if there is too little memory, and says how many, or refuses.
 
 `build` keeps no cache, so each run compiles your sources again. `--incremental` and `--watch` are refused for Windows. [`tests/windows/build`](../tests/windows/build/README.md) says what else is checked, including a program that is still running when it is built again: Windows will not replace a running file, so the build stops and names it.
 
@@ -156,12 +156,14 @@ systems with Rust is mostly right here too. These are the places where one that 
 | It writes to a file that is open for reading, or reads one that is open for writing | `PermissionDenied` | A kind with no name, and `InvalidInput` for `set_len` |
 | It renames a folder over a file | The file is replaced | `NotADirectory`, and the file stays |
 | It renames a file over an empty folder | `PermissionDenied` | `IsADirectory` |
+| It removes a link to a folder with `fs::remove_dir` | The link is removed, and `remove_file` is `PermissionDenied` | `NotADirectory`. `remove_file` removes it |
 | `fs::read_link` of a file that is no link, or a seek before the start | A kind with no name | `InvalidInput` |
 | `fs::canonicalize` | `\\?\C:\Windows` | `C:\Windows` |
 | It computes with `SystemTime` | Steps of 100 ns, from the year 1601 to 30828 | Steps of 1 ns, and no such limits. The times of files have steps of 100 ns all the same |
-| It lists a folder with a name that is not valid UTF-16 | The name is kept, and opens the file | The wrong part becomes U+FFFD, and the name opens nothing |
+| It prints a name that is not valid UTF-16 | `\u{d800}` with `{:?}`, and one U+FFFD with `display()` | `\xED\xA0\x80`, and three U+FFFD. Such a name opens its file, as with Rust |
+| It joins the two halves of a surrogate pair with `OsString::push` | One character | The halves stay two for `to_str()` and `==`. Windows gets the same pair |
 
-[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last, with the 100 lines or so of the
+[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last two and the one on links, with the 100 lines or so of the
 same program that agree. It ran on Windows 11 on 24 December 2026, and was compared with rustc 1.97.1. It doesn't cover everything
 that `std` has.
 
@@ -176,6 +178,7 @@ Taken from the pages named in each row. The numbers are those of the day they we
 | The compiler on Windows | A preview, built by cross-compiling. The checklist says `No` |
 | The standard library | Most system calls have no Windows body yet and answer `-38` (`ENOSYS`). Programs that reach one can fail to link and say which |
 | Programs | Of 441 test programs, 18 are not run on Windows (they say `#![targets("x86_64-linux")]`, or link C or Rust code, or need a signal). Of the 423 that run, 416 give the expected result and 7 are known to fail: raw socket options, `read_vectored` of a pipe, `dup2` onto descriptors 1 and 2, `TcpStream::try_clone`, `UnixStream::pair` and file attributes. Measured on `main` 54f640de4. [The list with each cause](../tests/windows/programs/README.md) |
+| Threads | Windows gives each thread its whole stack at once, 8 MiB, where Linux gives a page when it is first used. 1,000 threads that do nothing took 8.1 GB of the memory that Windows can promise (the page file counts), of which they used 29 MB. Where that is not there, `spawn` fails. `thread::Builder::stack_size` asks for less, down to 256 KiB |
 | Debugging | The code uses the red zone and has no unwind data, so a Windows exception handler cannot walk its frames. A panic ends the process with `0xC000001D`, and a stack overflow or full heap with `0x80000003` |
 | Windows ARM64 | Not built. It is part of [#30](https://github.com/rattle-foundation/rattle/issues/30) |
 | Self-rebuild | [`tests/windows/self-build`](../tests/windows/self-build/README.md) checks that the Windows compiler can rebuild itself, byte for byte. It is a test, not part of the steps above |

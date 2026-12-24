@@ -88,7 +88,7 @@ pub fn diagnostic(path: &str, source: &SourceFile, span: Span, message: &str) ->
 }
 
 /// The length of the attributes that the text starts with, up to the next token.
-fn attributes_len(text: &[u8]) -> usize {
+pub fn attributes_len(text: &[u8]) -> usize {
     let (mut len, mut depth) = (0usize, 0usize);
     while let Some(rest) = text.get(len..)
         && (depth > 0 || rest.starts_with(b"#["))

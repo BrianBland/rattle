@@ -288,7 +288,8 @@ class Workflow(unittest.TestCase):
 
     def test_ci_ok_runs_even_when_a_job_failed_or_was_cancelled(self):
         block = self.text[self.text.index("\n  ci-ok:\n"):]
-        self.assertRegex(block, r"if: \$\{\{ always\(\) \}\}")
+        # always() alone, but for the run that an edit of the text starts (see BaseChange in test_workflow_rules.py)
+        self.assertRegex(block, r"if: \$\{\{ always\(\) && \(github\.event\.action != 'edited' \|\| github\.event\.changes\.base != null\) \}\}")
 
     def test_the_planner_and_the_gate_come_from_the_base_of_the_change(self):
         plan_job = self.text[self.text.index("\n  plan:\n"):self.text.index("\n  stage1-repo:\n")]
@@ -309,7 +310,9 @@ class Workflow(unittest.TestCase):
         self.assertIn("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}", gate_ref)
         rest = self.text[self.text.index("\n  stage1-repo:\n"):]
         # only the gate falls back to the base branch (a gate from the change itself would judge the change), and only after tools_sha
-        self.assertEqual(rest.count("pull_request.base.ref"), 1)
+        gate = rest[rest.index("\n  ci-ok:\n"):]
+        self.assertEqual(rest.replace(gate, "").count("pull_request.base.ref"), 0)
+        self.assertEqual(gate.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)
         self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha }}"), 5)    # select, stamp, compiler, tests, proofs
         self.assertEqual(rest.count("ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref"), 1)    # ci-ok
         self.assertEqual(self.text.count("path: trusted"), 7)

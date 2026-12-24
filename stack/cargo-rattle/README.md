@@ -18,6 +18,7 @@ $ cargo rattle remove NAME...    # take dependencies out of Rattle.json, as carg
 $ cargo rattle add --path DIR   # use a package's folder, in place of the entry of that name
 $ cargo rattle proof-status     # render the verdict table: what proved what
 $ cargo rattle status           # list each function: proved, unproved, no contract, or foreign and assumed
+$ cargo rattle contracts        # each function's signature and contract (--message-format json for tools)
 $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
@@ -151,7 +152,7 @@ checks the archive's `sha256` against the entry and the folder against the archi
 unpacks again what differs (`--offline` forbids to fetch). The same goes for `target/debug`, `target/release`
 and their `.fingerprint` folders: a link or a pipe in them, which a cloned project can ship, is removed before the
 build (the link, never what it leads to), so no output of the compiler is written through it and no read of it
-never ends. A download is made as `add` makes one: at most 32 MiB, one minute, https all the way. Bazel
+never ends. A download is made as `add` makes one: at most 32 MiB, https all the way, and given up when it brings less than 60 KB in a minute. Bazel
 refuses a manifest that has both `crates` and `packages`, so a package that uses `packages` this way is
 built here and not by `rattle_binary`; Bazel and these commands do not read each other's files.
 
@@ -368,6 +369,21 @@ as `prove` does, with `version` 1 and `reason`: `error` (an error or warning, as
 (`exit_status`, `output`) and `watch-stopped`. Each line of a `watch` has the `cycle` it belongs to. A
 reader skips a `reason` that it does not know.
 
+## Print the contracts
+
+`cargo rattle contracts` prints each function of the package with its header and its clauses, as the compiler
+reads them: after macros and names, and with the clauses of the trait's method for a method of a trait's `impl`.
+It needs no proof kit, and it says what a contract is, not that it is proved (`status` says that). It runs the
+compiler's `interface` step for each crate below and `contract-list` for each crate of the package, so a
+mistake in a body does not stop it, unless the body is one that other crates need.
+
+`--message-format json` prints one JSON object per line for a tool, a line for each function and each type of a
+signature, and a last `contracts-finished`: [the format](../../rattle/docs/CONTRACTS-JSON.md). `--tests` adds
+what only the test build has, and `--all` the crates of dependencies. The clauses of the standard library's
+traits come from `std/contracts.jsonl` of the compiler package. A package without that file leaves them out, and
+each line that lacks some says `"clauses_complete": false`. The exit status is 0, 101 when the compiler refuses
+the package, and 1 when it could not run.
+
 ## Prove a package
 
 `build` and `run` prove nothing. `cargo rattle prove` does: it checks every contract and proof of the package
@@ -487,7 +503,8 @@ null in the JSON ([PROVE-JSON.md](PROVE-JSON.md)).
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
 undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
-contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
+contracts through a program that is proved. `prove` says so, and names the library, whenever no program that it proved uses
+one (also when the package has another program), and `-q` does not hide it.
 
 **What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.
@@ -1136,6 +1153,8 @@ Where it differs from Cargo, and why:
   limit, and a download that fails says why and writes nothing.
 - **32 MiB cap** mirrors `crates.bzl`'s `MOST_BYTES`: a package is source
   code, not a binary distribution.
+- **`pack` says which files Git ignores.** They go into the archive like every other file of the folder, and a note
+  names them, since a file with a password is often one of them.
 - **`pack` is reproducible.** Every entry has a fixed time and mode, the system that
   made it is always Unix, the entries are in the order of their names, and the files
   are stored, not deflated (a zlib build changes deflate's bytes). So the same files
@@ -1396,6 +1415,8 @@ url = "https://example.org/a1.tar.gz"   # optional; needs sha256
 sha256 = "988fe8..."                    # optional
 ```
 
+- **The default.** The first toolchain that you install by its name or from an archive becomes the default. One that
+  `toolchain install` takes from a project's `rattle-toolchain.toml` does not: it is for the projects that name it.
 - **The order.** `--compiler`, then `+NAME`, then `$RATTLE_COMPILER`, then the nearest
   `rattle-toolchain.toml`, then the default. `show` says which one it was, and `which` prints
   the path of its `rattle`. A pinned toolchain that is missing is an error, never the default.

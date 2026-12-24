@@ -43,6 +43,56 @@ CONTROLS = [
                    "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
     (WF, '      - name: The proof about the first PostgreSQL message checks\n        run: ./target/release/antt check --no-cache ../stack/postgres/src/framing/src\n', "",
      "test_plan", "test_the_antt_job_checks_the_framing_proof_with_the_checker_it_built"),
+    # A change of the base branch starts the checks again, and a pull request that is not turned to the default branch is red.
+    (WF, 'types: [opened, synchronize, reopened, ready_for_review, edited]', 'types: [opened, synchronize, reopened, ready_for_review]',
+     "test_workflow_rules", 'test_a_change_of_the_base_starts_the_checks_again'),
+    (WF, "    if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}\n    runs-on", '    runs-on',
+     "test_workflow_rules", 'test_a_change_of_the_base_starts_the_checks_again'),
+    (WF, "  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}", "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+     "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
+    (WF, "|| github.event_name == 'pull_request' && format('edit-{0}', github.run_id)", '',
+     "test_workflow_rules", 'test_an_edit_of_the_title_cancels_no_run_and_a_change_of_the_base_replaces_the_older_one'),
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]", "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).lean[0]",
+     "test_workflow_rules", 'test_a_job_that_runs_when_another_was_skipped_still_needs_the_plan_to_have_run'),
+    (WF, "    name: ${{ github.event.action == 'edited' && github.event.changes.base == null && 'ci-edit' || 'ci-ok' }}", '    name: ci-ok',
+     "test_workflow_rules", 'test_the_gate_is_not_made_by_an_edit_of_the_text_and_is_red_for_a_base_that_is_not_the_default'),
+    (WF, "        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref != github.event.repository.default_branch }}", "        if: ${{ github.event_name == 'pull_request' && false }}",
+     "test_workflow_rules", 'test_the_gate_is_not_made_by_an_edit_of_the_text_and_is_red_for_a_base_that_is_not_the_default'),
+    # A compiler out of the cache is used only if main published its sum.
+    ('.github/workflows/ci.yml', '      fresh: ${{ steps.said.outputs.fresh }}', '      fresh: ${{ steps.look.outputs.cache-hit }}',
+     'test_workflow_rules', 'test_the_stamp_calls_an_entry_fresh_only_if_main_published_a_sum_for_it'),
+    ('.github/workflows/ci.yml', '            elif python3 -B trusted/tools/ci/compiler.py main-sums --key "$KEY" --repo "$REPO" > "$RUNNER_TEMP/sums"; then', '            elif true; then',
+     'test_workflow_rules', 'test_the_stamp_calls_an_entry_fresh_only_if_main_published_a_sum_for_it'),
+    ('.github/workflows/ci.yml', '  rattle-tests:\n    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n', '  rattle-tests:\n    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n',
+     'test_workflow_rules', 'test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository'),
+    ('.github/actions/bazel/action.yml', 'if ! python3 -B "$TOOLS/tools/ci/compiler.py" verify --key "$KEY"', 'if false && python3 -B "$TOOLS/tools/ci/compiler.py" verify --key "$KEY"',
+     'test_workflow_rules', 'test_the_bazel_action_compares_what_it_restored_with_what_main_published_before_it_uses_it'),
+    ('.github/actions/bazel/action.yml', 'if [ "$EXACT" = true ]; then\n            echo "::error::', 'if [ "$EXACT" = never ]; then\n            echo "::error::',
+     'test_workflow_rules', 'test_the_bazel_action_compares_what_it_restored_with_what_main_published_before_it_uses_it'),
+    ('.github/actions/compiler/action.yml', '        if ! python3 -B "$TOOLS/tools/ci/compiler.py" verify --key "$KEY" --repo "$REPO" --file "$RUNNER_TEMP/compiler/rattle"; then\n          echo "::warning::the cached compiler is not one that main published: it is not used, the seed builds the tree"\n          rm -rf "$RUNNER_TEMP/compiler"\n        fi', '        true',
+     'test_workflow_rules', 'test_the_compiler_action_builds_only_with_a_compiler_that_main_published'),
+    ('.github/actions/publish/action.yml', "      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n", '',
+     'test_workflow_rules', 'test_only_a_push_to_main_publishes_and_both_places_that_store_a_compiler_do'),
+    ('.github/workflows/compiler.yml', "        if: ${{ steps.said.outputs.published == 'false' }}\n        uses: ./.github/actions/publish", '        uses: ./.github/actions/publish',
+     'test_workflow_rules', 'test_only_a_push_to_main_publishes_and_both_places_that_store_a_compiler_do'),
+    ('tools/ci/compiler.py', 'run.get("head_branch") != "main" or run.get("head_repository_id") != run.get("repository_id")', 'False',
+     'test_compiler', 'test_an_artifact_of_a_pull_request_or_a_fork_is_not_main'),
+    ('tools/ci/compiler.py', '(info.get("event"), info.get("path"), info.get("head_branch"), info.get("status"), info.get("conclusion")) != ("push", PUBLISHER, "main", "completed", "success")', 'False',
+     'test_compiler', 'test_a_run_that_is_not_a_successful_push_of_the_publishing_workflow_of_this_repository_is_not_main'),
+    ('tools/ci/compiler.py', '(info.get("head_repository") or {}).get("full_name") != repo', 'False',
+     'test_compiler', 'test_a_run_that_is_not_a_successful_push_of_the_publishing_workflow_of_this_repository_is_not_main'),
+    ('tools/ci/compiler.py', 'if m and not other.get("expired"):', 'if m:',
+     'test_compiler', 'test_an_expired_artifact_and_a_name_of_another_tree_are_not_taken'),
+    ('tools/ci/compiler.py', 'if not STAMP.match(stamp) or not REPO.match(repo):', 'if False:',
+     'test_compiler', 'test_a_stamp_or_a_repository_that_is_not_one_is_refused_before_anything_is_asked'),
+    ('tools/ci/compiler.py', '        if mine in sums:', '        if True:',
+     'test_compiler', 'test_the_command_verifies_a_file_only_when_main_published_its_sum'),
+    ('tools/ci/compiler.py', 'if artifact.get("expired") or run.get("head_branch")', 'if run.get("head_branch")',
+     'test_compiler', 'test_an_expired_artifact_and_a_name_of_another_tree_are_not_taken'),
+    ('tools/ci/compiler.py', '&per_page=100&page={page}"', '&per_page=100"',
+     'test_compiler', 'test_artifacts_of_forks_that_fill_the_first_pages_do_not_hide_what_main_published'),
+    ('tools/ci/compiler.py', 'if len(found) < 100 or enough():', 'if len(found) < 100:',
+     'test_compiler', 'test_no_page_is_asked_for_after_the_one_with_main_s_run_and_never_more_than_the_limit'),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
@@ -244,13 +294,13 @@ CONTROLS = [
     (CI + "workflow_rules.py", "    if not all(balanced(term) for term in terms):\n        return False\n", "",
      "test_workflow_rules", ("test_the_five_forms_that_the_review_found_are_refused", "test_brackets_that_do_not_balance_are_refused_and_balanced_ones_are_fine")),
     # Red tests hide the proofs.
-    (WF, "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
-     "    needs: [plan, rattle-select, rattle-compiler, rattle-stamp, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
+     '    needs: [plan, rattle-select, rattle-compiler, rattle-stamp, rattle-tests]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # A shard has the same limit as every other, and the proofs that take hours are killed at two.
-    (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
-     "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
+     "test_workflow_rules", ('test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit', 'test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository')),
     (WF, '--kind proofs --index "$INDEX" --root . --limit-minutes "$LIMIT" --summary "$GITHUB_STEP_SUMMARY"', '--kind proofs --index "$INDEX" --root .',
      "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
     # The bazel action looks for the tree where no job has it.
@@ -292,6 +342,9 @@ CONTROLS = [
     # A pull request that touches rattle/ is not counted.
     (CI + "lanes.py", "        elif any(name.startswith(tuple(prefixes)) for name in out.split()):", "        elif False:",
      "test_lanes", ("test_a_pull_request_that_touches_rattle_and_runs_makes_the_night_wait", "test_a_queued_run_counts_too")),
+    # The job that builds each program without proofs is green whatever it found.
+    (".github/workflows/nightly.yml", '          exit "$status"\n', "",
+     "test_lanes", "test_a_program_that_only_the_checks_at_run_time_break_makes_the_night_red"),
     # A night that tested nothing is green, and a red night leaves its run green.
     (".github/workflows/nightly.yml", '          if [ "$PINNED" = true ]; then case " $RESULTS " in *" skipped "*) state=red;; esac; fi\n', "",
      "test_lanes", "test_a_night_with_a_skipped_job_is_red_when_a_compiler_is_pinned"),
@@ -340,13 +393,13 @@ CONTROLS = [
      "test_workflow_rules", "test_a_checkout_that_keeps_the_token_is_refused"),
     # --- ci.yml
     # ci-ok stops reporting when a job failed.
-    (WF, "    if: ${{ always() }}\n    needs: [plan, stage1-repo", "    needs: [plan, stage1-repo",
+    (WF, "    if: ${{ always() && (github.event.action != 'edited' || github.event.changes.base != null) }}\n    needs: [plan, stage1-repo", "    needs: [plan, stage1-repo",
      "test_plan", "test_ci_ok_runs_even_when_a_job_failed_or_was_cancelled"),
     # ci-ok forgets a job.
     (WF, ", landing, macos]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5", ", landing]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5",
      "test_plan", "test_ci_ok_waits_for_every_other_job"),
     # The shards start after a failure in stage 1.
-    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "    if: ${{ !cancelled() && github.event_name != 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.slow[0]",
      "test_plan", "test_stage_two_does_not_start_after_a_failure_in_stage_one"),
     # The planner is taken from the change itself.
@@ -365,8 +418,8 @@ CONTROLS = [
      "          WHAT: gate.py\n        run: |\n          if [ -f \"trusted/tools/ci/$WHAT\" ]; then\n            echo \"dir=subject\"",
      "test_plan", "test_a_base_without_the_tools_falls_back_to_the_changes_own_copy_and_says_so"),
     # The long gate runs on every pull request.
-    (WF, "    if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
-     "    if: ${{ !cancelled() && !failure() && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+    (WF, "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name == 'merge_group' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
+     "    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && github.event_name != 'x' && fromJSON(needs.plan.outputs.plan).antt.run }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 330",
      "test_plan", "test_the_landing_gate_runs_only_in_the_merge_queue"),
     # --- the repository checks that the old planted-bug list covered (they still run, and are still tested)
     # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
@@ -439,7 +492,7 @@ CONTROLS = [
      "test_bazel_select", ("test_the_matrix_has_at_least_one_entry_per_kind", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
     (CI + "bazel_select.py", "that is the answer, not a skipped job)\")\n        return 0", "that is the answer, not a skipped job)\")\n        return 1",
      "test_bazel_select", ("test_an_empty_shard_says_so_and_succeeds_without_calling_bazel", "test_a_change_that_reaches_only_proofs_or_only_tests_still_gives_both_jobs_an_answer")),
-    (WF, "    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}", "    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && needs.rattle-select.outputs.proofs != '' && needs.rattle-select.result == 'success' && contains(fromJSON('[\"success\", \"skipped\"]'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}",
+    (WF, '    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}', '    if: ${{ !cancelled() && needs.rattle-stamp.result == \'success\' && needs.rattle-select.outputs.proofs != \'\' && needs.rattle-select.result == \'success\' && contains(fromJSON(\'["success", "skipped"]\'), needs.rattle-compiler.result) }}\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.proofs) }}',
      "test_workflow_rules", "test_neither_rattle_job_waits_for_the_other_kind_to_have_targets"),
     # The plan and the gate use one commit of the tools; a push to main in between must not split them.
     (WF, "          ref: ${{ needs.plan.outputs.tools_sha || github.event.pull_request.base.ref || github.event.merge_group.base_sha || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n", "          ref: ${{ github.event.pull_request.base.ref || github.sha }}\n          path: trusted\n          sparse-checkout: tools/ci\n",
@@ -527,9 +580,9 @@ CONTROLS = [
     (CI + "bazel_select.py", "                    candidates = set(verdicts) | set(reach.built_not_tested(plan, ws))", "                    candidates = set(mine)",
      "test_bazel_select", "test_select_asks_the_graph_and_hands_the_heavy_ones_on"),
     # The tests of a pull request keep a limit of 120 minutes whatever select wrote.
-    (WF, "    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
+    (WF, '    timeout-minutes: ${{ matrix.limit }}\n    permissions:\n      contents: read\n      actions: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}',
      "    timeout-minutes: 120\n    permissions:\n      contents: read\n    strategy:\n      fail-fast: false\n      matrix: ${{ fromJSON(needs.rattle-select.outputs.tests) }}",
-     "test_workflow_rules", "test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit"),
+     "test_workflow_rules", ('test_the_proofs_do_not_wait_for_the_tests_and_every_shard_has_its_own_limit', 'test_the_jobs_that_ask_what_main_published_may_read_the_runs_of_the_repository')),
     # --- the compiler of main is found by the stamp of the base's trees, and nothing else is taken
     # a pull request is judged by the newest compiler of main, whatever it was built from
     (".github/actions/bazel/action.yml", "restore-keys: ${{ inputs.compiler-key == '' && format('rattle-compiler-{0}-', steps.pin.outputs.sha256) || '' }}",
@@ -545,7 +598,7 @@ CONTROLS = [
     (".github/workflows/compiler.yml", "branches: [main]", "branches: [none]",
      "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
     # main stores the compiler under the commit, which no pull request ever asks for (or asks for any, with the prefix)
-    (".github/actions/compiler/action.yml", "        key: ${{ steps.key.outputs.key }}", "        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}",
+    (".github/actions/compiler/action.yml", "        path: ${{ runner.temp }}/compiler\n        key: ${{ steps.key.outputs.key }}", "        path: ${{ runner.temp }}/compiler\n        key: rattle-compiler-${{ steps.pin.outputs.sha256 }}-${{ github.sha }}",
      "test_workflow_rules", "test_main_stores_the_compiler_under_the_key_of_its_trees"),
     # the stamp does not look at what is in the files
     (CI + "compiler.py", 'h.update(f"{blob} {path}\\n".encode())', 'h.update(f"{path}\\n".encode())',
@@ -589,7 +642,7 @@ CONTROLS = [
     # the shards go on although the stamp job did not succeed
     (WF, "    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && needs.rattle-stamp.result == 'success' && ",
      "    name: Rattle tests, shard ${{ matrix.index }} of ${{ matrix.of }}\n    needs: [plan, rattle-select, rattle-compiler, rattle-stamp]\n    if: ${{ !cancelled() && ",
-     "test_workflow_rules", "test_tests_run_only_against_the_compiler_of_the_tree_they_judge"),
+     "test_workflow_rules", ('test_tests_run_only_against_the_compiler_of_the_tree_they_judge', 'test_a_job_that_runs_when_another_was_skipped_still_needs_the_plan_to_have_run')),
     # A skipped compiler job is fine for ci-ok.
     (CI + "gate.py", '        elif job in required and result != PASSED:', '        elif job in required and result not in (PASSED, "skipped"):',
      "test_plan", ("test_a_green_ci_ok_needs_the_compiler_built_from_a_change_to_the_core_never_a_silent_skip",
@@ -1173,6 +1226,11 @@ CONTROLS = [
     # A job gets a permission beyond reading the repository.
     (".github/workflows/prove-package.yml", "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      actions: read\n",
      "test_prove_package_workflow", "test_it_starts_with_no_permission_and_each_job_reads_the_repository_only"),
+    # --- the test of the Windows package: a step that was not tried is a failure of nothing and is said on the last line
+    ("rattle/tests/windows/build/build_check.ps1", "return 'SKIP: needs -Other DIR", "return 'needs -Other DIR",
+     "test_windows_package_workflow", "test_a_step_that_was_not_tried_is_said_on_the_last_line_and_never_fails_the_weekly_run"),
+    (".github/scripts/windows_package_test.ps1", 'but not tried: $(', 'and: $(',
+     "test_windows_package_workflow", "test_a_step_that_was_not_tried_is_said_on_the_last_line_and_never_fails_the_weekly_run"),
     # --- stack/cargo-rattle: what a verdict says, and the programs that are started by their full path
     ("stack/cargo-rattle/cargo-rattle", 'subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
      'subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
@@ -1181,7 +1239,7 @@ CONTROLS = [
      'test_prove_floor', 'test_doctor_reads_every_file_and_does_not_trust_the_seal'),
     ("stack/cargo-rattle/cargo-rattle", 'proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}', 'proof = {"state": "proved", "functions": held}',
      'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
-    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)', '_prove_json_end(job, wants_json, "proved", 0)',
+    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)', '_prove_json_end(job, wants_json, "proved", 0)',
      'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
     ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
      'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
@@ -1223,6 +1281,52 @@ CONTROLS = [
     # a part with no package asks tar for an empty archive, which it refuses
     ("tools/packages/crater.py", "    if not entries:", "    if False:",
      "test_crater", "test_a_part_with_no_package_starts_no_container_and_leaves_an_empty_file"),
+    # --- the launcher makes everything below it ignore Ctrl+C, as a null handler does
+    ("stack/cargo-rattle/windows/launcher.rs", "SetConsoleCtrlHandler(Some(stay), 1);", "SetConsoleCtrlHandler(None, 1);",
+     "test_windows_ctrl_c", "test_the_launcher_never_asks_windows_to_ignore_ctrl_c"),
+    # --- every reparse point is a link: a project under OneDrive refuses its own target
+    ("stack/cargo-rattle/cargo-rattle", "stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)", "stat.FILE_ATTRIBUTE_REPARSE_POINT)",
+     "test_reparse_points", "test_a_junction_leads_elsewhere_and_what_onedrive_keeps_does_not"),
+    # --- a library that no proved program uses is called proved with no more words, when a program is beside it
+    ("stack/cargo-rattle/cargo-rattle", "        self.alone = [name for name in order if name not in used]\n", "        self.alone = [name for name in order if not programs]\n",
+     "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them")),
+    # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
+    ("stack/cargo-rattle/cargo-rattle", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)",
+     "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
+    # --- the toolchain that a project names becomes the default of every other
+    ("stack/cargo-rattle/cargo-rattle", "args.force, may_be_default=args.name is not None)", "args.force)",
+     "test_toolchain", "test_it_is_used_in_the_project_and_is_no_default"),
+    # --- a server that sends a byte now and then holds the command for ever
+    ("stack/cargo-rattle/cargo-rattle", "    asking.join(_ANSWER_SECONDS)", "    asking.join()",
+     "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
+    ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
+     "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
+    # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
+    ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
+     "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started")),
+    ("stack/cargo-rattle/cargo-rattle", '"-c", "core.fsmonitor=false", ', "",
+     "test_pack_ignored", "test_no_program_that_the_folder_s_settings_name_is_started"),
+    ("stack/cargo-rattle/cargo-rattle", ', "GIT_ALLOW_PROTOCOL": "none"}', "}",
+     "test_pack_ignored", "test_git_fetches_nothing_that_is_missing_in_the_folder"),
+    # --- a Rattle.json that PowerShell wrote is not readable
+    ("stack/cargo-rattle/cargo-rattle", 'raw.decode("utf-8-sig")', 'raw.decode("utf-8")',
+     "test_text_encodings", "test_a_manifest_that_powershell_wrote_is_read"),
+    # --- a file of an unpacked package is read without a look at what it is and how long
+    ("stack/cargo-rattle/cargo-rattle", "all(read_regular(p, len(want[k])) == want[k] for k, p in have.items())", "all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())",
+     "test_unpacked_package", ("test_a_pipe_in_the_place_of_a_file_does_not_stop_the_build", "test_a_file_is_read_no_further_than_the_one_of_the_archive_is_long")),
+    # --- the search for doc tests goes round a circle of module lines for ever
+    ("stack/cargo-rattle/cargo-rattle", "        if real in seen:\n            continue\n        seen.add(real)\n", "        seen.add(real)\n",
+     "test_doc_tests", "test_a_module_line_that_leads_back_to_a_file_does_not_read_it_again"),
+    # --- a header in a tar decides how much is read into memory
+    ("stack/cargo-rattle/cargo-rattle", "tarfile.open(archive, \"r:*\", tarinfo=_TarEntry)", "tarfile.open(archive, \"r:*\")",
+     "test_toolchain_headers", "test_a_header_of_two_mebibytes"),
+    # --- a manifest that is no plain file or has no end is read all the same; JSON that nests too deeply ends in a traceback
+    ("stack/cargo-rattle/cargo-rattle", "    if stat.S_ISREG(os.stat(path).st_mode):\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)", "    if True:\n        with open(path, \"rb\") as f:\n            data = f.read(MOST_MANIFEST + 1)",
+     "test_manifest_reading", ("test_a_pipe_in_place_of_a_manifest_is_not_read", "test_a_pipe_in_place_of_a_dependencys_manifest_is_a_problem_of_that_package", "test_proof_status_does_not_wait_for_a_pipe")),
+    ("stack/cargo-rattle/cargo-rattle", "        if len(data) <= MOST_MANIFEST:\n            return data", "        return data",
+     "test_manifest_reading", "test_a_manifest_over_the_limit_is_not_read"),
+    ("stack/cargo-rattle/cargo-rattle", "    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:", "    except (urllib.error.URLError, OSError, ValueError) as error:",
+     "test_broken_input", "test_a_server_that_breaks_off_or_does_not_speak_http"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
@@ -1248,7 +1352,8 @@ CONTROLS = [
      'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/windows/build"]
+
 
 
 
@@ -1261,6 +1366,7 @@ def apply(base, rel, old, new):
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
+SKIPPED = re.compile(r"^(\w+) \(.*\) \.\.\. skipped (.*)$", re.M)
 
 
 def run(control):
@@ -1282,14 +1388,25 @@ def run(control):
         where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
         errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
-    return fails, errors
+    return fails, errors, dict(SKIPPED.findall(out.stderr))
+
+
+def verdict(want, fails, errors, skipped, platform):
+    """("caught" | "skipped" | "missed", why). A test that cannot run on this system (a step in bash, a link that the account may not
+    make) is no catch; it is told apart from a miss only on Windows, where those tests are skipped for a reason that they print. On
+    any other system a skip is a miss: the machine that runs the whole set must run every test."""
+    if fails == want and not errors:
+        return "caught", ""
+    if platform == "win32" and not fails and not errors and want <= set(skipped):
+        return "skipped", "; ".join(sorted({skipped[t] for t in want}))
+    return "missed", "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
 
 
 def names(test):
@@ -1306,20 +1423,24 @@ def main(argv):
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
-    bad = 0
+    bad = not_run = 0
     for control in controls:
         rel, _, _, module, test = control
-        fails, errors = run(control)
+        fails, errors, skipped = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
         if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
             fails, errors = fails | errors, set()  # a test that raises is a test that notices
-        if fails == want and not errors:
+        state, why = verdict(want, fails, errors, skipped, sys.platform)
+        if state == "caught":
             print(f"caught  {module}.{names(test)}")
             continue
+        if state == "skipped":
+            not_run += 1
+            print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
+            continue
         bad += 1
-        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
+    print(f"ci-controls: {len(controls) - bad - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if bad else 0
 
 
