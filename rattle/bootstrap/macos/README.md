@@ -79,6 +79,10 @@ except where a test is named. On a Mac, `python3 rattle/bootstrap/macos/check_na
 | `lseek` origin SET, CUR, END | 0, 1, 2 | 0, 1, 2 | none needed |
 | `lseek` origin DATA, HOLE | 3, 4 | 4, 3 | `CallKind::Lseek`, from `darwin_value(Whence)`. Test `seek_data_and_seek_hole_change_places`, and `tests/syscall_verify` on a Mac |
 | Signal number of `kill` | BUS 7, USR1 10, USR2 12, STKFLT 16, CHLD 17, CONT 18, STOP 19, TSTP 20, URG 23, IO 29, PWR 30, SYS 31 | BUS 10, USR1 30, USR2 31, (none), CHLD 20, CONT 19, STOP 17, TSTP 18, URG 16, IO 23, (none), SYS 12 | `CallKind::Kill`, from `darwin_value(Signal)`. STKFLT and PWR give EINVAL. 1 to 6, 8, 9, 11, 13 to 15, 21, 22, 24 to 28 are the same |
+| Signal number in the word of `wait4` | as above | as above | `CallKind::Wait4`, from `darwin_value(WaitSignal)`, the row above read backwards. Darwin's EMT 7 and INFO 29 become 64, which has no name. The rest of the word is the same. Test `a_signal_that_wait4_gives_keeps_its_name_too`, and `tests/process` on a Mac |
+| `wait4` options | NOHANG 1, UNTRACED 2, CONTINUED 8 | 1, 2, 0x10 | 1 and 2 pass. Any other option, and a buffer for what the child used, give ENOSYS |
+| `rt_sigaction`, `rt_sigprocmask` | SETMASK 2, a set of 64 signals | SETMASK 3, a set of 32 | Only what `Command` uses: the default action, as 32 zero bytes, and an empty mask with SETMASK. Anything else gives ENOSYS. The mask is the thread's, through `pthread_sigmask` |
+| `close_range` | CLOEXEC 4 | (no such call) | `CallKind::CloseRange` sets FD_CLOEXEC on each open descriptor in the range, from the kernel's list (`proc_pidinfo`). Other flags give ENOSYS. Where a sandbox refuses the list (EPERM), `Command` marks 3 to 4095 |
 | Clock of `clock_gettime` | REALTIME 0, MONOTONIC 1, PROCESS_CPUTIME_ID 2, THREAD_CPUTIME_ID 3, MONOTONIC_RAW 4, REALTIME_COARSE 5, MONOTONIC_COARSE 6, BOOTTIME 7 | 0, 6, 12, 16, 4, 0, 6, 6 | `CallKind::Clock`, from `darwin_value(Clock)`. A Linux clock of 8 or more gives EINVAL, since Darwin's 8 is another clock |
 | Error numbers | Linux's | Darwin's 1 to 107 | `map_errno` and `LINUX_ERRORS`, in `runtime.rt`. All 107 were compared by name; 18 Darwin errors have no Linux name and become the nearest (EPROCLIM to EAGAIN, EFTYPE to EINVAL, ENOATTR to ENODATA, ENOPOLICY to ENOSYS, and so on). Only this direction exists: no call takes an error number as an argument. SO_ERROR is mapped the same way |
 | `open` flags | CREAT 0x40, EXCL 0x80, NOCTTY 0x100, TRUNC 0x200, APPEND 0x400, NONBLOCK 0x800, DSYNC 0x1000, DIRECTORY 0x10000, NOFOLLOW 0x20000, CLOEXEC 0x80000, SYNC 0x101000 | CREAT 0x200, EXCL 0x800, NOCTTY 0x20000, TRUNC 0x400, APPEND 0x8, NONBLOCK 0x4, DSYNC 0x400000, DIRECTORY 0x100000, NOFOLLOW 0x100, CLOEXEC 0x1000000, SYNC 0x80 | `emit_openat_body`. Access mode 0, 1, 2 is the same. A flag that Darwin has no use for (PATH, TMPFILE, NOATIME, DIRECT, ASYNC) is dropped without a word, and TMPFILE's directory bit then opens a directory |
@@ -96,7 +100,7 @@ except where a test is named. On a Mac, `python3 rattle/bootstrap/macos/check_na
 
 A call that returns an `int` returns it in the low half of `x0` when it is C code in `libSystem`, and a stub that is
 assembly sets all of `x0` to -1. `check_int_error` reads only the low half, and `check_posix_error` the whole
-register: use the first for a function of C (`clock_gettime`, `nanosleep`, `fcntl`, `ioctl`).
+register: use the first for a function of C (`clock_gettime`, `nanosleep`, `fork`, `fcntl`, `ioctl`).
 
 ## Proof boundary
 

@@ -3,7 +3,7 @@
 
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
-pub const LIBSYSTEM_IMPORTS: [&str; 99] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 104] = [
     "__exit",                                //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -103,6 +103,11 @@ pub const LIBSYSTEM_IMPORTS: [&str; 99] = [
     "_pthread_key_create",                   // 96
     "_pthread_setspecific",                  // 97
     "_pthread_getspecific",                  // 98
+    "_fork",                                 // 99
+    "_execve",                               // 100
+    "_wait4",                                // 101
+    "_pthread_sigmask",                      // 102
+    "_proc_pidinfo",                         // 103
 ];
 
 pub const IMP_EXIT: u32 = 0;
@@ -201,6 +206,11 @@ pub const IMP_PTHREAD_ATTR_SETDETACHSTATE: u32 = 95;
 pub const IMP_PTHREAD_KEY_CREATE: u32 = 96;
 pub const IMP_PTHREAD_SETSPECIFIC: u32 = 97;
 pub const IMP_PTHREAD_GETSPECIFIC: u32 = 98;
+pub const IMP_FORK: u32 = 99;
+pub const IMP_EXECVE: u32 = 100;
+pub const IMP_WAIT4: u32 = 101;
+pub const IMP_PTHREAD_SIGMASK: u32 = 102;
+pub const IMP_PROC_PIDINFO: u32 = 103;
 
 pub const F_GETFL: u32 = 3;
 
@@ -213,6 +223,8 @@ pub enum Translated {
     Whence,
     /// The second argument of `kill`.
     Signal,
+    /// The signal in the word that `wait4` writes. It goes the other way: from Darwin's number to Linux's.
+    WaitSignal,
     /// The first argument of `clock_gettime`.
     Clock,
 }
@@ -248,6 +260,18 @@ pub fn darwin_value(table: Translated, linux: u32) -> u32 {
             31 => 12,
             other => other,
         },
+        // The row above, read backwards. Linux has nothing for Darwin's EMT and INFO: they become a number with
+        // no name, and not the one of another signal.
+        Translated::WaitSignal => {
+            let mut n: u32 = 0;
+            while n < 32 {
+                if darwin_value(Translated::Signal, n) == linux {
+                    return n;
+                }
+                n = n.wrapping_add(1);
+            }
+            NO_SUCH_NUMBER
+        }
         // `time.h`. Linux: REALTIME 0, MONOTONIC 1, PROCESS_CPUTIME_ID 2, THREAD_CPUTIME_ID 3, MONOTONIC_RAW 4,
         // REALTIME_COARSE 5, MONOTONIC_COARSE 6, BOOTTIME 7. Darwin: REALTIME 0, MONOTONIC_RAW 4,
         // MONOTONIC_RAW_APPROX 5, MONOTONIC 6, UPTIME_RAW 8, PROCESS_CPUTIME_ID 12, THREAD_CPUTIME_ID 16. The
@@ -294,8 +318,12 @@ pub enum CallKind {
     Clock,
     Lseek,
     Kill,
-    /// Darwin's `nanosleep` is C that returns an int, so only the low half of what it returns is set.
-    Nanosleep,
+    /// The same as `Direct` for C that returns an int, so only the low half of what it returns is set.
+    DirectInt(u32),
+    Wait4,
+    Sigaction,
+    Sigprocmask,
+    CloseRange,
     Getrandom,
     Pipe2,
     Getcwd,
@@ -431,7 +459,13 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "getsockname" => CallKind::SockaddrResult(IMP_GETSOCKNAME, 1, 2),
         "getpeername" => CallKind::SockaddrResult(IMP_GETPEERNAME, 1, 2),
         "poll" => CallKind::Direct(IMP_POLL),
-        "nanosleep" => CallKind::Nanosleep,
+        "nanosleep" => CallKind::DirectInt(IMP_NANOSLEEP),
+        "fork" => CallKind::DirectInt(IMP_FORK),
+        "execve" => CallKind::DirectInt(IMP_EXECVE),
+        "wait4" => CallKind::Wait4,
+        "rt_sigaction" => CallKind::Sigaction,
+        "rt_sigprocmask" => CallKind::Sigprocmask,
+        "close_range_cloexec" => CallKind::CloseRange,
         "fcntl_dupfd" => CallKind::Fcntl(0),
         "fcntl_getfd" => CallKind::Fcntl(1),
         "fcntl_setfd" => CallKind::Fcntl(2),

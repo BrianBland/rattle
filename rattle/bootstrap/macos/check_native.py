@@ -217,6 +217,38 @@ def check_callbacks(compiler, folder, args):
     print(f'callbacks {args[0]} OK', flush=True)
 
 
+def check_process(compiler, folder, args):
+    """`Command` starts programs, waits for them and ends them: Linux's test, Mac's own, and the calls below them."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    tests, linux = TESTS / 'process', lib / 'std/tests/system/process'
+    helper, library = folder / 'child', folder / 'libchild.dylib'
+    sp.run(['cc', '-O1', '-o', helper, tests / 'child.c'], check=True, timeout=60)
+    sp.run(['cc', '-O1', '-dynamiclib', '-install_name', library, '-o', library, tests / 'child.c'],
+           check=True, timeout=60)
+    # Linux's test up to where it reads /proc. A Mac's /tmp is a link, and `pwd` prints where it leads.
+    code = (linux / 'src/main.rs').read_text()
+    shared = folder / 'shared.rs'
+    shared.write_text(code[:code.index('    // Only 0, 1 and 2 reach the child')] + '}\n')
+    lines = (linux / 'expected.txt').read_text().replace('"/tmp\\n"', '"/private/tmp\\n"')
+    lines = lines[:lines.index('descriptors in the child')]
+    for name, main, options, expected, stdout in (
+            ('shared', shared, [], 0, lines),
+            ('mac', tests / 'src/main.rs', ['--image', library], 0, (tests / 'expected.txt').read_text()),
+            ('calls', tests / 'src/calls.rt', [], 42, '')):
+        binary = folder / f'process_{name}'
+        sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
+                '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+                *(f'{crate}={lib}/{crate}/src/lib.rt{uses}' for crate, uses in crates.items()),
+                f'app={main},core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+        run = sp.run([binary, helper], cwd=folder, stdin=sp.DEVNULL, capture_output=True, text=True, timeout=60)
+        if (run.returncode, run.stdout) != (expected, stdout):
+            raise SystemExit(f'process {name} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+        print(f'process {name} {args[0]} OK', flush=True)
+
+
 def check_casts(compiler, folder, args):
     """Casts to and from 128 bits, in both dialects, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -267,6 +299,7 @@ def main():
             check_thread_stack(compiler, Path(temp), args)
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
+            check_process(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
 
 
