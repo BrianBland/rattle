@@ -80,11 +80,16 @@ It needs the compiler in `rattle/build/rattle` (download it or run `rattle/boots
 
 What the proof does not say:
 
-- **It is partial.** Each contract holds if the function returns. That every loop ends and that
-  nothing panics (an index, the `+=` on the length) is not proved. A panic stops the program; it never
-  gives a wrong digest. The proof takes an arithmetic overflow for a panic. rustc makes it one only with
+- **What the streaming hasher does past its limits.** `sha256`, `finish256`, `compress256` and `Sha256::new`
+  end and never panic (`#[total]`), whatever they are given within their `requires`; `pad` too, for a
+  `len_bytes` above 0. `Sha256::update` and `Sha256::finish` end, and their contracts name the only cases in
+  which they can panic: `update` if more than 64 bytes wait in the buffer, which no hasher that holds a
+  message has, or if the count of bytes would reach 2^128; `finish` if it has reached 2^125, since the length
+  in bits would not fit. The proof takes an arithmetic overflow for a panic. rustc makes it one only with
   overflow checks on, as in the tests; a plain `rustc -O` build goes on with the wrapped number, and no
-  theorem speaks of that. Here only the length in bits can overflow, for a message of 2^125 bytes or more.
+  theorem speaks of that. Below those limits there is no overflow, so the two builds agree.
+- **Memory.** A `Vec` that finds no room aborts the program, and no contract rules that out, nor a stack
+  that is too small.
 - **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `src/sha256.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same. That this text
