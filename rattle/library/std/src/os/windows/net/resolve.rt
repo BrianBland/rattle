@@ -29,7 +29,7 @@ use crate::os::windows::consts::{
 };
 use crate::os::windows::iphlpapi::GetAdaptersAddresses;
 use crate::os::windows::kernel32::GetSystemDirectoryW;
-use crate::os::windows::wide::from_wide_lossy;
+use crate::os::windows::wide::from_wide;
 use crate::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 use crate::string::String;
 use crate::vec::Vec;
@@ -112,7 +112,7 @@ pub fn hosts_path_with(first_units: usize) -> Option<String> {
         }
         // A result below the size is the length without the zero; otherwise it is the size that is needed, with it.
         if got < units.len() {
-            let mut text = from_wide_lossy(&units[..got]);
+            let mut text = from_wide(&units[..got]);
             while text.last() == Some(&b'\\') {
                 text.pop();
             }

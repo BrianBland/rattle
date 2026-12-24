@@ -18,7 +18,8 @@
 //!
 //! What Windows gives and Linux does not: the entries are in the file system's order (NTFS: sorted, case folded),
 //! `.` and `..` are listed for a directory but not for a volume's root, and a name may have unpaired surrogates,
-//! which become U+FFFD here. `std` drops `.` and `..` itself (`fs/directory.rt`, `is_dots`).
+//! which are kept (`wide.rt`), so that the name still opens its file. `std` drops `.` and `..` itself
+//! (`fs/directory.rt`, `is_dots`).
 
 use crate::vec::Vec;
 use crate::os::windows::consts::{

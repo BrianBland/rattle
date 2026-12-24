@@ -18,7 +18,7 @@ use crate::os::windows::consts::{
 };
 use crate::os::windows::error::{EINVAL, EIO, EISDIR, ENOTDIR, errno_of};
 use crate::os::windows::paths::pure::{strip_verbatim, units_from};
-use crate::os::windows::wide::from_wide_lossy;
+use crate::os::windows::wide::from_wide;
 
 // ---- Listing a directory
 
@@ -114,7 +114,7 @@ pub fn convert_records(source: &[u8], target: &mut [u8]) -> Result<usize, u16> {
             units.push(le16(source, at + NAME_OFFSET + index * 2));
             index += 1;
         }
-        let name = from_wide_lossy(units.as_slice());
+        let name = from_wide(units.as_slice());
 
         let length = (HEAD + name.len() + 1 + 7) / 8 * 8;
         if written + length > target.len() || length > 0xFFFF {
