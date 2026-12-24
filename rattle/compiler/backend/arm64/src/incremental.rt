@@ -25,6 +25,7 @@ use crate::macho::{self, LayoutOffsets};
 use crate::runtime::{self, rt_key};
 use crate::{
     Arm64Cpu, Arm64Os, align_up, extract_crossing, has_adapter, is_all_zero, push_u64_le,
+    thread_end_callee,
 };
 use base::ItemId;
 use codegen::Unit;
@@ -1844,7 +1845,11 @@ impl Arm64Incremental {
                     } else if rt_id == RT_THREAD_END {
                         let mut destroy: Option<ItemKey> = None;
                         let mut destroy_ccid: u32 = 0;
-                        if let Some(id) = self.destroy_locals && self.funcs.contains_key(&id.to_bits()) {
+                        let has_body = matches!(
+                            self.destroy_locals,
+                            Some(id) if self.funcs.contains_key(&id.to_bits())
+                        );
+                        if let Some(id) = thread_end_callee(self.destroy_locals, has_body)? {
                             destroy_ccid = self.canon_callees.intern(id, Vec::new());
                             work.enqueue(CanonTarget::Function(destroy_ccid));
                             destroy = Some(dummy_main_key);

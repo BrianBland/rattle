@@ -294,6 +294,17 @@ def check_large_frames(compiler, folder, args):
     print(f'large_frames {args[0]} OK', flush=True)
 
 
+def check_foreign_thread(compiler, folder, args):
+    """A thread that C starts drops its thread locals, in a program that starts none itself, with the real library."""
+    # Each crate optimized alone goes through other passes than `--whole-program`.
+    for options in (args, ['-O3', '--no-fallback']) if '-O3' in args else (args,):
+        binary = build_with_library(compiler, folder, options, 'foreign_thread')
+        run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+        if run.returncode != 42:
+            raise SystemExit(f'foreign_thread {options}: check {run.returncode} failed, {run.stderr!r}')
+        print(f'foreign_thread {" ".join(options)} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -331,6 +342,7 @@ def main():
             check_constant_arguments(compiler, Path(temp), args)
             check_large_frames(compiler, Path(temp), args)
             check_variadic(compiler, Path(temp), args)
+            check_foreign_thread(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

@@ -130,6 +130,49 @@ pub(crate) fn has_adapter(crossing: &Crossing) -> bool {
     matches!(crossing.role(), Role::Import | Role::ShimImport | Role::Entry)
 }
 
+/// The functions that the runtime calls and that no MIR has to name. A pass that drops what `main` doesn't reach has
+/// to keep these.
+///
+/// There is one, which drops the thread locals of a thread that C started. Only a program with an `extern "C" fn`
+/// needs it, since C has nothing else to call.
+#[partial]
+pub fn called_by_runtime(crates: &[Unit]) -> Vec<ItemId> {
+    let mut destroy_locals: Option<ItemId> = None;
+    let mut has_callbacks = false;
+    for unit in crates {
+        for d in unit.declarations() {
+            if let Declaration::Static(st) = d.item().get() {
+                if let Some(crossing) = extract_crossing(d.id(), &st) {
+                    match crossing.role() {
+                        Role::ThreadEnd => destroy_locals = Some(crossing.function()),
+                        Role::Entry => has_callbacks = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut called = Vec::new();
+    if has_callbacks && let Some(function) = destroy_locals {
+        called.push(function);
+    }
+    called
+}
+
+/// What `RT_THREAD_END` calls. `declared` is the library's function that drops a thread's locals, and a program with
+/// no such library has none to drop. If an earlier pass lost the function's body, the locals would leak in silence.
+pub(crate) fn thread_end_callee(
+    declared: Option<ItemId>,
+    has_body: bool,
+) -> Result<Option<ItemId>, String> {
+    if declared.is_some() && !has_body {
+        return Err(String::from(
+            "arm64: C can call this program on its own threads, and the function that drops their thread locals has no MIR body",
+        ));
+    }
+    Ok(declared)
+}
+
 /// Compile a full program's MIR [`Unit`]s into a self-signed native Apple Silicon ARM64 Mach-O binary.
 #[partial]
 pub fn compile_program(
@@ -654,7 +697,8 @@ fn emit_program(
                 code_items.push((key, runtime::emit_enter(is_linux)));
             } else if key.id == RT_THREAD_END {
                 let mut destroy: Option<ItemKey> = None;
-                if let Some(id) = destroy_locals && funcs.contains_key(&id.to_bits()) {
+                let has_body = matches!(destroy_locals, Some(id) if funcs.contains_key(&id.to_bits()));
+                if let Some(id) = thread_end_callee(destroy_locals, has_body)? {
                     let id = interner.intern_callee(id, Vec::new());
                     destroy = Some(ItemKey { kind: KIND_FUNCTION, id, extra: 0 });
                 }

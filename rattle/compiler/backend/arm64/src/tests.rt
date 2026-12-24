@@ -16,13 +16,15 @@ use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
 use crate::runtime::{emit_foreign_adapter, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
+use crate::{called_by_runtime, thread_end_callee};
 use base::{IdVec, ItemId, Name};
+use codegen::{Named, Unit};
 use foreign::Crossing;
 use layout::{ItemMap, Types};
 use limits::{CompilationConfig, MAX_TYPE_BYTES};
 use mir::{
-    BinaryOp, BodyBuf, Entry, Format, Function, FunctionRef, Generics, IntTy, List, Local, Operand, PackedFunction,
-    Statement, Term, Ty,
+    BinaryOp, BodyBuf, Constant, Constants, Declaration, Entry, Format, Function, FunctionRef, Generics, IntTy, List,
+    Local, Operand, PackedDeclaration, PackedFunction, Statement, Static, Term, TermBuf, Ty,
 };
 use std::collections::HashSet;
 
@@ -501,4 +503,66 @@ fn so_may_the_one_with_no_tag_come_after_them() {
         assert_eq!(run(&code.words, &mut x), code.words.len());
         assert_eq!(x[X0 as usize], index as u64);
     }
+}
+
+/// The bytes of a crossing with this role and no parameters.
+fn crossing_bytes(function: ItemId, role: u8) -> Vec<u8> {
+    let body = BodyBuf::new();
+    let header = PackedFunction::new(&Function {
+        generics: Generics { parameter_count: 0, terms: List::empty() },
+        parameters: List::empty(),
+        result: Ty::Unit,
+        variables: List::empty(),
+        entry: Entry::Start,
+        body: body.as_body(),
+    });
+    let rest = ((Name::new("f"), role), (None::<Name>, (header, IdVec::<(), u8>::new())));
+    let mut bytes = function.to_bits().to_le_bytes().to_vec();
+    bytes.append(&mut encoding::to_bytes(&rest));
+    bytes
+}
+
+/// A crate that declares a function of each role, whose ids are the roles.
+fn unit_with(roles: &[u8]) -> Unit {
+    let mut declarations = Vec::new();
+    for &role in roles {
+        let function = ItemId::from_bits(role as u64);
+        let id = Crossing::constant_of(function);
+        let bytes = crossing_bytes(function, role);
+        let mut terms = TermBuf::new();
+        let ty = Ty::Term(terms.push(&Term::FixedArray(Ty::Int(IntTy::U8), bytes.len() as u64)));
+        let declaration = PackedDeclaration::new(&Declaration::Static(Static {
+            id,
+            terms: terms.as_list(),
+            ty,
+            initial: Constant::Aggregate(ty, 0, Constants::from_bytes(&bytes)),
+            writable: false,
+        }));
+        declarations.push(Named::new(id, Name::new("crossing"), declaration));
+    }
+    Unit::new(Vec::new(), declarations)
+}
+
+const IMPORT: u8 = 0;
+const ENTRY: u8 = 3;
+const THREAD_END: u8 = 4;
+
+#[test]
+fn a_program_that_c_calls_keeps_what_drops_thread_locals() {
+    let called = called_by_runtime(&[unit_with(&[THREAD_END, IMPORT]), unit_with(&[ENTRY])]);
+    assert!(called.len() == 1 && called[0] == ItemId::from_bits(THREAD_END as u64));
+}
+
+#[test]
+fn a_program_that_c_does_not_call_keeps_nothing_more() {
+    assert!(called_by_runtime(&[unit_with(&[THREAD_END, IMPORT])]).is_empty());
+    assert!(called_by_runtime(&[unit_with(&[ENTRY])]).is_empty());
+}
+
+#[test]
+fn what_drops_thread_locals_can_not_be_lost_in_silence() {
+    let function = ItemId::from_bits(7);
+    assert!(thread_end_callee(Some(function), false).is_err());
+    assert!(matches!(thread_end_callee(Some(function), true), Ok(Some(it)) if it == function));
+    assert!(matches!(thread_end_callee(None, false), Ok(None)));
 }

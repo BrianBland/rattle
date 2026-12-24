@@ -113,7 +113,9 @@ pub fn arm64_image_with_crossings(
 ) -> Result<Vec<u8>, String> {
     let optimized = if matches!(arguments.level(), cli::arguments::Level::O3) {
         let settings = config::of(arguments).keeping_atomics();
-        match worded(arguments, backend::optimized_mir(program, settings, pool)) {
+        // Without these, the optimizer would drop what only the generator's own code calls.
+        let others = arm64_macos::called_by_runtime(program.crates);
+        match worded(arguments, backend::optimized_mir(program, settings, &others, pool)) {
             Ok(changed) => changed,
             Err(message) if arguments.refuses_fallback => return Err(message),
             Err(message) => {
