@@ -9288,34 +9288,19 @@ class Prove:
                 self.cache.keep(*kept)  # a step that ended, well or refused, has left a cache that is whole
         text = out_text, err_text
         if status != 0:
+            self.print_text(text)
             if status == _STEP_LIMIT:
-                self.print_text(text)
                 raise Refused("the %s met one of the compiler's limits (see what it says above, which names "
                               "the limit and what to change)" % what, _EXIT_LIMIT)
             if status == _STEP_EDITED:
-                self.print_text(text)
                 raise Refused("the %s found a file that changed while it ran" % what, _EXIT_EDITED)
             if status < 0 or status >= 128:
-                self.print_text(text)
                 raise Refused("the %s crashed (%s): that is a fault of the compiler, or it ran out of stack "
                               "or memory, and it is no refusal of your code. Report it with the crate that "
                               "does it" % (what, exit_text(status)), _EXIT_CRASHED)
-            if self.json is not None:
-                suggestions = self.unfold_suggestions(argv, cwd, what, text)
-                self.reporter.unfold_for = (lambda fn, goal: suggestions.get((fn, goal["name"]))) if suggestions else None
-                try:
-                    self.print_text(text)
-                finally:
-                    self.reporter.unfold_for = None
-            else:
-                self.print_text(text)
-                self.hint(text)
-                if not self.older_compiler:
-                    for (function, goal_name), entry in self.unfold_suggestions(argv, cwd, what, text).items():
-                        print("help: `%s-%s` closes by unfolding `%s` — paste this into proofs/Lib.antt:"
-                              % (function, goal_name, entry["spec"]), file=sys.stderr)
-                        for ln in entry["text"].rstrip("\n").splitlines():
-                            print("  " + ln, file=sys.stderr)
+            self.hint(text)
+            if not self.older_compiler:
+                self.unfold_suggestions(argv, cwd, what, text)
             self.step_failed = True
             raise Refused("the %s failed" % what)
         if any(_COMPILER_NOTE.match(ln) for t in text for ln in t.splitlines()):
@@ -9408,12 +9393,19 @@ class Prove:
 
     def unfold_suggestions(self, argv, cwd, what, text):
         """Try `unfolding` each of the top 3 `unfoldable pub` spec functions of the crate with `grind`
-        on each open goal of a failed `theorem` step, in a private scratch folder under `target/prove/`.
-        Never touches any file of the project, never writes to the step's outputs or cache, and never
-        turns a refusal into a proof. Returns {(function, goal_name): {spec, module, text}}."""
+        on each open goal of a failed `theorem` step, in a private scratch folder under `target/prove/`,
+        stopping once the total time budget (`--unfold-seconds`, default 20s) is spent. Never touches
+        any file of the project, never writes to the step's outputs or cache, and never turns a refusal
+        into a proof. Emits each closing suggestion immediately (on stderr, or as an `unfold-suggestion`
+        JSON line referencing the goal's `id` under `--message-format json`)."""
         if not argv or str(argv[0]) != "theorem" or self.current_crate not in self.items:
             return {}
         if getattr(self.args, "no_unfold", False):
+            return {}
+        budget = getattr(self.args, "unfold_seconds", _UNFOLD_SECONDS)
+        if budget is None:
+            budget = _UNFOLD_SECONDS
+        if budget <= 0:
             return {}
         if _UNKNOWN_OPTION.search("\n".join(text)):
             return {}
@@ -9433,21 +9425,30 @@ class Prove:
             if data is not None:
                 accumulated_lib = data.decode("utf-8", "replace")
         targets = open_goals[:_UNFOLD_GOALS_MOST]
-        self.say("Trying", "unfolding specs for %d open goal%s (--no-unfold to skip)"
-                 % (len(targets), "" if len(targets) == 1 else "s"))
+        unreached = len(open_goals) - len(targets)
+        self.say("Trying", "unfolding specs for %d open goal%s (up to %gs; --no-unfold to skip)"
+                 % (len(targets), "" if len(targets) == 1 else "s", budget))
+        started = time.monotonic()
         probe_dir = guard(self.project, pc.folder / "_unfold")
         suggestions = {}
+        timed_out_goals = 0
         try:
             probe_dir.mkdir(parents=True, exist_ok=True)
             probe_lib = probe_dir / "Lib.antt"
             probe_out = probe_dir / "probe.theorem"
-            for function, goal, needs_module in targets:
+            for idx, (function, goal, needs_module) in enumerate(targets):
+                if idx > 0 and time.monotonic() - started >= budget:
+                    timed_out_goals = len(targets) - idx
+                    break
                 candidates = _unfold_rank(specs, goal["text"], goal["facts"], limit=_UNFOLD_TRY)
                 if not candidates:
                     continue
                 answer = "%s-%s" % (function, goal["name"])
                 needs = needs_module or ("Rattle.%s.crate.needs" % crate.name)
-                for spec in candidates:
+                for cand_idx, spec in enumerate(candidates):
+                    if (idx > 0 or cand_idx > 0) and time.monotonic() - started >= budget:
+                        timed_out_goals = len(targets) - idx
+                        break
                     probe_text, paste_text = _unfold_snippet(accumulated_lib, answer, needs, spec)
                     if probe_text is None:
                         break
@@ -9457,14 +9458,32 @@ class Prove:
                     status, out_text, err_text = _prove_exec(
                         command, cwd, self.env(), "unfolding suggestion for %s" % what)
                     if _unfold_closed(status, out_text, err_text, function, goal["name"]):
-                        suggestions[(function, goal["name"])] = {
-                            "spec": spec["name"], "module": spec["module"], "text": paste_text}
+                        entry = {"spec": spec["name"], "module": spec["module"], "text": paste_text}
+                        suggestions[(function, goal["name"])] = entry
                         accumulated_lib = probe_text
+                        if self.json is not None:
+                            self.json.unfold_suggestion_line(function, goal["name"], entry)
+                        else:
+                            print("help: `%s-%s` closes by unfolding `%s` — paste this into proofs/Lib.antt:"
+                                  % (function, goal["name"], entry["spec"]), file=sys.stderr)
+                            for ln in entry["text"].rstrip("\n").splitlines():
+                                print("  " + ln, file=sys.stderr)
                         break
+                if timed_out_goals:
+                    break
         except (OSError, StepTimedOut):
             pass
         finally:
             shutil.rmtree(probe_dir, ignore_errors=True)
+        not_tried = timed_out_goals + unreached
+        if not_tried > 0 and self.json is None:
+            if timed_out_goals > 0:
+                print("note: stopped trying unfoldings after %gs (%d open goal%s not tried; "
+                      "use --unfold-seconds to raise)"
+                      % (budget, not_tried, "" if not_tried == 1 else "s"), file=sys.stderr)
+            else:
+                print("note: %d further open goal%s not tried for unfolding"
+                      % (not_tried, "" if not_tried == 1 else "s"), file=sys.stderr)
         return suggestions
 
     def source_line(self, path, number):
@@ -10161,7 +10180,7 @@ class JsonReport:
         self.ids = self.goals = self.errors = 0
         self.crate = None
         self.broken_by = None  # (function, how, goal, block) -> the entry of `broken by`, or None
-        self.unfold_for = None  # (function, goal) -> {spec, module, text} of a verified unfolding, or None
+        self.goal_ids = {}  # (crate, function, goal_name) -> emitted goal id
 
     def emit(self, entry):
         entry = dict(reason=entry.pop("reason"), version=PROVE_JSON_VERSION, **entry)
@@ -10199,20 +10218,30 @@ class JsonReport:
             notes = goal["notes"]
             status = "open" if how.startswith("proofs/") else (
                 "timed_out" if any(_LIMIT_WORDS.search(n) for n in notes) else "refused")
-            paste = list(goal["paste"])
-            if self.unfold_for is not None:
-                suggested = self.unfold_for(function, goal)
-                if suggested is not None:
-                    paste.append({"purpose": "unfolding", "file": "proofs/Lib.antt", "text": suggested["text"]})
+            self.goal_ids[(self.crate, function, goal["name"])] = self.ids
             self.emit({
                 "reason": "goal", "id": self.ids, "kind": "goal", "severity": "error", "code": "rattle.open-goal",
                 "status": status, "crate": self.crate, "declaration": function,
                 "declaration_at": {"line": fn_line, "column": fn_column},
                 "name": goal["name"], "message": goal["text"], "file": file, "line": line, "column": column,
-                "facts": goal["facts"], "notes": notes, "paste": paste,
+                "facts": goal["facts"], "notes": notes, "paste": goal["paste"],
                 "broken_by": self.broken_by(function, how, goal, block) if self.broken_by else None})
             self.ids += 1
             self.goals += 1
+
+    def unfold_suggestion_line(self, function, goal_name, entry):
+        """Emit a verified unfolding suggestion after its `goal` line, referencing that goal's `id`."""
+        self.emit({
+            "reason": "unfold-suggestion",
+            "goal_id": self.goal_ids.get((self.crate, function, goal_name)),
+            "crate": self.crate,
+            "declaration": function,
+            "name": goal_name,
+            "spec": entry["spec"],
+            "module": entry["module"],
+            "file": "proofs/Lib.antt",
+            "text": entry["text"],
+        })
 
     def error_line(self, block):
         file, line, column = self.place(block)
@@ -10899,6 +10928,7 @@ def _bb_annotate(text, by):
 
 _UNFOLD_TRY = 3
 _UNFOLD_GOALS_MOST = 4
+_UNFOLD_SECONDS = 20.0
 _UNFOLD_DECL = re.compile(r"^(?:unfoldable\s+pub|pub\s+unfoldable)\s+([A-Za-z_][A-Za-z0-9_-]*)\b")
 _UNFOLD_TOP = re.compile(r"^(?:pub\s+|abbrev\s+|unfoldable\s+|from\s+|mod\s+|data\s+|record\s+)")
 _UNFOLD_MOD_HEADER = re.compile(r"^mod\s+\S+(.*?)\bwhere\s*$", re.MULTILINE)
@@ -11112,11 +11142,15 @@ def _unfold_snippet(existing_lib, answer, needs_module, spec):
 
 
 def _unfold_probe_argv(argv, probe_lib_rel, probe_out):
-    """Copy `argv` for an isolated unfold probe: redirects `--output` and `Lib.antt` to scratch files."""
+    """Copy `argv` for an isolated unfold probe: redirects `--output` and `Lib.antt` to scratch files
+    and drops `--then-typing` (a suggestion only needs `theorem`)."""
     words = [str(a) for a in argv]
     out, replaced_lib = [], False
     i = 0
     while i < len(words):
+        if words[i] == "--then-typing":
+            i += 1
+            continue
         if words[i] == "--output" and i + 1 < len(words):
             out += ["--output", str(probe_out)]
             i += 2
@@ -11187,6 +11221,9 @@ def cmd_prove(args):
     step_limit = getattr(args, "step_limit", None)
     if step_limit is not None and not 0 < step_limit < 2**64:
         die("--step-limit must be a positive number below 2^64")
+    unfold_seconds = getattr(args, "unfold_seconds", None)
+    if unfold_seconds is not None and (not math.isfinite(unfold_seconds) or unfold_seconds < 0):
+        die("--unfold-seconds must be a non-negative number")
     if getattr(args, "check_kit", False):
         if step_limit is not None:
             die("--check-kit does not take --step-limit")
@@ -16697,6 +16734,9 @@ def main():
                    "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")
     p.add_argument("--no-values", action="store_true", help="do not say the values that a refused goal shows")
     p.add_argument("--no-unfold", action="store_true", help="do not try unfolding crate specs on open goals")
+    p.add_argument("--unfold-seconds", type=float, metavar="SECONDS", default=_UNFOLD_SECONDS,
+                   help="time budget in seconds for unfolding suggestions after a refusal (default: %g)"
+                   % _UNFOLD_SECONDS)
     p.add_argument("--run-values", action="store_true", help="also build the function and run it on the values "
                    "of a refused goal, to say what it returns. This starts the package's own code: use it on "
                    "a package that you wrote or have read")

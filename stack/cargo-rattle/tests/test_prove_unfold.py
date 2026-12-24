@@ -338,18 +338,64 @@ class Suggestions(ProveBase):
         self.assertIn("pub dbl-returns : dbl-returns-goal {𝓁}", probe.probes[0])
         self.assertIn("unfolding beta_spec\ndbl-returns known = grind\n", probe.probes[0])
 
-    def test_json_format_includes_unfolding_paste_entry_and_keeps_refused_verdict(self):
+    def test_json_format_emits_goals_before_unfold_suggestion_lines(self):
         pkg = self.make_demo()
         probe = ProbeExec(OPEN_SINGLE, accept_spec="beta_spec")
         status, out, _ = self.run_with_probe(pkg, probe, "--message-format", "json")
         self.assertEqual(status, 101)
         lines = [json.loads(ln) for ln in out.splitlines()]
-        goal, end = lines[0], lines[-1]
+        self.assertEqual([ln["reason"] for ln in lines], ["goal", "unfold-suggestion", "prove-finished"])
+        goal, sugg, end = lines
         self.assertEqual(end["verdict"], "refused")
-        unfolds = [p for p in goal["paste"] if p["purpose"] == "unfolding"]
-        self.assertEqual(len(unfolds), 1)
-        self.assertEqual(unfolds[0]["file"], "proofs/Lib.antt")
-        self.assertIn("unfolding beta_spec\ndbl-returns known = grind\n", unfolds[0]["text"])
+        self.assertEqual(sugg["version"], 1)
+        self.assertEqual(sugg["goal_id"], goal["id"])
+        self.assertEqual((sugg["crate"], sugg["declaration"], sugg["name"]), ("demo", "dbl", "returns"))
+        self.assertEqual((sugg["spec"], sugg["module"], sugg["file"]),
+                         ("beta_spec", "Rattle.demo.specs", "proofs/Lib.antt"))
+        self.assertIn("unfolding beta_spec\ndbl-returns known = grind\n", sugg["text"])
+
+    def test_library_probe_strips_then_typing(self):
+        pkg = self.package(self.work / "p_lib", {
+            "demo": ("lib", ["std"], {
+                "specs/Lib.antt": SPECS_MULTI,
+                "proofs/Lib.antt": "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n",
+            })
+        })
+        probe = ProbeExec(OPEN_SINGLE, accept_spec="beta_spec")
+        status, _, err = self.run_with_probe(pkg, probe)
+        self.assertEqual(status, 101)
+        self.assertIn("help: `dbl-returns` closes by unfolding `beta_spec`", err)
+        real_theorem_calls = [c for c, _ in probe.calls if c[1] == "theorem" and "--tests" not in c
+                              and "_unfold" not in Path(c[c.index("--output") + 1]).parts]
+        probe_theorem_calls = [c for c, _ in probe.calls if c[1] == "theorem"
+                               and "_unfold" in Path(c[c.index("--output") + 1]).parts]
+        self.assertTrue(real_theorem_calls and "--then-typing" in real_theorem_calls[0])
+        self.assertTrue(probe_theorem_calls and all("--then-typing" not in c for c in probe_theorem_calls))
+
+    def test_time_budget_stops_unfolding_and_reports_untried_goals(self):
+        pkg = self.make_demo()
+        clock = [0.0]
+
+        class SlowProbe(ProbeExec):
+            def __call__(self, command, cwd, env, what):
+                res = super().__call__(command, cwd, env, what)
+                if command[1] == "theorem" and "_unfold" in Path(command[command.index("--output") + 1]).parts:
+                    clock[0] += 25.0
+                return res
+
+        probe = SlowProbe(OPEN_TWO, accept_spec="nonexistent_spec")
+        with mock.patch.object(cargo_rattle.time, "monotonic", side_effect=lambda: clock[0]):
+            status, _, err = self.run_with_probe(pkg, probe)
+        self.assertEqual(status, 101)
+        self.assertEqual(len(probe.probes), 1)
+        self.assertIn("stopped trying unfoldings after 20s (2 open goals not tried; use --unfold-seconds to raise)", err)
+
+        # --unfold-seconds 0 disables the search cleanly.
+        probe2 = ProbeExec(OPEN_SINGLE, accept_spec="beta_spec")
+        status2, _, err2 = self.run_with_probe(pkg, probe2, "--unfold-seconds", "0")
+        self.assertEqual(status2, 101)
+        self.assertEqual(probe2.probes, [])
+        self.assertNotIn("closes by unfolding", err2)
 
 
 class Controls(ProveBase):

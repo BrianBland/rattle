@@ -14,6 +14,7 @@ know, and refuses a `version` that it does not know.
 | `reason` | One line for | When |
 |---|---|---|
 | `goal` | a goal that is not proved | each open goal that the compiler printed |
+| `unfold-suggestion` | a verified `unfolding` + `grind` suggestion | after the `goal` lines, for each open goal closed by unfolding one of the top 3 crate specs (`--no-unfold` omits it; `--unfold-seconds` sets the total time budget) |
 | `error` | any other error or warning of a step | each one that is not about goals |
 | `prove-finished` | the end | always the last line, whatever way `prove` ended |
 
@@ -31,7 +32,7 @@ know, and refuses a `version` that it does not know.
 | `file`, `line`, `column` | Where it comes from. `file` is relative to the folder of `Rattle.json`. `line` is the compiler's own. `column` is the first character on that line that is not a blank, from 1, in characters: the compiler prints no column of a goal. Without a line, the place is the function's |
 | `facts` | What may be used, in the order printed, each with `name`, `text` and `given` (a `given` line of the compiler). A fact that the compiler says is `no longer known` is not in the list of a later goal |
 | `notes` | The lines that the compiler printed under the goal, such as a tactic's reason and the values that break the goal, without their `--` |
-| `paste` | The texts that the compiler says to put into `proofs/`, each with `purpose` (`"answer"`, `"unfolding"`, `"default_tactic"`, `"invariants"`, `"other"`), `file` (as the compiler names it: `"proofs/"` stands for any file there) and `text`. An `answer` or `unfolding` is only on the goal that it answers (`--no-unfold` omits `"unfolding"`) |
+| `paste` | The texts that the compiler says to put into `proofs/`, each with `purpose` (`"answer"`, `"default_tactic"`, `"invariants"`, `"other"`), `file` (as the compiler names it: `"proofs/"` stands for any file there) and `text`. An `answer` is only on the goal that it answers |
 | `broken_by` | `null`, or the values that the tactic printed for this goal, in the user's names, and what `prove` knows of them (below). `--no-values` leaves it `null` |
 
 The names `id`, `kind`, `severity`, `code`, `declaration` and `message` are those of an entry in
@@ -39,6 +40,12 @@ The names `id`, `kind`, `severity`, `code`, `declaration` and `message` are thos
 same entries one day. This is not that document: it has no `schema`, and a place is a line and a column, not bytes.
 The compiler prints goals only as text, and this reads that text. Lines of it that no field holds (a note on
 what a loop's invariant is until `Invariants.antt` gives it) are not in the line: run without the flag to see them.
+
+An `unfold-suggestion` line is emitted after the `goal` lines of a failed `theorem` step (so editors see goals
+immediately before unfolding probes run), one line per goal closed by unfolding one of the top 3 `unfoldable pub`
+specs of the crate. It has `goal_id` (the `id` of the preceding `goal` line), `crate`, `declaration`, `name`,
+`spec` (the spec function unfolded), `module` (its AnTT module), `file` (`"proofs/Lib.antt"`), and `text`
+(the exact pasteable proof block checked by the compiler).
 
 An `error` line has `id`, `kind` (`"error"`), `severity` (`"error"` or `"warning"`), `code` (or `null`), `crate`,
 `message` (the first line), `file`, `line` and `column` (or `null`), and `rendered`, the compiler's whole text for it.
