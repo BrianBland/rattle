@@ -397,6 +397,9 @@ def _ignored_by_git(folder):
                               env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     except (OSError, subprocess.TimeoutExpired):
         return set()
+    if done.returncode != 0 and b"dubious ownership" in done.stderr:  # not the same as no repository: say it
+        print("cargo rattle: note: Git does not trust the owner of this folder, so it cannot say which files of this "
+              "archive it ignores: look for a file that does not belong in the package before you share it", file=sys.stderr)
     return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
 
 
