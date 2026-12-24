@@ -1399,7 +1399,6 @@ files:
   - {"path": "rattle/bazel/dev.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
   - {"path": "rattle/bazel/antt.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
   - {"path": "rattle/bazel/rules.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
-  - {"path": "rattle/bazel/crates.bzl", "change": "edited", "why": "A file with an equals sign in its name is refused"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "A NAME=PATH word with a second equals sign is refused"}
   - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "A test module for NAME=PATH words"}
   - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881); `ensures` for `or_else` and `map_or_else` (#357, #358); `inspect` and `inspect_err` say what they return and which call they made (#17)"}
@@ -1503,8 +1502,6 @@ files:
   - {"path": "rattle/compiler/types/src/item/fits.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/types/src/item/rewrite.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/types/src/settings.rt", "change": "edited", "why": "The setting `comparing_patterns`, for a constant in a pattern"}
-  - {"path": "rattle/tests/errors/constant_pattern_field.rt", "change": "edited", "why": "A constant that rustc accepts is no longer among the refused ones"}
-  - {"path": "rattle/tests/errors/constant_pattern_field.stderr", "change": "edited", "why": "The refused constants moved a line, and the message names function pointers"}
   - {"path": "rattle/tests/errors/traits/fn_ptr.stderr", "change": "edited", "why": "The message about a constant in a pattern names function pointers and NaNs"}
   - {"path": "rattle/third_party/rust/compiler/elaborate/src/exhaustive.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item.antt", "change": "edited", "why": "The proofs of a header's encoding have one more step, for `is_matchable`"}
