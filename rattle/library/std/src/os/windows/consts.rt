@@ -193,6 +193,10 @@ pub const WSAETIMEDOUT: i32 = 10060;
 pub const WSAECONNREFUSED: i32 = 10061;
 pub const WSAEHOSTUNREACH: i32 = 10065;
 pub const WSANOTINITIALISED: i32 = 10093;
+// What `GetAddrInfoW` answers of a name: it is not known, no server answered, and it is known and has no address.
+pub const WSAHOST_NOT_FOUND: i32 = 11001;
+pub const WSATRY_AGAIN: i32 = 11002;
+pub const WSANO_DATA: i32 = 11004;
 
 // ---- `iphlpapi.rt`: the code that `GetNetworkParams` gives when its buffer is short (a Win32 code)
 pub const ERROR_BUFFER_OVERFLOW: u32 = 111;
