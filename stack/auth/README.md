@@ -6,7 +6,7 @@ Password hashes, bearer tokens, one-time codes, recovery codes and the client si
 |---|---|
 | `password` | `hash(password, salt, RECOMMENDED_ITERATIONS)` gives `$pbkdf2-sha256$i=600000$SALT$HASH`; `verify(password, &stored, max_iterations)` and `needs_rehash(&stored, iterations)` |
 | `bearer` | `token(&request)` reads one `Authorization: Bearer` field (RFC 6750); `unauthorized(realm, error)` writes the `401` and its `WWW-Authenticate` challenge |
-| `token` | JSON Web Tokens with HS256: `issue(&keys, &claims, now, lifetime)` and `verify(&keys, &jwt, now, &policy)`, with key rotation, `exp`, `nbf` and `aud` |
+| `token` | JSON Web Tokens with HS256: `issue(&keys, &claims, now, lifetime)` and `verify(&keys, &jwt, now, &policy)`, with key rotation, `exp`, `nbf` and `aud`. A token without `exp` is refused: `issue` writes one into each |
 | `jwk` | `KeySet::from_json(text)` reads the public keys a sign-in provider publishes at its `jwks_uri` (RFC 7517) |
 | `id_token` | `verify(&keys, id_token, now, &Expected::new(issuer, client_id, nonce))` checks an OpenID Connect ID token signed with RS256 or ES256 and gives its `subject()` and claims |
 | `providers` | Addresses, scopes and quirks of Google, Apple, Microsoft, GitHub, Facebook, Amazon, X, Discord, LinkedIn and GitLab, each with a link to the provider's own page; `Profile::subject(body)`; `steam_id(claimed_id)` |
