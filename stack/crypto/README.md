@@ -393,14 +393,15 @@ Check the proof with:
 `//:poly1305` stands for `//poly1305`. It needs the compiler in `rattle/build/rattle`, as for SHA-256.
 `bazel run //poly1305:poly1305.dev` lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+Nothing overflows: the state keeps its limbs below 2^26 (limb 1 of the accumulator below 2^26 + 2^15) as its
+invariant, and with that every sum and product of `mul`, `carry` and `freeze` is shown to fit in 64 bits. So a
+build with overflow checks and a plain `rustc -O` build compute the same. `mac`, `new`, `update` and
+`pad_to_block` end and never panic (`#[total]`). `finish` ends too, and can panic only if a whole block waits
+in the buffer, which no state that holds a message has.
+
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
-- **No overflow is proved away.** The code is in Rust's dialect, where an arithmetic overflow stops the
-  program, so each contract says what holds if the function returns, and none needs the bounds on the limbs.
-  That those bounds keep every sum and product below 2^64, so that nothing stops, is argued in the module doc
-  and tested, not proved. In a build with overflow checks, as the tests are, a stop never gives a wrong tag; a
-  plain `rustc -O` build has no such checks and would wrap.
 - **Only Poly1305.** ChaCha20 is not part of this proof (it has its own, above), and the AEAD construction of
   section 2.8 has [its own](#chacha20-poly1305-is-proved). `pad_to_block` is proved to add `pad16`; that the AEAD
   calls it where 2.8 says is the proof of the AEAD.
