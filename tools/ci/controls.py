@@ -1181,6 +1181,9 @@ CONTROLS = [
     # --- a library that no proved program uses is called proved with no more words, when a program is beside it
     ("stack/cargo-rattle/cargo-rattle", "        self.alone = [name for name in order if name not in used]\n", "        self.alone = [name for name in order if not programs]\n",
      "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them")),
+    # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
+    ("stack/cargo-rattle/cargo-rattle", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)",
+     "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

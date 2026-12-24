@@ -9468,7 +9468,8 @@ class Prove:
         self.target.mkdir(parents=True, exist_ok=True)
         # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
         try:
-            handle = os.open(str(self.target / "prove.lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+            handle = os.open(str(self.target / "prove.lock"),
+                             os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # nor wait for a pipe's reader
         except OSError as e:
             die("%s cannot be used as a lock: %s" % (self.target / "prove.lock", e))
         if not stat.S_ISREG(os.fstat(handle).st_mode):
