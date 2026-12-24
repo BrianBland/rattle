@@ -626,7 +626,7 @@ class Layout(Base):
         self.assertEqual(data["functions"]["built"], 2)
 
     def test_a_workspace_may_name_its_own_folder_as_a_member(self):
-        for members in ('"."', '"./"', '".", "util"', '"", "util", "a**"'):
+        for members in ('"."', '"./"', '".", "util"', '"", "util"'):
             with self.subTest(members):
                 write(self.tmp / "ws" / "Cargo.toml", CARGO + "[workspace]\nmembers = [%s]\n" % members)
                 write(self.tmp / "ws" / "src" / "lib.rs", "pub fn go() -> u32 { 1 }\n")
@@ -651,6 +651,14 @@ class Layout(Base):
         with mock.patch.object(Path, "glob", noted):
             self.assertEqual(cargo_rattle._try_members(folder, table), [folder, folder / "util"])
         self.assertEqual(asked, ["util"])
+
+    def test_a_pattern_that_python_refuses_is_passed_over(self):
+        """Which patterns those are depends on the version: `a**` until Python 3.12, and none on Linux since 3.13."""
+        folder = self.tmp / "ws"
+        table = {"package": {"name": "demo"}, "workspace": {"members": ["a**"]}}
+        for refusal in (ValueError("Invalid pattern"), NotImplementedError("Non-relative patterns are unsupported")):
+            with self.subTest(type(refusal).__name__), mock.patch.object(Path, "glob", side_effect=refusal):
+                self.assertEqual(cargo_rattle._try_members(folder, table), [folder])
 
     def test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder(self):
         write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["demo"]\n')  # a dependency outside the workspace is not read
