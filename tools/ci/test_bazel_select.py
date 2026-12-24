@@ -489,6 +489,52 @@ class Timings(unittest.TestCase):
             self.assertGreater(sec, t["defaults"]["tests"], label)
 
 
+class TimedTargetsExist(unittest.TestCase):
+    """Every label under 'targets' of bazel_timings.json still names a target, read from the BUILD files without Bazel."""
+
+    LOOP = ('load("//bazel:logic.bzl", "logic_test")\n[\n    logic_test(\n        name = name + "_test",\n        program = name + ".sh",\n    )\n'
+            '    for name, size in [\n        ("advice", "large"),\n        ("claims", "medium"),\n    ]\n]\n'
+            'printing_test(\n    name = "optimized_floor",\n)\nverdict_test(\n    name = "verdict_test",\n)\n')
+
+    def tree(self, files):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for rel, text in files.items():
+            path = Path(folder.name, "rattle", rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+        return folder.name
+
+    def test_names_come_from_a_name_a_macro_suffix_and_the_rows_of_a_loop(self):
+        names = B.target_names(self.LOOP)
+        for n in ("advice_test", "claims_test", "optimized_floor_test", "optimized_floor", "verdict_test"):
+            self.assertIn(n, names)
+        self.assertNotIn("other_test", names)
+
+    def test_a_label_that_names_a_target_passes_and_one_that_names_none_is_listed_with_its_reason(self):
+        root = self.tree({"tests/prover/BUILD.bazel": self.LOOP, "tests/old/BUILD": 'x(name = "kept_test")\n'})
+        timings = {"targets": {"tests/prover:advice_test": 200, "tests/prover:optimized_floor_test": 200,
+                               "tests/prover:renamed_test": 200, "tests/old:kept_test": 200, "tests/gone:a_test": 200}}
+        gone = dict(B.timed_targets_that_are_gone(root, timings))
+        self.assertEqual(sorted(gone), ["tests/gone:a_test", "tests/prover:renamed_test"])
+        self.assertIn("no BUILD file", gone["tests/gone:a_test"])
+        self.assertIn("renamed_test", gone["tests/prover:renamed_test"])
+
+    def test_the_command_exits_with_1_and_names_the_label(self):
+        root = self.tree({"tests/p/BUILD.bazel": 'x(name = "a_test")\n'})
+        with mock.patch.object(B, "load_timings", return_value={"targets": {"tests/p:b_test": 200}}), \
+                mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out:
+            self.assertEqual(B.main(["check-timings", "--root", root]), 1)
+        self.assertIn("tests/p:b_test", out.getvalue())
+
+    @unittest.skipUnless((B.ROOT / "rattle/BUILD.bazel").is_file(), "the folder rattle/ is not here")
+    def test_every_timed_target_of_the_repository_is_still_a_target(self):
+        self.assertEqual(B.timed_targets_that_are_gone(B.ROOT), [])
+
+    def test_the_file_says_that_its_times_are_weights_and_not_wall_time(self):
+        self.assertIn("weights for balancing the shards, not wall time", B.load_timings()["about"])
+
+
 class Run(unittest.TestCase):
     def test_a_shard_runs_its_targets_in_its_workspace_with_bazel_test(self):
         calls = []
