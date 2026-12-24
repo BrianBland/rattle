@@ -25,6 +25,10 @@
 //! the `Database` forgets them too, unless a COMMIT has put them into the file
 //! and could not make them durable: only ROLLBACK takes them out again then.
 //!
+//! A new database file is for its owner alone (mode 0600 on Unix). A commit
+//! gives the new file the permissions of the old one, so they can be
+//! widened or narrowed with `chmod` and stay that way.
+//!
 //! One process at a time: two that open the same file each keep their own
 //! copy, and the last commit wins.
 
@@ -50,6 +54,28 @@ pub struct Database {
     /// this handle the old ones. Until a write has gone through whole, a
     /// commit or a rollback writes even when nothing changed in memory.
     unsettled: bool,
+}
+
+/// Makes an empty file at `path`, for its owner alone, or empties the one that a crash left there. Anything else
+/// in its place is removed first: a link would lead the writes to another file, and so would a second name of one.
+fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    if fs::symlink_metadata(path).is_ok_and(|there| !is_plain(&there)) {
+        fs::remove_file(path)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
+/// Whether this is a file with one name.
+fn is_plain(there: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(there) != 1 {
+        return false;
+    }
+    there.is_file()
 }
 
 impl Database {
@@ -142,7 +168,18 @@ impl Database {
         let mut partial = path.to_path_buf().into_os_string();
         partial.push(".partial");
         let partial = PathBuf::from(partial);
-        let mut out = fs::File::create(&partial).map_err(shown)?;
+        let mut out = create_private(&partial).map_err(shown)?;
+        match fs::metadata(path) {
+            Ok(old) => out.set_permissions(old.permissions()).map_err(shown)?,
+            // What a crash left may have been made for others too.
+            #[cfg(unix)]
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(shown)?;
+            }
+            #[cfg(not(unix))]
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(shown(e)),
+        }
         out.write_all(&file::encode(tables)).map_err(shown)?;
         out.sync_all().map_err(shown)?;
         drop(out);
