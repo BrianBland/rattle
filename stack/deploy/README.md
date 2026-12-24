@@ -20,7 +20,7 @@ $STACK_OUT/deploy cloudfront docs > site.json && aws cloudformation deploy --tem
 $STACK_OUT/deploy ecs notes IMAGE /data > task.json   # the notes image writes its database: an empty volume at /data (also iac-aws, kubernetes)
 ```
 
-On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted and health checks run on the ALB target group against the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
+On ECS, the `cloud` image is `scratch` (no shell or `wget`), so container-level `healthCheck` is omitted. The `ecs` and `iac-aws` files make no load balancer either, so they check no health path. For health checks, add an ALB and point its target group at the app's health path. Use `ecs::task_definition_json_with_logs(&app, execution_role_arn)` when enabling `awslogs`.
 
 From code, set more than the defaults (port 8080, `/health`, 256 MB, one to three instances):
 
@@ -54,7 +54,7 @@ let workflow = actions::gcp_workflow_yaml(&ci);
 
 | Each file | Why |
 |---|---|
-| Names the image, gives the app `PORT`, and probes the health path | The host only sends traffic to a healthy instance |
+| Names the image, gives the app `PORT`, and probes the health path (the `ecs` and `iac-aws` files don't probe it) | The host only sends traffic to a healthy instance |
 | Kubernetes: non-root user 65534, read-only root, every capability dropped, no service-account token | The host runs whatever the pod asks for, so the manifest asks for the least |
 | Fly and Cloud Run: TLS ends in front, `min 0` lets them stop when idle | These hosts run the image's own user, which `cloud` makes non-root |
 | A name, image, path or region that could break out of its place is refused | Nothing from a caller can add a key to the file |
