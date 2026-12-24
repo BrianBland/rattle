@@ -21,6 +21,8 @@ pub struct Page<'a> {
     words: HashMap<&'a str, Vec<usize>>,
     /// Each is inside another or beside it, and an outer one comes first.
     regions: Vec<Region>,
+    /// In the text's order, so an inner one comes after the one that it is in.
+    pub deprecations: Vec<Deprecation<'a>>,
     /// What the files above this one set.
     outside: Vec<Setting>,
 }
@@ -43,6 +45,14 @@ pub enum Place {
     Fixed,
 }
 
+/// What a `#[deprecated]` is about, and what it says.
+#[derive(Clone, Copy)]
+pub struct Deprecation<'a> {
+    pub start: usize,
+    pub end: usize,
+    pub note: &'a str,
+}
+
 #[derive(Drop)]
 struct Region {
     start: usize,
@@ -62,6 +72,7 @@ impl<'a> Page<'a> {
             text,
             words: words_in(text),
             regions: Vec::new(),
+            deprecations: Vec::new(),
             outside: inherited.remove(&module.id()).unwrap_or_default(),
         };
 
@@ -103,7 +114,7 @@ impl<'a> Page<'a> {
     }
 
     #[never_panics]
-    fn add_regions(&mut self, text: &str) {
+    fn add_regions(&mut self, text: &'a str) {
         // An item starts at its first attribute that isn't erased, and an erased one may come before.
         let mut bounds = Vec::new();
         for it in &self.items {
@@ -127,6 +138,10 @@ impl<'a> Page<'a> {
                     None => end_of_part(text, first),
                 };
             }
+            if let Some(note) = attribute.deprecated {
+                start = after_attributes(text, attribute.end);
+                self.deprecations.push(Deprecation { start, end, note });
+            }
             self.regions.push(Region {
                 start,
                 end,
@@ -146,6 +161,12 @@ impl<'a> Page<'a> {
             }
         }
         settings
+    }
+
+    /// The innermost `#[deprecated]` that is about that place, by its index.
+    #[never_panics]
+    pub fn deprecation_at(&self, position: usize) -> Option<usize> {
+        self.deprecations.iter().rposition(|it| it.start <= position && position < it.end)
     }
 
     #[never_panics]

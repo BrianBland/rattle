@@ -6,6 +6,7 @@
 //! each warning is meant to be right, and some unused things get none.
 
 mod crate_items;
+mod deprecated;
 mod imports;
 mod levels;
 mod mutable;
@@ -19,6 +20,7 @@ use cli::arguments::{Arguments, name_and_path};
 use cli::steps::{open_lazily, open_source};
 use cli::{disk, render};
 use crate_items::CrateItems;
+use deprecated::{add_deprecated, add_deprecated_in_item};
 use driver::Session;
 use imports::add_unused_imports;
 use levels::{Level, Lint, level_of};
@@ -26,7 +28,7 @@ use mutable::add_unused_mut;
 use page::{Entry, Page, Place, end_of, start_of};
 use pool::Pool;
 use results::add_unused_results;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use syntax::{
     AnyNode, Attribute, Body, BodyText, Form, Function, Ident, Item, ItemKind, List, Parameter,
@@ -68,6 +70,7 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         add_unused_imports(page, &pages, &items, &mut findings);
         for &entry in &page.items {
             let ItemKind::Function(function) = entry.item.kind() else {
+                add_deprecated_in_item(page, entry, &items, &mut findings);
                 continue;
             };
             if entry.item.is_asm() {
@@ -75,19 +78,24 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             }
             let (span, text) = (entry.item.span(), function.body());
             let tokens = Tokens::within(page.text, start_of(span), end_of(span));
+            let mut local = match &tokens {
+                Some(tokens) => tokens.local_names(Vec::new()),
+                None => HashSet::new(),
+            };
             if let Some(text) = text {
                 let body = body_of(page, text, &mut scratch)?;
                 let (root, start) = (body.root(), start_of(text.span()));
                 let bound = add_unused_variables(page, entry.item, function, root, start, &mut findings);
                 if let Some(tokens) = &tokens {
-                    let local = &tokens.local_names(bound);
-                    let code = Code { page, items: &items, module: entry.module, start, local };
+                    local = tokens.local_names(bound);
+                    let code = Code { page, items: &items, module: entry.module, start, local: &local };
                     add_unreachable(&code, root, &mut findings);
                 }
             }
             if let Some(tokens) = &tokens {
                 add_unused_mut(page, tokens, &mut findings);
                 add_unused_results(page, entry, tokens, &items, &mut findings);
+                add_deprecated(page, entry, tokens, &local, &items, &mut findings);
             }
         }
         findings.retain(|it| page.is_kept(it.span));

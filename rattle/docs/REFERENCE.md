@@ -595,12 +595,13 @@ The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/RE
 - `unused_mut`: a `mut` variable that nothing changes. It knows no types, so a call of nearly any method counts as a change.
 - `unused_must_use`: a call `name(..);`, `self.name(..);`, `Self::name(..);` or `Type::name(..);` that gives a `Result`, or whose function or result's type is `#[must_use]`. A `Box` around the result changes nothing. It is silent about any other method, since it doesn't know what the method is called on.
 - `unreachable_code`: the first statement after one that always leaves. That is a `return`, a `break`, a `continue`, a `loop` without a `break`, a `panic!` or the like, a call of `std::process::exit` or of a function that returns `!`, and an `if` or a `match` whose branches all leave. It is silent about a method that never returns, and about what a macro of your own does.
+- `deprecated`: a use or an import of something `#[deprecated]`, with the note of its author. What `since` says changes nothing. Something deprecated may use itself. It is silent about a field, and about a method unless `self` or its type is before it.
 
 No other step warns, and `cargo rattle check` runs this one for your own crates. It only parses the crate, so it needs no `--interface`. It knows of other crates what their source says: each `NAME=ROOT` is the root file of a crate that this one uses, such as `std=library/std/src/lib.rt`. About any other crate's items it is silent. `cargo rattle check` gives it no such source yet.
 
 A name counts as used if its word is anywhere else in the function, or in the crate for an item, even in a string, a contract or a macro's arguments. So it misses some unused things, such as a variable that another one with its name hides. A use in a `proofs/` file doesn't count.
 
-`#[allow(..)]`, `#[warn(..)]`, `#[deny(..)]` and `#[forbid(..)]` set these lints for an item, a statement or a parameter, and with `#![..]` for a file or a module and the files below it. They also take `unused`, for all of them, and `warnings`. The step fails if it finds what a `deny` or a `forbid` is about. An `#[expect(..)]` is the same as an `allow`, and nothing says that it expects too much. A lint of any other name is ignored.
+`#[allow(..)]`, `#[warn(..)]`, `#[deny(..)]` and `#[forbid(..)]` set these lints for an item, a statement or a parameter, and with `#![..]` for a file or a module and the files below it. They also take `unused`, for all of them but `deprecated`, and `warnings`. The step fails if it finds what a `deny` or a `forbid` is about. An `#[expect(..)]` is the same as an `allow`, and nothing says that it expects too much. A lint of any other name is ignored.
 
 ## What is missing
 
