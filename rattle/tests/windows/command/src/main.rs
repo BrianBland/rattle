@@ -32,8 +32,8 @@ fn child() -> Command {
     Command::new(std::env::current_exe().unwrap())
 }
 
-/// A program that shows the units of `RATTLE_TEST_LONE` as numbers. It is not this one, since Rattle's `std::env` shows a
-/// lone surrogate as U+FFFD.
+/// A program that shows the units of `RATTLE_TEST_LONE` as numbers. It is not this one, so what the child got does not
+/// depend on how our own `std::env` reads it.
 fn units() -> Command {
     let mut command = Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", "[int[]][char[]]$env:RATTLE_TEST_LONE -join ' '"]);

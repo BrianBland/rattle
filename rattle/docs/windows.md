@@ -148,9 +148,10 @@ systems with Rust is mostly right here too. These are the places where one that 
 | `fs::read_link` of a file that is no link, or a seek before the start | A kind with no name | `InvalidInput` |
 | `fs::canonicalize` | `\\?\C:\Windows` | `C:\Windows` |
 | It computes with `SystemTime` | Steps of 100 ns, from the year 1601 to 30828 | Steps of 1 ns, and no such limits. The times of files have steps of 100 ns all the same |
-| It lists a folder with a name that is not valid UTF-16 | The name is kept, and opens the file | The wrong part becomes U+FFFD, and the name opens nothing |
+| It prints a name that is not valid UTF-16 | `\u{d800}` with `{:?}`, and one U+FFFD with `display()` | `\xED\xA0\x80`, and three U+FFFD. Such a name opens its file, as with Rust |
+| It joins the two halves of a surrogate pair with `OsString::push` | One character | The halves stay two for `to_str()` and `==`. Windows gets the same pair |
 
-[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last, with the 100 lines or so of the
+[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last two, with the 100 lines or so of the
 same program that agree. It ran on Windows 11 on 24 December 2026, and was compared with rustc 1.97.1. It doesn't cover everything
 that `std` has.
 
