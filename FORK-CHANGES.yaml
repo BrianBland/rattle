@@ -1031,7 +1031,7 @@ files:
   - {"path": "rattle/library/std/src/os.rt", "change": "edited", "why": "`pub mod unproved;`, the calls that start a program (#12)"}
   - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "Says that starting another program is outside every guarantee (#12)"}
   - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "`mod launch` and the three streams of a `Child` (#12)"}
-  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "What `Command` does now, and what has no proof (#12)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "What `Command` does now, and what has no proof (#12); `extend` takes items whose type is still open (#17)"}
   - {"path": "rattle/library/std/proofs/Text.antt", "change": "edited", "why": "The answers for the flag that lets an empty text from a `Display` impl reach the writer"}
   - {"path": "rattle/library/std/proofs/System/Io/Ending.antt", "change": "edited", "why": "The answers for the flag that lets an empty text from a `Display` impl reach the writer"}
   - {"path": "rattle/compiler/typeck/proofs/Invariants/Checker/Goals/NamedImpls.antt", "change": "edited", "why": "The answers for the check that refuses a type with its own `nth` as a `dyn Iterator`"}
@@ -1360,7 +1360,7 @@ files:
   - {"path": "rattle/library/std/specs/Lemmas.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/std/specs/Lib.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/std/src/collections.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
-  - {"path": "rattle/library/std/src/collections/vec_deque/extending.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
+  - {"path": "rattle/library/std/src/collections/vec_deque/extending.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17); `extend` takes items whose type is still open (#17)"}
   - {"path": "rattle/library/third_party/rust/core/specs/Traits/Iterator.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/binary_heap.rt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The step `contract-list`, which writes the signature and the contract of each function as JSON (#198)"}

@@ -12,7 +12,7 @@ abbrev pub collections-extending-impl-LinkedList-T-extend :
     (g : _) → asked_for.collections-extending-impl-LinkedList-T-extend-given g
 collections-extending-impl-LinkedList-T-extend g = record {
   loop-items = λ now.
-      ExtendsSoFar g.I-IntoIter-Iterator.next_gives g.I-Item-ItemFor.element now.items-initial now.args.self.old
+      ExtendsSoFar g.I-IntoIter-Iterator.next_gives g.AnyCollection-TakesItem.element now.items-initial now.args.self.old
         now.items now.self.old
       × (IsFinite g.I-IntoIter-Iterator.remaining now.items-initial
         → IsFinite g.I-IntoIter-Iterator.remaining now.items);
@@ -27,7 +27,7 @@ abbrev pub collections-binary_heap-extending-add_items :
     (g : _) → asked_for.collections-binary_heap-extending-add_items-given g
 collections-binary_heap-extending-add_items g = record {
   loop-rest = λ now.
-      ExtendsSoFar g.I-Iterator.next_gives g.X-ItemFor.element now.args.items now.args.elements.old now.rest
+      ExtendsSoFar g.I-Iterator.next_gives g.AnyCollection-TakesItem.element now.args.items now.args.elements.old now.rest
         now.elements.old
       × (IsFinite g.I-Iterator.remaining now.args.items → IsFinite g.I-Iterator.remaining now.rest);
   loop-rest-measure = λ now. g.I-Iterator.remaining.at_most now.rest;
