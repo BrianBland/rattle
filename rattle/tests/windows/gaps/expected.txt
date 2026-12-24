@@ -82,3 +82,9 @@ Some("main")
 Some("worker")
 Some("main")
 exit=0
+== locked
+mine.
+other Err(WouldBlock) Err(WouldBlock)
+wrong 0 position 777
+unlocked Ok(5)
+exit=0
