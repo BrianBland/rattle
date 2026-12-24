@@ -41,6 +41,7 @@ python3 -B "$mac/build_rattle.py" self-host build/stage1/bootstrap -j 4
 cmp build/stage2/rattle build/stage3/rattle
 cmp build/stage3/rattle build/stage4/rattle
 python3 -B "$mac/check_native.py" build/rattle
+python3 -B "$mac/test_build_rattle.py"
 ```
 
 Stage 1 builds the full compiler in stage 2. Stages 2 and 3 each build their
