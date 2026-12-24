@@ -184,6 +184,23 @@ fn main() {
     let output = child().arg("--cwd").current_dir(&work).output().unwrap();
     println!("current_dir: {}", text(&output.stdout).replace(&work.file_name().unwrap().to_string_lossy().to_string(), "WORK"));
 
+    // A folder, or a program, whose name is no name for Windows, and one that begins with a drive: `C:tool` is `tool` in
+    // the current folder of that drive, also if the child starts elsewhere.
+    for folder in ["", " ", "a<b"] {
+        println!("current_dir {folder:?}: {}", kind(&child().args(["--exit", "0"]).current_dir(folder).output()));
+    }
+    for name in [".\\a<b", ".\\a\"b", "a<b"] {
+        println!("program {name:?}: {}", kind(&Command::new(name).output()));
+    }
+    let drive = work.to_str().unwrap()[..2].to_string();
+    std::fs::create_dir_all(work.join("elsewhere")).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), work.join("ondrive.exe")).unwrap();
+    std::env::set_current_dir(&work).unwrap();
+    for (shown, name) in [("C:ondrive", "ondrive"), ("C:ondrive.exe", "ondrive.exe"), ("C:missing", "missing"), ("C:", "")] {
+        let found = Command::new(format!("{drive}{name}")).args(["--echo", "drive"]).current_dir(work.join("elsewhere")).output();
+        println!("{shown}: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
+    }
+
     // The three streams.
     let output = child().args(["--echo", "to-out"]).stdout(Stdio::null()).output();
     println!("null stdout: {:?}", output.map(|o| o.stdout.len()).ok());

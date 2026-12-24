@@ -33,6 +33,16 @@ lone surrogate, another removed: 120 55296 121<crlf>
 lone surrogate, itself set: 97 98<crlf>
 lone surrogate in PATH: [found]<lf>
 current_dir: WORK<lf>
+current_dir "": InvalidFilename
+current_dir " ": InvalidFilename
+current_dir "a<b": NotADirectory
+program ".\\a<b": InvalidFilename
+program ".\\a\"b": InvalidFilename
+program "a<b": NotFound
+C:ondrive: [drive]<lf>
+C:ondrive.exe: [drive]<lf>
+C:missing: NotFound
+C:: PermissionDenied
 null stdout: Some(0)
 stdin to stdout: through the pipe<crlf>second Some(0)
 [inherited]

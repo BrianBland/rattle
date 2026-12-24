@@ -32,7 +32,7 @@ use crate::os::windows::process::commandline::{
 use crate::os::windows::process::environment::{self, Variable};
 use crate::os::windows::process::search::{self, NO_FILE_NAME};
 use crate::os::windows::process::{
-    create, inheritable_copy, inheritable_standard, open_null, pipe,
+    BAD_NAME, create, inheritable_copy, inheritable_standard, open_null, pipe,
 };
 use crate::os::windows::wide::to_wide;
 use crate::process::child::{Child, ChildStderr, ChildStdin, ChildStdout};
@@ -350,7 +350,11 @@ pub(crate) fn start(command: &Command, capture: bool) -> io::Result<Child> {
             take_output(parent_out),
             take_errors(parent_err),
         )),
-        Err(errno) => Err(error_of(errno)),
+        Err(errno) => if errno == BAD_NAME {
+            Err(Error::with_message(message!(InvalidFilename, "program path or current directory is not a valid name")))
+        } else {
+            Err(error_of(errno))
+        },
     }
 }
 
