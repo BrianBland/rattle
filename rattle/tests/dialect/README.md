@@ -106,7 +106,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **A tuple of 13 or more fields has `Debug`, `Hash` and the comparisons,** so lookup takes an impl that needs one of them.
 - **Lookup passes over a type that isn't `Any`,** so `type_id` can give the id of its `Deref` target.
 - **It also passes over a type that lacks `Send`, `Sync` or `Unpin`** only since a field is an associated type, and a pointer to a plain Rattle `dyn` that lacks `Debug` or the like.
-- **`type_id` on a `&str`, a `&[T]`, a `&Path` or a `&dyn` without `Any`,** or on a slice such as `ARRAY[..]`, gives the reference's id.
+- **`type_id` on a `&str`, a `&[T]`, a `&Path` or a `&dyn` without `Any`,** or on a slice such as `ARRAY[..]`, gives the reference's id. ([`type_id_of_a_reference`](type_id_of_a_reference/src/main.rt))
 - **An impl for `Box<P>`, `Rc<P>`, `&P`, `&mut P` or a guard such as `RefMut<P>` doesn't cover a pointer to a `dyn`, text or a slice,** even with `P: ?Sized`. So another trait's method of the same name can run in its place. One for `P` itself takes the reference as `P`.
 - **`Cow<'_, P>` at a parameter is a `&P` or a `P`,** so it needs `P: Clone`, where `ToOwned` isn't enough, and it doesn't cover `Cow<'_, str>`.
 - **An impl without `?Sized` still applies** to a `?Sized` parameter, to a trait's `Self`, and to an associated type, such as a `Target`.
