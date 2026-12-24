@@ -286,11 +286,43 @@ class Taking(Two):
         self.assertEqual(status, 0, err)
         self.assertEqual(seen, [(1, True)])  # a second `prove` meets the first, and the name is a file again
 
+    def other_numbers(self):
+        """A file system whose name has another inode than the open file, every time."""
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            st = real(path, *args, **kwargs)
+            if str(path).endswith("prove.lock"):
+                return os.stat_result((st.st_mode, st.st_ino + 1, st.st_dev) + tuple(st)[3:])
+            return st
+        return mock.patch.object(os, "lstat", lstat)
+
+    def test_a_file_system_with_other_numbers_for_the_name_rests_on_the_second_lock(self):
+        with self.other_numbers():
+            status, _, err = self.prove(self.pkg)
+            self.assertEqual((status, self.program.read_text()), (0, OURS), err)
+            self.assertEqual(self.prove(self.pkg)[0], 0)  # and again, the lock of the first run is gone
+
+    def test_a_run_that_rests_on_the_second_lock_keeps_another_run_out(self):
+        seen = []
+        self.exec.once["theorem", "before"] = lambda: seen.append(self.run_in(self.pkg, "clean")[0])
+        with self.other_numbers():
+            self.assertEqual(self.prove(self.pkg)[0], 0)
+        self.assertNotEqual(seen, [0])  # `clean` was refused while the proof ran
+
+    def test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out(self):
+        with self.other_numbers(), mock.patch.object(cargo_rattle, "_outer_lock", lambda *_, **__: None):
+            status, _, err = self.prove(self.pkg)
+        self.assertEqual(status, 1, err)
+        self.assertIn("--target-dir", err)
+        self.assertEqual(self.exec.calls, [])
+
     def test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence(self):
-        with self.unlinks_when_locked(99):
+        with self.unlinks_when_locked(99), mock.patch.object(cargo_rattle, "_outer_lock", lambda *_, **__: None):
             status, _, err = self.prove(self.pkg)
         self.assertEqual(status, 1, err)
         self.assertIn("was removed and made again every time it was locked", err)
+        self.assertIn("--target-dir", err)
         self.assertEqual(self.exec.calls, [])
 
 

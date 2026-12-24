@@ -1404,13 +1404,16 @@ CONTROLS = [
     # --- a proof keeps the target folder until its record is written: the lock is the file that has the name, it is looked at again, and `clean` waits for it
     ("stack/cargo-rattle/cargo-rattle", "        return (there.st_ino, there.st_dev) == (held.st_ino, held.st_dev)\n", "        return True\n",
      "test_prove_two_runs", ("test_a_run_that_lost_its_folder_to_another_says_no", "test_a_second_run_is_refused_also_once_the_lock_file_is_gone",
-      "test_another_project_at_the_same_path_is_not_kept_out", "test_the_first_run_never_says_proved_over_the_program_of_another_text")),
+      "test_another_project_at_the_same_path_is_not_kept_out", "test_the_first_run_never_says_proved_over_the_program_of_another_text",
+      "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
     ("stack/cargo-rattle/cargo-rattle", "            if self.holds_lock():\n                return\n", "            if True:\n                return\n",
-     "test_prove_two_runs", ("test_a_file_that_loses_its_name_before_it_is_locked_is_replaced_by_one_that_is_locked", "test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence")),
+     "test_prove_two_runs", ("test_a_file_that_loses_its_name_before_it_is_locked_is_replaced_by_one_that_is_locked", "test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence",
+      "test_a_file_system_with_other_numbers_for_the_name_rests_on_the_second_lock", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out",
+      "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
     ("stack/cargo-rattle/cargo-rattle", "        self.check_lock()  # the last look: all that the record says was read before it\n", "",
      "test_prove_two_runs", "test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone"),
     ("stack/cargo-rattle/cargo-rattle", "    if not all(map(_lock_alone, held)):\n", "    if False:\n",
-     "test_prove_two_runs", "test_clean_takes_no_folder_from_a_proof"),
+     "test_prove_two_runs", ("test_clean_takes_no_folder_from_a_proof", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out")),
     ("stack/cargo-rattle/cargo-rattle", "        self.check_own()\n", "        pass\n",
      "test_prove_two_runs", ("test_a_run_whose_lock_was_removed_says_no_even_if_it_is_alone", "test_a_run_whose_theorem_an_older_one_has_written_over_says_no",
       "test_a_run_with_a_file_of_an_older_one_in_its_folder_says_no")),
@@ -1419,6 +1422,15 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", "                if not _lock_alone(self.outer_lock):\n                    raise BlockingIOError\n", "                if False:\n                    raise BlockingIOError\n",
      "test_prove_two_runs", ("test_a_home_whose_file_system_has_no_locks_keeps_nobody_from_proving", "test_a_second_run_is_refused_also_once_the_lock_file_is_gone",
       "test_clean_takes_no_folder_from_a_proof")),
+    # --- where the numbers of a file name are not those of the open file, the run rests on the second lock, and without one it says how to go on
+    ("stack/cargo-rattle/cargo-rattle", "                self.names_unreliable = True\n                return\n", "                return\n",
+     "test_prove_two_runs", ("test_a_file_system_with_other_numbers_for_the_name_rests_on_the_second_lock", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out")),
+    ("stack/cargo-rattle/cargo-rattle", "        if self.lock is None or self.names_unreliable:\n", "        if self.lock is None:\n",
+     "test_prove_two_runs", ("test_a_file_system_with_other_numbers_for_the_name_rests_on_the_second_lock", "test_a_run_that_rests_on_the_second_lock_keeps_another_run_out")),
+    ("stack/cargo-rattle/cargo-rattle", "            if self.outer_lock is not None and tries == _LOCK_TRIES:\n", "            if tries == _LOCK_TRIES:\n",
+     "test_prove_two_runs", ("test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence", "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
+    ("stack/cargo-rattle/cargo-rattle", 'or name a folder on a local disk with --target-dir" % (self.target', 'or name a folder on a local disk" % (self.target',
+     "test_prove_two_runs", ("test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence", "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"]

@@ -8022,10 +8022,11 @@ def _outer_lock(project, target, make):
 def _lock_alone(file):
     """Takes the lock of FILE (an open one, or None) until it is closed. False if another command holds it. A file system
     that has no locks counts as free."""
+    if file is None:
+        return True
     try:
         import fcntl
-        if file is not None:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return False
     except (ImportError, OSError):
@@ -9529,6 +9530,7 @@ class Prove:
         self.items = {}
         self.unsnapped = []
         self.lock = self.outer_lock = None
+        self.names_unreliable = False  # the file system gives another device or inode for a name than for the open file
         self.made = {}  # {a file in target/prove: its SHA-256}, as this run left it (see `check_own`)
         self.programs = []  # [(a program that this run put in target/prove/bin, its `_stat_key`)]
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
@@ -10087,7 +10089,7 @@ class Prove:
         except ImportError:  # no `prove` runs where there is none (Windows has nothing to prove with)
             return
         self.target.mkdir(parents=True, exist_ok=True)
-        for _ in range(_LOCK_TRIES):
+        for tries in range(1, _LOCK_TRIES + 1):
             # Not through a link: a project that is cloned can have `target/prove.lock` lead to a file of yours.
             try:
                 handle = os.open(str(self.target / "prove.lock"),
@@ -10109,18 +10111,25 @@ class Prove:
                     "name another folder with --target-dir" % self.target)
             if self.holds_lock():
                 return
+            if self.outer_lock is not None and tries == _LOCK_TRIES:
+                # The name and the open file differ in every round: a file system whose numbers are not stable (some network or
+                # shared folders) says so too. No other `prove` can begin on this target folder while the second lock is held,
+                # whatever happens to the file here, so the run rests on that lock and on `check_own`.
+                self.names_unreliable = True
+                return
             # The file that was locked lost its name before the lock was taken (`clean`, `rm -r target`): a run that
             # starts now would not meet this one. Lock the file that has the name now.
             self.lock.close()
             if self.outer_lock is not None:
                 self.outer_lock.close()
         self.lock = self.outer_lock = None
-        die("%s was removed and made again every time it was locked: stop what removes it" % (self.target / "prove.lock"))
+        die("%s was removed and made again every time it was locked, or this file system gives other numbers for its name than for "
+            "the open file: stop what removes it, or name a folder on a local disk with --target-dir" % (self.target / "prove.lock"))
 
     def holds_lock(self):
         """Whether the lock file is still the one that this run holds. Somebody may remove it (`clean` does), and then
         the next `prove` makes a new one and works in the same folder."""
-        if self.lock is None:
+        if self.lock is None or self.names_unreliable:
             return True
         held = os.fstat(self.lock.fileno())
         try:
