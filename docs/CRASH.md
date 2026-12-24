@@ -51,7 +51,7 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 
 P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
 
-P5 has premises beyond the rules. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
+P5 has premises beyond the rules. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name: `save` removes one that is a link or has a second name. The transcripts of `save` and `compact` leave out the calls that change no name and no bytes: the look at what is in the partial file's place, and the permissions (they open it with mode 0666, the programs with 0600, and then give it those of the old file). In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
 
 P10 has two premises about the record that was on its way:
 

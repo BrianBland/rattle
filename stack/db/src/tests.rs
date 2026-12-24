@@ -346,6 +346,62 @@ fn what_committed_is_there_when_it_opens_again() {
     assert!(again.execute("INSERT INTO t VALUES (6, NULL, 1)", &[]).is_err());
 }
 
+/// The permissions of a file, without its type.
+#[cfg(unix)]
+fn mode(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// Each commit puts a new file in the place of the old one, so the permissions have to be carried over: a file
+/// that its owner closed to others must not be open again after the next statement.
+#[cfg(unix)]
+#[test]
+fn a_new_file_is_for_its_owner_alone_and_a_commit_keeps_the_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = scratch("mode");
+    let mut db = Database::open(&path).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    assert_eq!(mode(&path) & 0o077, 0, "a new file is open to others: {:o}", mode(&path));
+    for chosen in [0o600, 0o640, 0o644] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(chosen)).unwrap();
+        db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+        assert_eq!(mode(&path), chosen, "a commit changed the permissions from {chosen:o} to {:o}", mode(&path));
+    }
+}
+
+/// The name of the new file is known beforehand, so somebody who can write in the folder can put a link there.
+#[cfg(unix)]
+#[test]
+fn a_commit_does_not_write_through_a_link_at_the_partial_file() {
+    let path = scratch("link");
+    let other = path.with_file_name("other");
+    let partial = path.with_file_name("test.db.partial");
+    fs::write(&other, b"not a database").unwrap();
+    std::os::unix::fs::symlink(&other, &partial).unwrap();
+    let mut db = Database::open(&path).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    assert_eq!(fs::read(&other).unwrap(), b"not a database", "the file behind the link was overwritten");
+    // The same for a second name of the file.
+    fs::hard_link(&other, &partial).unwrap();
+    db.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    assert_eq!(fs::read(&other).unwrap(), b"not a database", "the file with two names was overwritten");
+    assert!(fs::symlink_metadata(&path).unwrap().is_file() && !partial.exists());
+}
+
+/// What a crash left of a new file is no obstacle to the next commit.
+#[test]
+fn a_leftover_partial_file_is_replaced() {
+    let path = scratch("leftover");
+    fs::write(path.with_file_name("test.db.partial"), b"half of it").unwrap();
+    let mut db = Database::open(&path).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    #[cfg(unix)]
+    assert_eq!(mode(&path) & 0o077, 0, "the permissions of the leftover stayed: {:o}", mode(&path));
+    assert!(!path.with_file_name("test.db.partial").exists());
+    assert_eq!(Database::open(&path).unwrap().execute("SELECT count(*) FROM a", &[]).unwrap().rows, vec![vec![int(0)]]);
+}
+
 #[test]
 fn the_bytes_round_trip() {
     let t = shop();
