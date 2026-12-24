@@ -37,6 +37,8 @@
 #    originals by `twins/check.py`;
 #  * the calls of the part `net` (`socket` to `poll`, and the 56 socket options) are bound in the twin of
 #    `os/linux.rt`, so that none of the area answers -38;
+#  * `net/resolve.rt` (which texts are looked up as names, and what Windows' answers become) runs here in
+#    `std_windows/lookup/`, over a `GetAddrInfoW` of the program's own;
 #  * `process/search.rt` (where a program is looked for, and the current directory that a child gets) runs here in
 #    `std_windows/process_helpers/`, with a `kernel32` of the program's own too;
 #  * the programs of `std_windows/windows/` (which need a Windows machine to run) compile for Windows;
@@ -365,6 +367,21 @@ chmod +x env_helpers.exe
 status=0
 ./env_helpers.exe || status=$?
 [[ $status == 0 ]] || { echo "env_helpers.exe exits with $status, the number of the check that failed"; exit 1; }
+
+# `net/resolve.rt` runs here too, over a `GetAddrInfoW` of the program's own.
+rm -rf lookup
+cp -r "$here/std_windows/lookup" lookup
+mkdir -p lookup/os/windows/net
+for module in consts error types wide net/names net/resolve; do
+    cp "$library/std/src/os/windows/$module.rt" "lookup/os/windows/$module.rt"
+done
+app linux lookup main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output lookup.exe app.linux "${objects[@]}"
+chmod +x lookup.exe
+status=0
+./lookup.exe > lookup.out || status=$?
+[[ $status == 0 ]] || { echo "lookup.exe exits with $status, the number of the check that failed"; cat lookup.out; exit 1; }
+grep -qx 'lookup: 18 checks passed' lookup.out || { echo "lookup.exe did not run 18 checks"; cat lookup.out; exit 1; }
 
 # So does the search for a program, and the choice of a child's current directory.
 rm -rf process_helpers

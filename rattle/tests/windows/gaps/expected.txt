@@ -108,6 +108,7 @@ deep 4
 Ok("again")
 Ok("again")
 Ok("again")
+true
 exit=0
 == child_folder
 "dot.": InvalidFilename
