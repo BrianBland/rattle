@@ -2,7 +2,10 @@
 
 Deploy files for common container hosts, written from one description of the app: Fly.io's `fly.toml`, a Cloud Run service, an Azure Container Apps app and a Kubernetes Deployment with its Service. Pair it with the image from [`cloud`](../cloud/README.md). Tracking: [#37](https://github.com/rattle-foundation/rattle/issues/37).
 
+Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder, and `$STACK_OUT/deploy` is not found.
+
 ```sh
+export STACK_OUT="$PWD/out"
 stack/test.sh deploy                       # builds $STACK_OUT/deploy too
 $STACK_OUT/deploy fly notes ghcr.io/you/notes:1.0 > fly.toml && fly deploy
 $STACK_OUT/deploy cloud-run notes ghcr.io/you/notes:1.0 > service.yaml && gcloud run services replace service.yaml
