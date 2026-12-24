@@ -87,6 +87,23 @@ class Names(test_prove.ProveBase):
         path, _ = make_archive(self.tmp, "low", "0.1.0", files={rel: "" for rel in GOOD if rel.isascii()})
         self.assertEqual(cargo_rattle.read_archive_manifest(path.read_bytes())["name"], "low")
 
+    def test_the_index_has_the_same_rule(self):
+        import importlib.util
+        file = Path(__file__).resolve().parents[3] / ".github/scripts/crate_index.py"
+        spec = importlib.util.spec_from_file_location("crate_index", file)
+        index = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(index)
+        for rel in BAD + GOOD + ("a/b/" + BAD[0], "specs/x=/a.txt", "src/specs/a=b.antt"):
+            if not rel.isascii():
+                continue  # the index takes no such name at all
+            entry = index.Entry(("low-0.1.0/" + rel).encode(), 20, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            try:
+                index._name_parts(entry, "low-0.1.0")
+                code = None
+            except index.Stop as problem:
+                code = problem.code
+            self.assertEqual(code, "zip-name-proof" if cargo_rattle.proof_file_problem(rel) else None, rel)
+
     @unittest.skipIf(os.name == "nt", "Windows has no such name")
     def test_a_line_end_in_a_name_is_refused_and_shown_in_quotes(self):
         status, _, err = self.prove(self.app("specs/a\nb.antt"))

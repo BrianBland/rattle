@@ -722,7 +722,8 @@ CONTROLS = [
     # --- a proof file whose name the compiler can't take, and a word for it with a second equals sign
     ("stack/cargo-rattle/cargo-rattle", '    if any("=" in part for part in below):', "    if False:",
      "test_proof_file_names", ("test_the_rule", "test_prove_refuses_it_in_a_library_below_the_program_before_any_step", "test_check_and_watch_refuse_it_and_build_does_not_read_it",
-                               "test_status_counts_no_proof_with_such_a_file", "test_pack_and_the_reading_of_an_archive_refuse_it")),
+                               "test_status_counts_no_proof_with_such_a_file", "test_pack_and_the_reading_of_an_archive_refuse_it",
+                               "test_the_index_has_the_same_rule")),
     ("stack/cargo-rattle/cargo-rattle", '                        refuse_proof_file("the crate `%s`" % crate.name, path.relative_to(crate.folder).as_posix())', "                        pass",
      "test_proof_file_names", ("test_prove_refuses_it_in_a_library_below_the_program_before_any_step", "test_a_line_end_in_a_name_is_refused_and_shown_in_quotes")),
     ("stack/cargo-rattle/cargo-rattle", '                        refuse_proof_file("the crate `%s`" % crate.name, rel[1:])', "                        pass",
@@ -739,6 +740,9 @@ CONTROLS = [
      "test_proof_file_names", ("test_a_project_below_a_folder_with_the_sign_is_built_and_proved", "test_a_path_that_the_compiler_cannot_take_is_told_before_the_first_step", "test_the_word_itself")),
     ("stack/cargo-rattle/cargo-rattle", "        self.kit.logic_words(False, self.project.folder)  # says so if the kit lies where the compiler can't name it\n", "",
      "test_proof_file_names", "test_a_path_that_the_compiler_cannot_take_is_told_before_the_first_step"),
+    # --- the index takes a package with a proof file whose name the compiler can't take
+    (".github/scripts/crate_index.py", 'any("=" in part or part[0] in "-@" for part in parts[at + 1:])', "False",
+     "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),
@@ -1215,7 +1219,7 @@ CONTROLS = [
      "test_free_night", "test_no_program_of_a_difference_leaves_the_runner"),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl"]
 
 
 
