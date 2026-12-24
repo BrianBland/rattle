@@ -8366,6 +8366,9 @@ CONTROLS = [
      "config.secure = config.secure || server.is_secure();", "config.secure = config.secure || server.is_secure() && std::env::var_os(\"NOTES_NEVER\").is_some();",
      "with_tls_the_same_routes_are_served_over_https_and_without_it_over_http"),
     # uuid: the variant bits of a version 4, and the end of one millisecond's counter
+    ("notes", "notes/src/lib.rs",
+     "Ok(ip) => limit::client(ip),", "Ok(ip) => std::net::IpAddr::to_string(&ip),",
+     "an_address_in_the_client_header_counts_as_the_same_address_of_a_peer"),
     ("uuid", "uuid/src/lib.rs",
      "bytes[8] = (bytes[8] & 0x3F) | 0x80;", "bytes[8] = bytes[8] & 0x3F;",
      ("version4_from_known_random_bytes", "version4_from_the_os_random_source")),
