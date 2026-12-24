@@ -89,6 +89,10 @@ CONTROLS = [
      'test_compiler', 'test_the_command_verifies_a_file_only_when_main_published_its_sum'),
     ('tools/ci/compiler.py', 'if artifact.get("expired") or run.get("head_branch")', 'if run.get("head_branch")',
      'test_compiler', 'test_an_expired_artifact_and_a_name_of_another_tree_are_not_taken'),
+    ('tools/ci/compiler.py', '&per_page=100&page={page}"', '&per_page=100"',
+     'test_compiler', 'test_artifacts_of_forks_that_fill_the_first_pages_do_not_hide_what_main_published'),
+    ('tools/ci/compiler.py', 'if len(found) < 100 or enough():', 'if len(found) < 100:',
+     'test_compiler', 'test_no_page_is_asked_for_after_the_one_with_main_s_run_and_never_more_than_the_limit'),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),

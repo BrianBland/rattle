@@ -243,9 +243,10 @@ def api(runs, artifacts):
     def get(url, token):
         asked.append(url)
         if "/actions/artifacts" in url:
-            return {"artifacts": artifacts}
+            page = int((re.search(r"[?&]page=(\d+)", url) or [0, 1])[1])
+            return {"artifacts": artifacts[100 * (page - 1):100 * page]}
         rid = int(re.search(r"/runs/(\d+)", url).group(1))
-        run, listed = runs[rid]
+        run, listed = runs.get(rid, ({}, []))
         return {"artifacts": listed} if url.split("?")[0].endswith("/artifacts") else run
     get.asked = asked
     return get
@@ -295,6 +296,17 @@ class Published(unittest.TestCase):
         get = api(runs, [of_main(7), of_main(8), of_main(7)])
         self.assertEqual(C.main_sums(STAMP, REPO, "t", get=get), {SUM, other})
         self.assertEqual(sum(1 for u in get.asked if u.split("?")[0].endswith("/runs/7")), 1)
+
+    def test_artifacts_of_forks_that_fill_the_first_pages_do_not_hide_what_main_published(self):
+        forks = [of_main(100 + n, head_repository_id=2) for n in range(250)]
+        self.assertEqual(self.sums({7: (RUN, LISTED)}, forks + [of_main()]), {SUM})
+
+    def test_no_page_is_asked_for_after_the_one_with_main_s_run_and_never_more_than_the_limit(self):
+        forks = [of_main(100 + n, head_repository_id=2) for n in range(100 * (C.PAGES + 2))]
+        for artifacts, pages in (([of_main()], 1), ([of_main()] + forks, 1), (forks, C.PAGES)):
+            get = api({7: (RUN, LISTED)}, artifacts)
+            C.main_sums(STAMP, REPO, "t", get=get)
+            self.assertEqual(sum(1 for u in get.asked if "/actions/artifacts" in u), pages)
 
     def test_a_stamp_or_a_repository_that_is_not_one_is_refused_before_anything_is_asked(self):
         get = api({}, [])
