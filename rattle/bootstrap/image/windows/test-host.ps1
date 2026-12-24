@@ -7,7 +7,7 @@
 #   1. Every function that antt.shims defines is in the DLL's export table, and so is every shim that rattle.imports names. The table
 #      is read from the file. A missing name is an error here and not a failed call, or a failed link, later.
 #   2. The debug directory of the DLL has the hash that link.exe writes under /Brepro. antt's cache tells one build of the DLL from
-#      another by it. Without it `rattle verdict` refuses the files of its own steps. The hash has to have the form that repro_hash_of reads (antt-elab's
+#      another by it. Without it no step of a proof takes what the one before it wrote. The hash has to have the form that repro_hash_of reads (antt-elab's
 #      artifact.rs).
 #   3. The DLL loads, its C runtime starts, and three of its functions can be called: a Path is made, a name is pushed on it, and a
 #      universe term is made. Each answer has to be a pointer. That uses the DLL's allocator and the facade's types.

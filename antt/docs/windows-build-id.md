@@ -30,7 +30,7 @@ The last column is from links in fresh folders. Program one gave the same hash i
 |---|---|---|
 | `cargo build` in this workspace | The id is a hash of the file | Yes |
 | antt in a DLL (`rattle_host.dll`, whose `.cargo/config.toml` passes `/Brepro`) | The id is the hash of the DLL, then that of the program | Yes |
-| The program or the DLL linked without `/Brepro` (test programs, other build systems) | No id. `antt` runs without the cache; `rattle verdict`, whose steps are separate processes, refuses the files of the step before | Yes |
+| The program or the DLL linked without `/Brepro` (test programs, other build systems) | No id. `antt` runs without the cache. A proof with Rattle stops: its steps are separate processes, and each refuses what the one before it wrote | Yes |
 | A linker that leaves the entry empty, as the format allows | The same | Yes |
 | Signing afterward | The hash stays; code and data are unchanged | Yes |
 | Patching the file without changing the hash | Two executables that differ share a key | **No**, for the reason that [macos-build-id.md](macos-build-id.md#linker-flags-and-later-edits) gives |
