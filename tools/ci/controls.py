@@ -1175,6 +1175,9 @@ CONTROLS = [
     # --- the launcher makes everything below it ignore Ctrl+C, as a null handler does
     ("stack/cargo-rattle/windows/launcher.rs", "SetConsoleCtrlHandler(Some(stay), 1);", "SetConsoleCtrlHandler(None, 1);",
      "test_windows_ctrl_c", "test_the_launcher_never_asks_windows_to_ignore_ctrl_c"),
+    # --- every reparse point is a link: a project under OneDrive refuses its own target
+    ("stack/cargo-rattle/cargo-rattle", "stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)", "stat.FILE_ATTRIBUTE_REPARSE_POINT)",
+     "test_reparse_points", "test_a_junction_leads_elsewhere_and_what_onedrive_keeps_does_not"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

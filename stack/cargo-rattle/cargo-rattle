@@ -6265,16 +6265,23 @@ def find_manifest(manifest_path):
 
 
 def is_link(path):
-    """Whether `path` is a link: a symbolic link, or on Windows a junction or any other reparse point."""
+    """Whether `path` is a link: a symbolic link, or on Windows a junction or another entry that leads elsewhere."""
     path = Path(path)
     if path.is_symlink():
         return True
     if os.name == "nt":
         try:
-            return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return _leads_elsewhere(os.lstat(path))
         except OSError:
             return False
     return False
+
+
+def _leads_elsewhere(info):
+    """Whether an entry of Windows with this `lstat` stands for another place, as a junction does: it is a reparse
+    point, and its tag has the bit that says so (IsReparseTagNameSurrogate). The files and folders that OneDrive
+    keeps are reparse points without that bit, and lead nowhere."""
+    return bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)
 
 
 def refuse_links(base, path, instead="name another folder with --target-dir"):
