@@ -38,6 +38,8 @@ cd "$(dirname "$0")"
 #   ui-state: tests::components (6 tests) and, in tests::devtools, a_component_logs_once_to_every_sink_in_order and
 #       the_inspector_shows_the_live_tree_and_the_signals (they pass function items to Scope::child or Tree::render,
 #       and a function item is not Any under Rattle, which Tree asks for with TypeId::of::<F>())
+#   ws: tests::handshake::every_example_of_the_readme_checks_the_origin_before_it_takes_the_socket (it reads the
+#       README, which is outside src/)
 #   bindgen: tests::a_program_calls_c_through_the_written_module (runs rustc)
 #   cbindgen: tests::a_c_program_calls_the_crate_through_the_header (runs rustc)
 #   image: memory_tests (1 test; it has a #[global_allocator], and under Rattle the program that runs the tests sets one)
