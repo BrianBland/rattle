@@ -12,6 +12,7 @@ let text = json::encode(&value); // {"name":"rattle","stars":5}
 |---|---|
 | Accepts exactly RFC 8259: no trailing commas, leading zeros, lone surrogates or text after the value | What we accept, every other JSON reader accepts too |
 | Nesting deeper than 128 is refused | A hostile body cannot overflow the stack |
+| Repeated keys are looked for in an ordered set, never in a hashed one | No choice of keys makes an object take the square of its size |
 | A key written twice is refused | Readers that keep the first and readers that keep the last can't be made to disagree |
 | Object keys keep their written order | `encode(decode(t))` changes only whitespace |
 | A number that is not finite is written as `null` | JSON has no `Infinity` or `NaN`; this matches `JSON.stringify` |

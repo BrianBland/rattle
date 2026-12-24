@@ -414,6 +414,33 @@ fn connections_that_race_for_one_session_never_get_an_empty_one() {
     drop(slow.join());
 }
 
+#[test]
+fn an_app_that_starts_slowly_holds_up_only_its_own_visitor() {
+    let gate = Gate::default();
+    let (starts, waits) = (std::sync::atomic::AtomicUsize::new(0), Arc::clone(&gate));
+    // The second start waits until the test lets it go on.
+    let live = Live::<Counter>::new(move || {
+        if starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+            let mut open = waits.0.lock().unwrap();
+            open[0] = true;
+            waits.1.notify_all();
+            drop(waits.1.wait_timeout_while(open, Duration::from_secs(20), |open| !open[1]).unwrap());
+        }
+        0
+    });
+    let (address, live) = serve(live.limits(Duration::from_secs(60), 2));
+    let mut first = Browser::open(&address, None);
+    first.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let second = thread::spawn(move || Browser::open(&address, None));
+    drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !open[0]).unwrap());
+    let answered = first.click(&ADD).is_some();
+    gate.0.lock().unwrap()[1] = true;
+    gate.1.notify_all();
+    assert_eq!(second.join().unwrap().shown, Counter::view(&0), "the slow start is answered in the end");
+    assert!(answered, "a visitor waited for the start of another one's session");
+    assert_eq!(live.sessions(), 2);
+}
+
 /// Its state asks how many sessions there are when it is dropped.
 struct Asks;
 
