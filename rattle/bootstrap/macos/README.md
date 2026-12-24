@@ -98,6 +98,30 @@ A call that returns an `int` returns it in the low half of `x0` when it is C cod
 assembly sets all of `x0` to -1. `check_int_error` reads only the low half, and `check_posix_error` the whole
 register: use the first for a function of C (`clock_gettime`, `nanosleep`, `fcntl`, `ioctl`).
 
+## Prove whole packages
+
+`prove_packages.py` runs the steps of [`proofs.bzl`](../../bazel/proofs.bzl) for library packages, with the compiler in
+`build/rattle`. The first run also checks the logic.
+
+```sh
+python3 -B "$mac/prove_packages.py" library/core library/std examples/rounding
+```
+
+It ends with a line for each package, the modules that its `BUILD.bazel` lists as `unproved`, and the crates below it
+whose contracts it relied on without proving them. It takes packages with one `rattle_library`, doesn't prove their
+tests, and gives no verdict.
+
+`-j` sets the threads, 4 by default. More threads take more memory. With 4 on an M5, the `theorem` steps of `core` and
+`std` peaked at 5 to 9 GB and took about 3 minutes each. In a Linux VM with 8 GB, 4 threads ran out of memory, and 2
+passed with some swap.
+
+To compare two machines, run it on both from the same commit with `--records`, and `diff` the two files. They have a
+hash for each module that AnTT wrote, without its build id and the seal and digests that follow from it.
+
+```sh
+python3 -B "$mac/prove_packages.py" library/arena --records records.txt
+```
+
 ## Proof boundary
 
 The native build and smoke test use `--unproved`. An AnTT verdict for
