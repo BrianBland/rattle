@@ -266,3 +266,50 @@ fn a_connection_that_another_thread_takes_does_not_block_the_runtime() {
         }
     }
 }
+
+/// `poll(2)` refuses more entries than the process may have files open. The
+/// limit is the whole process's, so the test runs itself again with a low one.
+#[cfg(unix)]
+#[test]
+fn more_waits_than_files_the_process_may_open_do_not_spin() {
+    const NAME: &str = "tests::net::more_waits_than_files_the_process_may_open_do_not_spin";
+    if std::env::var_os("RUNTIME_TEST_FEW_FILES").is_none() {
+        let program = std::env::current_exe().unwrap();
+        let mut shell = std::process::Command::new("sh");
+        shell.args(["-c", "ulimit -n 64 && exec \"$0\" \"$@\""]).arg(program).args([NAME, "--exact", "--nocapture"]);
+        let output = shell.env("RUNTIME_TEST_FEW_FILES", "1").output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = Rc::new(connect(listener.local_addr().unwrap()).await.unwrap());
+        let (peer, _) = listener.accept().await.unwrap();
+        // Fill the socket, so that writes wait too.
+        while timeout(Duration::from_millis(100), stream.write(&[1; 65536])).await.is_ok() {}
+        let mut reads = Vec::new();
+        let mut writes = Vec::new();
+        for _ in 0..50 {
+            let (reader, writer) = (Rc::clone(&stream), Rc::clone(&stream));
+            reads.push(spawn(async move { reader.read(&mut [0; 1]).await.unwrap() }));
+            writes.push(spawn(async move { writer.write(&[2; 1]).await.unwrap() }));
+        }
+        crate::yield_now().await;
+        assert_eq!(net::pending(), 100);
+        let before = crate::executor::polls();
+        crate::sleep(Duration::from_millis(300)).await;
+        let polls = crate::executor::polls() - before;
+        assert!(polls < 10, "{polls} polls while nothing happened");
+        // What a wait is for still counts: bytes wake the reads alone.
+        peer.write_all(&[3; 50]).await.unwrap();
+        for read in reads {
+            assert_eq!(read.await.unwrap(), 1);
+        }
+        // One for each read and a few of this task, but none of the 50 writes.
+        let polls = crate::executor::polls() - before - polls;
+        assert!(polls < 80, "{polls} polls for 50 reads");
+        assert_eq!(net::pending(), 50, "the writes still wait");
+        assert!(writes.iter().all(|write| !write.is_finished()));
+    });
+}

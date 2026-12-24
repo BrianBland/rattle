@@ -319,16 +319,20 @@ struct Join<T> {
     waker: Option<Waker>,
 }
 
-impl<T> Join<T> {
-    fn finish(&mut self, output: Result<T, JoinError>) {
-        if self.finished {
+/// Gives the handle its output and wakes who waits for it, with nothing
+/// borrowed: a waker may ask the handle again before it returns.
+fn finish<T>(join: &RefCell<Join<T>>, output: Result<T, JoinError>) {
+    let waker = {
+        let mut join = join.borrow_mut();
+        if join.finished {
             return;
         }
-        self.finished = true;
-        self.output = Some(output);
-        if let Some(waker) = self.waker.take() {
-            waker.wake();
-        }
+        join.finished = true;
+        join.output = Some(output);
+        join.waker.take()
+    };
+    if let Some(waker) = waker {
+        waker.wake();
     }
 }
 
@@ -387,7 +391,7 @@ impl<F: Future> Future for Task<F> {
             Ok(Poll::Ready(value)) => Ok(value),
             Err(payload) => Err(JoinError::Panicked(message(payload.as_ref()))),
         };
-        self.join.borrow_mut().finish(output);
+        finish(&self.join, output);
         Poll::Ready(())
     }
 }
@@ -397,7 +401,7 @@ impl<F: Future> Drop for Task<F> {
         // Dropped before it ended: aborted, or block_on is returning.
         let finished = self.join.borrow().finished;
         if !finished {
-            self.join.borrow_mut().finish(Err(JoinError::Cancelled));
+            finish(&self.join, Err(JoinError::Cancelled));
         }
     }
 }
