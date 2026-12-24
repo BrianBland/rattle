@@ -25,6 +25,9 @@
 #    for, in ticks, milliseconds and counts);
 #  * `files/positional/pure.rt` (which offsets and lengths Linux refuses, what a vector loop does after a short or failed step)
 #    runs here too, in a program of its own, `std_windows/positional_helpers/`;
+#  * `files/positional.rt` and `files/io.rt` themselves run here in `std_windows/positional_threads/`, over a `kernel32` of
+#    that program's own that gives another thread a turn after each call of Windows: what that thread reads or writes with
+#    the same descriptor is not lost;
 #  * the same for the plain code of `os/windows/env/` (the command line's rules against the C runtime's answers for 54
 #    command lines, the environment block, names, the mask of `sched_getaffinity`), and the table of command lines
 #    is what `windows/args/gen_table.py` writes;
@@ -322,6 +325,24 @@ positional_checks=$(sed -n 's/^positional_helpers: \([0-9]*\) checks passed$/\1/
 positional_last=$(grep -o 'return [0-9]*;' "$here/std_windows/positional_helpers/main.rt" | grep -o '[0-9]*' | sort -n | tail -1)
 [[ -n $positional_checks && $positional_checks == "$positional_last" ]] ||
     { echo "positional_helpers.exe ran '${positional_checks:-no}' checks, the source has $positional_last"; cat positional_helpers.out; exit 1; }
+
+# `pread64` and `pwrite64` themselves, over a `kernel32` of the program's own that gives another thread a turn after each
+# call of Windows. The program counts its checks as the one above does.
+rm -rf positional_threads
+cp -r "$here/std_windows/positional_threads" positional_threads
+mkdir -p positional_threads/os/windows/files/positional
+for module in error consts handle types files/io files/positional files/positional/pure; do
+    cp "$library/std/src/os/windows/$module.rt" "positional_threads/os/windows/$module.rt"
+done
+app linux positional_threads main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output positional_threads.exe app.linux "${objects[@]}"
+chmod +x positional_threads.exe
+status=0
+./positional_threads.exe > positional_threads.out || status=$?
+[[ $status == 0 ]] || { echo "positional_threads.exe exits with $status, the number of the check that failed"; cat positional_threads.out; exit 1; }
+threads_last=$(grep -o 'return [0-9]*;' "$here/std_windows/positional_threads/main.rt" | grep -o '[0-9]*' | sort -n | tail -1)
+grep -qx "positional_threads: $threads_last checks passed" positional_threads.out ||
+    { echo "positional_threads.exe did not run $threads_last checks"; cat positional_threads.out; exit 1; }
 
 # The plain code of `os/windows/env/` runs here as well, with a `kernel32` of the program's own. Its table of command
 # lines is what the generator writes from the C runtime's answers.
