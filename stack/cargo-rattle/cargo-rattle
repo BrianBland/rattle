@@ -1041,9 +1041,10 @@ def _load_dependency(name, entry, base, archives, problems):
             "status": "not-fetched", "local_path": None, "manifest": None}
     if "path" in entry:
         refuse_network_path(entry["path"])
-        folder = (base / str(entry["path"])).resolve()
         info["source"] = {"kind": "path", "path": entry["path"]}
+        folder = base / str(entry["path"])
         try:
+            folder = folder.resolve()
             manifest = _manifest_json(manifest_bytes(folder / MANIFEST).decode("utf-8-sig"))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
