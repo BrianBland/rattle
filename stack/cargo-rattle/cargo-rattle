@@ -222,8 +222,8 @@ def file_url_path(url):
 def is_other_computer(text):
     """Whether `text`, a path or the path of a `file:` address, names a share on another computer on Windows.
     Both kinds of slash count there, so they are made one before the look, and the long form with a question
-    mark and UNC starts with two as well."""
-    return str(text).replace("\\", "/").startswith("//")
+    mark and UNC starts with two as well. Windows takes `\\??\\` for that long form too."""
+    return str(text).replace("\\", "/").startswith(("//", "/??/"))
 
 
 def refuse_network_path(text):
@@ -2876,6 +2876,11 @@ def read_config(folder, home):
                     "address" % (name, path))
             for key in sorted(set(value) - {"index"}):
                 _config_warning(path, "registries.%s.%s" % (name, key))
+            # Your own settings may name a share. Those of a project may not: opening it sends your credentials.
+            if home is None or path.parent.parent != Path(home).resolve():
+                if is_other_computer(index):
+                    die("`registries.%s` of %s has an index on another computer: name it with --index, or in the "
+                        "settings of your home folder, if you trust it" % (name, path))
             if known_index(name) is not None and path != own and index != known_index(name):
                 die("%s points the known index `%s` somewhere else. A project's .rattle/config.toml may "
                     "give an index a new name, but only your own %s may redirect a name that this tool "

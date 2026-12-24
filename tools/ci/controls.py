@@ -758,6 +758,12 @@ CONTROLS = [
      "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
     (".github/scripts/crate_index.py", 'there(home + "/commondir") or (there(home + "/objects")', '(there(home + "/objects")',
      "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
+    # --- the settings of a project name an index on another computer
+    ("stack/cargo-rattle/cargo-rattle", 'startswith(("//", "/??/"))', 'startswith("//")',
+     "test_network_addresses", ("test_the_second_spelling_of_a_device_path_is_another_computer", "test_a_file_address_is_judged_by_the_path_that_windows_makes_of_it",
+                                "test_a_project_cannot_name_an_index_on_another_computer")),
+    ("stack/cargo-rattle/cargo-rattle", "                if is_other_computer(index):", "                if False:",
+     "test_network_addresses", "test_a_project_cannot_name_an_index_on_another_computer"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),
