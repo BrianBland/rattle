@@ -92,6 +92,7 @@ pub const ERROR_HANDLE_EOF: u32 = 0x26;
 pub const ERROR_BROKEN_PIPE: u32 = 0x6D;
 pub const ERROR_INSUFFICIENT_BUFFER: u32 = 0x7A;
 pub const ERROR_MORE_DATA: u32 = 0xEA;
+pub const ERROR_CANT_ACCESS_FILE: u32 = 0x780;
 
 // ---- Winsock (`ws2_32.rt`). A number is the SDK's (`winsock2.h`, `ws2def.h`, `ws2ipdef.h`, `mswsock.h`), and many
 // differ from Linux's: `AF_INET6` is 23 (Linux 10), `SOL_SOCKET` is 0xFFFF (Linux 1), and an option's number is

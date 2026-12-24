@@ -88,3 +88,12 @@ other Err(WouldBlock) Err(WouldBlock)
 wrong 0 position 777
 unlocked Ok(5)
 exit=0
+== socket_file
+before false true
+after true true true
+status 0 false false
+again Err(AddrInUse)
+read-only true
+removed true
+open Err(PermissionDenied)
+exit=0

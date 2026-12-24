@@ -55,6 +55,7 @@ mod control;
 mod copying;
 mod descriptors;
 mod io;
+mod names;
 mod open;
 pub mod positional;
 pub mod pure;
