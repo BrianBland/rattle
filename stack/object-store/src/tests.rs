@@ -799,3 +799,13 @@ fn a_session_token_is_not_put_on_a_plain_http_request_to_another_machine() {
         assert!(presigned(endpoint, true).is_ok(), "{endpoint}");
     }
 }
+
+#[test]
+fn a_run_of_spaces_counts_as_one_and_a_header_given_twice_is_signed_once() {
+    // AWS, "Create a signed API request", step 1: sequential spaces become one, and the values of one name stand on one
+    // line with commas between them, in the order given.
+    let headers = [Header::new("My-Header1", "  a   b   c "), Header::new("host", "example.com"), Header::new("my-header1", "d")];
+    let (canonical, signed) = sigv4::canonical_request_for_test("GET", "/", "", &headers, "hash");
+    assert_eq!(signed, "host;my-header1");
+    assert_eq!(canonical, "GET\n/\n\nhost:example.com\nmy-header1:a b c,d\n\nhost;my-header1\nhash");
+}

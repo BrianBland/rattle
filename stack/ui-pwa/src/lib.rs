@@ -32,7 +32,8 @@ use json::Value;
 pub const WORKER: &str = "sw.js";
 /// The manifest's file name in the site's folder.
 pub const MANIFEST: &str = "manifest.webmanifest";
-/// Every cache the worker makes starts with this, so it deletes no other.
+/// Every cache the worker makes starts with this and the folder it serves
+/// (its scope), so it deletes no other: caches belong to the whole origin.
 pub const CACHE_PREFIX: &str = "ui-pwa-";
 
 /// How the installed app is shown.
@@ -184,7 +185,8 @@ pub fn worker(version: &str, files: &[String], shell: &str) -> String {
     let list = json::encode(&Value::Array(files.iter().map(|f| Value::String(format!("./{f}"))).collect()));
     format!(
         "// Written by ui-pwa. Do not edit: it is written again with each version.\n\
-const CACHE = {cache};\n\
+const OWN = {prefix} + self.registration.scope + \" \";\n\
+const CACHE = OWN + {version};\n\
 const FILES = {list};\n\
 const SHELL = {shell};\n\
 self.addEventListener(\"install\", (event) => {{\n\
@@ -193,7 +195,7 @@ self.addEventListener(\"install\", (event) => {{\n\
 }});\n\
 self.addEventListener(\"activate\", (event) => {{\n\
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys\n\
-    .filter((key) => key.startsWith({prefix}) && key !== CACHE)\n\
+    .filter((key) => key.startsWith(OWN) && key !== CACHE)\n\
     .map((key) => caches.delete(key)))).then(() => self.clients.claim()));\n\
 }});\n\
 self.addEventListener(\"message\", (event) => {{\n\
@@ -214,7 +216,7 @@ self.addEventListener(\"fetch\", (event) => {{\n\
     }}\n\
   }}));\n\
 }});\n",
-        cache = quoted(&format!("{CACHE_PREFIX}{version}")),
+        version = quoted(version),
         shell = quoted(&format!("./{shell}")),
         prefix = quoted(CACHE_PREFIX),
     )
