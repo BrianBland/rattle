@@ -418,6 +418,24 @@ class Shards(unittest.TestCase):
         self.assertEqual(B.weight("//library/std:t", "tests", t), 10.0)
         self.assertEqual(B.weight("//librarian:t", "tests", t), B.DEFAULT_SECONDS["tests"])
 
+    def test_the_time_of_a_target_itself_wins_over_its_package(self):
+        t = {"defaults": {"tests": 5.0}, "packages": {"tests/prover": 50.0}, "targets": {"tests/prover:slow_test": 700.0}}
+        self.assertEqual(B.weight("//tests/prover:slow_test", "tests", t), 700.0)
+        self.assertEqual(B.weight("@rattle//tests/prover:slow_test", "tests", t), 700.0)
+        self.assertEqual(B.weight("//tests/prover:slow_test_too", "tests", t), 50.0)
+        self.assertEqual(B.weight("//tests/other:slow_test", "tests", t), 5.0)
+
+    def test_the_slowest_tests_never_meet_in_one_shard(self):
+        # Pull request 424: four of the slowest tests had the weight of any other and met in one shard, which took over two hours.
+        t = B.load_timings()
+        slowest = sorted(t["targets"], key=lambda k: -t["targets"][k])[:8]
+        items = [("rattle", "//" + l) for l in t["targets"]] + self.labels(4500)
+        out, left = B.shard(items, "tests", t, budget=2700, cap=16)
+        self.assertEqual(left, [])
+        for s in out:
+            self.assertLessEqual(len([l for l in slowest if "//" + l in s["labels"]]), 1)
+        self.assertLessEqual(max(s["seconds"] for s in out), 2700 * 4 / 3)
+
     def test_a_workspace_never_shares_a_shard_with_another(self):
         items = self.labels(3) + self.labels(3, "stack/http")
         out, _ = B.shard(items, "proofs", {}, budget=10**6)
@@ -466,6 +484,9 @@ class Timings(unittest.TestCase):
         for prefix, sec in t["packages"].items():
             self.assertFalse(prefix.startswith("/") or prefix.startswith("//"), prefix)
             self.assertGreater(sec, 0, prefix)
+        for label, sec in t["targets"].items():
+            self.assertRegex(label, r"^[a-z][^:]*:[^:/]+(/[^:/]+)*$")
+            self.assertGreater(sec, t["defaults"]["tests"], label)
 
 
 class Run(unittest.TestCase):
