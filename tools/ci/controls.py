@@ -16,12 +16,14 @@ fails this script. Each bug is a plausible regression of the kind a hurried chan
 A gate that passes a skipped job, a plan that forgets a dependent crate, a workflow that
 loses its `!failure()`: each is here, because a check that nobody tested can go blind.
 """
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CI = "tools/ci/"
@@ -846,7 +848,7 @@ CONTROLS = [
     ('stack/cargo-rattle/cargo-rattle', '        if self.proc is not None:\n            _kill_tree(self.proc)\n        if self.thread is not None:', '        if self.thread is not None:',
      'test_check_watch', 'test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children'),
     ('stack/cargo-rattle/cargo-rattle', 'text = p("warn", "proof  NOT PROVED")', 'text = p("warn", "proof  PROVED")',
-     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_first_screen_says_check_and_never_says_proved', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
     ('stack/cargo-rattle/cargo-rattle', 'if contract and self.proved_hashes.get(n, (None,))[0] != h)', 'if self.proved_hashes.get(n, (None,))[0] != h)',
      'test_check_watch', 'test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not'),
     ('stack/cargo-rattle/cargo-rattle', '    for package in project.packages:\n        files.append(Path(package.folder) / MANIFEST)\n    files.append(Path(project.folder) / MANIFEST)\n', '',
@@ -1444,22 +1446,23 @@ def main(argv):
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = not_run = 0
-    for control in controls:
-        rel, _, _, module, test = control
-        fails, errors, skipped = run(control)
-        want = set(test) if isinstance(test, tuple) else {test}
-        if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
-            fails, errors = fails | errors, set()  # a test that raises is a test that notices
-        state, why = verdict(want, fails, errors, skipped, sys.platform)
-        if state == "caught":
-            print(f"caught  {module}.{names(test)}")
-            continue
-        if state == "skipped":
-            not_run += 1
-            print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
-            continue
-        bad += 1
-        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    # Each control runs in a copy of its own; the report keeps the order of the list.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for control, (fails, errors, skipped) in zip(controls, pool.map(run, controls)):
+            rel, _, _, module, test = control
+            want = set(test) if isinstance(test, tuple) else {test}
+            if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
+                fails, errors = fails | errors, set()  # a test that raises is a test that notices
+            state, why = verdict(want, fails, errors, skipped, sys.platform)
+            if state == "caught":
+                print(f"caught  {module}.{names(test)}")
+                continue
+            if state == "skipped":
+                not_run += 1
+                print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
+                continue
+            bad += 1
+            print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
     print(f"ci-controls: {len(controls) - bad - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if bad else 0
 
