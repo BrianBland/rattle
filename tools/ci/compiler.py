@@ -205,6 +205,7 @@ STAMP = re.compile(r"^[0-9a-f]{64}$")
 REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 KEY = re.compile(r"^rattle-compiler-[0-9a-f]{64}-([0-9a-f]{64})$")
 PUBLISHER = ".github/workflows/compiler.yml"
+PAGES = 20
 
 
 def api_get(url, token):
@@ -225,15 +226,24 @@ def stamp_of_key(key):
     return m.group(1)
 
 
+def named(name, repo, token, get, enough):
+    """The artifacts of `repo` with this name, newest first. Anyone's pull request can upload some under any name, and a page holds
+    100: so the next page is read too, until a page isn't full, `enough()` says so at the end of one, or PAGES were read."""
+    for page in range(1, PAGES + 1):
+        found = get(f"{API}/repos/{repo}/actions/artifacts?name={name}&per_page=100&page={page}", token).get("artifacts", [])
+        yield from found
+        if len(found) < 100 or enough():
+            return
+
+
 def main_sums(stamp, repo, token, get=api_get):
     """The sha256 sums of the compilers that main published for the trees with this stamp: the artifacts `main-compiler-STAMP` of
     runs that are a successful push to the default branch of `repo` itself, in the workflow that publishes, and the sums that the same
     runs name in `main-compiler-sha-STAMP-SUM`. Nothing that a pull request, a fork or another workflow uploads is looked at."""
     if not STAMP.match(stamp) or not REPO.match(repo):
         raise ValueError("a stamp is 64 hexadecimal digits and a repository is OWNER/NAME")
-    found = get(f"{API}/repos/{repo}/actions/artifacts?name=main-compiler-{stamp}&per_page=100", token)
     sums, seen = set(), set()
-    for artifact in found.get("artifacts", []):
+    for artifact in named(f"main-compiler-{stamp}", repo, token, get, lambda: sums):
         run = artifact.get("workflow_run") or {}
         if artifact.get("expired") or run.get("head_branch") != "main" or run.get("head_repository_id") != run.get("repository_id"):
             continue
