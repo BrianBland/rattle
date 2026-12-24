@@ -845,6 +845,12 @@ mod tests_macos {
 
     fn here() {}
 
+    /// The address of a function in a library. It is never called: only its address is looked up.
+    fn in_libc() -> fn() {
+        // SAFETY: both are pointers to functions.
+        unsafe { std::mem::transmute::<unsafe extern "C" fn() -> libc::pid_t, fn()>(libc::getpid) }
+    }
+
     /// The code of a test is in the program itself: one image, and no second one.
     #[test]
     fn a_function_of_the_program_gives_the_programs_commands_alone() {
@@ -856,11 +862,7 @@ mod tests_macos {
     /// A function in a dynamic library gives the commands of that library, and the program's beside them.
     #[test]
     fn a_function_of_a_library_gives_the_librarys_commands_and_the_programs() {
-        // SAFETY: both are pointers to functions. This one is never called: only its address is looked up.
-        let in_libc = unsafe {
-            std::mem::transmute::<unsafe extern "C" fn() -> libc::pid_t, fn()>(libc::getpid)
-        };
-        let (library, program) = own_load_commands(in_libc).expect("both headers");
+        let (library, program) = own_load_commands(in_libc()).expect("both headers");
         let (alone, _) = own_load_commands(here).expect("the program's header");
         assert!(!library.is_empty());
         assert_ne!(library, alone);
@@ -875,6 +877,8 @@ mod tests_macos {
         const INSERT: &str = "DYLD_INSERT_LIBRARIES";
         if std::env::var_os(INSERT).is_some() {
             assert_eq!(own_load_commands(here), None);
+            // nor for code in a library: the inserted one is not taken for the main program
+            assert_eq!(own_load_commands(in_libc()), None);
             return;
         }
         let run = std::process::Command::new(std::env::current_exe().unwrap())
