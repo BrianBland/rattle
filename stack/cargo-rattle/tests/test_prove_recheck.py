@@ -41,9 +41,9 @@ def replayed(recipe):
         root = "library/%s/src/lib.rt" % name
         deps = LIB_DEPS[name]
         ifaces = [w for d in deps for w in ("--interface", result(d, "rti"))]
-        below = [w for d in done for w in ("--contracts", result(d, "contracts"))]
+        below = [w for d in deps for w in ("--contracts", result(d, "contracts"))]
         logic_words = ["--logic-hashes", BIN + "bazel/logic.hashes", "--logic", "std=antt/lib/src",
-                       "--checked-logic", CHECKED]
+                       "--logic", "native=antt/lib/native/src", "--checked-logic", CHECKED]
 
         def step(kind, args, exts):
             steps.append({"label": "//library/%s:%s" % (name, name), "mnemonic": "Rattle" + kind.title(),
@@ -57,8 +57,8 @@ def replayed(recipe):
              + ["--antt", "Lib.antt=library/%s/specs/Lib.antt" % name, "--untracked", root],
              ["contracts", "contracts.below", "contracts.layouts", "contracts.records"])
         step("theorem", ["--output", result(name, "theorem"), "--max-type-depth", "2"] + logic_words + ifaces + below
-             + ["--contracts", result(name, "contracts"), "--unproved-module", "mem-unproved", "--sliced",
-                "--then-typing", "--untracked", root], ["theorem"])
+             + ["--contracts", result(name, "contracts")] + (["--unproved-module", "mem-unproved"] if name == "core" else [])
+             + ["--sliced", "--then-typing", "--untracked", root], ["theorem"])
         step("typing", ["--output", result(name, "typing")] + logic_words + below + [result(name, "theorem"), "--sliced"],
              ["typing"])
         done.append(name)
@@ -152,6 +152,79 @@ class Recheck(ProveBase):
             "a write into the texts": also_writes("core", "theorem", "library/core/src/new.rt"),
             "contracts used before they are made": late,
             "a step under another name": renamed,
+        }
+        for what, change in changes.items():
+            with self.subTest(what):
+                recipe = json.loads(json.dumps(self.recipe))
+                change(recipe)
+                status, _, err = self.recheck(recipe)
+                self.assertNotEqual(status, 0, err)
+                self.assertIn("the recipe of the proof kit", err)
+                self.assertNotIn("Proved", err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.exec.calls, [])
+
+    def test_a_recipe_with_other_options_than_the_rules_give_is_refused_before_any_step(self):
+        """Each of these has every step, from the kit's texts and the results of earlier steps, as the check of the
+        results sees it, and still proves less than the rules do (or another crate's text)."""
+        def args(r, crate, kind):
+            return self.step(r, crate, kind)["args"]
+
+        def drop(crate, kind, word):
+            def change(r):
+                a = args(r, crate, kind)
+                del a[a.index(word):a.index(word) + 2]
+            return change
+
+        def set_to(crate, kind, word, value):
+            def change(r):
+                a = args(r, crate, kind)
+                a[a.index(word) + 1] = value
+            return change
+
+        def swap(crate, kind, old, new):
+            def change(r):
+                a = args(r, crate, kind)
+                a[a.index(old)] = new
+            return change
+
+        def more(crate, kind, *words):
+            return lambda r: args(r, crate, kind).extend(words)
+
+        def extra_interface(r):
+            step = json.loads(json.dumps(self.step(r, "core", "interface")))
+            other = BIN + "library/core/other"
+            step["args"] = [other + ".rti" if w == result("core", "rti") else other + ".rtc" if w == result("core", "rtc")
+                            else w for w in step["args"]]
+            step["writes"] = [other + ".rti", other + ".rtc"]
+            r.insert(r.index(self.step(r, "core", "interface")) + 1, step)
+            swap("os", "theorem", result("core", "rti"), other + ".rti")(r)
+
+        def tests_flag(r):
+            self.step(r, "core", "theorem")["label"] = "//library/core:core.tests"
+
+        changes = {
+            "an unproved module that no BUILD.bazel names": set_to("core", "theorem", "--unproved-module", "core"),
+            "another crate's unproved module": set_to("core", "theorem", "--unproved-module", "error-unproved"),
+            "an unproved module of a crate that has none": more("os", "theorem", "--unproved-module", "mem-unproved"),
+            "a type depth that is no number": set_to("core", "theorem", "--max-type-depth", "-1"),
+            "another type depth than the other steps": more("core", "contracts", "--max-type-depth", "1"),
+            "no contracts of its own in the theorem": drop("core", "theorem", "--contracts"),
+            "its own contracts in the typing": more("std", "typing", "--contracts", result("std", "contracts")),
+            "no logic hashes": drop("core", "theorem", "--logic-hashes"),
+            "no logic": drop("core", "theorem", "--logic"),
+            "no checked logic": drop("os", "contracts", "--checked-logic"),
+            "no interface in the bodies": drop("std", "bodies", "--interface"),
+            "no contracts of a dependency in the typing": drop("std", "typing", "--contracts"),
+            "no contracts of a dependency in the contracts": drop("std", "contracts", "--contracts"),
+            "the interface of another crate": swap("std", "theorem", result("core", "rti"), result("os", "rti")),
+            "the contracts of another crate": swap("std", "theorem", result("core", "contracts"), result("os", "contracts")),
+            "the text of another crate": swap("std", "theorem", "library/std/src/lib.rt", "library/core/src/lib.rt"),
+            "the specs of another crate": swap("core", "contracts", "Lib.antt=library/core/specs/Lib.antt", "Lib.antt=library/os/specs/Lib.antt"),
+            "a logic text that the logic steps do not check": more("core", "theorem", "--logic", "evil=library/core/src"),
+            "an interface that a result of another step replaces": extra_interface,
+            "a label that says tests, and no --tests": tests_flag,
+            "a crate that is not of the library": more("core", "theorem", "--crate-name", "zz"),
         }
         for what, change in changes.items():
             with self.subTest(what):

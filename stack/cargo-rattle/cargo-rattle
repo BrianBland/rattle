@@ -8988,6 +8988,12 @@ _RECIPE_WRITES = ("--output", "--codegen-output", "--export-output")
 _RECIPE_TEXTS = ("--antt", "--spec", "--logic")
 _RECIPE_VALUES = ("--crate-name", "--library-crates", "--threads", "--unproved-module", "--search-depth")
 _RECIPE_FLAGS = ("--tests", "--sliced", "--then-typing", "--untracked")
+# The modules that a crate of the library leaves out of its proof, as its BUILD.bazel names them (`unproved`).
+_RECIPE_UNPROVED = {"core": ("any-outline-unproved", "mem-unproved", "object-unproved", "slice-disjoint-unproved"),
+                    "alloc": ("alloc-unproved", "object-unproved", "vec-unproved"),
+                    "std": ("error-unproved", "object-unproved", "os-unproved", "process-child", "process-launch",
+                            "process-spawn", "rc-object-counts-unproved", "string-unproved",
+                            "sync-arc-object-counts-unproved")}
 
 
 class Kit:
@@ -9135,11 +9141,91 @@ class Kit:
         """A recipe whose steps make every result of the library again, each from the kit's texts and the results
         of earlier steps. Without this, `--recheck` would say so of a result that the recipe left out or copied."""
         try:
-            problem = self._replay_problem()
+            problem = self._replay_problem() or self._shape_problem()
         except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
             problem = "is not one that this cargo-rattle reads (%s)" % e
         if problem:
             die("the recipe of the proof kit %s, so it does not check the library again" % problem)
+
+    def _shape_problem(self):
+        """What is wrong with the options of the steps, or None. Each step is for the crate that its label names,
+        reads that crate's text, the interfaces and contracts of that crate's dependencies and the logic that the
+        logic steps check, and leaves out of its proof only what the crate's BUILD.bazel leaves out."""
+        bin_dir = _PROVE_BIN + "/library/"
+
+        def options(args, name):
+            return [args[i + 1] for i in range(1, len(args) - 1) if args[i] == name]
+
+        def positional(args):
+            words, at = [], 1
+            while at < len(args):
+                if args[at] in _RECIPE_FLAGS:
+                    at += 1
+                elif args[at].startswith("-"):
+                    at += 2
+                else:
+                    words.append(args[at])
+                    at += 1
+            return words
+
+        def crate_of(step):
+            name, _, tests = step["label"].rpartition(":")[2].partition(".")
+            return name, tests
+
+        logics = [sorted(options(s["args"], "--logic")) for s in self.recipe if s["args"][0] == "logic"]
+        deps = {}  # (crate, "tests" or ""): the interfaces that its steps read
+        for step in self.recipe:
+            if step["args"][0] in ("interface", "bodies", "contracts", "theorem"):
+                deps.setdefault(crate_of(step), []).append(sorted(options(step["args"], "--interface")))
+        depths = {}
+        for step in self.recipe:
+            args, kind = step["args"], step["args"][0]
+            if kind == "logic":
+                continue
+            here = "has a step (%.200r) that " % step["label"]
+            name, tests = crate_of(step)
+            if tests not in ("", "tests") or options(args, "--crate-name") != [name] or name not in self.library \
+                    or ("--tests" in args) != (tests == "tests"):
+                return here + "is not for the crate that its label and its --crate-name name"
+            root = _PROVE_BIN + "/library/%s/%s.theorem" % (name, name) if kind == "typing" \
+                else "library/%s/src/lib.rt" % name
+            if positional(args) != [root]:
+                return here + "reads another text than its crate's"
+            for word in ("--antt", "--spec"):
+                for value in options(args, word):
+                    if not value.partition("=")[2].startswith("library/%s/" % name):
+                        return here + "reads %.200r, which is not a text of its crate" % value
+            if kind in ("contracts", "theorem", "typing") and (len(options(args, "--checked-logic")) != 1 or len(options(args, "--logic-hashes")) != 1
+                                        or sorted(options(args, "--logic")) not in logics):
+                return here + "does not read the logic that the logic steps check"
+            if not set(options(args, "--unproved-module")) <= set(_RECIPE_UNPROVED.get(name, ())):
+                return here + "leaves out of its proof a module that its crate does not"
+            for word in ("--max-type-depth", "--threads", "--search-depth"):
+                for value in options(args, word):
+                    if not (value.isascii() and value.isdigit()):
+                        return here + "has %s %.40r, which is not a number" % (word, value)
+            for value in options(args, "--max-type-depth"):
+                if depths.setdefault(name, value) != value:
+                    return here + "has another type depth than the other steps of its crate"
+            for interfaces in deps.get((name, tests), ()):
+                if interfaces != deps[(name, tests)][0]:
+                    return here + "reads other interfaces than the other steps of its crate"
+            for path in options(args, "--interface") + options(args, "--codegen-interface"):
+                if not path.startswith(bin_dir) or path[len(bin_dir):].split("/")[0] not in self.library:
+                    return here + "reads an interface that is not a library crate's"
+            if not {Path(w).stem for w in options(args, "--codegen-interface")} \
+                    <= {Path(w).stem for w in options(args, "--interface")}:
+                return here + "reads codegen interfaces of other crates than its interfaces"
+            if kind in ("contracts", "theorem", "typing"):
+                own = bin_dir + "%s/%s%s.contracts" % (name, name, ".tests" if tests else "")
+                got = options(args, "--contracts")
+                rest = [w for w in got if w != own]
+                below = [w[:-4] + ".contracts" for w in deps[(name, tests)][0]] if (name, tests) in deps else None
+                owned = (1,) if kind == "theorem" and not tests else (0, 1) if kind == "theorem" else (0,)
+                if below is None or sorted(rest) != sorted(below) or len(set(rest)) != len(rest) \
+                        or got.count(own) not in owned:
+                    return here + "reads other contracts than its own and those of its crate's dependencies"
+        return None
 
     def _replay_problem(self):
         """What is wrong with the recipe, or None."""
