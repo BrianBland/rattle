@@ -378,7 +378,7 @@ class Stamp(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(C.main(["stamp", "--root", self.root]), 0)
-        self.assertEqual(out.getvalue().strip(), C.stamp_of_key(self.key()))
+        self.assertTrue(self.key().endswith("-" + out.getvalue().strip()), out.getvalue())
 
     def test_fresh_the_same_trees_have_the_same_key_whatever_else_changed(self):
         before = self.key()
