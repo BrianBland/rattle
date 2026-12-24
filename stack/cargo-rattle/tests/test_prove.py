@@ -430,6 +430,15 @@ class Refusals(ProveBase):
         write(self.kit / "source/antt/lib/src/Extra.antt", "-- planted\n")
         self.prove_refused(self.lib(), "does not list")
 
+    def test_a_compiler_of_the_same_size_and_time_but_other_bytes_is_refused(self):
+        exe = self.compiler / cargo_rattle.compiler_names()[0]
+        was = exe.stat()
+        text = exe.read_bytes()
+        exe.write_bytes(bytes(reversed(text)) if text != bytes(reversed(text)) else b"x" * len(text))
+        os.utime(exe, ns=(was.st_atime_ns, was.st_mtime_ns))
+        self.assertEqual((exe.stat().st_size, exe.stat().st_mtime_ns), (was.st_size, was.st_mtime_ns))
+        self.prove_refused(self.lib(), "for another compiler")
+
     def test_a_kit_of_another_compiler_is_refused(self):
         (self.compiler / cargo_rattle.compiler_names()[0]).write_bytes(b"another compiler")
         self.prove_refused(self.lib(), "for another compiler")

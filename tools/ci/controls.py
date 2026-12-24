@@ -1471,6 +1471,19 @@ CONTROLS = [
      "test_prove_neighbors test_prove", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_library_sees_alloc_and_a_program_does_not_name_it", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build", "test_a_program_gets_them_in_both_of_its_theorems_and_in_its_bodies", "test_a_program_sees_core_and_std_and_what_it_names", "test_the_theorems_and_the_contracts_get_the_codegen_interfaces_of_the_kit_and_of_the_package", "test_the_two_give_the_same_crates_for_every_kind_and_for_deps_that_name_none_some_or_all_of_them")),
     ("stack/cargo-rattle/cargo-rattle", '        first = ["core"] + [c for c in reversed(self.kit.library) if c in usual and c != "core"]', '        first = ["core"] + [c for c in self.kit.library if c in usual and c != "core"]',
      "test_prove_neighbors test_prove", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_crate_that_names_another_gets_its_contracts_and_comes_after_it", "test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_library_runs_the_steps_of_the_rules_in_order", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build", "test_the_theorems_and_the_contracts_get_the_codegen_interfaces_of_the_kit_and_of_the_package")),
+    # --- the key of a build holds what the compiler is (its sums and its version line), not only its path, size and time
+    ("stack/cargo-rattle/cargo-rattle", '        parts.append("version %s" % facts["version"])\n', '        pass\n',
+     'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again',)),
+    ("stack/cargo-rattle/cargo-rattle", '        parts.append("sha256 %s %s" % (facts["exe"], facts["std"]))\n', '        parts.append("sha256 %s %s" % ("", facts["std"]))\n',
+     'test_compiler_identity', ('test_a_compiler_of_the_same_path_size_and_time_but_other_bytes_builds_again',)),
+    ("stack/cargo-rattle/cargo-rattle", '        parts.append("sha256 %s %s" % (facts["exe"], facts["std"]))\n', '        parts.append("sha256 %s %s" % (facts["exe"], ""))\n',
+     'test_compiler_identity', ('test_a_library_of_the_same_path_size_and_time_but_other_bytes_builds_again',)),
+    ("stack/cargo-rattle/cargo-rattle", '        if key[3] == 0 or max(key[1:3]) >= time.time_ns() - _COMPILER_FACTS_AGE_NS:\n', '        if key[3] == 0:\n',
+     'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again', 'test_a_young_compiler_is_not_kept')),
+    ("stack/cargo-rattle/cargo-rattle", 'and data["keys"] == keys\n', 'and True\n',
+     'test_compiler_identity', ('test_the_sums_are_kept_for_an_old_compiler_and_read_anew_when_it_changes',)),
+    ("stack/cargo-rattle/cargo-rattle", '    facts = {"version": _compiler_version(exe)}\n', '    facts = {"version": ""}\n',
+     'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again',)),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]

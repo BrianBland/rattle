@@ -5981,16 +5981,120 @@ class Compiler:
         """The standard library's crates that this package has, in the order of the package."""
         return [lib for lib in _DOC_LIBRARIES if (self.std / (lib + ".rti")).is_file()]
 
-    def identity(self):
-        """What makes a build out of date when it changes: the compiler and its library."""
+    def identity(self, project=None):
+        """What makes a build out of date when it changes: the compiler and its library. What they are (the
+        version line that the compiler prints of itself, and the SHA-256 of `rattle` and of `std.rti`), and the
+        path, size and time as before. PROJECT only keeps the memory of the sums out of the project."""
+        rti = self.std / "std.rti"
+        facts = _compiler_facts(self.exe, rti, project)
         parts = []
-        for file in (self.exe, self.std / "std.rti"):
+        for file in (self.exe, rti):
             try:
                 info = file.stat()
                 parts.append("%s %d %d" % (file, info.st_size, info.st_mtime_ns))
             except OSError:
                 parts.append(str(file))
+        parts.append("version %s" % facts["version"])
+        parts.append("sha256 %s %s" % (facts["exe"], facts["std"]))
         return "\n".join(parts)
+
+
+# What the compiler is, by what it holds. Path, size and time say nothing between two builds of a package that
+# is reproducible (its files have fixed times) and that is unpacked to the same path with the same size. So the
+# key of a build holds the sum of `rattle` and of `std/std.rti` and the line of `rattle --version` (the
+# version and the commit, which the compiler knows from its own build: that line belongs to the program that
+# prints it, as a file beside it, BUILD-INFO.md, may not). Hashing a compiler takes a while, so the sums are
+# kept in the user's folder by what the file system says of the two files (as for the proof kit, see
+# `_KitSeal`): size, modification time, change time, inode and device. A file that is young is never kept,
+# nor remembered in this process: a write in the same tick could leave all of them as they were.
+
+COMPILER_FACTS_FORMAT = 1
+COMPILER_FACTS_LEAF = "compiler-facts"
+_COMPILER_FACTS_TEXT = 1 << 14
+_COMPILER_FACTS_AGE_NS = 3 * 10**9
+_compiler_facts_memory = {}
+
+
+def _facts_keys(exe, rti):
+    """([stat key of each file or None], whether both are old and have inodes)."""
+    keys, old = [], True
+    for file in (exe, rti):
+        try:
+            key = _stat_key(os.stat(file))
+        except OSError:
+            keys.append(None)
+            old = False
+            continue
+        keys.append(list(key))
+        if key[3] == 0 or max(key[1:3]) >= time.time_ns() - _COMPILER_FACTS_AGE_NS:
+            old = False
+    return keys, old
+
+
+def _compiler_version(exe):
+    """The first line of `EXE --version`, or "" (a program that is not a compiler, or does not answer)."""
+    try:
+        done = subprocess.run([str(exe), "--version"], capture_output=True, stdin=subprocess.DEVNULL,
+                              timeout=20)
+        line = done.stdout.decode("utf-8", "replace").strip().splitlines()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return line[0][:300] if done.returncode == 0 and line else ""
+
+
+def _compiler_facts(exe, rti, project=None):
+    """{"version", "exe", "std"} of the compiler EXE and its library file RTI: see above."""
+    keys, old = _facts_keys(exe, rti)
+    memory_key = (str(exe), str(rti), json.dumps(keys))
+    if old and memory_key in _compiler_facts_memory:
+        return _compiler_facts_memory[memory_key]
+    file = None
+    if old and not os.environ.get("CARGO_RATTLE_FACTS") == "0":
+        where, _ = _record_folder(project if project is not None else types.SimpleNamespace(folder=os.sep + "-"),
+                                  leaf=COMPILER_FACTS_LEAF)
+        if where is not None:
+            file = where / (hashlib.sha256(("%s\0%s" % (exe, rti)).encode("utf-8", "surrogateescape"))
+                            .hexdigest()[:40] + ".json")
+            try:
+                if not _own_folder_problem(file, "the sums of the compiler", "file"):
+                    text = read_regular(file, _COMPILER_FACTS_TEXT)
+                    data = json.loads(text.decode("utf-8")) if text is not None else None
+                    if (type(data) is dict and data["format"] == COMPILER_FACTS_FORMAT and data["keys"] == keys
+                            and all(type(data["facts"][k]) is str for k in ("version", "exe", "std"))):
+                        _compiler_facts_memory[memory_key] = data["facts"]
+                        return data["facts"]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError, RecursionError):
+                pass
+    facts = {"version": _compiler_version(exe)}
+    for name, path in (("exe", exe), ("std", rti)):
+        try:
+            facts[name] = _hash_file(path)
+        except OSError:
+            facts[name] = ""
+    if old and _facts_keys(exe, rti)[0] == keys:
+        _compiler_facts_memory[memory_key] = facts
+        if file is None:
+            where, _ = _record_folder(project if project is not None else types.SimpleNamespace(folder=os.sep + "-"),
+                                      make=True, leaf=COMPILER_FACTS_LEAF)
+            if where is not None and not os.environ.get("CARGO_RATTLE_FACTS") == "0":
+                file = where / (hashlib.sha256(("%s\0%s" % (exe, rti)).encode("utf-8", "surrogateescape"))
+                                .hexdigest()[:40] + ".json")
+        if file is not None:
+            tmp = Path("%s.tmp-%d" % (file, os.getpid()))
+            try:
+                if os.path.lexists(tmp):
+                    tmp.unlink()
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"format": COMPILER_FACTS_FORMAT, "keys": keys, "facts": facts},
+                                       sort_keys=True))
+                os.replace(tmp, file)
+            except OSError:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+    return facts
 
 
 def _compiler_in(folder):
@@ -7126,7 +7230,7 @@ class Build:
 
     def key(self, order, extra):
         h = hashlib.sha256()
-        for part in (self.compiler.identity(), self.profile, source_digest(self.project, order),
+        for part in (self.compiler.identity(self.project), self.profile, source_digest(self.project, order),
                      json.dumps(self.project.feature_flags(order)), json.dumps(extra)):
             h.update(part.encode("utf-8") + b"\0")
         return h.hexdigest()
