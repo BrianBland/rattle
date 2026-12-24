@@ -35,7 +35,8 @@ foreach ($test in @(@('command', 'src\main.rs', 'expected.txt'), @('lists', 'lis
     for ($i = 0; $i -lt $total; $i++) {
         $a = if ($i -lt $want.Length) { $want[$i] } else { '<missing>' }
         $b = if ($i -lt $got.Length) { $got[$i] } else { '<missing>' }
-        if ($a -ceq $b) { $same++ } else { "line $($i + 1)`n  rust: $a`n  ours: $b" }
+        # (`-ceq` leaves out U+FFFD and zero characters, so `x` and U+FFFD would be `x`)
+        if ([string]::Equals($a, $b, 'Ordinal')) { $same++ } else { "line $($i + 1)`n  rust: $a`n  ours: $b" }
     }
     if ($run.ExitCode -ne 0) { "exit code $($run.ExitCode); standard error:"; Get-Content "$work\$name.err" | Select-Object -First 5 }
     "${name}: $same of $total lines as Rust prints them"
