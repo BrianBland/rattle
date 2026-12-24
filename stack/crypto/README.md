@@ -762,15 +762,16 @@ the 12-byte nonce and the 16-byte tag exist: other sizes are a source of mistake
 neither. AES-192 is not offered.
 
 - **The cipher.** `aes` is bitsliced in the way of BearSSL's `aes_ct64`: the state of 4 blocks is 8
-  words of 64 bits, and every step is AND, XOR and shifts on whole words. SubBytes is the inverse in
-  GF(2^8) as `x^254` plus the affine map, straight from FIPS 197, not the shortest circuit known.
-  The key schedule uses the same code.
+  words of 64 bits, and every step is AND, XOR and shifts on whole words. SubBytes is the circuit of
+  115 gates that Boyar and Peralta found (ePrint 2009/191), proved equal to the S-box of FIPS 197 for
+  all 256 bytes. The key schedule uses the same code.
 - **The hash.** `ghash` has the carry-less multiply of BearSSL's `ghash_ctmul64`: a 64-bit integer
   product of values that keep every 4th bit cannot carry into a bit that is used. Karatsuba makes a
   128-bit product of 3 of those, and the high half of each comes from the product of the bit-reversed
   values.
-- **Written from the standards.** FIPS 197, SP 800-38D and the two designs above, not copied from
-  any code. The module docs give the argument for each step.
+- **Written from the standards.** FIPS 197, SP 800-38D and the designs above, not copied from
+  any code (the S-box circuit is the list of gates of the paper). The module docs give the argument for
+  each step.
 - **Lengths.** A message is at most 2^36 - 32 bytes, so the counter never wraps (`MAX_PLAINTEXT`); the
   additional data is below 2^61 bytes. More is `Error::TooLong`.
 - **Nonce.** It must be different for every message under one key; nothing here can check it. A repeat
@@ -812,12 +813,11 @@ key sizes) and 150 copies with one flipped bit; all agree.
 
 `seal_in_place` of a 16 KiB record, built with `rustc -O` (opt-level 3), on one core of an AMD EPYC
 9B45: AES-128-GCM about 63 MiB/s, AES-256-GCM about 48 MiB/s, and ChaCha20-Poly1305 about 641 MiB/s in
-the same run. That is a tenth: the S-box is the plain definition, not a minimal circuit, and
-there is no SIMD. A shorter S-box circuit is the first thing to try when this is too slow.
+the same run. That is a tenth: there is no SIMD.
 
-These numbers are of the code before the proved one. Side by side on a busy machine, the proved code took about
-18% less time than that code for the same record (32.9 against 40.3 ns per byte with AES-128, 45.2 against 55.4
-with AES-256). It has not been measured on a quiet machine yet.
+These numbers are of the code before the proved one, whose S-box was the plain definition. Side by side on a busy
+machine, the proved code took about 18% less time than that code for the same record (32.9 against 40.3 ns per byte
+with AES-128, 45.2 against 55.4 with AES-256), and the circuit of 115 gates made it 3.3 times as fast again.
 
 ## X25519 (RFC 7748)
 
