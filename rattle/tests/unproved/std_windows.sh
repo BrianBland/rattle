@@ -399,6 +399,10 @@ status=0
 ./process_helpers.exe > process_helpers.out || status=$?
 [[ $status == 0 ]] || { echo "process_helpers.exe exits with $status, the number of the check that failed"; cat process_helpers.out; exit 1; }
 grep -qx 'process_helpers: 20 checks passed' process_helpers.out || { echo "process_helpers.exe did not run 20 checks"; cat process_helpers.out; exit 1; }
+# Nothing here runs `process/spawn.windows.rt`. A folder that `directory_for` refuses must be an error there: without one,
+# the child would start in the folder of its parent.
+grep -A2 'match search::directory_for(' "$library/std/src/process/spawn.windows.rt" | grep -q 'None => return Err(invalid_name()),' ||
+    { echo "process/spawn.windows.rt starts a child though directory_for refuses its folder"; exit 1; }
 
 # So does the question whether a descriptor is a terminal.
 rm -rf terminal
