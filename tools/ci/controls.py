@@ -837,6 +837,15 @@ CONTROLS = [
      'test_check_watch', 'test_each_draw_goes_over_the_old_screen_and_never_blanks_it'),
     ('stack/cargo-rattle/cargo-rattle', 'start = max(0, column - room // 2) if column + 4 > room else 0', 'start = 0',
      'test_check_watch', 'test_a_narrow_window_keeps_the_words_and_the_mark_that_points_at_the_error'),
+    # --- stack/cargo-rattle/starter.py: what it keeps of the program counts for these very bytes, made by this Python, and lies beside it
+    ("stack/cargo-rattle/starter.py", 'head = MAGIC_NUMBER + (3).to_bytes(4, "little") + source_hash(source)', 'head = MAGIC_NUMBER + (3).to_bytes(4, "little") + len(source).to_bytes(8, "little")',
+     'test_starter', ('test_another_program_with_the_old_size_and_time_is_run', 'test_its_bytecode_is_kept_and_used')),
+    ("stack/cargo-rattle/starter.py", 'if data.startswith(head):', 'if data[4:16] == head[4:]:',
+     'test_starter', 'test_what_another_python_kept_is_not_used'),
+    ("stack/cargo-rattle/starter.py", 'except (OSError, ValueError, EOFError, TypeError):', 'except (OSError, ValueError):',
+     'test_starter', 'test_a_kept_file_that_was_cut_off_is_made_again'),
+    ("stack/cargo-rattle/cargo-rattle", 'bisect, difflib, fnmatch, lzma, random = (_Later(name) for name in ("bisect", "difflib", "fnmatch", "lzma", "random"))', 'import bisect, difflib, fnmatch, lzma, random',
+     'test_starter', 'test_a_command_that_needs_no_network_and_no_archive_imports_nothing_for_them'),
     # --- stack/cargo-rattle: `prove` and the seal of its proof kit, the review's decisions
     ("stack/cargo-rattle/cargo-rattle", 'return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)', 'return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)',
      'test_prove_floor', ('test_a_flipped_byte_with_the_old_size_and_time_is_found', 'test_another_compiler_with_the_old_size_and_time_is_found')),

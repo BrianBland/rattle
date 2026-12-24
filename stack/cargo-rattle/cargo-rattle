@@ -76,42 +76,68 @@ if sys.version_info < (3, 11):
 
 import argparse
 import base64
-import bisect
 import copy as copy_module
-import difflib
 import errno
-import fnmatch
 import hashlib
-import http.client
 import io
 import json
-import lzma
 import math
 import os
-import platform as _platform
 import posixpath
-import random
 import re
 import shutil
 import stat
 import struct
 import subprocess
 import sys
-import tarfile
-import tempfile
 import textwrap
 import time
 import types
-import tomllib
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
-import zipfile
 import zlib
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlsplit
+
+
+class _Later:
+    """A module that most commands do without: it is imported when something of it is first asked for. Together these
+    took half of the time in which a command starts. What is set on this is set on the module, for the tests."""
+
+    def __init__(self, name):
+        object.__setattr__(self, "_name", name)
+
+    def _module(self):
+        return __import__(object.__getattribute__(self, "_name"), fromlist=["_"])
+
+    def __getattr__(self, name):
+        module = self._module()
+        try:
+            return getattr(module, name)
+        except AttributeError:  # `urllib.request`: a module of a package, which nobody has imported yet
+            try:
+                return __import__("%s.%s" % (module.__name__, name), fromlist=["_"])
+            except ModuleNotFoundError:
+                pass
+            raise
+
+    def __setattr__(self, name, value):
+        setattr(self._module(), name, value)
+
+    def __delattr__(self, name):
+        delattr(self._module(), name)
+
+
+bisect, difflib, fnmatch, lzma, random = (_Later(name) for name in ("bisect", "difflib", "fnmatch", "lzma", "random"))
+tarfile, tempfile, tomllib, zipfile = (_Later(name) for name in ("tarfile", "tempfile", "tomllib", "zipfile"))
+_platform, http, urllib = _Later("platform"), _Later("http"), _Later("urllib")
+
+
+def ThreadPoolExecutor(*args, **kwargs):
+    from concurrent.futures import ThreadPoolExecutor as pool
+    return pool(*args, **kwargs)
+
+
+def urlsplit(url):
+    return urllib.parse.urlsplit(url)
 
 VERSION = "0.1.0"
 MANIFEST = "Rattle.json"
@@ -2662,13 +2688,25 @@ def read_archive(data):
 
 # --- Reading the index, and the network.
 
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 3
+def _redirects():
+    """The class `_Redirects`. It is made when it is first wanted, since it needs all of `urllib.request`."""
+    if "_Redirects" not in globals():
+        class _Redirects(urllib.request.HTTPRedirectHandler):
+            max_redirections = 3
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.startswith("https://"):
-            raise Refusal("dl-scheme", "a redirect leaves https")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                if not newurl.startswith("https://"):
+                    raise Refusal("dl-scheme", "a redirect leaves https")
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+        globals()["_Redirects"] = _Redirects
+    return globals()["_Redirects"]
+
+
+def __getattr__(name):  # for who loads this file as a module
+    if name == "_Redirects":
+        return _redirects()
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
 _offline = False
@@ -2684,7 +2722,7 @@ def _ask(request, url):
 
     def ask():
         try:
-            got.append((urllib.request.build_opener(_Redirects).open(request, timeout=60), None))
+            got.append((urllib.request.build_opener(_redirects()).open(request, timeout=60), None))
         except BaseException as error:  # raised again below, in the thread that asked
             got.append((None, error))
     asking = threading.Thread(target=ask, daemon=True)
@@ -15309,25 +15347,27 @@ def _link_source(name, link):
     return resolved
 
 
-_TAR_EXTRAS = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
-               tarfile.SOLARIS_XHDTYPE)
+def _tar_entry():
+    """The class of an entry of a tar. A long name and a list of attributes are entries too, and tarfile reads each of
+    them whole: one that says it is over MOST_FILE bytes is refused before that."""
+    extras = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
+              tarfile.SOLARIS_XHDTYPE)
 
+    class _TarEntry(tarfile.TarInfo):
+        def _proc_member(self, tar):
+            if self.type in extras and not 0 <= self.size <= MOST_FILE:
+                raise ValueError("a header in it says that it has %d bytes, and the most is %d"
+                                 % (self.size, MOST_FILE))
+            return super()._proc_member(tar)
 
-class _TarEntry(tarfile.TarInfo):
-    """An entry of a tar. A long name and a list of attributes are entries too, and tarfile reads each of them whole:
-    one that says it is over MOST_FILE bytes is refused before that."""
-
-    def _proc_member(self, tar):
-        if self.type in _TAR_EXTRAS and not 0 <= self.size <= MOST_FILE:
-            raise ValueError("a header in it says that it has %d bytes, and the most is %d" % (self.size, MOST_FILE))
-        return super()._proc_member(tar)
+    return _TarEntry
 
 
 def _unpack_tar(archive, stage):
     """Files and folders are written as they come. A symbolic link to a file of the archive is
     written as a copy of that file, after the others: nothing that is a link is on the disk."""
     state, links, files = _Stage(stage), [], {}
-    with tarfile.open(archive, "r:*", tarinfo=_TarEntry) as tar:
+    with tarfile.open(archive, "r:*", tarinfo=_tar_entry()) as tar:
         for member in tar:
             name = member.name.removeprefix("./")
             if member.isdir() and name in ("", "."):
