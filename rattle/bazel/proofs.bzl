@@ -166,6 +166,19 @@ def _run_step(ctx, step, arguments, inputs, other_outputs = [], extension = None
     logic = logic_for(ctx, step)
     arguments = ["--checked-logic", logic.checked.path] + limits_for(ctx, step) + arguments
 
+    if ctx.var.get("step_caches", "keep") == "drop":
+        # antt trusts the cache beside a step's output, and only the recheck of a proved compiler reads it afterwards
+        # (bootstrap/recheck/caches.sh). step_cache.sh empties it before the step and removes it when the step ends,
+        # however it ends, so nothing carries over. Take `--config=small-disk` to build this way.
+        action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs)
+        action["env"] = action["env"] | {"RATTLE_STEP_CACHE": output.path + ".cache"}
+        actions_for(ctx).run_shell(
+            command = 'exec bash %s %s "$@"' % (ctx.file._step_cache.path, ctx.executable._rattle.path),
+            tools = [ctx.executable._rattle, ctx.file._step_cache],
+            **action
+        )
+        return output
+
     # antt trusts the cache beside a step's output. Declaring it has Bazel empty it first.
     cache = ctx.actions.declare_directory(output.basename + ".cache")
     action = _prover_action(ctx, step, logic, output, ctx.attr.threads, arguments, [logic.checked] + inputs, other_outputs + [cache])
@@ -307,6 +320,7 @@ PROOF_ATTRIBUTES = CHECKED_ATTRIBUTES | {
     "specs": attr.label_list(doc = "The files of its specs/ and lemmas/.", allow_files = [".antt"]),
     "unproved": attr.string_list(doc = "Modules, like `io-error`, that its theorem leaves out, but for what the others use. A program that needs the rest gets no verdict."),
     "_linux_logic": attr.label(default = "//bazel:checked_linux_logic"),
+    "_step_cache": attr.label(default = "//bazel:step_cache.sh", allow_single_file = True),
 }
 
 def _checked_logic_impl(ctx):
