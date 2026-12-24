@@ -6,6 +6,10 @@
 #![cfg(target_os = "linux")]
 
 fn peak_kib() -> usize {
+    // Miri lets no test read a file: there the frame is still refused, and only the memory isn't measured.
+    if cfg!(miri) {
+        return 0;
+    }
     let status =
         std::fs::read_to_string("/proc/self/status").expect("a Linux process has a status");
     let line = status
