@@ -13,7 +13,7 @@ use crate::arm64::{
     ldr_uoff, ldur, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
 };
 use crate::buf::CodeBuf;
-use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
+use crate::darwin::{darwin_value, lookup_syscall, CallKind, Translated, NO_SUCH_NUMBER};
 use crate::runtime::{emit_foreign_adapter, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use base::{IdVec, ItemId, Name};
@@ -195,6 +195,27 @@ fn a_signal_that_darwin_lacks_is_refused_and_zero_stays() {
     assert_eq!(darwin_value(Translated::Signal, 30), NO_SUCH_NUMBER); // SIGPWR
     assert_eq!(darwin_value(Translated::Signal, 0), 0);
     assert_eq!(darwin_value(Translated::Signal, 34), 34); // a real-time signal: Darwin refuses it itself
+}
+
+#[test]
+fn a_signal_that_wait4_gives_keeps_its_name_too() {
+    let mut i: usize = 0;
+    while i < SIGNAL_LINUX.len() {
+        assert_eq!(darwin_value(Translated::WaitSignal, SIGNAL_DARWIN[i]), SIGNAL_LINUX[i]);
+        i += 1;
+    }
+    assert_eq!(darwin_value(Translated::WaitSignal, 0), 0);
+    // Linux's 7 is SIGBUS and its 29 SIGIO.
+    assert_eq!(darwin_value(Translated::WaitSignal, 7), NO_SUCH_NUMBER); // SIGEMT
+    assert_eq!(darwin_value(Translated::WaitSignal, 29), NO_SUCH_NUMBER); // SIGINFO
+}
+
+#[test]
+fn each_call_that_starts_a_program_has_a_routine() {
+    for name in ["fork", "execve", "wait4", "kill", "rt_sigaction", "rt_sigprocmask", "close_range_cloexec"] {
+        assert!(!matches!(lookup_syscall(name), CallKind::Enosys));
+        assert!(emit_syscall(name).failure().is_none());
+    }
 }
 
 #[test]

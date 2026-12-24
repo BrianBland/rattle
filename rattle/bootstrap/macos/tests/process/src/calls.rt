@@ -1,0 +1,67 @@
+#![targets("x86_64-linux")]
+
+//! The calls under `Command` with arguments that it doesn't use. The exit code is 42, or the number of the first
+//! check that failed.
+
+use std::os::linux;
+use std::os::unproved;
+use std::process::{Command, ExitCode};
+
+const ENOSYS: isize = -38;
+
+#[unconfined]
+fn is_closed_on_exec(fd: u32) -> bool {
+    linux::fcntl_getfd(fd, 1) == 1
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    // A child that stops itself, with the options WNOHANG and WUNTRACED. SIGSTOP is 19 and SIGCONT 18, which are
+    // 17 and 19 on Darwin.
+    let child = Command::new("/bin/sh").arg("-c").arg("kill -s STOP $$; exit 7").spawn().unwrap();
+    let pid = child.id() as i32;
+    let mut status = [0u8; 4];
+    if unproved::wait4(pid, &mut status, 2) != pid as isize { return ExitCode::from(1); }
+    if status != [0x7f, 19, 0, 0] { return ExitCode::from(2); }
+    if unproved::wait4(pid, &mut status, 3) != 0 { return ExitCode::from(3); }
+    if unproved::kill(pid, 18) != 0 { return ExitCode::from(4); }
+    if unproved::wait4(pid, &mut status, 0) != pid as isize { return ExitCode::from(5); }
+    if status != [0, 7, 0, 0] { return ExitCode::from(6); }
+    if unproved::wait4(-1, &mut status, 0) != -10 { return ExitCode::from(7); }
+    if unproved::wait4(pid, &mut status, 8) != ENOSYS { return ExitCode::from(8); }
+
+    // Only the default action, and only an empty mask, are there. SIGKILL and SIGSTOP take no action, and SIGSTOP's 19
+    // is SIGCONT on Darwin, which does.
+    let mut action = [0u8; 32];
+    if unsafe { unproved::set_signal_action(10, &action) } != 0 { return ExitCode::from(9); }
+    if unsafe { unproved::set_signal_action(9, &action) } != -22 { return ExitCode::from(10); }
+    if unsafe { unproved::set_signal_action(19, &action) } != -22 { return ExitCode::from(24); }
+    action[0] = 1;
+    if unsafe { unproved::set_signal_action(10, &action) } != ENOSYS { return ExitCode::from(11); }
+    let (mut set, mut old) = ([0u8; 8], [0u8; 8]);
+    if unproved::set_signal_mask(2, &set, None) != 0 { return ExitCode::from(12); }
+    if unproved::set_signal_mask(0, &set, None) != ENOSYS { return ExitCode::from(13); }
+    if unproved::set_signal_mask(2, &set, Some(&mut old)) != ENOSYS { return ExitCode::from(14); }
+    set[1] = 2;
+    if unproved::set_signal_mask(2, &set, None) != ENOSYS { return ExitCode::from(15); }
+
+    // Both ends of a range are in it, and what isn't open is no error.
+    for fd in [40, 41, 42, 44] {
+        if unsafe { linux::dup2(0, fd) } != fd as isize { return ExitCode::from(16); }
+    }
+    if linux::close_range_cloexec(41, 43, 4) != 0 { return ExitCode::from(17); }
+    if !is_closed_on_exec(41) || !is_closed_on_exec(42) { return ExitCode::from(18); }
+    if is_closed_on_exec(40) || is_closed_on_exec(44) { return ExitCode::from(19); }
+    if linux::close_range_cloexec(41, 43, 0) != ENOSYS { return ExitCode::from(20); }
+    if linux::close_range_cloexec(43, 41, 4) != -22 { return ExitCode::from(21); }
+
+    // It is no error either when nothing at all is open.
+    let child = unsafe { unproved::fork() };
+    if child == 0 {
+        for fd in 0..256 { unsafe { linux::close(fd) }; }
+        linux::exit_group((linux::close_range_cloexec(0, 0xffff_ffff, 4) != 0) as u8);
+    }
+    if unproved::wait4(child as i32, &mut status, 0) != child { return ExitCode::from(22); }
+    if status != [0; 4] { return ExitCode::from(23); }
+    ExitCode::from(42)
+}
