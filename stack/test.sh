@@ -20,12 +20,14 @@
 #
 # A run that leaves out a test fails: see check_tests below for what it can see.
 #
-# controls.py tests one planted change at a time, and uses three variables to
+# controls.py tests one planted change at a time, and uses four variables to
 # rebuild only what the change can reach:
 #   STACK_BUILD_ONLY=1   build every library and run no tests (the clean build)
 #   STACK_REUSE=DIR      take a library from DIR, a clean build, unless its
 #                        folder is STACK_DIRTY or it depends on a rebuilt one
 #   STACK_DIRTY=FOLDER   the folder that holds the change
+#   STACK_INCREMENTAL=DIR  where rustc keeps what it compiled, to compile only
+#                        what has changed when the next control builds the crate
 # A crate named on the command line must be rebuilt: when the change can't
 # reach it, the run fails instead of testing the clean code.
 #
@@ -224,7 +226,7 @@ do_step() {
     externs+=(--extern "$dep=$out/lib$dep.rlib")
   done
   # STACK_RUSTFLAGS adds flags, e.g. "-C opt-level=3" for a release build.
-  local flags=(--edition 2024 -D warnings -L "$out" ${externs[@]+"${externs[@]}"} ${STACK_RUSTFLAGS:-})
+  local flags=(--edition 2024 -D warnings -L "$out" ${externs[@]+"${externs[@]}"} ${STACK_INCREMENTAL:+-C "incremental=$STACK_INCREMENTAL"} ${STACK_RUSTFLAGS:-})
   # Crypto's own flags only when the caller gave none: rustc takes the last of
   # two equal -C options, so adding them after the caller's would turn a
   # release build into opt-level 1 with debug assertions.

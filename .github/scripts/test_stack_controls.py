@@ -334,6 +334,23 @@ class Parts(unittest.TestCase):
             seen = [c for part in range(1, parts + 1) for c in module.shard(controls, part, parts)]
             self.assertEqual(sorted(map(id, seen)), sorted(map(id, controls)), f"{parts} parts")
 
+    def test_each_control_is_in_one_batch_and_a_batch_is_of_one_crate(self):
+        module = load_controls()
+        controls = module.CONTROLS
+        batches = module.batches(controls)
+        self.assertEqual(sorted(number for batch in batches for number in batch), list(range(len(controls))))
+        for batch in batches:
+            self.assertEqual(len({controls[number][0] for number in batch}), 1)
+            self.assertLessEqual(len(batch), 25)
+
+    def test_a_smaller_batch_is_still_of_one_crate_and_holds_each_control_once(self):
+        module = load_controls()
+        controls = module.CONTROLS
+        for most in (1, 7, 25):
+            batches = module.batches(controls, most)
+            self.assertEqual(sorted(number for batch in batches for number in batch), list(range(len(controls))))
+            self.assertTrue(all(len(batch) <= most and len({controls[n][0] for n in batch}) == 1 for batch in batches))
+
     def test_a_part_that_cannot_be_run_is_an_error_not_an_empty_run(self):
         for value in ("0/2", "3/2", "1/0", "x", "2", "1/2/3", ""):
             result = subprocess.run([sys.executable, "-B", str(STACK / "controls.py"), "--shard", value],

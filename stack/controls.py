@@ -14,6 +14,8 @@ or no failure at all fails the control. The checkout is never touched.
 
 A control rebuilds only the crates its change can reach. The clean crates
 are built once, and each control takes them from there (test.sh explains how).
+Of a crate that is rebuilt, rustc compiles again only what differs from the last
+control of the same crate (its incremental compilation).
 
 Several controls run side by side, each in a copy of its own: one for each
 processor, at most 8, or as many as STACK_JOBS says. The report keeps the
@@ -8942,7 +8944,8 @@ def run(control, work, clean):
             try:
                 result = subprocess.run(
                     [os.path.join(work, "test.sh"), crate],
-                    env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0]),
+                    env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0],
+                             STACK_INCREMENTAL=os.path.join(work, ".incremental"), STACK_JOBS="1"),
                     capture_output=True, text=True, timeout=600)
                 break
             except subprocess.TimeoutExpired:
@@ -8983,6 +8986,15 @@ IGNORED = {
 }
 
 
+def batches(controls, most=25):
+    """The numbers of CONTROLS in lists of at most MOST, each of one crate: the first control of a list compiles the
+    whole crate, and the others what they change. In the order of their first controls."""
+    of_crate = {}
+    for number, control in enumerate(controls):
+        of_crate.setdefault(control[0], []).append(number)
+    return sorted(numbers[at:at + most] for numbers in of_crate.values() for at in range(0, len(numbers), most))
+
+
 def shard(controls, part, parts):
     """Part PART (counted from 1) of PARTS: every PARTS-th control, so that the
     parts are about equally slow, and each control is in exactly one of them."""
@@ -9014,11 +9026,19 @@ def main():
     # (more than 8 at once could slow down the tests that watch a clock)
     jobs = int(os.environ.get("STACK_JOBS") or min(os.cpu_count() or 1, 8))
     copies = queue.SimpleQueue()
+    problems = [concurrent.futures.Future() for _ in controls]
 
-    def in_a_copy(control):
+    def in_a_copy(batch):
         work = copies.get()
         try:
-            return run(control, work, clean)
+            shutil.rmtree(os.path.join(work, ".incremental"), ignore_errors=True)
+            for number in batch:
+                problems[number].set_result(run(controls[number], work, clean))
+        except BaseException as error:
+            # The report waits for every control of the batch.
+            for number in batch:
+                if not problems[number].done():
+                    problems[number].set_exception(error)
         finally:
             copies.put(work)
 
@@ -9037,7 +9057,10 @@ def main():
         if build.returncode:
             print("controls.py: the clean code does not build\n" + (build.stdout + build.stderr)[-2000:], file=sys.stderr)
             return 1
-        for control, problem in zip(controls, pool.map(in_a_copy, controls)):
+        # (a run of one crate has to fill the jobs too, so a batch is also at most a share of the controls)
+        for batch in batches(controls, max(1, min(25, -(-len(controls) // jobs)))):
+            pool.submit(in_a_copy, batch)
+        for control, problem in zip(controls, (future.result() for future in problems)):
             print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
                                        control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
             if problem:
