@@ -27,6 +27,15 @@ class PackagesWorkflow(NightShape, unittest.TestCase):
         self.assertEqual(len(re.search(r"index: \[([^\]]*)\]", part).group(1).split(",")), 20)
         self.assertIn('--shard "$INDEX/20"', part)
 
+    def test_the_rows_of_every_part_reach_the_report_under_a_name_of_their_own(self):
+        # `merge-multiple` puts the files of all twenty artifacts into one folder: of files with one name only one is left
+        jobs = W.jobs(self.text)
+        part, report = "\n".join(jobs["part"]), "\n".join(jobs["report"])
+        self.assertIn('--out "$RUNNER_TEMP/rows-$INDEX.jsonl"', part)
+        self.assertIn("path: ${{ runner.temp }}/rows-${{ matrix.index }}.jsonl\n", part)
+        self.assertIn("merge-multiple: true", report)
+        self.assertIn('"$RUNNER_TEMP"/rows/*.jsonl', report)
+
     def test_the_image_is_pinned_by_its_digest(self):
         self.assertRegex(self.text, r"IMAGE: \S+@sha256:[0-9a-f]{64}")
 

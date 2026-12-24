@@ -359,6 +359,9 @@ class Summary(unittest.TestCase):
     def test_no_shard_without_a_reason_is_red(self):
         with tempfile.TemporaryDirectory() as t:
             self.assertTrue(F.fuzz_sum(t, "", "success failure failure")[1])
+            text, red = F.fuzz_sum(t, "", "success success success")  # the jobs ended well and none left a result
+        self.assertIn("fault of the night", text)
+        self.assertTrue(red)
 
 
 class NightShape:

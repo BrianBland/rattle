@@ -7,6 +7,7 @@ theirs: if it holds anything of another kind, nothing is deleted and the command
 Run: python3 -m unittest discover -s tests -v
 """
 
+import shutil
 import unittest
 
 import test_prove
@@ -84,6 +85,53 @@ class Only(test_prove.ProveBase):
         self.assertIn("precious.txt", err)
         self.assertEqual((self.mine / "prove/precious.txt").read_text(), "mine", err)
         self.assertEqual(self.exec.calls, [])
+
+    def test_a_refused_prove_deletes_nothing_from_a_bin_folder_of_the_person_either(self):
+        for name in ("(beside another file)", "(alone)"):
+            with self.subTest(name):
+                write(self.mine / "prove/bin/mine.sh", "mine")
+                if name == "(beside another file)":
+                    write(self.mine / "prove/precious.txt", "mine")
+                else:
+                    (self.mine / "prove/precious.txt").unlink()
+                status, out, err = self.run_in(self.folder, "prove", "--compiler", str(self.compiler),
+                                               "--target-dir", str(self.mine))
+                self.assertEqual(status, 1, out + err)
+                self.assertIn("that cargo-rattle did not make", err)
+                self.assertTrue((self.mine / "prove/bin/mine.sh").is_file(), err)
+
+    def only_ours(self):
+        for rel in ("precious.txt", "sub/p2.txt"):
+            (self.mine / rel).unlink()
+        (self.mine / "sub").rmdir()
+
+    def test_clean_takes_the_packages_and_the_copies_that_cargo_rattle_put_there(self):
+        self.only_ours()
+        write(self.mine / "debug/.fingerprint/x", "1")
+        write(self.mine / "packages/http-1.2.0/src/lib.rt", "1")
+        write(self.mine / "packages/http-1.2.0.zip", "1")
+        write(self.mine / "rattle-try/01-my-demo-lib-my_demo/src/lib.rs", "1")
+        write(self.mine / "prove/recheck/a", "1")  # a `prove --recheck` that was stopped leaves only this
+        status, out, err = self.run_in(self.folder, "clean", "--target-dir", str(self.mine))
+        self.assertEqual(status, 0, out + err)
+        self.assertFalse(self.mine.exists())
+
+    def test_folders_of_those_names_with_anything_else_in_them_stay(self):
+        self.only_ours()
+        for rel in ("packages/mine.txt", "packages/http/a", "rattle-try/notes/a", "rattle-try/01-demo.txt"):
+            with self.subTest(rel):
+                write(self.mine / rel, "mine")
+                status, out, err = self.run_in(self.folder, "clean", "--target-dir", str(self.mine))
+                self.assertEqual(status, 1, out + err)
+                self.assertEqual((self.mine / rel).read_text(), "mine", err)
+                shutil.rmtree(self.mine / rel.split("/")[0])
+
+    def test_a_release_folder_that_cargo_made_is_not_deleted(self):
+        write(self.mine / "release/.fingerprint/demo-0123/lib-demo", "1")
+        write(self.mine / "release/.cargo-lock", "")
+        status, out, err = self.run_in(self.folder, "clean", "--release", "--target-dir", str(self.mine))
+        self.assertEqual(status, 1, out + err)
+        self.assertTrue((self.mine / "release/.cargo-lock").exists(), err)
 
 
 if __name__ == "__main__":

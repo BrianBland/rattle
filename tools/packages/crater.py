@@ -545,6 +545,10 @@ def run(args):
     entries = select(manifest, args.only, args.sample, args.seed, parse_shard(args.shard) if args.shard else None)
     done = {r["name"] for r in load_jsonl(args.out)} if args.resume and Path(args.out).exists() else set()
     entries = [e for e in entries if e["name"] not in done]
+    if not entries:  # fewer packages than parts, as in a try with a few names: nothing to run, and tar makes no empty archive
+        Path(args.out).touch()
+        print("running 0 of %d packages" % len(select(manifest)), flush=True)
+        return 0
     by_key = {(e["name"], e["vers"]): e for e in manifest}
     needed = sorted({e["file"] for x in entries for e in [x] + [by_key[(d["name"], d["vers"])] for d in x.get("deps", []) if "error" not in by_key.get((d["name"], d["vers"]), {"error": 1})]})
     args.archives_volume = "crater-archives-" + uuid.uuid4().hex[:8]
