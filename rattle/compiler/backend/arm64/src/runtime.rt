@@ -630,6 +630,22 @@ fn leave(b: &mut CodeBuf) {
     b.emit(RET);
 }
 
+/// X0 becomes how many bytes of this process's list of descriptors are in the buffer.
+fn list_descriptors(b: &mut CodeBuf, buffer: u32, size: u32) {
+    b.call_import(IMP_GETPID);
+    b.emit(movz(X1, 1, 0)); // PROC_PIDLISTFDS
+    b.emit(movz(X2, 0, 0));
+    b.emit(mov_reg(X3, buffer));
+    b.emit(mov_reg(X4, size));
+    b.call_import(IMP_PROC_PIDINFO);
+    b.emit(uxt(Width::B32, X0, X0));
+}
+
+fn answer_enosys(b: &mut CodeBuf) {
+    b.emit(movn(X0, 37, 0)); // -38 (-ENOSYS)
+    b.emit(RET);
+}
+
 /// X9 holds Darwin's number of a device, and then Linux's, as its makedev gives.
 fn map_device(b: &mut CodeBuf) {
     b.emit(movz(X11, 0xFF, 0));
@@ -1256,12 +1272,177 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
-        CallKind::Nanosleep => {
+        CallKind::DirectInt(slot) => {
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));
-            b.call_import(IMP_NANOSLEEP);
+            b.call_import(slot);
             check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+        }
+        CallKind::Wait4 => {
+            // WNOHANG 1 and WUNTRACED 2 are the same. Linux's other options, and what the child used, are not.
+            let refused = b.new_label();
+            let ended = b.new_label();
+            let done = b.new_label();
+            b.emit(uxt(Width::B32, X2, X2));
+            b.emit(cmp_imm(X2, 3));
+            b.b_cond(Cond::Hi, refused);
+            b.cbnz(X3, refused);
+            enter(&mut b);
+            b.emit(mov_reg(X19, X1));
+            b.call_import(IMP_WAIT4);
+            check_int_error(&mut b);
+            b.emit(cmp_imm(X0, 0));
+            b.b_cond(Cond::Le, done);
+            // The word has Linux's form. A signal that ended the child is in bits 0 to 6, below the bit for a
+            // core dump, and one that stopped it is in bits 8 to 15, above 0x7f. Only its number changes.
+            b.emit(ldr_uoff(Width::B32, X9, X19, 0));
+            b.emit(movz(X11, 0x7F, 0));
+            b.emit(and_reg(X10, X9, X11));
+            b.cbz(X10, done); // it exited
+            b.emit(movz(X13, 0, 0));
+            b.emit(cmp_reg(X10, X11));
+            b.b_cond(Cond::Ne, ended);
+            b.emit(movz(X13, 8, 0));
+            b.emit(lsr_imm(X10, X9, 8));
+            b.bind(ended);
+            b.emit(lslv(X12, X10, X13));
+            b.emit(sub_reg(X9, X9, X12));
+            translate_number(&mut b, X10, Translated::WaitSignal, 31, false);
+            b.emit(lslv(X10, X10, X13));
+            b.emit(orr_reg(X9, X9, X10));
+            b.emit(str_uoff(Width::B32, X9, X19, 0));
+            b.bind(done);
+            leave(&mut b);
+            b.bind(refused);
+            answer_enosys(&mut b);
+        }
+        CallKind::Sigaction => {
+            // Only the default action, which is all zeros on Linux, and without the old one. Any other would need
+            // Darwin's form of the action, and a handler would get Darwin's numbers.
+            let refused = b.new_label();
+            b.cbnz(X2, refused);
+            for word in 0..4 {
+                b.emit(ldr_uoff(Width::B64, X9, X1, word));
+                b.cbnz(X9, refused);
+            }
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            translate_number(&mut b, X0, Translated::Signal, 31, false);
+            b.emit(movz(X1, 0, 0)); // SIG_DFL
+            b.call_import(IMP_SIGNAL);
+            check_posix_error(&mut b);
+            // It gives the old handler, and Linux's call gives 0.
+            b.emit(cmp_imm(X0, 0));
+            b.emit(csel(X0, X0, XZR, Cond::Lt));
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+            b.bind(refused);
+            answer_enosys(&mut b);
+        }
+        CallKind::Sigprocmask => {
+            // Only SIG_SETMASK (2, and 3 on Darwin) with an empty set, and without the old one. Another set would
+            // need each of its signals translated. Darwin's `sigprocmask` sets the mask of every thread.
+            let refused = b.new_label();
+            b.emit(uxt(Width::B32, X0, X0));
+            b.emit(cmp_imm(X0, 2));
+            b.b_cond(Cond::Ne, refused);
+            b.cbnz(X2, refused);
+            b.emit(ldr_uoff(Width::B64, X9, X1, 0));
+            b.cbnz(X9, refused);
+            b.emit(stp_pre(FP, LR, SP, -2));
+            b.emit(mov_sp(FP, SP));
+            b.emit(movz(X0, 3, 0));
+            b.call_import(IMP_PTHREAD_SIGMASK);
+            // It gives the number of the error itself.
+            b.emit(uxt(Width::B32, X0, X0));
+            map_errno(&mut b);
+            b.emit(neg_reg(X0, X0));
+            b.emit(ldp_post(FP, LR, SP, 2));
+            b.emit(RET);
+            b.bind(refused);
+            answer_enosys(&mut b);
+        }
+        CallKind::CloseRange => {
+            // Darwin has no such call. The kernel lists the descriptors that are open, so the cost doesn't depend
+            // on the limit, and one above a limit that was lowered is found. A child of `fork` runs this: the pages
+            // come from the kernel, and nothing here allocates or takes a lock.
+            let refused = b.new_label();
+            let invalid = b.new_label();
+            let failed = b.new_label();
+            let next = b.new_label();
+            let done = b.new_label();
+            let end = b.new_label();
+            b.emit(uxt(Width::B32, X2, X2));
+            b.emit(cmp_imm(X2, 4)); // CLOSE_RANGE_CLOEXEC
+            b.b_cond(Cond::Ne, refused);
+            b.emit(uxt(Width::B32, X0, X0));
+            b.emit(uxt(Width::B32, X1, X1));
+            b.emit(cmp_reg(X0, X1));
+            b.b_cond(Cond::Hi, invalid);
+            enter(&mut b);
+            b.emit(sub_imm(SP, SP, 16));
+            b.emit(mov_reg(X21, X0));
+            b.emit(mov_reg(X22, X1));
+            // Without a buffer it says how many bytes are enough, with some to spare, so 0 is an error.
+            list_descriptors(&mut b, XZR, XZR);
+            b.cbz(X0, failed);
+            b.emit(mov_reg(X20, X0));
+            b.emit(str_uoff(Width::B64, X20, SP, 1));
+            b.emit(movz(X0, 0, 0));
+            b.emit(mov_reg(X1, X20));
+            b.emit(movz(X2, 3, 0));
+            b.emit(movz(X3, 0x1002, 0));
+            b.emit(movn(X4, 0, 0));
+            b.emit(movz(X5, 0, 0));
+            b.call_import(IMP_MMAP);
+            b.emit(cmn_imm(X0, 1));
+            b.b_cond(Cond::Eq, failed);
+            b.emit(mov_reg(X19, X0));
+            // Now 0 is an error only if it sets errno: it is also the answer when nothing is open.
+            b.call_import(IMP_ERROR);
+            b.emit(str_uoff(Width::B32, XZR, X0, 0));
+            list_descriptors(&mut b, X19, X20);
+            b.emit(mov_reg(X20, X0));
+            b.cbnz(X20, next);
+            b.call_import(IMP_ERROR);
+            b.emit(ldr_uoff(Width::B32, X0, X0, 0));
+            map_errno(&mut b);
+            b.emit(neg_reg(X20, X0));
+            b.b(done);
+            // Each entry is the descriptor and its kind, 4 bytes each.
+            b.bind(next);
+            b.cbz(X20, done);
+            b.emit(sub_imm(X20, X20, 8));
+            b.emit(add_reg(X9, X19, X20));
+            b.emit(ldr_uoff(Width::B32, X0, X9, 0));
+            b.emit(cmp_reg(X0, X21));
+            b.b_cond(Cond::Lo, next);
+            b.emit(cmp_reg(X0, X22));
+            b.b_cond(Cond::Hi, next);
+            b.emit(movz(X9, 1, 0));
+            b.emit(str_uoff(Width::B64, X9, SP, 0)); // FD_CLOEXEC
+            b.emit(movz(X1, 2, 0)); // F_SETFD
+            b.call_import(IMP_FCNTL);
+            b.b(next);
+            // X20 is the answer: 0, or the error of the list.
+            b.bind(done);
+            b.emit(mov_reg(X0, X19));
+            b.emit(ldr_uoff(Width::B64, X1, SP, 1));
+            b.call_import(IMP_MUNMAP);
+            b.emit(mov_reg(X0, X20));
+            b.b(end);
+            b.bind(failed);
+            b.emit(movn(X0, 0, 0));
+            check_posix_error(&mut b);
+            b.bind(end);
+            b.emit(add_imm(SP, SP, 16));
+            leave(&mut b);
+            b.bind(refused);
+            answer_enosys(&mut b);
+            b.bind(invalid);
+            b.emit(movn(X0, 21, 0)); // -22 (-EINVAL)
             b.emit(RET);
         }
         CallKind::Getrandom => {
@@ -1777,8 +1958,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(RET);
         }
         CallKind::Enosys => {
-            b.emit(movn(X0, 37, 0)); // -38 (-ENOSYS)
-            b.emit(RET);
+            answer_enosys(&mut b);
         }
     }
     b.resolve_labels();
