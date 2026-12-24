@@ -617,6 +617,17 @@ class Layout(Base):
         self.assertTrue(any(w.endswith("util.rti") for w in app_command))
         self.assertEqual(data["functions"]["built"], 2)
 
+    def test_a_workspace_may_name_its_own_folder_as_a_member(self):
+        for members in ('"."', '"./"', '".", "util"', '"", "util", "a**"'):
+            with self.subTest(members):
+                write(self.tmp / "ws" / "Cargo.toml", CARGO + "[workspace]\nmembers = [%s]\n" % members)
+                write(self.tmp / "ws" / "src" / "lib.rs", "pub fn go() -> u32 { 1 }\n")
+                write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')
+                write(self.tmp / "ws" / "util" / "src" / "lib.rs", "pub fn helper() -> u32 { 1 }\n")
+                code, data, err = self.try_(self.tmp / "ws", json_out=True)
+                self.assertEqual(code, 0, err)
+                self.assertEqual([p["name"] for p in data["packages"]], ["demo"] + (["util"] if "util" in members else []))
+
     def test_a_file_of_a_dependency_beside_the_folder_is_named_from_the_folder(self):
         write(self.tmp / "ws" / "Cargo.toml", '[workspace]\nmembers = ["demo"]\n')  # a dependency outside the workspace is not read
         write(self.tmp / "ws" / "util" / "Cargo.toml", '[package]\nname = "util"\nversion = "0.1.0"\n')

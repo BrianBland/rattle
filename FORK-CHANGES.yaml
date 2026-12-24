@@ -1261,6 +1261,6 @@ files:
   - {"path": "antt/crates/antt-formats/src/head.rs", "change": "edited", "why": "Refuse a second header line of a key that stands once (anthropics/rattle#1534, #245)"}
   - {"path": "antt/crates/antt-formats/src/archive.rs", "change": "edited", "why": "Refuse an interface that lists a module twice (anthropics/rattle#307, #250)"}
 
-  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names and runs the function on them where it can"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names, and that --run-values runs the function on them"}
 
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Link the example that calls a library from a Rust program, through a shared object"}

@@ -304,7 +304,7 @@ def fuzz_sum(folder, release="", results="", expected=SHARDS):
         lines += [f"Compiler: release `{release}` (the newest one when the night started).", ""]
     if not rows:
         lines += ["**No shard ran.** " + ("The queue was long, so this night gave way." if "skipped" in results else "That is a fault of the night."), ""]
-        return "\n".join(lines) + "\n", red
+        return "\n".join(lines) + "\n", red or "skipped" not in results  # shards that ran and left nothing are no green night
     seeds = sum(r["seeds"] for r in rows)
     lines += [f"**{seeds} programs, {compared({'counts': dict(total)})} builds compared with rustc's** "
               f"({kinds['same']} same, {kinds['differs']} differ, {kinds['crashed']} crashed the compiler, {kinds['refused']} refused, "

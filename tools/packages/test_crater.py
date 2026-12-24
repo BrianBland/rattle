@@ -378,6 +378,17 @@ class VolumeTests(unittest.TestCase):
 
 
 class DockerTests(unittest.TestCase):
+    def test_a_part_with_no_package_starts_no_container_and_leaves_an_empty_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            manifest, out = Path(t, "manifest.jsonl"), Path(t, "rows.jsonl")
+            manifest.write_text(json.dumps({"name": "a", "vers": "1.0.0", "sha256": "0" * 64, "file": "a-1.0.0.zip", "newest": True}) + "\n")
+            try:
+                status = crater.main(["run", "--manifest", str(manifest), "--archives", t, "--package-volume", "v", "--out", str(out),
+                                      "--shard", "3/20", "--docker", "no-such-docker"])
+            except OSError as e:
+                self.fail("it started docker: %s" % e)
+            self.assertEqual((status, crater.load_jsonl(out)), (0, []))
+
     def test_ssh_refused(self):
         for text in ("ssh host docker", "/usr/bin/ssh x"):
             with self.assertRaises(SystemExit):

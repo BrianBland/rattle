@@ -89,6 +89,14 @@ class Shared(ForeignBase):
         code, _, err = self.build(folder, "--shared")
         self.assertEqual((code, self.fake.calls), (0, []), err)
 
+    def test_a_second_build_says_again_what_the_shared_object_does_not_promise(self):
+        folder = self.library()
+        for more in ((), ("--unchecked",)):
+            with self.subTest(more):
+                first, second = (self.build(folder, "--shared", *more)[2] for _ in range(2))
+                note = next(line for line in first.splitlines() if line.startswith("note: no verdict covers"))
+                self.assertIn(note, second.splitlines())
+
     def test_a_deleted_shared_object_is_made_again_and_a_changed_source_too(self):
         folder = self.library()
         self.build(folder, "--shared")

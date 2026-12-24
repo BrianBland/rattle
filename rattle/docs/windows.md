@@ -5,7 +5,7 @@ This page says how to get the Rattle compiler onto a Windows machine today, how 
 Short version:
 
 - Every release has a package for Windows, `rattle-x86_64-windows.zip` on the [releases page](https://github.com/rattle-foundation/rattle/releases): `rattle.exe`, `rattle_host.dll`, the standard library, `cargo-rattle`, `build.cmd` and examples. There is no installer.
-- GitHub also builds that package from a commit once a week, and tests it on a Windows runner ([how](../../docs/ci.md#the-packages-that-github-builds)). That zip is an artifact of the run, for testing, and not a release.
+- GitHub also builds that package from a commit once a week, and tests it on a Windows runner ([how](../../docs/ci.md#the-windows-package)). That zip is an artifact of the run, for testing, and not a release.
 - To build `rattle.exe` yourself takes a Linux x86-64 machine and a Windows x86-64 machine.
 - The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it. A build with no proof [checks each index, sum, division and shift as the program runs](#bounds-and-overflow-checks).
 - It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" and "Compile programs for Windows x86-64 and ARM64" ([#30](https://github.com/rattle-foundation/rattle/issues/30)) as `No`.
