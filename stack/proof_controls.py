@@ -15,13 +15,19 @@ too. `stack/controls.py` plants a bug and asks for a failing test; this plants o
 DIR is an unpacked Linux package of a release: its `rattle` proves, and its `prove/` holds the proved
 standard library. The library's sources in this checkout have to be the package's.
 
-Five kinds of change, in the bodies of functions and nowhere else:
+Six kinds of change, in the bodies of functions and nowhere else:
 
     compare   a comparison turned round: `<` for `>`, `<=` for `>=`, `==` for `!=`
     index     an index, the end of a range or the limit of a comparison off by one
     branch    a branch of an `if` that never runs, or an arm of a `match` left out
     swap      two operands or two neighboring arguments swapped
     write     an assignment or a call made for its effect left out
+    panic     the whole body is `panic!()`: does the contract say that the function returns at all?
+
+The last kind is asked of all functions of the crate at once, in one proof, since a contract is all that one function
+knows of another. The hand proofs speak of steps that such a body doesn't have, so that proof has only the library's
+default tactic. What it refuses is that the function may panic there. A `const fn` is left out, since a constant may need
+its value.
 
 A contract, `specs/` and `proofs/` stay as they are, and everything happens in copies. What it says of a change:
 
@@ -55,9 +61,10 @@ import time
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
-KINDS = ("compare", "index", "branch", "swap", "write")
+KINDS = ("compare", "index", "branch", "swap", "write", "panic")
 VERDICTS = ("noticed", "survived", "stopped", "no build")
 TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
+STALE = "the crate's own contracts are out of date"
 LIMIT_STATUS = 3  # the compiler met one of its limits, which says nothing against the code
 
 # --- reading Rattle's source
@@ -187,8 +194,8 @@ def read(text):
 class Function:
     """A function with a body: its name with the type or the trait around it, and what it promises."""
 
-    def __init__(self, name, promise, body):
-        self.name, self.promise, self.body = name, promise, body
+    def __init__(self, name, promise, body, at, is_const):
+        self.name, self.promise, self.body, self.at, self.is_const = name, promise, body, at, is_const
 
 
 def functions(items, around="", in_trait=False, found=None):
@@ -238,7 +245,8 @@ def functions(items, around="", in_trait=False, found=None):
                 j += 1
             if j < len(items) and items[j].group("{"):
                 promise = "own" if "ensures" in clauses or "spec" in clauses else "trait" if in_trait else "none"
-                found.append(Function((around + "::" if around else "") + name, promise, items[j]))
+                found.append(Function((around + "::" if around else "") + name, promise, items[j], it.start,
+                                      any(x.is_("const") for x in items[start:i])))
             i = start = j + 1
             continue
         if it.group("{") or it.group("(") and i > 1 and items[i - 2].is_("!"):  # a module, or a macro's rules
@@ -256,6 +264,7 @@ TURNED = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "!=", "!=": "=="}
 NEXT = {"<": "<=", "<=": "<", ">": ">=", ">=": ">"}
 STOPS = {",", ";", "=>", "return", "if", "while", "in", "match", "else", "break", "let", "for", "loop", "unsafe",
          "move", "?"} | ASSIGN
+PANIC = "{ panic!() }"
 BLOCKS = {"if", "match", "while", "for", "loop", "unsafe"}
 
 
@@ -327,6 +336,8 @@ class Planter:
         for f in functions(read(self.text)):
             self.function = f
             self.block(f.body)
+            if not f.is_const:
+                self.add("panic", f.body.start, f.body.end, PANIC, "the whole body")
         self.changes.sort(key=lambda c: (c.start, c.end, c.new))
         return self.changes
 
@@ -700,15 +711,30 @@ class Prover:
         return self.run(["bodies"] + self.named(crate) + ["--threads", 1, "--output", self.out(crate, "rtb", base)]
                         + self.interfaces(crate) + ["--export-output", self.out(crate, "rtg", base), root])
 
-    def theorem(self, root, base, threads, limit=None, contracts=None):
+    def theorem(self, root, base, threads, limit=None, contracts=None, tactic=None):
+        """`tactic` is a file that stands in for the crate's own proofs."""
         crate = self.crate
-        words = [w for m in crate.unproved for w in ("--unproved-module", m)]
-        for p in crate.files("proofs"):
+        words = [w for m in crate.unproved for w in ("--unproved-module", m)] + (["--antt", "Lib.antt=%s" % tactic] if tactic else [])
+        for p in () if tactic else crate.files("proofs"):
             words += ["--antt", "%s=%s" % (p.relative_to(crate.folder / "proofs").as_posix(), p)]
         return self.run(["theorem"] + self.named(crate) + ["--output", self.out(crate, "theorem", base)]
                         + self.logic(crate, threads) + self.interfaces(crate) + self.contracts_below(crate)
                         + ["--contracts", contracts or self.out(crate, "contracts")] + words
                         + (["--sliced"] if crate.sliced else []) + ["--then-typing", "--untracked", root], limit)
+
+    def prove(self, root, base, threads, limit, tactic=None):
+        """The theorem of a changed crate. Its contracts are the honest ones, unless the change reaches them: what the
+        compiler keeps beside a contract, such as the calls of a total function, depends on the body too. Then they are made
+        again, as a build would. Otherwise the compiler refuses the old file, and no proof was looked at."""
+        step = self.theorem(root, base, threads, limit, tactic=tactic)
+        if step.status == 1 and STALE in step.text:
+            again = self.contracts(self.crate, root, threads, base)
+            if again.status != 0:
+                return again
+            took = step.seconds + again.seconds
+            step = self.theorem(root, base, threads, limit, self.out(self.crate, "contracts", base), tactic)
+            step.seconds += took
+        return step
 
     def typing(self, base, threads):
         crate = self.crate
@@ -782,7 +808,7 @@ def try_change(prover, path, text, change, folder, threads):
         step = prover.bodies(root, base)
         if step.status != 0:
             return dict(row, verdict="no build", step="bodies", why=first_error(step.text), text=step.text[-4000:])
-        step = prover.theorem(root, base, threads, limit=10 * prover.first)
+        step = prover.prove(root, base, threads, 10 * prover.first)
         row["seconds"] = round(step.seconds, 2)
         if step.status == "timeout" or step.status == LIMIT_STATUS:
             why = "over ten times the honest proof's %.1f s" % prover.first if step.status == "timeout" else first_error(step.text)
@@ -807,6 +833,69 @@ def try_change(prover, path, text, change, folder, threads):
                 return dict(row, verdict="noticed" if step.status == 1 else "stopped", step="clean " + what,
                             why=first_error(step.text), text=step.text[-4000:])
         return dict(row, verdict="survived", step="all")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+TACTIC = """from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto)
+"""
+OPEN_GOALS = re.compile(r"error: `[^`]*` has goals that its tactic doesn't prove\n\s*--> (.*):(\d+):\d+\n")
+
+
+def judge_panics(text, places):
+    """For each (file, line) of `places`, the first goal that a proof with `panic!()` as every body leaves open there,
+    or None if it leaves none. It stops at an error of another sort, since the proof then judged less than it seems."""
+    parts = re.split(r"^(?=error: )", text, flags=re.M)[1:]
+    found = {}
+    for part in parts:
+        m = OPEN_GOALS.match(part)
+        if not m:
+            raise Unreadable("the proof with `panic!()` as every body ends otherwise: %s" % part[:600])
+        goals = re.findall(r"^    goal (.*)$", part, re.M)
+        found[(m.group(1), int(m.group(2)))] = goals[0][:300] if goals else "no goal is named"
+    told = re.search(r"^found (\d+) errors?$", text, re.M)
+    if told and int(told.group(1)) != len(parts):
+        raise Unreadable("%s errors, and %d are printed" % (told.group(1), len(parts)))
+    return {place: found.get(place) for place in places}
+
+
+def try_panics(prover, found, folder):
+    """Every body in `found` is `panic!()`, all in one copy. Returns what came of each, in the order of `found`."""
+    crate = prover.crate
+    top = crate.root.relative_to(crate.folder).parts[0]
+    source, base = folder / "src-of-crate", folder / "out"
+    source.mkdir(parents=True)
+    base.mkdir()
+    shutil.copytree(crate.folder / top, source / top)
+    texts, places = {}, []
+    for path, text, c in found:
+        texts.setdefault(path, (text, []))[1].append(c)
+        places.append((str(source / path.relative_to(crate.folder)), text.count("\n", 0, c.function.at) + 1))
+    for path, (text, changes) in texts.items():
+        inner = [c for c in changes if any(o is not c and o.start <= c.start and c.end <= o.end for o in changes)]
+        for c in sorted((c for c in changes if c not in inner), key=lambda c: -c.start):
+            # As many lines as before, so that a refusal names the line of its function.
+            text = text[:c.start] + PANIC[:-1] + "\n" * text.count("\n", c.start, c.end) + "}" + text[c.end:]
+        (source / path.relative_to(crate.folder)).write_text(text, encoding="utf-8", newline="")
+    root, tactic = source / crate.root.relative_to(crate.folder), folder / "Lib.antt"
+    tactic.write_text(TACTIC, encoding="utf-8")
+    try:
+        step = prover.bodies(root, base)
+        if step.status != 0:
+            return [{"verdict": "no build", "step": "bodies", "why": first_error(step.text), "seconds": 0.0}] * len(found)
+        step = prover.prove(root, base, prover.threads, 10 * prover.first, tactic)
+        each = {"step": "theorem", "seconds": round(step.seconds / len(found), 2)}
+        if step.status not in (0, 1):
+            return [dict(each, verdict="stopped", why="status %s: %s" % (step.status, first_error(step.text)))] * len(found)
+        goals = judge_panics(step.text if step.status else "", places)
+        if step.status and not any(goals.values()) and not re.search("^error: ", step.text, re.M):
+            raise Unreadable("the proof is refused and names no error: %s" % step.text[-600:])
+        return [dict(each, verdict="noticed" if goals[p] else "survived", why=goals[p] or "") for p in places]
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -888,8 +977,9 @@ def main():
     crate = Crate(Path(args.crate[0]).resolve())
     found = planted(crate, args.files or ["*"], args.function, args.kind or KINDS, args.promise or ("own", "trait", "none"))
     possible = len(found)
-    if args.most is not None and args.most < len(found):
-        found = random.Random(args.seed).sample(found, args.most)
+    panics = [f for f in found if f[2].kind == "panic"]
+    if args.most is not None and args.most < len(found) - len(panics):
+        found = random.Random(args.seed).sample([f for f in found if f[2].kind != "panic"], args.most) + panics
         found.sort(key=lambda f: (str(f[0]), f[2].start, f[2].new))
     if args.list:
         for path, text, c in found:
@@ -919,33 +1009,47 @@ def main():
         for n in range(args.jobs):
             folders.put(work / ("change-%d" % n))
 
-        def attempt(it):
+        def describe(it):
             path, text, c = it
-            name = path.relative_to(TOP).as_posix()
-            row = {"crate": crate.name, "file": name, "line": text.count("\n", 0, c.start) + 1, "function": c.function.name,
-                   "promise": c.function.promise, "kind": c.kind, "what": c.what, "old": text[c.start:c.end], "new": c.new,
-                   "start": c.start, "end": c.end, "source": hashlib.sha256(text.encode()).hexdigest()[:16],
-                   "honest": round(prover.first, 2), "compiler": kit.sha[:16]}
-            before = done.get((row["file"], row["source"], c.start, c.end, c.new))
-            if before:
-                return before, False
+            return {"crate": crate.name, "file": path.relative_to(TOP).as_posix(), "line": text.count("\n", 0, c.start) + 1,
+                    "function": c.function.name, "promise": c.function.promise, "kind": c.kind, "what": c.what,
+                    "old": text[c.start:c.end], "new": c.new, "start": c.start, "end": c.end,
+                    "source": hashlib.sha256(text.encode()).hexdigest()[:16], "honest": round(prover.first, 2),
+                    "compiler": kit.sha[:16]}
+
+        def key(row):
+            return row["file"], row["source"], row["start"], row["end"], row["new"]
+
+        def attempt(it):
+            row = describe(it)
+            if key(row) in done:
+                return done[key(row)]
             folder = folders.get()
             try:
-                return dict(row, **try_change(prover, path, text, c, folder, args.threads)), True
+                return dict(row, **try_change(prover, *it, folder, args.threads))
             finally:
                 folders.put(folder)
 
+        def tell(row):
+            rows.append(row)
+            print("%-9s %s:%d %s %s: %s -> %s (%.1f s)%s" % (
+                row["verdict"], row["file"], row["line"], row["function"], row["kind"], " ".join(row["old"].split())[:50],
+                " ".join(row["new"].split())[:50] or "(nothing)", row["seconds"],
+                "  " + row["why"][:160] if row["why"] else ""), flush=True)
+            if args.report and key(row) not in done:
+                with open(args.report, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+        if panics:
+            # Every function takes part, whatever was asked for, since none can keep its hand proof beside the others.
+            every = planted(crate, ["*"], [], ("panic",), ("own", "trait", "none"))
+            asked = {(path, c.start) for path, _, c in panics}
+            for it, came in zip(every, try_panics(prover, every, work / "panics")):
+                if (it[0], it[2].start) in asked:
+                    tell(dict(describe(it), **came))
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            for future in concurrent.futures.as_completed([pool.submit(attempt, it) for it in found]):
-                row, is_new = future.result()
-                rows.append(row)
-                print("%-9s %s:%d %s %s: %s -> %s (%.1f s)%s" % (
-                    row["verdict"], row["file"], row["line"], row["function"], row["kind"], " ".join(row["old"].split())[:50],
-                    " ".join(row["new"].split())[:50] or "(nothing)", row["seconds"],
-                    "  " + row["why"][:160] if row["why"] else ""), flush=True)
-                if args.report and is_new:
-                    with open(args.report, "a", encoding="utf-8") as f:
-                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            for future in concurrent.futures.as_completed([pool.submit(attempt, it) for it in found if it[2].kind != "panic"]):
+                tell(future.result())
         rows.sort(key=lambda r: (r["file"], r["start"], r["new"]))
         print()
         print(table(rows))
