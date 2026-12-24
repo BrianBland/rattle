@@ -1264,3 +1264,7 @@ files:
   - {"path": "antt/crates/antt-formats/src/archive.rs", "change": "edited", "why": "Refuse an interface that lists a module twice (anthropics/rattle#307, #250)"}
   - {"path": "antt/kernels/proved/kernel/src/advice/cof.rs", "change": "edited", "why": "The memo of opened faces is cleared at the start of every task"}
   - {"path": "antt/kernels/proved/kernel/src/advice/native.rs", "change": "edited", "why": "The reads of a definition of id 0 are noted too"}
+  - {"path": "antt/kernels/judge/src/bind.rs", "change": "edited", "why": "Bindings happen one at a time, under the lock of the gifts"}
+  - {"path": "antt/kernels/judge/src/door.rs", "change": "edited", "why": "A debug build counts frames in progress, and the kernel does not open in a build without overflow checks"}
+  - {"path": "antt/kernels/judge/src/globals.rs", "change": "edited", "why": "The count of frames in progress"}
+  - {"path": "antt/kernels/judge/src/shape.rs", "change": "edited", "why": "The reads of a binding pair with its writes"}
