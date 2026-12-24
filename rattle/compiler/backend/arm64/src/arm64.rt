@@ -142,13 +142,15 @@ impl Cond {
     }
 }
 
+/// The low `bits` bits of `v`. An `as` has to fit, and -3 doesn't fit a `u32`: in a compiler that is
+/// at O3 itself, `v as u32` gave the bits of -1.
 fn mask_signed(bits: u32, v: i64) -> u32 {
     let mask = if bits >= 32 {
         u32::MAX
     } else {
         1u32.wrapping_shl(bits).wrapping_sub(1)
     };
-    (v as u32) & mask
+    (v.cast_unsigned() & 0xFFFF_FFFF) as u32 & mask
 }
 
 fn rd_rn(rd: u32, rn: u32) -> u32 {

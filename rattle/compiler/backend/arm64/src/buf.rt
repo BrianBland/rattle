@@ -452,7 +452,7 @@ impl CodeBuf {
         if base != FP || off >= -256 || self.frame == 0 {
             return None;
         }
-        let from_sp = self.frame.wrapping_add(off as u64);
+        let from_sp = self.frame.wrapping_add(off.cast_unsigned());
         if (from_sp & w.bytes().wrapping_sub(1)) == 0 && (from_sp >> w.bits()) < 4096 {
             Some((from_sp >> w.bits()) as u32)
         } else {

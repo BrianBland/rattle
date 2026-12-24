@@ -199,6 +199,11 @@ pub(crate) fn place_homes(homes: &mut [Home], by_rank: bool, start: u64) -> u64 
     cursor
 }
 
+/// The low 64 bits. An `as` alone must fit.
+fn low_half(bits: u128) -> u64 {
+    (bits & 0xFFFF_FFFF_FFFF_FFFF) as u64
+}
+
 fn neg_off(d: u64) -> i64 {
     0i64.wrapping_sub(d as i64)
 }
@@ -515,7 +520,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 self.b.load_imm(rd, bits);
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(rd, bits as u64);
+                self.b.load_imm(rd, low_half(bits));
             }
         }
     }
@@ -534,7 +539,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 self.b.emit(movz(hi, 0, 0));
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(lo, bits as u64);
+                self.b.load_imm(lo, low_half(bits));
                 self.b.load_imm(hi, (bits >> 64) as u64);
             }
         }
@@ -602,7 +607,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(X9, bits as u64);
+                self.b.load_imm(X9, low_half(bits));
                 self.b.store_at(Width::B64, X9, dst_reg, dst_off);
                 self.b.load_imm(X9, (bits >> 64) as u64);
                 self.b.store_at(Width::B64, X9, dst_reg, dst_off.wrapping_add(8));
@@ -2663,7 +2668,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 for key in arm.keys.clone() {
                     if is_128 {
                         let skip = self.b.new_label();
-                        self.b.load_imm(X9, key as u64);
+                        self.b.load_imm(X9, low_half(key));
                         self.b.emit(cmp_reg(X0, X9));
                         self.b.b_cond(Cond::Ne, skip);
                         self.b.load_imm(X9, (key >> 64) as u64);
@@ -2671,7 +2676,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         self.b.b_cond(Cond::Eq, albl);
                         self.b.bind(skip);
                     } else {
-                        self.b.load_imm(X9, key as u64);
+                        self.b.load_imm(X9, low_half(key));
                         self.b.emit(cmp_reg(X0, X9));
                         self.b.b_cond(Cond::Eq, albl);
                     }

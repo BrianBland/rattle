@@ -2251,7 +2251,7 @@ impl Arm64Incremental {
                             match fix.kind {
                                 FixupKind::Branch { link } => {
                                     let pc = layout.text_start.wrapping_add(patch_off as u64);
-                                    let delta = target_off.wrapping_sub(pc) as i64;
+                                    let delta = target_off.wrapping_sub(pc).cast_signed();
                                     if delta < -0x0800_0000
                                         || delta >= 0x0800_0000
                                         || (delta & 3) != 0

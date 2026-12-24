@@ -1004,7 +1004,7 @@ fn emit_program(
                         FixupKind::Branch { link } => {
                             let pc = layout.text_start.wrapping_add(text_bytes.len() as u64)
                                 .wrapping_add((fix.word_idx as u64).wrapping_mul(4));
-                            let delta = target_off.wrapping_sub(pc) as i64;
+                            let delta = target_off.wrapping_sub(pc).cast_signed();
                             if delta < -0x0800_0000 || delta >= 0x0800_0000 || (delta & 3) != 0 {
                                 return Err(String::from("arm64: text branch out of range"));
                             }
