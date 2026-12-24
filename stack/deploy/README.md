@@ -36,7 +36,7 @@ std::fs::write("artifact-registry.json", registry::artifact_registry_json(&reg))
 
 The public `cloud_run::service_yaml(&app)` function generates the Cloud Run service YAML from `App` (image, region, port, health path, memory and instance limits), without including a secret. The `registry` module builds container image URIs and repository configs for Artifact Registry (`artifact_registry_uri`, `artifact_registry_json`), ECR (`ecr_uri`, `ecr_lifecycle_json`), ACR (`acr_uri`, `acr_json`) and OCIR (`ocir_uri`, `ocir_json`).
 
-For CI/CD from GitHub Actions without static secrets, `actions` generates OIDC deploy workflows (`permissions: contents: read`, `id-token: write`, full commit-SHA pinned actions, `concurrency` guard, `timeout-minutes: 15`) for Google Cloud (`gcp_workflow_yaml`), AWS (`aws_workflow_yaml`) and Azure (`azure_workflow_yaml`). Oracle Cloud OIDC is intentionally omitted until verified against a real tenancy.
+For CI/CD from GitHub Actions without static secrets, `actions` generates OIDC deploy workflows (`permissions: contents: read`, `id-token: write`, full commit-SHA pinned actions, `concurrency` guard, `timeout-minutes: 15`) for Google Cloud (`gcp_workflow_yaml`), AWS (`aws_workflow_yaml`) and Azure (`azure_workflow_yaml`). Each builds the image before it logs in to the cloud and leaves no token in the checkout, so nothing that the `Dockerfile` copies or runs can hold a credential; a base image from a private registry needs a login of its own before that. A run started by hand deploys only the named branch, as a push does. Oracle Cloud OIDC is intentionally omitted until verified against a real tenancy.
 
 ```rust
 use deploy::{actions, App, CiDeploy};
@@ -68,7 +68,7 @@ On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/REA
 | `kubernetes notes IMAGE /data` | applied to a one-node EKS cluster; the rollout finished and `/health` answered 200 |
 | `eventbridge` | the schedule invoked a Lambda function every minute |
 
-The workflow ran as written, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root, which this repository does not have: what ran was a copy of [`cloud/Containerfile`](../cloud/Containerfile) there. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run.
+The workflow ran as it was written on that day, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root, which this repository does not have: what ran was a copy of [`cloud/Containerfile`](../cloud/Containerfile) there. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run, nor has the workflow since it builds the image before the login and checks the branch.
 
 No file here ever holds a secret. Keep secrets in the host (`fly secrets`, Secret Manager, a Kubernetes Secret).
 
