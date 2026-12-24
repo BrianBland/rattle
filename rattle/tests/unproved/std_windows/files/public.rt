@@ -8,8 +8,9 @@
 //! check that failed, 0 if none. It makes its files in the folder that it runs in, which can be empty and needs nothing
 //! else: `public.exe` there, then `type public.txt`.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::windows::kernel32::CreateSymbolicLinkW;
 
 #[derive(Drop)]
 struct Report {
@@ -35,6 +36,12 @@ fn code_of<T: Drop>(result: Result<T, std::io::Error>) -> Option<i32> {
         Ok(_) => None,
         Err(error) => error.raw_os_error(),
     }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    units.push(0);
+    units
 }
 
 fn main() -> u8 {
@@ -140,6 +147,22 @@ fn main() -> u8 {
 
     // `sync_all` is `fsync`, which has a body from the part that has the control calls.
     r.check(5, "sync_all works", File::open("p2.txt").unwrap().sync_all().is_ok());
+
+    // A link whose target is longer than a path of Linux may be: 1,800 units that are three bytes each in UTF-8.
+    // (Windows lets an administrator make a link, and anybody with Developer Mode on: without either there is nothing
+    // to check.)
+    let mut target = String::from("\\\\?\\C:");
+    for _ in 0..9 {
+        target.push('\\');
+        for _ in 0..200 {
+            target.push('\u{20ac}');
+        }
+    }
+    if unsafe { CreateSymbolicLinkW(wide("long.lnk").as_ptr(), wide(&target).as_ptr(), 2) } != 0 {
+        r.check(8, "read_link gives the whole target", fs::read_link("long.lnk").is_ok_and(|link| link.display().to_string() == target[4..]));
+    } else {
+        r.text.push_str("note no link could be made, so read_link was not checked\n");
+    }
 
     if report.first == 0 {
         report.text.push_str("public ok\n");

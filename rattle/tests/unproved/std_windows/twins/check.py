@@ -20,6 +20,7 @@ import re
 import sys
 
 PAIRS = {
+    "links": ("fs/links.rt", "fs/links.windows.rt"),
     "env": ("env.rt", "env.windows.rt"),
     "strings": ("env/strings.rt", "env/strings.windows.rt"),
     "lookup": ("net/lookup.rt", "net/lookup.windows.rt"),
@@ -32,6 +33,13 @@ PAIRS = {
 # What the interfaces of a pair may differ in: (pair, a line of the original, its line in the twin, the reason).
 # An empty twin line means the line is gone. Lines that are only comments are not part of an interface.
 INTERFACE_DIFFERENCES = {
+    "links": [
+        ("use crate::fs::system::{PATH_BYTES, USUAL_PATH_BYTES, start_of, to_string, to_unit};",
+         "use crate::fs::system::{to_string, to_unit};", "read_link has no buffer of its own"),
+        ("use crate::ffi::{OsString, RefOsStr};", "use crate::ffi::OsString;", "read_link makes its answer of a vector"),
+        ("use crate::os::fd::checked;", "", "read_link's answer is no count"),
+        ("", "use crate::os::windows::dirs;", "read_link asks for the whole target"),
+    ],
     "process": [
         ("", "use crate::os::windows::streams;", "`exit` keeps all 32 bits of the code"),
     ],
