@@ -31,7 +31,7 @@ know, and refuses a `version` that it does not know.
 | `file`, `line`, `column` | Where it comes from. `file` is relative to the folder of `Rattle.json`. `line` is the compiler's own. `column` is the first character on that line that is not a blank, from 1, in characters: the compiler prints no column of a goal. Without a line, the place is the function's |
 | `facts` | What may be used, in the order printed, each with `name`, `text` and `given` (a `given` line of the compiler). A fact that the compiler says is `no longer known` is not in the list of a later goal |
 | `notes` | The lines that the compiler printed under the goal, such as a tactic's reason and the values that break the goal, without their `--` |
-| `paste` | The texts that the compiler says to put into `proofs/`, each with `purpose` (`"answer"`, `"unfolding"`, `"default_tactic"`, `"invariants"`, `"other"`), `file` (as the compiler names it: `"proofs/"` stands for any file there) and `text`. An `answer` or `unfolding` is only on the goal that it answers |
+| `paste` | The texts that the compiler says to put into `proofs/`, each with `purpose` (`"answer"`, `"unfolding"`, `"default_tactic"`, `"invariants"`, `"other"`), `file` (as the compiler names it: `"proofs/"` stands for any file there) and `text`. An `answer` or `unfolding` is only on the goal that it answers (`--no-unfold` omits `"unfolding"`) |
 | `broken_by` | `null`, or the values that the tactic printed for this goal, in the user's names, and what `prove` knows of them (below). `--no-values` leaves it `null` |
 
 The names `id`, `kind`, `severity`, `code`, `declaration` and `message` are those of an entry in

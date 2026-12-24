@@ -9413,6 +9413,8 @@ class Prove:
         turns a refusal into a proof. Returns {(function, goal_name): {spec, module, text}}."""
         if not argv or str(argv[0]) != "theorem" or self.current_crate not in self.items:
             return {}
+        if getattr(self.args, "no_unfold", False):
+            return {}
         if _UNKNOWN_OPTION.search("\n".join(text)):
             return {}
         open_goals = _unfold_open_goals(text)
@@ -9425,25 +9427,28 @@ class Prove:
         if not specs:
             return {}
         lib_path = crate.folder / "proofs" / "Lib.antt"
-        existing_lib = ""
+        accumulated_lib = ""
         if lib_path.is_file() and not lib_path.is_symlink():
             data = read_regular(lib_path, _PROVE_CRATE_BYTES)
             if data is not None:
-                existing_lib = data.decode("utf-8", "replace")
+                accumulated_lib = data.decode("utf-8", "replace")
+        targets = open_goals[:_UNFOLD_GOALS_MOST]
+        self.say("Trying", "unfolding specs for %d open goal%s (--no-unfold to skip)"
+                 % (len(targets), "" if len(targets) == 1 else "s"))
         probe_dir = guard(self.project, pc.folder / "_unfold")
         suggestions = {}
         try:
             probe_dir.mkdir(parents=True, exist_ok=True)
             probe_lib = probe_dir / "Lib.antt"
             probe_out = probe_dir / "probe.theorem"
-            for function, goal, needs_module in open_goals[:_UNFOLD_GOALS_MOST]:
+            for function, goal, needs_module in targets:
                 candidates = _unfold_rank(specs, goal["text"], goal["facts"], limit=_UNFOLD_TRY)
                 if not candidates:
                     continue
                 answer = "%s-%s" % (function, goal["name"])
                 needs = needs_module or ("Rattle.%s.crate.needs" % crate.name)
                 for spec in candidates:
-                    probe_text, paste_text = _unfold_snippet(existing_lib, answer, needs, spec)
+                    probe_text, paste_text = _unfold_snippet(accumulated_lib, answer, needs, spec)
                     if probe_text is None:
                         break
                     probe_lib.write_text(probe_text, encoding="utf-8")
@@ -9454,6 +9459,7 @@ class Prove:
                     if _unfold_closed(status, out_text, err_text, function, goal["name"]):
                         suggestions[(function, goal["name"])] = {
                             "spec": spec["name"], "module": spec["module"], "text": paste_text}
+                        accumulated_lib = probe_text
                         break
         except (OSError, StepTimedOut):
             pass
@@ -11065,7 +11071,8 @@ def _unfold_already_imported(lib_text, module, name):
 
 def _unfold_snippet(existing_lib, answer, needs_module, spec):
     """(scratch_lib_text, pasteable_text) to try `unfolding spec` + `grind` for `answer`, or
-    (None, None) if `existing_lib` already declares `pub <answer>`."""
+    (None, None) if `existing_lib` already declares `pub <answer>`. The scratch file appends
+    the exact `pasteable_text` that is printed, so what the compiler checks is what the user pastes."""
     if re.search(r"^\s*pub\s+%s(?![A-Za-z0-9_-])" % re.escape(answer), existing_lib, re.MULTILINE):
         return None, None
     goal_ident = "%s-goal" % answer
@@ -11074,15 +11081,6 @@ def _unfold_snippet(existing_lib, answer, needs_module, spec):
     base = existing_lib.rstrip("\n")
     sep = "\n\n" if base else ""
     if mod_match is None:
-        probe_lines = [
-            "from RattleGenerated.Prelude use ThisTarget",
-            "mod proofs ⦃this_target : ThisTarget⦄ where",
-            "from %s use %s as _rattle_unfold_goal" % (needs_module, goal_ident),
-            "from %s use %s as _rattle_unfold_spec" % (spec_mod, spec_name),
-            "pub %s {𝓁} : _rattle_unfold_goal {𝓁}" % answer,
-            "unfolding _rattle_unfold_spec",
-            "%s known = grind" % answer,
-        ]
         paste_lines = [
             "from RattleGenerated.Prelude use ThisTarget",
             "mod proofs ⦃this_target : ThisTarget⦄ where",
@@ -11096,18 +11094,9 @@ def _unfold_snippet(existing_lib, answer, needs_module, spec):
         lvl_match = re.search(r"\{([^{}]+)\}", mod_match.group(1))
         if lvl_match:
             lvl = lvl_match.group(1).strip().split(",")[0].strip()
-            probe_sig = "pub %s : _rattle_unfold_goal {%s}" % (answer, lvl)
             paste_sig = "pub %s : %s {%s}" % (answer, goal_ident, lvl)
         else:
-            probe_sig = "pub %s {𝓁} : _rattle_unfold_goal {𝓁}" % answer
             paste_sig = "pub %s {𝓁} : %s {𝓁}" % (answer, goal_ident)
-        probe_lines = [
-            "from %s use %s as _rattle_unfold_goal" % (needs_module, goal_ident),
-            "from %s use %s as _rattle_unfold_spec" % (spec_mod, spec_name),
-            probe_sig,
-            "unfolding _rattle_unfold_spec",
-            "%s known = grind" % answer,
-        ]
         paste_lines = []
         if not _unfold_already_imported(existing_lib, needs_module, goal_ident):
             paste_lines.append("from %s use %s" % (needs_module, goal_ident))
@@ -11118,7 +11107,8 @@ def _unfold_snippet(existing_lib, answer, needs_module, spec):
             "unfolding %s" % spec_name,
             "%s known = grind" % answer,
         ]
-    return base + sep + "\n".join(probe_lines) + "\n", "\n".join(paste_lines) + "\n"
+    paste_text = "\n".join(paste_lines) + "\n"
+    return base + sep + paste_text, paste_text
 
 
 def _unfold_probe_argv(argv, probe_lib_rel, probe_out):
@@ -16706,6 +16696,7 @@ def main():
                    help="json: one JSON object per line on standard output, a line for each open goal "
                    "and a last one for the end (stack/cargo-rattle/PROVE-JSON.md); the status lines stay on stderr")
     p.add_argument("--no-values", action="store_true", help="do not say the values that a refused goal shows")
+    p.add_argument("--no-unfold", action="store_true", help="do not try unfolding crate specs on open goals")
     p.add_argument("--run-values", action="store_true", help="also build the function and run it on the values "
                    "of a refused goal, to say what it returns. This starts the package's own code: use it on "
                    "a package that you wrote or have read")

@@ -142,8 +142,14 @@ class ProbeExec(Exec):
         self.probes.append(lib_text)
         if self.probe_error is not None:
             return 1, "", self.probe_error
-        if self.accept_spec and ("use %s as _rattle_unfold_spec" % self.accept_spec) in lib_text:
-            if self.remaining_err:
+        accepted = self.accept_spec if isinstance(self.accept_spec, (list, tuple, set)) else (
+            [self.accept_spec] if self.accept_spec else [])
+        if any(("unfolding %s\n" % spec) in lib_text for spec in accepted):
+            if callable(self.remaining_err):
+                rem = self.remaining_err(lib_text)
+                if rem:
+                    return 1, "", rem
+            elif self.remaining_err:
                 return 1, "", self.remaining_err
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_bytes(b"out")
@@ -266,16 +272,49 @@ class Suggestions(ProveBase):
         self.assertIn("help: `dbl-returns` closes by unfolding `beta_spec`", err)
         self.assertNotIn("`other-returns` closes by unfolding", err)
 
-    def test_probe_syntax_or_import_error_is_never_treated_as_closed(self):
+    def test_probe_syntax_or_import_error_with_other_open_goal_is_never_treated_as_closed(self):
         pkg = self.make_demo()
+        # Includes BOTH a real open-goal block for `other` (missing `dbl-returns`) AND a non-goal
+        # compiler error — `saw_goal_block` is true, so only the non-goal-block guard stops this.
         probe = ProbeExec(
-            OPEN_SINGLE,
+            OPEN_TWO,
             accept_spec="beta_spec",
-            probe_error="error: level parameter `𝓁` is already in scope\n --> proofs/Lib.antt:5:1\n",
+            probe_error="error: level parameter `𝓁` is already in scope\n --> proofs/Lib.antt:5:1\n\n" + ONLY_OTHER,
         )
         status, _, err = self.run_with_probe(pkg, probe)
         self.assertEqual(status, 101)
         self.assertNotIn("closes by unfolding", err)
+
+    def test_two_closing_goals_carry_header_and_spec_imports_without_duplicates(self):
+        pkg = self.make_demo()
+        two_same_spec = OPEN_SINGLE + "\n" + ONLY_OTHER.replace("delta_spec", "beta_spec")
+        # First probe closes `dbl-returns` leaving `other-returns`; second closes `other-returns` (status 0).
+        probe = ProbeExec(
+            two_same_spec,
+            accept_spec="beta_spec",
+            remaining_err=lambda txt: "" if "other-returns known = grind" in txt else ONLY_OTHER.replace("delta_spec", "beta_spec"),
+        )
+        status, _, err = self.run_with_probe(pkg, probe)
+        self.assertEqual(status, 101)
+        self.assertIn("help: `dbl-returns` closes by unfolding `beta_spec`", err)
+        self.assertIn("help: `other-returns` closes by unfolding `beta_spec`", err)
+        # Second probe was checked with the first block carried in, so `mod proofs` and
+        # `from Rattle.demo.specs use beta_spec` appear only once across both suggestions.
+        self.assertEqual(probe.probes[1].count("mod proofs"), 1)
+        self.assertEqual(probe.probes[1].count("from Rattle.demo.specs use beta_spec"), 1)
+        second_hint = err.split("help: `other-returns` closes by unfolding `beta_spec`", 1)[1]
+        self.assertNotIn("mod proofs", second_hint)
+        self.assertNotIn("from Rattle.demo.specs use beta_spec", second_hint)
+        self.assertIn("from Rattle.demo.crate.needs use other-returns-goal", second_hint)
+
+    def test_no_unfold_flag_skips_all_unfold_probes(self):
+        pkg = self.make_demo()
+        probe = ProbeExec(OPEN_SINGLE, accept_spec="beta_spec")
+        status, _, err = self.run_with_probe(pkg, probe, "--no-unfold")
+        self.assertEqual(status, 101)
+        self.assertEqual(probe.probes, [])
+        self.assertNotIn("closes by unfolding", err)
+        self.assertNotIn("Trying unfolding specs", err)
 
     def test_existing_mod_proofs_with_level_param_omits_duplicate_header_and_level(self):
         existing = (
@@ -294,9 +333,10 @@ class Suggestions(ProveBase):
         self.assertNotIn("pub dbl-returns {𝓁} :", hint_part)
         # Already imported in Lib.antt -> omitted from pasteable snippet
         self.assertNotIn("  from Rattle.demo.specs use beta_spec", hint_part)
-        # Scratch probe used safe alias and no duplicate `mod proofs`
+        # Scratch probe checks the exact pasteable text (no duplicate `mod proofs` or synthetic aliases)
         self.assertEqual(probe.probes[0].count("mod proofs"), 1)
-        self.assertIn("pub dbl-returns : _rattle_unfold_goal {𝓁}", probe.probes[0])
+        self.assertIn("pub dbl-returns : dbl-returns-goal {𝓁}", probe.probes[0])
+        self.assertIn("unfolding beta_spec\ndbl-returns known = grind\n", probe.probes[0])
 
     def test_json_format_includes_unfolding_paste_entry_and_keeps_refused_verdict(self):
         pkg = self.make_demo()
@@ -316,18 +356,22 @@ class Controls(ProveBase):
     """Planted-fault controls proving the tests above catch broken guards."""
 
     def test_without_the_error_block_guard_a_syntax_error_would_be_reported_as_closed(self):
-        err = "error: unknown identifier `oops`\n --> proofs/Lib.antt:2:1\n"
+        err = "error: unknown identifier `oops`\n --> proofs/Lib.antt:2:1\n\n" + ONLY_OTHER
         self.assertFalse(cargo_rattle._unfold_closed(1, "", err, "dbl", "returns"))
-        # Planted fault: only checking whether the goal disappeared (ignoring non-goal errors).
+        # Planted fault: skipping non-goal error blocks (`continue` instead of `return False`)
+        # leaves `saw_goal_block = True` and `("dbl", "returns") not in remaining`.
         blocks, _ = cargo_rattle._blocks_of(err)
+        saw_goal_block = False
         remaining = set()
         for lines in blocks:
             b = cargo_rattle._parse_block(lines)
             h = cargo_rattle._GOALS_HEAD.match(b["message"])
-            if h:
-                for g in cargo_rattle._parse_goals(b["body"], h.group(1)):
-                    remaining.add((h.group(1), g["name"]))
-        self.assertNotIn(("dbl", "returns"), remaining)  # without the guard, it would look closed
+            if not h:
+                continue  # the planted fault
+            saw_goal_block = True
+            for g in cargo_rattle._parse_goals(b["body"], h.group(1)):
+                remaining.add((h.group(1), g["name"]))
+        self.assertTrue(saw_goal_block and ("dbl", "returns") not in remaining)
 
     def test_without_the_local_prefix_filter_known_args_would_pollute_ranking(self):
         with tempfile.TemporaryDirectory() as td:
