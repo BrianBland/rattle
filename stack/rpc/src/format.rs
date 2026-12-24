@@ -111,7 +111,9 @@ impl<'a> Reader<'a> {
     }
 
     /// A count of items that each take at least one byte: refused when the
-    /// rest of the input could not hold them, before anything is allocated.
+    /// rest of the input could not hold them. No room is made for them before
+    /// they are read: an item takes up to 32 times its bytes, and each of
+    /// `MAX_DEPTH` arrays, one in the other, may claim all that is left.
     pub fn count(&self, n: u64) -> Result<usize, Malformed> {
         if n > (self.bytes.len() - self.at) as u64 { self.fail("a length longer than the input") } else { Ok(n as usize) }
     }

@@ -80,6 +80,9 @@ fn routes(calls: Arc<AtomicUsize>) -> Router<Handler> {
             response.header("Content-Type", "application/octet-stream").unwrap()
         }) as Handler)
         .route("GET", "/stream", Box::new(|_: &Call| Response::streaming(200, (0..3u8).map(|i| Ok(vec![b'a' + i; 5000])))) as Handler)
+        .route("GET", "/half", Box::new(|_: &Call| {
+            Response::streaming(200, (0..3u8).map(|i| if i < 2 { Ok(vec![b'a' + i; 5000]) } else { Err(io::Error::other("it failed")) }))
+        }) as Handler)
         .route("GET", "/big", Box::new(|_: &Call| {
             let mut response = Response::new(200);
             response.body = big();
@@ -551,6 +554,62 @@ fn a_body_that_ends_with_the_connection_is_ended_by_a_close_notify_so_that_it_is
     let (ok, out) = s_client(&pki, port, &[], b"GET /stream HTTP/1.0\r\nHost: localhost\r\n\r\n");
     assert!(ok && out.contains(std::str::from_utf8(&want).unwrap()), "{out}");
     running.stop();
+}
+
+#[test]
+fn a_body_that_fails_is_ended_by_an_error_alert_and_not_by_a_close_notify() {
+    let Some(pki) = pki() else { return };
+    let running = up(&pki);
+    let port = running.address.port();
+    // The first two pieces came, and only the end of the connection could say that there is no third.
+    let (ok, out) = s_client(&pki, port, &[], b"GET /half HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    assert!(out.contains(&"b".repeat(5000)), "{out}");
+    assert!(!ok && out.contains("alert internal error"), "{out}");
+    if installed("curl") {
+        let (ok, _) = curl(&pki, port, &["--http1.0", "--no-alpn", &format!("https://localhost:{port}/half")]);
+        assert!(!ok, "curl took half of the body for all of it");
+    }
+    running.stop();
+}
+
+#[test]
+fn a_client_that_stops_reading_a_body_gets_no_close_notify_for_it() {
+    // The stream alone, with a client that reads nothing: the socket is full, and stays so.
+    let Some(pki) = pki() else { return };
+    let tls = Tls::from_pem_files(&pki.chain, &pki.key).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut client = Command::new("openssl")
+        .args(["s_client", "-quiet", "-ign_eof", "-connect", &format!("127.0.0.1:{port}"), "-CAfile"])
+        .arg(&pki.ca)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let socket = Arc::new(listener.accept().unwrap().0);
+    let mut stream = tls.accept(&socket, Instant::now() + LIMIT).unwrap();
+    socket.set_write_timeout(Some(Duration::from_millis(200))).unwrap();
+    let mut written = 0;
+    let error = loop {
+        match stream.write(&[b'x'; 1 << 16]) {
+            Ok(n) => written += n,
+            Err(e) => break e,
+        }
+    };
+    assert!(matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock), "{error}");
+    // Now it reads again, while the server gives it up: it gets all or not all, and its exit status says which.
+    let mut out = client.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = out.read_to_end(&mut all);
+        all.len()
+    });
+    tls.cut(&mut stream);
+    drop(stream);
+    drop(socket);
+    assert!(reader.join().unwrap() <= written);
+    assert!(!client.wait().unwrap().success(), "the client took a body that was cut for a whole one");
 }
 
 /// What a TLS server that echoes nothing saw of one connection: the bytes, and how its reading ended.

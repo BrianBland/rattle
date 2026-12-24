@@ -31,7 +31,9 @@
 //!   written before it returns, unless the socket times out first, then they are written by the next call or by
 //!   `flush`.
 //! * Dropping a stream that was set up says `close_notify` (best effort, with one second to write it), after what is
-//!   still unsent.
+//!   still unsent. An answer that stops short (its body failed, or the client did not take it in time) is not ended
+//!   so but with the alert `internal_error` (`Tls::cut`), or, if the client does not take that either, with
+//!   nothing: it cannot be taken for a whole one, also where only the end of the connection ends it (HTTP/1.0).
 //! * The ALPN list is `h2`, then `http/1.1`: the server picks, and it prefers `h2` (RFC 7301 section 3.2). A
 //!   client that offers `h2` gets HTTP/2 from `server` on the decrypted stream, with no look for the preface
 //!   (RFC 9113 sections 3.2 and 3.4); one that offers `http/1.1` and not `h2` gets HTTP/1.1. A client that offers
@@ -182,6 +184,12 @@ impl Transport for Tls {
 
     fn speaks_http2(&self, stream: &TlsStream) -> bool {
         stream.http2
+    }
+
+    fn cut(&self, stream: &mut TlsStream) {
+        stream.connection.abort("the answer stopped short");
+        // (a drop then has nothing to say)
+        let _ = stream.send(Some(Instant::now() + FAREWELL));
     }
 }
 
