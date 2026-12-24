@@ -158,26 +158,23 @@ def compile_graph(
 def facade_environment() -> dict[str, str]:
     """The environment of the facade build: the same bytes from a checkout in any folder.
 
-    The folder of the checkout and the Cargo home are written into panic messages and debug
-    information, so they are mapped to fixed names. `--remap-path-prefix` given through RUSTFLAGS
-    does not change the hash that names a crate's symbols, so it does not change the code.
+    No flag may name a local folder: antt-elab's build script hashes RUSTFLAGS into its stamp. So `trim-paths` in the
+    manifest maps the Cargo home. The linker's UUID hashes the install name, and the paths of the object files in the
+    debug map unless -S leaves that out. The bytes still follow the toolchain, Xcode, and the caller's own RUSTFLAGS and
+    Cargo configuration.
     """
     env = dict(os.environ)
-    cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
-    flags = [
-        f"--remap-path-prefix={REPO_DIR}=/rattle",
-        f"--remap-path-prefix={cargo_home}=/cargo",
-        "-Clink-arg=-Wl,-install_name,@loader_path/libantt_facade.dylib",
-    ]
+    # rustc's default, macOS 11, is older than the 15 that the compiler itself is linked for.
+    env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+    flag = "-Clink-arg=-Wl,-S,-install_name,@loader_path/libantt_facade.dylib"
     env.pop("CARGO_ENCODED_RUSTFLAGS", None)
-    env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), *flags]))
+    env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS", ""), flag]))
     env["CARGO_INCREMENTAL"] = "0"
     return env
 
 
-def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
-    """Build native Apple Silicon `libantt_facade.dylib` exporting all `rattle_shim_*` symbols."""
-    ws = REPO_DIR / "build" / "macos-facade-dylib"
+def write_facade_workspace(ws: Path, shims_file: Path) -> None:
+    """Write the Cargo workspace of `libantt_facade.dylib` to `ws`."""
     facade_pkg = ws / "facade-pkg"
     ws.mkdir(parents=True, exist_ok=True)
     facade_pkg.mkdir(parents=True, exist_ok=True)
@@ -222,7 +219,10 @@ antt-text = {{ path = "{antt_crates}/antt-text" }}
 
     # Outer cdylib package: `antt-facade-dylib` exporting `libantt_facade.dylib`
     (ws / "Cargo.toml").write_text(
-        """[package]
+        # The linker leaves debug information out (-S), so rustc needn't strip. If that fails, rustc only warns.
+        """cargo-features = ["trim-paths"]
+
+[package]
 name = "antt-facade-dylib"
 version = "0.1.0"
 edition = "2024"
@@ -236,13 +236,14 @@ path = "lib.rs"
 antt-facade = { path = "facade-pkg" }
 
 [workspace]
-members = [".", "facade-pkg"]
+exclude = ["antt"]
 
 [profile.release]
 lto = "thin"
 codegen-units = 4
 debug = 0
-strip = "debuginfo"
+strip = "none"
+trim-paths = "all"
 overflow-checks = true
 package.antt-appendvec.debug-assertions = true
 """,
@@ -260,7 +261,16 @@ pub mod shims;
         encoding="utf-8",
     )
 
-    target_dir = REPO_DIR / "build" / "cargo-macos-facade"
+
+def build_facade_dylib(shims_file: Path, out_dylib: Path) -> None:
+    """Build native Apple Silicon `libantt_facade.dylib` exporting all `rattle_shim_*` symbols."""
+    ws = REPO_DIR / "build" / "macos-facade-dylib"
+    write_facade_workspace(ws, shims_file)
+    compile_facade(ws, REPO_DIR / "build" / "cargo-macos-facade", out_dylib)
+
+
+def compile_facade(ws: Path, target_dir: Path, out_dylib: Path) -> None:
+    """Compile the workspace `ws`, sign the library and check what it exports."""
     print(f"[facade] building native Apple Silicon libantt_facade.dylib...", flush=True)
     cmd = [
         "cargo",
@@ -284,7 +294,7 @@ pub mod shims;
         ["install_name_tool", "-id", "@loader_path/libantt_facade.dylib", str(out_dylib)],
         check=True,
     )
-    subprocess.run(["codesign", "-f", "-s", "-", str(out_dylib)], check=True, capture_output=True)
+    subprocess.run(["codesign", "-f", "-s", "-", "-i", "libantt_facade", str(out_dylib)], check=True, capture_output=True)
 
     # Verify exported rattle_shim_* symbols
     nm = subprocess.run(["nm", "-gU", str(out_dylib)], capture_output=True, text=True, check=True)
