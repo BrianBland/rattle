@@ -245,6 +245,18 @@ impl<'a> Tokens<'a> {
         }
     }
 
+    /// Whether the token is in the call of a macro that prints or formats.
+    #[never_panics]
+    pub fn is_in_print(&self, index: usize) -> bool {
+        self.all.get(index).and_then(|it| it.around).is_some_and(
+            |open| {
+                self.before(open, 1) == "!"
+                    && only_reads(self.before(open, 2))
+                    && !matches!(self.before(open, 2), "matches" | "vec")
+            },
+        )
+    }
+
     /// Whether a macro's call or rules hold that token, except for the macros that only read what they
     /// are given.
     #[never_panics]

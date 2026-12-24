@@ -7,6 +7,7 @@
 
 mod crate_items;
 mod deprecated;
+mod expected;
 mod imports;
 mod levels;
 mod mutable;
@@ -15,13 +16,14 @@ mod results;
 mod tokens;
 mod unreachable;
 
-use base::{ItemId, Span};
+use base::{ItemId, SourceFile, Span};
 use cli::arguments::{Arguments, name_and_path};
 use cli::steps::{open_lazily, open_source};
 use cli::{disk, render};
 use crate_items::CrateItems;
 use deprecated::{add_deprecated, add_deprecated_in_item};
 use driver::Session;
+use expected::{Seen, add_loose, live_functions, may_be_missed, unfulfilled};
 use imports::add_unused_imports;
 use levels::{Level, Lint, level_of};
 use mutable::add_unused_mut;
@@ -59,6 +61,10 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         below.push((*name, pages_of(session)?));
     }
     let items = CrateItems::new(&pages, &below);
+    let expects_dead = pages.iter().any(
+        |page| page.expectations().iter().any(|it| it.lint == Lint::DeadCode),
+    );
+    let live = if expects_dead { live_functions(&pages, &items) } else { HashSet::new() };
     let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
     let mut scratch = Scratch::new();
     for (position, page) in pages.iter().enumerate() {
@@ -66,6 +72,8 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         if !session.is_declared(position) {
             continue;
         }
+        let expectations = page.expectations();
+        let mut seen = Seen { bound: Vec::new(), loose: Vec::new() };
         let mut findings = dead_items(page, &pages);
         add_unused_imports(page, &pages, &items, &mut findings);
         for &entry in &page.items {
@@ -85,11 +93,24 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             if let Some(text) = text {
                 let body = body_of(page, text, &mut scratch)?;
                 let (root, start) = (body.root(), start_of(text.span()));
-                let bound = add_unused_variables(page, entry.item, function, root, start, &mut findings);
+                let names = add_unused_variables(page, entry.item, function, root, start, &mut findings);
+                let mut bound = Vec::new();
+                for &name in &names {
+                    // A pattern may name a constant or a variant.
+                    if let Some(word) = page.text.get(start_of(name)..end_of(name))
+                        && !bare(word).starts_with(|it: char| it.is_ascii_uppercase())
+                    {
+                        bound.push(bare(word));
+                    }
+                    seen.bound.push((name, span));
+                }
                 if let Some(tokens) = &tokens {
                     local = tokens.local_names(bound);
                     let code = Code { page, items: &items, module: entry.module, start, local: &local };
                     add_unreachable(&code, root, &mut findings);
+                    if !expectations.is_empty() {
+                        add_loose(&code, root, &mut seen.loose);
+                    }
                 }
             }
             if let Some(tokens) = &tokens {
@@ -99,13 +120,28 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             }
         }
         findings.retain(|it| page.is_kept(it.span));
-        findings.sort_by_key(|it| it.span.start());
+        let (mut leveled, mut fulfilled) = (Vec::new(), HashSet::new());
+        for it in findings {
+            let (level, expects) = level_of(it.lint, &page.settings_at(start_of(it.span)));
+            fulfilled.extend(expects.map(|it| it.start()));
+            leveled.push((level, it));
+        }
+        for it in &expectations {
+            if !fulfilled.contains(&it.span.start())
+                && !may_be_missed(it, page, &seen, &items, &live)
+            {
+                let (level, _) = level_of(Lint::UnfulfilledLintExpectations, &page.settings_at(it.start));
+                leveled.push((level, unfulfilled(it)));
+            }
+        }
+        leveled.sort_by_key(|it| it.1.span.start());
 
-        let module = page.module;
-        let mut excerpts = render::Excerpts::new(module.path(), module.source());
-        for it in &findings {
-            let settings = page.settings_at(start_of(it.span));
-            let label = match level_of(it.lint, &settings) {
+        // It has the attributes too, at the same places.
+        let written = SourceFile::new(String::from(page.text)).ok();
+        let source = written.as_ref().unwrap_or(page.module.source());
+        let mut excerpts = render::Excerpts::new(page.module.path(), source);
+        for (level, it) in &leveled {
+            let label = match level {
                 Level::Allow => continue,
                 Level::Warn => {
                     warnings = warnings.saturating_add(1);
@@ -239,18 +275,18 @@ fn body_of<'b>(
     })
 }
 
-/// Those are its parameters, and what each pattern in its body binds. It gives the names of all of them,
-/// used or not.
+/// Those are its parameters, and what each pattern in its body binds. It gives where all of them are, used
+/// or not.
 #[never_panics]
-fn add_unused_variables<'a>(
-    page: &Page<'a>,
+fn add_unused_variables(
+    page: &Page<'_>,
     item: Item<'_>,
     function: Function<'_>,
     root: AnyNode<'_>,
     start: usize,
     findings: &mut Vec<Finding>,
-) -> Vec<&'a str> {
-    let (mut names, mut bound) = (Vec::new(), Vec::new());
+) -> Vec<Span> {
+    let mut names = Vec::new();
     let parameters = function.parameters();
     for index in 0..parameters.len() {
         if let Some(Parameter::Pattern { pattern, .. }) = parameters.get(index) {
@@ -266,15 +302,11 @@ fn add_unused_variables<'a>(
         names.push(Span::new(start.saturating_add(it.start()), it.len()));
     }
 
-    for span in names {
+    for &span in &names {
         let Some(written) = page.text.get(start_of(span)..end_of(span)) else {
             continue;
         };
         let name = bare(written);
-        // A pattern may name a constant or a variant.
-        if !name.starts_with(|it: char| it.is_ascii_uppercase()) {
-            bound.push(name);
-        }
         if may_be_variable(name)
             && page.has_at(name, start_of(span))
             && page.count_in(name, item.span()) == 1
@@ -286,7 +318,7 @@ fn add_unused_variables<'a>(
             });
         }
     }
-    bound
+    names
 }
 
 /// A name with a capital may be a constant's or a variant's, and one with `_` says that it is unused.

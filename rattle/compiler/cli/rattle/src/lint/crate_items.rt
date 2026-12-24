@@ -46,6 +46,9 @@ pub struct CrateItems<'a> {
     /// The modules that one of them is about.
     past_modules: HashMap<ItemId, usize>,
     modules: HashMap<ItemId, Known<'a>>,
+    /// The names of everything deprecated, and of the functions that never return.
+    old: HashSet<&'a str>,
+    endless: HashSet<&'a str>,
 }
 
 /// A `#[deprecated]`, and what it is about.
@@ -122,6 +125,8 @@ impl<'a> CrateItems<'a> {
             deprecations: Vec::new(),
             past_modules: HashMap::new(),
             modules: HashMap::new(),
+            old: HashSet::new(),
+            endless: HashSet::new(),
         };
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
@@ -181,6 +186,14 @@ impl<'a> CrateItems<'a> {
             let position = after_attributes(page.text, start_of(item.span()));
             let (name, deprecated) = (name.bare(), deprecated_at(position));
             let known = Known { item, module, owner, is_variant: false, deprecated };
+            if deprecated.is_some() {
+                self.old.insert(name);
+            }
+            if let ItemKind::Function(it) = item.kind()
+                && it.result().is_some_and(|ty| matches!(ty.kind(), TypeKind::Never))
+            {
+                self.endless.insert(name);
+            }
             match (item.kind(), place) {
                 (ItemKind::Module { .. }, _) => {
                     let inner = module.child(name);
@@ -226,6 +239,9 @@ impl<'a> CrateItems<'a> {
                             };
                             let deprecated = deprecated_at(start_of(variant.name().span()));
                             let id = module.child(name).child(variant.name().bare());
+                            if deprecated.is_some() {
+                                self.old.insert(variant.name().bare());
+                            }
                             let known = Known { item, module, owner, is_variant: true, deprecated };
                             self.items.entry(id).or_default().push(known);
                         }
@@ -292,6 +308,18 @@ impl<'a> CrateItems<'a> {
     #[never_panics]
     pub fn macros_named(&self, name: &str) -> Vec<Known<'a>> {
         self.macros.get(name).cloned().unwrap_or_default()
+    }
+
+    /// Whether some function with that name never returns.
+    #[never_panics]
+    pub fn never_returns(&self, name: &str) -> bool {
+        self.endless.contains(&name)
+    }
+
+    /// Whether something deprecated has that name.
+    #[never_panics]
+    pub fn is_old(&self, name: &str) -> bool {
+        self.old.contains(&name)
     }
 
     #[never_panics]
@@ -538,6 +566,17 @@ impl Known<'_> {
             ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::TypeAlias { .. }
         );
         is_one && !self.is_variant
+    }
+
+    /// Whether it is a function whose calls have no value.
+    #[never_panics]
+    pub fn gives_nothing(&self) -> bool {
+        match self.item.kind() {
+            ItemKind::Function(it) => {
+                it.result().is_none() && !self.item.is_async() && must_use_of(self.item).is_none()
+            }
+            _ => false,
+        }
     }
 
     /// What a message calls it.

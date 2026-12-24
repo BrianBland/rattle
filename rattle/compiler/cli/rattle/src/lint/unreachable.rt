@@ -230,13 +230,13 @@ fn form_in(node: AnyNode<'_>, index: usize) -> Form {
 }
 
 #[never_panics]
-fn panics(name: &str) -> bool {
+pub fn panics(name: &str) -> bool {
     matches!(name, "panic" | "todo" | "unimplemented" | "unreachable")
 }
 
 /// The name of a macro of the library that is called there, if it surely does what it does in Rust.
 #[never_panics]
-fn known_macro<'a>(code: &Code<'a, '_>, node: AnyNode<'_>) -> Option<&'a str> {
+pub fn known_macro<'a>(code: &Code<'a, '_>, node: AnyNode<'_>) -> Option<&'a str> {
     let path = code.path_of(node.children().get(0)?);
     let name = match path.as_slice() {
         &[name] | &["core" | "std", name] => name,

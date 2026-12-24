@@ -4,7 +4,11 @@
 //! One file of the crate, as the lints see it.
 
 use super::crate_items::type_name;
-use super::levels::{Setting, after_attributes, attributes_in, end_of_part, token_from};
+use super::levels::{
+    Expectation, Setting, after_attributes, after_inner_attributes, attributes_in, end_of_part,
+    token_from,
+};
+use super::span_of;
 use base::{ItemId, Span};
 use driver::Module;
 use std::collections::HashMap;
@@ -108,7 +112,8 @@ impl<'a> Page<'a> {
 
         page.add_regions(text);
         for (id, declared_at) in files {
-            inherited.insert(id, page.settings_at(declared_at));
+            let settings = page.settings_at(declared_at);
+            inherited.insert(id, settings.iter().map(|it| it.for_below()).collect());
         }
         page
     }
@@ -122,15 +127,21 @@ impl<'a> Page<'a> {
             bounds.push((after_attributes(text, start_of(span)), end_of(span)));
         }
 
+        let first_code = after_inner_attributes(text);
         for attribute in attributes_in(text) {
             let (mut start, mut end) = (attribute.start, text.len());
             if attribute.is_inner {
-                start = 0;
+                let mut around = if attribute.start < first_code { Some((0, end)) } else { None };
                 for &(first, last) in &bounds {
                     if first <= attribute.start && attribute.start < last {
-                        (start, end) = (first, last);
+                        around = Some((first, last));
                     }
                 }
+                // A condition leaves out whatever else it is in.
+                let Some(it) = around else {
+                    continue;
+                };
+                (start, end) = it;
             } else {
                 let first = after_attributes(text, attribute.end);
                 end = match bounds.iter().find(|it| it.0 == first) {
@@ -149,6 +160,21 @@ impl<'a> Page<'a> {
             });
         }
         self.regions.sort_by_key(|it| usize::MAX.saturating_sub(it.end.saturating_sub(it.start)));
+    }
+
+    /// Each `#[expect(..)]` that is about code which the compiler reads.
+    #[never_panics]
+    pub fn expectations(&self) -> Vec<Expectation> {
+        let mut found = Vec::new();
+        for region in &self.regions {
+            let (start, first) = token_from(self.text, after_attributes(self.text, region.start));
+            if self.is_kept(span_of(start, first)) {
+                for it in &region.settings {
+                    found.extend(it.expectation(start, region.end));
+                }
+            }
+        }
+        found
     }
 
     /// The outermost come first.
