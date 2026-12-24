@@ -176,6 +176,9 @@ class Plan:
             # its unit tests are in the scripts job (`tests-winget`)
             if path.startswith("rattle/bootstrap/release/") and path.endswith("winget.py"):
                 self.scripts = True
+            # (`tests-prove-macos`; its test imports the scripts beside prove_macos.py)
+            if path.startswith("rattle/bootstrap/macos/") and path.endswith(".py"):
+                self.scripts = True
             return self.add_rattle(path)
         for m in MODELS:
             if path.startswith(m + "/"):

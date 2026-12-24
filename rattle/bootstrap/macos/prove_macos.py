@@ -4,7 +4,8 @@
 """Native macOS formal verification driver for Rattle (without Bazel).
 
 Uses `build/rattle` + `build/libantt_facade.dylib` to:
-  1. Check and cache the full Rattle AnTT logic (`rattle logic`) once.
+  1. Check and cache the full Rattle AnTT logic (`rattle logic`) once for each build of the two
+     and each state of the logic's sources.
   2. Prove standalone Rattle programs (`rattle theorem` + `rattle verdict`)
      and write an executable. A proof covers the program's MIR; no theorem covers ARM64 code.
 """
@@ -12,17 +13,25 @@ Uses `build/rattle` + `build/libantt_facade.dylib` to:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import re
+import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import IO
 
 MACOS_DIR = Path(__file__).resolve().parent
 RATTLE_DIR = MACOS_DIR.parents[1]
 REPO_DIR = RATTLE_DIR.parent
 sys.path.insert(0, str(MACOS_DIR))
 import generate_sources as gs  # noqa: E402
+
+# The checker is in this library, which `rattle` loads from its own folder.
+LIBRARY = "libantt_facade.dylib"
 
 
 def collect_logic_libraries() -> list[tuple[str, Path]]:
@@ -67,52 +76,108 @@ def collect_logic_libraries() -> list[tuple[str, Path]]:
     return result
 
 
-def ensure_checked_logic(rattle: Path, cache_dir: Path, threads: int) -> tuple[Path, Path, list[tuple[str, Path]]]:
+def compiler_identity(rattle: Path) -> str:
+    """The SHA-256 of `rattle` and of the library beside it. Sizes and times don't tell builds apart: `cp -p` keeps them.
+    What this can't see, antt's own build id does: a library that the loader takes from elsewhere, or one that is replaced
+    between two steps."""
+    files = (rattle, rattle.with_name(LIBRARY))
+    return "".join(f"{file.name} {hashlib.sha256(file.read_bytes()).hexdigest()}\n" for file in files)
+
+
+def take_lock(lock: IO[str], *, shared: bool) -> None:
+    """Locks an open file against other runs until it is closed, and waits for them if it has to. If the file has a lock
+    already, `flock` gives that up first: another run may get in between, and two that both want more don't block each other.
+    A step that the run starts has the lock too (`run_step`): if only this script is killed, nobody writes beside that step."""
+    import fcntl  # not at the top: there is none on Windows, where the test of this file is skipped
+
+    kind = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+    try:
+        fcntl.flock(lock, kind | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(f"[prove] waiting for another run, which has {lock.name} ...", flush=True)
+        fcntl.flock(lock, kind)
+
+
+def run_step(cmd: list[str], *locks: IO[str]) -> int:
+    """Runs one step of the compiler, which inherits these locks, and gives its exit code."""
+    return subprocess.run(cmd, cwd=RATTLE_DIR, pass_fds=[lock.fileno() for lock in locks]).returncode
+
+
+@contextlib.contextmanager
+def checked_logic(rattle: Path, cache_dir: Path, threads: int) -> Iterator[tuple[Path, Path, list[tuple[str, Path]], IO[str]]]:
+    """The logic's folder as this very compiler checked it from these sources: checked now, from an empty folder, unless the
+    marker says that it was. No other run changes the folder before the `with` block ends: runs that reuse it share a lock,
+    and a run that checks the logic has it alone, to its own end."""
     libs = collect_logic_libraries()
     cache_dir.mkdir(parents=True, exist_ok=True)
     hashes_file = cache_dir / "linux_logic.hashes"
     checked_dir = cache_dir / "checked_linux_logic"
     marker = cache_dir / ".logic_checked_ok"
 
-    lines = [gs.hash_library(name, src_dir) for name, src_dir in libs]
-    new_hashes = "".join(lines)
-    st = rattle.stat()
-    marker_val = f"{st.st_size}:{st.st_mtime_ns}\n"
-    if (
-        not hashes_file.exists()
-        or hashes_file.read_text(encoding="utf-8") != new_hashes
-        or not marker.exists()
-        or marker.read_text(encoding="utf-8") != marker_val
-    ):
-        hashes_file.write_text(new_hashes, encoding="utf-8")
-        if marker.exists():
-            marker.unlink()
+    with (cache_dir / ".lock").open("a") as lock:
+        for shared in (True, False):
+            take_lock(lock, shared=shared)
+            # (looked at anew under each lock: another run may have had it in between)
+            new_hashes = "".join(gs.hash_library(name, src_dir) for name, src_dir in libs)
+            identity = compiler_identity(rattle)
+            marker_val = f"{identity}{hashes_file.name} {hashlib.sha256(new_hashes.encode()).hexdigest()}\n"
+            if (
+                marker.exists()
+                and marker.read_text(encoding="utf-8") == marker_val
+                and hashes_file.exists()
+                and hashes_file.read_text(encoding="utf-8") == new_hashes
+                and checked_dir.exists()
+            ):
+                break
+        else:
+            # The marker goes first, so that a run that is cut off leaves none.
+            marker.unlink(missing_ok=True)
+            remove_folder(checked_dir)
+            hashes_file.write_text(new_hashes, encoding="utf-8")
+            cmd = [
+                str(rattle),
+                "logic",
+                "--crate-name",
+                "checked_linux_logic",
+                "--output",
+                str(checked_dir),
+                "--threads",
+                str(threads),
+                "--logic-hashes",
+                str(hashes_file),
+            ]
+            for name, src_dir in libs:
+                cmd += ["--logic", f"{name}={src_dir}"]
+            print(f"[prove] checking {len(libs)} AnTT logic libraries with {rattle.name} ...", flush=True)
+            t0 = time.monotonic()
+            exit_code = run_step(cmd, lock)
+            if exit_code != 0:
+                raise RuntimeError(f"rattle logic failed with exit code {exit_code}")
+            if compiler_identity(rattle) != identity:
+                raise RuntimeError(f"{rattle.name} or {LIBRARY} changed while the logic was checked; run this again")
+            marker.write_text(marker_val, encoding="utf-8")
+            print(f"[prove] checked all {len(libs)} logic libraries in {time.monotonic() - t0:.1f}s", flush=True)
 
-    if not marker.exists():
-        checked_dir.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            str(rattle),
-            "logic",
-            "--crate-name",
-            "checked_linux_logic",
-            "--output",
-            str(checked_dir),
-            "--threads",
-            str(threads),
-            "--logic-hashes",
-            str(hashes_file),
-        ]
-        for name, src_dir in libs:
-            cmd += ["--logic", f"{name}={src_dir}"]
-        print(f"[prove] checking {len(libs)} AnTT logic libraries with {rattle.name} ...", flush=True)
-        t0 = time.monotonic()
-        res = subprocess.run(cmd, cwd=RATTLE_DIR)
-        if res.returncode != 0:
-            raise RuntimeError(f"rattle logic failed with exit code {res.returncode}")
-        marker.write_text(marker_val, encoding="utf-8")
-        print(f"[prove] checked all {len(libs)} logic libraries in {time.monotonic() - t0:.1f}s", flush=True)
+        yield hashes_file, checked_dir, libs, lock
 
-    return hashes_file, checked_dir, libs
+
+@contextlib.contextmanager
+def theorem_alone(theorem_file: Path) -> Iterator[IO[str]]:
+    """No other run writes this theorem, or empties the cache beside it, before the `with` block ends."""
+    with theorem_file.with_name(theorem_file.name + ".lock").open("a") as lock:
+        take_lock(lock, shared=False)
+        yield lock
+
+
+def remove_folder(folder: Path) -> None:
+    """Removes a folder of checked files if it is there, and fails if it can't: nothing may be reused from it."""
+    if folder.exists() or folder.is_symlink():
+        shutil.rmtree(folder)
+
+
+def start_step(output: Path) -> None:
+    """Before `theorem` or `verdict`: each begins with an empty cache, which it keeps beside its output."""
+    remove_folder(output.with_name(output.name + ".cache"))
 
 
 def prove_standalone(
@@ -130,80 +195,85 @@ def prove_standalone(
     axioms: list[str] | None = None,
     dynamic_linker: str | None = None,
 ) -> None:
-    hashes_file, checked_dir, libs = ensure_checked_logic(rattle, logic_cache, threads)
     work_dir.mkdir(parents=True, exist_ok=True)
     out_bin.parent.mkdir(parents=True, exist_ok=True)
-
-    logic_args = [
-        "--checked-logic",
-        str(checked_dir),
-        "--logic-hashes",
-        str(hashes_file),
-        "--threads",
-        str(threads),
-    ]
-    for name, src_dir in libs:
-        logic_args += ["--logic", f"{name}={src_dir}"]
-
-    proof_args: list[str] = []
-    for pf in proof_files or []:
-        if "=" in pf:
-            rel, raw_path = pf.split("=", 1)
-            proof_args += ["--antt", f"{rel}={Path(raw_path).resolve()}"]
-        else:
-            p = Path(pf).resolve()
-            proof_args += ["--antt", f"{p.name}={p}"]
-
     theorem_file = work_dir / f"{crate_name}.theorem"
-    t0 = time.monotonic()
-    cmd_thm = [
-        str(rattle),
-        "theorem",
-        "--crate-name",
-        crate_name,
-        "--output",
-        str(theorem_file),
-        *logic_args,
-        *proof_args,
-        "--untracked",
-        str(source),
-    ]
-    print(f"[prove] proving theorem for `{crate_name}` ({source.name}) ...", flush=True)
-    res = subprocess.run(cmd_thm, cwd=RATTLE_DIR)
-    if res.returncode != 0:
-        raise RuntimeError(f"rattle theorem failed with exit code {res.returncode}")
-    print(f"[prove] theorem PROVED in {time.monotonic() - t0:.1f}s ({theorem_file.stat().st_size:,} bytes)", flush=True)
+    with (
+        checked_logic(rattle, logic_cache, threads) as (hashes_file, checked_dir, libs, *locks),
+        theorem_alone(theorem_file) as theorem_lock,
+    ):
+        locks.append(theorem_lock)
+        logic_args = [
+            "--checked-logic",
+            str(checked_dir),
+            "--logic-hashes",
+            str(hashes_file),
+            "--threads",
+            str(threads),
+        ]
+        for name, src_dir in libs:
+            logic_args += ["--logic", f"{name}={src_dir}"]
 
-    t1 = time.monotonic()
-    cmd_verdict = [
-        str(rattle),
-        "verdict",
-        "--crate-name",
-        crate_name,
-        "--target",
-        target,
-        "--output",
-        str(out_bin),
-        *logic_args,
-    ]
-    if cpu:
-        cmd_verdict += ["--cpu", cpu]
-    if image:
-        cmd_verdict += ["--image", image]
-    if dynamic_linker:
-        cmd_verdict += ["--dynamic-linker", dynamic_linker]
-    for ax in axioms or []:
-        cmd_verdict += ["--axiom", ax]
-    cmd_verdict.append(str(theorem_file))
-    print(f"[prove] running verdict -> {out_bin} (target={target}) ...", flush=True)
-    res = subprocess.run(cmd_verdict, cwd=RATTLE_DIR)
-    if res.returncode != 0:
-        raise RuntimeError(f"rattle verdict failed with exit code {res.returncode}")
-    print(
-        f"[prove] VERDICT PASSED & binary emitted in {time.monotonic() - t1:.1f}s "
-        f"({out_bin.stat().st_size:,} bytes)",
-        flush=True,
-    )
+        proof_args: list[str] = []
+        for pf in proof_files or []:
+            if "=" in pf:
+                rel, raw_path = pf.split("=", 1)
+                proof_args += ["--antt", f"{rel}={Path(raw_path).resolve()}"]
+            else:
+                p = Path(pf).resolve()
+                proof_args += ["--antt", f"{p.name}={p}"]
+
+        t0 = time.monotonic()
+        cmd_thm = [
+            str(rattle),
+            "theorem",
+            "--crate-name",
+            crate_name,
+            "--output",
+            str(theorem_file),
+            *logic_args,
+            *proof_args,
+            "--untracked",
+            str(source),
+        ]
+        print(f"[prove] proving theorem for `{crate_name}` ({source.name}) ...", flush=True)
+        start_step(theorem_file)
+        exit_code = run_step(cmd_thm, *locks)
+        if exit_code != 0:
+            raise RuntimeError(f"rattle theorem failed with exit code {exit_code}")
+        print(f"[prove] theorem PROVED in {time.monotonic() - t0:.1f}s ({theorem_file.stat().st_size:,} bytes)", flush=True)
+
+        t1 = time.monotonic()
+        cmd_verdict = [
+            str(rattle),
+            "verdict",
+            "--crate-name",
+            crate_name,
+            "--target",
+            target,
+            "--output",
+            str(out_bin),
+            *logic_args,
+        ]
+        if cpu:
+            cmd_verdict += ["--cpu", cpu]
+        if image:
+            cmd_verdict += ["--image", image]
+        if dynamic_linker:
+            cmd_verdict += ["--dynamic-linker", dynamic_linker]
+        for ax in axioms or []:
+            cmd_verdict += ["--axiom", ax]
+        cmd_verdict.append(str(theorem_file))
+        print(f"[prove] running verdict -> {out_bin} (target={target}) ...", flush=True)
+        start_step(out_bin)
+        exit_code = run_step(cmd_verdict, *locks)
+        if exit_code != 0:
+            raise RuntimeError(f"rattle verdict failed with exit code {exit_code}")
+        print(
+            f"[prove] VERDICT PASSED & binary emitted in {time.monotonic() - t1:.1f}s "
+            f"({out_bin.stat().st_size:,} bytes)",
+            flush=True,
+        )
 
 
 def main() -> None:
