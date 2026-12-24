@@ -6,6 +6,7 @@
 #  * for Linux, std's interface, codegen interface and object are the same as with those files and `os.windows.rt`
 #    deleted, so a Linux program or proof cannot see them;
 #  * `os.windows.rt` is `os.rt` and one more line;
+#  * `core/src/ffi.windows.rt` is `ffi.rt` with 32 bits for a C `long`, and a program for Windows gets it;
 #  * the twins of the system calls (`os/linux.windows.rt`, `intrinsics.windows.rt`) are what `std_windows/seam/gen.py` writes
 #    from `os/linux.rt` and `intrinsics.rt`, and are those files but for the bodies of the calls;
 #  * the hand-written twins have the interface of their originals, and differ in the lines of
@@ -74,7 +75,7 @@ step() {
     "$rattle" "$1" --library-crates "$list" --crate-name "$2" --output "$4" "${@:5}" "${options[@]}" "$3"
 }
 
-# The crates below std, once. Nothing of them is read differently for Windows.
+# The crates below std, once. Nothing of them is read differently for Windows, but for a C `long`, which nothing here uses.
 mkdir -p below
 for crate in "${crates[@]}"; do
     [[ $crate == std ]] && break
@@ -82,6 +83,26 @@ for crate in "${crates[@]}"; do
     step codegen-interface "$crate" "$library/$crate/src/lib.rt" "below/$crate.codegen-interface"
     step object "$crate" "$library/$crate/src/lib.rt" "below/$crate.object" --baseline
 done
+
+# `core/src/ffi.windows.rt` is `ffi.rt`, but a C `long` has 32 bits there. A crate that says so compiles for Windows alone.
+mkdir -p long
+cat > long/app.rt <<'END'
+use core::ffi::{c_long, c_ulong};
+
+const _: () = assert!(c_long::BITS == 32 && c_ulong::MAX == 0xFFFF_FFFF);
+END
+# takes_long TARGET compiles it over a `core` for that target.
+takes_long() {
+    step interface core "$library/core/src/lib.rt" "long/$1.interface" --target "$1" &&
+        step codegen-interface core "$library/core/src/lib.rt" "long/$1.codegen-interface" --target "$1" &&
+        "$rattle" object --baseline --library-crates core --crate-name app --output "long/$1.object" --target "$1" \
+            --interface "long/$1.interface" --codegen-interface "long/$1.codegen-interface" long/app.rt
+}
+takes_long x86_64-windows || { echo "a C long doesn't have 32 bits for Windows"; exit 1; }
+if takes_long x86_64-linux 2> long/errors; then echo "a C long has 32 bits for Linux"; exit 1; fi
+grep -q 'computing this constant aborts' long/errors || { echo "Linux refused it for another reason"; cat long/errors; exit 1; }
+diff <(sed 's/^pub type c_long = i64;/pub type c_long = i32;/; s/^pub type c_ulong = u64;/pub type c_ulong = u32;/' "$library/core/src/ffi.rt" |
+    grep -v '^//') <(grep -v '^//' "$library/core/src/ffi.windows.rt") || { echo "ffi.windows.rt differs from ffi.rt in more than long"; exit 1; }
 
 # Two copies of std. The files are read in a folder of the same name, so that each output holds the same paths.
 rm -rf full pruned
