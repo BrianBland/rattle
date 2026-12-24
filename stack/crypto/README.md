@@ -244,8 +244,8 @@ Check the proof with:
 `//:hkdf` stands for `//hkdf`, and it checks the `hmac` and `sha256` crates too. `bazel run //hkdf:hkdf.dev`
 lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
-time, and trusts both compilers):
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
+time, and trusts both compilers). All four functions end and never panic (`#[total]`).
 
 - **The salt is taken as given.** RFC 5869 says a salt that is not provided is HashLen zero bytes.
   `extract` hashes the bytes it gets; an empty salt gives the PRK of 32 zero bytes only because HMAC pads
