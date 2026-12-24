@@ -271,3 +271,12 @@ logic_test(
     program = "overflow.sh",
     tags = ["runs_program"],
 )
+
+logic_test(
+    name = "checks_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = ["//library/core"],
+    program = "checks.sh",
+    tags = ["runs_program"],
+)

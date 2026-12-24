@@ -6,7 +6,7 @@ Short version:
 
 - There is no Windows installer and no prebuilt `rattle.exe` anywhere. On 21 December 2026 the repository had no release and no tag.
 - You build `rattle.exe` yourself. That takes a Linux x86-64 machine (hours) and a Windows x86-64 machine (about 20 minutes).
-- The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it. A plain `.rt` file also has [no bounds or overflow check](#bounds-and-overflow-checks).
+- The programs it makes run on Windows. **Nothing about them is proved**: nothing models Windows yet, so the compiler refuses every proof step for it. A build with no proof [checks each index, sum, division and shift as the program runs](#bounds-and-overflow-checks).
 - It is a preview. [`docs/project/FUNCTIONALITY-CHECKLIST.yaml`](../../docs/project/FUNCTIONALITY-CHECKLIST.yaml) lists "The Rattle compiler runs on Windows" and "Compile programs for Windows x86-64 and ARM64" ([#30](https://github.com/rattle-foundation/rattle/issues/30)) as `No`.
 
 ## What you need
@@ -89,9 +89,9 @@ The build prints a note that nothing models Windows, so nothing about the progra
 
 ### Bounds and overflow checks
 
-**A plain `.rt` file has no bounds or overflow check on Windows.** Plain Rattle leaves it to the proof to rule out a bad index or an overflow, and nothing can be proved for Windows. So an index out of bounds does not stop the program, and an addition that overflows wraps.
+**A build with no proof checks each index, sum, difference, product, division and shift as the program runs on Windows**, as Rust's debug build does, in a plain `.rt` file as in the Rust dialect. A check that fails ends the program with the exception `0xC000001D` (an illegal instruction) and a message on standard error that names the file and the line, such as `panicked at hello.rt:6:13:` and, on the next line, `attempt to add with overflow`. It was run for `+`, `-`, `*`, `/`, `<<` on `u8`, `usize` and `i32`, and for an index of an array, with `--baseline` and with `-O3`.
 
-To have the checks, start the file with `#![dialect(Rust)]`, as `hello.rt` above does, or name it `.rs`. There a bad index or an overflow panics, with a message that says where. A `.rt` module that a `.rs` file declares is plain again unless it has the attribute. [The reference](REFERENCE.md#starting-with-no-proofs) says more about the Rust dialect.
+`--unchecked` leaves the checks out, and the build says so in a note. `as` and float operators are not checked. The checks are in each crate that you list, except those that `--library-crates` names, so the standard library is as it was built. [The reference](REFERENCE.md#starting-with-no-proofs) says more.
 
 Larger programs to try are in [`tests/first_programs`](../tests/first_programs/README.md): `tests/windows/compiler/reference.sh` copies eight of them (`grades`, `game_of_life`, `bank`, `rpn`, `word_frequency`, `fraction_arithmetic`, `sequences`, `life`) with their `expected.txt`, and the test builds, runs and compares each one.
 
@@ -105,6 +105,8 @@ What each option does:
 | `--library-crates`, `NAME=...rti` | The built standard library, as in [the Linux example](../README.md#building-without-proofs) |
 
 For `-O3`, `build` reads `NAME.rtb` in place of `NAME.rto`. `std\` has no such files, so make them once from the library's sources: `tests/windows/compiler/reference.sh` writes those as `lib\`, here `reference\lib\`.
+
+If `NAME.rts` is beside `NAME.rti`, `build -O3` links it in place of compiling that crate again with your program. `bootstrap/windows.sh` writes these objects as `std\NAME.optimized`: copy each to `lib\NAME.rts`, from the same run that wrote the `.rti`, `.rtc` and `.rtb` beside it. An object records the bodies that it was made from, and the build refuses one that was not made from the files beside it, with a message that names it: copy the right file, or remove it to compile that crate again with the program. It has to be an object that `windows.sh` wrote. Without them every crate is compiled in full on each build, which took 15 s for a program of ten lines on 8 cores, and with them 1.6 s. The program has the same bytes either way.
 
     $below = @{ core = @(); global = @('core'); os = @('core'); access = @('core', 'os'); heap = @('core', 'access', 'os')
         alloc = @('core', 'global'); std = @('core', 'access', 'alloc', 'global', 'heap', 'os') }
