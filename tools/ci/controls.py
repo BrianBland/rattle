@@ -675,7 +675,9 @@ CONTROLS = [
      "test_bazel_select", ("test_a_target_that_was_never_timed_is_not_free", "test_the_longest_measured_prefix_wins",
                            "test_what_does_not_fit_is_left_out_and_never_dropped_silently", "test_the_summary_names_what_was_left_out",
                            "test_a_large_workspace_leaves_a_shard_for_each_small_one",
-                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last")),
+                           "test_a_workspace_in_the_middle_that_wants_several_shards_leaves_one_for_the_last",
+                           "test_the_time_of_a_target_itself_wins_over_its_package",
+                           "test_the_slowest_tests_never_meet_in_one_shard")),
     # The proofs of the compiler are run as plain tests.
     (CI + "bazel_select.py", "                tests += [(ws, l) for l in labels if l not in proved]", "                tests += [(ws, l) for l in labels]",
      "test_bazel_select", ("test_the_members_of_the_proved_set_are_proofs_not_tests", "test_a_change_to_a_build_input_selects_everything",
