@@ -50,8 +50,8 @@ pub struct Database {
     /// The tables of the open transaction, after BEGIN.
     working: Option<Tables>,
     /// Whether the file may hold other tables than `tables`: the last write
-    /// got past its rename and then failed, so the file has the new tables and
-    /// this handle the old ones. Until a write has gone through whole, a
+    /// failed at its rename or after it, so the file may have the new tables,
+    /// and this handle has the old ones. Until a write has gone through whole, a
     /// commit or a rollback writes even when nothing changed in memory.
     unsettled: bool,
 }
@@ -155,7 +155,8 @@ impl Database {
     /// after any later crash, as far as the disk keeps what it has flushed. An error
     /// before the rename leaves the old file. An error after it means: not known
     /// to be durable, old or new. The new file is in place then, and after a
-    /// crash it is that one or the old one, whole.
+    /// crash it is that one or the old one, whole. An error of the rename itself
+    /// leaves the old file, but for EIO, which POSIX lets come after the change.
     ///
     /// `unsettled` is true from the rename to the end of the flush of the folder,
     /// and so after an error in between. It stays true after an error before the
@@ -183,8 +184,8 @@ impl Database {
         out.write_all(&file::encode(tables)).map_err(shown)?;
         out.sync_all().map_err(shown)?;
         drop(out);
-        fs::rename(&partial, path).map_err(shown)?;
         *unsettled = true;
+        fs::rename(&partial, path).map_err(shown)?;
         // Make the rename itself durable. Only Unix can open a folder to do that.
         if cfg!(unix) {
             fs::File::open(folder_of(path))
