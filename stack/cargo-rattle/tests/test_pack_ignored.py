@@ -69,6 +69,25 @@ class Ignored(Base):
             err, names = self.pack()
         self.assertIn("note: Git does not trust the owner of this folder", err)
         self.assertIn("parser-0.1.0/Rattle.json", names)
+    @unittest.skipUnless(GIT and os.name == "posix", "needs Git, and a shell")
+    def test_git_fetches_nothing_that_is_missing_in_the_folder(self):
+        self.git("init", "-q")
+        write(self.folder / ".gitignore", ".env\n")
+        write(self.folder / ".env", "TOKEN=1\n")
+        self.git("add", ".gitignore")
+        blob = subprocess.run([GIT, "-C", str(self.folder), "rev-parse", ":.gitignore"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        # a partial clone that has neither the file nor its text, and says where the text is
+        self.git("update-index", "--skip-worktree", ".gitignore")
+        (self.folder / ".gitignore").unlink()
+        (self.folder / ".git/objects" / blob[:2] / blob[2:]).unlink()
+        write(self.tmp / "ssh.sh", "#!/bin/sh\ntouch %s\nexit 1\n" % (self.tmp / "started")).chmod(0o755)
+        for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
+                           ("remote.origin.promisor", "true"), ("remote.origin.url", "ssh://example.org/x"),
+                           ("protocol.ssh.allow", "always"), ("core.sshCommand", str(self.tmp / "ssh.sh"))):
+            self.git("config", key, value)
+        self.pack()
+        self.assertFalse((self.tmp / "started").exists())
 
     def test_without_git_or_outside_a_repository_nothing_is_said(self):
         write(self.folder / ".env", "TOKEN=1\n")
