@@ -1219,6 +1219,11 @@ CONTROLS = [
     # A job gets a permission beyond reading the repository.
     (".github/workflows/prove-package.yml", "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      actions: read\n",
      "test_prove_package_workflow", "test_it_starts_with_no_permission_and_each_job_reads_the_repository_only"),
+    # --- the test of the Windows package: a step that was not tried is a failure of nothing and is said on the last line
+    ("rattle/tests/windows/build/build_check.ps1", "return 'SKIP: needs -Other DIR", "return 'needs -Other DIR",
+     "test_windows_package_workflow", "test_a_step_that_was_not_tried_is_said_on_the_last_line_and_never_fails_the_weekly_run"),
+    (".github/scripts/windows_package_test.ps1", 'but not tried: $(', 'and: $(',
+     "test_windows_package_workflow", "test_a_step_that_was_not_tried_is_said_on_the_last_line_and_never_fails_the_weekly_run"),
     # --- stack/cargo-rattle: what a verdict says, and the programs that are started by their full path
     ("stack/cargo-rattle/cargo-rattle", 'subprocess.run([system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
      'subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)',
@@ -1338,7 +1343,7 @@ CONTROLS = [
      'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/windows/build"]
 
 
 
