@@ -7948,6 +7948,9 @@ CONTROLS = [
      "Some(left) => self.inner.set_write_timeout(Some(left)),", "Some(_) => Ok(()),",
      ("a_write_that_timed_out_leaves_no_hole_and_no_double", "dropping_a_stream_never_waits_for_a_peer_that_reads_nothing")),
     ("tls", "tls/src/stream.rs",
+     "Err(_) => self.error = None,", "Err(e) => return Err(e),",
+     "what_came_before_a_failure_is_read_and_then_the_failure"),
+    ("tls", "tls/src/stream.rs",
      "let _ = self.take_in();", "self.feed()?;",
      "data_that_is_here_is_read_although_a_write_hangs"),
     # tls: a drop never waits for the socket
