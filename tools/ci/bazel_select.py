@@ -71,7 +71,7 @@ def lockfile_flag(cwd):
 
 
 def load_timings(path=HERE / "bazel_timings.json"):
-    """{'defaults': {...}, 'packages': {'tests/language': seconds per target}} or empty defaults."""
+    """{'defaults': {...}, 'packages': {'tests/language': seconds per target}, 'targets': {'a/b:c': seconds}} or empty defaults."""
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -79,8 +79,12 @@ def load_timings(path=HERE / "bazel_timings.json"):
 
 
 def weight(label, kind, timings):
-    """Seconds one target is expected to take: the longest package prefix that was measured, else the default."""
-    pkg = label.split(":")[0].lstrip("@").replace("rattle//", "").lstrip("/")
+    """Seconds one target is expected to take: its own time, else the longest package prefix that was measured, else the default."""
+    name = label.lstrip("@").replace("rattle//", "").lstrip("/")
+    own = timings.get("targets", {}).get(name)
+    if own is not None:
+        return float(own)
+    pkg = name.split(":")[0]
     best, per = "", None
     for prefix, sec in timings.get("packages", {}).items():
         if (pkg == prefix or pkg.startswith(prefix + "/")) and len(prefix) > len(best):
