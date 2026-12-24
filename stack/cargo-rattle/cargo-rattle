@@ -15392,6 +15392,13 @@ def _check_pinned_release(path, name, sha256):
             % (path, name, sha256, got["sha256"]))
 
 
+def _plain_path(text):
+    """What `readlink` says, without the `\\\\?\\` that Windows puts before a path that it keeps as a full name."""
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    return text[4:] if text.startswith("\\\\?\\") else text
+
+
 def cmd_toolchain_link(args):
     dest, folder = toolchain_folder(args.name), Path(args.folder).resolve()
     problem = _compiler_problem(folder)
@@ -15450,7 +15457,7 @@ def cmd_toolchain_list(args):
     for name in names:
         folder = toolchain_folder(name)
         print(name + (" (default)" if name == default else "")
-              + (" -> %s" % os.readlink(folder) if folder.is_symlink() else ""))
+              + (" -> %s" % _plain_path(os.readlink(folder)) if folder.is_symlink() else ""))
 
 
 def cmd_toolchain_default(args):
