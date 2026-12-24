@@ -5,7 +5,8 @@
 //! whose sources the step got.
 
 use super::imports::{globs_in, names_in};
-use super::page::{Entry, Page, Place};
+use super::levels::after_attributes;
+use super::page::{Deprecation, Entry, Page, Place, start_of};
 use super::tokens::bare;
 use base::ItemId;
 use std::collections::{HashMap, HashSet};
@@ -39,6 +40,24 @@ pub struct CrateItems<'a> {
     has_own_result: bool,
     /// Each `macro_rules!`, with its page's index.
     pub rules: Vec<(usize, Item<'a>)>,
+    macros: HashMap<&'a str, Vec<Known<'a>>>,
+    /// Those of all the pages.
+    pub deprecations: Vec<Past<'a>>,
+    /// The modules that one of them is about.
+    past_modules: HashMap<ItemId, usize>,
+    modules: HashMap<ItemId, Known<'a>>,
+}
+
+/// A `#[deprecated]`, and what it is about.
+#[derive(Clone, Copy)]
+pub struct Past<'a> {
+    /// The module of its file, and where it is there.
+    pub page: ItemId,
+    pub start: usize,
+    pub end: usize,
+    /// The module that it is about, if it is one.
+    pub module: Option<ItemId>,
+    pub note: &'a str,
 }
 
 /// An item, and where its names mean something.
@@ -48,6 +67,10 @@ pub struct Known<'a> {
     module: ItemId,
     /// The name of the type that its `impl` is for.
     owner: Option<&'a str>,
+    /// Whether it is one of the item's variants.
+    is_variant: bool,
+    /// Its place among the deprecations.
+    pub deprecated: Option<usize>,
 }
 
 /// What a path should lead to.
@@ -57,6 +80,7 @@ pub enum Want {
     Type,
     /// Something that has names of its own.
     Holder,
+    Any,
 }
 
 #[derive(Drop)]
@@ -94,6 +118,10 @@ impl<'a> CrateItems<'a> {
             works_unnamed: HashSet::new(),
             has_own_result: false,
             rules: Vec::new(),
+            macros: HashMap::new(),
+            deprecations: Vec::new(),
+            past_modules: HashMap::new(),
+            modules: HashMap::new(),
         };
         for (position, page) in pages.iter().enumerate() {
             all.add_page(page);
@@ -128,9 +156,19 @@ impl<'a> CrateItems<'a> {
     /// A file comes after the one that declares it.
     #[never_panics]
     fn add_page(&mut self, page: &Page<'a>) {
+        let (first, id) = (self.deprecations.len(), page.module.id());
+        for &Deprecation { start, end, note } in &page.deprecations {
+            self.deprecations.push(Past { page: id, start, end, module: None, note });
+        }
+        let outside = self.past_modules.get(&id).copied();
+        let deprecated_at = |position: usize| match page.deprecation_at(position) {
+            Some(index) => Some(first.saturating_add(index)),
+            None => outside,
+        };
+
         for &Entry { item, place, module, owner } in &page.items {
             if let ItemKind::Use(import) = item.kind() {
-                for (path, name, _) in names_in(import) {
+                for (path, name, _, _) in names_in(import) {
                     self.imports.insert(module.child(name), path);
                 }
                 for path in globs_in(import) {
@@ -140,10 +178,25 @@ impl<'a> CrateItems<'a> {
             let Some(name) = name_of(item) else {
                 continue;
             };
-            let (name, known) = (name.bare(), Known { item, module, owner });
+            let position = after_attributes(page.text, start_of(item.span()));
+            let (name, deprecated) = (name.bare(), deprecated_at(position));
+            let known = Known { item, module, owner, is_variant: false, deprecated };
             match (item.kind(), place) {
                 (ItemKind::Module { .. }, _) => {
-                    self.parents.insert(module.child(name), module);
+                    let inner = module.child(name);
+                    self.parents.insert(inner, module);
+                    self.modules.insert(inner, known);
+                    if let Some(index) = deprecated {
+                        self.past_modules.insert(inner, index);
+                        if let Some(it) = self.deprecations.get_mut(index)
+                            && it.start == position
+                        {
+                            it.module = Some(inner);
+                        }
+                    }
+                }
+                (ItemKind::MacroRules { .. }, _) => {
+                    self.macros.entry(name).or_default().push(known);
                 }
                 (ItemKind::Function(_), Place::Impl) => {
                     if let Some(owner) = owner {
@@ -165,6 +218,17 @@ impl<'a> CrateItems<'a> {
                     if matches!(item.kind(), ItemKind::Struct(_) | ItemKind::Enum(_)) {
                         let count = self.types.entry((self.root_of(module), name)).or_insert(0usize);
                         *count = count.saturating_add(1);
+                    }
+                    if let ItemKind::Enum(it) = item.kind() {
+                        for index in 0..it.variants().len() {
+                            let Some(variant) = it.variants().get(index) else {
+                                continue;
+                            };
+                            let deprecated = deprecated_at(start_of(variant.name().span()));
+                            let id = module.child(name).child(variant.name().bare());
+                            let known = Known { item, module, owner, is_variant: true, deprecated };
+                            self.items.entry(id).or_default().push(known);
+                        }
                     }
                 }
                 _ => {}
@@ -204,12 +268,35 @@ impl<'a> CrateItems<'a> {
 
     #[never_panics]
     fn has(&self, id: ItemId, want: Want) -> bool {
-        let mut all = self.items.get(&id).map_or(&[] as &[Known<'a>], |all| all.as_slice()).iter();
+        let mut all = self.all_at(id).iter();
         match want {
             Want::Function => all.any(|it| matches!(it.item.kind(), ItemKind::Function(_))),
-            Want::Type => all.any(|it| is_type(it.item)),
-            Want::Holder => self.parents.contains_key(&id) || all.any(|it| is_type(it.item)),
+            Want::Type => all.any(|it| it.is_type()),
+            Want::Holder => self.parents.contains_key(&id) || all.any(|it| it.is_type()),
+            Want::Any => self.parents.contains_key(&id) || self.items.contains_key(&id),
         }
+    }
+
+    /// The items with that path, but no module.
+    #[never_panics]
+    pub fn all_at(&self, id: ItemId) -> &[Known<'a>] {
+        self.items.get(&id).map_or(&[], |all| all.as_slice())
+    }
+
+    /// The module with that path, unless an item has the path too.
+    #[never_panics]
+    pub fn module_at(&self, id: ItemId) -> Option<Known<'a>> {
+        if self.items.contains_key(&id) { None } else { self.modules.get(&id).copied() }
+    }
+
+    #[never_panics]
+    pub fn macros_named(&self, name: &str) -> Vec<Known<'a>> {
+        self.macros.get(name).cloned().unwrap_or_default()
+    }
+
+    #[never_panics]
+    pub fn has_deprecated(&self) -> bool {
+        !self.deprecations.is_empty()
     }
 
     /// What a path in `module` means, if only the known modules and imports lead there.
@@ -338,7 +425,7 @@ impl<'a> CrateItems<'a> {
     #[never_panics]
     pub fn functions_at(&self, module: ItemId, path: &[&'a str]) -> &[Known<'a>] {
         if let Found::Here(id) = self.find(module, path, Want::Function) {
-            return self.items.get(&id).map_or(&[], |all| all.as_slice());
+            return self.all_at(id);
         }
         let Some((&name, before)) = path.split_last() else {
             return &[];
@@ -370,7 +457,7 @@ impl<'a> CrateItems<'a> {
             let Found::Here(id) = self.find(module, &path, Want::Type) else {
                 return None;
             };
-            let mut types = self.items.get(&id)?.iter().filter(|it| is_type(it.item));
+            let mut types = self.all_at(id).iter().filter(|it| it.is_type());
             let known = *types.next()?;
             if types.next().is_some() {
                 return None;
@@ -443,9 +530,33 @@ impl<'a> CrateItems<'a> {
     }
 }
 
-#[never_panics]
-fn is_type(item: Item<'_>) -> bool {
-    matches!(item.kind(), ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::TypeAlias { .. })
+impl Known<'_> {
+    #[never_panics]
+    fn is_type(&self) -> bool {
+        let is_one = matches!(
+            self.item.kind(),
+            ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::TypeAlias { .. }
+        );
+        is_one && !self.is_variant
+    }
+
+    /// What a message calls it.
+    #[never_panics]
+    pub fn sort(&self) -> &'static str {
+        match self.item.kind() {
+            _ if self.is_variant => "variant",
+            ItemKind::Function(_) if self.owner.is_some() => "method",
+            ItemKind::Function(_) => "function",
+            ItemKind::Struct(_) => "struct",
+            ItemKind::Enum(_) => "enum",
+            ItemKind::Trait(_) => "trait",
+            ItemKind::TypeAlias { .. } => "type alias",
+            ItemKind::Const { .. } => "constant",
+            ItemKind::Static { .. } => "static",
+            ItemKind::Module { .. } => "module",
+            _ => "macro",
+        }
+    }
 }
 
 #[never_panics]

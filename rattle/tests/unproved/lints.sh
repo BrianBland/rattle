@@ -483,6 +483,93 @@ pub fn two() -> u32 {
 END
 marked proof.rt unreachable_code
 
+# In the crate and in one below. rustc 1.97.1 warns at the same places, of a "use of deprecated function `old`", with
+# the note behind a colon.
+cat > crates/past.rs <<'END'
+#[deprecated(since = "1.2.0", note = "use `new`")]
+pub fn old() {}
+pub fn new() {}
+#[deprecated]
+pub struct Past;
+#[deprecated = "it moved"]
+pub mod gone { pub fn inside() {} }
+pub enum Kind { #[deprecated(note = "use `B`")] A, B }
+#[deprecated(since = "99.0.0", note = "one day")]
+pub fn later() {}
+END
+cat > deprecated.rs <<'END'
+use past::{old, new, Kind};
+//         ^ function
+use past::Past as It;
+//        ^ struct
+#[deprecated(note = "use `fresh`")]
+const LIMIT: u32 = 1;
+#[deprecated] trait Shape { fn go(&self) {} }
+impl Shape for Own {}
+//   ^ trait
+struct Own { limit: u32 }
+impl Own {
+    #[deprecated(note = "use `b`")]
+    fn a(&self) { self.a(); }
+    fn b(&self) { self.a(); Self::a(self); Own::a(self); }
+    //                 ^          ^             ^
+}
+#[deprecated] macro_rules! call { () => { 1 } }
+#[deprecated]
+mod sunk {
+    pub fn x() { self::x(); super::sunk::x(); past::old() }
+    //                                              ^ function
+}
+fn takes(it: It) -> Vec<It> { vec![it] }
+//           ^          ^
+fn main() {
+    old(); past::old(); new();
+//  ^            ^
+    past::gone::inside();
+    //          ^ function
+    past::later();
+    //    ^ function
+    match Kind::B { Kind::A => {} Kind::B => {} }
+    //                    ^ variant
+    let limit = LIMIT + call!();
+    //          ^       ^
+    sunk::x();
+    //    ^ function
+    let later = old;
+    //          ^ function
+    println!("{:?}", old());
+    //               ^ function
+    #[allow(deprecated)] old();
+    #[cfg(any())] old();
+    #[cfg(any())] { old(); }
+    let own = Own { limit }; own.b(); later();
+    drop((takes, hidden, parameter, inner, generic::<u32>, quiet, "old()", own.limit));
+}
+#[allow(deprecated)] fn quiet() { old() }
+fn hidden() { let old = || {}; old(); let own = Own { limit: 1 }; own.b(); }
+fn parameter(old: fn()) { old(); }
+fn inner() { fn old() {} old(); }
+fn generic<It>(it: It) -> It { it }
+END
+below=(past=crates/past.rs)
+marked deprecated.rs deprecated
+grep -qF 'warning: function `old` is deprecated: use `new` [deprecated]' printed
+grep -qF 'warning: struct `Past` is deprecated [deprecated]' printed
+grep -qF 'warning: function `inside` is deprecated: it moved [deprecated]' printed
+grep -qF 'warning: variant `A` is deprecated: use `B` [deprecated]' printed
+below=()
+
+# `unused` doesn't stand for it, and a `deny` fails the step.
+cat > strict.rs <<'END'
+#![allow(unused)]
+#[deprecated] fn old() {}
+#[deny(deprecated)] fn main() { old(); }
+fn other() { old(); }
+END
+fails strict.rs \
+    'strict.rs:3:33 error: function `old` is deprecated [deprecated]' \
+    'strict.rs:4:14 warning: function `old` is deprecated [deprecated]'
+
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'
 #[allow(unused_imports)]
