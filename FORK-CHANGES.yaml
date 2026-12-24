@@ -199,6 +199,7 @@ files:
   - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/structs.rt", "change": "edited", "why": "Only the library may name the field of a `Win64Fn`, as for `PinRef`'s, since it holds an `ExternFn` that user code could call with the C convention (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Section on `\"win64\"`: what it does and what it does not (#294); The section on `\"system\"`, which is `\"win64\"` or `\"C\"` by the target (#886)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Document `...` on an import (#879)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Where macOS passes the arguments for a `...`"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The two layout messages say foreign code, not C, since `\"win64\"` is foreign code too (#294)"}
   - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for malformed and repeated `#[inline]` (#121), that `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports (#291), and constants that name themselves in any position of their value (#120)"}
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "Accept boolean values in inert attributes and require each literal to fill the entire value (#101); says which step reads the lint attributes (#878)"}
@@ -308,14 +309,19 @@ files:
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/lib.rt", "change": "edited", "why": "A win64 export is a shim plus the ordinary adapter as its body (#294); `add_windows` makes the imports of foreign code (the shims of `extern \"Rust\"`, and `extern \"C\"`) follow Microsoft's convention; `vector_move` and the two opcodes `LOAD_VECTOR` and `STORE_VECTOR` are public, for the thread start of a Windows program; it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/plan.rt", "change": "edited", "why": "Slot assignment for the Microsoft x64 convention (by position, shadow space, copies, in-memory results) (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/crossing.rt", "change": "edited", "why": "A crossing carries its ABI (`Abi::C` or `Abi::Win64`); the C encoding is unchanged byte for byte (#294); `in_platform_convention` turns the ABI of an import to `Abi::Win64`"}
+  - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/crossing.rt", "change": "edited", "why": "A crossing marks the parameters that are arguments for a `...`; the bytes of any other are unchanged"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Export `Abi` (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/c.rt", "change": "edited", "why": "A `Win64Fn` is a pointer that is never null, like `ExternFn` (#294)"}
   - {"path": "rattle/compiler/elaborate/src/closures/pointed.rt", "change": "edited", "why": "A call through a `Win64Fn` makes a pointed item that is marked win64 (#294)"}
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call through a `Win64Fn` is a pointed call, like one through an `ExternFn` (#294)"}
   - {"path": "rattle/compiler/lower/tests/statement/specs/Bounded.antt", "change": "edited", "why": "`is_win64 = false` in the signature record (#294)"}
+  - {"path": "rattle/compiler/lower/tests/statement/specs/Bounded.antt", "change": "edited", "why": "`variadic = None` in the signature record"}
   - {"path": "rattle/compiler/lower/tests/statement/specs/Crate.antt", "change": "edited", "why": "`is_win64 = false` in the signature record (#294)"}
+  - {"path": "rattle/compiler/lower/tests/statement/specs/Crate.antt", "change": "edited", "why": "`variadic = None` in the signature record"}
   - {"path": "rattle/compiler/lower/tests/statement/specs/Library.antt", "change": "edited", "why": "`is_win64 = false` in the signature record (#294)"}
+  - {"path": "rattle/compiler/lower/tests/statement/specs/Library.antt", "change": "edited", "why": "`variadic = None` in the signature record"}
   - {"path": "rattle/compiler/lower/tests/statement/specs/Seated.antt", "change": "edited", "why": "`is_win64 = false` in the signature record (#294)"}
+  - {"path": "rattle/compiler/lower/tests/statement/specs/Seated.antt", "change": "edited", "why": "`variadic = None` in the signature record"}
   - {"path": "rattle/compiler/proving/prover/src/theorem/foreign.rt", "change": "edited", "why": "A verdict refuses a win64 function until its axioms cover the convention (#294)"}
   - {"path": "rattle/compiler/resolve/src/collect/foreign.rt", "change": "edited", "why": "Accept `unsafe extern \"win64\"` blocks and record the ABI on each import (#294); `unsafe extern \"system\"` is a win64 block in a build for Windows (#886)"}
   - {"path": "rattle/compiler/resolve/src/collect/foreign.rt", "change": "edited", "why": "Check and record `...` on an import (#879)"}
@@ -675,6 +681,7 @@ files:
   - {"path": "rattle/compiler/resolve/src/resolver.rt", "change": "edited", "why": "`Setup::is_windows`, kept in the definitions (#886)"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The message of the new error for an argument that C promotes (#879)"}
   - {"path": "rattle/compiler/elaborate/src/closures/pointed.rt", "change": "edited", "why": "An import of its own for each call of a variadic import, and the check of C's promotions (#879)"}
+  - {"path": "rattle/compiler/elaborate/src/closures/pointed.rt", "change": "edited", "why": "The import for one call of a variadic one has its number of fixed parameters"}
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call of a variadic import calls its own import (#879)"}
   - {"path": "rattle/compiler/elaborate/src/emit.rt", "change": "edited", "why": "Give a call its result type (#879)"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "`NotPromoted` (#879)"}
@@ -693,8 +700,11 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/calls/arguments.rt", "change": "edited", "why": "A call of a variadic import takes arguments past its parameters (#879)"}
   - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "A `...` parameter in a closure or a function (#879)"}
   - {"path": "rattle/compiler/types/specs/Formats/Items/ItemSignature.antt", "change": "edited", "why": "The format of `is_variadic` (#879)"}
+  - {"path": "rattle/compiler/types/specs/Formats/Items/ItemSignature.antt", "change": "edited", "why": "The format of `variadic`, which replaces `is_variadic`"}
   - {"path": "rattle/compiler/types/src/item/members.rt", "change": "edited", "why": "`is_variadic` in a signature (#879)"}
+  - {"path": "rattle/compiler/types/src/item/members.rt", "change": "edited", "why": "`Signature::fixed_count`, and `make_variadic` takes that number"}
   - {"path": "rattle/compiler/types/src/item/signature.rt", "change": "edited", "why": "`is_variadic` in a signature (#879)"}
+  - {"path": "rattle/compiler/types/src/item/signature.rt", "change": "edited", "why": "`variadic`, the number of fixed parameters, replaces `is_variadic`; a signature that is not variadic has the same bytes"}
   - {"path": "rattle/compiler/syntax/proofs/Answers/Parser/Signatures.antt", "change": "edited", "why": "The proofs of the parser for `...` (#879)"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item/Signature.antt", "change": "edited", "why": "The proof of a signature's encoding, with `is_variadic` (#879)"}
   - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "List the loop invariant of `variadic_signature` (#879)"}
@@ -954,6 +964,7 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/collections/binary_heap.rt", "change": "edited", "why": "`try_reserve_exact` and `shrink_to` (#881)"}
   - {"path": "rattle/library/std/proofs/Collections/Linked/Answers.antt", "change": "edited", "why": "#881 the answer for `LinkedList::push_back_mut`"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Export a `#[kernel]` function for the host under `KERNEL_PREFIX` and its name, so that safe code can't replace a function of the C library (#297)"}
+  - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "The signature of a variadic import has the number of its fixed parameters"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Add `KERNEL_PREFIX`, which the host's symbol of a `#[kernel]` function has; `emit_ptx` takes it off (#297)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A row in \"What is trusted\" for what a GPU kernel trusts"}
   - {"path": "rattle/tests/ffi/libc/src/main.rt", "change": "edited", "why": "A `#[kernel]` named like a C library function, which the calls must still reach (#297)"}

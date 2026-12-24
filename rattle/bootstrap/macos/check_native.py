@@ -217,6 +217,30 @@ def check_callbacks(compiler, folder, args):
     print(f'callbacks {args[0]} OK', flush=True)
 
 
+def check_variadic(compiler, folder, args):
+    """What C reads for `...`: the calls that every target makes, and then Apple's rules, with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    common = TESTS.parents[2] / 'tests/ffi/variadic'
+    for name, test, expected, stdout in (('calls', common, 0, (common / 'expected.txt').read_bytes()),
+                                         ('stack', TESTS / 'variadic', 42, b'')):
+        # An `--image` stands in for the C library too, so it passes on what that has.
+        readers = folder / f'lib{name}.dylib'
+        sp.run(['cc', '-O1', '-dynamiclib', '-Wl,-reexport-lSystem', '-install_name', readers, '-o', readers,
+                test / 'readers.c'], check=True, timeout=60)
+        binary = folder / f'variadic_{name}'
+        sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, '--image', readers,
+                '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+                *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+                f'app={test}/src/main.rt,core,os,std'], cwd=folder, check=True, timeout=90)
+        run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
+        if (run.returncode, run.stdout) != (expected, stdout):
+            raise SystemExit(f'variadic {name} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+        print(f'variadic {name} {args[0]} OK', flush=True)
+
+
 def check_casts(compiler, folder, args):
     """Casts to and from 128 bits, in both dialects, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -290,6 +314,7 @@ def main():
             check_thread_stack(compiler, Path(temp), args)
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
+            check_variadic(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_constant_arguments(compiler, Path(temp), args)

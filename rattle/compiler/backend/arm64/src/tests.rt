@@ -7,15 +7,19 @@
 use crate::arm64::Width;
 use crate::data::Interner;
 use crate::emit::{atomic_width, compile_function, refuse_missing};
-use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
+use crate::arm64::{cmp_imm, movz, str_uoff, Cond, NOP, SP, X0, X1, X2, X10};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
-use crate::runtime::emit_syscall;
+use crate::runtime::{emit_foreign_adapter, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
-use base::ItemId;
+use base::{IdVec, ItemId, Name};
+use foreign::Crossing;
 use layout::{ItemMap, Types};
 use limits::CompilationConfig;
-use mir::{BinaryOp, BodyBuf, Entry, Function, FunctionRef, Generics, IntTy, List, Local, Operand, Statement, Term, Ty};
+use mir::{
+    BinaryOp, BodyBuf, Entry, Format, Function, FunctionRef, Generics, IntTy, List, Local, Operand, PackedFunction,
+    Statement, Term, Ty,
+};
 use std::collections::HashSet;
 
 #[test]
@@ -277,4 +281,67 @@ fn a_frame_has_room_for_the_constants_and_the_arguments_of_a_call() {
             assert!(a_call_fits_its_frame(count, wide, true));
         }
     }
+}
+
+const INT: Ty = Ty::Int(IntTy::I32);
+
+const DOUBLE: Ty = Ty::Float(Format::Binary64);
+
+/// An import of `f`. `marks` has a byte for each parameter, which is 2 for one that C reads with `va_arg`.
+fn import(parameters: &[Ty], marks: &[u8]) -> Option<Crossing> {
+    let body = BodyBuf::new();
+    let header = PackedFunction::new(&Function {
+        generics: Generics {
+            parameter_count: 0,
+            terms: List::empty(),
+        },
+        parameters: List::new(parameters),
+        result: INT,
+        variables: List::empty(),
+        entry: Entry::Start,
+        body: body.as_body(),
+    });
+    let rest = (
+        (Name::new("main::call-0"), 0u8),
+        (Some(Name::new("f")), (header, IdVec::<(), u8>::from_vec(marks.to_vec()))),
+    );
+    let mut bytes = vec![0; 8];
+    bytes.append(&mut encoding::to_bytes(&rest));
+    Crossing::from_bytes(&bytes)
+}
+
+fn adapter(parameters: &[Ty], marks: &[u8], is_linux: bool) -> Vec<u32> {
+    let items = ItemMap::new(CompilationConfig::new(128));
+    let mut types = Types::new(&items);
+    let crossing = import(parameters, marks).unwrap();
+    emit_foreign_adapter(&crossing, &mut types, 0, is_linux).unwrap().words
+}
+
+#[test]
+fn a_variadic_argument_is_on_the_stack_on_macos() {
+    let words = adapter(&[INT, INT, DOUBLE], &[0, 2, 2], false);
+    assert!(words.contains(&str_uoff(Width::B64, X10, SP, 0)));
+    assert!(words.contains(&str_uoff(Width::B64, X10, SP, 1)));
+    assert!(words != adapter(&[INT, INT, DOUBLE], &[0, 0, 0], false));
+}
+
+#[test]
+fn a_fixed_one_is_not() {
+    let words = adapter(&[INT, INT, DOUBLE], &[0, 0, 0], false);
+    assert!(!words.contains(&str_uoff(Width::B64, X10, SP, 0)));
+}
+
+#[test]
+fn a_variadic_argument_is_like_any_other_on_linux() {
+    assert!(adapter(&[INT, INT, DOUBLE], &[0, 2, 2], true) == adapter(&[INT, INT, DOUBLE], &[0, 0, 0], true));
+    let many = [INT, INT, INT, INT, INT, INT, INT, INT, INT, DOUBLE];
+    assert!(
+        adapter(&many, &[0, 2, 2, 2, 2, 2, 2, 2, 2, 2], true) == adapter(&many, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], true)
+    );
+}
+
+#[test]
+fn a_crossing_with_another_mark_is_none() {
+    assert!(import(&[INT], &[3]).is_some());
+    assert!(import(&[INT], &[4]).is_none());
 }

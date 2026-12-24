@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Automated correctness, error-recovery, and non-regression suite for ARM64 `--incremental`.
 
-Verifies across 12 consecutive rounds in a single `--incremental` session:
+Verifies across 15 consecutive rounds in a single `--incremental` session:
   0. Cold initial build
   1. Edit 1: Function body edit (changed arithmetic + return/exit code)
   2. Edit 2: New concrete + generic helper functions added & called
@@ -16,6 +16,9 @@ Verifies across 12 consecutive rounds in a single `--incremental` session:
   9. Callback 1: libc's `qsort` calls a new `extern "C" fn`
   10. Callback 2: Its body edited
   11. Callback 3: Another one, which a static holds
+  12. Variadic 1: `snprintf`, with a number among its fixed parameters
+  13. Variadic 2: The number is passed for `...` instead, which moves it on macOS, but the call's types are the same
+  14. Variadic 3: Another type for `...`
 
 Exercises BOTH:
   - Native Apple Silicon (`arm64-macos` with `build/rattle` + `codesign -v -v`)
@@ -343,6 +346,29 @@ fn main()""")
     .replace("from(19)", "from(20)")
 )
 
+# It is declared with one more fixed parameter than C's, which does no harm while C doesn't read that.
+SRC_V12_VARIADIC = """#![targets("x86_64-linux")]
+
+use std::ffi::{c_char, c_int};
+use std::process::ExitCode;
+
+unsafe extern "C" {
+    fn snprintf(buffer: *mut c_char, size: usize, format: *const c_char, number: c_int, ...) -> c_int;
+}
+
+fn main() -> ExitCode {
+    let (mut buffer, format) = ([0u8; 32], b"no number\\0");
+    let at = buffer.as_mut_ptr() as *mut c_char;
+    let count = unsafe { snprintf(at, 32, format.as_ptr() as *const c_char, 42 as c_int) };
+    println!("printed={}", std::str::from_utf8(&buffer[..count as usize]).unwrap_or("not a text"));
+    ExitCode::from(21)
+}
+"""
+
+SRC_V13_VARIADIC_BOUNDARY = SRC_V12_VARIADIC.replace("number: c_int, ...", "...").replace("no number", "number %d")
+
+SRC_V14_VARIADIC_TYPE = SRC_V13_VARIADIC_BOUNDARY.replace("%d", "%.2f").replace("42 as c_int", "2.25f64")
+
 SQLITE_V0 = """#![targets("x86_64-linux")]
 
 use std::ffi::{c_char, c_int, c_void};
@@ -463,7 +489,7 @@ def run_fresh_and_exec(
 
 
 def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | None, jobs: int) -> None:
-    print(f"=== Running 12-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
+    print(f"=== Running 15-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
     with tempfile.TemporaryDirectory(prefix=f"rattle-arm64-inc-{target}-") as tmp:
         tmp_dir = Path(tmp)
         if std_cache is not None:
@@ -501,6 +527,9 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
             ("R9-callback", SRC_V9_CALLBACK, True, 19, "sorted=-3 0 5 9\n"),
             ("R10-callback-edit", SRC_V10_CALLBACK_EDIT, True, 19, "sorted=9 5 0 -3\n"),
             ("R11-static-callback", SRC_V11_STATIC_CALLBACK, True, 20, "sorted=0 -3 5 9\n"),
+            ("R12-variadic", SRC_V12_VARIADIC, True, 21, "printed=no number\n"),
+            ("R13-variadic-boundary", SRC_V13_VARIADIC_BOUNDARY, True, 21, "printed=number 42\n"),
+            ("R14-variadic-type", SRC_V14_VARIADIC_TYPE, True, 21, "printed=number 2.25\n"),
         ]
 
         for idx, (label, text, expect_ok, expect_rc, expect_out) in enumerate(rounds):
