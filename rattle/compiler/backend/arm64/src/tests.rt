@@ -6,15 +6,15 @@
 //! need.
 
 use crate::arm64::Width;
-use crate::data::Interner;
+use crate::data::{Interner, only_function};
 use crate::emit::{atomic_width, compile_function, read_variant, refuse_missing};
 use crate::arm64::{
-    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
-    movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X16, X17, add_reg, adr, b_cond, b_rel, blr, br,
+    cmp_imm, cmp_reg, mov_sp, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
 };
-use crate::buf::CodeBuf;
+use crate::buf::{CodeBuf, IMPORT_POINTER, ItemKey, KIND_FOREIGN_ADAPTER, KIND_RUNTIME, MARKER_IMPORTS_START};
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
-use crate::runtime::{emit_foreign_adapter, emit_syscall};
+use crate::runtime::{emit_foreign_adapter, emit_import_pointer, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use crate::{called_by_runtime, thread_end_callee};
 use base::{IdVec, ItemId, Name};
@@ -23,8 +23,8 @@ use foreign::Crossing;
 use layout::{ItemMap, Types};
 use limits::{CompilationConfig, MAX_TYPE_BYTES};
 use mir::{
-    BinaryOp, BodyBuf, Constant, Constants, Declaration, Entry, Format, Function, FunctionRef, Generics, IntTy, List,
-    Local, Operand, PackedDeclaration, PackedFunction, Statement, Static, Term, TermBuf, Ty,
+    BinaryOp, BodyBuf, Constant, ConstantBuf, Constants, Declaration, Entry, Format, Function, FunctionRef, Generics,
+    IntTy, List, Local, Operand, PackedDeclaration, PackedFunction, Statement, Static, Term, TermBuf, Ty,
 };
 use std::collections::HashSet;
 
@@ -505,12 +505,12 @@ fn so_may_the_one_with_no_tag_come_after_them() {
     }
 }
 
-/// The bytes of a crossing with this role and no parameters.
-fn crossing_bytes(function: ItemId, role: u8) -> Vec<u8> {
+/// The bytes of a crossing with this role, in C's convention, or for a role of 16 more in Microsoft's.
+fn crossing_bytes(function: ItemId, role: u8, parameters: &[Ty]) -> Vec<u8> {
     let body = BodyBuf::new();
     let header = PackedFunction::new(&Function {
         generics: Generics { parameter_count: 0, terms: List::empty() },
-        parameters: List::empty(),
+        parameters: List::new(parameters),
         result: Ty::Unit,
         variables: List::empty(),
         entry: Entry::Start,
@@ -528,7 +528,7 @@ fn unit_with(roles: &[u8]) -> Unit {
     for &role in roles {
         let function = ItemId::from_bits(role as u64);
         let id = Crossing::constant_of(function);
-        let bytes = crossing_bytes(function, role);
+        let bytes = crossing_bytes(function, role, &[]);
         let mut terms = TermBuf::new();
         let ty = Ty::Term(terms.push(&Term::FixedArray(Ty::Int(IntTy::U8), bytes.len() as u64)));
         let declaration = PackedDeclaration::new(&Declaration::Static(Static {
@@ -544,6 +544,7 @@ fn unit_with(roles: &[u8]) -> Unit {
 }
 
 const IMPORT: u8 = 0;
+const CALL_OF_POINTER: u8 = 2;
 const ENTRY: u8 = 3;
 const THREAD_END: u8 = 4;
 
@@ -565,4 +566,67 @@ fn what_drops_thread_locals_can_not_be_lost_in_silence() {
     assert!(thread_end_callee(Some(function), false).is_err());
     assert!(matches!(thread_end_callee(Some(function), true), Ok(Some(it)) if it == function));
     assert!(matches!(thread_end_callee(None, false), Ok(None)));
+}
+
+fn adapter_of(role: u8, parameters: &[Ty]) -> Result<CodeBuf, String> {
+    let items = ItemMap::new(CompilationConfig::new(128));
+    let mut types = Types::new(&items);
+    let crossing = Crossing::from_bytes(&crossing_bytes(ItemId::from_bits(1), role, parameters)).unwrap();
+    emit_foreign_adapter(&crossing, &mut types, 5, false)
+}
+
+fn names_imports(b: &CodeBuf) -> bool {
+    for fix in &b.fixups {
+        if fix.target.kind == KIND_RUNTIME && fix.target.id == MARKER_IMPORTS_START {
+            return true;
+        }
+    }
+    false
+}
+
+const WORD: Ty = Ty::Int(IntTy::U64);
+
+#[test]
+fn a_call_of_a_pointer_calls_its_first_argument() {
+    let b = adapter_of(CALL_OF_POINTER, &[WORD, WORD]).unwrap();
+    assert!(!has_word(&b, blr(X16)) && !names_imports(&b));
+    // The callee finds the offer of the limit just before the call, and it is gone after it.
+    let around = [mov_sp(X17, SP), blr(X9), movz(X17, 0, 0)];
+    assert!(b.words.windows(3).any(|words| words == around));
+    let import = adapter_of(IMPORT, &[WORD]).unwrap();
+    assert!(has_word(&import, blr(X16)) && names_imports(&import));
+}
+
+#[test]
+fn a_pointer_of_microsofts_convention_is_refused() {
+    assert!(adapter_of(CALL_OF_POINTER | 16, &[WORD]).is_err());
+}
+
+#[test]
+fn a_pointer_to_an_import_finds_the_image_by_itself() {
+    let own = ItemKey { kind: KIND_FOREIGN_ADAPTER, id: 3, extra: IMPORT_POINTER };
+    let b = emit_import_pointer(5, own);
+    assert!(b.words.first() == Some(&adr(X17, 0)) && b.words.last() == Some(&br(X16)));
+    assert!(names_imports(&b) && !has_word(&b, blr(X16)));
+}
+
+#[test]
+fn only_a_constant_with_one_pointer_is_a_function_pointer() {
+    let id = ItemId::from_bits(9);
+    let found = |all: &[Constant<'_>]| {
+        let mut fields = ConstantBuf::new();
+        for field in all {
+            fields.push(field);
+        }
+        only_function(&Constant::Aggregate(Ty::Unit, 0, fields.as_constants()))
+    };
+    // The first field is the unit in the constant that `ExternFn::new` borrows.
+    let unit = || Constant::Aggregate(Ty::Unit, 0, Constants::from_bytes(&[]));
+    let pointer = || Constant::Function(id, List::empty());
+    assert!(found(&[unit(), pointer()]) == Some(id));
+    assert!(found(&[pointer(), pointer()]).is_none());
+    assert!(found(&[Constant::Static(id, 0), unit()]).is_none());
+    assert!(found(&[pointer(), Constant::Static(id, 0)]).is_none());
+    assert!(found(&[unit()]).is_none());
+    assert!(only_function(&Constant::Aggregate(Ty::Unit, 0, Constants::from_bytes(&[1, 2]))).is_none());
 }

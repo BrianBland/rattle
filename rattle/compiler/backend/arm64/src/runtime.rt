@@ -10,7 +10,7 @@ use crate::darwin::*;
 use crate::linux_runtime::{
     LINUX_IMP_PTHREAD_GETSPECIFIC, LINUX_IMP_PTHREAD_KEY_CREATE, LINUX_IMP_PTHREAD_SETSPECIFIC,
 };
-use foreign::Crossing;
+use foreign::{Abi, Crossing, Role};
 use layout::{Concrete, Types, View};
 use mir::{Declaration, Format, IntTy, Ty};
 
@@ -2126,6 +2126,12 @@ pub fn emit_foreign_adapter(
     got_slot: u32,
     is_linux: bool,
 ) -> Result<CodeBuf, String> {
+    // It takes the pointer first, which C doesn't get.
+    let calls_pointer = matches!(crossing.role(), Role::CallOfPointer);
+    if calls_pointer && matches!(crossing.abi(), Abi::Win64) {
+        return Err(String::from("error: ARM64 has no `extern \"win64\"` convention, so no such pointer can be called"));
+    }
+
     let header = crossing.header().get();
     let mut g_args = Vec::new();
     let mut g: u32 = 0;
@@ -2145,10 +2151,18 @@ pub fn emit_foreign_adapter(
 
     let mut r_idx: usize = 0;
     for pty in header.parameters.clone() {
-        let concrete = env
-            .resolve(pty)
-            .map_err(|_| String::from("arm64: foreign adapter param resolve failed"))?;
-        let concrete = to_c(types, concrete);
+        if calls_pointer && r_idx == 0 {
+            r_idx = 1;
+            continue;
+        }
+        // Only a slice's elements can depend on a generic argument, and C gets just their address and number. The
+        // generic arguments above needn't have what the bounds of such a type ask for.
+        let concrete = if crossing.is_slice(r_idx) {
+            Concrete::scalar(Ty::Unit)
+        } else {
+            let ty = env.resolve(pty).map_err(|_| String::from("arm64: foreign adapter param resolve failed"))?;
+            to_c(types, ty)
+        };
         let layout = types
             .layout(concrete)
             .map_err(|_| String::from("arm64: foreign adapter param layout failed"))?;
@@ -2388,6 +2402,10 @@ pub fn emit_foreign_adapter(
     // Prologue: save FP/LR, spill X8 (RES_REG) at [FP-8], incoming X0..X5 at [FP-16..-56]
     b.emit(stp_pre(FP, LR, SP, -2));
     b.emit(mov_sp(FP, SP));
+    if calls_pointer {
+        // Safe code gets here, and the copies of large arguments need stack as a function's frame does.
+        b.check_stack(total_frame);
+    }
     b.sub_const(SP, SP, total_frame);
     b.store_at(Width::B64, RES_REG, FP, -8);
     b.store_at(Width::B64, X0, FP, -16);
@@ -2457,8 +2475,16 @@ pub fn emit_foreign_adapter(
         b.load_at(Width::B64, RES_REG, FP, -8);
     }
 
-    // 3. Call foreign GOT slot
-    b.call_import(got_slot);
+    // 3. Call foreign GOT slot, or the pointer
+    if calls_pointer {
+        b.load_at(Width::B64, X9, FP, rattle_param_fp_off(0));
+        emit_offer_limit(&mut b);
+        b.emit(blr(X9));
+        // C can call later with this same SP, on a thread that it started, and has no limit then.
+        b.emit(movz(X17, 0, 0));
+    } else {
+        b.call_import(got_slot);
+    }
 
     // 4. Write C return value into Rattle's return location
     if ret_sz > 0 {
@@ -2505,6 +2531,25 @@ pub fn emit_foreign_adapter(
     b.emit(RET);
     b.resolve_labels();
     Ok(b)
+}
+
+/// What an `extern "C" fn` pointer to an import points to. C calls such a pointer too, and `BASE_REG` then has a value of
+/// C's. So this finds the image by itself, and it changes only X16 and X17, which any call may lose. `own` is its key.
+///
+/// So C sees another address than its own `&function`, unlike on x86-64. All pointers made from one declaration of the
+/// import are the same, but each other declaration of the same C function has code of its own here, at another address.
+pub fn emit_import_pointer(got_slot: u32, own: ItemKey) -> CodeBuf {
+    let mut b = CodeBuf::new();
+    // This has to be the first instruction.
+    b.emit(adr(X17, 0));
+    b.load_item_offset(X16, own, 0);
+    b.emit(sub_reg(X17, X17, X16));
+    b.load_item_offset(X16, rt_key(MARKER_IMPORTS_START), (got_slot as u64).wrapping_mul(8));
+    b.emit(add_reg(X17, X17, X16));
+    b.emit(ldr_uoff(Width::B64, X16, X17, 0));
+    b.emit(br(X16));
+    b.resolve_labels();
+    b
 }
 
 // ---- Calls from C
@@ -2556,6 +2601,28 @@ pub fn emit_create_locals_key(b: &mut CodeBuf, is_linux: bool) {
     b.emit(brk(2));
     b.bind(ok);
     emit_note_locals(b, is_linux);
+}
+
+/// What X16 holds in a call through an `extern "C" fn` pointer that Rattle makes. It is no address.
+const LIMIT_OFFERED: u64 = 0xB5C3_94D2_6E1F_A87B;
+
+/// Says that `LIMIT_REG` is this thread's stack limit, just before a call through a pointer: X16 has the constant, and
+/// X17 has SP. If the pointer is to one of the program's own functions, `emit_take_limit` finds them there.
+///
+/// It can't take C's call for one of these. C that called us from here would have a lower SP, since it needs to keep its
+/// return address. If it jumps to us instead, as its last act, it has given `LIMIT_REG` back first.
+fn emit_offer_limit(b: &mut CodeBuf) {
+    b.load_imm(X16, LIMIT_OFFERED);
+    b.emit(mov_sp(X17, SP));
+}
+
+/// Sets X9 to zero if the caller has offered its limit. It has to be first, and changes only X9 and X10.
+fn emit_take_limit(b: &mut CodeBuf) {
+    b.emit(mov_sp(X9, SP));
+    b.emit(sub_reg(X9, X9, X17));
+    b.load_imm(X10, LIMIT_OFFERED);
+    b.emit(sub_reg(X10, X10, X16));
+    b.emit(orr_reg(X9, X9, X10));
 }
 
 /// `LIMIT_REG = saturating_sub(SP, 384 KiB)`: C may call on a thread whose stack has only 512 KiB.
@@ -2759,6 +2826,8 @@ fn entry_action_r_idx(act: EntryParamAction) -> usize {
 /// Preserves all AAPCS64 callee-saved registers (`FP`, `LR`, `X19..X28`), finds the thread's
 /// `BASE_REG` and `TLS_REG` (by `RT_ENTER`), sets `LIMIT_REG` safely below `SP`, marshals C arguments (`X0..X7`, `V0..V7`, stack, `X8` indirect return) into Rattle's
 /// calling convention, invokes `target_key`, and marshals the return value back to C.
+///
+/// The program calls it too, through a pointer. The stack's limit is then the caller's, as in any other call.
 #[partial]
 pub fn emit_export_trampoline(
     crossing: &Crossing,
@@ -3006,11 +3075,13 @@ pub fn emit_export_trampoline(
     b.short_branches = short_branches;
 
     // 1. Prologue: save FP/LR, allocate frame, save X19..X28, X8, X0..X7, D0..D7
+    emit_take_limit(&mut b);
     b.emit(stp_pre(FP, LR, SP, -2));
     b.emit(mov_sp(FP, SP));
     b.sub_const(SP, SP, total_frame);
 
     b.emit(stp_off(X19, X20, FP, -2));
+    b.emit(mov_reg(X19, X9));
     b.emit(stp_off(X21, X22, FP, -4));
     b.emit(stp_off(X23, X24, FP, -6));
     b.emit(stp_off(X25, TLS_REG, FP, -8));
@@ -3031,7 +3102,10 @@ pub fn emit_export_trampoline(
 
     // 2. Initialize Rattle runtime registers (`BASE_REG`, `TLS_REG`, `LIMIT_REG`)
     b.call_item(rt_key(RT_ENTER));
+    let has_limit = b.new_label();
+    b.cbz(X19, has_limit);
     emit_limit_below_sp(&mut b);
+    b.bind(has_limit);
 
     // 3. Materialize local parameter buffers & outgoing Rattle stack args (r_idx >= 6)
     let mut ai: usize = 0;

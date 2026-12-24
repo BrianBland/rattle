@@ -24,7 +24,7 @@ use crate::linux_runtime::{self, linux_base_imports};
 use crate::macho::{self, LayoutOffsets};
 use crate::runtime::{self, rt_key};
 use crate::{
-    Arm64Cpu, Arm64Os, align_up, extract_crossing, has_adapter, is_all_zero, push_u64_le,
+    Arm64Cpu, Arm64Os, align_up, extract_crossing, has_adapter, has_pointer, is_all_zero, push_u64_le,
     thread_end_callee,
 };
 use base::ItemId;
@@ -300,6 +300,8 @@ enum CanonTarget {
     Runtime(u64),
     Syscall(u32),
     ForeignAdapter(u64),
+    /// What a pointer to the import with this adapter points to.
+    ImportPointer(u64),
 }
 
 #[derive(Clone, Copy)]
@@ -525,6 +527,15 @@ impl OffsetTable {
     }
 }
 
+/// The code that the `extern "C" fn` pointers to a function point to, from its adapter.
+fn pointed_code(crossing: &Crossing, adapter_bits: u64) -> CanonTarget {
+    if matches!(crossing.role(), Role::Import) {
+        CanonTarget::ImportPointer(adapter_bits)
+    } else {
+        CanonTarget::ForeignAdapter(adapter_bits)
+    }
+}
+
 /// Stateful incremental ARM64 backend kept alive across `--incremental` / `--watch` rounds.
 #[derive(Drop)]
 pub struct Arm64Incremental {
@@ -541,8 +552,8 @@ pub struct Arm64Incremental {
     locals: HashMap<u64, DeclEntry>,
     foreign_adapters: HashMap<u64, Crossing>,
     foreign_adapter_ids: HashSet<u64>,
-    /// The adapter that C calls for each `extern "C" fn`.
-    entry_adapters: HashMap<u64, u64>,
+    /// The code that the `extern "C" fn` pointers to each function point to.
+    pointed: HashMap<u64, CanonTarget>,
     /// The library's function that drops a thread's locals.
     destroy_locals: Option<ItemId>,
     canon_types: CanonTypes,
@@ -620,6 +631,12 @@ fn ensure_opt_slot<T: Drop>(v: &mut Vec<Option<T>>, idx: usize) {
 /// optionally one function, `function_ccid`) into a `CachedCode`.
 #[partial]
 pub(crate) fn encode_runtime_buf(buf: &CodeBuf, function_ccid: u32) -> Result<CachedCode, String> {
+    encode_buf(buf, CanonTarget::Function(function_ccid))
+}
+
+/// The same, with any target for `KIND_FUNCTION`.
+#[partial]
+fn encode_buf(buf: &CodeBuf, function: CanonTarget) -> Result<CachedCode, String> {
     // A routine whose branches did not resolve is no code to link, whichever way it is built.
     if let Some(why) = buf.failure() {
         return Err(String::from(why));
@@ -630,7 +647,7 @@ pub(crate) fn encode_runtime_buf(buf: &CodeBuf, function_ccid: u32) -> Result<Ca
     while i < buf.fixups.len() {
         if let Some(fix) = buf.fixups.get(i).copied() {
             let target = if fix.target.kind == KIND_FUNCTION {
-                CanonTarget::Function(function_ccid)
+                function
             } else {
                 CanonTarget::Runtime(fix.target.id)
             };
@@ -924,7 +941,7 @@ impl Arm64Incremental {
             locals: HashMap::new(),
             foreign_adapters: HashMap::new(),
             foreign_adapter_ids: HashSet::new(),
-            entry_adapters: HashMap::new(),
+            pointed: HashMap::new(),
             destroy_locals: None,
             canon_types: CanonTypes::new(),
             canon_callees: CanonCallees::new(),
@@ -1143,7 +1160,7 @@ impl Arm64Incremental {
         self.locals.clear();
         self.foreign_adapters.clear();
         self.foreign_adapter_ids.clear();
-        self.entry_adapters.clear();
+        self.pointed.clear();
         self.destroy_locals = None;
         self.clear_structural_caches();
 
@@ -1196,9 +1213,11 @@ impl Arm64Incremental {
                                     let adapter_bits =
                                         object::foreign_id(adapter.as_str()).to_bits();
                                     crossing_pds.push((adapter_bits, d.item().clone()));
-                                    if matches!(crossing.role(), Role::Entry) {
-                                        self.entry_adapters
-                                            .insert(crossing.function().to_bits(), adapter_bits);
+                                    if has_pointer(&crossing) {
+                                        self.pointed.insert(
+                                            crossing.function().to_bits(),
+                                            pointed_code(&crossing, adapter_bits),
+                                        );
                                     }
                                     self.foreign_adapter_ids.insert(adapter_bits);
                                     self.foreign_adapters.insert(adapter_bits, crossing);
@@ -1253,7 +1272,7 @@ impl Arm64Incremental {
     fn rebuild_crossings(&mut self) {
         self.foreign_adapters.clear();
         self.foreign_adapter_ids.clear();
-        self.entry_adapters.clear();
+        self.pointed.clear();
         self.destroy_locals = None;
         let mut i: usize = 0;
         while i < self.crates.len() {
@@ -1267,9 +1286,11 @@ impl Arm64Incremental {
                             if has_adapter(&crossing) {
                                 let adapter = foreign::adapter_name(crossing.name().as_str());
                                 let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
-                                if matches!(crossing.role(), Role::Entry) {
-                                    self.entry_adapters
-                                        .insert(crossing.function().to_bits(), adapter_bits);
+                                if has_pointer(&crossing) {
+                                    self.pointed.insert(
+                                        crossing.function().to_bits(),
+                                        pointed_code(&crossing, adapter_bits),
+                                    );
                                 }
                                 self.foreign_adapter_ids.insert(adapter_bits);
                                 self.foreign_adapters.insert(adapter_bits, crossing);
@@ -1394,8 +1415,8 @@ impl Arm64Incremental {
         let mut data_items: Vec<(CanonTarget, DataSource)> = Vec::new();
         let mut bss_items: Vec<(CanonTarget, u64, u64)> = Vec::new();
         let mut local_items: Vec<(CanonTarget, u64, u64)> = Vec::new();
-        // `extern "C" fn` pointers: the constant that holds each one, and the adapter that C calls.
-        let mut entry_redirects: Vec<(CanonTarget, CanonTarget)> = Vec::new();
+        // `extern "C" fn` pointers: the constant that holds each one, and the code that C calls.
+        let mut pointer_redirects: Vec<(CanonTarget, CanonTarget)> = Vec::new();
         let mut has_callbacks = false;
         let mut start_idx: Option<usize> = None;
         let mut spawn_idx: Option<usize> = None;
@@ -1679,11 +1700,10 @@ impl Arm64Incremental {
                             && let Some(r) = cached.data.relocs.get(0)
                             && let CanonTarget::Descriptor(ccid) = r.target
                             && let Some(callee) = self.canon_callees.items.get(ccid as usize)
-                            && let Some(&adapter) = self.entry_adapters.get(&callee.id.to_bits())
+                            && let Some(&code) = self.pointed.get(&callee.id.to_bits())
                         {
-                            let adapter = CanonTarget::ForeignAdapter(adapter);
-                            work.enqueue(adapter);
-                            entry_redirects.push((target, adapter));
+                            work.enqueue(code);
+                            pointer_redirects.push((target, code));
                             continue;
                         }
                         let mut ri: usize = 0;
@@ -1879,7 +1899,7 @@ impl Arm64Incremental {
                     }
                     code_items.push((target, CodeSource::CachedSyscall(csid)));
                 }
-                CanonTarget::ForeignAdapter(adapter_bits) => {
+                CanonTarget::ForeignAdapter(adapter_bits) | CanonTarget::ImportPointer(adapter_bits) => {
                     let Some(crossing) = self.foreign_adapters.get(&adapter_bits) else {
                         return Err(String::from("arm64: internal missing foreign crossing"));
                     };
@@ -1907,6 +1927,17 @@ impl Arm64Incremental {
                         work.enqueue(CanonTarget::Runtime(RT_ENTER));
                         work.enqueue(CanonTarget::Runtime(RT_THREAD_END));
                         work.enqueue(CanonTarget::Runtime(RT_LOCALS_KEY));
+                        code_items.push((target, CodeSource::CachedAdapter(adapter_bits, NO_GOT_SLOT)));
+                        continue;
+                    }
+                    if matches!(crossing.role(), Role::CallOfPointer) {
+                        let cache_key = (adapter_bits, NO_GOT_SLOT);
+                        if !self.adapter_cache.contains_key(&cache_key) {
+                            let buf = runtime::emit_foreign_adapter(
+                                crossing, &mut types, NO_GOT_SLOT, is_linux,
+                            )?;
+                            self.adapter_cache.insert(cache_key, encode_plain_stub(&buf)?);
+                        }
                         code_items.push((target, CodeSource::CachedAdapter(adapter_bits, NO_GOT_SLOT)));
                         continue;
                     }
@@ -1964,6 +1995,12 @@ impl Arm64Incremental {
                             slot
                         }
                     };
+                    if matches!(target, CanonTarget::ImportPointer(_)) {
+                        let buf = runtime::emit_import_pointer(got_slot, dummy_main_key);
+                        code_items.push((target, CodeSource::Ephemeral(ephemeral_code.len())));
+                        ephemeral_code.push(encode_buf(&buf, target)?);
+                        continue;
+                    }
                     let cache_key = (adapter_bits, got_slot);
                     if !self.adapter_cache.contains_key(&cache_key) {
                         let buf =
@@ -2206,10 +2243,10 @@ impl Arm64Incremental {
         }
 
         i = 0;
-        while i < entry_redirects.len() {
-            if let Some(&(constant, adapter)) = entry_redirects.get(i) {
+        while i < pointer_redirects.len() {
+            if let Some(&(constant, adapter)) = pointer_redirects.get(i) {
                 let Some(off) = offsets.get(adapter) else {
-                    return Err(String::from("arm64: unresolved callback adapter"));
+                    return Err(String::from("arm64: unresolved code of an `extern \"C\" fn` pointer"));
                 };
                 offsets.insert(constant, off);
             }

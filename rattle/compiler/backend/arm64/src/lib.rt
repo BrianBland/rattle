@@ -127,7 +127,12 @@ pub(crate) fn extract_crossing(id: ItemId, st: &Static<'_>) -> Option<Crossing> 
 
 /// Calls that cross between Rattle and C go through an adapter, in either direction.
 pub(crate) fn has_adapter(crossing: &Crossing) -> bool {
-    matches!(crossing.role(), Role::Import | Role::ShimImport | Role::Entry)
+    matches!(crossing.role(), Role::Import | Role::ShimImport | Role::CallOfPointer | Role::Entry)
+}
+
+/// Whether an `extern "C" fn` pointer can point to the function. See `code_of` in `adapters/src/pointers.rt`.
+pub(crate) fn has_pointer(crossing: &Crossing) -> bool {
+    matches!(crossing.role(), Role::Import | Role::Entry)
 }
 
 /// The functions that the runtime calls and that no MIR has to name. A pass that drops what `main` doesn't reach has
@@ -396,8 +401,8 @@ fn emit_program(
         }
         ci = ci.wrapping_add(1);
     }
-    // The adapter that C calls for each `extern "C" fn`.
-    let mut entry_adapters: HashMap<u64, ItemId> = HashMap::new();
+    // For each function that has `extern "C" fn` pointers, its adapter and the `extra` of the code that they point to.
+    let mut pointed: HashMap<u64, (ItemId, u64)> = HashMap::new();
     ci = 0;
     while ci < extra_crossings.len() {
         if let Some(&crossing) = extra_crossings.get(ci) {
@@ -412,9 +417,10 @@ fn emit_program(
     }
 
     for crossing in foreign_adapters.values() {
-        if matches!(crossing.role(), Role::Entry) {
+        if has_pointer(crossing) {
             let adapter = foreign::adapter_name(crossing.name().as_str());
-            entry_adapters.insert(crossing.function().to_bits(), object::foreign_id(adapter.as_str()));
+            let extra = if matches!(crossing.role(), Role::Import) { IMPORT_POINTER } else { 0 };
+            pointed.insert(crossing.function().to_bits(), (object::foreign_id(adapter.as_str()), extra));
         }
     }
 
@@ -485,7 +491,7 @@ fn emit_program(
     let mut bss_items: Vec<(ItemKey, u64, u64)> = Vec::new();
     let mut local_items: Vec<(ItemKey, u64, u64)> = Vec::new();
     // `extern "C" fn` pointers: the constant that holds each one, and the adapter that C calls.
-    let mut entry_redirects: Vec<(ItemKey, ItemKey)> = Vec::new();
+    let mut pointer_redirects: Vec<(ItemKey, ItemKey)> = Vec::new();
     let mut start_idx: Option<usize> = None;
     let mut spawn_idx: Option<usize> = None;
 
@@ -585,19 +591,15 @@ fn emit_program(
             };
             let decl = pd.get();
             if let Declaration::Static(st) = decl {
-                let enc = data::encode_static(&mut types, &st, &mut interner)?;
                 // Only the constant of an `extern "C" fn` pointer has one plain pointer to
                 // such a function. See `redirect` in `adapters/src/pointers.rt`.
-                if enc.relocs.len() == 1
-                    && let Some(r) = enc.relocs.get(0)
-                    && r.target.kind == KIND_DESCRIPTOR
-                    && let Some(callee) = interner.callees.get(r.target.id as usize)
-                    && let Some(&adapter) = entry_adapters.get(&callee.id.to_bits())
+                if let Some(function) = data::only_function(&st.initial)
+                    && let Some(&(adapter, extra)) = pointed.get(&function.to_bits())
                 {
-                    let id = interner.intern_foreign(adapter);
-                    entry_redirects.push((key, ItemKey { kind: KIND_FOREIGN_ADAPTER, id, extra: 0 }));
+                    pointer_redirects.push((key, interner.intern_crossing(adapter, extra)));
                     continue;
                 }
+                let enc = data::encode_static(&mut types, &st, &mut interner)?;
                 if !enc.relocs.is_empty() {
                     data_items.push((key, enc));
                 } else if enc.writable {
@@ -745,6 +747,10 @@ fn emit_program(
                 code_items.push((key, buf));
                 continue;
             }
+            if matches!(crossing.role(), Role::CallOfPointer) {
+                code_items.push((key, runtime::emit_foreign_adapter(crossing, &mut types, 0, is_linux)?));
+                continue;
+            }
             let Some(sym) = crossing.symbol() else {
                 return Err(format!(
                     "arm64: foreign function `{}` has no symbol",
@@ -799,7 +805,11 @@ fn emit_program(
                     slot
                 }
             };
-            let buf = runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?;
+            let buf = if key.extra == IMPORT_POINTER {
+                runtime::emit_import_pointer(got_slot, key)
+            } else {
+                runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?
+            };
             code_items.push((key, buf));
         }
     }
@@ -1002,10 +1012,10 @@ fn emit_program(
     }
 
     i = 0;
-    while i < entry_redirects.len() {
-        if let Some(&(constant, adapter)) = entry_redirects.get(i) {
+    while i < pointer_redirects.len() {
+        if let Some(&(constant, adapter)) = pointer_redirects.get(i) {
             let Some(&off) = offsets.get(&adapter) else {
-                return Err(String::from("arm64: unresolved callback adapter"));
+                return Err(String::from("arm64: unresolved code of an `extern \"C\" fn` pointer"));
             };
             offsets.insert(constant, off);
         }

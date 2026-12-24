@@ -172,24 +172,24 @@ impl Interner {
     }
 
     pub fn intern_foreign(&mut self, adapter_id: ItemId) -> u64 {
+        self.intern_crossing(adapter_id, 0).id
+    }
+
+    /// The adapter of a crossing, or for `IMPORT_POINTER` the code that a pointer to the import points to.
+    pub fn intern_crossing(&mut self, adapter_id: ItemId, extra: u64) -> ItemKey {
         let bits = adapter_id.to_bits();
-        if let Some(&fid) = self.foreign_map.get(&bits) {
-            self.enqueue(ItemKey {
-                kind: KIND_FOREIGN_ADAPTER,
-                id: fid,
-                extra: 0,
-            });
-            return fid;
-        }
-        let fid = self.foreign_adapters.len() as u64;
-        self.foreign_adapters.push(adapter_id);
-        self.foreign_map.insert(bits, fid);
-        self.enqueue(ItemKey {
-            kind: KIND_FOREIGN_ADAPTER,
-            id: fid,
-            extra: 0,
-        });
-        fid
+        let id = match self.foreign_map.get(&bits) {
+            Some(&known) => known,
+            None => {
+                let new = self.foreign_adapters.len() as u64;
+                self.foreign_adapters.push(adapter_id);
+                self.foreign_map.insert(bits, new);
+                new
+            }
+        };
+        let key = ItemKey { kind: KIND_FOREIGN_ADAPTER, id, extra };
+        self.enqueue(key);
+        key
     }
 
     pub fn note_static(&mut self, id: ItemId) -> ItemKey {
@@ -416,6 +416,29 @@ pub fn encode_constant(
             }
             Ok(())
         }
+    }
+}
+
+/// The function that a constant points to, if it has no other pointer.
+#[partial]
+pub fn only_function(constant: &Constant<'_>) -> Option<ItemId> {
+    match constant {
+        Constant::Function(id, _) => Some(*id),
+        // Bytes, or nothing.
+        Constant::Aggregate(_, _, fields) if fields.len() == 0 => None,
+        Constant::Aggregate(_, _, fields) => {
+            let mut found: Option<ItemId> = None;
+            for field in fields.clone() {
+                match field {
+                    Constant::Scalar(_, _) => {}
+                    Constant::Aggregate(_, _, inner) if inner.len() == 0 => {}
+                    _ if found.is_some() => return None,
+                    _ => found = Some(only_function(&field)?),
+                }
+            }
+            found
+        }
+        _ => None,
     }
 }
 

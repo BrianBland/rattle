@@ -317,6 +317,28 @@ def check_c_enums(compiler, folder, args):
     print(f'c_enums {args[0]} OK', flush=True)
 
 
+def check_c_pointers(compiler, folder, args):
+    """Calls through `extern "C" fn` pointers to C's functions and to the program's own, by each side."""
+    callees = folder / 'libcallees.dylib'
+    sp.run(['cc', '-O1', '-dynamiclib', '-install_name', callees, '-o', callees, TESTS / 'c_pointers/callees.c'],
+           check=True, timeout=60)
+    binary = build_with_library(compiler, folder, args, 'c_pointers', '--image', callees)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'c_pointers {args}: check {run.returncode} failed, {run.stderr!r}')
+    # A panic that C's call would have to pass through ends the process there, and so does the end of the stack.
+    for how, why, message in (('panic', signal.SIGILL, b'panicked'), ('deep', signal.SIGTRAP, b'')):
+        run = sp.run([binary, how], cwd=folder, capture_output=True, timeout=30)
+        if run.returncode != -why or run.stdout or message not in run.stderr:
+            raise SystemExit(f'c_pointers {args} {how}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+    # The caller fits before the copy of its argument does, so one of these sizes has room for only the caller.
+    codes = [sp.run([binary, str(size)], cwd=folder, capture_output=True, timeout=30).returncode
+             for size in range(1, 17)]
+    if set(codes) != {42, -signal.SIGTRAP}:
+        raise SystemExit(f'c_pointers {args}: exit codes {codes} for a large argument')
+    print(f'c_pointers {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -356,6 +378,7 @@ def main():
             check_variadic(compiler, Path(temp), args)
             check_foreign_thread(compiler, Path(temp), args)
             check_c_enums(compiler, Path(temp), args)
+            check_c_pointers(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
