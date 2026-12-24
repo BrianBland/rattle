@@ -199,6 +199,7 @@ files:
   - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/structs.rt", "change": "edited", "why": "Only the library may name the field of a `Win64Fn`, as for `PinRef`'s, since it holds an `ExternFn` that user code could call with the C convention (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Section on `\"win64\"`: what it does and what it does not (#294); The section on `\"system\"`, which is `\"win64\"` or `\"C\"` by the target (#886)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Document `...` on an import (#879)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "How the child of a `Command` ends whose program can't start (#12)"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The two layout messages say foreign code, not C, since `\"win64\"` is foreign code too (#294)"}
   - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Tests for malformed and repeated `#[inline]` (#121), that `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports (#291), and constants that name themselves in any position of their value (#120)"}
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "Accept boolean values in inert attributes and require each literal to fill the entire value (#101); says which step reads the lint attributes (#878)"}

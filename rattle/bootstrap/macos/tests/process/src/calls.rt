@@ -1,13 +1,18 @@
 #![targets("x86_64-linux")]
 
-//! The calls under `Command` with arguments that it doesn't use. The exit code is 42, or the number of the first
-//! check that failed.
+//! The calls under `Command` with arguments that it doesn't use, and how a child of `fork` ends by itself: only by
+//! `exit_group_at_once` does it lose what it wrote through C. So `kept` is all that this prints. The exit code is 42, or
+//! the number of the first check that failed.
 
 use std::os::linux;
 use std::os::unproved;
 use std::process::{Command, ExitCode};
 
 const ENOSYS: isize = -38;
+
+unsafe extern "C" {
+    safe fn putchar(byte: i32) -> i32;
+}
 
 #[unconfined]
 fn is_closed_on_exec(fd: u32) -> bool {
@@ -63,5 +68,18 @@ fn main() -> ExitCode {
     }
     if unproved::wait4(child as i32, &mut status, 0) != child { return ExitCode::from(22); }
     if status != [0; 4] { return ExitCode::from(23); }
+
+    // A child that returns from here ends by C's `exit`, so what it wrote through C arrives. One that ends at once
+    // writes none of it.
+    for at_once in [true, false] {
+        let child = unsafe { unproved::fork() };
+        if child == 0 {
+            for byte in if at_once { b"lost\n" } else { b"kept\n" } { putchar(*byte as i32); }
+            if at_once { unproved::exit_group_at_once(5); }
+            return ExitCode::from(6);
+        }
+        if unproved::wait4(child as i32, &mut status, 0) != child { return ExitCode::from(25); }
+        if status != [0, if at_once { 5 } else { 6 }, 0, 0] { return ExitCode::from(26); }
+    }
     ExitCode::from(42)
 }

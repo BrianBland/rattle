@@ -1035,8 +1035,8 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
-        CallKind::Exit => {
-            b.call_import(IMP_EXIT);
+        CallKind::Exit(slot) => {
+            b.call_import(slot);
             b.emit(brk(0));
         }
         CallKind::Open => {

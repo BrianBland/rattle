@@ -238,7 +238,7 @@ def check_process(compiler, folder, args):
     for name, main, options, expected, stdout in (
             ('shared', shared, [], 0, lines),
             ('mac', tests / 'src/main.rs', ['--image', library], 0, (tests / 'expected.txt').read_text()),
-            ('calls', tests / 'src/calls.rt', [], 42, '')):
+            ('calls', tests / 'src/calls.rt', [], 42, 'kept\n')):
         binary = folder / f'process_{name}'
         sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
                 '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),

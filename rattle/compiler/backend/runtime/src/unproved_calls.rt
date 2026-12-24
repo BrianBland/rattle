@@ -14,10 +14,14 @@ use object::{Definition, Object};
 
 /// Each has a name, a number, and a bit for each argument that is a `u32`, as in `CALLS`.
 ///
-/// These start another program or change how this one is signalled, which the model of x86 and Linux does not
-/// cover, and which `left_out` in `logic/linux/calls` keeps out of the theorem on purpose. `fork` returns twice,
-/// and `execve` replaces the program, so the theorem's idea of one process that runs one program is false for any
-/// program that calls them. `std::process` is the only user.
+/// All but the last start another program or change how this one is signalled, which the model of x86 and Linux does
+/// not cover, and which `left_out` in `logic/linux/calls` keeps out of the theorem on purpose. Of `rt_sigprocmask`, the
+/// theorem has only the use that blocks signals, as `rt_sigprocmask_block`. `fork` returns twice, and `execve` replaces
+/// the program, so the theorem's idea of one process that runs one program is false for any program that calls them.
+/// `std::process` is the only user.
+///
+/// `exit_group_at_once` has the number of `exit_group`, which the theorem covers, and is for a child of `fork`. A
+/// program that links C has C's `exit` in place of the routine of `exit_group`, and keeps this one.
 pub const UNPROVED_CALLS: &[(&str, u16, u8)] = &[
     ("fork", 57, 0),
     ("execve", 59, 0),
@@ -25,6 +29,7 @@ pub const UNPROVED_CALLS: &[(&str, u16, u8)] = &[
     ("kill", 62, 3),
     ("rt_sigaction", 13, 1),
     ("rt_sigprocmask", 14, 1),
+    ("exit_group_at_once", 231, 0),
 ];
 
 /// The routines of the calls in `wanted`.

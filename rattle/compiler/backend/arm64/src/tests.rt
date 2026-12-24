@@ -7,9 +7,10 @@
 use crate::arm64::Width;
 use crate::emit::{atomic_width, refuse_missing};
 use crate::arm64::{cmp_imm, csel, movz, Cond, NOP, X0, X1, X2, X4, X6, X9, X11, X12};
-use crate::buf::CodeBuf;
+use crate::buf::{CodeBuf, FixupKind, MARKER_IMPORTS_START};
 use crate::darwin::{
-    darwin_value, lookup_syscall, CallKind, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
+    darwin_value, lookup_syscall, CallKind, Translated, IMP_EXIT, IMP_EXIT_AT_ONCE, LIBSYSTEM_IMPORTS, MOST_BUFFERS,
+    MOST_BYTES, NO_SUCH_NUMBER,
 };
 use crate::runtime::emit_syscall;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
@@ -201,7 +202,8 @@ fn a_signal_that_wait4_gives_keeps_its_name_too() {
 
 #[test]
 fn each_call_that_starts_a_program_has_a_routine() {
-    for name in ["fork", "execve", "wait4", "kill", "rt_sigaction", "rt_sigprocmask", "close_range_cloexec"] {
+    for name in ["fork", "execve", "wait4", "kill", "rt_sigaction", "rt_sigprocmask", "close_range_cloexec",
+        "exit_group_at_once"] {
         assert!(!matches!(lookup_syscall(name), CallKind::Enosys));
         assert!(emit_syscall(name).failure().is_none());
     }
@@ -251,6 +253,16 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
 fn a_program_ends_by_the_exit_that_runs_handlers() {
     // `__exit` is C's `_exit`, which flushes no stream and runs no handler.
     assert!(LIBSYSTEM_IMPORTS[IMP_EXIT as usize] == "_exit");
+    assert!(LIBSYSTEM_IMPORTS[IMP_EXIT_AT_ONCE as usize] == "__exit");
+    assert!(calls_only(&emit_syscall("exit_group"), IMP_EXIT));
+    assert!(calls_only(&emit_syscall("exit_group_at_once"), IMP_EXIT_AT_ONCE));
+}
+
+/// Whether the one address that the code loads is in the slot of this import.
+fn calls_only(b: &CodeBuf, slot: u32) -> bool {
+    let place = (slot as u64) * 8;
+    b.failure().is_none() && b.fixups.len() == 1 && b.fixups[0].target.id == MARKER_IMPORTS_START
+        && matches!(b.fixups[0].kind, FixupKind::U32Offset { addend, .. } if addend == place)
 }
 
 #[test]

@@ -3,7 +3,7 @@
 
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
-pub const LIBSYSTEM_IMPORTS: [&str; 104] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 105] = [
     "_exit",                                 //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -108,6 +108,7 @@ pub const LIBSYSTEM_IMPORTS: [&str; 104] = [
     "_wait4",                                // 101
     "_pthread_sigmask",                      // 102
     "_proc_pidinfo",                         // 103
+    "__exit",                                // 104
 ];
 
 /// C's `exit`, which flushes its streams and runs its handlers, as in a hosted program on x86-64. `_exit` does neither.
@@ -212,6 +213,7 @@ pub const IMP_EXECVE: u32 = 100;
 pub const IMP_WAIT4: u32 = 101;
 pub const IMP_PTHREAD_SIGMASK: u32 = 102;
 pub const IMP_PROC_PIDINFO: u32 = 103;
+pub const IMP_EXIT_AT_ONCE: u32 = 104;
 
 pub const F_GETFL: u32 = 3;
 
@@ -317,7 +319,8 @@ pub enum CallKind {
     Unlinkat,
     Rename,
     Flock,
-    Exit,
+    /// The slot of the import that ends the process.
+    Exit(u32),
     Open,
     Openat,
     Stat(u32),
@@ -486,7 +489,8 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "ioctl_tiocoutq" => CallKind::Ioctl(0x4004_7473),
         "ioctl_tiocgwinsz" => CallKind::Ioctl(0x4008_7468),
         "ioctl_tcgets" => CallKind::TerminalSettings,
-        "exit_group" => CallKind::Exit,
+        "exit_group" => CallKind::Exit(IMP_EXIT),
+        "exit_group_at_once" => CallKind::Exit(IMP_EXIT_AT_ONCE),
         "open" => CallKind::Open,
         "openat" => CallKind::Openat,
         "clock_gettime" => CallKind::Clock,

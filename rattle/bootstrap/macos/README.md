@@ -111,6 +111,9 @@ and runs the handlers of `atexit` and the destructors of the libraries, while ot
 status 132) and a program that is out of room (`brk`, 133) end at once, and none of that runs. `tests/exit` checks
 each, but not the destructors.
 
+A child of `fork` ends in the same way, with copies of the parent's streams and handlers. So the child of a `Command`
+whose program can't start calls `exit_group_at_once`, which is `_exit` here. `tests/process` checks both.
+
 ## Proof boundary
 
 The native build and smoke test use `--unproved`. An AnTT verdict for

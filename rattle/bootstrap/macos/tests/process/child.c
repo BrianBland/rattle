@@ -54,8 +54,10 @@ int has_children(void) {
 static pid_t first;
 
 static void at_exit(void) {
-    static const char text[] = "a child ran the handlers of exit\n";
-    if (getpid() != first) write(1, text, sizeof text - 1);
+    static const char child[] = "a child ran the handlers of exit\n";
+    static const char parent[] = "the parent ran the handlers of exit\n";
+    if (getpid() == first) write(1, parent, sizeof parent - 1);
+    else write(1, child, sizeof child - 1);
 }
 
 // The buffer keeps the text, since stdout is no terminal in this test.

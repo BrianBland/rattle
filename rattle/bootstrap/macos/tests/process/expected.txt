@@ -14,3 +14,4 @@ blocked in the parent: 20000000
 on threads: 200
 descriptors kept: 0, children left: 0
 one too many: Some(11)
+the parent ran the handlers of exit

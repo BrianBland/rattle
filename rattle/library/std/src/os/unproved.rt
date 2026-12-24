@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The system calls that start and watch another program: `fork`, `execve`, `wait4`, `kill`, `rt_sigaction` and
-//! `rt_sigprocmask`. `std::process` is their only user.
+//! `rt_sigprocmask`, and `exit_group_at_once`, by which a child ends that couldn't start one. `std::process` is their
+//! only user in `std`.
 //!
 //! No proof covers any of this. The compiler's theorem is about one process that runs one program, and the model of
 //! x86 and Linux does not say what these calls do to it, so `logic/linux/calls` leaves them out on purpose
-//! (`left_out`) and the runtime has no routine for them in a build with a theorem. The compiler links a routine
-//! only for a build with `--unproved`, and this module is one of the `unproved` modules of `std`, so a program that
-//! reaches it gets no verdict, and `rattle build` without `--unproved` refuses it. Each function has the clause `panics_only_if { ⊥ }` and no other.
+//! (`left_out`), but for two: it has `exit_group`, whose number `exit_group_at_once` shares, and `rt_sigprocmask` where
+//! it only blocks signals (`rt_sigprocmask_block`). A build with a theorem has routines for those two names, and for no
+//! name in this file. The compiler links these only for a build with `--unproved`, and this module is one of the
+//! `unproved` modules of `std`, so a program that reaches it gets no verdict, and `rattle build` without `--unproved`
+//! refuses it. Each function has the clause `panics_only_if { ⊥ }` and no other.
 //!
 //! Each function makes one call, with Linux's arguments, and gives its answer: -4095 to -1 is minus an error's
 //! number. A function promises only that it made that call with those arguments. It does not promise what the call
@@ -43,9 +46,16 @@ unsafe fn raw_rt_sigaction(signal: u32, action: *const u8, old: *mut u8, size: u
 #[system_call = "rt_sigprocmask"]
 unsafe fn raw_rt_sigprocmask(how: u32, set: *const u8, old: *mut u8, size: usize) -> isize;
 
+#[system_call = "exit_group_at_once"]
+unsafe fn raw_exit_group_at_once(status: u8) -> isize;
+
 /// Makes a copy of this process. The answer is the child's number in the parent and 0 in the child. Of the
 /// child's threads only the caller's exists, so it may take no lock that another thread of the parent could hold,
 /// and may not allocate, until it calls `execve` or ends.
+///
+/// On macOS, and on Linux in a program that links C, a return from `main` ends the child as it ends any program, by C's
+/// `exit`, and so does `process::exit` except on ARM64 Linux. That takes locks, runs the handlers that the parent
+/// registered, and writes what the parent had left in C's buffers. `exit_group_at_once` does none of it.
 #[partial]
 #[unconfined]
 pub unsafe fn fork() -> isize
@@ -103,4 +113,15 @@ pub fn set_signal_mask(how: u32, set: &[u8; 8], old: Option<&mut [u8; 8]>) -> is
 {
     let old_start = match old { Some(it) => it.as_mut_slice().as_mut_ptr(), None => 0 as *mut u8 };
     unsafe { raw_rt_sigprocmask(how, set.as_slice().as_ptr(), old_start, 8) }
+}
+
+/// Ends the process and all its threads, and runs no code of C's for it, neither the handlers of `atexit` nor the
+/// flush of its streams, also where `linux::exit_group` is C's `exit`. So a child of `fork` can end by it even if
+/// another thread of the parent held a lock. It gives an answer only if it fails.
+#[partial]
+#[unconfined]
+pub fn exit_group_at_once(status: u8) -> isize
+    panics_only_if { ⊥ }
+{
+    unsafe { raw_exit_group_at_once(status) }
 }
