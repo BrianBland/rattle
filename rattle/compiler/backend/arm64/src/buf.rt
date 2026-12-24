@@ -24,6 +24,8 @@ pub const KIND_LOCAL: u8 = 5;
 pub const KIND_RUNTIME: u8 = 6;
 pub const KIND_SYSCALL: u8 = 7;
 pub const KIND_FOREIGN_ADAPTER: u8 = 8;
+/// The `extra` of a `KIND_FOREIGN_ADAPTER` key for what a pointer to an import points to, and not its adapter.
+pub const IMPORT_POINTER: u64 = 1;
 
 /// Built-in runtime routine IDs (used with `KIND_RUNTIME`).
 pub const RT_START: u64 = 1;

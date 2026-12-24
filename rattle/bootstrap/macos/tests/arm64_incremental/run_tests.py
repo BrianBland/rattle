@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Automated correctness, error-recovery, and non-regression suite for ARM64 `--incremental`.
 
-Verifies across 15 consecutive rounds in a single `--incremental` session:
+Verifies across 19 consecutive rounds in a single `--incremental` session:
   0. Cold initial build
   1. Edit 1: Function body edit (changed arithmetic + return/exit code)
   2. Edit 2: New concrete + generic helper functions added & called
@@ -19,6 +19,10 @@ Verifies across 15 consecutive rounds in a single `--incremental` session:
   12. Variadic 1: `snprintf`, with a number among its fixed parameters
   13. Variadic 2: The number is passed for `...` instead, which moves it on macOS, but the call's types are the same
   14. Variadic 3: Another type for `...`
+  15. Pointer 1: Calls through new `extern "C" fn` pointers, to an import and to a function of the program
+  16. Pointer 2: A struct that goes through one gets another layout
+  17. Pointer 3: Another import behind one
+  18. Pointer 4: The type of one edited, and its function's
 
 Exercises BOTH:
   - Native Apple Silicon (`arm64-macos` with `build/rattle` + `codesign -v -v`)
@@ -369,6 +373,65 @@ SRC_V13_VARIADIC_BOUNDARY = SRC_V12_VARIADIC.replace("number: c_int, ...", "..."
 
 SRC_V14_VARIADIC_TYPE = SRC_V13_VARIADIC_BOUNDARY.replace("%d", "%.2f").replace("42 as c_int", "2.25f64")
 
+SRC_V15_POINTERS = """#![targets("x86_64-linux")]
+
+use std::ffi::c_int;
+use std::process::ExitCode;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+type Size = extern "C" fn(c_int) -> c_int;
+
+unsafe extern "C" {
+    safe fn abs(value: c_int) -> c_int;
+}
+
+extern "C" fn add(it: Pair) -> i64 {
+    it.a + it.b
+}
+
+static SIZE: Size = abs;
+
+#[inline(never)]
+fn apply(size: Size, by: extern "C" fn(Pair) -> i64) -> i64 {
+    size(-9) as i64 + by(Pair { a: 100, b: 200 })
+}
+
+fn main() -> ExitCode {
+    println!("pointers={} {}", apply(SIZE, add), SIZE(-1));
+    ExitCode::from(21)
+}
+"""
+
+# A struct that goes through a pointer grows, and then the import behind the other pointer changes. The first struct has
+# 16 bytes and is passed by its address: an old adapter that passes on one of 8 bytes happens to be right for the new one.
+SRC_V16_POINTER_LAYOUT = (
+    SRC_V15_POINTERS
+    .replace("a: i64,\n    b: i64,", "a: f64,\n    b: f64,\n    c: f64,")
+    .replace("a: 100, b: 200 }", "a: 100.0, b: 200.0, c: 50.0 }")
+    .replace("it.a + it.b", "(it.a + it.b - it.c) as i64")
+)
+
+SRC_V17_POINTER_IMPORT = (
+    SRC_V16_POINTER_LAYOUT
+    .replace("safe fn abs", "safe fn toupper")
+    .replace("= abs;", "= toupper;")
+    .replace("(-9)", "(97)")
+)
+
+SRC_V18_POINTER_TYPE = (
+    SRC_V17_POINTER_IMPORT
+    .replace("fn add(it: Pair) -> i64", "fn add(it: Pair, by: f64) -> i64")
+    .replace("fn(Pair) -> i64", "fn(Pair, f64) -> i64")
+    .replace("(it.a + it.b - it.c) as i64", "((it.a + it.b - it.c) * by) as i64")
+    .replace("c: 50.0 })", "c: 50.0 }, 0.5)")
+)
+
 SQLITE_V0 = """#![targets("x86_64-linux")]
 
 use std::ffi::{c_char, c_int, c_void};
@@ -489,7 +552,7 @@ def run_fresh_and_exec(
 
 
 def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | None, jobs: int) -> None:
-    print(f"=== Running 15-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
+    print(f"=== Running 19-round incremental correctness + error-recovery suite ({target}) ===", flush=True)
     with tempfile.TemporaryDirectory(prefix=f"rattle-arm64-inc-{target}-") as tmp:
         tmp_dir = Path(tmp)
         if std_cache is not None:
@@ -530,6 +593,10 @@ def run_suite_local(rattle: Path, lib_dir: Path, target: str, std_cache: Path | 
             ("R12-variadic", SRC_V12_VARIADIC, True, 21, "printed=no number\n"),
             ("R13-variadic-boundary", SRC_V13_VARIADIC_BOUNDARY, True, 21, "printed=number 42\n"),
             ("R14-variadic-type", SRC_V14_VARIADIC_TYPE, True, 21, "printed=number 2.25\n"),
+            ("R15-pointers", SRC_V15_POINTERS, True, 21, "pointers=309 1\n"),
+            ("R16-pointer-layout", SRC_V16_POINTER_LAYOUT, True, 21, "pointers=259 1\n"),
+            ("R17-pointer-import", SRC_V17_POINTER_IMPORT, True, 21, "pointers=315 -1\n"),
+            ("R18-pointer-type", SRC_V18_POINTER_TYPE, True, 21, "pointers=190 -1\n"),
         ]
 
         for idx, (label, text, expect_ok, expect_rc, expect_out) in enumerate(rounds):
