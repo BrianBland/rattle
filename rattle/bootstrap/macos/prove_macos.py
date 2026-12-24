@@ -162,9 +162,10 @@ def checked_logic(rattle: Path, cache_dir: Path, threads: int) -> Iterator[tuple
 
 
 @contextlib.contextmanager
-def theorem_alone(theorem_file: Path) -> Iterator[IO[str]]:
-    """No other run writes this theorem, or empties the cache beside it, before the `with` block ends."""
-    with theorem_file.with_name(theorem_file.name + ".lock").open("a") as lock:
+def alone_with(output: Path) -> Iterator[IO[str]]:
+    """No other run writes this theorem or program, or empties the cache beside it, before the `with` block ends. The lock file
+    stays: if it were removed, a run that waits for it and a new one could both go on."""
+    with output.with_name(output.name + ".lock").open("a") as lock:
         take_lock(lock, shared=False)
         yield lock
 
@@ -198,11 +199,14 @@ def prove_standalone(
     work_dir.mkdir(parents=True, exist_ok=True)
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     theorem_file = work_dir / f"{crate_name}.theorem"
+    if out_bin.resolve() == theorem_file.resolve():
+        raise RuntimeError(f"the program can't have the path of its theorem file, {theorem_file}")
     with (
         checked_logic(rattle, logic_cache, threads) as (hashes_file, checked_dir, libs, *locks),
-        theorem_alone(theorem_file) as theorem_lock,
+        alone_with(theorem_file) as theorem_lock,
+        alone_with(out_bin) as program_lock,
     ):
-        locks.append(theorem_lock)
+        locks += [theorem_lock, program_lock]
         logic_args = [
             "--checked-logic",
             str(checked_dir),

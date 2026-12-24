@@ -66,8 +66,8 @@ class Reuse(unittest.TestCase):
         libs.start()
         self.addCleanup(libs.stop)
 
-    def run_script(self, work="work"):
-        prove_macos.prove_standalone(self.compiler, self.folder / "demo.rt", "demo", self.folder / "out" / work,
+    def run_script(self, work="work", output=None):
+        prove_macos.prove_standalone(self.compiler, self.folder / "demo.rt", "demo", self.folder / "out" / (output or work),
                                      self.folder / work, self.folder / "cache", 1, "arm64-macos")
 
     def calls(self):
@@ -86,7 +86,7 @@ class Reuse(unittest.TestCase):
             self.assertLess(time.monotonic(), end, what)
             time.sleep(0.01)
 
-    def prove_two(self, step, works=("one", "two"), between=lambda: None):
+    def prove_two(self, step, works=("one", "two"), between=lambda: None, output=None):
         """Two runs at once, and the steps that they took. The first stands still in `step`, `between` is called, and the
         second starts. The first goes on when the second says that it waits."""
         (self.folder / "calls").unlink(missing_ok=True)
@@ -94,10 +94,10 @@ class Reuse(unittest.TestCase):
 
         with contextlib.redirect_stdout(io.StringIO()) as said, concurrent.futures.ThreadPoolExecutor(2) as pool:
             try:
-                first = pool.submit(self.run_script, works[0])
+                first = pool.submit(self.run_script, works[0], output)
                 self.until((self.folder / "paused").exists, f"the first run did not come to {step}")
                 between()
-                second = pool.submit(self.run_script, works[1])
+                second = pool.submit(self.run_script, works[1], output)
                 self.until(lambda: second.done() or "waiting for another run" in said.getvalue(),
                            "the second run did not wait")
                 self.assertFalse(second.done(), "the second run did not wait")
@@ -231,6 +231,14 @@ class Reuse(unittest.TestCase):
     def test_two_runs_with_one_theorem_file_take_turns(self):
         self.prove()
         self.assertEqual(self.prove_two("theorem", ("one", "one")), [*self.ALL[1:], *self.ALL[1:]])
+
+    def test_two_runs_with_one_output_take_turns(self):
+        self.prove()
+        self.assertEqual(self.prove_two("verdict", output="program"), [*self.ALL[1:], *self.ALL[1:]])
+
+    def test_the_output_is_not_the_theorem_file(self):
+        with self.assertRaisesRegex(RuntimeError, "path of its theorem file"):
+            self.run_script(output=self.folder / "work" / "demo.theorem")
 
     def test_a_step_that_outlives_its_run_keeps_the_logic(self):
         code = f"""if True:
