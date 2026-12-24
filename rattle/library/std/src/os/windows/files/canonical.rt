@@ -3,14 +3,13 @@
 
 //! The one name that a file has when every link on the way to it is followed.
 
-use crate::os::windows::consts::{FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, OPEN_EXISTING};
-use crate::os::windows::error::errno_of;
-use crate::os::windows::handle::is_invalid;
-use crate::os::windows::kernel32::{CloseHandle, CreateFileW, GetLastError};
-use crate::os::windows::paths::pure::strip_verbatim;
-use crate::os::windows::paths::{c_string, final_path_of, resolve};
+use crate::os::windows::consts::{FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES};
+use crate::os::windows::kernel32::CloseHandle;
+use crate::os::windows::paths::{c_string, final_path_of, resolve, without_prefix};
 use crate::os::windows::wide::from_wide;
 use crate::vec::Vec;
+
+use super::names::open_name;
 
 /// The absolute name of the file or directory that `path` (`size` bytes, ending with its zero) leads to, in UTF-8: no
 /// `.` or `..`, no link, and each part in the case that the directory has it in.
@@ -19,31 +18,32 @@ use crate::vec::Vec;
 /// `realpath` have it. It cannot be put together from the parts of the text: Windows takes `x\..` out of a name before
 /// it looks whether `x` is a link, and `C:x` starts from the working directory of the drive `C:`.
 ///
-/// Its answer begins with `\\?\`. That is taken off, as Python does, if the file is found by the name without it. It
-/// is not for a name that Windows would read as another one (`dir.`, `nul`), which keeps the prefix.
+/// Its answer begins with `\\?\`. That is taken off, as Python does, if the file is found by the name without it, and
+/// the name means the same to Windows with every folder above it too (`without_prefix`: a program takes the `parent()`
+/// of the answer). It is not for a name that Windows would read as another one (`dir.`, `nul`, `dir\x` below a
+/// `dir.`), which keeps the prefix.
 #[partial]
 #[unconfined]
 pub unsafe fn canonical(path: *const u8, size: usize) -> Result<Vec<u8>, u16> {
     let full = final_name(unsafe { c_string(path, size) })?;
-    let plain = from_wide(&strip_verbatim(&full));
+    let shown = without_prefix(full.clone());
+    if shown.len() == full.len() {
+        return Ok(from_wide(&full));
+    }
+    let plain = from_wide(&shown);
     match final_name(&plain) {
         Ok(found) if found == full => Ok(plain),
         _ => Ok(from_wide(&full)),
     }
 }
 
-/// `final_path_of` the file that `path` (no zero) leads to.
+/// `final_path_of` the file that `path` (no zero) leads to. `open_name` opens the file of a Unix socket too, which
+/// Windows refuses to open as anything but itself.
 #[partial]
 #[unconfined]
 fn final_name(path: &[u8]) -> Result<Vec<u16>, u16> {
     let target = resolve(None, path)?;
-    let name = target.name.as_ptr();
-    let handle = unsafe {
-        CreateFileW(name, FILE_READ_ATTRIBUTES, 7, 0 as *mut u8, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0)
-    };
-    if is_invalid(handle) {
-        return Err(errno_of(unsafe { GetLastError() }));
-    }
+    let handle = open_name(&target.name, FILE_READ_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS)?;
     let name = final_path_of(handle);
     unsafe { CloseHandle(handle) };
     name
