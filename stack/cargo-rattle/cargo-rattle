@@ -14959,7 +14959,7 @@ def _remove_stale_installs(parent):
 
 
 def install_toolchain(name, source, sha256, force, size=None, sha512=None, record=None,
-                      need_free=None):
+                      need_free=None, may_be_default=True):
     """Install the archive `source` (a path or an https:// URL) as `name`. `size`, `sha512`
     and `need_free` (bytes of free disk that it takes) come from a published release; `record`
     is added to the toolchain's record."""
@@ -15021,8 +15021,12 @@ def install_toolchain(name, source, sha256, force, size=None, sha512=None, recor
                 from None
     print("cargo rattle: installed the toolchain %s" % name)
     if read_default_toolchain() is None:  # as rustup does for the first one
-        write_default_toolchain(name)
-        print("cargo rattle: %s is the default now" % name)
+        if may_be_default:
+            write_default_toolchain(name)
+            print("cargo rattle: %s is the default now" % name)
+        else:  # the project named it, and not you
+            print("cargo rattle: %s is for the projects that name it, and there is no default; "
+                  "`cargo rattle toolchain default %s` makes it that" % (name, name))
 
 
 # The published releases. The list is releases.json on the project's site; the files are on
@@ -15185,7 +15189,7 @@ def _installed_is_the_release(name):
         "--force replaces it" % (name, came))
 
 
-def install_published(spec, force):
+def install_published(spec, force, may_be_default=True):
     """Install the published version that `spec` names. Returns its name."""
     version = spec[1:] if spec[:1] == "v" else spec
     if spec != "latest" and _PUBLISHED_VERSION.fullmatch(version) \
@@ -15225,7 +15229,7 @@ def install_published(spec, force):
     install_toolchain(
         name, "%s/%s/%s" % (base, release["tag"], got["file"]), got["sha256"], force,
         size=got["bytes"], sha512=got["sha512"], need_free=got["bytes"] + got["unpacked"],
-        record={"version": name, "tag": release["tag"]})
+        record={"version": name, "tag": release["tag"]}, may_be_default=may_be_default)
     return name
 
 
@@ -15308,7 +15312,7 @@ def cmd_toolchain_install(args):
                     % (path, name))
             if sha256 is not None:
                 _check_pinned_release(path, name, sha256)
-            install_published(name, args.force)
+            install_published(name, args.force, may_be_default=False)
             return
     else:
         if args.archive is None:
@@ -15320,7 +15324,7 @@ def cmd_toolchain_install(args):
             die("--sha256 is required: the hash that whoever made the archive gives you")
         name, source = args.name, args.archive
         sha256 = _sha256_flag(args.sha256, "--sha256")
-    install_toolchain(name, source, sha256, args.force)
+    install_toolchain(name, source, sha256, args.force, may_be_default=args.name is not None)
 
 
 def _check_pinned_release(path, name, sha256):

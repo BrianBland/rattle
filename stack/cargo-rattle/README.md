@@ -1397,6 +1397,8 @@ url = "https://example.org/a1.tar.gz"   # optional; needs sha256
 sha256 = "988fe8..."                    # optional
 ```
 
+- **The default.** The first toolchain that you install by its name or from an archive becomes the default. One that
+  `toolchain install` takes from a project's `rattle-toolchain.toml` does not: it is for the projects that name it.
 - **The order.** `--compiler`, then `+NAME`, then `$RATTLE_COMPILER`, then the nearest
   `rattle-toolchain.toml`, then the default. `show` says which one it was, and `which` prints
   the path of its `rattle`. A pinned toolchain that is missing is an error, never the default.

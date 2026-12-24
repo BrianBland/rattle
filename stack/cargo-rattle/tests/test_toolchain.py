@@ -416,5 +416,34 @@ class Settings(Case):
         self.assertIn("profile", settings.read_text())
 
 
+
+class OfAProject(Case):
+    """A toolchain that a project's rattle-toolchain.toml names is for that project, and not the default of every other."""
+
+    def pinned(self):
+        data = tar(FILES)
+        url, sha = cargo_rattle.RELEASES + "/download/v1/c.tar.gz", hashlib.sha256(data).hexdigest()
+        self.served[url] = data
+        (self.work / cargo_rattle.TOOLCHAIN_FILE).write_text(
+            '[toolchain]\nchannel = "theirs"\nurl = "%s"\nsha256 = "%s"\n' % (url, sha), encoding="utf-8")
+        return data, sha
+
+    def test_it_is_used_in_the_project_and_is_no_default(self):
+        self.pinned()
+        out = self.tc("install")
+        self.assertIn("installed the toolchain theirs", out)
+        self.assertIn("`cargo rattle toolchain default theirs` makes it that", out)
+        self.assertIsNone(cargo_rattle.read_default_toolchain())
+        self.assertIn("theirs", self.tc("show"))
+        self.tc("show", code=1, cwd=self.base)
+
+    def test_one_that_you_install_yourself_is_the_default_and_stays_it(self):
+        data, sha = self.pinned()
+        (self.base / "mine.tar.gz").write_bytes(data)
+        self.assertIn("mine is the default now", self.tc("install", "mine", str(self.base / "mine.tar.gz"), "--sha256", sha))
+        self.assertNotIn("there is no default", self.tc("install"))
+        self.assertEqual(cargo_rattle.read_default_toolchain(), "mine")
+
+
 if __name__ == "__main__":
     unittest.main()
