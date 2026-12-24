@@ -145,13 +145,14 @@ systems with Rust is mostly right here too. These are the places where one that 
 | It writes to a file that is open for reading, or reads one that is open for writing | `PermissionDenied` | A kind with no name, and `InvalidInput` for `set_len` |
 | It renames a folder over a file | The file is replaced | `NotADirectory`, and the file stays |
 | It renames a file over an empty folder | `PermissionDenied` | `IsADirectory` |
+| It removes a link to a folder with `fs::remove_dir` | The link is removed, and `remove_file` is `PermissionDenied` | `NotADirectory`. `remove_file` removes it |
 | `fs::read_link` of a file that is no link, or a seek before the start | A kind with no name | `InvalidInput` |
 | `fs::canonicalize` | `\\?\C:\Windows` | `C:\Windows` |
 | It computes with `SystemTime` | Steps of 100 ns, from the year 1601 to 30828 | Steps of 1 ns, and no such limits. The times of files have steps of 100 ns all the same |
 | It prints a name that is not valid UTF-16 | `\u{d800}` with `{:?}`, and one U+FFFD with `display()` | `\xED\xA0\x80`, and three U+FFFD. Such a name opens its file, as with Rust |
 | It joins the two halves of a surrogate pair with `OsString::push` | One character | The halves stay two for `to_str()` and `==`. Windows gets the same pair |
 
-[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last two, with the 100 lines or so of the
+[`tests/windows/differences`](../tests/windows/differences/README.md) prints all of them but the last two and the one on links, with the 100 lines or so of the
 same program that agree. It ran on Windows 11 on 24 December 2026, and was compared with rustc 1.97.1. It doesn't cover everything
 that `std` has.
 
