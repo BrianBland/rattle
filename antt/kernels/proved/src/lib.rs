@@ -36,6 +36,7 @@ use kernel::tag::*;
 use kernel::wire::{self, Body, Part, Told};
 use share::Share;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 /// One for a session. If there was no address space for it, every answer is the limit of memory.
@@ -161,17 +162,15 @@ fn successor(n: u8) -> u8 {
     n + 1
 }
 
-thread_local! {
-    /// This thread tries whether an overflow panics, which is no news to anyone.
-    static TRIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// Whether an overflow panics in each of the four crates. Stable Rust tells only by a trial, for which the panic hook is silenced on this
 /// thread alone. The hook that does so stays, and hands on all else: to put the old one back would undo what another thread has set since.
 static OVERFLOW_PANICS: LazyLock<bool> = LazyLock::new(|| {
     let before = std::panic::take_hook();
+    let here = std::thread::current().id();
+    let tries = Arc::new(AtomicBool::new(true));
+    let still = tries.clone();
     std::panic::set_hook(Box::new(move |panic| {
-        if !TRIES.try_with(std::cell::Cell::get).unwrap_or(false) {
+        if !(still.load(Relaxed) && std::thread::current().id() == here) {
             before(panic)
         }
     }));
@@ -181,11 +180,10 @@ static OVERFLOW_PANICS: LazyLock<bool> = LazyLock::new(|| {
         store::successor,
         wide::successor,
     ];
-    TRIES.set(true);
     let panics = all
         .iter()
         .all(|it| catch_unwind(|| it(std::hint::black_box(255))).is_err());
-    TRIES.set(false);
+    tries.store(false, Relaxed);
     panics
 });
 

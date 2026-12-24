@@ -260,15 +260,14 @@ fn threads_read_nodes_while_their_neighbors_and_links_are_written() {
 #[cfg(all(windows, not(miri)))]
 mod refused_commit {
     use super::*;
-    use std::sync::atomic::Ordering::Relaxed;
 
-    /// An arena that was mapped whole, with 20 MiB of nodes in it.
+    /// An arena that was mapped whole. A reset gives back all but its first 16 MiB, and these pages are refused.
     fn full_arena() -> (Arena, Cells) {
         let size = 32 << 20;
         let base = map(0, size).expect("room");
         let arena = Arena {
             base,
-            next: base + (20 << 20),
+            next: base + (16 << 20) + windows::REFUSED,
             end: base + size,
             size,
             limit: size,
@@ -292,9 +291,7 @@ mod refused_commit {
         let past = (a.base + (17 << 20)) as *mut u64;
         // SAFETY: the arena's own committed memory.
         unsafe { past.write(7) };
-        windows::REFUSE_RECOMMIT.store(true, Relaxed);
         let said = catch_unwind(AssertUnwindSafe(|| reset(&mut a, &mut c, 1 << 30)));
-        windows::REFUSE_RECOMMIT.store(false, Relaxed);
         if said.is_ok() {
             // SAFETY: a reset that went through says that these pages are there again.
             unsafe { past.write(8) };
@@ -305,9 +302,8 @@ mod refused_commit {
     #[test]
     fn an_arena_whose_pages_were_refused_is_given_back_whole() {
         let (a, _) = full_arena();
-        windows::REFUSE_RECOMMIT.store(true, Relaxed);
         // SAFETY: the range is within the arena's mapping, which nothing reads.
-        let said = unsafe { madvise(a.base + (16 << 20), 4 << 20, 4) };
+        let said = unsafe { madvise(a.base + (16 << 20), windows::REFUSED, 4) };
         assert_eq!(said, -1);
         // SAFETY: the mapping is this test's own.
         assert_eq!(unsafe { munmap(a.base, a.size) }, 0);

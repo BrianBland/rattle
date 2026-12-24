@@ -219,25 +219,24 @@ mod windows {
         // SAFETY: the range is within the caller's mapping, and the caller reads none of it until it is written.
         let ok = unsafe {
             VirtualFree(at as *mut c_void, len, DECOMMIT) != 0
-                && !refused()
+                && !is_refused(len)
                 && !VirtualAlloc(at as *mut c_void, len, COMMIT, READWRITE).is_null()
         };
         -i32::from(!ok)
     }
 
-    /// For the tests: the next `madvise` takes its pages and is then refused them again, as when other processes have used up the
-    /// commit limit in between.
+    /// For the tests: a `madvise` of this many bytes takes its pages and is then refused them again, as when other processes have used
+    /// up the commit limit in between.
     #[cfg(test)]
-    pub static REFUSE_RECOMMIT: std::sync::atomic::AtomicBool =
-        std::sync::atomic::AtomicBool::new(false);
+    pub const REFUSED: usize = (4 << 20) + (3 << 12);
 
     #[cfg(test)]
-    fn refused() -> bool {
-        REFUSE_RECOMMIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+    fn is_refused(len: usize) -> bool {
+        len == REFUSED
     }
 
     #[cfg(not(test))]
-    fn refused() -> bool {
+    fn is_refused(_: usize) -> bool {
         false
     }
 
