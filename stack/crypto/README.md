@@ -194,10 +194,14 @@ Check the proof with:
 `//:hmac` stands for `//hmac`, and it checks the `sha256` crate too. `bazel run //hmac:hmac.dev` lists each
 goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
-- **`verify`** is not in the proved text: it compares the tag with `ct::eq`, which has no contract.
+- **What `update` and `finish` do past the hasher's limits.** `HmacSha256::new` and `hmac_sha256` end and never
+  panic (`#[total]`). `update` and `finish` end, and can panic only where the inner hasher's do: a message that
+  brings its count of bytes to 2^128, or to 2^125 when it finishes. The outer hash never comes near a limit.
+- **`verify`** is not in the proved text: it compares the tag with `ct::eq`, whose contract is in the
+  crate `aead`, below.
 - **`Clone`** has no contract.
 - **The key is not wiped**, as before; nothing about memory after a drop is stated.
 - **Not proved**: HMAC-SHA-384, HMAC-SHA-512 and HMAC-SHA-1. HKDF (RFC 5869) and PBKDF2 (RFC 8018) with
