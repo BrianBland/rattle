@@ -487,7 +487,8 @@ null in the JSON ([PROVE-JSON.md](PROVE-JSON.md)).
 **What a yes says, and what it does not.** It says that every contract in `specs/` holds for the code (and for a program, that it has no
 undefined behavior). It says nothing about whether the contracts say enough (`ensures true` is proved by anything),
 so read `specs/`. A library alone is proved on its own: some checks run only on a whole program, so rely on a library's
-contracts through a program that is proved. `prove` says so after each library alone, and `-q` does not hide it.
+contracts through a program that is proved. `prove` says so, and names the library, whenever no program that it proved uses
+one (also when the package has another program), and `-q` does not hide it.
 
 **What is not supported yet.** A crate that sets `unproved`, `axioms`, `sliced`, `test_deps` or
 `unproved_tests` in `Rattle.json` is refused, since such a crate's yes would need more words than `prove` has.

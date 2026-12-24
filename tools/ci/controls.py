@@ -1160,7 +1160,7 @@ CONTROLS = [
      'test_prove_floor', 'test_doctor_reads_every_file_and_does_not_trust_the_seal'),
     ("stack/cargo-rattle/cargo-rattle", 'proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}', 'proof = {"state": "proved", "functions": held}',
      'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
-    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)', '_prove_json_end(job, wants_json, "proved", 0)',
+    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)', '_prove_json_end(job, wants_json, "proved", 0)',
      'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
     ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
      'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
@@ -1178,6 +1178,9 @@ CONTROLS = [
     # --- every reparse point is a link: a project under OneDrive refuses its own target
     ("stack/cargo-rattle/cargo-rattle", "stat.FILE_ATTRIBUTE_REPARSE_POINT and info.st_reparse_tag & 0x20000000)", "stat.FILE_ATTRIBUTE_REPARSE_POINT)",
      "test_reparse_points", "test_a_junction_leads_elsewhere_and_what_onedrive_keeps_does_not"),
+    # --- a library that no proved program uses is called proved with no more words, when a program is beside it
+    ("stack/cargo-rattle/cargo-rattle", "        self.alone = [name for name in order if name not in used]\n", "        self.alone = [name for name in order if not programs]\n",
+     "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them")),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

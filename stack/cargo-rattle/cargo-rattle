@@ -8923,6 +8923,7 @@ class Prove:
         self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
+        self.alone = []  # the libraries that no program with a verdict uses: they were proved, and in no program
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         self.reporter = JsonReport(self.source_line, self.shown)
         if getattr(args, "message_format", "human") == "json":
@@ -9530,6 +9531,8 @@ class Prove:
         for name, _ in programs:
             self.bodies_for(name, done)
             results.append(self.verdict(self.items[name]))
+        used = {below for name, _ in programs for below in self.postorder(name)}
+        self.alone = [name for name in order if name not in used]
         if self.planned != self.ran or self.ran == 0:
             raise Refused("a step did not run")
         self.check_unedited()
@@ -9610,9 +9613,13 @@ class Prove:
                   % (len(self.assumed), "s" if many else "", ", ".join(self.assumed[:3])
                      + (", ..." if len(self.assumed) > 3 else ""), "are" if many else "is", "them" if many else "it"),
                   file=sys.stderr)
-        if not results:
-            print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
-                  "library's contracts through a program that is proved.", file=sys.stderr)
+        if self.alone:
+            print("note: %s. Some checks run only on a whole program, so rely on a library's contracts through a "
+                  "program that is proved." % (
+                      "this proved a library alone" if not results else "no program that was proved here uses the "
+                      "librar%s %s, which %s proved alone" % (
+                          "y" if len(self.alone) == 1 else "ies", ", ".join("`%s`" % n for n in self.alone),
+                          "was" if len(self.alone) == 1 else "were")), file=sys.stderr)
 
 
 # What a step of the compiler ends with: 1 is a refusal, 3 a limit that it met, 4 a file that changed while it
@@ -9809,11 +9816,13 @@ class JsonReport:
         self.ids += 1
         self.errors += 1
 
-    def finish(self, verdict, exit_status, message=None, assumed=None):
+    def finish(self, verdict, exit_status, message=None, assumed=None, alone=None):
         line = {"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
                 "goals": self.goals, "errors": self.errors, "message": message}
         if assumed:  # `proved` is up to these: their contracts are axioms (see `status`)
             line["assumed"] = assumed
+        if alone:  # `proved` says less of these: no program that was proved uses them
+            line["alone"] = alone
         self.emit(line)
 
 
@@ -10482,13 +10491,13 @@ def _foreign_assumed(project, args):
         return []
 
 
-def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None):
+def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None, alone=None):
     """The last line of `--message-format json`, whatever way `prove` ended. A command that stopped before
     its steps (no proof kit, a bad setting) has no job to count with, and still says how it ended."""
     if not wants_json:
         return
     report = job.json if job is not None and job.json is not None else JsonReport(None, str)
-    report.finish(verdict, exit_status, message, assumed)
+    report.finish(verdict, exit_status, message, assumed, alone)
 
 
 def cmd_prove(args):
@@ -10530,7 +10539,7 @@ def cmd_prove(args):
         if job is not None and job.lock is not None:
             job.lock.close()  # the lock is only for the steps
     job.finish(order, results)  # first: it finds out what the proof takes on trust
-    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)
+    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)
 
 
 def exit_text(code):
