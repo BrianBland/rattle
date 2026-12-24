@@ -1448,6 +1448,8 @@ CONTROLS = [
      "test_prove_neighbors", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_program_sees_core_and_std_and_what_it_names")),
     ("stack/cargo-rattle/cargo-rattle", '        names = list(usual) + [d for d in crate.deps if d not in usual]', '        names = list(usual) + list(crate.deps)',
      "test_prove_neighbors", ("test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build")),
+    ('stack/cargo-rattle/cargo-rattle', 'for name in (at, place):', 'for name in (at,):', 'test_project_links', ('test_folders_of_links_that_change_places_give_another_hash', 'test_folders_that_link_to_each_other_are_walked_once', 'test_links_that_change_places_give_another_hash')),
+    ('stack/cargo-rattle/cargo-rattle', 'while at.as_posix() not in told:', 'while at.as_posix() != ".":', 'test_project_links', 'test_a_deep_folder_is_looked_at_once'),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
