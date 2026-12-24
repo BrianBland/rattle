@@ -127,6 +127,33 @@ pub fn verbatim_of(full: &[u16]) -> Vec<u16> {
     out
 }
 
+/// The length of the folder that `name` lies in, without the backslash at its end: 6 for `C:\dir\file`. `name` is a
+/// full name with no `\\?\` and no zero. `None` if that folder is the root of a drive or a share (`C:\`,
+/// `\\server\share`), or if `name` is one.
+#[partial]
+#[unconfined]
+pub fn folder_length(name: &[u16]) -> Option<usize> {
+    let mut length = name.len();
+    while length > 0 && name[length - 1] != BACKSLASH {
+        length -= 1;
+    }
+    if length == 0 {
+        return None;
+    }
+    length -= 1;
+    // The backslashes that the shortest folder below a root has: `C:\dir`, `\\server\share\dir`.
+    let least = if name.len() >= 2 && name[0] == BACKSLASH && name[1] == BACKSLASH { 4 } else { 1 };
+    let mut found = 0;
+    let mut at = 0;
+    while at < length {
+        if name[at] == BACKSLASH {
+            found += 1;
+        }
+        at += 1;
+    }
+    if found >= least { Some(length) } else { None }
+}
+
 // ---- The shape of a relative name
 
 /// A relative name that is one component (no separator): it is joined to the directory as it is written.
