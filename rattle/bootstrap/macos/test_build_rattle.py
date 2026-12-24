@@ -38,6 +38,7 @@ def cargo_environment():
 
 
 class Facade(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "the workspace is made of symbolic links")
     def test_cargo_loads_the_workspace_and_no_path_leads_out_of_it(self):
         env = cargo_environment()
         with tempfile.TemporaryDirectory() as temp:
