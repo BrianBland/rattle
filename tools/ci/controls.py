@@ -743,6 +743,13 @@ CONTROLS = [
     # --- the index takes a package with a proof file whose name the compiler can't take
     (".github/scripts/crate_index.py", 'any("=" in part or part[0] in "-@" for part in parts[at + 1:])', "False",
      "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
+    # --- a recheck takes a result that the kit brings, or a step that checks less
+    ("stack/cargo-rattle/cargo-rattle", "            if path not in made:", "            if False:",
+     "test_prove_recheck", ("test_a_result_that_no_step_made_is_told", "test_recheck_reads_the_recipe_before_its_first_step")),
+    ("stack/cargo-rattle/cargo-rattle", "        why = recipe_problem(self.kit.recipe)", "        why = None",
+     "test_prove_recheck", "test_recheck_reads_the_recipe_before_its_first_step"),
+    ("stack/cargo-rattle/cargo-rattle", "        less = [a for a in args if a in _RECIPE_LESS]", "        less = []",
+     "test_prove_recheck", "test_a_step_that_is_another_or_checks_less_is_told"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),

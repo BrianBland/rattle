@@ -8678,6 +8678,39 @@ class Kit:
         return words
 
 
+_RECIPE_STEPS = {"RattleLogic": "logic", "RattleInterface": "interface", "RattleBodies": "bodies",
+                 "RattleContracts": "contracts", "RattleTheorem": "theorem", "RattleTyping": "typing"}
+_RECIPE_RESULTS = ("--interface", "--codegen-interface", "--contracts", "--checked-logic", "--bodies")
+_RECIPE_LESS = ("--axiom", "--unproved", "--only", "--trial", "--no-callees")  # with these a step checks less
+
+
+def recipe_problem(recipe):
+    """Why a replay of `recipe` would not check the logic and the library from their texts, or None. Each step is the one
+    that its name says and leaves out nothing, what it writes is its own output, and each result that it takes was made
+    by a step before it: never a file that the kit brings."""
+    made = set()
+    for step in recipe:
+        args, label = [str(a) for a in step["args"]], "%s of %s" % (step["mnemonic"], step["label"])
+        if not args or _RECIPE_STEPS.get(step["mnemonic"]) != args[0]:
+            return "the step %s runs `%s`" % (label, args[0] if args else "nothing")
+        less = [a for a in args if a in _RECIPE_LESS]
+        if less:
+            return "the step %s has the option `%s`, with which it checks less" % (label, less[0])
+        pairs = list(zip(args, args[1:]))
+        outputs = [value for option, value in pairs if option in ("--output", "--codegen-output", "--export-output")]
+        for path in step["writes"]:
+            if not any(path == output or path.startswith(output + ".") for output in outputs):
+                return "%s is no output of the step %s, which is to make it" % (path, label)
+        taken = [value for option, value in pairs if option in _RECIPE_RESULTS]
+        taken += [a for a in args if args[0] == "typing" and a.endswith(".theorem")]
+        taken += [step["copy_from"]] if step["copy_from"] else []
+        for path in taken:
+            if path not in made:
+                return "the step %s takes %s, which no step before it made" % (label, path)
+        made.update(step["writes"])
+    return None
+
+
 class ProveCrate:
     """One crate for the prover: its files, its dependencies and where its results go."""
 
@@ -9136,6 +9169,9 @@ class Prove:
     # --- the standard library, from the kit or checked again
     def recheck_library(self):
         """Replay the kit's recipe from its texts: the logic, then each library crate."""
+        why = recipe_problem(self.kit.recipe)
+        if why:
+            die("the recipe of the proof kit is not one to recheck by: %s. Unpack the package again" % why)
         work = guard(self.project, self.out / "recheck")
         if work.exists():
             shutil.rmtree(work)
