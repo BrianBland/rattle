@@ -1187,6 +1187,11 @@ CONTROLS = [
     # --- the toolchain that a project names becomes the default of every other
     ("stack/cargo-rattle/cargo-rattle", "args.force, may_be_default=args.name is not None)", "args.force)",
      "test_toolchain", "test_it_is_used_in_the_project_and_is_no_default"),
+    # --- a server that sends a byte now and then holds the command for ever
+    ("stack/cargo-rattle/cargo-rattle", "    asking.join(_ANSWER_SECONDS)", "    asking.join()",
+     "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
+    ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
+     "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

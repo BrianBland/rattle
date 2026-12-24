@@ -1708,7 +1708,7 @@ def _vendor_fetch(name, entry, archives, offline, tmp):
         return None, "its archive is not here and --offline allows no download of %s" % url
     elif url.startswith("https://"):
         source = None
-        try:  # at most MOST_BYTES, in a minute, and only https:// all the way, as `add` does
+        try:  # at most MOST_BYTES, not too slowly, and only https:// all the way, as `add` does
             data = fetch(url, MOST_BYTES)
         except Refusal as refusal:
             return None, "could not download %s: %s" % (url, refusal.detail)
@@ -2595,6 +2595,44 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
 
 _offline = False
+_ANSWER_SECONDS = 120  # for the connection, three redirects and the head of the answer, all together
+_SLOW_SECONDS, _SLOW_BYTES = 60, 60_000  # a download that brings less than this in that time is given up
+
+
+def _ask(request, url):
+    """The answer to `request`, its head read. The limit of a connection counts only the silence before the next byte,
+    so a server that sends one now and then could hold the command for ever: this has a limit for the whole."""
+    import threading
+    got = []
+
+    def ask():
+        try:
+            got.append((urllib.request.build_opener(_Redirects).open(request, timeout=60), None))
+        except BaseException as error:  # raised again below, in the thread that asked
+            got.append((None, error))
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    asking.join(_ANSWER_SECONDS)
+    if not got:
+        raise Refusal("dl-slow", "%s gave no answer in %d seconds" % (q(url, 80), _ANSWER_SECONDS))
+    reply, error = got[0]
+    if error is not None:
+        raise error
+    return reply
+
+
+def _parts(reply, url):
+    """What `reply` holds, in pieces as they come, as long as they come fast enough."""
+    since, size = time.monotonic(), 0
+    while part := reply.read1(1 << 20):
+        yield part
+        size += len(part)
+        now = time.monotonic()
+        if now - since >= _SLOW_SECONDS:
+            if size < _SLOW_BYTES:
+                raise Refusal("dl-slow", "%s sent %d bytes in %d seconds, which is too slow to wait for"
+                              % (q(url, 80), size, now - since))
+            since, size = now, 0
 
 
 def fetch(url, most, missing_ok=False):
@@ -2608,8 +2646,12 @@ def fetch(url, most, missing_ok=False):
     request = urllib.request.Request(url, headers={
         "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     try:
-        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
-            data = reply.read(most + 1)
+        with _ask(request, url) as reply:
+            data = bytearray()
+            for part in _parts(reply, url):
+                data += part
+                if len(data) > most:
+                    raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
     except urllib.error.HTTPError as error:
         if error.code == 404 and missing_ok:
             return None
@@ -2617,9 +2659,7 @@ def fetch(url, most, missing_ok=False):
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise Refusal("dl-unreachable", "%s could not be read: %s"
                       % (q(url, 80), getattr(error, "reason", error))) from None
-    if len(data) > most:
-        raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
-    return data
+    return bytes(data)
 
 
 class IndexSource:
@@ -14767,15 +14807,9 @@ def _toolchain_stream(url, out, most):
         "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     size = 0
     try:
-        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as reply:
+        with _ask(request, url) as reply:
             announced = getattr(reply, "headers", {}).get("Content-Length", "")
-            while True:
-                part = reply.read(1 << 20)
-                if not part:
-                    if announced.isdigit() and size < int(announced):
-                        raise Refusal("dl-stopped", "%s stopped after %d of %s bytes"
-                                      % (q(url, 80), size, announced))
-                    return
+            for part in _parts(reply, url):
                 size += len(part)
                 if size > most:
                     raise Refusal("dl-too-big", "%s has more than %d bytes" % (q(url, 80), most))
@@ -14783,6 +14817,8 @@ def _toolchain_stream(url, out, most):
                     out.write(part)
                 except OSError as error:
                     raise Refusal("dl-write", "could not write the download: %s" % error) from None
+            if announced.isdigit() and size < int(announced):
+                raise Refusal("dl-stopped", "%s stopped after %d of %s bytes" % (q(url, 80), size, announced))
     except urllib.error.HTTPError as error:
         error.close()
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
