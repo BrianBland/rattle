@@ -168,6 +168,14 @@ impl<'a> Page<'a> {
         all.get(first..last).unwrap_or(&[])
     }
 
+    /// Whether the compiler reads that text too. It is no attribute that is erased, and nothing that a
+    /// condition leaves out.
+    #[never_panics]
+    pub fn is_kept(&self, span: Span) -> bool {
+        let place = start_of(span)..end_of(span);
+        self.module.source().as_str().get(place.clone()) == self.text.get(place)
+    }
+
     /// Whether the word is what the file has there.
     #[never_panics]
     pub fn has_at(&self, word: &str, position: usize) -> bool {

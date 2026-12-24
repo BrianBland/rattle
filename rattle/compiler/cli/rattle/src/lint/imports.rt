@@ -77,6 +77,30 @@ pub fn names_in(import: Import<'_>) -> Vec<(Vec<&str>, &str, Span)> {
     found
 }
 
+/// The path before the `*` of each glob.
+#[never_panics]
+pub fn globs_in(import: Import<'_>) -> Vec<Vec<&str>> {
+    let (mut found, mut pending) = (Vec::new(), vec![(Vec::new(), import)]);
+    while let Some((mut path, import)) = pending.pop() {
+        match import.kind() {
+            ImportKind::Name { .. } => {}
+            ImportKind::Within { name, rest } => {
+                path.push(name.bare());
+                pending.push((path, rest));
+            }
+            ImportKind::Group(all) => {
+                for index in 0..all.len() {
+                    if let Some(it) = all.get(index) {
+                        pending.push((path.clone(), it));
+                    }
+                }
+            }
+            ImportKind::Glob => found.push(path),
+        }
+    }
+    found
+}
+
 /// Whether the word stands where the import reaches, or in rules that may write it there.
 #[never_panics]
 fn is_named(

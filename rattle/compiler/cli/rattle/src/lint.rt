@@ -14,10 +14,11 @@ mod results;
 mod tokens;
 
 use base::{ItemId, Span};
-use cli::arguments::Arguments;
-use cli::steps::open_lazily;
+use cli::arguments::{Arguments, name_and_path};
+use cli::steps::{open_lazily, open_source};
 use cli::{disk, render};
 use crate_items::CrateItems;
+use driver::Session;
 use imports::add_unused_imports;
 use levels::{Level, Lint, level_of};
 use mutable::add_unused_mut;
@@ -43,16 +44,17 @@ struct Finding {
 #[unconfined]
 pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let session = open_lazily(arguments, arguments.tests, pool)?;
-
-    let (mut pages, mut inherited) = (Vec::new(), HashMap::<ItemId, Vec<levels::Setting>>::new());
-    for module in session.modules() {
-        if let Some(&(span, _)) = module.file().file().errors().first() {
-            return Err(unread(module.path(), module.source(), span));
-        }
-        pages.push(Page::new(module, &mut inherited));
+    let mut sessions = Vec::new();
+    for word in arguments.inputs.iter().skip(1) {
+        let (name, root) = name_and_path(word)?;
+        sessions.push((name, open_source(arguments, name, root, pool)?));
     }
 
-    let items = CrateItems::new(&pages);
+    let (pages, mut below) = (pages_of(&session)?, Vec::new());
+    for (name, session) in &sessions {
+        below.push((*name, pages_of(session)?));
+    }
+    let items = CrateItems::new(&pages, &below);
     let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
     let mut scratch = Scratch::new();
     for (position, page) in pages.iter().enumerate() {
@@ -76,6 +78,7 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
                 add_unused_results(page, entry, &tokens, &items, &mut findings);
             }
         }
+        findings.retain(|it| page.is_kept(it.span));
         findings.sort_by_key(|it| it.span.start());
 
         let module = page.module;
@@ -109,6 +112,18 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         outcome.map_err(|error| format!("error: can't print the warnings: {error}"))?;
     }
     disk::write(arguments.output, report.as_bytes())
+}
+
+#[never_panics]
+fn pages_of(session: &Session) -> Result<Vec<Page<'_>>, String> {
+    let (mut pages, mut inherited) = (Vec::new(), HashMap::<ItemId, Vec<levels::Setting>>::new());
+    for module in session.modules() {
+        if let Some(&(span, _)) = module.file().file().errors().first() {
+            return Err(unread(module.path(), module.source(), span));
+        }
+        pages.push(Page::new(module, &mut inherited));
+    }
+    Ok(pages)
 }
 
 #[never_panics]

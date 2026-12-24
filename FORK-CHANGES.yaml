@@ -1264,3 +1264,6 @@ files:
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that cargo rattle prove puts the numbers of a refused goal in the user's names and runs the function on them where it can"}
 
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Link the example that calls a library from a Rust program, through a shared object"}
+  - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "`open_source` loads the source of another crate for the `lint` step, which takes more inputs than its root (#215)"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "What the `lint` step warns about, and that it takes the sources of other crates (#215)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the `lint` step warns about, and what it knows of other crates (#215)"}

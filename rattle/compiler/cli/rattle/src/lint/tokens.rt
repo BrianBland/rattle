@@ -100,6 +100,32 @@ impl<'a> Tokens<'a> {
         self.all.get(open).map_or("", |it| self.text(it.close.saturating_add(1)))
     }
 
+    /// The token after the outer attribute that starts there.
+    #[never_panics]
+    pub fn end_of_attribute(&self, index: usize) -> Option<usize> {
+        let open = index.saturating_add(1);
+        if self.text(index) == "#" && self.text(open) == "[" {
+            Some(self.get(open)?.close.saturating_add(1))
+        } else {
+            None
+        }
+    }
+
+    /// Whether a `use` within the body holds that token.
+    #[never_panics]
+    pub fn is_in_import(&self, index: usize) -> bool {
+        let mut at = index;
+        while let Some(before) = at.checked_sub(1) {
+            at = before;
+            match self.text(at) {
+                "use" => return true,
+                ";" | "(" | ")" | "}" | "=" => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Whether a macro's call or rules hold that token, except for the macros that only read what they
     /// are given.
     #[never_panics]
