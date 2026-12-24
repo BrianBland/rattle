@@ -9,11 +9,13 @@ use crate::arm64::Width;
 use crate::data::Interner;
 use crate::emit::{Home, atomic_width, compile_function, place_homes, read_variant, refuse_missing};
 use crate::arm64::{
-    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X15, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
-    ldr_uoff, ldur, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X4, X6, X9, X10, X11, X12, X15, X16, add_reg, b_cond, b_rel, cmp_imm,
+    cmp_reg, csel, ldr_uoff, ldur, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
 };
 use crate::buf::CodeBuf;
-use crate::darwin::{darwin_value, lookup_syscall, CallKind, Translated, NO_SUCH_NUMBER};
+use crate::darwin::{
+    darwin_value, lookup_syscall, CallKind, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER,
+};
 use crate::runtime::{emit_foreign_adapter, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use base::{IdVec, ItemId, Name};
@@ -256,6 +258,44 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
+}
+
+#[test]
+fn a_program_ends_by_the_exit_that_runs_handlers() {
+    // `__exit` is C's `_exit`, which flushes no stream and runs no handler.
+    assert!(LIBSYSTEM_IMPORTS[IMP_EXIT as usize] == "_exit");
+}
+
+#[test]
+fn a_call_that_moves_bytes_cuts_their_number() {
+    assert!(MOST_BYTES == 0x7FFF_F000); // Linux's MAX_RW_COUNT
+    for name in ["read", "write", "pread64", "pwrite64", "sendto", "recvfrom", "recvfrom_no_address", "report"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, csel(X2, X2, X9, Cond::Ls)));
+    }
+}
+
+#[test]
+fn a_call_with_a_list_of_buffers_cuts_the_list() {
+    for (name, count) in [
+        ("readv", X2), ("writev", X2), ("preadv", X2), ("pwritev", X2), ("preadv2", X2), ("pwritev2", X2),
+        ("sendmsg", X6), ("recvmsg", X4),
+    ] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, cmp_imm(count, MOST_BUFFERS)));
+    }
+}
+
+#[test]
+fn a_message_may_ask_for_no_signal() {
+    for name in ["sendto", "sendmsg"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        // Linux's MSG_NOSIGNAL, then Darwin's.
+        assert!(has_word(&b, movz(X11, 0x4000, 0)) && has_word(&b, movz(X12, 8, 1)));
+    }
 }
 
 /// Compiles a function with no parameters. `optimizes` is for `-O3`.
