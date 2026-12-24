@@ -8263,8 +8263,8 @@ CONTROLS = [
      "path.split(['/', '\\\\']).all(|part| part != \"..\")", "path.split(['/', '\\\\']).all(|part| part != \"...\")",
      "resources_and_icon_stay_inside_the_folder_of_the_settings"),
     ("app", "app/src/run.rs",
-     "Ok(about) if about.is_dir() => Ok(()),", "Ok(about) if about.is_dir() || about.file_type().is_symlink() => Ok(()),",
-     "a_link_in_the_place_of_the_resources_is_refused"),
+     "if fs::symlink_metadata(&place).is_ok_and(|about| about.file_type().is_symlink()) {", "if false {",
+     ("a_link_in_the_place_of_the_resources_is_refused", "no_part_of_the_way_to_the_resources_or_the_icon_may_be_a_link")),
     ("bindgen", "bindgen/src/value.rs",
      "\"/\" => a / b,", "\"/\" => a.div_euclid(b),",
      "integers_follow_cs_conversions"),
@@ -8928,6 +8928,13 @@ CONTROLS = [
     ("ui-server", "ui-server/src/site.rs",
      "match fs::symlink_metadata(&folder) {", "match fs::metadata(&folder) {",
      "a_page_is_not_written_through_a_link_in_the_folder_of_the_site"),
+    # a file that is taken into a package through a link
+    ("app", "app/src/run.rs",
+     "if fs::symlink_metadata(&source).is_ok_and(|about| about.file_type().is_symlink()) {", "if false {",
+     "a_bundle_takes_no_file_through_a_link"),
+    ("assets", "assets/src/lib.rs",
+     "} else if kind.is_symlink() {", "} else if false {",
+     "a_file_that_is_a_link_is_refused_and_nothing_is_written"),
 ]
 
 
