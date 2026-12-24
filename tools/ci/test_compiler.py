@@ -230,6 +230,116 @@ def rust_code(text):
     return "".join(out)
 
 
+STAMP = "ab" * 32
+SUM = "cd" * 32
+REPO = "rattle-foundation/rattle"
+
+
+def api(runs, artifacts):
+    """A GET that answers like GitHub: `artifacts` is what `?name=main-compiler-STAMP` finds, `runs` maps a run id to (run, its artifacts)."""
+    asked = []
+
+    def get(url, token):
+        asked.append(url)
+        if "/actions/artifacts" in url:
+            return {"artifacts": artifacts}
+        rid = int(re.search(r"/runs/(\d+)", url).group(1))
+        run, listed = runs[rid]
+        return {"artifacts": listed} if url.split("?")[0].endswith("/artifacts") else run
+    get.asked = asked
+    return get
+
+
+def of_main(rid=7, **change):
+    run = {"id": rid, "head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    run.update(change)
+    return {"name": f"main-compiler-{STAMP}", "expired": False, "workflow_run": run}
+
+
+RUN = {"event": "push", "path": C.PUBLISHER, "head_branch": "main", "status": "completed", "conclusion": "success", "head_repository": {"full_name": REPO}}
+LISTED = [{"name": f"main-compiler-sha-{STAMP}-{SUM}", "expired": False}, {"name": f"main-compiler-{STAMP}", "expired": False}]
+
+
+class Published(unittest.TestCase):
+    """What main says about its compiler: the cache may hold an entry that a pull request stored under main's key."""
+
+    def sums(self, runs, artifacts, **kw):
+        return C.main_sums(STAMP, REPO, "t", get=api(runs, artifacts))
+
+    def test_the_sum_that_a_push_to_main_published_is_found(self):
+        self.assertEqual(self.sums({7: (RUN, LISTED)}, [of_main()]), {SUM})
+
+    def test_nothing_published_is_nothing_and_not_an_error(self):
+        self.assertEqual(self.sums({}, []), set())
+
+    def test_an_artifact_of_a_pull_request_or_a_fork_is_not_main(self):
+        self.assertEqual(self.sums({7: (RUN, LISTED)}, [of_main(head_branch="feature")]), set())
+        self.assertEqual(self.sums({7: (RUN, LISTED)}, [of_main(head_repository_id=2)]), set(), "a branch of a fork that is called main")
+
+    def test_a_run_that_is_not_a_successful_push_of_the_publishing_workflow_of_this_repository_is_not_main(self):
+        for change in ({"event": "pull_request"}, {"path": ".github/workflows/ci.yml"}, {"head_branch": "x"}, {"conclusion": "failure"},
+                       {"status": "in_progress"}, {"head_repository": {"full_name": "someone/rattle"}}, {"head_repository": None}):
+            run = dict(RUN, **change)
+            self.assertEqual(self.sums({7: (run, LISTED)}, [of_main()]), set(), change)
+
+    def test_an_expired_artifact_and_a_name_of_another_tree_are_not_taken(self):
+        listed = [{"name": f"main-compiler-sha-{STAMP}-{SUM}", "expired": True}, {"name": f"main-compiler-sha-{'ef' * 32}-{SUM}", "expired": False},
+                  {"name": f"main-compiler-sha-{STAMP}-XYZ", "expired": False}]
+        self.assertEqual(self.sums({7: (RUN, listed)}, [of_main()]), set())
+        self.assertEqual(self.sums({7: (RUN, LISTED)}, [dict(of_main(), expired=True)]), set())
+
+    def test_two_runs_that_published_two_sums_give_both_and_a_run_is_asked_once(self):
+        other = "12" * 32
+        runs = {7: (RUN, LISTED), 8: (RUN, [{"name": f"main-compiler-sha-{STAMP}-{other}", "expired": False}])}
+        get = api(runs, [of_main(7), of_main(8), of_main(7)])
+        self.assertEqual(C.main_sums(STAMP, REPO, "t", get=get), {SUM, other})
+        self.assertEqual(sum(1 for u in get.asked if u.split("?")[0].endswith("/runs/7")), 1)
+
+    def test_a_stamp_or_a_repository_that_is_not_one_is_refused_before_anything_is_asked(self):
+        get = api({}, [])
+        for stamp, repo in (("../x", REPO), (STAMP, "a/b/c"), (STAMP[:-1], REPO), (STAMP, "x y/z")):
+            with self.assertRaises(ValueError):
+                C.main_sums(stamp, repo, "t", get=get)
+        self.assertEqual(get.asked, [])
+
+    def test_the_api_is_the_only_host_that_is_asked(self):
+        with self.assertRaises(SystemExit):
+            C.api_get("https://example.com/x", "secret")
+
+    def test_the_stamp_is_the_end_of_the_key_of_main(self):
+        self.assertEqual(C.stamp_of_key(f"rattle-compiler-{'11' * 32}-{STAMP}"), STAMP)
+        for key in ("", None, f"rattle-compiler-{'11' * 32}-none", f"rattle-seed-{'11' * 32}", f"x/rattle-compiler-{'11' * 32}-{STAMP}"):
+            with self.assertRaises(ValueError):
+                C.stamp_of_key(key)
+
+    def test_the_command_verifies_a_file_only_when_main_published_its_sum(self):
+        import contextlib
+        good = Path(tempfile.mkdtemp()) / "rattle"
+        good.write_bytes(b"compiler")
+        sums = {hashlib.sha256(b"compiler").hexdigest()}
+        orig = C.main_sums
+        try:
+            C.main_sums = lambda stamp, repo, token, get=None: sums
+            for data, want in ((b"compiler", 0), (b"another", 1)):
+                good.write_bytes(data)
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    got = C.main(["verify", "--stamp", STAMP, "--repo", REPO, "--file", str(good)])
+                self.assertEqual(got, want, err.getvalue())
+            C.main_sums = lambda *a, **k: set()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(C.main(["verify", "--stamp", STAMP, "--repo", REPO, "--file", str(good)]), 1, "nothing published")
+                self.assertEqual(C.main(["main-sums", "--stamp", STAMP, "--repo", REPO]), 1)
+
+            def broken(*a, **k):
+                raise OSError("no network")
+            C.main_sums = broken
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(C.main(["verify", "--stamp", STAMP, "--repo", REPO, "--file", str(good)]), 2, "a question that cannot be asked is a no")
+        finally:
+            C.main_sums = orig
+
+
 class Stamp(unittest.TestCase):
     """A compiler of main is found by the hash of the trees it was built from: the same tree finds it, any other tree does not."""
 
