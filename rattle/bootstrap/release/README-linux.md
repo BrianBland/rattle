@@ -4,7 +4,7 @@ The Rattle compiler from [rattle-foundation/rattle](https://github.com/rattle-fo
 
 ## Try it
 
-    tar xzf rattle-x86_64-linux.tar.gz
+    tar xf rattle-x86_64-linux.tar.xz
     cd rattle-x86_64-linux
     sha256sum --check --quiet SHA256SUMS
     ./build.sh hello.rt

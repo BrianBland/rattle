@@ -16,7 +16,8 @@
 #      the place of NAME.rt)
 #   4. links build/windows/rattle.exe, and checks that every function it imports from rattle_host.dll is one that the DLL
 #      exports
-#   5. writes build/windows/std (the library for Windows: for each crate its interface, codegen interface, object and bodies)
+#   5. writes build/windows/std (the library for Windows: for each crate its interface, codegen interface, object, bodies and
+#      the object at -O3)
 #      and build/windows/SHA256SUMS: the sha256 of rattle.exe and of the DLL
 #
 # Nothing in here is proved: every step is `--unproved`, and the steps that prove refuse a Windows program.
@@ -177,5 +178,16 @@ for crate in core global os access heap alloc std; do
   for d in ${below[$crate]}; do options+=(--interface "$out/std/$d.interface" --codegen-interface "$out/std/$d.codegen-interface"); done
   "$compiler" bodies --target $target --library-crates "$libraries" --crate-name "$crate" --output "$out/std/$crate.bodies" \
     "${options[@]}" "$(root library/$crate)"
+done
+# The objects at -O3, one for each crate, over the bodies of those before it in the order of $libraries, as `rattle build -O3` makes
+# them for a program (and as make-std.sh does for Linux). `rattle build -O3 --target x86_64-windows` links such a file, NAME.rts beside
+# NAME.rti, in place of compiling the library again with every program. Without them it does, which takes about a minute. THREADS
+# (default: all processors) says how many threads each step uses; the bytes do not depend on it.
+echo "objects for -O3"
+earlier=()
+for crate in ${libraries//,/ }; do
+  "$compiler" object --target $target --library-crates "$libraries" --crate-name "$crate" -O3 --threads "${THREADS:-$(nproc)}" \
+    --output "$out/std/$crate.optimized" "$out/std/$crate.bodies" "${earlier[@]}" 2> >(sed '/no theorem covers it/d' >&2)
+  earlier+=("$out/std/$crate.bodies")
 done
 (cd "$out" && cp "$dll" rattle_host.dll && sha256sum rattle.exe rattle_host.dll > SHA256SUMS && cat SHA256SUMS)

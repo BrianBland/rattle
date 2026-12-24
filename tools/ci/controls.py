@@ -563,6 +563,20 @@ CONTROLS = [
     # A package that does not load is an empty answer.
     (CI + "bazel_select.py", "        except RuntimeError as e:\n            errors.append(str(e))", "        except RuntimeError:\n            pass",
      "test_bazel_select", "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer"),
+    # A path that git quotes (non-ASCII) is in no workspace, so its tests are not selected.
+    (CI + "bazel_select.py", '"--name-only", "-z", "--no-renames", base, head]', '"--name-only", "--no-renames", base, head]',
+     "test_bazel_select", ("test_a_changed_file_with_a_non_ascii_name_reaches_its_tests", "test_a_change_to_a_build_input_selects_everything")),
+    (CI + "bazel_select.py", '["git", "ls-files", "-z"]', '["git", "ls-files"]',
+     "test_bazel_select", ("test_a_file_in_a_package_with_a_non_ascii_name_reaches_that_package", "test_a_changed_file_with_a_non_ascii_name_reaches_its_tests",
+                           "test_select_asks_the_graph_and_hands_the_heavy_ones_on", "test_the_members_of_the_proved_set_are_proofs_not_tests",
+                           "test_a_change_to_the_compiler_also_builds_the_verdicts", "test_a_change_to_a_leaf_reaches_only_its_own_tests",
+                           "test_a_change_reaches_its_tests_and_those_of_the_packages_built_on_it", "test_a_full_run_selects_everything_and_says_why",
+                           "test_a_package_that_does_not_load_is_an_error_not_an_empty_answer", "test_a_change_to_a_build_input_selects_everything",
+                           "test_a_change_that_no_proof_reads_selects_nothing_and_says_so")),
+    # --- no_secrets.py: a name that git quotes is skipped
+    (".github/scripts/no_secrets.py", "                name = name[1:-1]\n", "                pass\n",
+     "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read",
+                         "test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
      "test_lanes", "test_an_issue_with_another_title_is_not_ours"),
@@ -589,9 +603,93 @@ CONTROLS = [
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
     ("rattle/bootstrap/steps.sh", "count = split(line, words)", "count = 1; words[1] = line",
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
+    # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
+    ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
+     'test_doctor_real', 'test_an_arm_processor_is_not_asked'),
+    ("stack/cargo-rattle/cargo-rattle", '        if any("avx2" in line.lower().split() for line in cpuinfo.splitlines()\n               if line.lower().startswith("flags")):', '        if "avx2" in cpuinfo.lower():',
+     'test_doctor_real', ('test_only_the_flags_line_counts', 'test_a_flag_is_a_whole_word')),
+    ("stack/cargo-rattle/cargo-rattle", 'print(json.dumps(_doctor_json(results), indent=2))', 'print(json.dumps(_doctor_json(results), indent=2, ensure_ascii=False))',
+     'test_doctor_real', 'test_json_is_valid_on_a_console_that_cannot_show_a_letter'),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:  # the folder was removed', '    except RuntimeError as e:  # the folder was removed',
+     'test_doctor_real', ('test_a_folder_that_is_gone', 'test_a_folder_that_cannot_be_read', 'test_the_real_folder_removed_under_it')),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:  # the folder was removed', '    except OSError as e:  # the folder was removed',
+     'test_doctor_real', 'test_no_home_folder'),
+    ("stack/cargo-rattle/cargo-rattle", '    except (OSError, RuntimeError) as e:\n        return "error", "Toolchain"', '    except RuntimeError as e:\n        return "error", "Toolchain"',
+     'test_doctor_real', 'test_the_toolchain_line_when_the_folder_is_gone'),
+    ("stack/cargo-rattle/cargo-rattle", '        return ("error", "Proof kit", str(e).replace(', '        return ("warning", "Proof kit", str(e).replace(',
+     'test_doctor test_doctor_real', ('test_kit_missing', 'test_a_kit_made_for_another_compiler_is_an_error', 'test_a_kit_with_garbage_in_it')),
+    ("stack/cargo-rattle/cargo-rattle", '    if not (done.stdout + done.stderr).strip():\n        return "error", "Compiler runs", "exit 0, but it printed nothing", again\n', '',
+     'test_doctor_real', 'test_a_compiler_that_prints_nothing'),
+    ("stack/cargo-rattle/cargo-rattle", '        if remedy and status != "ok":\n            lines.append', '        if remedy and status in ("error", "warning"):\n            lines.append',
+     'test_doctor_real', 'test_a_skip_with_a_note_shows_it_as_a_note'),
+    ("stack/cargo-rattle/cargo-rattle", '        if remedy and status != "ok":\n            entry["remedy"] = remedy', '        if remedy and status in ("error", "warning"):\n            entry["remedy"] = remedy',
+     'test_doctor', 'test_no_remedy_key_for_ok'),
+    ("stack/cargo-rattle/cargo-rattle", '_MIN_FREE_MEMORY = 1536 << 20', '_MIN_FREE_MEMORY = 0',
+     'test_doctor_real', ('test_less_than_the_smallest_proof_needs', 'test_a_limit_of_the_container_counts')),
+    ("stack/cargo-rattle/cargo-rattle", '                    used -= int(stat.get("inactive_file", 0)) + int(stat.get("active_file", 0))\n', '                    pass\n',
+     'test_doctor_real', 'test_the_file_cache_of_a_container_is_not_used_memory'),
+    ("stack/cargo-rattle/cargo-rattle", '            if limit.isdigit() and int(limit) < total:', '            if False:',
+     'test_doctor_real', ('test_a_limit_of_the_container_counts', 'test_the_file_cache_of_a_container_is_not_used_memory')),
+    ("stack/cargo-rattle/cargo-rattle", '            if status == 0 and args[0] == "run" and "42" not in out:', '            if False:',
+     'test_doctor_real', 'test_a_program_that_prints_garbage_is_no_pass'),
+    ("stack/cargo-rattle/cargo-rattle", '        if IS_WINDOWS:\n            return [build, ("skip", "Trial proof", "proofs need Linux (see Proof kit)", None)]', '        if False:\n            return []',
+     'test_doctor_real', 'test_on_windows_the_proof_is_left_out'),
+    ("stack/cargo-rattle/cargo-rattle", '        fix = (_LOW_MEMORY if status in (-9, 137) or "SIGKILL" in said else\n               "run `cargo rattle new hello` and `cargo rattle prove`', '        fix = (_LOW_MEMORY if status in (-9, 137) else\n               "run `cargo rattle new hello` and `cargo rattle prove`',
+     'test_doctor_real', 'test_a_killed_proof_is_a_lack_of_memory'),
+    ("stack/cargo-rattle/cargo-rattle", '            os.killpg(proc.pid, 9)  # it has a process group of its own (start_new_session)', '            pass',
+     'test_doctor_real', 'test_a_compiler_that_hangs_is_stopped_with_what_it_started'),
+    ("stack/cargo-rattle/cargo-rattle", '        return "error", "Standard library", "missing: %s" % ", ".join(missing), again', '        return "error", "Standard library", "missing: %s" % ", ".join(missing), None',
+     'test_doctor_real', 'test_each_error_and_warning_has_a_remedy'),
+    ("stack/cargo-rattle/cargo-rattle", '    working = compiler is not None and all(', '    working = compiler is not None or all(',
+     'test_doctor_real', 'test_a_broken_compiler_gets_no_trial'),
+    ("stack/cargo-rattle/cargo-rattle", '    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n', '    if compiler is None:\n        return "skip", "Proof kit", "no compiler", None\n    if IS_WINDOWS:\n        return "skip", "Proof kit", "proofs need Linux", _WSL_FIX\n',
+     'test_doctor_real', 'test_windows_says_where_proofs_run_even_without_a_compiler'),
+    # --- stack/cargo-rattle: `cargo rattle check` and `cargo rattle watch`
+    ('stack/cargo-rattle/cargo-rattle', '        if mode == "check":\n            print(not_checked_note(), file=sys.stderr)\n        sys.exit(FAILED)', '        sys.exit(FAILED)',
+     'test_check_watch', 'test_a_failed_check_ends_with_that_line_too_and_exits_101'),
+    ('stack/cargo-rattle/cargo-rattle', '"verdict": res.verdict, "proved": False,', '"verdict": res.verdict, "proved": res.ok,',
+     'test_check_watch', ('test_json_of_a_good_package_is_only_the_end', 'test_json_has_the_lines_of_a_check_for_each_cycle_and_a_last_line')),
+    ('stack/cargo-rattle/cargo-rattle', ' or (x[3] is not None and y[3] is not None and x[3] != y[3])', '',
+     'test_check_watch', 'test_a_save_with_the_same_size_in_the_same_second_is_seen'),
+    ('stack/cargo-rattle/cargo-rattle', 'moved = result.before is not None and snapshots_differ(now, result.before)', 'moved = False',
+     'test_check_watch', ('test_a_save_during_the_check_is_still_checked_again', 'test_a_save_while_the_check_runs_is_checked_at_once_and_only_the_last_state_is_shown')),
+    ('stack/cargo-rattle/cargo-rattle', '        if self.proc is not None:\n            _kill_tree(self.proc)\n        if self.thread is not None:', '        if self.thread is not None:',
+     'test_check_watch', 'test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children'),
+    ('stack/cargo-rattle/cargo-rattle', 'text = p("warn", "proof  NOT PROVED")', 'text = p("warn", "proof  PROVED")',
+     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+    ('stack/cargo-rattle/cargo-rattle', 'if contract and self.proved_hashes.get(n, (None,))[0] != h)', 'if self.proved_hashes.get(n, (None,))[0] != h)',
+     'test_check_watch', 'test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not'),
+    ('stack/cargo-rattle/cargo-rattle', '    for package in project.packages:\n        files.append(Path(package.folder) / MANIFEST)\n    files.append(Path(project.folder) / MANIFEST)\n', '',
+     'test_check_watch', ('test_a_broken_manifest_is_shown_and_the_session_goes_on', 'test_a_new_dependency_in_rattle_json_is_checked_and_then_watched')),
+    ('stack/cargo-rattle/cargo-rattle', 'self.color = want == "always" or (want == "auto" and self.clear and "NO_COLOR" not in os.environ)', 'self.color = want == "always" or (want == "auto" and "NO_COLOR" not in os.environ)',
+     'test_check_watch', ('test_without_a_terminal_there_are_no_colors_and_no_clearing', 'test_a_dumb_terminal_gets_no_escape_sequences_even_if_it_is_a_terminal')),
+    ('stack/cargo-rattle/cargo-rattle', '            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)', '            pass',
+     'test_check_watch', 'test_a_second_watch_in_the_same_package_is_refused_and_a_first_that_ended_leaves_no_lock'),
+    ('stack/cargo-rattle/cargo-rattle', 'room = max(0, self.height() - 1 - len(head) - len(foot) - 2)', 'room = 10 ** 6',
+     'test_check_watch', 'test_the_screen_is_never_higher_than_the_terminal'),
+    ('stack/cargo-rattle/cargo-rattle', 'self.out.write("\\x1b[H" + "".join(l + "\\x1b[K\\n" for l in lines) + "\\x1b[J")', 'self.out.write("\\x1b[H\\x1b[2J" + "\\n".join(lines) + "\\n")',
+     'test_check_watch', 'test_each_draw_goes_over_the_old_screen_and_never_blanks_it'),
+    ('stack/cargo-rattle/cargo-rattle', 'start = max(0, column - room // 2) if column + 4 > room else 0', 'start = 0',
+     'test_check_watch', 'test_a_narrow_window_keeps_the_words_and_the_mark_that_points_at_the_error'),
+    # --- stack/cargo-rattle: `prove` and the seal of its proof kit, the review's decisions
+    ("stack/cargo-rattle/cargo-rattle", 'return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev)', 'return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)',
+     'test_prove_floor', ('test_a_flipped_byte_with_the_old_size_and_time_is_found', 'test_another_compiler_with_the_old_size_and_time_is_found')),
+    ("stack/cargo-rattle/cargo-rattle", '        if not self.kit.still_whole():', '        if False:',
+     'test_prove_floor', ('test_a_kit_that_changes_while_the_proof_runs_gets_no_yes', 'test_a_proof_that_ends_with_a_changed_kit_leaves_no_program')),
+    ("stack/cargo-rattle/cargo-rattle", 'max(st.st_mtime_ns, st.st_ctime_ns) < listed - _KIT_SEAL_AGE_NS', 'True',
+     'test_prove_floor', 'test_a_file_of_the_kit_that_was_written_a_moment_ago_keeps_the_kit_from_being_sealed'),
+    ("stack/cargo-rattle/cargo-rattle", '        prctl(1, kill, 0, 0, 0)  # PR_SET_PDEATHSIG', '        pass',
+     'test_prove_floor', 'test_a_step_does_not_outlive_a_prove_that_is_killed'),
+    ("stack/cargo-rattle/cargo-rattle", 'n = max(1, -(-quota // period))', 'n = max(1, quota // period)',
+     'test_prove_floor', ('test_a_quota_of_a_cgroup_2_group_is_rounded_up', 'test_a_quota_of_cgroup_1')),
+    ("stack/cargo-rattle/cargo-rattle", 'if known_index(name) is not None and path != own and index != known_index(name):', 'if False:',
+     'test_known_indexes', 'test_a_project_may_name_a_new_index_but_not_point_a_known_name_elsewhere'),
+    ("stack/cargo-rattle/cargo-rattle", 'if source is not None and not _is_on_release_page(source):', 'if False:',
+     'test_toolchain', ('test_a_pin_with_a_url_that_is_not_our_release_page_downloads_nothing_and_says_the_command',
+                        'test_a_pin_that_leaves_our_release_page_by_dots_downloads_nothing')),
 ]
 
-COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh"]
+COPY = [CI.rstrip("/"), "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle"]
 
 
 
@@ -623,7 +721,9 @@ def run(control):
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
         where = base / ".github" / "scripts" if (base / ".github" / "scripts" / f"{module}.py").is_file() else base / "tools" / "ci"
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", module], cwd=where,
+        if rel.startswith("stack/cargo-rattle/"):
+            where = base / "stack" / "cargo-rattle" / "tests"
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
@@ -638,22 +738,29 @@ def names(test):
 
 
 def main(argv):
+    only = [a for a in argv if not a.startswith("--")]  # words: only the rows whose file or module has one
+    controls = [c for c in CONTROLS if not only or any(o in c[0] or o in c[3] for o in only)]
+    if not controls:  # a word that picks no row is a typo, not a pass
+        print(f"ci-controls: no control matches {only}: nothing was run", file=sys.stderr)
+        return 2
     if "--list" in argv:
-        for rel, _, _, module, test in CONTROLS:
+        for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = 0
-    for control in CONTROLS:
+    for control in controls:
         rel, _, _, module, test = control
         fails, errors = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
+        if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
+            fails, errors = fails | errors, set()  # a test that raises is a test that notices
         if fails == want and not errors:
             print(f"caught  {module}.{names(test)}")
             continue
         bad += 1
         why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
+    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
     return 1 if bad else 0
 
 

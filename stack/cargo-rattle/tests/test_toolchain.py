@@ -163,7 +163,7 @@ class Install(Case):
             with self.subTest(what):
                 err = self.install("one", [*FILES, entry], code=1)
                 self.assertIn("nothing was installed", err)
-                self.assertRegex(err, "not allowed|not a plain file|there twice")
+                self.assertRegex(err, "not allowed|not a plain file|there twice|not inside the archive")
                 self.assertEqual(self.left_over(), [])
         self.assertFalse((self.base / "x").exists())
 
@@ -227,8 +227,10 @@ class Install(Case):
             self.assertIn("dl-too-big", self.tc("install", "two", url, "--sha256", sha, code=1))
         self.assertEqual(self.left_over(), ["one"])
 
-    def test_a_name_alone_says_that_no_compiler_is_published(self):
-        self.assertIn("no compiler is published by name yet", self.tc("install", "stable", code=1))
+    def test_a_name_alone_has_to_be_a_published_version(self):
+        self.served["https://rattle-foundation.github.io/releases.json"] = json.dumps(
+            {"schema": 1, "releases": []}).encode()
+        self.assertIn("not a published version", self.tc("install", "stable", code=1))
 
 
 class LinkAndRemove(Case):
@@ -313,7 +315,7 @@ class Choose(Case):
 
 
 class Pin(Case):
-    URL = "https://example.org/c.tar.gz"
+    URL = cargo_rattle.RELEASES + "/download/v1/c.tar.gz"
 
     def setUp(self):
         super().setUp()
@@ -328,6 +330,36 @@ class Pin(Case):
         self.assertIn("one (", self.tc("show"))
         self.served.clear()
         self.assertIn("unchanged", self.tc("install"))
+
+    def test_a_pin_with_a_url_that_is_not_our_release_page_downloads_nothing_and_says_the_command(self):
+        elsewhere = "https://example.org/c.tar.gz"
+        self.served.clear()  # a connection to any address fails the test
+        self.pin(self.text.replace(self.URL, elsewhere))
+        err = self.tc("install", code=1)
+        self.assertIn(elsewhere, err)
+        self.assertIn(self.sha, err)
+        self.assertIn("cargo rattle toolchain install one %s --sha256 %s" % (elsewhere, self.sha), err)
+        self.assertEqual(self.left_over(), [])
+        self.assertIn("--force", self.tc("install", "--force", code=1))
+        # the command that is shown installs exactly that
+        self.served[elsewhere] = tar(FILES)
+        self.sha = hashlib.sha256(self.served[elsewhere]).hexdigest()
+        self.tc("install", "one", elsewhere, "--sha256", self.sha)
+        self.assertEqual(self.left_over(), ["one"])
+
+    def test_a_pin_that_leaves_our_release_page_by_dots_downloads_nothing(self):
+        for up in ("../../..", "%2e%2e/%2E%2e/..", "%252e%252e/../..", "x/../../../..", "..\\..\\.."):
+            away = "%s/%s/someone/else/releases/download/v1/c.tar.gz" % (cargo_rattle.RELEASES, up)
+            self.served[away] = tar(FILES)
+            with self.subTest(up):
+                self.pin(self.text.replace("\"" + self.URL + "\"", "'" + away + "'"))
+                self.assertIn("not this project's release page", self.tc("install", code=1))
+                self.assertEqual(self.left_over(), [])
+
+    def test_a_pin_on_the_release_page_still_installs_by_the_short_command(self):
+        self.pin(self.text)
+        self.tc("install")
+        self.assertEqual(self.left_over(), ["one"])
 
     def test_a_toolchain_with_another_sha256_is_not_used_for_the_pin(self):
         self.install("one", [("rattle", b"other", 0o755), FILES[1]])

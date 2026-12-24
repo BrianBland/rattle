@@ -170,6 +170,12 @@ impl Definitions {
         self.settings_of(self.names.root()).unconfined_by_default && self.main != Main::HasClause
     }
 
+    /// Whether the crate's panics print their message and place: it may do any IO, or a build that proves nothing
+    /// checks it as the Rust dialect does.
+    pub fn prints_panics(&self) -> bool {
+        self.is_unconfined() || self.settings.has_checks()
+    }
+
     /// Whether `main`'s contract would still hold if it printed.
     pub(crate) fn main_may_print(&self) -> bool {
         self.main == Main::Unconfined || self.main == Main::Unmarked && self.is_unconfined()

@@ -63,7 +63,8 @@ def repo(changed):
     subprocess.run(GIT + ["commit", "-qm", "base"], cwd=root, check=True)
     for f in changed:
         (root / f).write_text("2")
-    subprocess.run(GIT + ["commit", "-qam", "change", "--allow-empty"], cwd=root, check=True)
+    subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)  # a path that is new in the change is in it too
+    subprocess.run(GIT + ["commit", "-qm", "change", "--allow-empty"], cwd=root, check=True)
     return tmp, root
 
 
@@ -112,6 +113,19 @@ class Selection(unittest.TestCase):
             sel = B.select(root, "HEAD~1", "HEAD", query=fake_query, graph=fake_graph, timings={})
         self.assertEqual((sel["tests"], sel["proofs"]), ([], []))
         self.assertTrue(any("docs/a.md" in n for n in sel["notes"]))
+
+    def test_a_changed_file_with_a_non_ascii_name_reaches_its_tests(self):
+        sel = selection(["rattle/tests/x/\u00e9.rt"])
+        self.assertEqual(sorted(l for _, l in sel["tests"]), ["//tests/x:one_test", "//tests/x:two_test"])
+
+    def test_a_file_in_a_package_with_a_non_ascii_name_reaches_that_package(self):
+        tmp, root = repo([])
+        with tmp:
+            (root / "rattle/tests/\u00e9").mkdir()
+            (root / "rattle/tests/\u00e9/BUILD.bazel").write_text("")
+            subprocess.run(GIT + ["add", "-A"], cwd=root, check=True)
+            subprocess.run(GIT + ["commit", "-qm", "package"], cwd=root, check=True)
+            self.assertIn("rattle/tests/\u00e9/BUILD.bazel", B.tree_files(root))
 
     def test_a_package_that_does_not_load_is_an_error_not_an_empty_answer(self):
         def broken(expr, cwd, bazel="bazel"):
