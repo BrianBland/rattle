@@ -242,7 +242,7 @@ def build_with_library(compiler, folder, args, name, *options):
     crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
               'alloc': ',core,global', 'heap': ',core,os,access,alloc',
               'std': ',core,os,access,heap,global,alloc'}
-    binary = folder / name
+    binary = folder / Path(name).name
     sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
             '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
             *(f'{crate}={lib}/{crate}/src/lib.rt{uses}' for crate, uses in crates.items()),
@@ -298,6 +298,17 @@ def check_large_counts(compiler, folder, args):
     print(f'large_counts {args[0]} OK', flush=True)
 
 
+def check_closed_sockets(compiler, folder, args):
+    """A write to a closed peer gives EPIPE and no signal, also on a socket from C."""
+    # The second is the program that says so for every target.
+    for name, expected in {'closed_sockets': 42, '../../../tests/ffi/closed_peer': 0}.items():
+        binary = build_with_library(compiler, folder, args, name)
+        run = sp.run([binary], cwd=folder, stdin=sp.DEVNULL, capture_output=True, timeout=30)
+        if run.returncode != expected:
+            raise SystemExit(f'{binary.name} {args}: exit={run.returncode}, {run.stderr!r}')
+    print(f'closed_sockets {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -334,6 +345,7 @@ def main():
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_exit(compiler, Path(temp), args)
             check_large_counts(compiler, Path(temp), args)
+            check_closed_sockets(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

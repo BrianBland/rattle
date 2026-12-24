@@ -6,7 +6,7 @@
 
 use crate::arm64::Width;
 use crate::emit::{atomic_width, refuse_missing};
-use crate::arm64::{cmp_imm, csel, movz, Cond, NOP, X0, X1, X2, X4, X6, X9};
+use crate::arm64::{cmp_imm, csel, movz, Cond, NOP, X0, X1, X2, X4, X6, X9, X11, X12};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, MOST_BUFFERS, MOST_BYTES, NO_SUCH_NUMBER};
 use crate::runtime::emit_syscall;
@@ -249,5 +249,15 @@ fn a_call_with_a_list_of_buffers_cuts_the_list() {
         let b = emit_syscall(name);
         assert!(b.failure().is_none());
         assert!(has_word(&b, cmp_imm(count, MOST_BUFFERS)));
+    }
+}
+
+#[test]
+fn a_message_may_ask_for_no_signal() {
+    for name in ["sendto", "sendmsg"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        // Linux's MSG_NOSIGNAL, then Darwin's.
+        assert!(has_word(&b, movz(X11, 0x4000, 0)) && has_word(&b, movz(X12, 8, 1)));
     }
 }

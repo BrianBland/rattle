@@ -558,7 +558,8 @@ fn emit_translate_stat_buf(b: &mut CodeBuf) {
 }
 
 /// The flags of a message in the register, which Darwin numbers in its own way. A flag that it doesn't have is
-/// left out: MSG_NOSIGNAL is one, and a program ignores SIGPIPE from its start.
+/// left out. MSG_NOSIGNAL has to reach it: a library's host may not ignore SIGPIPE, and a socket from C, `socketpair`
+/// or `accept` may lack SO_NOSIGPIPE. macOS 15.0, the oldest that our programs ask for, has the flag.
 fn map_message_flags(b: &mut CodeBuf, flags: u32) {
     b.emit(mov_reg(X9, flags));
     b.emit(movz(X11, 3, 0));
@@ -566,6 +567,7 @@ fn map_message_flags(b: &mut CodeBuf, flags: u32) {
     map_flag(b, 0x40, 0x80);  // MSG_DONTWAIT
     map_flag(b, 0x80, 0x8);   // MSG_EOR
     map_flag(b, 0x100, 0x40); // MSG_WAITALL
+    map_flag(b, 0x4000, 0x8_0000); // MSG_NOSIGNAL
     b.emit(mov_reg(flags, X10));
 }
 
