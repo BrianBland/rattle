@@ -148,7 +148,7 @@ class Package(unittest.TestCase):
 
     def test_a_package_without_the_objects_at_o3_is_refused(self):
         # std/NAME.rts is what makes `build --release` fast: a package that lacks it works, and nobody would see
-        rewrite(self.zip, lambda m: m.pop(f"{wp.NAME}/std/core.rts"))
+        rewrite(self.zip, lambda m: m.pop(f"{wp.NAME}/std/core.rts", None))
         self.assertIn("std/core.rts is missing", check_says(self.zip))
 
     def test_a_missing_standard_library_file_stops_the_pack(self):
