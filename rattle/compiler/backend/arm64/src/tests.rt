@@ -8,7 +8,7 @@ use crate::arm64::Width;
 use crate::emit::{atomic_width, refuse_missing};
 use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
 use crate::buf::CodeBuf;
-use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
+use crate::darwin::{darwin_value, Translated, IMP_EXIT, LIBSYSTEM_IMPORTS, NO_SUCH_NUMBER};
 use crate::runtime::emit_syscall;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
 use mir::BinaryOp;
@@ -222,4 +222,10 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
+}
+
+#[test]
+fn a_program_ends_by_the_exit_that_runs_handlers() {
+    // `__exit` is C's `_exit`, which flushes no stream and runs no handler.
+    assert!(LIBSYSTEM_IMPORTS[IMP_EXIT as usize] == "_exit");
 }

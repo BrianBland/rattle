@@ -4,7 +4,7 @@
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
 pub const LIBSYSTEM_IMPORTS: [&str; 99] = [
-    "__exit",                                //  0
+    "_exit",                                 //  0
     "___error",                              //  1
     "_read",                                 //  2
     "_write",                                //  3
@@ -105,6 +105,7 @@ pub const LIBSYSTEM_IMPORTS: [&str; 99] = [
     "_pthread_getspecific",                  // 98
 ];
 
+/// C's `exit`, which flushes its streams and runs its handlers, as in a hosted program on x86-64. `_exit` does neither.
 pub const IMP_EXIT: u32 = 0;
 pub const IMP_ERROR: u32 = 1;
 pub const IMP_READ: u32 = 2;

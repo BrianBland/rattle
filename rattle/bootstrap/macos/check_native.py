@@ -2,6 +2,7 @@
 """Run ARM64 engine regressions through the installed Rattle driver, without a network."""
 from pathlib import Path
 import argparse
+import signal
 import subprocess as sp
 import tempfile
 
@@ -235,6 +236,59 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def build_with_library(compiler, folder, args, name, *options):
+    """Builds the program in the folder `name` with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / name
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{crate}={lib}/{crate}/src/lib.rt{uses}' for crate, uses in crates.items()),
+            f'app={TESTS}/{name}/src/main.rt,core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+    return binary
+
+
+def check_exit(compiler, folder, args):
+    """A return from `main` and `process::exit` run C's `exit`, on any thread. A panic, abort or full stack doesn't."""
+    # The program that says so for every target, with its C functions.
+    shared = TESTS.parents[2] / 'tests/ffi'
+    probes = folder / 'libprobes.dylib'
+    sp.run(['cc', '-O1', '-dynamiclib', '-Wl,-reexport-lSystem', '-install_name', probes, '-o', probes,
+            shared / 'probes/probes.c'], check=True, timeout=60)
+    core = TESTS.parents[2] / 'library/core/src/lib.rt'
+    binary = folder / 'exit_shared'
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, '--image', probes,
+            '--crate-name', 'app', '--output', binary, '--library-crates', 'core', f'core={core}',
+            f'probes={shared}/probes/src/lib.rt,core', f'app={shared}/exit/src/main.rt,core,probes'],
+           cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if (run.returncode, run.stdout) != (7, (shared / 'exit/expected.txt').read_bytes()):
+        raise SystemExit(f'exit shared {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+
+    binary = build_with_library(compiler, folder, args, 'exit')
+    # C's stream comes after the lines from Rattle, since `exit` flushes it last.
+    ways = {'main': (7, b'from Rattle\nsecond handler, local 2\nfrom C\nfirst handler\n'),
+            'exit': (8, b'from Rattle\nsecond handler, local 2\nfrom C\nfirst handler\n'),
+            'thread': (9, b'from Rattle\nsecond handler, local 7\nfrom C\nfirst handler\n'),
+            'again': (10, b'from Rattle\nsecond handler, local 2\nfrom C\nexits again\nfirst handler\n'),
+            'busy': (11, b'from Rattle\nsecond handler, local 2\nfrom C\nthe other thread goes on\nfirst handler\n'),
+            'panic': (-signal.SIGILL, b'from Rattle\n'), 'abort': (-signal.SIGILL, b'from Rattle\n'),
+            'room': (-signal.SIGTRAP, b'from Rattle\n')}
+    for way, expected in ways.items():
+        run = sp.run([binary, way], cwd=folder, capture_output=True, timeout=30)
+        if (run.returncode, run.stdout) != expected:
+            raise SystemExit(f'exit {way} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+    # Two threads that exit at once share the handlers, and each runs once.
+    for _ in range(30):
+        run = sp.run([binary, 'together'], cwd=folder, capture_output=True, timeout=30)
+        lines = run.stdout.splitlines()
+        if run.returncode != 12 or len(lines) != len(set(lines)):
+            raise SystemExit(f'exit together {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+    print(f'exit {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -268,6 +322,8 @@ def main():
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+        for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
+            check_exit(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':

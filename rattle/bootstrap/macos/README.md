@@ -98,6 +98,14 @@ A call that returns an `int` returns it in the low half of `x0` when it is C cod
 assembly sets all of `x0` to -1. `check_int_error` reads only the low half, and `check_posix_error` the whole
 register: use the first for a function of C (`clock_gettime`, `nanosleep`, `fcntl`, `ioctl`).
 
+## How a program ends
+
+Every program that the compiler builds here is linked with `libSystem`, so it ends as a [hosted one](../../compiler/backend/abi/ffi/README.md#building)
+does on Linux. A return from `main` and `std::process::exit`, on any thread, call C's `exit`: it flushes C's streams
+and runs the handlers of `atexit` and the destructors of the libraries, while other threads go on. A panic (`udf`,
+status 132) and a program that is out of room (`brk`, 133) end at once, and none of that runs. `tests/exit` checks
+each, but not the destructors.
+
 ## Proof boundary
 
 The native build and smoke test use `--unproved`. An AnTT verdict for
