@@ -1197,6 +1197,9 @@ CONTROLS = [
      "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started")),
     ("stack/cargo-rattle/cargo-rattle", '"-c", "core.fsmonitor=false", ', "",
      "test_pack_ignored", "test_no_program_that_the_folder_s_settings_name_is_started"),
+    # --- a Rattle.json that PowerShell wrote is not readable
+    ("stack/cargo-rattle/cargo-rattle", 'raw.decode("utf-8-sig")', 'raw.decode("utf-8")',
+     "test_text_encodings", "test_a_manifest_that_powershell_wrote_is_read"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),

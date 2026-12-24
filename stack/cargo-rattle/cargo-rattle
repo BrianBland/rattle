@@ -281,7 +281,7 @@ def _read_manifest(file):
     holds the sum of what was read, never of what a later look at the file finds."""
     raw = Path(file).read_bytes()
     _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
-    return raw.decode("utf-8")
+    return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
 
 
 def read_json(path):
