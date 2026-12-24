@@ -38,7 +38,11 @@ INTERFACE_DIFFERENCES = {
          "use crate::fs::system::{to_string, to_unit};", "read_link has no buffer of its own"),
         ("use crate::ffi::{OsString, RefOsStr};", "use crate::ffi::OsString;", "read_link makes its answer of a vector"),
         ("use crate::os::fd::checked;", "", "read_link's answer is no count"),
-        ("", "use crate::os::windows::dirs;", "read_link asks for the whole target"),
+        ("", "use crate::os::windows::{dirs, files};", "read_link asks for the whole target, and canonicalize for the file's name"),
+        ("use crate::env;", "", "canonicalize no longer starts from the working directory"),
+        ("use crate::path::{PathBuf, RefPath};\nuse crate::vec::Vec;", "use crate::path::PathBuf;", "canonicalize no longer walks the path"),
+        ("const MAX_LINKS: u32 = 40;\nconst TOO_MANY_LINKS: i32 = 40;", "", "Windows counts the links"),
+        ("#[partial]\n#[never_panics]\nfn push_reversed(pending: &mut Vec<OsString>, path: RefPath<'_>)", "", "canonicalize no longer walks the path"),
     ],
     "process": [
         ("", "use crate::os::windows::streams;", "`exit` keeps all 32 bits of the code"),
