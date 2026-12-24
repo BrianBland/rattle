@@ -15,8 +15,9 @@ spec.loader.exec_module(controls)
 
 
 def changes(text, kind=None):
-    """What each change makes of the text, as (kind, old, new)."""
-    return [(c.kind, text[c.start:c.end], c.new) for c in controls.Planter(text).all() if kind in (None, c.kind)]
+    """What each change makes of the text, as (kind, old, new). A whole body is only there if it is asked for."""
+    return [(c.kind, text[c.start:c.end], c.new) for c in controls.Planter(text).all()
+            if kind == c.kind or kind is None and c.kind != "panic"]
 
 
 class Reading(unittest.TestCase):
@@ -93,11 +94,36 @@ class Planting(unittest.TestCase):
 
     def test_one_change_at_a_time(self):
         text = "fn f() { a = 1; b = 2; }"
-        self.assertEqual([controls.with_change(text, c) for c in controls.Planter(text).all()],
+        self.assertEqual([controls.with_change(text, c) for c in controls.Planter(text).all() if c.kind != "panic"],
                          ["fn f() {  b = 2; }", "fn f() { a = 1;  }"])
 
 
+    def test_panic_takes_the_whole_body_but_not_of_a_const_fn(self):
+        text = "#[total] fn f() -> u8 ensures { ⊤ } { let a = 1; a } pub const fn g() -> u8 { 1 } const N: u8 = 1; fn h() { }"
+        self.assertEqual(changes(text, "panic"), [("panic", "{ let a = 1; a }", "{ panic!() }"), ("panic", "{ }", "{ panic!() }")])
+
+
 class Judging(unittest.TestCase):
+    REFUSED = """error: `f` has goals that its tactic doesn't prove
+  --> /w/src/lib.rt:4:1
+   |
+4  | pub fn f() -> u8
+      args : { }
+    goal panic-allowed, line 6 : ⊤ → ⊥
+    goal other, line 7 : ⊥
+
+found 1 error
+"""
+
+    def test_a_body_that_panics_is_judged_by_the_line_of_its_function(self):
+        found = controls.judge_panics(self.REFUSED, [("/w/src/lib.rt", 4), ("/w/src/lib.rt", 9)])
+        self.assertEqual(found, {("/w/src/lib.rt", 4): "panic-allowed, line 6 : ⊤ → ⊥", ("/w/src/lib.rt", 9): None})
+
+    def test_a_proof_that_ends_early_judges_nothing(self):
+        for text in ("error: missing field(s) of `f-given`: loop-i\n", self.REFUSED.replace("found 1 error", "found 2 errors")):
+            with self.assertRaises(controls.Unreadable):
+                controls.judge_panics(text, [("/w/src/lib.rt", 4)])
+
     def test_a_refusal_by_name_is_told_apart(self):
         by_name = "error: record `known` has no field `if-a-gt0`\n  --> proofs/Lib.antt:3:1\n"
         goal = "error: `omega`: the goal does not follow from what it read\n  --> proofs/Lib.antt:9:1\n"

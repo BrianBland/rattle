@@ -1247,6 +1247,7 @@ files:
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say that `rattle build --unproved` checks each index, sum, division and shift and prints its panics, and that `--unchecked` leaves that out."}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What `rattle build --unproved` checks at run time, what it leaves unchecked, `--checks` and `--unchecked`."}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "An unproved build checks indexes and arithmetic of the crates that it is given, and still not a `requires`."}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Say which tool changes proved code and proves it again, and what it can't find (#130)"}
   - {"path": "skills/rattle/SKILL.md", "change": "edited", "why": "A build with no proof checks the integer operators and an index as the program runs."}
   - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "A link that finds a function changed says how to get round the private const fn that a build with checks refuses."}
   - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Export KeyedRefCell, the keyed cell that lends its value to a closure"}

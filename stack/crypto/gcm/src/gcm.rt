@@ -58,6 +58,7 @@ impl<C: BlockCipher> Model for Gcm<C> {
 }
 
 impl<C: BlockCipher> Clone for Gcm<C> {
+    #[total]
     fn clone(&self) -> Gcm<C> {
         self.duplicate()
     }

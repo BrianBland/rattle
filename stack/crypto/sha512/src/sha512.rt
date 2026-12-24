@@ -225,6 +225,7 @@ impl Sha512 {
 }
 
 impl Default for Sha512 {
+    #[total]
     fn default() -> Self { Self::new() }
 }
 
@@ -268,5 +269,6 @@ impl Sha384 {
 }
 
 impl Default for Sha384 {
+    #[total]
     fn default() -> Self { Self::new() }
 }

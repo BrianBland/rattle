@@ -126,7 +126,7 @@ No command prints what a clause resolves to, and an open goal repeats the clause
 
 `#[allow(NAME, reason = "WHY")]` on the function, or on the impl, trait or module around it, silences one lint; `weak_contract` names all six. Without a reason it silences nothing.
 
-What it does not find, because the text alone cannot show it: a `requires` that no argument can meet for want of a type (`x < 0` of a `u8`), two `requires` that exclude one another, an `ensures` that is true by the types (`result ≤ 255` of a `u8`) or by the preconditions, a `&mut` parameter that no clause names at all, a total function with no clause about its failure, and what a macro writes. A proof that mutates the code and sees whether the contract still holds does find those; it is not here.
+What it does not find, because the text alone cannot show it: a `requires` that no argument can meet for want of a type (`x < 0` of a `u8`), two `requires` that exclude one another, an `ensures` that is true by the types (`result ≤ 255` of a `u8`) or by the preconditions, a `&mut` parameter that no clause names at all, a total function with no clause about its failure, and what a macro writes. A proof that mutates the code and sees whether the contract still holds does find some of those. The compiler has none, but [`stack/proof_controls.py`](../../stack/proof_controls.py) does it for the proved crates of `stack/`: it changes the bodies of functions, or puts `panic!()` in their place, and proves the crate again. It doesn't read what a contract says, it can't tell a weak contract from a change that makes no difference, and a refusal may only mean that a proof written by hand no longer fits the changed code.
 
 ### Contracts that mislead
 
