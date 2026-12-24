@@ -3840,10 +3840,15 @@ def wrap_example(code):
 
 def module_files(root):
     """Each source file that the crate root reaches through `mod name;`: (file, module path).
-    A missing file is not an error here: the compiler says so when it builds the crate."""
-    out, todo = [], [(root, ())]
+    A missing file is not an error here: the compiler says so when it builds the crate. A file is read
+    once: a module line can lead back to a file above it (`mod lib;` in lib.rt), and that has no end."""
+    out, todo, seen = [], [(root, ())], set()
     while todo:
         file, prefix = todo.pop(0)
+        real = _resolved(file)
+        if real in seen:
+            continue
+        seen.add(real)
         try:
             text = file.read_text(encoding="utf-8")
         except OSError:
