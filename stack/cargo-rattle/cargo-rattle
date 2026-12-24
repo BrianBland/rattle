@@ -11880,9 +11880,14 @@ def _doctor_check_stdlib(compiler):
                    if not (compiler.std / (crate + ".rti")).is_file()]
         if missing:
             return "error", "Standard library", "missing: %s" % ", ".join(missing), again
-        count = sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
     except OSError as e:
         return "error", "Standard library", str(e), again
+    try:  # the three are there: a folder that is locked is a finding, any other failure of the listing only costs the count
+        count = sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
+    except PermissionError as e:
+        return "error", "Standard library", str(e), again
+    except OSError:
+        count = 3
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
