@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Warns about what a crate has and never uses.
+//! Warns about what a crate has and never uses, and about other code that is likely a mistake.
 //! It knows no types. A name counts as used wherever else its word is written, except in a comment, so
 //! each warning is meant to be right, and some unused things get none.
 
@@ -12,6 +12,7 @@ mod mutable;
 mod page;
 mod results;
 mod tokens;
+mod unreachable;
 
 use base::{ItemId, Span};
 use cli::arguments::{Arguments, name_and_path};
@@ -28,10 +29,11 @@ use results::add_unused_results;
 use std::collections::HashMap;
 use std::io::Write;
 use syntax::{
-    AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
-    Scratch, TokenKind, Visibility,
+    AnyNode, Attribute, Body, BodyText, Form, Function, Ident, Item, ItemKind, List, Parameter,
+    PatternKind, Scratch, TokenKind, Visibility,
 };
-use tokens::Tokens;
+use tokens::{Tokens, bare};
+use unreachable::{Code, add_unreachable};
 
 #[derive(Drop)]
 struct Finding {
@@ -71,11 +73,21 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             if entry.item.is_asm() {
                 continue;
             }
-            add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
-            let span = entry.item.span();
-            if let Some(tokens) = Tokens::within(page.text, start_of(span), end_of(span)) {
-                add_unused_mut(page, &tokens, &mut findings);
-                add_unused_results(page, entry, &tokens, &items, &mut findings);
+            let (span, text) = (entry.item.span(), function.body());
+            let tokens = Tokens::within(page.text, start_of(span), end_of(span));
+            if let Some(text) = text {
+                let body = body_of(page, text, &mut scratch)?;
+                let (root, start) = (body.root(), start_of(text.span()));
+                let bound = add_unused_variables(page, entry.item, function, root, start, &mut findings);
+                if let Some(tokens) = &tokens {
+                    let local = &tokens.local_names(bound);
+                    let code = Code { page, items: &items, module: entry.module, start, local };
+                    add_unreachable(&code, root, &mut findings);
+                }
+            }
+            if let Some(tokens) = &tokens {
+                add_unused_mut(page, tokens, &mut findings);
+                add_unused_results(page, entry, tokens, &items, &mut findings);
             }
         }
         findings.retain(|it| page.is_kept(it.span));
@@ -207,32 +219,30 @@ fn span_of(start: usize, text: &str) -> Span {
     Span::new(u32::try_from(start).unwrap_or(u32::MAX), u32::try_from(text.len()).unwrap_or(0))
 }
 
-/// Those are its parameters, and what each pattern in its body binds.
 #[never_panics]
-fn add_unused_variables(
+fn body_of<'b>(
     page: &Page<'_>,
+    text: BodyText<'b>,
+    scratch: &mut Scratch,
+) -> Result<Body<'b>, String> {
+    syntax::parse_body_text(text, scratch).map_err(|(span, _)| {
+        let (module, start) = (page.module, text.span().start().saturating_add(span.start()));
+        unread(module.path(), module.source(), Span::new(start, span.len()))
+    })
+}
+
+/// Those are its parameters, and what each pattern in its body binds. It gives the names of all of them,
+/// used or not.
+#[never_panics]
+fn add_unused_variables<'a>(
+    page: &Page<'a>,
     item: Item<'_>,
     function: Function<'_>,
-    scratch: &mut Scratch,
+    root: AnyNode<'_>,
+    start: usize,
     findings: &mut Vec<Finding>,
-) -> Result<(), String> {
-    let Some(text) = function.body() else {
-        return Ok(());
-    };
-    let start = text.span().start();
-    let body = match syntax::parse_body_text(text, scratch) {
-        Ok(body) => body,
-        Err((span, _)) => {
-            let module = page.module;
-            return Err(unread(
-                module.path(),
-                module.source(),
-                Span::new(start.saturating_add(span.start()), span.len()),
-            ));
-        }
-    };
-
-    let mut names = Vec::new();
+) -> Vec<&'a str> {
+    let (mut names, mut bound) = (Vec::new(), Vec::new());
     let parameters = function.parameters();
     for index in 0..parameters.len() {
         if let Some(Parameter::Pattern { pattern, .. }) = parameters.get(index) {
@@ -243,16 +253,20 @@ fn add_unused_variables(
             }
         }
     }
-    for it in bound_in(body.root()) {
+    for it in bound_in(root) {
+        let start = u32::try_from(start).unwrap_or(u32::MAX);
         names.push(Span::new(start.saturating_add(it.start()), it.len()));
     }
 
-    let source = page.module.source().as_str();
     for span in names {
-        let Some(written) = source.get(start_of(span)..end_of(span)) else {
+        let Some(written) = page.text.get(start_of(span)..end_of(span)) else {
             continue;
         };
-        let name = written.strip_prefix("r#").unwrap_or(written);
+        let name = bare(written);
+        // A pattern may name a constant or a variant.
+        if !name.starts_with(|it: char| it.is_ascii_uppercase()) {
+            bound.push(name);
+        }
         if may_be_variable(name)
             && page.has_at(name, start_of(span))
             && page.count_in(name, item.span()) == 1
@@ -264,7 +278,7 @@ fn add_unused_variables(
             });
         }
     }
-    Ok(())
+    bound
 }
 
 /// A name with a capital may be a constant's or a variant's, and one with `_` says that it is unused.

@@ -43,10 +43,10 @@ steps:
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   lint ROOT [NAME=ROOT]...
-                          warn about unused code, print the warnings and write them too; each
-                          NAME=ROOT is the source of a crate that this one uses, which the lints then
-                          know; `#[allow(..)]`, `#[deny(..)]` and the like set each lint, and a denied
-                          one fails the step
+                          warn about unused code and code that never runs, print the warnings and
+                          write them too; each NAME=ROOT is the source of a crate that this one uses,
+                          which the lints then know; `#[allow(..)]`, `#[deny(..)]` and the like set
+                          each lint, and a denied one fails the step
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
