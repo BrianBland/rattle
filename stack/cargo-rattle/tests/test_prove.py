@@ -16,6 +16,7 @@ Run: python3 -m unittest discover -s tests -v
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -704,6 +705,52 @@ class Hardening(ProveBase):
         status, out, err = self.prove(pkg)
         self.assertEqual(status, 0, err)
         self.assertNotIn("library alone", err)
+
+
+class LibraryAlone(ProveBase):
+    """A program's verdict says nothing of a library that is not below it, so the yes names each such library."""
+
+    def alone(self, crates, *extra):
+        pkg = self.package(self.work / "p", crates)
+        status, out, err = self.prove(pkg, "--message-format", "json", *extra)
+        self.assertEqual(status, 0, err)
+        end = json.loads(out.splitlines()[-1])
+        self.assertEqual((end["reason"], end["verdict"]), ("prove-finished", "proved"))
+        return end.get("alone"), err
+
+    def test_a_library_beside_a_program_is_named(self):
+        crates = {"app": ("bin", ["sift"], {}), "sift": ("lib", ["std"], {}), "grep": ("lib", ["std"], {})}
+        alone, err = self.alone(crates, "-q")
+        self.assertEqual(alone, ["grep"])
+        self.assertIn("uses the library `grep`, which was proved alone", err)  # and not `sift`, which is below it
+
+    def test_two_libraries_beside_a_program_are_both_named(self):
+        alone, err = self.alone({"app": ("bin", ["std"], {}), "sift": ("lib", ["std"], {}), "grep": ("lib", ["std"], {})})
+        self.assertEqual(alone, ["grep", "sift"])
+        self.assertIn("libraries `grep`, `sift`, which were proved alone", err)
+
+    def test_libraries_below_a_program_or_below_a_library_below_it_have_no_note(self):
+        for crates in ({"app": ("bin", ["sift", "grep"], {}), "sift": ("lib", ["std"], {}), "grep": ("lib", ["std"], {})},
+                       {"app": ("bin", ["top"], {}), "top": ("lib", ["mid"], {}), "mid": ("lib", ["std"], {})},
+                       {"app": ("bin", ["sift"], {}), "app2": ("bin", ["sift"], {}), "sift": ("lib", ["std"], {})}):
+            with self.subTest(crates=sorted(crates)):
+                alone, err = self.alone(crates)
+                self.assertIsNone(alone)
+                self.assertNotIn("proved alone", err)
+                self.work_clean()
+
+    def test_a_library_below_only_a_library_that_is_beside_the_program_is_named_too(self):
+        crates = {"app": ("bin", ["std"], {}), "top": ("lib", ["low"], {}), "low": ("lib", ["std"], {})}
+        alone, _ = self.alone(crates)
+        self.assertEqual(alone, ["low", "top"])
+
+    def test_with_only_libraries_every_one_is_alone(self):
+        alone, err = self.alone({"top": ("lib", ["low"], {}), "low": ("lib", ["std"], {})}, "--lib")
+        self.assertEqual(alone, ["low", "top"])
+        self.assertIn("this proved a library alone", err)
+
+    def work_clean(self):
+        shutil.rmtree(self.work / "p")
 
 
 PACKER = Path(__file__).resolve().parents[1] / "make-prove-kit.py"
