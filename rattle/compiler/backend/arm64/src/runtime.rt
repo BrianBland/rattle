@@ -2096,6 +2096,9 @@ fn emit_load_word_src(b: &mut CodeBuf, src: WordSrc, dst: u32) {
 /// `f32`/`f64` in `S0..S7`/`D0..D7`, HFAs (1..=4 floats), `u128`/`i128`, `#[repr(C)]` composites
 /// (`<=16 B` in registers and `>16 B` via caller-copy pointer / `X8` indirect return), and exact
 /// stack argument alignment (`8`-byte stride on Linux AAPCS64 vs natural packing on Darwin).
+///
+/// AAPCS64 passes an argument for `...` as any other, and Linux does too. Darwin passes each on the
+/// stack, in slots of 8 bytes ("Writing ARM64 code for Apple platforms").
 #[partial]
 pub fn emit_foreign_adapter(
     crossing: &Crossing,
@@ -2131,6 +2134,13 @@ pub fn emit_foreign_adapter(
         let sz = layout.size();
         let nat_align = layout.align().max(1);
         let param_is_word = is_word_type(types, concrete);
+        let on_stack = !is_linux && crossing.is_variadic(r_idx);
+        if on_stack {
+            // It leaves no register to those after it, which are for the `...` too.
+            ngrn = 8;
+            nsrn = 8;
+        }
+        let in_slots = is_linux || on_stack;
 
         if crossing.is_slice(r_idx) {
             let mut part: u64 = 0;
@@ -2167,8 +2177,8 @@ pub fn emit_foreign_adapter(
                 });
                 nsrn = nsrn.wrapping_add(1);
             } else {
-                let align = if is_linux { 8 } else { sz };
-                let slot = if is_linux { 8 } else { sz };
+                let align = if in_slots { 8 } else { sz };
+                let slot = if in_slots { 8 } else { sz };
                 nsaa = align_up_u64(nsaa, align);
                 actions.push(CArgAction::StackWord {
                     off: nsaa,
@@ -2209,8 +2219,8 @@ pub fn emit_foreign_adapter(
                 nsrn = nsrn.wrapping_add(count as u32);
             } else {
                 nsrn = 8;
-                let align = if is_linux { elem_sz.max(8) } else { elem_sz };
-                let slot = if is_linux { align_up_u64(sz, 8) } else { sz };
+                let align = if in_slots { elem_sz.max(8) } else { elem_sz };
+                let slot = if in_slots { align_up_u64(sz, 8) } else { sz };
                 nsaa = align_up_u64(nsaa, align);
                 if param_is_word {
                     actions.push(CArgAction::StackWord {
@@ -2256,11 +2266,11 @@ pub fn emit_foreign_adapter(
                 actions.push(CArgAction::GprReg { dst_x: ngrn, src });
                 ngrn = ngrn.wrapping_add(1);
             } else {
-                // On Linux AAPCS64 all stack args occupy 8-byte slots; on Darwin only
+                // On Linux AAPCS64, and for `...` on Darwin, all stack args occupy 8-byte slots; on Darwin only
                 // fundamental scalars pack to natural alignment/size while composites use 8-byte slots.
                 let is_scalar = matches!(types.view(concrete), View::Scalar(_));
-                let align = if is_linux || !is_scalar { 8 } else { nat_align.min(8) };
-                let slot = if is_linux || !is_scalar { 8 } else { sz };
+                let align = if in_slots || !is_scalar { 8 } else { nat_align.min(8) };
+                let slot = if in_slots || !is_scalar { 8 } else { sz };
                 nsaa = align_up_u64(nsaa, align);
                 actions.push(CArgAction::StackWord {
                     off: nsaa,

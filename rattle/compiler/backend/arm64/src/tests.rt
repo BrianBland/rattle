@@ -1,17 +1,30 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing, and the numbers that
-//! Linux and Darwin give differently. None of this runs ARM64 code.
+//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing, the numbers that Linux and
+//! Darwin give differently, and where the homes of a function go. None of this runs ARM64 code: `run` reads the few
+//! instructions that some tests need.
 
 use crate::arm64::Width;
-use crate::emit::{atomic_width, refuse_missing};
-use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
+use crate::data::Interner;
+use crate::emit::{Home, atomic_width, compile_function, place_homes, read_variant, refuse_missing};
+use crate::arm64::{
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X15, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
+    ldr_uoff, ldur, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
-use crate::runtime::emit_syscall;
+use crate::runtime::{emit_foreign_adapter, emit_syscall};
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
-use mir::BinaryOp;
+use base::{IdVec, ItemId, Name};
+use foreign::Crossing;
+use layout::{Concrete, ItemMap, Types};
+use limits::{CompilationConfig, MAX_TYPE_BYTES};
+use mir::{
+    BinaryOp, BodyBuf, Entry, Format, Function, FunctionRef, Generics, IntTy, List, Local, Operand, PackedFunction,
+    Statement, Term, Ty,
+};
+use std::collections::HashSet;
 
 #[test]
 fn the_three_bit_operations_are_refused() {
@@ -222,4 +235,481 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
+}
+
+/// Compiles a function with no parameters. `optimizes` is for `-O3`.
+fn compiled(terms: &[Term<'_>], variables: &[Ty], body: &BodyBuf, optimizes: bool) -> Result<CodeBuf, String> {
+    compiled_with(&mut Interner::new(), terms, variables, body, optimizes)
+}
+
+fn compiled_with(
+    interner: &mut Interner,
+    terms: &[Term<'_>],
+    variables: &[Ty],
+    body: &BodyBuf,
+    optimizes: bool,
+) -> Result<CodeBuf, String> {
+    let items = ItemMap::new(CompilationConfig::default());
+    let mut types = Types::new(&items);
+    let function = Function {
+        generics: Generics { parameter_count: 0, terms: List::new(terms) },
+        parameters: List::empty(),
+        result: Ty::Unit,
+        variables: List::new(variables),
+        entry: Entry::Start,
+        body: body.as_body(),
+    };
+    compile_function(&mut types, &function, &[], interner, &HashSet::new(), false, false, optimizes)
+}
+
+/// Bit `i` of `wide` says whether argument `i` is a constant of 16 bytes, which gets a slot, or a word.
+fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool, optimizes: bool) -> bool {
+    let pointer: Local = 0;
+    let mut arguments = Vec::new();
+    for i in 0..count {
+        arguments.push(if wide >> i & 1 == 1 {
+            Operand::WideConstant(Ty::Int(IntTy::U128), 7)
+        } else {
+            Operand::Constant(Ty::Int(IntTy::U64), 7)
+        });
+    }
+    let callee = FunctionRef::Function(ItemId::root("callee"), List::empty());
+    let mut call = BodyBuf::new();
+    call.push(&Statement::Call(1, callee, List::new(&arguments)));
+    let mut body = BodyBuf::new();
+    if is_in_storage {
+        body.push_storage(pointer, Ty::Int(IntTy::U64), &mut call);
+    } else {
+        body.append(&mut call);
+    }
+    compiled(&[], &[Ty::NonNull, Ty::Unit], &body, optimizes).is_ok()
+}
+
+/// The emitter refuses a function that uses more of its frame than was measured. The storage of eight bytes makes
+/// the slots of the constants start between multiples of 16 bytes.
+#[test]
+fn a_frame_has_room_for_the_constants_and_the_arguments_of_a_call() {
+    for count in 0..13 {
+        for wide in 0..1 << count {
+            for optimizes in [false, true] {
+                assert!(a_call_fits_its_frame(count, wide, false, optimizes));
+                assert!(a_call_fits_its_frame(count, wide, true, optimizes));
+            }
+        }
+    }
+}
+
+const INT: Ty = Ty::Int(IntTy::I32);
+
+const DOUBLE: Ty = Ty::Float(Format::Binary64);
+
+/// An import of `f`. `marks` has a byte for each parameter, which is 2 for one that C reads with `va_arg`.
+fn import(parameters: &[Ty], marks: &[u8]) -> Option<Crossing> {
+    let body = BodyBuf::new();
+    let header = PackedFunction::new(&Function {
+        generics: Generics {
+            parameter_count: 0,
+            terms: List::empty(),
+        },
+        parameters: List::new(parameters),
+        result: INT,
+        variables: List::empty(),
+        entry: Entry::Start,
+        body: body.as_body(),
+    });
+    let rest = (
+        (Name::new("main::call-0"), 0u8),
+        (Some(Name::new("f")), (header, IdVec::<(), u8>::from_vec(marks.to_vec()))),
+    );
+    let mut bytes = vec![0; 8];
+    bytes.append(&mut encoding::to_bytes(&rest));
+    Crossing::from_bytes(&bytes)
+}
+
+fn adapter(parameters: &[Ty], marks: &[u8], is_linux: bool) -> Vec<u32> {
+    let items = ItemMap::new(CompilationConfig::new(128));
+    let mut types = Types::new(&items);
+    let crossing = import(parameters, marks).unwrap();
+    emit_foreign_adapter(&crossing, &mut types, 0, is_linux).unwrap().words
+}
+
+#[test]
+fn a_variadic_argument_is_on_the_stack_on_macos() {
+    let words = adapter(&[INT, INT, DOUBLE], &[0, 2, 2], false);
+    assert!(words.contains(&str_uoff(Width::B64, X10, SP, 0)));
+    assert!(words.contains(&str_uoff(Width::B64, X10, SP, 1)));
+    assert!(words != adapter(&[INT, INT, DOUBLE], &[0, 0, 0], false));
+}
+
+#[test]
+fn a_fixed_one_is_not() {
+    let words = adapter(&[INT, INT, DOUBLE], &[0, 0, 0], false);
+    assert!(!words.contains(&str_uoff(Width::B64, X10, SP, 0)));
+}
+
+#[test]
+fn a_variadic_argument_is_like_any_other_on_linux() {
+    assert!(adapter(&[INT, INT, DOUBLE], &[0, 2, 2], true) == adapter(&[INT, INT, DOUBLE], &[0, 0, 0], true));
+    let many = [INT, INT, INT, INT, INT, INT, INT, INT, INT, DOUBLE];
+    assert!(
+        adapter(&many, &[0, 2, 2, 2, 2, 2, 2, 2, 2, 2], true) == adapter(&many, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], true)
+    );
+}
+
+#[test]
+fn a_crossing_with_another_mark_is_none() {
+    assert!(import(&[INT], &[3]).is_some());
+    assert!(import(&[INT], &[4]).is_none());
+}
+
+/// Runs the few instructions that a stack check and `read_variant` are made of, up to the first that is another one
+/// or the end of the code.
+/// `x` holds the registers, and SP is the last. Gives where it stopped.
+fn run(words: &[u32], x: &mut [u64; 32]) -> usize {
+    let mut pc = 0;
+    let (mut left, mut right) = (0u64, 0u64);
+    while pc < words.len() {
+        let word = words[pc];
+        let (d, n, m) = ((word & 31) as usize, (word >> 5 & 31) as usize, (word >> 16 & 31) as usize);
+        let (wide, at) = ((word >> 5 & 0xffff) as u64, (word >> 21 & 3) * 16);
+        let twelve = (word >> 10 & 0xfff) as u64;
+        pc += 1;
+        if word & 0xff80_0000 == movz(0, 0, 0) {
+            x[d] = wide << at;
+        } else if word & 0xff80_0000 == movk(0, 0, 0) {
+            x[d] = x[d] & !(0xffff << at) | wide << at;
+        } else if word & 0xff80_0000 == sub_imm(0, 0, 0) {
+            x[d] = x[n].wrapping_sub(twelve << ((word >> 22 & 1) * 12));
+        } else if word & 0xffe0_fc00 == sub_sp_reg(0, 0, 0) {
+            x[d] = x[n].wrapping_sub(x[m]);
+        } else if word & 0xffe0_fc1f == cmp_reg(0, 0) {
+            (left, right) = (x[n], x[m]);
+        } else if word & 0xff00_0000 == b_cond(Cond::Eq, 0) {
+            let is_taken = match word & 15 {
+                1 => left != right,
+                2 => left >= right,
+                10 => left.cast_signed() >= right.cast_signed(),
+                _ => panic!("another condition"),
+            };
+            if is_taken {
+                pc += (word >> 5 & 0x3ffff) as usize - 1;
+            }
+        } else if word & 0xfc00_0000 == b_rel(0) {
+            pc += (word & 0x1ff_ffff) as usize - 1;
+        } else {
+            return pc - 1;
+        }
+    }
+    pc
+}
+
+/// Whether the function goes on past its stack check. If not, it goes to `RT_OVERFLOW`.
+fn enters(code: &CodeBuf, sp: u64, limit: u64) -> bool {
+    let mut x = [0; 32];
+    x[SP as usize] = sp;
+    x[LIMIT_REG as usize] = limit;
+    let at = run(&code.words, &mut x);
+    if code.words[at] == stp_pre(FP, LR, SP, -2) {
+        return true;
+    }
+    assert_eq!(code.words[at], add_reg(X16, BASE_REG, X16));
+    false
+}
+
+/// A function with `count` arrays of `size` bytes, as variables or in storage inside one another.
+fn with_arrays(size: u64, count: usize, is_in_storage: bool, optimizes: bool) -> CodeBuf {
+    let array = Ty::Term(0);
+    let mut variables = vec![Ty::NonNull];
+    let mut body = BodyBuf::new();
+    for _ in 0..count {
+        if is_in_storage {
+            let mut outer = BodyBuf::new();
+            outer.push_storage(0, array, &mut body);
+            body = outer;
+        } else {
+            variables.push(array);
+        }
+    }
+    compiled(&[Term::FixedArray(Ty::Int(IntTy::U8), size)], &variables, &body, optimizes).unwrap()
+}
+
+#[test]
+fn a_frame_may_end_at_the_limit_and_no_lower() {
+    for size in [8, 4000, 5000, 1 << 20, (1 << 24) + 8, 5 << 30, 1 << 40] {
+        for (is_in_storage, optimizes) in [(false, false), (false, true), (true, false), (true, true)] {
+            let code = with_arrays(size, 1, is_in_storage, optimizes);
+            assert!(code.frame >= size);
+            for limit in [0, 1 << 20, 0x1_6d00_0000] {
+                // The two registers that the function saves first are above its frame.
+                let least = limit + code.frame + 16;
+                assert!(enters(&code, least, limit));
+                assert!(!enters(&code, least - 16, limit));
+                assert!(!enters(&code, limit, limit));
+            }
+        }
+    }
+}
+
+/// SP is one of a main thread on macOS, and the highest with 47, 48 and 52 bits of address.
+#[test]
+fn a_frame_that_is_larger_than_the_stack_does_not_fit() {
+    let sizes = [
+        9_000_000_000, 1 << 47, 1 << 52, (1 << 56) - 4096, 1 << 56, (1 << 57) - 6000, 3 << 61, (1 << 62) - 200, 1 << 62,
+        MAX_TYPE_BYTES - 4095, MAX_TYPE_BYTES,
+    ];
+    for size in sizes {
+        for count in 1..6 {
+            for (is_in_storage, optimizes) in [(false, false), (false, true), (true, false), (true, true)] {
+                let code = with_arrays(size, count, is_in_storage, optimizes);
+                for sp in [0x1_6f00_0000, (1 << 47) - 16, (1 << 48) - 16, (1 << 52) - 16] {
+                    assert!(!enters(&code, sp, sp - (30 << 20)));
+                    // On Linux the limit is 0 if the budget is more than SP.
+                    assert!(enters(&code, sp, 0) == (size as u128 * count as u128 + 200 < sp as u128));
+                }
+            }
+        }
+    }
+}
+
+const VARIANTS: u32 = (1 << 16) + 2;
+
+/// The index that is read of the variant with this tag, where variant `i` has the tag `i + 5`.
+fn index_read(untagged: Option<u32>, tag: u64) -> u64 {
+    let mut tags = Vec::new();
+    for i in 0..VARIANTS {
+        tags.push(if untagged == Some(i) { None } else { Some(i as u64 + 5) });
+    }
+    let mut code = CodeBuf::new();
+    read_variant(&mut code, X10, 0, 4, untagged, &tags);
+    code.resolve_labels();
+    assert!(code.failure().is_none());
+
+    // The first instruction loads the tag.
+    let mut x = [0; 32];
+    x[X9 as usize] = tag;
+    let after_load = &code.words[1..];
+    assert_eq!(run(after_load, &mut x), after_load.len());
+    x[X0 as usize]
+}
+
+#[test]
+fn an_enum_may_have_more_than_65536_variants() {
+    for index in [0, 1, 65534, 65535, 65536, 65537] {
+        assert_eq!(index_read(None, index + 5), index);
+        assert_eq!(index_read(Some(2), index + 5), index);
+    }
+}
+
+#[test]
+fn so_may_the_one_with_no_tag_come_after_them() {
+    for index in [1, 65535, 65536, 65537] {
+        assert_eq!(index_read(Some(index), 3), index as u64);
+        assert_eq!(index_read(Some(index), 5), 0);
+
+        // There is nothing to read if no other variant has a value.
+        let mut code = CodeBuf::new();
+        read_variant(&mut code, X10, 0, 0, Some(index), &[]);
+        let mut x = [0; 32];
+        assert_eq!(run(&code.words, &mut x), code.words.len());
+        assert_eq!(x[X0 as usize], index as u64);
+    }
+}
+
+fn homes_of(sizes: &[(u64, u64)]) -> Vec<Home> {
+    sizes.iter().map(|&(size, align)| Home { depth: 0, size, align, ty: Concrete::scalar(Ty::Usize), is_word: true }).collect()
+}
+
+/// Homes of these sizes and alignments, laid out below 64 as `-O3` does, and the depth where they end.
+fn placed(sizes: &[(u64, u64)]) -> (Vec<Home>, u64) {
+    let mut homes = homes_of(sizes);
+    let end = place_homes(&mut homes, true, 64);
+    (homes, end)
+}
+
+const MIXED: [(u64, u64); 12] = [
+    (1, 8), (8, 8), (16, 16), (0, 8), (4, 8), (24, 8), (2, 8), (100, 8), (12, 8), (1, 8), (16, 16), (8, 8),
+];
+
+#[test]
+fn homes_do_not_overlap_and_keep_their_alignment() {
+    let (homes, end) = placed(&MIXED);
+    for (i, a) in homes.iter().enumerate() {
+        // A home goes from its depth up, and `promote` counts on at least eight bytes of its own.
+        assert!(a.depth % a.align == 0);
+        assert!(a.depth >= 64 + a.size.max(8));
+        assert!(a.depth <= end);
+        for b in &homes[i + 1..] {
+            assert!(a.depth >= b.depth + a.size.max(8) || b.depth >= a.depth + b.size.max(8));
+        }
+    }
+}
+
+#[test]
+fn a_narrow_home_lies_nearest_sp_whatever_comes_after_it() {
+    let mut sizes = vec![(1, 8), (4, 8), (16, 8), (2, 8)];
+    for _ in 0..600 {
+        sizes.push((8, 8));
+    }
+    let (homes, end) = placed(&sizes);
+    assert!(homes[0].depth == end);
+    assert!(homes[0].depth > homes[3].depth);
+    assert!(homes[3].depth > homes[1].depth);
+    assert!(homes[1].depth > homes[2].depth);
+    // The one of 16 bytes may hold a tag, so it lies below every whole word.
+    assert!(homes[2].depth == 64 + 600 * 8 + 16);
+}
+
+#[test]
+fn without_ranks_the_homes_lie_as_they_did_before() {
+    let mut homes = homes_of(&MIXED);
+    let end = place_homes(&mut homes, false, 64);
+    // The layout of every level but `-O3`, written out: each home below the one declared before it.
+    let mut depth = 64;
+    for home in &homes {
+        depth += home.size.max(8);
+        depth += (home.align - depth % home.align) % home.align;
+        assert!(home.depth == depth);
+    }
+    assert!(end == depth);
+}
+
+#[test]
+fn no_homes_end_where_they_start() {
+    assert!(placed(&[]).1 == 64);
+    assert!(place_homes(&mut [], false, 64) == 64);
+}
+
+/// Types of 1, 24 and 16 bytes, where `Term(0)` is `[u64; 3]`. The last is aligned to 16 bytes and the others to 8, so
+/// the order of such homes decides how many bytes they take.
+const MIXED_TYPES: [Ty; 3] = [Ty::Bool, Ty::Term(0), Ty::Int(IntTy::U128)];
+
+/// `count` calls. Each takes three locals of the types above, the first of them `first`, and gives a new `bool`.
+fn calls_with_mixed(first: Local, count: u32) -> BodyBuf {
+    let mut body = BodyBuf::new();
+    for i in 0..count {
+        let flag = first + 3 * i;
+        let arguments = [Operand::Copy(flag), Operand::Copy(flag + 1), Operand::Copy(flag + 2)];
+        let callee = FunctionRef::Function(ItemId::root("callee"), List::empty());
+        body.push(&Statement::Call(flag, callee, List::new(&arguments)));
+    }
+    body
+}
+
+/// Where the code finds what it passes in register `to`, call by call, as bytes below FP: it loads a `bool`, and passes
+/// the address of anything larger.
+fn depths_passed(code: &CodeBuf, to: u32) -> Vec<u64> {
+    let mut depths = Vec::new();
+    for &word in &code.words {
+        for depth in 1u32..4096 {
+            let below = depth as u64;
+            let is_near = below <= 256 && word == ldur(Width::B8, to, FP, -(depth as i64));
+            let is_above_sp = below <= code.frame && word == ldr_uoff(Width::B8, to, SP, (code.frame - below) as u32);
+            // A `bool` that neither reaches has its address in X15.
+            let is_far = to == X0 && word == sub_imm(X15, FP, depth);
+            if is_near || is_above_sp || is_far || word == sub_imm(to, FP, depth) {
+                depths.push(below);
+            }
+        }
+    }
+    depths
+}
+
+/// The depth and the size of each home that `calls_with_mixed` passes.
+fn mixed_homes(code: &CodeBuf, count: u32) -> Vec<(u64, u64)> {
+    let mut homes = Vec::new();
+    for (to, size) in [(X0, 1), (X1, 24), (X2, 16)] {
+        let depths = depths_passed(code, to);
+        assert_eq!(depths.len(), count as usize);
+        for depth in depths {
+            homes.push((depth, size));
+        }
+    }
+    homes
+}
+
+fn with_mixed_locals(count: u32, optimizes: bool) -> CodeBuf {
+    let mut variables = Vec::new();
+    for _ in 0..count {
+        variables.extend_from_slice(&MIXED_TYPES);
+    }
+    let words = [Term::FixedArray(Ty::Int(IntTy::U64), 3)];
+    compiled(&words, &variables, &calls_with_mixed(0, count), optimizes).unwrap()
+}
+
+/// By rank these three take 56 bytes, and as they are declared 48. The frame has 64 bytes above them, and below them a
+/// slot of 16.
+#[test]
+fn a_frame_is_measured_in_the_order_that_its_homes_have() {
+    let declared = with_mixed_locals(1, false);
+    assert_eq!(mixed_homes(&declared, 1), vec![(64 + 8, 1), (64 + 32, 24), (64 + 48, 16)]);
+    assert_eq!(declared.frame, 64 + 48 + 16);
+
+    let ranked = with_mixed_locals(1, true);
+    assert_eq!(mixed_homes(&ranked, 1), vec![(64 + 56, 1), (64 + 24, 24), (64 + 48, 16)]);
+    assert_eq!(ranked.frame, 64 + 56 + 8 + 16);
+}
+
+/// With more of them, the two orders differ by more than the slot of 16 bytes.
+#[test]
+fn every_home_lies_in_the_frame_and_in_no_other() {
+    for count in 1..9 {
+        for optimizes in [false, true] {
+            let code = with_mixed_locals(count, optimizes);
+            let homes = mixed_homes(&code, count);
+            for (i, &(depth, size)) in homes.iter().enumerate() {
+                assert!(depth >= 64 + size.max(8));
+                assert!(depth + 16 <= code.frame);
+                assert!(depth % if size == 16 { 16 } else { 8 } == 0);
+                for &(other, bytes) in &homes[i + 1..] {
+                    assert!(depth >= other + size.max(8) || other >= depth + bytes.max(8));
+                }
+            }
+        }
+    }
+}
+
+/// An opening of a table, with three locals of its own, inside a storage of this type and another such opening.
+/// `Term(1)` is a vector of 32 bytes, which is aligned to 32.
+fn with_openings(storage: Ty, optimizes: bool) -> Result<CodeBuf, String> {
+    let id = ItemId::root("Opened");
+    let mut interner = Interner::new();
+    interner.witnesses.insert(id.to_bits(), vec![Concrete::scalar(Ty::Usize), Concrete::scalar(Ty::Bool)]);
+    let table = Operand::Copy(0);
+    let mut stored = BodyBuf::new();
+    stored.push_witness(table, id, &List::empty(), &List::new(&MIXED_TYPES), &mut calls_with_mixed(4, 1));
+    let mut opened = BodyBuf::new();
+    opened.push_storage(0, storage, &mut stored);
+    let mut body = BodyBuf::new();
+    body.push_witness(table, id, &List::empty(), &List::new(&MIXED_TYPES), &mut opened);
+    let terms = [Term::FixedArray(Ty::Int(IntTy::U64), 3), Term::FixedSimd(Ty::Int(IntTy::U8), 32)];
+    compiled_with(&mut interner, &terms, &[Ty::NonNull], &body, optimizes)
+}
+
+/// The locals of an opening keep the order of their declarations at every level, and the emitter refuses a function
+/// that puts them deeper than was measured. The slot of 16 bytes ends at 96, and the outer locals at 144.
+#[test]
+fn a_frame_has_room_for_the_locals_of_openings() {
+    let storages = [(Ty::Int(IntTy::U64), 152), (Ty::Int(IntTy::U128), 160), (Ty::Term(1), 144 + 32 + 32)];
+    for (storage, start) in storages {
+        let end = if start == 152 { 208 } else { start + 48 };
+        for optimizes in [false, true] {
+            let code = with_openings(storage, optimizes).unwrap();
+            assert_eq!(code.frame, end);
+            // Each of the two witnesses of the outer table has code for the two of the inner one.
+            for (home, (depth, size)) in mixed_homes(&code, 4).into_iter().enumerate() {
+                assert_eq!((depth, size), [(start + 8, 1), (start + 32, 24), (end, 16)][home / 4]);
+            }
+        }
+    }
+}
+
+/// The homes of two types of 2^63 - 1 bytes, with what lies above them, end more than 2^64 bytes below FP. The function
+/// has no frame then, only a jump to `RT_OVERFLOW`.
+#[test]
+fn homes_of_more_than_64_bits_together_get_no_frame() {
+    for count in 1..6 {
+        for optimizes in [false, true] {
+            assert_eq!(with_arrays(MAX_TYPE_BYTES, count, false, optimizes).frame, 0);
+        }
+    }
 }

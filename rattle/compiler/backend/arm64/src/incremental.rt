@@ -1512,6 +1512,8 @@ impl Arm64Incremental {
                             &self.foreign_adapter_ids,
                             armv80_atomics,
                             short_branches,
+                            // `-O3` takes neither `--incremental` nor `--watch`.
+                            false,
                         )?;
                         witnesses = std::mem::take(&mut tmp.witnesses);
                         let mut counts: Vec<(u64, usize)> = Vec::new();
@@ -2249,7 +2251,7 @@ impl Arm64Incremental {
                             match fix.kind {
                                 FixupKind::Branch { link } => {
                                     let pc = layout.text_start.wrapping_add(patch_off as u64);
-                                    let delta = target_off.wrapping_sub(pc) as i64;
+                                    let delta = target_off.wrapping_sub(pc).cast_signed();
                                     if delta < -0x0800_0000
                                         || delta >= 0x0800_0000
                                         || (delta & 3) != 0

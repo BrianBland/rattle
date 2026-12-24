@@ -64,6 +64,58 @@ pub(crate) fn atomic_width(bytes: u64) -> Result<Width, Stop> {
     Ok(Width::from_bytes(bytes))
 }
 
+/// Puts in X0 the index of the variant whose tag is at `[base + at]`, or that of the `untagged` one if no variant has
+/// that tag. `tags` holds the tag of each variant, and nothing if there is no tag to read. It uses X9, X11 and X15.
+/// An enum can have more than 2^16 variants, so an index doesn't always fit in one `movz`.
+#[partial]
+pub(crate) fn read_variant(
+    b: &mut CodeBuf,
+    base: u32,
+    at: i64,
+    size: u64,
+    untagged: Option<u32>,
+    tags: &[Option<u64>],
+) {
+    if tags.is_empty() {
+        b.load_imm(X0, untagged.unwrap_or(0) as u64);
+        return;
+    }
+    b.load_at(Width::from_bytes(size), X9, base, at);
+
+    // Fast path: identity mapping tag_of_variant(v) == Some(v) for all v
+    let mut is_identity = untagged.is_none();
+    let mut vi: usize = 0;
+    while vi < tags.len() {
+        if tags.get(vi).copied().flatten() != Some(vi as u64) {
+            is_identity = false;
+            break;
+        }
+        vi = vi.wrapping_add(1);
+    }
+    if is_identity {
+        b.emit(mov_reg(X0, X9));
+        return;
+    }
+
+    // General niche / explicit discriminant mapping
+    let done = b.new_label();
+    b.load_imm(X0, untagged.unwrap_or(0) as u64);
+    vi = 0;
+    while vi < tags.len() {
+        if let Some(Some(tv)) = tags.get(vi).copied() {
+            let next = b.new_label();
+            b.load_imm(X11, tv);
+            b.emit(cmp_reg(X9, X11));
+            b.b_cond(Cond::Ne, next);
+            b.load_imm(X0, vi as u64);
+            b.b(done);
+            b.bind(next);
+        }
+        vi = vi.wrapping_add(1);
+    }
+    b.bind(done);
+}
+
 /// The environment in a `WithWitness` body: what `env` has, the witness, then the terms.
 #[partial]
 fn open_environment(
@@ -97,7 +149,7 @@ fn add_homes(
         let l = types.layout(c).map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let size = l.size();
         let align = l.align().max(8).min(16);
-        let depth = align_up(cursor.wrapping_add(size.max(8)), align);
+        let depth = slot_below(*cursor, size, align);
         *cursor = depth;
         homes.push(Home { depth, size, align, ty: c, is_word: is_word_type(types, c) });
     }
@@ -106,30 +158,97 @@ fn add_homes(
 
 /// Stack slot info for a local variable or parameter.
 #[derive(Clone, Copy)]
-struct Home {
+pub(crate) struct Home {
     /// Positive byte distance below FP (`[FP - depth]`).
-    depth: u64,
-    size: u64,
-    align: u64,
-    ty: Concrete,
-    is_word: bool,
+    pub(crate) depth: u64,
+    pub(crate) size: u64,
+    pub(crate) align: u64,
+    pub(crate) ty: Concrete,
+    pub(crate) is_word: bool,
+}
+
+/// How near SP a home goes in optimized code: the higher the rank, the nearer. A load or store reaches a home
+/// directly only up to 4,095 times its width above SP: 4,095 bytes for one byte, 32,760 for eight. Farther out it
+/// takes the home's address first, and `promote` then leaves that home in memory.
+fn rank_of(size: u64) -> u32 {
+    match size {
+        1 => 4,
+        2 => 3,
+        4 => 2,
+        // A whole word reaches far, and `promote` never takes a home of more than 64 bytes.
+        0 | 8 => 0,
+        _ if size > 64 => 0,
+        // An array, tuple, struct or enum. It can have narrow parts, such as a tag.
+        _ => 1,
+    }
+}
+
+/// Gives each home its depth below `start`, and returns the greatest. With `by_rank`, the homes of a lower rank come
+/// first, nearest FP. Within a rank, and without `by_rank`, they keep the order of their declarations.
+pub(crate) fn place_homes(homes: &mut [Home], by_rank: bool, start: u64) -> u64 {
+    let mut cursor = start;
+    for rank in 0u32..5 {
+        for home in homes.iter_mut() {
+            let of_home = if by_rank { rank_of(home.size) } else { 0 };
+            if of_home == rank {
+                cursor = slot_below(cursor, home.size, home.align);
+                home.depth = cursor;
+            }
+        }
+    }
+    cursor
+}
+
+/// The low 64 bits. An `as` alone must fit.
+fn low_half(bits: u128) -> u64 {
+    (bits & 0xFFFF_FFFF_FFFF_FFFF) as u64
 }
 
 fn neg_off(d: u64) -> i64 {
     0i64.wrapping_sub(d as i64)
 }
 
+/// Stops at `u64::MAX`, as all that adds up a frame does: a frame of a few types can pass 2^64 bytes, and
+/// `function_code` has to see that it is large.
 fn align_up(v: u64, align: u64) -> u64 {
     let a = align.max(1);
     let rem = v.checked_rem(a).unwrap_or(0);
     if rem == 0 {
         v
     } else {
-        v.wrapping_add(a.wrapping_sub(rem))
+        v.saturating_add(a.wrapping_sub(rem))
     }
 }
 
-/// Measure peak `WithStorage` stack usage and maximum outgoing call stack args in a MIR body.
+/// The depth of a slot of `size` bytes below `depth`. `measure_body` and the emitter both ask here, since a slot
+/// that one of them puts deeper than the other is outside the frame.
+fn slot_below(depth: u64, size: u64, align: u64) -> u64 {
+    align_up(depth.saturating_add(size.max(8)), align)
+}
+
+/// The depth of a `WithStorage` below `depth`. A frame is only 16-aligned, so more than that takes `align` more
+/// bytes, among which `make_storage` finds an aligned address.
+fn storage_below(depth: u64, size: u64, align: u64) -> u64 {
+    let next = slot_below(depth, size, align.min(16));
+    if align > 16 { next.saturating_add(align) } else { next }
+}
+
+/// The depth of the slot that a call makes below `depth` for an argument, if it is a constant that is passed by its
+/// address. Any other argument has a home or is a word.
+fn argument_below(types: &mut Types<'_>, env: &Environment, argument: Operand, depth: u64) -> Option<u64> {
+    let (Operand::Constant(ty, _) | Operand::WideConstant(ty, _)) = argument else {
+        return None;
+    };
+    let c = env.resolve(ty).ok()?;
+    if is_word_type(types, c) {
+        return None;
+    }
+    let size = types.layout(c).map(|l| l.size()).unwrap_or(16);
+    Some(slot_below(depth, size, 16))
+}
+
+/// Measure peak stack usage of `WithStorage`s and of calls' constants, and maximum outgoing call stack args in a
+/// MIR body.
 #[partial]
 fn measure_body(
     types: &mut Types<'_>,
@@ -147,12 +266,7 @@ fn measure_body(
                     Some(l) => (l.size(), l.align().max(8)),
                     None => (8, 8),
                 };
-                let next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
-                let next_depth = if al > 16 {
-                    next_depth.wrapping_add(al)
-                } else {
-                    next_depth
-                };
+                let next_depth = storage_below(cur_depth, sz, al);
                 if next_depth > *max_depth {
                     *max_depth = next_depth;
                 }
@@ -167,20 +281,14 @@ fn measure_body(
                     }
                 }
                 // Reserve room for any non-word constant arguments passed by address
-                let mut const_room: u64 = 0;
+                let mut depth = cur_depth;
                 for arg in args.clone() {
-                    if let Operand::Constant(ty, _) | Operand::WideConstant(ty, _) = arg {
-                        if let Ok(c) = env.resolve(ty) {
-                            if !is_word_type(types, c) {
-                                let sz = types.layout(c).map(|l| l.size()).unwrap_or(16);
-                                const_room = const_room.wrapping_add(align_up(sz.max(8), 16));
-                            }
-                        }
+                    if let Some(slot) = argument_below(types, env, arg, depth) {
+                        depth = slot;
                     }
                 }
-                let need = cur_depth.wrapping_add(const_room);
-                if need > *max_depth {
-                    *max_depth = need;
+                if depth > *max_depth {
+                    *max_depth = depth;
                 }
             }
             Statement::Cond(_, t, f) => {
@@ -354,6 +462,15 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         Ok(())
     }
 
+    /// Fails unless the frame has room for the slots down to `depth` and, at its other end, for `outgoing` bytes of
+    /// a call's arguments. Otherwise each would overwrite the other: `measure_body` has missed something.
+    fn within_frame(&self, depth: u64, outgoing: u64) -> Result<(), Stop> {
+        if depth.saturating_add(outgoing) > self.b.frame {
+            return Err(unsupported("arm64: a function uses more of its frame than was measured"));
+        }
+        Ok(())
+    }
+
     fn home(&self, local: Local) -> Home {
         self.homes
             .get(local as usize)
@@ -403,7 +520,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 self.b.load_imm(rd, bits);
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(rd, bits as u64);
+                self.b.load_imm(rd, low_half(bits));
             }
         }
     }
@@ -422,7 +539,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 self.b.emit(movz(hi, 0, 0));
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(lo, bits as u64);
+                self.b.load_imm(lo, low_half(bits));
                 self.b.load_imm(hi, (bits >> 64) as u64);
             }
         }
@@ -490,7 +607,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
             }
             Operand::WideConstant(_, bits) => {
-                self.b.load_imm(X9, bits as u64);
+                self.b.load_imm(X9, low_half(bits));
                 self.b.store_at(Width::B64, X9, dst_reg, dst_off);
                 self.b.load_imm(X9, (bits >> 64) as u64);
                 self.b.store_at(Width::B64, X9, dst_reg, dst_off.wrapping_add(8));
@@ -592,48 +709,8 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             (vc, t.offset(), t.size(), shape.untagged(), ts)
         };
 
-        if vcount <= 1 || tag_sz == 0 {
-            self.b.emit(movz(X0, untagged.unwrap_or(0), 0));
-            return Ok(());
-        }
-
-        // Load raw tag bytes into X9
-        let w = Width::from_bytes(tag_sz);
-        self.b
-            .load_at(w, X9, base, base_off.wrapping_add(tag_off as i64));
-
-        // Fast path: identity mapping tag_of_variant(v) == Some(v) for all v
-        let mut is_identity = untagged.is_none();
-        let mut vi: usize = 0;
-        while vi < tags.len() {
-            if tags.get(vi).copied().flatten() != Some(vi as u64) {
-                is_identity = false;
-                break;
-            }
-            vi = vi.wrapping_add(1);
-        }
-        if is_identity {
-            self.b.emit(mov_reg(X0, X9));
-            return Ok(());
-        }
-
-        // General niche / explicit discriminant mapping
-        let done = self.b.new_label();
-        self.b.emit(movz(X0, untagged.unwrap_or(0), 0));
-        vi = 0;
-        while vi < tags.len() {
-            if let Some(Some(tv)) = tags.get(vi).copied() {
-                let next = self.b.new_label();
-                self.b.load_imm(X11, tv);
-                self.b.emit(cmp_reg(X9, X11));
-                self.b.b_cond(Cond::Ne, next);
-                self.b.emit(movz(X0, vi as u32, 0));
-                self.b.b(done);
-                self.b.bind(next);
-            }
-            vi = vi.wrapping_add(1);
-        }
-        self.b.bind(done);
+        let tags = if vcount <= 1 || tag_sz == 0 { Vec::new() } else { tags };
+        read_variant(&mut self.b, base, base_off.wrapping_add(tag_off as i64), tag_sz, untagged, &tags);
         Ok(())
     }
 
@@ -2474,6 +2551,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 Ok(env) => {
                     match add_homes(self.types, &env, variables, &mut self.homes, &mut depth) {
                         Ok(()) => {
+                            self.within_frame(depth, 0)?;
                             let outer = std::mem::replace(&mut self.env, env);
                             let outcome = self.emit_body(inner, depth);
                             self.env = outer;
@@ -2501,9 +2579,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             .layout(c)
             .map_err(|error| stopped(error, "arm64: storage layout failed"))?;
         let (sz, al) = (l.size(), l.align().max(8));
-        let mut next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
+        let next_depth = storage_below(cur_depth, sz, al);
+        self.within_frame(next_depth, 0)?;
         if al > 16 {
-            next_depth = next_depth.wrapping_add(al);
             self.b.sub_const(X9, FP, next_depth);
             self.b.load_imm(X10, al.wrapping_sub(1));
             self.b.emit(add_reg(X9, X9, X10));
@@ -2590,7 +2668,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 for key in arm.keys.clone() {
                     if is_128 {
                         let skip = self.b.new_label();
-                        self.b.load_imm(X9, key as u64);
+                        self.b.load_imm(X9, low_half(key));
                         self.b.emit(cmp_reg(X0, X9));
                         self.b.b_cond(Cond::Ne, skip);
                         self.b.load_imm(X9, (key >> 64) as u64);
@@ -2598,7 +2676,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         self.b.b_cond(Cond::Eq, albl);
                         self.b.bind(skip);
                     } else {
-                        self.b.load_imm(X9, key as u64);
+                        self.b.load_imm(X9, low_half(key));
                         self.b.emit(cmp_reg(X0, X9));
                         self.b.b_cond(Cond::Eq, albl);
                     }
@@ -2706,19 +2784,16 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let mut ai: usize = 0;
                     while ai < arg_ops.len() {
                         let op = *arg_ops.get(ai).unwrap_or(&Operand::Copy(0));
-                        let mut slot = None;
-                        if matches!(op, Operand::Constant(..) | Operand::WideConstant(..)) {
-                            let ty = self.operand_ty(op)?;
-                            if !is_word_type(self.types, ty) {
-                                let sz = self.types.layout(ty).map(|l| l.size()).unwrap_or(16);
-                                tmp_depth = align_up(tmp_depth.wrapping_add(sz.max(8)), 16);
-                                self.write_operand_to(op, FP, neg_off(tmp_depth))?;
-                                slot = Some(tmp_depth);
-                            }
+                        let slot = argument_below(self.types, &self.env, op, tmp_depth);
+                        if let Some(depth) = slot {
+                            tmp_depth = depth;
+                            self.write_operand_to(op, FP, neg_off(depth))?;
                         }
                         const_depths.push(slot);
                         ai = ai.wrapping_add(1);
                     }
+                    let on_stack = (arg_ops.len() as u64).saturating_sub(6);
+                    self.within_frame(tmp_depth, on_stack.wrapping_mul(8))?;
 
                     // Dynamic calls need X16 before argument setup. Direct calls need no scratch.
                     let direct = self.resolve_callee(&fref)?;
@@ -2916,6 +2991,7 @@ pub fn compile_function(
     foreign_adapters: &HashSet<u64>,
     armv80_atomics: bool,
     short_branches: bool,
+    optimizes: bool,
 ) -> Result<CodeBuf, String> {
     interner.opened.clear();
     let mut b = CodeBuf::new();
@@ -2941,6 +3017,7 @@ pub fn compile_function(
         foreign_adapters,
         armv80_atomics,
         short_branches,
+        optimizes,
     );
     match outcome {
         Ok(code) => Ok(code),
@@ -2967,6 +3044,7 @@ fn function_code(
     foreign_adapters: &HashSet<u64>,
     armv80_atomics: bool,
     short_branches: bool,
+    optimizes: bool,
 ) -> Result<CodeBuf, Stop> {
     let env = types
         .instantiate(&func.generics, generic_args)
@@ -2980,8 +3058,6 @@ fn function_code(
     let result_size = result_layout.size();
     let result_is_word = is_word_type(types, result_ty);
 
-    // Homes go below FP, after the 64 bytes that hold the result's address and, for `promote`, X19 to X25.
-    let mut cursor: u64 = 64;
     let mut homes: Vec<Home> = Vec::new();
     let param_count = func.parameters.len();
     for pty in func.parameters.clone() {
@@ -2993,9 +3069,8 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: param layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
         homes.push(Home {
-            depth: cursor,
+            depth: 0,
             size: sz,
             align: al,
             ty: c,
@@ -3011,9 +3086,8 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
         homes.push(Home {
-            depth: cursor,
+            depth: 0,
             size: sz,
             align: al,
             ty: c,
@@ -3021,14 +3095,22 @@ fn function_code(
         });
     }
 
+    // Homes go below FP, after the 64 bytes that hold the result's address and, for `promote`, X19 to X25. Their
+    // depths are set here, in one place.
+    let mut cursor = place_homes(&mut homes, optimizes, 64);
+
     // Reserve 16-byte scratch slot right after homes
-    cursor = align_up(cursor.wrapping_add(16), 16);
+    cursor = slot_below(cursor, 16, 16);
     let scratch_depth = cursor;
     let mut max_depth = cursor;
     let mut max_call_extra: u64 = 0;
     measure_body(types, &env, interner, &func.body, cursor, &mut max_depth, &mut max_call_extra);
 
-    let frame_total = align_up(max_depth.wrapping_add(max_call_extra.wrapping_mul(8)), 16);
+    let frame_total = align_up(max_depth.saturating_add(max_call_extra.saturating_mul(8)), 16);
+    if frame_total >= MAX_FRAME {
+        // No stack has room for this, so the function ends the program as it starts.
+        return Err(Stop::NoRoom);
+    }
 
     let mut ctx = FnCtx {
         types,
@@ -3048,12 +3130,7 @@ fn function_code(
 
     // ---- Prologue: stack limit check, frame setup, then arguments directly to homes.
     ctx.b.short_branches = short_branches;
-    let ok_stack = ctx.b.new_label();
-    ctx.b.sub_const(X9, SP, frame_total.wrapping_add(16));
-    ctx.b.emit(cmp_reg(X9, LIMIT_REG));
-    ctx.b.b_cond(Cond::Hs, ok_stack);
-    ctx.b.jump_item(rt_key(RT_OVERFLOW));
-    ctx.b.bind(ok_stack);
+    ctx.b.check_stack(frame_total.wrapping_add(16));
 
     ctx.b.emit(stp_pre(FP, LR, SP, -2));
     ctx.b.emit(mov_sp(FP, SP));

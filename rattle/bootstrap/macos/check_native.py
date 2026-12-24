@@ -2,6 +2,7 @@
 """Run ARM64 engine regressions through the installed Rattle driver, without a network."""
 from pathlib import Path
 import argparse
+import signal
 import subprocess as sp
 import tempfile
 
@@ -217,6 +218,30 @@ def check_callbacks(compiler, folder, args):
     print(f'callbacks {args[0]} OK', flush=True)
 
 
+def check_variadic(compiler, folder, args):
+    """What C reads for `...`: the calls that every target makes, and then Apple's rules, with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    common = TESTS.parents[2] / 'tests/ffi/variadic'
+    for name, test, expected, stdout in (('calls', common, 0, (common / 'expected.txt').read_bytes()),
+                                         ('stack', TESTS / 'variadic', 42, b'')):
+        # An `--image` stands in for the C library too, so it passes on what that has.
+        readers = folder / f'lib{name}.dylib'
+        sp.run(['cc', '-O1', '-dynamiclib', '-Wl,-reexport-lSystem', '-install_name', readers, '-o', readers,
+                test / 'readers.c'], check=True, timeout=60)
+        binary = folder / f'variadic_{name}'
+        sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, '--image', readers,
+                '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+                *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+                f'app={test}/src/main.rt,core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+        run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
+        if (run.returncode, run.stdout) != (expected, stdout):
+            raise SystemExit(f'variadic {name} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+        print(f'variadic {name} {args[0]} OK', flush=True)
+
+
 def check_casts(compiler, folder, args):
     """Casts to and from 128 bits, in both dialects, with the real library."""
     lib = TESTS.parents[2] / 'library'
@@ -233,6 +258,58 @@ def check_casts(compiler, folder, args):
         if run.returncode != 55:
             raise SystemExit(f'casts {source} {args}: section {run.returncode - 1} differs from rustc, {run.stderr!r}')
         print(f'casts {source} {args[0]} OK', flush=True)
+
+
+def build_with_library(compiler, folder, args, name, *options):
+    """Builds the program in the folder `name` with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / name
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, *options,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{crate}={lib}/{crate}/src/lib.rt{uses}' for crate, uses in crates.items()),
+            f'app={TESTS}/{name}/src/main.rt,core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
+    return binary
+
+
+def check_constant_arguments(compiler, folder, args):
+    """Constants of 16 bytes in calls of up to eleven arguments."""
+    binary = build_with_library(compiler, folder, args, 'constant_arguments')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'constant_arguments {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'constant_arguments {args[0]} OK', flush=True)
+
+
+def check_large_frames(compiler, folder, args):
+    """A function whose frame doesn't fit in the stack ends the program as a stack overflow, on any thread."""
+    binary = build_with_library(compiler, folder, args, 'large_frames')
+    for thread in ([], ['thread']):
+        for frame in range(12):
+            run = sp.run([binary, str(frame), *thread], cwd=folder, capture_output=True, timeout=30)
+            if run.returncode != (42 if frame == 0 else -signal.SIGTRAP):
+                raise SystemExit(f'large_frames {args} {frame} {thread}: exit={run.returncode}, {run.stderr!r}')
+    print(f'large_frames {args[0]} OK', flush=True)
+
+
+def check_mixed_homes(compiler, folder, args):
+    """Locals of 1, 24 and 16 bytes, which `-O3` doesn't lay out in the order of their declarations."""
+    binary = build_with_library(compiler, folder, args, 'mixed_homes')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'mixed_homes {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'mixed_homes {args[0]} OK', flush=True)
+
+
+def check_narrow_homes(compiler, folder, args):
+    """Locals of one to four bytes in large frames, which `-O3` lays out nearest SP."""
+    binary = build_with_library(compiler, folder, args, 'narrow_homes')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 55:
+        raise SystemExit(f'narrow_homes {args}: section {run.returncode - 1} differs from rustc, {run.stderr!r}')
+    print(f'narrow_homes {args[0]} OK', flush=True)
 
 
 def check_debug_info(compiler, folder):
@@ -268,6 +345,12 @@ def main():
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+            check_narrow_homes(compiler, Path(temp), args)
+        for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
+            check_constant_arguments(compiler, Path(temp), args)
+            check_large_frames(compiler, Path(temp), args)
+            check_mixed_homes(compiler, Path(temp), args)
+            check_variadic(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
