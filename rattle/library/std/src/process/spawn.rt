@@ -479,13 +479,14 @@ pub(crate) fn wait_for(pid: i32, options: u32) -> io::Result<Option<i32>> {
     }
 }
 
-/// Ends the child, after writing why to the pipe.
+/// Ends the child, after writing why to the pipe. C's `exit` would write the parent's buffers and run its handlers.
 #[partial]
 #[unconfined]
 fn fail(plan: &Plan, number: isize) -> ! {
     let bytes = (-number as u32).to_le_bytes();
     linux::write(plan.errors, &bytes);
-    linux::exit_group(127)
+    unproved::exit_group_at_once(127);
+    crate::intrinsics::abort()
 }
 
 /// What the child does between the `fork` and the `execve`. It allocates nothing and takes no lock, and it never

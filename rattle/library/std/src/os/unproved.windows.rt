@@ -52,3 +52,11 @@ pub fn set_signal_mask(_how: u32, _set: &[u8; 8], _old: Option<&mut [u8; 8]>) ->
 {
     -38
 }
+
+#[partial]
+#[unconfined]
+pub fn exit_group_at_once(_status: u8) -> isize
+    panics_only_if { ⊥ }
+{
+    -38
+}

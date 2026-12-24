@@ -768,7 +768,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
     }
 
     match name {
-        "exit_group" => {
+        "exit_group" | "exit_group_at_once" => {
             emit_svc(&mut b, SYS_EXIT_GROUP);
             b.emit(brk(0));
         }
