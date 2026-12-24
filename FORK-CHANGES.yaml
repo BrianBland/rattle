@@ -1278,3 +1278,4 @@ files:
   - {"path": "antt/crates/antt-tree/src/bytes.rs", "change": "edited", "why": "A number with more bits than fit is refused, not cut"}
   - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "A number with more bits than fit is refused, not cut"}
   - {"path": "antt/kernels/proved/src/books.rs", "change": "edited", "why": "A rank of more than 128 bits is refused"}
+  - {"path": "rattle/compiler/antt-facade/src/compute.rs", "change": "edited", "why": "Bytes are read from a whole list only"}
