@@ -209,6 +209,21 @@ class WatchTests(Case):
             first.close()
             cargo_rattle.watch_lock(self.ns()).close()  # the lock went with the file; nothing was removed by hand
 
+    def test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told(self):
+        lock, elsewhere = self.folder / "target/watch.lock", self.tmp / "elsewhere"
+        lock.parent.mkdir(exist_ok=True)
+        makers = [lambda: os.symlink(elsewhere, lock)] + ([lambda: os.mkfifo(lock)] if hasattr(os, "mkfifo") else [])
+        for make in makers:
+            try:
+                make()
+            except OSError:
+                self.skipTest("this system does not allow a link here")
+            with _cwd(self.folder), self.assertRaises(SystemExit) as caught:
+                cargo_rattle.watch_lock(self.ns())
+            self.assertIn("watch.lock is ", str(caught.exception))
+            lock.unlink()
+        self.assertFalse(elsewhere.exists())
+
     def test_a_watch_in_another_target_folder_runs_beside_it(self):
         with _cwd(self.folder):
             first = cargo_rattle.watch_lock(self.ns())

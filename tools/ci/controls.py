@@ -766,6 +766,51 @@ CONTROLS = [
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
     ("rattle/bootstrap/steps.sh", "count = split(line, words)", "count = 1; words[1] = line",
      "test_bootstrap_crates", "test_a_small_graph_with_a_cycle_a_named_target_and_shared_crates"),
+    # --- a proof file whose name the compiler can't take, and a word for it with a second equals sign
+    ("stack/cargo-rattle/cargo-rattle", '    if any("=" in part for part in below):', "    if False:",
+     "test_proof_file_names", ("test_the_rule", "test_prove_refuses_it_in_a_library_below_the_program_before_any_step", "test_check_and_watch_refuse_it_and_build_does_not_read_it",
+                               "test_status_counts_no_proof_with_such_a_file", "test_pack_and_the_reading_of_an_archive_refuse_it",
+                               "test_the_index_has_the_same_rule")),
+    ("stack/cargo-rattle/cargo-rattle", '                        refuse_proof_file("the crate `%s`" % crate.name, path.relative_to(crate.folder).as_posix())', "                        pass",
+     "test_proof_file_names", ("test_prove_refuses_it_in_a_library_below_the_program_before_any_step", "test_a_line_end_in_a_name_is_refused_and_shown_in_quotes")),
+    ("stack/cargo-rattle/cargo-rattle", '                        refuse_proof_file("the crate `%s`" % crate.name, rel[1:])', "                        pass",
+     "test_proof_file_names", "test_check_and_watch_refuse_it_and_build_does_not_read_it"),
+    ("stack/cargo-rattle/cargo-rattle", '            if not rel.startswith("src/") and proof_file_problem(rel):', "            if False:",
+     "test_proof_file_names", "test_status_counts_no_proof_with_such_a_file"),
+    ("stack/cargo-rattle/cargo-rattle", '        refuse_proof_file("the package", path.relative_to(folder).as_posix())\n', "",
+     "test_proof_file_names", "test_pack_and_the_reading_of_an_archive_refuse_it"),
+    ("stack/cargo-rattle/cargo-rattle", "        why = proof_file_problem(info.filename[len(top) + 1:])", "        why = None",
+     "test_proof_file_names", "test_pack_and_the_reading_of_an_archive_refuse_it"),
+    ("stack/cargo-rattle/cargo-rattle", "            text = os.path.relpath(os.path.join(base, path), base).replace(os.sep, \"/\")", "            pass",
+     "test_proof_file_names", ("test_a_project_below_a_folder_with_the_sign_is_built_and_proved", "test_the_word_itself")),
+    ("stack/cargo-rattle/cargo-rattle", '    signs = "=" if needs is None else "=,"', '    signs = ","',
+     "test_proof_file_names", ("test_a_project_below_a_folder_with_the_sign_is_built_and_proved", "test_a_path_that_the_compiler_cannot_take_is_told_before_the_first_step", "test_the_word_itself")),
+    ("stack/cargo-rattle/cargo-rattle", "        self.kit.logic_words(False, self.project.folder)  # says so if the kit lies where the compiler can't name it\n", "",
+     "test_proof_file_names", "test_a_path_that_the_compiler_cannot_take_is_told_before_the_first_step"),
+    # --- the index takes a package with a proof file whose name the compiler can't take
+    (".github/scripts/crate_index.py", 'any("=" in part or part[0] in "-@" for part in parts[at + 1:])', "False",
+     "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
+    # --- a recheck takes a result that the kit brings, or a step that checks less
+    ("stack/cargo-rattle/cargo-rattle", "        self.kit.check_replay()\n", "",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    ("stack/cargo-rattle/cargo-rattle", "                    good = made.get(value) == _RECIPE_READS[word]", "                    good = True",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    ("stack/cargo-rattle/cargo-rattle", "                    good = word in _RECIPE_VALUES or word.startswith(\"--max-\")", "                    good = True",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    # --- the lock file of watch: a link is followed
+    ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
+     "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
+    # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
+    ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
+     "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
+    (".github/scripts/crate_index.py", 'there(home + "/commondir") or (there(home + "/objects")', '(there(home + "/objects")',
+     "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
+    # --- the settings of a project name an index on another computer
+    ("stack/cargo-rattle/cargo-rattle", 'startswith(("//", "/??/"))', 'startswith("//")',
+     "test_network_addresses", ("test_the_second_spelling_of_a_device_path_is_another_computer", "test_a_file_address_is_judged_by_the_path_that_windows_makes_of_it",
+                                "test_a_project_cannot_name_an_index_on_another_computer")),
+    ("stack/cargo-rattle/cargo-rattle", "                if is_other_computer(index):", "                if False:",
+     "test_network_addresses", "test_a_project_cannot_name_an_index_on_another_computer"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),
@@ -1338,7 +1383,7 @@ CONTROLS = [
      'test_compiler_path', ('test_a_relative_compiler_option_is_the_file_that_was_named', 'test_a_relative_rattle_compiler_is_the_file_that_was_named', 'test_a_relative_rattle_std_is_the_folder_that_was_named')),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl"]
 
 
 

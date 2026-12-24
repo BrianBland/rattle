@@ -156,6 +156,51 @@ def holds_git(rel):
     return any(part.lower() == ".git" for part in rel.parts)
 
 
+_PROOF_FOLDERS = ("specs", "lemmas", "proofs")
+
+
+def proof_file_problem(rel):
+    """Why the compiler can't take REL, the path of a file of a crate or of a package, as a file of specs/, lemmas/ or
+    proofs/, or None. A step gets each as the word NAME=PATH, with NAME the path below that folder, so there can be no
+    equals sign in NAME, no character that cannot be printed, and no part that starts as an option does."""
+    parts = rel.split("/")
+    at = next((i for i, part in enumerate(parts[:-1]) if part in _PROOF_FOLDERS), None)
+    if at is None or parts[-1][-5:].lower() != ".antt":
+        return None
+    below = parts[at + 1:]
+    if any("=" in part for part in below):
+        return "has an equals sign in its name"
+    if not all(part.isprintable() for part in below):
+        return "has a character in its name that cannot be printed"
+    if any(part[:1] in ("-", "@") for part in below):
+        return "has a name that starts with `-` or `@`"
+    return None
+
+
+def compiler_word(name, path, base, needs=None):
+    """The word NAME=PATH for a compiler that runs in the folder BASE, or for a crate NAME=ROOT,NEEDS... Such a word has
+    one equals sign, and a comma ends ROOT. With such a sign in PATH, the path from BASE is taken, so that the names of
+    the folders above a project don't matter; if that has one too, this says so."""
+    signs = "=" if needs is None else "=,"
+    text = str(path)
+    if any(sign in text for sign in signs):
+        try:
+            text = os.path.relpath(os.path.join(base, path), base).replace(os.sep, "/")
+        except ValueError:  # on another drive
+            pass
+    if any(sign in text for sign in signs):
+        die("the path %s has %s in it, and the compiler cannot take such a path: rename the folder"
+            % (q(str(path), 200), "an equals sign" if "=" in text else "a comma"))
+    return "%s=%s" % (name, ",".join([text] + (needs or [])))
+
+
+def refuse_proof_file(where, rel):
+    """Ends the command if the compiler can't take the proof file REL of the crate or package WHERE."""
+    why = proof_file_problem(rel)
+    if why:
+        die("the file %s of %s %s, and the compiler cannot take such a file: rename it" % (q(rel), where, why))
+
+
 def _skip(path, folder):
     rel = path.relative_to(folder)
     if holds_git(rel):
@@ -180,8 +225,8 @@ def file_url_path(url):
 def is_other_computer(text):
     """Whether `text`, a path or the path of a `file:` address, names a share on another computer on Windows.
     Both kinds of slash count there, so they are made one before the look, and the long form with a question
-    mark and UNC starts with two as well."""
-    return str(text).replace("\\", "/").startswith("//")
+    mark and UNC starts with two as well. Windows takes `\\??\\` for that long form too."""
+    return str(text).replace("\\", "/").startswith(("//", "/??/"))
 
 
 def refuse_network_path(text):
@@ -461,6 +506,7 @@ def pack_folder(folder):
             continue
         if not path.is_file():
             die("%s is not a plain file, and a package has only files and folders" % path)
+        refuse_proof_file("the package", path.relative_to(folder).as_posix())
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
     hidden = _ignored_by_git(folder)
@@ -2534,8 +2580,10 @@ def check_archive_names(infos, name, vers):
     for key, text in seen.items():
         if key.endswith("/head") and not text.endswith("/"):
             home = key[:-len("head")]
-            if (any(other.startswith(home + "objects/") for other in seen)
-                    and any(other.startswith(home + "refs/") for other in seen)):
+            # Git on Windows takes files called objects and refs as well, and a file commondir names another
+            # folder that has them.
+            here = {other[len(home):].split("/")[0] for other in seen if other.startswith(home)}
+            if "commondir" in here or {"objects", "refs"} <= here:
                 raise Refusal("zip-name-git", "the entry %s is the HEAD of a bare Git repository, and Git "
                               "run in its folder would take it as one and run what its configuration names" % q(text))
     for key, text in seen.items():
@@ -2647,6 +2695,10 @@ def read_archive(data):
                       "%s" % (q(top), q(name), q(vers)))
     check_archive_names(infos, name, vers)
     for info in infos:
+        why = proof_file_problem(info.filename[len(top) + 1:])
+        if why:
+            raise Refusal("zip-name-proof", "the entry %s %s, and the compiler cannot take such a file"
+                          % (q(info.filename), why))
         _check_local_header(data, info)
     for info, other in zip(infos, read_as):
         if _has_unicode_path(info.extra) or other.replace("\\", "/") != info.filename:
@@ -2943,6 +2995,11 @@ def read_config(folder, home):
                     "address" % (name, path))
             for key in sorted(set(value) - {"index"}):
                 _config_warning(path, "registries.%s.%s" % (name, key))
+            # Your own settings may name a share. Those of a project may not: opening it sends your credentials.
+            if home is None or path.parent.parent != Path(home).resolve():
+                if is_other_computer(index):
+                    die("`registries.%s` of %s has an index on another computer: name it with --index, or in the "
+                        "settings of your home folder, if you trust it" % (name, path))
             if known_index(name) is not None and path != own and index != known_index(name):
                 die("%s points the known index `%s` somewhere else. A project's .rattle/config.toml may "
                     "give an index a new name, but only your own %s may redirect a name that this tool "
@@ -4003,7 +4060,8 @@ def build_command(compiler, crates, test, example, output, features=None):
 
 def app_command(compiler, crates, direct, example, output, features=None):
     """The `rattle build` command line for a program, `example`, that uses the crates `direct`
-    of the package (each one's own crates below it are built first)."""
+    of the package (each one's own crates below it are built first). It runs in the current folder."""
+    base = Path.cwd().resolve()
     libraries = [lib for lib in _DOC_LIBRARIES if (compiler / "std" / (lib + ".rti")).is_file()]
     command = [str(compiler / "rattle"), "build", "--unproved", "--crate-name", "app",
                "--output", str(output), "--library-crates", ",".join(libraries)]
@@ -4014,12 +4072,11 @@ def app_command(compiler, crates, direct, example, output, features=None):
         for crate in order:
             for feat in features.get(crate, ()):
                 command += ["--feature", "%s/%s" % (crate, feat)]
-    command += ["%s=%s" % (lib, compiler / "std" / (lib + ".rti")) for lib in libraries]
+    command += [compiler_word(lib, compiler / "std" / (lib + ".rti"), base, []) for lib in libraries]
     for crate in order:
         below = [d for d in crates[crate][1] if d in crates]
-        command.append("%s=%s" % (crate, ",".join([str(crates[crate][0]), "core", "alloc", "std"]
-                                                   + below)))
-    command.append("app=%s" % ",".join([str(example), "core", "std"] + direct))
+        command.append(compiler_word(crate, crates[crate][0], base, ["core", "alloc", "std"] + below))
+    command.append(compiler_word("app", example, base, ["core", "std"] + direct))
     if IS_WINDOWS:  # as `build` does for a dev build: without these it looks for a Linux std
         command[3:3] = ["--baseline", "--target", compiler_names()[2]]
     return command
@@ -6877,6 +6934,11 @@ class Build:
         self.release = getattr(args, "release", False)
         self.unchecked = bool(getattr(args, "unchecked", False))
         self.project = load_project(args)
+        if mode == "check":  # which reads no proof, and is where a person looks first
+            for crate in self.project.crates.values():
+                for rel in sorted(_proof_input_files("", crate.folder, crate.program_of is not None)):
+                    if not rel.startswith(":src/"):
+                        refuse_proof_file("the crate `%s`" % crate.name, rel[1:])
         self.compiler = compiler_or_die(getattr(args, "compiler", None))
         if self.release and self.compiler.windows:
             if not (self.compiler.std / "core.rtb").is_file():
@@ -6886,6 +6948,11 @@ class Build:
         self.target = target_dir(self.project, args)
         self.out = self.target / ("check" if mode == "check" else self.profile)
         guard(self.project, self.out / ".fingerprint")  # the folders that a build writes in, each part of the path
+        if mode != "check":  # a check gives the compiler no such word; a build says now what it could not take
+            for lib in self.libraries():
+                compiler_word(lib, self.compiler.std / (lib + ".rti"), self.project.folder, [])
+            for crate in self.project.crates.values():
+                compiler_word(crate.name, self.path(crate.root), self.project.folder, [])
         self.started = time.monotonic()
         self.announced = []
         self.drop_links()
@@ -7008,14 +7075,11 @@ class Build:
         command += ["--crate-name", crate.name, "--output", self.path(part),
                     "--library-crates", ",".join(libraries)]
         command += self.project.feature_flags(order)
-        command += ["%s=%s" % (lib, self.compiler.std / (lib + ".rti")) for lib in libraries]
+        command += [compiler_word(lib, self.compiler.std / (lib + ".rti"), self.project.folder, []) for lib in libraries]
         for name in order:
             member = self.project.crates[name]
-            root = self.path(member.root)
-            if "," in root:
-                die("the path %s has a comma, which the compiler reads as the end of a name" % root)
-            command.append("%s=%s" % (name, ",".join([root] + self.visible(member)
-                                                     + self.own_deps(member))))
+            command.append(compiler_word(name, self.path(member.root), self.project.folder,
+                                         self.visible(member) + self.own_deps(member)))
         self.announce(order)
         foreign = self.known_foreign(crate, key)
         try:
@@ -8030,6 +8094,10 @@ def status_report(project, target, everything=False, compiler=None):
         files = {}
         for b in below:
             files.update(_proof_input_files(b, crates[b].folder, crates[b].program_of is not None))
+        for key in sorted(files):
+            rel = key.partition(":")[2]
+            if not rel.startswith("src/") and proof_file_problem(rel):
+                return "the file %s %s, and no proof with such a file counts" % (q(rel), proof_file_problem(rel))
         found = _differs(entry["files"], files) or _differs(
             entry["manifests"], _manifest_files(project, below))
         if found:
@@ -8775,6 +8843,20 @@ def _prove_exec(command, cwd, env, what):
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
+# What each step of a recipe writes of a crate of the library, as the `KEPT` of make-prove-kit.py has it.
+_RECIPE_RESULTS = {"interface": ("rti", "rtc"), "bodies": ("rtb",), "theorem": ("theorem",), "typing": ("typing",),
+                   "contracts": ("contracts", "contracts.below", "contracts.layouts", "contracts.records")}
+_RECIPE_LOGICS = tuple(_PROVE_BIN + "/bazel/" + name for name in ("checked_logic", "checked_linux_logic"))
+# The options that the rules (rattle/bazel) give to the steps of the library: those that take a result, with the
+# step that makes it, those that name what the step writes, those with a text's path, and the others.
+_RECIPE_READS = {"--interface": "interface", "--codegen-interface": "interface", "--contracts": "contracts",
+                 "--checked-logic": "logic"}
+_RECIPE_WRITES = ("--output", "--codegen-output", "--export-output")
+_RECIPE_TEXTS = ("--antt", "--spec", "--logic")
+_RECIPE_VALUES = ("--crate-name", "--library-crates", "--threads", "--unproved-module", "--search-depth")
+_RECIPE_FLAGS = ("--tests", "--sliced", "--then-typing", "--untracked")
+
+
 class Kit:
     """The proof kit of a compiler package. `load` refuses a kit that is not whole."""
 
@@ -8916,6 +8998,81 @@ class Kit:
     def p(self, *parts):
         return self.folder.joinpath(*parts)
 
+    def check_replay(self):
+        """A recipe whose steps make every result of the library again, each from the kit's texts and the results
+        of earlier steps. Without this, `--recheck` would say so of a result that the recipe left out or copied."""
+        try:
+            problem = self._replay_problem()
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+            problem = "is not one that this cargo-rattle reads (%s)" % e
+        if problem:
+            die("the recipe of the proof kit %s, so it does not check the library again" % problem)
+
+    def _replay_problem(self):
+        """What is wrong with the recipe, or None."""
+        hashes = [_PROVE_BIN + "/bazel/" + name for name in ("logic.hashes", "linux_logic.hashes")]
+        made = dict.fromkeys(hashes, "hashes")  # each result, with the step that made it
+        kept = {}  # the results of the library that later steps and a verdict read: (step, crate)
+        for crate in self.library:
+            for kind, exts in _RECIPE_RESULTS.items():
+                for ext in exts:
+                    kept["%s/library/%s/%s.%s" % (_PROVE_BIN, crate, crate, ext)] = kind, crate
+
+        def is_text(path):
+            return _kit_path_ok(path) and path.split("/")[0] != _PROVE_BIN.split("/")[0]
+
+        for step in self.recipe:
+            args, writes, kind = step["args"], step["writes"], step["args"][0]
+            here = "has a step (%.200r) that " % step["label"]
+            if kind != "logic" and kind not in _RECIPE_RESULTS or step["mnemonic"] != "Rattle" + kind.title():
+                return here + "is not one of the library or the logic"
+            for path in writes:
+                if not path.startswith(_PROVE_BIN + "/") or path in made \
+                        or any(path.startswith(m + "/") or m.startswith(path + "/") for m in made):
+                    return here + "writes %.200r, a text or a result of another step" % path
+            if kind == "logic" and (len(writes) != 1 or writes[0] not in _RECIPE_LOGICS):
+                return here + "writes something else than the checked logic"
+            if step["copy_from"] and (kind != "logic" or made.get(step["copy_from"]) != "logic"):
+                return here + "copies %.200r, which no earlier step checked" % step["copy_from"]
+            crate, inputs, at = None, [], 1
+            while at < len(args):
+                word = args[at]
+                at += 1
+                if word in _RECIPE_FLAGS:
+                    continue
+                if not word.startswith("-"):
+                    inputs.append(word)
+                    continue
+                value = args[at]
+                at += 1
+                if word == "--crate-name":
+                    crate = value
+                if word in _RECIPE_READS:
+                    good = made.get(value) == _RECIPE_READS[word]
+                elif word in _RECIPE_WRITES:
+                    good = value in writes
+                elif word in _RECIPE_TEXTS:
+                    good = is_text(value.partition("=")[2])
+                elif word == "--logic-hashes":
+                    good = value in hashes
+                else:
+                    good = word in _RECIPE_VALUES or word.startswith("--max-")
+                if not good:
+                    return here + "has %.200r, which is not from the rules, the texts or an earlier step" % (
+                        "%s %s" % (word, value))
+            if kind == "typing":
+                good = len(inputs) == 1 and made.get(inputs[0]) == "theorem"
+            else:
+                good = len(inputs) == (0 if kind == "logic" else 1) and all(map(is_text, inputs))
+            if not good:
+                return here + "reads something else than the text of its crate or its theorem"
+            for path in writes:
+                if path in kept and (kept[path] != (kind, crate) or "--tests" in args):
+                    return here + "writes %.200r, a result of another step or crate" % path
+                made[path] = kind
+        missing = [path for path in list(_RECIPE_LOGICS) + list(kept) if path not in made]
+        return "has no step that makes %s" % missing[0] if missing else None
+
     def _library_deps(self):
         """Each library crate's direct dependencies, as its interface step names them."""
         deps = {}
@@ -8929,15 +9086,15 @@ class Kit:
             raise ValueError("the recipe and the library of the proof kit do not agree")
         return deps
 
-    def logic_words(self, linux):
-        """`--logic NAME=FOLDER` for each library of the logic, with FOLDER in the kit."""
+    def logic_words(self, linux, base):
+        """`--logic NAME=FOLDER` for each library of the logic, with FOLDER in the kit, for a step that runs in BASE."""
         label = "//bazel:checked_linux_logic" if linux else "//bazel:checked_logic"
         step = next(s for s in self.recipe if s["mnemonic"] == "RattleLogic" and s["label"] == label)
         words, args = [], step["args"]
         for i, a in enumerate(args):
             if a == "--logic":
                 name, _, rel = args[i + 1].partition("=")
-                words += ["--logic", "%s=%s" % (name, self.p("source", rel))]
+                words += ["--logic", compiler_word(name, self.p("source", rel), base)]
         return words
 
 
@@ -9404,6 +9561,7 @@ class Prove:
     # --- the standard library, from the kit or checked again
     def recheck_library(self):
         """Replay the kit's recipe from its texts: the logic, then each library crate."""
+        self.kit.check_replay()
         work = guard(self.project, self.out / "recheck")
         if work.exists():
             shutil.rmtree(work)
@@ -9502,6 +9660,8 @@ class Prove:
                     if folder != "src" and not name.endswith(".antt"):
                         die("%s: proofs/ and lemmas/ may have only .antt files" % path
                             if folder in ("proofs", "lemmas") else "%s is not an .antt file" % path)
+                    if folder != "src":
+                        refuse_proof_file("the crate `%s`" % crate.name, path.relative_to(crate.folder).as_posix())
                     if not name.endswith(_PROVE_SOURCES):
                         continue  # crates.bzl takes no other file of a package, so a step has none of them
                     files += 1
@@ -9584,7 +9744,7 @@ class Prove:
                     name = "Lemmas/" + rel[len("lemmas/"):]
             else:
                 name = rel[len(folder) + 1:]
-            words += [option, "%s=%s" % (name, self.path(path))]
+            words += [option, compiler_word(name, self.path(path), self.project.folder)]
         return words
 
     def path(self, path):
@@ -9631,7 +9791,7 @@ class Prove:
     def common(self, item, linux=False, threads=True):
         words = ["--threads", self.threads] if threads else []
         words += ["--logic-hashes", self.kit.p("linux_logic.hashes" if linux else "logic.hashes")]
-        words += self.kit.logic_words(linux) + ["--checked-logic", self.checked[linux]]
+        words += self.kit.logic_words(linux, self.project.folder) + ["--checked-logic", self.checked[linux]]
         return words
 
     def interface_words(self, item, codegen):
@@ -9818,6 +9978,8 @@ class Prove:
     def run_steps(self):
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
+        self.kit.logic_words(False, self.project.folder)  # says so if the kit lies where the compiler can't name it
+        compiler_word("Lib.antt", self.path(self.out / "in"), self.project.folder)
         self.take_lock()
         if getattr(self.args, "target_dir", None) and not self.out.is_symlink():  # the person named it: look before it goes
             refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, _TARGET_SIGNS["prove"], "cargo rattle prove")
@@ -11708,7 +11870,18 @@ def watch_lock(args):
         target = manifest.parent / "target"
         refuse_links(manifest.parent, target)
     target.mkdir(parents=True, exist_ok=True)
-    file = open(target / "watch.lock", "a+b")
+    path = target / "watch.lock"  # which can have come with a cloned project: a link is not followed, a pipe not waited for
+    if is_link(path):
+        die("%s is a link, and this command locks a file of its own there: remove the link" % path)
+    try:
+        handle = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                         | getattr(os, "O_BINARY", 0), 0o644)
+    except OSError as e:
+        die("%s cannot be used as a lock: %s" % (path, e))
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        die("%s is not a plain file" % path)
+    file = os.fdopen(handle, "r+b")
     try:
         if os.name == "nt":
             import msvcrt
