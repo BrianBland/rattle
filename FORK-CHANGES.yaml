@@ -1221,3 +1221,4 @@ files:
   - {"path": "antt/crates/antt-elab/src/artifact.rs", "change": "edited", "why": "macOS: the build id also covers the dynamic library that AnTT is in (trusted base: the cache identity)"}
   - {"path": "antt/crates/antt-elab/Cargo.toml", "change": "edited", "why": "Say what the macOS dependency reads"}
   - {"path": "antt/docs/packaging.md", "change": "edited", "why": "What the build id covers on macOS and Windows where AnTT is in a dynamic library"}
+  - {"path": "antt/docs/layout.md", "change": "edited", "why": "Name the test of the build id where AnTT is in a dynamic library"}
