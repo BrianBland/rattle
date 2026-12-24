@@ -55,6 +55,8 @@ pub struct Login {
     password: Option<String>,
     nonce: NonceSource,
     max_iterations: u32,
+    /// The fewest iterations taken from the server, `scram::MIN_ITERATIONS` unless the caller sets another.
+    pub min_iterations: u32,
     state: State,
     pub params: Vec<(String, String)>,
     pub key: Option<(i32, Vec<u8>)>,
@@ -76,7 +78,16 @@ pub enum Step {
 
 impl Login {
     pub fn new(password: Option<String>, nonce: NonceSource, max_iterations: u32) -> Login {
-        Login { password, nonce, max_iterations, state: State::Start, params: Vec::new(), key: None, proved: false }
+        Login {
+            password,
+            nonce,
+            max_iterations,
+            min_iterations: scram::MIN_ITERATIONS,
+            state: State::Start,
+            params: Vec::new(),
+            key: None,
+            proved: false,
+        }
     }
 
     pub fn on_message(&mut self, message: Backend) -> Result<Step, Error> {
@@ -118,7 +129,7 @@ impl Login {
                 (self.nonce)(&mut random).map_err(|e| Error::Io(e.kind()))?;
                 // 18 bytes make 24 base64 characters, with no comma.
                 let (scram, first) = Scram::start("", &base64::encode(&random));
-                self.state = State::SaslSent(scram);
+                self.state = State::SaslSent(scram.at_least(self.min_iterations));
                 Ok(Step::Send(frontend::sasl_initial(scram::MECHANISM, first.as_bytes())?))
             }
             (State::SaslSent(scram), Backend::AuthSaslContinue(data)) => {

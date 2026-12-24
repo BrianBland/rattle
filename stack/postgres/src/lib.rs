@@ -204,6 +204,10 @@ pub struct Options {
     pub max_result_bytes: usize,
     /// The most PBKDF2 iterations we do for a server (PostgreSQL's default is 4096).
     pub max_iterations: u32,
+    /// The fewest PBKDF2 iterations we take from a server. The proof we send lets the server, or whoever stands
+    /// in for it, try passwords, and each iteration makes a try dearer. Lower it only for a server that
+    /// stores the password with fewer, and over TLS.
+    pub min_iterations: u32,
     /// The most notifications one connection holds at once. A notification
     /// that arrives when the queue is full is `Error::TooLarge` and makes
     /// the connection unusable.
@@ -225,6 +229,7 @@ impl Default for Options {
             max_rows: 1_000_000,
             max_result_bytes: 256 * 1024 * 1024,
             max_iterations: 600_000,
+            min_iterations: scram::MIN_ITERATIONS,
             max_notifications: 1000,
             max_notification_bytes: 64 * 1024 * 1024,
             nonce: urandom,
@@ -507,6 +512,7 @@ impl Connection {
         wire.write(&startup, deadline)?;
         let mut notifications = notify::Queue::new(options.max_notifications, options.max_notification_bytes);
         let mut login = Login::new(config.password.clone(), options.nonce, options.max_iterations);
+        login.min_iterations = options.min_iterations;
         let tx = loop {
             let message = match wire.read_message(deadline)? {
                 Backend::Notification { pid, channel, payload } => {
