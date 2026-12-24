@@ -234,7 +234,7 @@ def check_variadic(compiler, folder, args):
         sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args, '--image', readers,
                 '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
                 *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
-                f'app={test}/src/main.rt,core,os,std'], cwd=folder, check=True, timeout=90)
+                f'app={test}/src/main.rt,core,os,std'], cwd=folder, stdin=sp.DEVNULL, check=True, timeout=90)
         run = sp.run([binary], cwd=folder, capture_output=True, timeout=60)
         if (run.returncode, run.stdout) != (expected, stdout):
             raise SystemExit(f'variadic {name} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
@@ -314,10 +314,10 @@ def main():
             check_thread_stack(compiler, Path(temp), args)
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
-            check_variadic(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_constant_arguments(compiler, Path(temp), args)
+            check_variadic(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
