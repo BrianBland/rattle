@@ -1172,6 +1172,9 @@ CONTROLS = [
      'test_delete_only_ours', 'test_prove_with_a_prove_folder_of_the_person_deletes_nothing'),
     ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])', '            ours = True',
      'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing')),
+    # --- the launcher makes everything below it ignore Ctrl+C, as a null handler does
+    ("stack/cargo-rattle/windows/launcher.rs", "SetConsoleCtrlHandler(Some(stay), 1);", "SetConsoleCtrlHandler(None, 1);",
+     "test_windows_ctrl_c", "test_the_launcher_never_asks_windows_to_ignore_ctrl_c"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
