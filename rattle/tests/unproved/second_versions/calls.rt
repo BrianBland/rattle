@@ -54,7 +54,11 @@ fn binary_search<T: Ord>(items: &[T], item: &T) -> Result<usize, usize> {
 }
 
 // RefSlice::binary_search_by_key
-fn binary_search_by_key<'a, T, K: Ord + Drop, F>(items: &'a [T], key: &K, key_of: F) -> Result<usize, usize>
+fn binary_search_by_key<'a, T, K: Ord + Drop, F>(
+    items: &'a [T],
+    key: &K,
+    key_of: F,
+) -> Result<usize, usize>
 where
     F: FnMut(&'a T) -> K + Unconditional + Drop,
 {
@@ -90,7 +94,11 @@ fn select_nth_unstable<T: Ord>(items: &mut [T], index: usize) -> &mut T {
 }
 
 // MutSlice::select_nth_unstable_by_key
-fn select_nth_unstable_by_key<T, K: Ord + Drop, F>(items: &mut [T], index: usize, key_of: F) -> &mut T
+fn select_nth_unstable_by_key<T, K: Ord + Drop, F>(
+    items: &mut [T],
+    index: usize,
+    key_of: F,
+) -> &mut T
 where
     F: FnMut(&T) -> K + Drop,
 {
@@ -204,7 +212,11 @@ fn queue_search<T: Ord>(queue: &VecDeque<T>, item: &T) -> Result<usize, usize> {
 }
 
 // VecDeque::binary_search_by_key
-fn queue_search_by_key<'a, T, K: Ord + Drop, F>(queue: &'a VecDeque<T>, key: &K, key_of: F) -> Result<usize, usize>
+fn queue_search_by_key<'a, T, K: Ord + Drop, F>(
+    queue: &'a VecDeque<T>,
+    key: &K,
+    key_of: F,
+) -> Result<usize, usize>
 where
     F: FnMut(&'a T) -> K + Unconditional + Drop,
 {
@@ -217,7 +229,10 @@ fn list_contains<T: PartialEq>(list: &LinkedList<T>, item: &T) -> bool {
 }
 
 // Peeking::next_if_eq
-fn next_if_eq<T: PartialEq + Drop, I: Iterator<Item = T>>(items: &mut Peekable<I>, item: &T) -> Option<T> {
+fn next_if_eq<T: PartialEq + Drop, I: Iterator<Item = T>>(
+    items: &mut Peekable<I>,
+    item: &T,
+) -> Option<T> {
     items.next_if_eq(item)
 }
 
