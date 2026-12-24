@@ -56,8 +56,8 @@ use crate::os::windows::wide::to_wide;
 use crate::vec::Vec;
 
 use self::pure::{
-    MOST_UNITS, SHAPE_DOT, SHAPE_ESCAPES, SHAPE_ONE, folder_length, is_anchored, is_prefixed, is_where_expected,
-    join_below, join_one, shape_of, strip_verbatim, units_from, verbatim_of,
+    MOST_UNITS, SHAPE_DOT, SHAPE_ESCAPES, SHAPE_ONE, folder_length, is_absolute, is_anchored, is_verbatim,
+    is_where_expected, join_below, join_one, shape_of, strip_verbatim, units_from, verbatim_of,
 };
 
 /// `AT_FDCWD` as a `u32`: -100.
@@ -158,7 +158,7 @@ fn full_name(name: &[u16]) -> Result<Vec<u16>, u16> {
 #[unconfined]
 pub fn without_prefix(name: Vec<u16>) -> Vec<u16> {
     let plain = strip_verbatim(&name);
-    if is_prefixed(&plain) {
+    if is_verbatim(&plain) {
         return name;
     }
     let mut part = plain.clone();
@@ -185,13 +185,14 @@ pub fn without_prefix(name: Vec<u16>) -> Vec<u16> {
 /// `CreateFileW` ("Maximum Path Length Limitation") and `CreateDirectoryW` give 260 units for a path with its zero, and
 /// 248 for a directory's, and a short relative name in a deep working directory is over that. So a name that is not
 /// absolute is made so with `GetFullPathNameW`, and the `\\?\` prefix goes on when the result, with its zero, has 248
-/// units or more. A name that is absolute and short, and one that has the prefix already, are left alone. If
-/// `GetFullPathNameW` fails for a short name, the name is passed as it is, and `CreateFileW` gives the error; there is
-/// no second try after an error.
+/// units or more. A name that is absolute and short, and one that has the prefix already, are left alone. `C:name` and
+/// `\name` are not absolute, and `//?/C:/name` and `\\.\C:\name` do not have the prefix. If `GetFullPathNameW` fails
+/// for a short name, the name is passed as it is, and `CreateFileW` gives the error; there is no second try after an
+/// error.
 #[partial]
 #[unconfined]
 fn lengthen(name: Vec<u16>) -> Result<Vec<u16>, u16> {
-    if is_prefixed(&name) || (name.len() < 248 && is_anchored(&name)) {
+    if is_verbatim(&name) || (name.len() < 248 && is_absolute(&name)) {
         return Ok(name);
     }
     let full = match full_name(&name) {

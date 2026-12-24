@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A long relative name in a working directory that was set with the `\\?\` prefix: the absolute name has the prefix
-// already.
+// already. Then the plain name of that folder is the working directory, and three more names are over 260 units: one
+// that starts at a drive and no root, and two with a prefix that does not lift the limit.
 #![dialect(Rust)]
 
 use std::{env, fs, io};
 
 fn main() -> io::Result<()> {
-    let folder = format!("\\\\?\\{}\\{}", env::args().nth(1).unwrap(), "d".repeat(100));
+    let plain = format!("{}\\{}", env::args().nth(1).unwrap(), "d".repeat(100));
+    let folder = format!("\\\\?\\{plain}");
     fs::create_dir(&folder)?;
     env::set_current_dir(&folder)?;
     let name = "e".repeat(200);
@@ -16,5 +18,12 @@ fn main() -> io::Result<()> {
     println!("{} {}", fs::read_to_string(&name)?, fs::metadata(format!("{folder}\\{name}"))?.len());
     fs::remove_file(&name)?;
     println!("{}", fs::read_dir(".")?.count());
+
+    env::set_current_dir(&plain)?;
+    fs::write(&name, "again")?;
+    println!("{:?}", fs::read_to_string(format!("{}{name}", &plain[..2])));
+    println!("{:?}", fs::read_to_string(format!("//?/{}/{name}", plain.replace("\\", "/"))));
+    println!("{:?}", fs::read_to_string(format!("\\\\.\\{plain}\\{name}")));
+    fs::remove_file(&name)?;
     env::set_current_dir("..")
 }

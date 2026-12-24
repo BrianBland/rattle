@@ -105,6 +105,9 @@ exit=0
 == deep_name
 deep 4
 0
+Ok("again")
+Ok("again")
+Ok("again")
 exit=0
 == child_folder
 "dot.": InvalidFilename

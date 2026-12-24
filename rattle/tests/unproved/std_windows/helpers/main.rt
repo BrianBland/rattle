@@ -279,8 +279,20 @@ fn files_checks() -> u8 {
     }
     let verbatim: [u16; 8] = [0x5C, 0x5C, 0x3F, 0x5C, 0x43, 0x3A, 0x5C, 0];
     let device: [u16; 6] = [0x2F, 0x2F, 0x2E, 0x2F, 0x61, 0];
-    if !paths::pure::is_prefixed(&verbatim) || paths::pure::is_prefixed(&drive) || !paths::pure::is_prefixed(&device) {
+    if !paths::pure::is_verbatim(&verbatim) || paths::pure::is_verbatim(&drive) || paths::pure::is_verbatim(&device) {
         return 47;
+    }
+    // Windows cleans these two, and refuses them if they are too long. Only `\\?\` in backslashes switches that off.
+    if paths::pure::is_verbatim(&units(b"//?/C:/x")) || paths::pure::is_verbatim(&units(b"\\\\.\\C:\\x")) {
+        return 47;
+    }
+    // The current folder of a drive comes in front of `C:x`, and a drive or a share in front of `\x`.
+    let names = [("C:\\", true), ("c:/x", true), ("//s/h", true), ("\\\\.\\C:\\x", true), ("C:", false), ("C:x", false),
+        ("\\x", false), ("/", false), ("\\:\\x", false), ("x\\y", false), ("x", false), ("", false)];
+    for (name, absolute) in names {
+        if paths::pure::is_absolute(&units(name.as_bytes())) != absolute {
+            return 47;
+        }
     }
     // `\\?\C:\x` is `C:\x`, `\\?\UNC\s\h` is `\\s\h`, and back.
     let local: [u16; 8] = [0x5C, 0x5C, 0x3F, 0x5C, 0x43, 0x3A, 0x5C, 0x78];
@@ -301,9 +313,9 @@ fn files_checks() -> u8 {
     if paths::pure::verbatim_of(&c_path).as_slice() != verbatim_c.as_slice() {
         return 50;
     }
-    // A name that has a prefix already keeps it, and gets no second one.
+    // A name that has the prefix already gets no second one. `\\.\` says the same, but does not lift the limit.
     if paths::pure::verbatim_of(&bare(b"\\\\?\\C:\\x")).as_slice() != verbatim_c.as_slice()
-        || paths::pure::verbatim_of(&bare(b"\\\\.\\COM1")) != units(b"\\\\.\\COM1")
+        || paths::pure::verbatim_of(&bare(b"\\\\.\\COM1")) != units(b"\\\\?\\COM1")
     {
         return 50;
     }
