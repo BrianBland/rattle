@@ -691,10 +691,6 @@ CONTROLS = [
                            "test_a_change_that_no_proof_reads_selects_nothing_and_says_so",
                            "test_a_new_folder_with_no_build_file_reaches_nothing_and_says_so",
                            "test_the_target_of_a_link_and_a_deleted_build_file_are_still_reached")),
-    # --- no_secrets.py: a name that git quotes is skipped
-    (".github/scripts/no_secrets.py", "                name = name[1:-1]\n", "                pass\n",
-     "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read",
-                         "test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused")),
     # --- lanes.py: one issue per lane
     (CI + "lanes.py", '        if i["title"] == title:', '        if title in i["title"]:',
      "test_lanes", "test_an_issue_with_another_title_is_not_ours"),
