@@ -434,6 +434,8 @@ unsafe extern "win64" {
 
     /// win32/api/sysinfoapi/nf-sysinfoapi-getwindowsdirectoryw. Like `GetSystemDirectoryW`.
     pub fn GetWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+}
+
 // ---- A view of a file (`std` itself makes none)
 
 unsafe extern "win64" {
