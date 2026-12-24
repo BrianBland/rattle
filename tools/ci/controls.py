@@ -1276,9 +1276,9 @@ CONTROLS = [
     # a shared object that was there already says nothing of what it does not promise
     ("stack/cargo-rattle/cargo-rattle", '            self.shared_note(final)\n            return True\n', '            return True\n',
      'test_shared', 'test_a_second_build_says_again_what_the_shared_object_does_not_promise'),
-    # `members = ["."]` of a Cargo workspace ends `try` with a traceback
+    # a pattern in a Cargo workspace's `members` that this Python can't search for ends `try` with a traceback
     ("stack/cargo-rattle/cargo-rattle", '            except (ValueError, NotImplementedError):  # `a**`, `C:/x`', '            except ZeroDivisionError:  # `a**`, `C:/x`',
-     'test_try', 'test_a_workspace_may_name_its_own_folder_as_a_member'),
+     'test_try', 'test_a_pattern_that_python_refuses_is_passed_over'),
     ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or (any(sign in inside for sign in _TARGET_SIGNS[name]) and ".cargo-lock" not in inside)', '            ours = True',
      'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing',
                                'test_a_release_folder_that_cargo_made_is_not_deleted')),
