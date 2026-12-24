@@ -1217,3 +1217,7 @@ files:
   - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
   - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
   - {"path": "rattle/compiler/proving/prover/proofs/Answers/Prover.antt", "change": "edited", "why": "Prover::project has a second Some for the step limit, so the fact of its loop has a longer name"}
+  - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "macOS: the load commands of the image that holds the caller's code, and of the main program where that is another (trusted base: the cache identity)"}
+  - {"path": "antt/crates/antt-elab/src/artifact.rs", "change": "edited", "why": "macOS: the build id also covers the dynamic library that AnTT is in (trusted base: the cache identity)"}
+  - {"path": "antt/crates/antt-elab/Cargo.toml", "change": "edited", "why": "Say what the macOS dependency reads"}
+  - {"path": "antt/docs/packaging.md", "change": "edited", "why": "What the build id covers on macOS and Windows where AnTT is in a dynamic library"}
