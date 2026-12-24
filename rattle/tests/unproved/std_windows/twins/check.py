@@ -101,6 +101,9 @@ INTERFACE_DIFFERENCES = {
         ("    rest: Option<&'a [u8]>,", "    rest: &'a [u8],\n    owes: bool,", "private fields of SplitPaths: a list with an empty piece is not the same as an ended one"),
         ("    ghost SplitPaths = { λ rest. specs.env.bytes_of rest };",
          "    ghost SplitPaths = { λ rest owes. specs.env.bytes_of (Some rest) };", "the model of the private fields"),
+        ("    ghost next_gives = { specs.iter.Lifted (specs.env.SplitsPaths λ it. it.bytes) };\n"
+         "    ghost remaining = { specs.env.splitting_paths λ it. it.bytes };", "",
+         "the clauses say that a colon splits a list of paths, which is false on Windows"),
     ],
 }
 KEYWORD = re.compile(r"^\s*(pub\s+)?(const\s+)?(unsafe\s+)?(extern\s+\"[^\"]*\"\s+)?fn\b")
