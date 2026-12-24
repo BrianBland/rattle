@@ -194,7 +194,8 @@ pub struct Options {
     /// deadline, so a server that sends a byte now and then cannot hold the
     /// caller. When it passes the connection is unusable.
     pub timeout: Duration,
-    /// The largest single message from the server.
+    /// The largest single message from the server. While signing in it is `login::MAX_MESSAGE` (30,000 bytes), if
+    /// that is less.
     pub max_message: usize,
     /// The most rows in one answer.
     pub max_rows: usize,
@@ -501,7 +502,8 @@ impl Connection {
             }
             _ => Transport::Plain(stream),
         };
-        let mut wire = Wire { transport, decoder: Decoder::new(options.max_message) };
+        // Nothing has shown yet who the server is, and signing in needs no long message.
+        let mut wire = Wire { transport, decoder: Decoder::new(options.max_message.min(login::MAX_MESSAGE)) };
         wire.write(&startup, deadline)?;
         let mut notifications = notify::Queue::new(options.max_notifications, options.max_notification_bytes);
         let mut login = Login::new(config.password.clone(), options.nonce, options.max_iterations);
@@ -525,6 +527,7 @@ impl Connection {
         if config.password.is_some() && config.tls.is_none() && !login.proved {
             return Err(Error::Auth("a password was given, but the server did not ask for it and so did not prove that it knows it; without TLS this may not be the server you meant (if the server is meant to trust you, with `trust` in pg_hba.conf, leave the password out of the Config)"));
         }
+        wire.decoder.set_max_message(options.max_message);
         Ok(Connection { wire, options: *options, tx, unusable: false, ended: false, params: login.params, key: login.key, notifications, channels: Vec::new() })
     }
 
