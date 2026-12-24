@@ -753,6 +753,11 @@ CONTROLS = [
     # --- the lock file of watch: a link is followed
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
+    # --- an archive with a folder that Git takes as a repository, its parts spread over two folders
+    ("stack/cargo-rattle/cargo-rattle", 'if "commondir" in here or {"objects", "refs"} <= here:', 'if {"objects", "refs"} <= here:',
+     "test_archive_git", "test_a_folder_that_git_takes_as_a_repository_is_refused"),
+    (".github/scripts/crate_index.py", 'there(home + "/commondir") or (there(home + "/objects")', '(there(home + "/objects")',
+     "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
     # --- stack/cargo-rattle: `cargo rattle doctor` (the pull request 282, and what was mended on top of it)
     ("stack/cargo-rattle/cargo-rattle", '    if _platform.machine().lower() not in ("x86_64", "amd64"):\n        return "skip", "AVX2", "not an x86 processor", None\n', '',
      'test_doctor_real', 'test_an_arm_processor_is_not_asked'),

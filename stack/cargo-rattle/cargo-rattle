@@ -2507,8 +2507,10 @@ def check_archive_names(infos, name, vers):
     for key, text in seen.items():
         if key.endswith("/head") and not text.endswith("/"):
             home = key[:-len("head")]
-            if (any(other.startswith(home + "objects/") for other in seen)
-                    and any(other.startswith(home + "refs/") for other in seen)):
+            # Git on Windows takes files called objects and refs as well, and a file commondir names another
+            # folder that has them.
+            here = {other[len(home):].split("/")[0] for other in seen if other.startswith(home)}
+            if "commondir" in here or {"objects", "refs"} <= here:
                 raise Refusal("zip-name-git", "the entry %s is the HEAD of a bare Git repository, and Git "
                               "run in its folder would take it as one and run what its configuration names" % q(text))
     for key, text in seen.items():
