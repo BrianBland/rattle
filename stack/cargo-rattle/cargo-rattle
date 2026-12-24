@@ -8519,6 +8519,20 @@ def _prove_exec(command, cwd, env, what):
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
+# What each step of a recipe writes of a crate of the library, as the `KEPT` of make-prove-kit.py has it.
+_RECIPE_RESULTS = {"interface": ("rti", "rtc"), "bodies": ("rtb",), "theorem": ("theorem",), "typing": ("typing",),
+                   "contracts": ("contracts", "contracts.below", "contracts.layouts", "contracts.records")}
+_RECIPE_LOGICS = tuple(_PROVE_BIN + "/bazel/" + name for name in ("checked_logic", "checked_linux_logic"))
+# The options that the rules (rattle/bazel) give to the steps of the library: those that take a result, with the
+# step that makes it, those that name what the step writes, those with a text's path, and the others.
+_RECIPE_READS = {"--interface": "interface", "--codegen-interface": "interface", "--contracts": "contracts",
+                 "--checked-logic": "logic"}
+_RECIPE_WRITES = ("--output", "--codegen-output", "--export-output")
+_RECIPE_TEXTS = ("--antt", "--spec", "--logic")
+_RECIPE_VALUES = ("--crate-name", "--library-crates", "--threads", "--unproved-module", "--search-depth")
+_RECIPE_FLAGS = ("--tests", "--sliced", "--then-typing", "--untracked")
+
+
 class Kit:
     """The proof kit of a compiler package. `load` refuses a kit that is not whole."""
 
@@ -8660,6 +8674,81 @@ class Kit:
     def p(self, *parts):
         return self.folder.joinpath(*parts)
 
+    def check_replay(self):
+        """A recipe whose steps make every result of the library again, each from the kit's texts and the results
+        of earlier steps. Without this, `--recheck` would say so of a result that the recipe left out or copied."""
+        try:
+            problem = self._replay_problem()
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+            problem = "is not one that this cargo-rattle reads (%s)" % e
+        if problem:
+            die("the recipe of the proof kit %s, so it does not check the library again" % problem)
+
+    def _replay_problem(self):
+        """What is wrong with the recipe, or None."""
+        hashes = [_PROVE_BIN + "/bazel/" + name for name in ("logic.hashes", "linux_logic.hashes")]
+        made = dict.fromkeys(hashes, "hashes")  # each result, with the step that made it
+        kept = {}  # the results of the library that later steps and a verdict read: (step, crate)
+        for crate in self.library:
+            for kind, exts in _RECIPE_RESULTS.items():
+                for ext in exts:
+                    kept["%s/library/%s/%s.%s" % (_PROVE_BIN, crate, crate, ext)] = kind, crate
+
+        def is_text(path):
+            return _kit_path_ok(path) and path.split("/")[0] != _PROVE_BIN.split("/")[0]
+
+        for step in self.recipe:
+            args, writes, kind = step["args"], step["writes"], step["args"][0]
+            here = "has a step (%.200r) that " % step["label"]
+            if kind != "logic" and kind not in _RECIPE_RESULTS or step["mnemonic"] != "Rattle" + kind.title():
+                return here + "is not one of the library or the logic"
+            for path in writes:
+                if not path.startswith(_PROVE_BIN + "/") or path in made \
+                        or any(path.startswith(m + "/") or m.startswith(path + "/") for m in made):
+                    return here + "writes %.200r, a text or a result of another step" % path
+            if kind == "logic" and (len(writes) != 1 or writes[0] not in _RECIPE_LOGICS):
+                return here + "writes something else than the checked logic"
+            if step["copy_from"] and (kind != "logic" or made.get(step["copy_from"]) != "logic"):
+                return here + "copies %.200r, which no earlier step checked" % step["copy_from"]
+            crate, inputs, at = None, [], 1
+            while at < len(args):
+                word = args[at]
+                at += 1
+                if word in _RECIPE_FLAGS:
+                    continue
+                if not word.startswith("-"):
+                    inputs.append(word)
+                    continue
+                value = args[at]
+                at += 1
+                if word == "--crate-name":
+                    crate = value
+                if word in _RECIPE_READS:
+                    good = made.get(value) == _RECIPE_READS[word]
+                elif word in _RECIPE_WRITES:
+                    good = value in writes
+                elif word in _RECIPE_TEXTS:
+                    good = is_text(value.partition("=")[2])
+                elif word == "--logic-hashes":
+                    good = value in hashes
+                else:
+                    good = word in _RECIPE_VALUES or word.startswith("--max-")
+                if not good:
+                    return here + "has %.200r, which is not from the rules, the texts or an earlier step" % (
+                        "%s %s" % (word, value))
+            if kind == "typing":
+                good = len(inputs) == 1 and made.get(inputs[0]) == "theorem"
+            else:
+                good = len(inputs) == (0 if kind == "logic" else 1) and all(map(is_text, inputs))
+            if not good:
+                return here + "reads something else than the text of its crate or its theorem"
+            for path in writes:
+                if path in kept and (kept[path] != (kind, crate) or "--tests" in args):
+                    return here + "writes %.200r, a result of another step or crate" % path
+                made[path] = kind
+        missing = [path for path in list(_RECIPE_LOGICS) + list(kept) if path not in made]
+        return "has no step that makes %s" % missing[0] if missing else None
+
     def _library_deps(self):
         """Each library crate's direct dependencies, as its interface step names them."""
         deps = {}
@@ -8683,39 +8772,6 @@ class Kit:
                 name, _, rel = args[i + 1].partition("=")
                 words += ["--logic", compiler_word(name, self.p("source", rel), base)]
         return words
-
-
-_RECIPE_STEPS = {"RattleLogic": "logic", "RattleInterface": "interface", "RattleBodies": "bodies",
-                 "RattleContracts": "contracts", "RattleTheorem": "theorem", "RattleTyping": "typing"}
-_RECIPE_RESULTS = ("--interface", "--codegen-interface", "--contracts", "--checked-logic", "--bodies")
-_RECIPE_LESS = ("--axiom", "--unproved", "--only", "--trial", "--no-callees")  # with these a step checks less
-
-
-def recipe_problem(recipe):
-    """Why a replay of `recipe` would not check the logic and the library from their texts, or None. Each step is the one
-    that its name says and leaves out nothing, what it writes is its own output, and each result that it takes was made
-    by a step before it: never a file that the kit brings."""
-    made = set()
-    for step in recipe:
-        args, label = [str(a) for a in step["args"]], "%s of %s" % (step["mnemonic"], step["label"])
-        if not args or _RECIPE_STEPS.get(step["mnemonic"]) != args[0]:
-            return "the step %s runs `%s`" % (label, args[0] if args else "nothing")
-        less = [a for a in args if a in _RECIPE_LESS]
-        if less:
-            return "the step %s has the option `%s`, with which it checks less" % (label, less[0])
-        pairs = list(zip(args, args[1:]))
-        outputs = [value for option, value in pairs if option in ("--output", "--codegen-output", "--export-output")]
-        for path in step["writes"]:
-            if not any(path == output or path.startswith(output + ".") for output in outputs):
-                return "%s is no output of the step %s, which is to make it" % (path, label)
-        taken = [value for option, value in pairs if option in _RECIPE_RESULTS]
-        taken += [a for a in args if args[0] == "typing" and a.endswith(".theorem")]
-        taken += [step["copy_from"]] if step["copy_from"] else []
-        for path in taken:
-            if path not in made:
-                return "the step %s takes %s, which no step before it made" % (label, path)
-        made.update(step["writes"])
-    return None
 
 
 class ProveCrate:
@@ -9176,9 +9232,7 @@ class Prove:
     # --- the standard library, from the kit or checked again
     def recheck_library(self):
         """Replay the kit's recipe from its texts: the logic, then each library crate."""
-        why = recipe_problem(self.kit.recipe)
-        if why:
-            die("the recipe of the proof kit is not one to recheck by: %s. Unpack the package again" % why)
+        self.kit.check_replay()
         work = guard(self.project, self.out / "recheck")
         if work.exists():
             shutil.rmtree(work)

@@ -744,12 +744,12 @@ CONTROLS = [
     (".github/scripts/crate_index.py", 'any("=" in part or part[0] in "-@" for part in parts[at + 1:])', "False",
      "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
     # --- a recheck takes a result that the kit brings, or a step that checks less
-    ("stack/cargo-rattle/cargo-rattle", "            if path not in made:", "            if False:",
-     "test_prove_recheck", ("test_a_result_that_no_step_made_is_told", "test_recheck_reads_the_recipe_before_its_first_step")),
-    ("stack/cargo-rattle/cargo-rattle", "        why = recipe_problem(self.kit.recipe)", "        why = None",
-     "test_prove_recheck", "test_recheck_reads_the_recipe_before_its_first_step"),
-    ("stack/cargo-rattle/cargo-rattle", "        less = [a for a in args if a in _RECIPE_LESS]", "        less = []",
-     "test_prove_recheck", "test_a_step_that_is_another_or_checks_less_is_told"),
+    ("stack/cargo-rattle/cargo-rattle", "        self.kit.check_replay()\n", "",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    ("stack/cargo-rattle/cargo-rattle", "                    good = made.get(value) == _RECIPE_READS[word]", "                    good = True",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    ("stack/cargo-rattle/cargo-rattle", "                    good = word in _RECIPE_VALUES or word.startswith(\"--max-\")", "                    good = True",
+     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
     # --- the lock file of watch: a link is followed
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
