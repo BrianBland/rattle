@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# windows_package_test.ps1 -Zip FILE -Inputs DIR [-Work DIR] [-Plant NAME] [-SkipBuildCheck]: tests the Windows package that .github/workflows/windows-package.yml
+# windows_package_test.ps1 -Zip FILE -Inputs DIR [-Work DIR] [-OtherZip FILE] [-Plant NAME] [-SkipBuildCheck]: tests the Windows package that .github/workflows/windows-package.yml
 # made, the way a person who downloaded it would use it. Windows PowerShell 5.1 or later. No checkout is needed: DIR holds what
 # `windows_package.py test-inputs` copied (progs\, lib\ and build\, the folder rattle\tests\windows\build).
 #
@@ -15,10 +15,14 @@
 # -Plant NAME breaks the test on purpose, so that a step that stays green is seen: sums (a file of the package is changed after it
 # was unpacked: step 1), greeting (the program is expected to print another line: step 4), broken (the program with a syntax error
 # is made valid: step 5), rts (the objects at -O3, std\core.rts, are taken out of the unpacked package: step 1). -SkipBuildCheck leaves out step 3, which takes two minutes, for a run that plants a fault.
+# -OtherZip FILE is a second package, made from a library that differs from the first one: its objects at -O3 are what step 10 of tests\windows\build puts
+# in place of the first package's. Without it that step is skipped, and the last line of the run says so: a step that was not tried is never
+# reported as passed.
 param(
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$Inputs,
     [string]$Work = (Join-Path $env:RUNNER_TEMP 'package-test'),
+    [string]$OtherZip = '',
     [ValidateSet('', 'sums', 'greeting', 'broken', 'rts')][string]$Plant = '',
     [switch]$SkipBuildCheck
 )
@@ -77,8 +81,16 @@ foreach ($crate in 'core', 'os', 'access', 'heap', 'global', 'alloc', 'std') {
     Copy-Item "$package\std\$crate.rtb" "$build\std\$crate.bodies"
     if (Test-Path "$package\std\$crate.rts") { Copy-Item "$package\std\$crate.rts" "$build\std\$crate.optimized" }
 }
+$otherArgs = @()
+if ($OtherZip -ne '') {
+    Expand-Archive -Path (Resolve-Path $OtherZip).Path -DestinationPath "$Work\other-unpacked"
+    New-Item -ItemType Directory -Force "$Work\other\std" | Out-Null
+    foreach ($crate in 'core', 'os', 'access', 'heap', 'global', 'alloc', 'std') { Copy-Item "$Work\other-unpacked\rattle-x86_64-windows\std\$crate.rts" "$Work\other\std\$crate.optimized" }
+    $otherArgs = @('-Other', "$Work\other")
+}
+$buildCheck = @()
 if (-not $SkipBuildCheck) { Timed 'tests\windows\build' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "$Inputs\build\build_check.ps1" -Build $build -Programs "$Inputs\progs" -Library "$Inputs\lib" -Work "$Work\build-check"
+    $script:buildCheck = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$Inputs\build\build_check.ps1" -Build $build -Programs "$Inputs\progs" -Library "$Inputs\lib" -Work "$Work\build-check" @otherArgs | ForEach-Object { Write-Host $_; $_ })
     Check "tests\windows\build: no step failed (exit code $LASTEXITCODE is the number of the first that did)" ($LASTEXITCODE -eq 0)
 } }
 
@@ -126,5 +138,8 @@ try {
 } finally { Pop-Location }
 
 Write-Host ''
-if ($failed -eq 0) { Write-Host 'all steps passed' } else { Write-Host "$failed step(s) failed" }
+$notTried = @($buildCheck | Where-Object { "$_" -match '^\d+ skip ' } | ForEach-Object { "tests\windows\build step $(("$_" -split ' ')[0])" })
+if ($SkipBuildCheck) { $notTried += 'tests\windows\build (-SkipBuildCheck)' }
+$note = if ($notTried.Count -gt 0) { ", but not tried: $($notTried -join ', ')" } else { '' }
+if ($failed -eq 0) { Write-Host "all steps passed$note" } else { Write-Host "$failed step(s) failed$note" }
 exit $failed
