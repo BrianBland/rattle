@@ -145,10 +145,11 @@ and the facts it was given.
 
 What the proof does not say, as for SHA-256:
 
-- **It is partial.** Each contract holds if the function returns. That every loop ends and that nothing panics
-  (an index, the `+=` on the length, the `* 8` that turns it into bits) is not proved. A panic stops the
-  program; it never gives a wrong digest. The length is a `u128`, so only a message of 2^125 bytes or more
-  would make the `* 8` overflow.
+- **What the streaming hashers do past their limits.** `sha512`, `sha384`, `hash512`, `compress512` and the three
+  `new` end and never panic (`#[total]`). `update` and `finish` end, and their contracts name the only cases
+  in which they can panic: a state whose buffer is filled past its 128 bytes, which none is that holds a
+  message, and a message so long that its count of bytes reaches 2^128 (`update`) or its count of bits does
+  (`finish`, at 2^125 bytes).
 - **Nothing about time.** Constant time is out of scope.
 - **The compilers are trusted.** Rattle proves the text of `sha512/src/sha512.rt`; the code that runs is
   `src/sha2.rs`, built by rustc, and the test above only says the two texts are the same.
