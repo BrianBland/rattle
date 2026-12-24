@@ -1229,6 +1229,7 @@ def apply(base, rel, old, new):
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
+SKIPPED = re.compile(r"^(\w+) \(.*\) \.\.\. skipped (.*)$", re.M)
 
 
 def run(control):
@@ -1250,14 +1251,25 @@ def run(control):
         where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
         errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
-    return fails, errors
+    return fails, errors, dict(SKIPPED.findall(out.stderr))
+
+
+def verdict(want, fails, errors, skipped, platform):
+    """("caught" | "skipped" | "missed", why). A test that cannot run on this system (a step in bash, a link that the account may not
+    make) is no catch; it is told apart from a miss only on Windows, where those tests are skipped for a reason that they print. On
+    any other system a skip is a miss: the machine that runs the whole set must run every test."""
+    if fails == want and not errors:
+        return "caught", ""
+    if platform == "win32" and not fails and not errors and want <= set(skipped):
+        return "skipped", "; ".join(sorted({skipped[t] for t in want}))
+    return "missed", "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
 
 
 def names(test):
@@ -1274,20 +1286,24 @@ def main(argv):
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
-    bad = 0
+    bad = not_run = 0
     for control in controls:
         rel, _, _, module, test = control
-        fails, errors = run(control)
+        fails, errors, skipped = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
         if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
             fails, errors = fails | errors, set()  # a test that raises is a test that notices
-        if fails == want and not errors:
+        state, why = verdict(want, fails, errors, skipped, sys.platform)
+        if state == "caught":
             print(f"caught  {module}.{names(test)}")
             continue
+        if state == "skipped":
+            not_run += 1
+            print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
+            continue
         bad += 1
-        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
+    print(f"ci-controls: {len(controls) - bad - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if bad else 0
 
 
