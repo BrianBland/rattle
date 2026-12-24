@@ -115,6 +115,8 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "rattle/tests/windows/std", "-p", "test_*.py"])
     add("tests-winget", "scripts", "unit tests of the winget manifest writer",
         PY + ["-m", "unittest", "discover", "-s", "rattle/bootstrap/release", "-p", "test_winget.py"])
+    add("tests-release-files", "scripts", "unit tests of the check of a published release",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/bootstrap/release", "-p", "test_release_files.py"])
     add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
     return s
 
