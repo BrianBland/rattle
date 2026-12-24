@@ -7285,6 +7285,7 @@ class _Scan:
 
     def __init__(self, crate):
         self.crate, self.functions, self.macros, self.problems = crate, [], 0, []
+        self.macros_with_extern = 0  # those that hold the word `extern`, and so may write a foreign function
         self.files = 0
 
 
@@ -7575,11 +7576,15 @@ def _scan_text(scan, file, folder, text, path, defaults, root_folder, read, in_t
                 continue
             if word == "macro_rules":
                 scan.macros += 1
-                i = skip_item(i)
+                end = skip_item(i)
+                scan.macros_with_extern += any(x[0] == "extern" for x in lexemes[i:end])
+                i = end
                 continue
             if i + 1 < n and lexemes[i + 1][0] == "!" and re.fullmatch(r"[A-Za-z_]\w*", word or ""):
                 scan.macros += 1  # a call at item level may write functions
-                i = skip_item(i)
+                end = skip_item(i)
+                scan.macros_with_extern += any(x[0] == "extern" for x in lexemes[i:end])
+                i = end
                 continue
             i = skip_item(i)
         return i
@@ -7994,6 +7999,8 @@ def status_report(project, target, everything=False, compiler=None):
                               "functions": functions})
     report = {"format": STATUS_FORMAT, "package": {"name": own.name, "version": own.version},
               "summary": counts, "assumptions": assumptions, "rests_on": _RESTS_ON,
+              # what the list of assumptions may lack: a macro that may write a foreign function, a file that was not read
+              "assumptions_may_lack": sum(s.macros_with_extern + len(s.problems) for s in scans.values()),
               "crates": report_crates}
     kept = (shared["record"][0] or {}).get("reused", 0) if "record" in shared else 0
     if kept:
@@ -8935,6 +8942,7 @@ class Prove:
         self.owns_out = False  # the lock of the target folder is held and the folder is ours (set by `run_steps`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
+        self.assumed_may_lack = 0  # places that may have more of them, which the scan of the source does not see
         self.step_failed = False  # a step ran and said no: the message above it is the compiler's
         self.reporter = JsonReport(self.source_line, self.shown)
         if getattr(args, "message_format", "human") == "json":
@@ -9614,13 +9622,18 @@ class Prove:
               file=sys.stderr)
         if source_dialect(self.project.folder) == "rust":
             print(RUST_DIALECT_NOTE, file=sys.stderr)
-        self.assumed = _foreign_assumed(self.project, self.args)
+        self.assumed, self.assumed_may_lack = _foreign_assumed(self.project, self.args)
         if self.assumed:
             many = len(self.assumed) != 1
             print("note: proved up to assumptions: %d foreign function%s (%s) %s taken on trust, as the contract that "
                   "is stated for %s says; `cargo rattle status` lists them"
                   % (len(self.assumed), "s" if many else "", ", ".join(self.assumed[:3])
                      + (", ..." if len(self.assumed) > 3 else ""), "are" if many else "is", "them" if many else "it"),
+                  file=sys.stderr)
+        if self.assumed_may_lack:
+            print("note: this list of what is taken on trust may be too short: %d place%s in the source (a macro that holds "
+                  "`extern`, or a file that could not be read) may declare foreign functions that are not named here, and a "
+                  "proof takes their contracts on trust too" % (self.assumed_may_lack, "" if self.assumed_may_lack == 1 else "s"),
                   file=sys.stderr)
         if not results:
             print("note: this proved a library alone. Some checks run only on a whole program, so rely on a "
@@ -9821,11 +9834,13 @@ class JsonReport:
         self.ids += 1
         self.errors += 1
 
-    def finish(self, verdict, exit_status, message=None, assumed=None):
+    def finish(self, verdict, exit_status, message=None, assumed=None, may_lack=False):
         line = {"reason": "prove-finished", "verdict": verdict, "exit_status": exit_status,
                 "goals": self.goals, "errors": self.errors, "message": message}
         if assumed:  # `proved` is up to these: their contracts are axioms (see `status`)
             line["assumed"] = assumed
+        if may_lack:  # there may be more of them than the source shows
+            line["assumed_may_lack"] = True
         self.emit(line)
 
 
@@ -10485,22 +10500,22 @@ def _bb_annotate(text, by):
 
 
 def _foreign_assumed(project, args):
-    """The names of the foreign functions that a proof of PROJECT takes on trust (what `status` lists as
-    `assumed, not proved`), or [] when none, or when they cannot be read."""
+    """(names, places): the foreign functions that a proof of PROJECT takes on trust (what `status` lists as
+    `assumed, not proved`), and how many places may declare more that a scan of the source does not see."""
     try:
         report = status_report(project, target_dir(project, args), compiler=getattr(args, "compiler", None))
-        return [a["name"] for a in report["assumptions"]]
+        return [a["name"] for a in report["assumptions"]], report["assumptions_may_lack"]
     except (OSError, ValueError, KeyError, IndexError, SystemExit):
-        return []
+        return [], 1  # the source could not be read, so nothing says that there are none
 
 
-def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None):
+def _prove_json_end(job, wants_json, verdict, exit_status, message=None, assumed=None, may_lack=False):
     """The last line of `--message-format json`, whatever way `prove` ended. A command that stopped before
     its steps (no proof kit, a bad setting) has no job to count with, and still says how it ended."""
     if not wants_json:
         return
     report = job.json if job is not None and job.json is not None else JsonReport(None, str)
-    report.finish(verdict, exit_status, message, assumed)
+    report.finish(verdict, exit_status, message, assumed, may_lack)
 
 
 def cmd_prove(args):
@@ -10542,7 +10557,7 @@ def cmd_prove(args):
         if job is not None and job.lock is not None:
             job.lock.close()  # the lock is only for the steps
     job.finish(order, results)  # first: it finds out what the proof takes on trust
-    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed)
+    _prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, may_lack=bool(job.assumed_may_lack))
 
 
 def exit_text(code):
