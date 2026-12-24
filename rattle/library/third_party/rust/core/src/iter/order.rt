@@ -203,6 +203,10 @@ impl<T, I: Iterator<Item = T>> Iterator for Peeking<I, T> {
     where
         T: Drop,
     {
+        if let None = self.peeked {
+            return self.iter.nth(index);
+        }
+
         let first = Self::next(self);
         if index == 0 {
             return first;

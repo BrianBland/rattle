@@ -75,6 +75,19 @@ impl<T, I: Iterator<Item = T> + DoubleEndedIterator + Drop> DoubleEndedIterator 
     fn next_back(&mut self) -> Option<T> {
         next_back_or_clear(&mut self.iter)
     }
+
+    fn nth_back(&mut self, index: usize) -> Option<T>
+    where
+        T: Drop,
+    {
+        if let Some(iter) = &mut self.iter {
+            if let Some(item) = I::nth_back(iter, index) {
+                return Some(item);
+            }
+        }
+        self.iter = None;
+        None
+    }
 }
 
 impl<T, I: Iterator<Item = T> + ExactSizeIterator + Drop> ExactSizeIterator for Fuse<I> {
