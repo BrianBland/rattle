@@ -1,17 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing, and the numbers that
-//! Linux and Darwin give differently. None of this runs ARM64 code.
+//! What the ARM64 backend refuses, so that it never writes code that is wrong or missing, the numbers that
+//! Linux and Darwin give differently, and where the homes of a function go. None of this runs ARM64 code.
 
 use crate::arm64::Width;
-use crate::emit::{atomic_width, refuse_missing};
+use crate::emit::{Home, atomic_width, place_homes, refuse_missing};
 use crate::arm64::{cmp_imm, movz, Cond, NOP, X0, X1, X2};
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
 use crate::runtime::emit_syscall;
 use crate::incremental::{encode_plain_stub, encode_runtime_buf};
-use mir::BinaryOp;
+use layout::Concrete;
+use mir::{BinaryOp, Ty};
 
 #[test]
 fn the_three_bit_operations_are_refused() {
@@ -222,4 +223,68 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, 6, 0)));
     assert!(has_word(&b, cmp_imm(X0, 7)));
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
+}
+
+fn homes_of(sizes: &[(u64, u64)]) -> Vec<Home> {
+    sizes.iter().map(|&(size, align)| Home { depth: 0, size, align, ty: Concrete::scalar(Ty::Usize), is_word: true }).collect()
+}
+
+/// Homes of these sizes and alignments, laid out below 64 as `-O3` does, and the depth where they end.
+fn placed(sizes: &[(u64, u64)]) -> (Vec<Home>, u64) {
+    let mut homes = homes_of(sizes);
+    let end = place_homes(&mut homes, true, 64);
+    (homes, end)
+}
+
+const MIXED: [(u64, u64); 12] = [
+    (1, 8), (8, 8), (16, 16), (0, 8), (4, 8), (24, 8), (2, 8), (100, 8), (12, 8), (1, 8), (16, 16), (8, 8),
+];
+
+#[test]
+fn homes_do_not_overlap_and_keep_their_alignment() {
+    let (homes, end) = placed(&MIXED);
+    for (i, a) in homes.iter().enumerate() {
+        // A home goes from its depth up, and `promote` counts on at least eight bytes of its own.
+        assert!(a.depth % a.align == 0);
+        assert!(a.depth >= 64 + a.size.max(8));
+        assert!(a.depth <= end);
+        for b in &homes[i + 1..] {
+            assert!(a.depth >= b.depth + a.size.max(8) || b.depth >= a.depth + b.size.max(8));
+        }
+    }
+}
+
+#[test]
+fn a_narrow_home_lies_nearest_sp_whatever_comes_after_it() {
+    let mut sizes = vec![(1, 8), (4, 8), (16, 8), (2, 8)];
+    for _ in 0..600 {
+        sizes.push((8, 8));
+    }
+    let (homes, end) = placed(&sizes);
+    assert!(homes[0].depth == end);
+    assert!(homes[0].depth > homes[3].depth);
+    assert!(homes[3].depth > homes[1].depth);
+    assert!(homes[1].depth > homes[2].depth);
+    // The one of 16 bytes may hold a tag, so it lies below every whole word.
+    assert!(homes[2].depth == 64 + 600 * 8 + 16);
+}
+
+#[test]
+fn without_ranks_the_homes_lie_as_they_did_before() {
+    let mut homes = homes_of(&MIXED);
+    let end = place_homes(&mut homes, false, 64);
+    // The layout of every level but `-O3`, written out: each home below the one declared before it.
+    let mut depth = 64;
+    for home in &homes {
+        depth += home.size.max(8);
+        depth += (home.align - depth % home.align) % home.align;
+        assert!(home.depth == depth);
+    }
+    assert!(end == depth);
+}
+
+#[test]
+fn no_homes_end_where_they_start() {
+    assert!(placed(&[]).1 == 64);
+    assert!(place_homes(&mut [], false, 64) == 64);
 }

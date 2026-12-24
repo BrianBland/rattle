@@ -106,13 +106,45 @@ fn add_homes(
 
 /// Stack slot info for a local variable or parameter.
 #[derive(Clone, Copy)]
-struct Home {
+pub(crate) struct Home {
     /// Positive byte distance below FP (`[FP - depth]`).
-    depth: u64,
-    size: u64,
-    align: u64,
-    ty: Concrete,
-    is_word: bool,
+    pub(crate) depth: u64,
+    pub(crate) size: u64,
+    pub(crate) align: u64,
+    pub(crate) ty: Concrete,
+    pub(crate) is_word: bool,
+}
+
+/// How near SP a home goes in optimized code: the higher the rank, the nearer. A load or store reaches a home
+/// directly only up to 4,095 times its width above SP: 4,095 bytes for one byte, 32,760 for eight. Farther out it
+/// takes the home's address first, and `promote` then leaves that home in memory.
+fn rank_of(size: u64) -> u32 {
+    match size {
+        1 => 4,
+        2 => 3,
+        4 => 2,
+        // A whole word reaches far, and `promote` never takes a home of more than 64 bytes.
+        0 | 8 => 0,
+        _ if size > 64 => 0,
+        // An array, tuple, struct or enum. It can have narrow parts, such as a tag.
+        _ => 1,
+    }
+}
+
+/// Gives each home its depth below `start`, and returns the greatest. With `by_rank`, the homes of a lower rank come
+/// first, nearest FP. Within a rank, and without `by_rank`, they keep the order of their declarations.
+pub(crate) fn place_homes(homes: &mut [Home], by_rank: bool, start: u64) -> u64 {
+    let mut cursor = start;
+    for rank in 0u32..5 {
+        for home in homes.iter_mut() {
+            let of_home = if by_rank { rank_of(home.size) } else { 0 };
+            if of_home == rank {
+                cursor = align_up(cursor.wrapping_add(home.size.max(8)), home.align);
+                home.depth = cursor;
+            }
+        }
+    }
+    cursor
 }
 
 fn neg_off(d: u64) -> i64 {
@@ -2916,6 +2948,7 @@ pub fn compile_function(
     foreign_adapters: &HashSet<u64>,
     armv80_atomics: bool,
     short_branches: bool,
+    optimizes: bool,
 ) -> Result<CodeBuf, String> {
     interner.opened.clear();
     let mut b = CodeBuf::new();
@@ -2941,6 +2974,7 @@ pub fn compile_function(
         foreign_adapters,
         armv80_atomics,
         short_branches,
+        optimizes,
     );
     match outcome {
         Ok(code) => Ok(code),
@@ -2967,6 +3001,7 @@ fn function_code(
     foreign_adapters: &HashSet<u64>,
     armv80_atomics: bool,
     short_branches: bool,
+    optimizes: bool,
 ) -> Result<CodeBuf, Stop> {
     let env = types
         .instantiate(&func.generics, generic_args)
@@ -2980,8 +3015,6 @@ fn function_code(
     let result_size = result_layout.size();
     let result_is_word = is_word_type(types, result_ty);
 
-    // Homes go below FP, after the 64 bytes that hold the result's address and, for `promote`, X19 to X25.
-    let mut cursor: u64 = 64;
     let mut homes: Vec<Home> = Vec::new();
     let param_count = func.parameters.len();
     for pty in func.parameters.clone() {
@@ -2993,9 +3026,8 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: param layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
         homes.push(Home {
-            depth: cursor,
+            depth: 0,
             size: sz,
             align: al,
             ty: c,
@@ -3011,15 +3043,18 @@ fn function_code(
             .map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
-        cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
         homes.push(Home {
-            depth: cursor,
+            depth: 0,
             size: sz,
             align: al,
             ty: c,
             is_word: is_word_type(types, c),
         });
     }
+
+    // Homes go below FP, after the 64 bytes that hold the result's address and, for `promote`, X19 to X25. Their
+    // depths are set here, in one place.
+    let mut cursor = place_homes(&mut homes, optimizes, 64);
 
     // Reserve 16-byte scratch slot right after homes
     cursor = align_up(cursor.wrapping_add(16), 16);

@@ -235,6 +235,23 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def check_narrow_homes(compiler, folder, args):
+    """Locals of one to four bytes in large frames, which `-O3` lays out nearest SP, with the real library."""
+    lib = TESTS.parents[2] / 'library'
+    crates = {'core': '', 'os': ',core', 'global': ',core', 'access': ',core,os',
+              'alloc': ',core,global', 'heap': ',core,os,access,alloc',
+              'std': ',core,os,access,heap,global,alloc'}
+    binary = folder / 'narrow_homes'
+    sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
+            '--crate-name', 'app', '--output', binary, '--library-crates', ','.join(crates),
+            *(f'{name}={lib}/{name}/src/lib.rt{uses}' for name, uses in crates.items()),
+            f'app={TESTS}/narrow_homes/src/main.rt,core,os,std'], cwd=folder, check=True, timeout=90)
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 55:
+        raise SystemExit(f'narrow_homes {args}: section {run.returncode - 1} differs from rustc, {run.stderr!r}')
+    print(f'narrow_homes {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -268,6 +285,7 @@ def main():
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+            check_narrow_homes(compiler, Path(temp), args)
 
 
 if __name__ == '__main__':
