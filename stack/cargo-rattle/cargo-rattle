@@ -330,8 +330,22 @@ def explain_os_error(error):
                 "to, or change its permissions" % (full if path else "here"))
     return None
 
+
+# Characters that a terminal acts on, or that change how a line reads: C0, DEL, C1, the line separators and the
+# controls of direction; and the halves of a surrogate pair, which stand for a byte of a file name that is not UTF-8
+# and which no output can write. (_BAD_TEXT, the rule for a record of the index, forbids more.)
+_TERMINAL_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+_TERMINAL_CONTROL_IN_LINES = re.compile("(?!\n )" + _TERMINAL_CONTROL.pattern)  # each but the line end before an indented line
+
+
+def visible(text):
+    """Text of a manifest, an index or a file name, for the terminal: each control character is U+FFFD, so
+    that it can neither move the cursor nor start a line of its own."""
+    return _TERMINAL_CONTROL.sub("\ufffd", str(text))
+
+
 def die(msg):
-    sys.exit("cargo rattle: %s" % msg)
+    sys.exit("cargo rattle: %s" % _TERMINAL_CONTROL_IN_LINES.sub("\ufffd", str(msg)))
 
 
 def sha256_file(path):
@@ -575,7 +589,7 @@ def cmd_pack(args):
     digest = sha256_file(out)
     if synth:
         print("cargo rattle: synthesised a %s from rattle.toml (crates: %s)"
-              % (MANIFEST, ", ".join(sorted(manifest["crates"]))))
+              % (MANIFEST, visible(", ".join(sorted(manifest["crates"])))))
     print("cargo rattle: wrote %s (%d bytes)" % (out, size))
     print("  sha256: %s" % digest)
     print("  upload it to a release, then: cargo rattle add <its-url>")
@@ -630,23 +644,24 @@ def add_from_index(args):
     entry = _record_entry(record, name)
     requires = _record_requires(record, name)
     old = write_program_entry(name, entry)
-    print("cargo rattle: added %s %s, from the index" % (name, entry["version"]))
+    print("cargo rattle: added %s %s, from the index" % (name, visible(entry["version"])))
     if type(old) is dict and old != entry:  # an entry of this name is there already
         print("  it replaces %s %s (%s)"
-              % (name, old.get("version"), old.get("path") or old.get("url")))
+              % (name, visible(old.get("version")), visible(old.get("path") or old.get("url"))))
         if old.get("version") == entry["version"] and "sha256" in old:
             # The same version with other bytes: an index must never change a version.
             print("cargo rattle: warning: this index gives %s %s another sha256 than the entry "
                   "that was there (%s, now %s). A version that is in an index never changes, "
                   "so either the entry came from somewhere else, or this index changed it: "
-                  "look before you build" % (name, entry["version"], old["sha256"], entry["sha256"]),
+                  "look before you build" % (name, visible(entry["version"]), visible(old["sha256"]),
+                                             entry["sha256"]),
                   file=sys.stderr)
         if "url" in old:
-            print("  to go back: cargo rattle add %s" % old["url"])
+            print("  to go back: cargo rattle add %s" % visible(old["url"]))
     print("  sha256: %s" % entry["sha256"])
     if requires:
         print("  note: it requires %s; `cargo rattle update` adds what is missing"
-              % ", ".join("%s %s" % kv for kv in sorted(requires.items())))
+              % visible(", ".join("%s %s" % kv for kv in sorted(requires.items()))))
     print("  wrote the entry into %s; nothing was downloaded, and `cargo rattle vendor` or "
           "the build checks the archive against this sha256" % PROGRAM_MANIFEST)
 
@@ -725,16 +740,16 @@ def add_folder(given):
     old = program["packages"].get(name)
     new = {"version": version, "path": path}
     if old == new:
-        print("cargo rattle: %s %s is %s already" % (name, version, path))
+        print("cargo rattle: %s %s is %s already" % (name, visible(version), visible(path)))
         return
     program["packages"][name] = new
     write_plain(prog, json.dumps(program, indent=2) + "\n")
-    print("cargo rattle: added %s %s (%s)" % (name, version, path))
+    print("cargo rattle: added %s %s (%s)" % (name, visible(version), visible(path)))
     if type(old) is dict:
         print("  it replaces %s %s (%s) for every package that uses it"
-              % (name, old.get("version"), old.get("path") or old.get("url")))
+              % (name, visible(old.get("version")), visible(old.get("path") or old.get("url"))))
         if "url" in old:
-            print("  to go back: cargo rattle add %s" % old["url"])
+            print("  to go back: cargo rattle add %s" % visible(old["url"]))
     print("  a build reads the folder as it is: there is no sha256 to check")
 
 
@@ -782,7 +797,7 @@ def cmd_add(args):
     packages[name] = {
         "version": version, "url": url, "sha256": digest}
     write_plain(prog, json.dumps(prog_manifest, indent=2) + "\n")
-    print("cargo rattle: added %s %s" % (name, version))
+    print("cargo rattle: added %s %s" % (name, visible(version)))
     print("  sha256: %s" % digest)
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
           " hash at build time, so nothing here has to be believed" % PROGRAM_MANIFEST)
@@ -879,7 +894,7 @@ def cmd_remove(args):
         lines.append("cargo rattle: note: no listed package requires %s any more; if you do "
                      "not use it either, remove it too" % ", ".join(unused))
     for line in lines:
-        print(line)
+        print(visible(line))
     if args.dry_run:
         print("cargo rattle: warning: not writing %s, because of --dry-run" % MANIFEST)
         return
@@ -918,8 +933,8 @@ def cmd_proof_status(args):
     for n, p, pr in rows:
         extra = ""
         if pr and pr.get("checked"):
-            extra = "  (checked: %s)" % pr["checked"]
-        print("%-20s %s%s" % (n, marks[p], extra))
+            extra = "  (checked: %s)" % visible(pr["checked"])
+        print("%-20s %s%s" % (visible(n), marks[p], extra))
 
 
 # ---------------------------------------------------------------------------
@@ -1558,7 +1573,7 @@ def tree_lines(graph, charset="utf8"):
     walk(root["dependencies"], "")
     if repeated:
         lines += ["", "(*) package tree already displayed"]
-    return lines
+    return [visible(line) for line in lines]
 
 
 def cmd_tree(args):
@@ -2022,7 +2037,7 @@ def cmd_vendor(args):
                 if dest.is_dir():
                     shutil.rmtree(dest)  # it has CHECKSUM_FILE: `vendor` wrote it
                 shutil.copytree(stage, dest)
-            print("cargo rattle: %s %s %s" % (state, name, packages[name]["version"]),
+            print("cargo rattle: %s %s %s" % (state, name, visible(packages[name]["version"])),
                   file=sys.stderr)
 
     # Like `cargo vendor`, a run makes the folder match the program: a folder that
@@ -4251,17 +4266,17 @@ def run_doc_tests(package, args):
                 results = [f.result() for f in futures]
         failures = []
         for test, (verdict, text) in zip(chosen, results):
-            print("test %s ... %s" % (test.name, verdict))
+            print("test %s ... %s" % (visible(test.name), verdict))
             totals[{"ok": 0, "FAILED": 1, "ignored": 2}[verdict]] += 1
             if verdict == "FAILED":
                 failures.append((test, text))
         if failures:
             print("\nfailures:")
             for test, text in failures:
-                print("\n---- %s stdout ----\n%s" % (test.name, text.rstrip()))
+                print("\n---- %s stdout ----\n%s" % (visible(test.name), text.rstrip()))
             print("\nfailures:")
             for test, _ in failures:
-                print("    %s" % test.name)
+                print("    %s" % visible(test.name))
         passed = sum(1 for v, _ in results if v == "ok")
         print("\ntest result: %s. %d passed; %d failed; %d ignored; %d filtered out"
               % ("FAILED" if failures else "ok", passed, len(failures),
@@ -4572,7 +4587,7 @@ def cmd_bench(args):
     for name, file in chosen:
         program = folder / (name + ".bin")
         command = app_command(compiler, crates, sorted(crates), file, program)
-        shown = file.relative_to(package).as_posix()
+        shown = visible(file.relative_to(package).as_posix())
         try:
             built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, encoding="utf-8", errors="replace",
@@ -4582,7 +4597,7 @@ def cmd_bench(args):
         except subprocess.TimeoutExpired:
             problem = "the build took more than %d seconds" % _DOC_BUILD_SECONDS
         if problem is None and args.no_run:
-            print("  Executable %s (%s)" % (shown, program))
+            print("  Executable %s (%s)" % (shown, visible(program)))
             continue
         if problem is None:
             print("     Running %s" % shown)
@@ -4592,7 +4607,7 @@ def cmd_bench(args):
             failed.append(name)
             break  # as `cargo bench`, which stops at the first executable that fails
     if failed:
-        print("\nerror: benchmark `%s` failed" % failed[0], file=sys.stderr)
+        print("\nerror: benchmark `%s` failed" % visible(failed[0]), file=sys.stderr)
         sys.exit(FAILED)
 
 
@@ -4916,7 +4931,7 @@ def _fuzz_report(package, name, path, kind, status, text):
 
 def cmd_fuzz_list(args):
     for name, _ in fuzz_targets(_fuzz_package()):
-        print(name)
+        print(visible(name))
 
 
 def cmd_fuzz_run(args):
@@ -5413,7 +5428,7 @@ def cmd_update(args):
     writes, lock, lines = plan_update(folder, IndexSource(args.index), names,
                                       args.precise, args.recursive)
     for line in lines:
-        print(line)
+        print(visible(line))
     if args.dry_run:
         print("cargo rattle: warning: not writing %s or %s, because of --dry-run"
               % (MANIFEST, LOCK_FILE))
@@ -5682,7 +5697,7 @@ def cmd_install(args):
             die("--list takes nothing else")
         for name, item in sorted(read_install_record(root).items()):
             version = " v" + item["version"] if item.get("version") else ""
-            print("%s%s (%s)" % (name, version, item["path"]))
+            print("%s%s (%s)" % (name, visible(version), visible(item["path"])))
         return
     if args.crate and args.path:
         die("give a package name or --path, not both")
@@ -6934,7 +6949,7 @@ def source_digest(project, order):
 def say(verb, text, quiet=False):
     """A status line, as Cargo prints them: the verb right-aligned, on stderr."""
     if not quiet:
-        print("%12s %s" % (verb, text), file=sys.stderr)
+        print("%12s %s" % (verb, visible(text)), file=sys.stderr)
 
 
 def _safe_streams():
@@ -8399,7 +8414,7 @@ def status_text(report):
                    "rely on, run `cargo rattle prove --no-cache`"
                    % (report["reused_steps"], "" if report["reused_steps"] == 1 else "s"))
     out.append("every proof rests on " + report["rests_on"])
-    return "\n".join(out)
+    return "\n".join(visible(line) for line in out)
 
 
 def cmd_status(args):
@@ -12307,11 +12322,11 @@ def _fmt_shown(path):
     """`path` as it is named in a message: from the folder that the command runs in when it is below it."""
     path = Path(path)
     if not path.is_absolute():
-        return path.as_posix()
+        return visible(path.as_posix())
     try:
-        return path.relative_to(Path.cwd()).as_posix()
+        return visible(path.relative_to(Path.cwd()).as_posix())
     except ValueError:
-        return str(path)
+        return visible(path)
 
 
 def _fmt_walk(folder, boundary, found, skipped, seen):
