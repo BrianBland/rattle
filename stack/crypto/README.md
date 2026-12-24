@@ -334,9 +334,12 @@ Check the proof with:
 `//:chacha20` stands for `//chacha20`. `bazel run //chacha20:chacha20.dev` lists each goal and the facts it
 was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
+- **Two private helpers can panic**, and their contracts say when: `quarter_round` for an index of 16 or more,
+  `word` for fewer than four bytes. Neither is called so: `block`, `fits` and `apply` end and never panic
+  (`#[total]`).
 - **Past block 2^32 − 1 is the code's choice.** RFC 8439 gives the counter 32 bits and says nothing of what
   follows its last value. The contract of `apply` states the code's rule: the last block, number
   `u32::MAX`, may be used, and data that would need one more is refused before a byte changes.
