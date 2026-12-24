@@ -305,9 +305,10 @@ def _read_manifest(file):
 
 def read_json(path):
     try:
-        return _manifest_json(manifest_bytes(path))
+        raw = manifest_bytes(path)
     except ValueError as e:
         die("%s cannot be read: %s" % (path, e))
+    return _manifest_json(raw)
 
 
 def _toml(path):
@@ -419,9 +420,9 @@ def pack_folder(folder):
         die("version %r is not a version: it has to be three numbers, like 0.1.0, and no "
             "slash, space or other character that a file name cannot have" % version)
     top = "%s-%s" % (name, version)
-    if len(top) > MOST_PART_BYTES:
+    if len(top) > MOST_TOP_BYTES:
         die("the name and the version have %d characters together, and an archive's folder has at most %d"
-            % (len(top), MOST_PART_BYTES))
+            % (len(top), MOST_TOP_BYTES))
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
