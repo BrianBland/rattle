@@ -189,6 +189,7 @@ pub fn compile_program_for_with_linker(
         dynamic_linker,
         limits,
         true,
+        false,
     )
 }
 
@@ -217,10 +218,12 @@ pub fn compile_program_with_crossings(
         None,
         limits,
         true,
+        false,
     )
 }
 
 /// Compile a program with preserved foreign crossings and an optional ELF `PT_INTERP` dynamic linker path.
+/// `optimizes` is for `-O3`: it lays out the frames for speed.
 #[partial]
 pub fn compile_program_with_crossings_and_linker(
     os: Arm64Os,
@@ -232,6 +235,7 @@ pub fn compile_program_with_crossings_and_linker(
     foreign_dylib: Option<&str>,
     dynamic_linker: Option<&str>,
     limits: CompilationConfig,
+    optimizes: bool,
 ) -> Result<Vec<u8>, String> {
     emit_program(
         os,
@@ -244,6 +248,7 @@ pub fn compile_program_with_crossings_and_linker(
         dynamic_linker,
         limits,
         true,
+        optimizes,
     )
 }
 
@@ -279,6 +284,7 @@ fn emit_program(
     dynamic_linker: Option<&str>,
     limits: CompilationConfig,
     short_branches: bool,
+    optimizes: bool,
 ) -> Result<Vec<u8>, String> {
     let is_linux = matches!(os, Arm64Os::Linux);
     let armv80_atomics = matches!(cpu, Arm64Cpu::Armv80A);
@@ -501,6 +507,7 @@ fn emit_program(
                 &foreign_adapter_ids,
                 armv80_atomics,
                 short_branches,
+                optimizes,
             )?;
             let known = opening_of.get(&key.id).copied();
             let mut counts: Vec<(u64, usize)> = Vec::new();
@@ -835,6 +842,7 @@ fn emit_program(
             dynamic_linker,
             limits,
             false,
+            optimizes,
         );
     }
 

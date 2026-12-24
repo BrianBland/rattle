@@ -294,6 +294,15 @@ def check_large_frames(compiler, folder, args):
     print(f'large_frames {args[0]} OK', flush=True)
 
 
+def check_narrow_homes(compiler, folder, args):
+    """Locals of one to four bytes in large frames, which `-O3` lays out nearest SP."""
+    binary = build_with_library(compiler, folder, args, 'narrow_homes')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 55:
+        raise SystemExit(f'narrow_homes {args}: section {run.returncode - 1} differs from rustc, {run.stderr!r}')
+    print(f'narrow_homes {args[0]} OK', flush=True)
+
+
 def check_debug_info(compiler, folder):
     """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
     source = folder / 'debug_info.rt'
@@ -327,6 +336,7 @@ def main():
             check_thread_leak(compiler, Path(temp), args)
             check_callbacks(compiler, Path(temp), args)
             check_casts(compiler, Path(temp), args)
+            check_narrow_homes(compiler, Path(temp), args)
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_constant_arguments(compiler, Path(temp), args)
             check_large_frames(compiler, Path(temp), args)
