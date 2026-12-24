@@ -12014,9 +12014,14 @@ def _doctor_check_stdlib(compiler):
                    if not (compiler.std / (crate + ".rti")).is_file()]
         if missing:
             return "error", "Standard library", "missing: %s" % ", ".join(missing), again
-        count = sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
     except OSError as e:
         return "error", "Standard library", str(e), again
+    try:  # the three are there: a folder that is locked is a finding, any other failure of the listing only costs the count
+        count = sum(1 for f in compiler.std.iterdir() if f.is_file() and f.suffix == ".rti")
+    except PermissionError as e:
+        return "error", "Standard library", str(e), again
+    except OSError:
+        count = 3
     return "ok", "Standard library", "%d crates in %s" % (count, compiler.std), None
 
 
@@ -14705,6 +14710,8 @@ def create_only(path, content):
     make the name, and the system refuses where anything is: a file, a folder, a link (also one that leads
     nowhere), or a file that came a moment ago. Nothing is ever opened for writing that was there."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    if os.name == "nt" and os.path.lexists(path):  # there O_EXCL follows a link that leads nowhere and makes its target
+        return False
     try:
         fd = os.open(path, flags, 0o644)
     except FileExistsError:
@@ -15532,6 +15539,13 @@ def _check_pinned_release(path, name, sha256):
             % (path, name, sha256, got["sha256"]))
 
 
+def _plain_path(text):
+    """What `readlink` says, without the `\\\\?\\` that Windows puts before a path that it keeps as a full name."""
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    return text[4:] if text.startswith("\\\\?\\") else text
+
+
 def cmd_toolchain_link(args):
     dest, folder = toolchain_folder(args.name), Path(args.folder).resolve()
     problem = _compiler_problem(folder)
@@ -15590,7 +15604,7 @@ def cmd_toolchain_list(args):
     for name in names:
         folder = toolchain_folder(name)
         print(name + (" (default)" if name == default else "")
-              + (" -> %s" % os.readlink(folder) if folder.is_symlink() else ""))
+              + (" -> %s" % _plain_path(os.readlink(folder)) if folder.is_symlink() else ""))
 
 
 def cmd_toolchain_default(args):

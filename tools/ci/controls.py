@@ -39,7 +39,8 @@ CONTROLS = [
     # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
     (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.full),',
      "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
-                   "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip")),
+                   "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip",
+                   "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
     (WF, '      - name: The proof about the first PostgreSQL message checks\n        run: ./target/release/antt check --no-cache ../stack/postgres/src/framing/src\n', "",
      "test_plan", "test_the_antt_job_checks_the_framing_proof_with_the_checker_it_built"),
     # A change of the base branch starts the checks again, and a pull request that is not turned to the default branch is red.
@@ -1143,7 +1144,8 @@ CONTROLS = [
                                 "test_what_it_did_ends_the_part_that_is_read_with_or_without_and")),
     # the field takes what the trailer check refuses
     ('.github/scripts/model_declaration.py', '            if problem is None:', '            if True:',
-     "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+     "test_model_declaration", ("test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",
+                                         "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem",
                                          "test_ticked_needs_every_declaration_exact",
                                          "test_what_is_refused_stays_refused")),
@@ -1161,6 +1163,7 @@ CONTROLS = [
     ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
                                          "test_a_model_in_the_field_is_what_the_trailer_check_takes",
+                                         "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",
                                          "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
     # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
@@ -1319,6 +1322,7 @@ def apply(base, rel, old, new):
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
+SKIPPED = re.compile(r"^(\w+) \(.*\) \.\.\. skipped (.*)$", re.M)
 
 
 def run(control):
@@ -1340,14 +1344,25 @@ def run(control):
         where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
-        out = subprocess.run([sys.executable, "-B", "-m", "unittest", *module.split()], cwd=where,
+        out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
                              capture_output=True, text=True, timeout=600)
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
     if out.returncode != 0 and not found:
         errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
-    return fails, errors
+    return fails, errors, dict(SKIPPED.findall(out.stderr))
+
+
+def verdict(want, fails, errors, skipped, platform):
+    """("caught" | "skipped" | "missed", why). A test that cannot run on this system (a step in bash, a link that the account may not
+    make) is no catch; it is told apart from a miss only on Windows, where those tests are skipped for a reason that they print. On
+    any other system a skip is a miss: the machine that runs the whole set must run every test."""
+    if fails == want and not errors:
+        return "caught", ""
+    if platform == "win32" and not fails and not errors and want <= set(skipped):
+        return "skipped", "; ".join(sorted({skipped[t] for t in want}))
+    return "missed", "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
 
 
 def names(test):
@@ -1364,20 +1379,24 @@ def main(argv):
         for rel, _, _, module, test in controls:
             print(f"{rel}: {module}.{names(test)}")
         return 0
-    bad = 0
+    bad = not_run = 0
     for control in controls:
         rel, _, _, module, test = control
-        fails, errors = run(control)
+        fails, errors, skipped = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
         if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
             fails, errors = fails | errors, set()  # a test that raises is a test that notices
-        if fails == want and not errors:
+        state, why = verdict(want, fails, errors, skipped, sys.platform)
+        if state == "caught":
             print(f"caught  {module}.{names(test)}")
             continue
+        if state == "skipped":
+            not_run += 1
+            print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
+            continue
         bad += 1
-        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
+    print(f"ci-controls: {len(controls) - bad - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if bad else 0
 
 
