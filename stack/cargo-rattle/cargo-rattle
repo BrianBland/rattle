@@ -6223,7 +6223,7 @@ def _holds_archive(folder, data):
         have = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*")
                 if p.is_symlink() or not p.is_dir()}
         return not folder.is_symlink() and have.keys() == want.keys() \
-            and all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())
+            and all(read_regular(p, len(want[k])) == want[k] for k, p in have.items())  # never a link or a pipe
     except (OSError, ValueError, EOFError, zlib.error, zipfile.BadZipFile, Refusal):
         return False
 

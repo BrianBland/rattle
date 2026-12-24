@@ -1200,6 +1200,9 @@ CONTROLS = [
     # --- a Rattle.json that PowerShell wrote is not readable
     ("stack/cargo-rattle/cargo-rattle", 'raw.decode("utf-8-sig")', 'raw.decode("utf-8")',
      "test_text_encodings", "test_a_manifest_that_powershell_wrote_is_read"),
+    # --- a file of an unpacked package is read without a look at what it is and how long
+    ("stack/cargo-rattle/cargo-rattle", "all(read_regular(p, len(want[k])) == want[k] for k, p in have.items())", "all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())",
+     "test_unpacked_package", ("test_a_pipe_in_the_place_of_a_file_does_not_stop_the_build", "test_a_file_is_read_no_further_than_the_one_of_the_archive_is_long")),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
