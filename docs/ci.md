@@ -401,7 +401,7 @@ without a change here. Each job prints `rustc --version` first, so the log says 
 
 ## Who approves
 
-The ruleset asks for a pull request, the required checks (`ci-ok`, `description`), no deletion, no force push and the merge queue. It does not say who approves: that is in GOVERNANCE.md, and the approval settings of the ruleset are off. Enforcing it for the trusted paths is the open step: a small change of its own after the governance change, because `CODEOWNERS` has to lose its `*` line first; then `require_code_owner_review` can be turned on in `rulesets/main.json`.
+The ruleset asks for a pull request, the required checks (`ci-ok`, `description`, `contracts`), no deletion, no force push and the merge queue. It does not say who approves: that is in GOVERNANCE.md, and the approval settings of the ruleset are off. Enforcing it for the trusted paths is the open step: a small change of its own after the governance change, because `CODEOWNERS` has to lose its `*` line first; then `require_code_owner_review` can be turned on in `rulesets/main.json`.
 
 ## Settings on GitHub
 
@@ -418,11 +418,11 @@ administrator runs once (replace OWNER/REPO):
 
 ### What the ruleset has to require
 
-Two checks, by name: `ci-ok` and `description` (`.github/rulesets/main.json` says so), and the merge queue, because `landing`
+Three checks, by name: `ci-ok`, `description` and `contracts` (`.github/rulesets/main.json` says so; `contracts` shows what a change took from our own proofs and fails when it did not say so, and it reports in the merge queue at once), and the merge queue, because `landing`
 (`devloop.sh --landing`) is a job of the merge queue only and `ci-ok` is red for a merge group in which `landing` did not
 succeed (`tools/ci/plan.py` lists it as required for `merge_group`). The compiler's proofs (`rattle-compiler`, `rattle-tests`,
 `rattle-proofs`) and the Lean models are required by `ci-ok` as well, once a compiler is pinned: no further name has to be
-listed. Without the merge queue, `ci-ok` on a pull request is all that stands between a change and `main`.
+listed. Without the merge queue, `ci-ok` on a pull request is all that stands between a change and `main`. The file is what the ruleset should be: the ruleset on GitHub is set by an administrator, and a change to the file takes effect when it is applied there (on 25 December 2026 GitHub's ruleset had no merge queue and asked for `ci-ok` and `description` only).
 
 ## Nights on free runners
 
