@@ -43,6 +43,8 @@ CONTROLS = [
     ('ui-terminal', 'ui-terminal/src/keys.rs', "cut -= usize::from(bytes[cut - 1] == b'\\r' && bytes[cut] == b'\\n');", "while cut > 1 && (bytes[cut] & 0xc0 == 0x80 || bytes[cut - 1] == b'\\r') {\n        cut -= 1;\n    }", 'keys::a_long_paste_of_blank_lines_is_cut_in_large_parts'),
     ('ui-terminal', 'ui-terminal/src/keys.rs', 'let start = (0..4).map(|back| LONGEST_PASTE - back).find(|&at| bytes[at] & 0xc0 != 0x80);\n    let mut cut = start.unwrap_or(LONGEST_PASTE);', 'let start = (0..LONGEST_PASTE - 1).map(|back| LONGEST_PASTE - back).find(|&at| bytes[at] & 0xc0 != 0x80);\n    let mut cut = start.unwrap_or(1);', 'keys::a_long_paste_of_blank_lines_is_cut_in_large_parts'),
     ('ui-terminal', 'ui-terminal/src/keys.rs', 'Some(last) if !(0x20..=0x7e).contains(last) => {', 'Some(last) if false && !(0x20..=0x7e).contains(last) => {', 'keys::keys_that_the_linux_console_and_rxvt_send_are_known'),
+    ('ui-web', 'ui-web/src/ui.js', 'const edits = hydrate?.(host, app, {frame, build, childSpace, syncAttrs, report, release});', 'const edits = hydrate?.(host, app, {frame, build, syncAttrs, report, release});', 'hydration_is_handed_every_function_of_the_renderer_that_it_calls'),
+    ('ui-web', 'ui-web/hydrate.js', '{frame, build, childSpace, syncAttrs, release, report = warn}', '{frame, build, syncAttrs, release, report = warn}', 'hydration_is_handed_every_function_of_the_renderer_that_it_calls'),
     ("gpu", "gpu/src/cublas.rs",
      "if rem > 0x1000 || (rem == 0x1000 && (out_mant & 1) != 0) {", "if rem >= 0x1000 {",
      "f32_to_f16_bits_rounds_to_the_nearest_and_ties_to_even"),
