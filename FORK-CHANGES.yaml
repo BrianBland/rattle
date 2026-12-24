@@ -1344,3 +1344,4 @@ files:
   - {"path": "rattle/library/third_party/rust/std/src/ffi/c_string.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/rust/std/src/io/cursor.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
   - {"path": "rattle/library/third_party/wyhash/core/src/hash/fold.rt", "change": "edited", "why": "More methods are `const`, as in Rust"}
+  - {"path": "rattle/logic/semantics/ieee/tests/src/Lib.antt", "change": "edited", "why": "Name the two new test modules, Extra and TestFloat (vectors of Berkeley TestFloat checked against the float model)"}
