@@ -1,7 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Finds an `#[expect(..)]` that nothing fulfils.
+//! Finds an `#[expect(..)]` that nothing fulfills.
 //!
 //! The other lints miss some of what rustc's find. So this one also asks whether rustc might find something
 //! there, and is silent unless it surely can't.

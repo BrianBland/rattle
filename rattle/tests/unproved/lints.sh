@@ -464,8 +464,7 @@ fn may(it: u32) { if it == 1 { return; } match it { 0 => {} _ => return } let So
 fn closures() { let it = || { return; }; it(); async { return; }; drop(1); }
 fn empty() { return;; }
 END
-lint reachable.rs
-! grep -q unreachable_code printed
+marked reachable.rs unreachable_code
 
 # In a `.rt` file a proof may come after it.
 cat > proof.rt <<'END'
@@ -559,6 +558,19 @@ grep -qF 'warning: function `inside` is deprecated: it moved [deprecated]' print
 grep -qF 'warning: variant `A` is deprecated: use `B` [deprecated]' printed
 below=()
 
+# The same word in an attribute or in a clause is no use.
+cat > words.rt <<'END'
+#[deprecated] pub fn old() {}
+#[uses(old)] pub struct Own;
+pub fn one() -> u32
+    ensures { result ≡ old }
+{
+    prove! { old };
+    1
+}
+END
+finds words.rt
+
 # `unused` doesn't stand for it, and a `deny` fails the step.
 cat > strict.rs <<'END'
 #![allow(unused)]
@@ -600,6 +612,8 @@ cat > expected.rs <<'END'
 //       ^
 #[expect(unused_variables)] #[expect(unused_variables)] fn twice(it: u32) {}
 //       ^
+#[expect(unused_mut)] #[allow(unused_mut)] fn outdone() { let mut it = 1; drop(it); }
+//       ^
 #[deprecated] fn old() {}
 fn may_fail() -> Result<(), u32> { Ok(()) }
 fn main() {
@@ -609,7 +623,7 @@ fn main() {
     //       ^
     unused(two); used(1); read(1); both(); handled(); unhandled(); runs(); never_runs();
     new_one(); old_one(); inner::it(1); twice(1); drop(weak);
-    changed(&mut 1);
+    changed(&mut 1); outdone();
 }
 END
 marked expected.rs unfulfilled_lint_expectations
@@ -627,9 +641,10 @@ macro_rules! make { () => { let mut it = 1; drop(it); } }
 #[expect(unused_must_use)] fn method() { "a".len(); }
 #[expect(unused_must_use)] fn operator() { 1 + 1; }
 #[expect(deprecated)] fn elsewhere() { "a".trim_left(); }
-#[expect(unused_mut)] fn may_change() { let mut it = 1; drop(it); }
+#[expect(unused_mut)] fn may_change() { let mut it = vec![1]; it.first(); }
 #[expect(dead_code)] struct Point { x: u32 }
-#[expect(dead_code)] fn circle() { circle() }
+#[expect(dead_code)] fn circle() { back() }
+#[expect(dead_code)] fn back() { circle() }
 #[expect(unused_mut)] fn of_a_macro() { make!(); }
 #[expect(clippy::all)] fn of_another_tool() {}
 #[expect(non_snake_case)] fn of_another_lint() {}
@@ -639,8 +654,11 @@ macro_rules! make { () => { let mut it = 1; drop(it); } }
 #[allow(unfulfilled_lint_expectations)] #[expect(unused_mut)] fn allowed() {}
 fn main() {}
 END
-lint silent.rs
-! grep -q unfulfilled_lint printed || { cat printed; exit 1; }
+marked silent.rs unfulfilled_lint_expectations
+
+# What sets a lint in code that a condition leaves out is no setting of the file.
+printf '#[cfg(any())]\nfn gone() { #![allow(unused_variables)] }\nfn main() { let it = 1; }\n' > left_out.rs
+finds left_out.rs 'left_out.rs:3:17 warning: unused variable: `it` [unused_variables]'
 
 printf '#![deny(unfulfilled_lint_expectations)]\n#[expect(unused_mut)]\nfn main() {}\n' > expects.rs
 fails expects.rs \
