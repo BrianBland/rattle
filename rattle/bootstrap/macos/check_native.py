@@ -280,12 +280,17 @@ def check_exit(compiler, folder, args):
         run = sp.run([binary, way], cwd=folder, capture_output=True, timeout=30)
         if (run.returncode, run.stdout) != expected:
             raise SystemExit(f'exit {way} {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
-    # Two threads that exit at once share the handlers, and each runs once.
+    # Two threads that exit at once share the handlers, and none runs twice. C's stream is flushed, though not in every run:
+    # Darwin lets the one thread end the program while the other still writes. A program in C does the same.
+    flushed = False
     for _ in range(30):
         run = sp.run([binary, 'together'], cwd=folder, capture_output=True, timeout=30)
         lines = run.stdout.splitlines()
         if run.returncode != 12 or len(lines) != len(set(lines)):
             raise SystemExit(f'exit together {args}: exit={run.returncode}, {run.stdout!r}, {run.stderr!r}')
+        flushed |= b'from C' in lines
+    if not flushed:
+        raise SystemExit(f'exit together {args}: no run flushed the stream of C')
     print(f'exit {args[0]} OK', flush=True)
 
 
