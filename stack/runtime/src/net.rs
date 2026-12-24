@@ -82,6 +82,21 @@ pub fn pending() -> usize {
     current("net::pending", |core| core.reactor.borrow().len())
 }
 
+/// Takes a connection that has arrived, or says `WouldBlock`.
+#[cfg(not(windows))]
+fn accept_now(listener: &std::net::TcpListener) -> io::Result<(std::net::TcpStream, SocketAddr)> {
+    listener.accept()
+}
+
+/// The same on Windows, where `accept` on a non-blocking socket waits all the same if another thread takes the
+/// connection through a clone of the listener at that moment. So the threads take turns.
+#[cfg(windows)]
+fn accept_now(listener: &std::net::TcpListener) -> io::Result<(std::net::TcpStream, SocketAddr)> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    listener.accept()
+}
+
 pub struct TcpListener {
     inner: std::net::TcpListener,
 }
@@ -107,7 +122,7 @@ impl TcpListener {
 
     /// The next connection, once one arrives.
     pub async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        let (stream, peer) = retry(raw(&self.inner), Interest::Read, || self.inner.accept()).await?;
+        let (stream, peer) = retry(raw(&self.inner), Interest::Read, || accept_now(&self.inner)).await?;
         stream.set_nonblocking(true)?;
         Ok((TcpStream { inner: stream }, peer))
     }
