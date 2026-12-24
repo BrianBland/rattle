@@ -8919,6 +8919,15 @@ CONTROLS = [
     ("docs", "docs/src/run.rs",
      "create_new(true)", "create(true).truncate(true)",
      "a_link_with_the_name_of_a_page_is_replaced_and_never_followed"),
+    ("ui-pwa", "ui-pwa/src/lib.rs",
+     "match fs::remove_file(path) {", "if path.is_symlink() { return fs::write(path, bytes); }\n    match fs::remove_file(path) {",
+     "a_link_where_a_file_is_made_is_replaced_and_not_followed"),
+    ("ui-server", "ui-server/src/site.rs",
+     "match fs::remove_file(path) {", "if path.is_symlink() { return fs::write(path, bytes); }\n    match fs::remove_file(path) {",
+     "a_page_is_not_written_through_a_link_in_the_folder_of_the_site"),
+    ("ui-server", "ui-server/src/site.rs",
+     "match fs::symlink_metadata(&folder) {", "match fs::metadata(&folder) {",
+     "a_page_is_not_written_through_a_link_in_the_folder_of_the_site"),
 ]
 
 

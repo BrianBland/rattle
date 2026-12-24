@@ -15,6 +15,7 @@
 //! never serves half a page.
 
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use ui::head::render_document;
 use ui_state::router::{href, Location, Route};
@@ -109,7 +110,7 @@ impl Site {
         let bytes = render_document("en", &page).into_bytes();
         let same = fs::read(&path).is_ok_and(|old| old == bytes);
         if !same {
-            put(&path, &bytes)?;
+            put(&self.dir, &path, &bytes)?;
         }
         match self.written.iter_mut().find(|(known, _)| *known == link) {
             Some(entry) => entry.1 = now,
@@ -119,13 +120,38 @@ impl Site {
     }
 }
 
-/// Write `bytes` to a file beside `path`, then move it into place.
-fn put(path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
-    let failed = |error: std::io::Error| SiteError::Write { path: path.to_path_buf(), error: error.to_string() };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(failed)?;
+/// Write `bytes` to a new file at `path`. What an earlier run left there goes first. A link there goes
+/// itself and is not followed, and `create_new` opens nothing that is there.
+fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
+    fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
+}
+
+/// Make the folder of the page `path` in the site's folder `dir`. A link in the place of a folder below
+/// `dir` is refused: it would lead the page out of the site.
+fn make_folder(dir: &Path, path: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let mut folder = dir.to_path_buf();
+    for name in path.strip_prefix(dir).ok().and_then(Path::parent).unwrap_or(Path::new("")).components() {
+        folder.push(name);
+        match fs::symlink_metadata(&folder) {
+            Ok(about) if about.is_dir() => {}
+            Ok(_) => return Err(io::Error::other(format!("{}: has to be a folder, and not a link or a file", folder.display()))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&folder)?,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Write `bytes` to a file beside `path`, a page of the site in `dir`, then move it into place.
+fn put(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
+    let failed = |error: io::Error| SiteError::Write { path: path.to_path_buf(), error: error.to_string() };
+    make_folder(dir, path).map_err(failed)?;
     let partial = path.with_extension("html.partial");
-    fs::write(&partial, bytes).map_err(failed)?;
+    write_new(&partial, bytes).map_err(failed)?;
     fs::rename(&partial, path).map_err(failed)
 }
