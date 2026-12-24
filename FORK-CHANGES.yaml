@@ -1217,3 +1217,5 @@ files:
   - {"path":"rattle/compiler/antt/src/project.rt","change":"edited","why":"Apply the explicit budget when assembling a Rattle proof project (#16)."}
   - {"path":"rattle/compiler/proving/prover/src/prover.rt","change":"edited","why":"Carry the step budget into the prover's AnTT project (#16)."}
   - {"path": "rattle/compiler/proving/prover/proofs/Answers/Prover.antt", "change": "edited", "why": "Prover::project has a second Some for the step limit, so the fact of its loop has a longer name"}
+  - {"path": "rattle/library/std/src/lang/rust/collections/btree_set.rt", "change": "edited", "why": "`extend` takes references to `Copy` keys, as the other collections' does"}
+  - {"path": "rattle/library/std/tests/collections/loose_collections/src/main.rt", "change": "edited", "why": "A `BTreeSet` extended from references"}
