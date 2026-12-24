@@ -12,8 +12,9 @@ import shutil
 import subprocess
 import unittest
 import zipfile
+from unittest import mock
 
-from test_build import Base, write
+from test_build import Base, cargo_rattle, write
 
 GIT = shutil.which("git")
 
@@ -21,6 +22,10 @@ GIT = shutil.which("git")
 class Ignored(Base):
     def setUp(self):
         super().setUp()
+        # the other tests of this folder pretend to have Linux's package: here `git.exe` has to be found
+        system = mock.patch.object(cargo_rattle, "IS_WINDOWS", os.name == "nt")
+        system.start()
+        self.addCleanup(system.stop)
         os.environ["PATH"] = os.path.dirname(GIT) if GIT else ""
         self.folder = self.project("parser")
 
@@ -57,6 +62,13 @@ class Ignored(Base):
         write(self.folder / ".gitignore", ".env\n")
         self.assertIn('".env"', self.pack()[0])
         self.assertFalse((self.tmp / "started").exists())
+
+    def test_a_folder_that_git_does_not_trust_is_said_and_the_archive_is_still_made(self):
+        refused = subprocess.CompletedProcess([], 128, b"", b"fatal: detected dubious ownership in repository at 'x'\n")
+        with mock.patch.object(cargo_rattle.subprocess, "run", return_value=refused):
+            err, names = self.pack()
+        self.assertIn("note: Git does not trust the owner of this folder", err)
+        self.assertIn("parser-0.1.0/Rattle.json", names)
 
     def test_without_git_or_outside_a_repository_nothing_is_said(self):
         write(self.folder / ".env", "TOKEN=1\n")
