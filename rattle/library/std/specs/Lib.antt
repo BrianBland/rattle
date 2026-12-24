@@ -164,6 +164,7 @@ pub use Rattle.std.specs.System.Signals as signals
 pub use Rattle.std.specs.Concurrency.Spawning as spawning
 pub use Rattle.std.specs.System.CPointers as c_pointers
 pub use Rattle.std.specs.System.CStrings as c_strings
+pub use Rattle.std.specs.System.ExitStatus as exit_status
 pub from Rattle.std.specs.System.CStrings use ffi-c_string-FromBytesWithNulError-fields
 pub from Rattle.std.specs.System.CowPath use path_contents
 pub use Rattle.std.specs.System.Net as net
