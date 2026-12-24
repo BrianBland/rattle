@@ -39,7 +39,8 @@ CONTROLS = [
     # --- plan.py: the PostgreSQL crate must select it too, for the framing proof, and the job must check that proof
     (CI + "plan.py", '"lib": bool(self.antt_lib or self.mounts or self.postgres or self.full),', '"lib": bool(self.antt_lib or self.mounts or self.full),',
      "test_plan", ("test_the_postgres_crate_selects_the_library_check_and_no_antt_test",
-                   "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip")),
+                   "test_a_green_ci_ok_needs_the_framing_proof_checked_never_a_silent_skip",
+                   "test_the_postgres_rule_and_the_quiet_stack_rule_meet_without_taking_from_each_other")),
     (WF, '      - name: The proof about the first PostgreSQL message checks\n        run: ./target/release/antt check --no-cache ../stack/postgres/src/framing/src\n', "",
      "test_plan", "test_the_antt_job_checks_the_framing_proof_with_the_checker_it_built"),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
