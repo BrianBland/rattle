@@ -321,6 +321,11 @@ a pull request only if it changes their own files. A red lane that counts opens 
 with the label `ci-red`; the run that is green again closes it (`tools/ci/lanes.py`). The Windows lanes of `platforms.yml` are
 experimental and open no issue. The job that writes issues has `issues: write` and nothing else, and does not run for a pull request.
 
+The job `unproved` of the night builds each test program as `rattle build --unproved` does, which no Bazel test does: once with the
+checks at run time and once with `--unchecked` (`rattle/tests/unproved/both_modes.py`). A program that compiles without the checks has to compile
+with them, and has to end the same. What it can't build that way (foreign code, generated sources) is counted in the summary with the reason.
+By hand it takes a compiler and the folder that `rattle/bootstrap/release/make-std.sh` fills.
+
 What the nightly run does not check (and where it is checked) is in the summary of each run, never silently left out.
 
 ## `cargo-rattle prove` from the download
