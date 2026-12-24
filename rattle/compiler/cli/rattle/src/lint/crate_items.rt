@@ -15,6 +15,11 @@ use syntax::{
     TypeKind,
 };
 
+/// How many steps of a path one lookup may take, all the paths that its globs lead through counted. A module that
+/// imports a dozen others with `*`, which import it back, has more ways than any run could try; a lookup that
+/// needs more than this gives up, and the step warns of nothing that rests on it.
+const SEARCH_STEPS: u32 = 4096;
+
 #[derive(Drop)]
 pub struct CrateItems<'a> {
     root: Option<ItemId>,
@@ -330,12 +335,24 @@ impl<'a> CrateItems<'a> {
     /// What a path in `module` means, if only the known modules and imports lead there.
     #[never_panics]
     pub fn find(&self, module: ItemId, path: &[&'a str], want: Want) -> Found<'a> {
-        self.find_within(module, path, want, 8)
+        let mut steps = SEARCH_STEPS;
+        self.find_within(module, path, want, 8, &mut steps)
     }
 
-    /// `globs` is how many a glob's own path may go through.
+    /// `globs` is how many a glob's own path may go through, and `steps` how many are left for the whole lookup.
     #[never_panics]
-    fn find_within(&self, module: ItemId, path: &[&'a str], want: Want, globs: u8) -> Found<'a> {
+    fn find_within(
+        &self,
+        module: ItemId,
+        path: &[&'a str],
+        want: Want,
+        globs: u8,
+        steps: &mut u32,
+    ) -> Found<'a> {
+        if *steps == 0 {
+            return Found::Nothing;
+        }
+        *steps -= 1;
         let (mut here, mut left) = (module, path.to_vec());
         left.reverse();
         // A path's first name may be a crate's. Any other is looked up in what comes before it.
@@ -384,7 +401,7 @@ impl<'a> CrateItems<'a> {
                 is_first = true;
                 continue;
             }
-            match self.through_globs(here, name, left.is_empty(), want, globs) {
+            match self.through_globs(here, name, left.is_empty(), want, globs, steps) {
                 Found::Here(inner) if left.is_empty() => return Found::Here(inner),
                 Found::Here(inner) => {
                     here = inner;
@@ -421,6 +438,7 @@ impl<'a> CrateItems<'a> {
         is_last: bool,
         want: Want,
         globs: u8,
+        steps: &mut u32,
     ) -> Found<'a> {
         let Some(paths) = self.globs.get(&module) else {
             return Found::Outside(Vec::new());
@@ -433,10 +451,10 @@ impl<'a> CrateItems<'a> {
             let mut longer = path.clone();
             longer.push(name);
             // The glob itself has to lead somewhere, or it may have the name.
-            let Found::Here(_) = self.find_within(module, path, Want::Holder, globs) else {
+            let Found::Here(_) = self.find_within(module, path, Want::Holder, globs, steps) else {
                 return Found::Nothing;
             };
-            if let Found::Here(inner) = self.find_within(module, &longer, want, globs) {
+            if let Found::Here(inner) = self.find_within(module, &longer, want, globs, steps) {
                 if found.is_some_and(|it| it != inner) {
                     return Found::Nothing;
                 }

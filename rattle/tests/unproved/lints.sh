@@ -779,3 +779,17 @@ for text in 'fn main( {}' 'fn main() { let = 1; }'; do
     ! lint broken.rs
     grep -qF "this doesn't parse" printed
 done
+
+# Modules that import each other with `*` have more ways to look for a name than a run could try. A lookup gives up
+# at some point, and the step ends at once and warns of nothing that rests on a name it could not find.
+{
+    for module in {0..11}; do
+        printf 'mod m%s {\n' "$module"
+        for other in {0..11}; do [[ $other != "$module" ]] && printf '    use super::m%s::*;\n' "$other"; done
+        for name in {0..3}; do printf '    pub fn f%s() { unknown_%s(); }\n' "$name" "$name"; done
+        printf '}\n'
+    done
+    printf 'fn main() {}\n'
+} > circles.rs
+timeout 60 "$rattle" lint --crate-name app --output app.lints circles.rs 2> printed || { echo "circles.rs should be done in a minute"; exit 1; }
+grep -F "unused_must_use" printed && { echo "circles.rs: a call of a name that was not found must not warn"; exit 1; }
