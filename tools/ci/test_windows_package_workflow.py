@@ -82,6 +82,17 @@ class WindowsPackage(unittest.TestCase):
         for needed in ("build_check.ps1", "cargo-rattle new hello", "cargo-rattle run", "cargo-rattle build --release"):
             self.assertIn(needed, script)
 
+    def test_a_step_that_was_not_tried_is_said_on_the_last_line_and_never_fails_the_weekly_run(self):
+        script = text(ROOT / ".github/scripts/windows_package_test.ps1")
+        check = text(ROOT / "rattle/tests/windows/build/build_check.ps1")
+        # step 10 needs a second package; without one it is skipped with its reason, and both scripts name what was not tried
+        self.assertIn("return 'SKIP: needs -Other DIR", check)
+        self.assertIn("skipped and has not been tried", check)
+        self.assertIn("but not tried:", script)
+        self.assertIn("-OtherZip", script)
+        # the workflow hands in no second package, so the run it makes must not depend on step 10
+        self.assertNotIn("OtherZip", self.jobs["test"])
+
     def test_the_test_plants_a_fault_for_each_thing_it_looks_at(self):
         test = self.jobs["test"]
         planted = test[test.index("Planted faults"):]

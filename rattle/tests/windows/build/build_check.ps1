@@ -11,7 +11,8 @@
 # -Library holds the library's sources, NAME\src\lib.rt (what reference.sh writes as lib\, and the default is the lib\ beside -Programs):
 # only step 8 reads them. Each step prints one line. The exit code is the number of the first step that failed, 0 if none.
 # Step 9 needs the objects of the library at -O3, std\NAME.optimized, which bootstrap/windows.sh writes. Step 10 needs -Other DIR, the
-# folder of a second run of it, from a library that differs from the first one in some crate.
+# folder of a second run of it, from a library that differs from the first one in some crate. Without it step 10 is SKIPPED, with its
+# reason (`10 skip ...`), which is no failure, and the last line says that a step was skipped. Every other step that cannot run fails.
 # Step 8 needs about 9 GB of memory that Windows can still promise (commit), since -O3 reserves its tables first.
 # Each run keeps its results in a fresh directory under -Work.
 # -Plant NAME breaks the test on purpose, so that a step that stays green is seen: expected (a wrong expected.txt: step 1), same (the
@@ -34,6 +35,7 @@ if ($Library -eq '') { $Library = Join-Path (Split-Path $programs) 'lib' }
 $parent = New-Item -ItemType Directory -Force -Path $Work -ErrorAction Stop
 $work = (New-Item -ItemType Directory -Path $parent.FullName -Name ([IO.Path]::GetRandomFileName()) -ErrorAction Stop).FullName
 $first = 0
+$skipped = @()
 $names = 'core', 'os', 'access', 'heap', 'global', 'alloc', 'std'
 $libraries = $names -join ','
 
@@ -59,6 +61,9 @@ function Step([int]$number, [string]$name, [scriptblock]$body) {
     try { $detail = & $body } catch { $detail = "exception: $_" }
     if ([string]::IsNullOrEmpty($detail)) {
         '{0} ok   {1}' -f $number, $name
+    } elseif ($detail.StartsWith('SKIP: ')) {
+        '{0} skip {1}: {2}' -f $number, $name, $detail.Substring(6)
+        $script:skipped += $number
     } else {
         '{0} FAIL {1}: {2}' -f $number, $name, $detail
         if ($script:first -eq 0) { $script:first = $number }
@@ -294,7 +299,7 @@ Step 9 'with the library objects at -O3 beside it, -O3 writes the same bytes and
 # with a message that names the file: the whole set of another run of `bootstrap/windows.sh` (whose files agree with one another, but
 # not with the others of the library), one object of another run among the others, and the baseline object in place of the O3 one.
 Step 10 'an object that was not made from the files beside it is refused' {
-    if ($Other -eq '') { return 'needs -Other DIR: the folder of a second run of bootstrap/windows.sh, from a library that differs from the first' }
+    if ($Other -eq '') { return 'SKIP: needs -Other DIR, the folder of a second run of bootstrap/windows.sh from a library that differs from the first (windows_package_test.ps1 makes it from -OtherZip)' }
     $other = (Resolve-Path (Join-Path $Other 'std')).Path
     $p = $all[0]
     $differs = @($names | Where-Object { (Sha "$std\$_.optimized") -ne (Sha "$other\$_.optimized") })
@@ -320,4 +325,6 @@ Step 10 'an object that was not made from the files beside it is refused' {
     ''
 }
 
+$note = if ($skipped.Count -gt 0) { ", but step $($skipped -join ', ') was skipped and has not been tried" } else { '' }
+if ($first -eq 0) { "all steps passed$note" } else { "step $first failed$note" }
 exit $first
