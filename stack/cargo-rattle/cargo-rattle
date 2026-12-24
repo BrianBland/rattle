@@ -31,6 +31,8 @@ the index, by name (`cargo rattle add http`, rfcs/0000-packages.md, step 5).
   cargo rattle proof-status     render the verdict table: what proved what
   cargo rattle status           list each function: proved, unproved, without a contract,
                                 or foreign and assumed (--json for tools)
+  cargo rattle contracts        print each function's signature and contract
+                                (--message-format json for tools)
   cargo rattle metadata [FOLDER]
                                 print the package and its dependencies as JSON,
                                 from local files only
@@ -7054,8 +7056,8 @@ class Build:
 
     # a library, or a check: the steps of the compiler, each crate after its dependencies
     def steps(self, order, upto):
-        """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate.
-        True when all succeeded."""
+        """Run `interface`, `bodies` and (for `upto` == "object") `object` for each crate, or for
+        `upto` == "interface" only that one. True when all succeeded."""
         self.out.mkdir(parents=True, exist_ok=True)
         libs = self.libraries()
         std = self.compiler.std
@@ -7072,7 +7074,8 @@ class Build:
             below = [n for n in crate_order(self.project, [name]) if n != name]
             outs = {ext: self.out / (name + ext) for ext in (".rti", ".rtc", ".rtb", ".rtg", ".rto")}
             key = self.key(below + [name], [upto, "steps"] + (["unchecked"] if self.unchecked else []))
-            wanted = [path for ext, path in outs.items() if ext != ".rto" or upto == "object"]
+            wanted = [path for ext, path in outs.items()
+                      if ext in (".rti", ".rtc") or (upto != "interface" and (ext != ".rto" or upto == "object"))]
             if self.is_fresh(name, key, wanted):
                 continue
             self.announce([name])
@@ -7097,7 +7100,9 @@ class Build:
                 [exe, "bodies"] + common + feats + ["--output", self.path(outs[".rtb"]),
                                                     "--export-output", self.path(outs[".rtg"])]
                 + interfaces + [root]]
-            if upto == "object" and self.compiler.windows and not self.release:
+            if upto == "interface":
+                del commands[1:]
+            elif upto == "object" and self.compiler.windows and not self.release:
                 # the baseline generator, which a dev build uses for Windows, takes the crate's source
                 commands.append([exe, "object", "--baseline"] + common + feats
                                 + ["--output", self.path(outs[".rto"])] + interfaces + [root])
@@ -8184,6 +8189,186 @@ def cmd_check(args):
     if getattr(args, "message_format", "human") == "json":
         _check_json(args)
     run_build(args, "check")
+
+
+# --- contracts: each function's signature and contract, as data --------------------------------
+#
+# The compiler's step `contract-list` writes a line of JSON for each function of one crate, after macros,
+# names and headers, and reads no body and no proof (rattle/docs/CONTRACTS-JSON.md). This runs it for each
+# crate of the package and adds what only a package knows: the settings of a crate, such as `unproved`, and
+# the clauses of a trait's method whose trait is in another crate. For the standard library's traits the
+# compiler package has them in std/contracts.jsonl. A package without that file leaves them out, and the
+# line says so (`"clauses_complete": false`).
+
+CONTRACTS_VERSION = 1
+_LIBRARY_CONTRACTS = "contracts.jsonl"
+
+
+def _contract_lines(text):
+    """The objects of a list. A line ends at a newline only: a text in it may hold any other separator."""
+    lines = [json.loads(line) for line in text.split("\n") if line]
+    for line in lines:
+        if line.get("version") != CONTRACTS_VERSION:
+            die("the compiler writes version %s of its list of contracts, and this knows only version %d: use the "
+                "cargo-rattle of the same package" % (line.get("version"), CONTRACTS_VERSION))
+    return lines
+
+
+def _contract_list(job, name, tests):
+    """The lines that the compiler writes for one crate, or None if it refuses the crate."""
+    crate, std, libs = job.project.crates[name], job.compiler.std, job.libraries()
+    out = job.out / (name + ".contracts.jsonl")
+    if out.is_symlink() or out.exists():
+        out.unlink()
+    command = [str(job.compiler.exe), "contract-list", "--library-crates", ",".join(libs), "--crate-name", name]
+    command += job.target_flags() + job.project.feature_flags([name]) + (["--tests"] if tests else [])
+    command += ["--output", job.path(out)]
+    for lib in [l for l in _STD_NEEDED if l in libs]:
+        command += ["--interface", str(std / (lib + ".rti")), "--codegen-interface", str(std / (lib + ".rtc"))]
+    for dep in job.own_deps(crate):
+        command += ["--interface", job.path(job.out / (dep + ".rti")),
+                    "--codegen-interface", job.path(job.out / (dep + ".rtc"))]
+    status, said, err = job.run(command + [job.path(crate.root)])
+    if status != 0 and err.startswith("usage: rattle STEP"):
+        die("this compiler has no step `contract-list`, so it can't print contracts: use a newer compiler package")
+    job.show_output(said, err)
+    if status != 0:
+        job.fail(crate)
+        return None
+    try:
+        return _contract_lines(out.read_text(encoding="utf-8"))
+    finally:
+        out.unlink()
+
+
+def _trait_methods(lines):
+    return {line["path"]: line for line in lines
+            if line["reason"] == "function" and (line["owner"] or {}).get("kind") == "trait"}
+
+
+def _library_traits(compiler):
+    """The methods of the standard library's traits, by path, if the compiler package has their contracts."""
+    try:
+        text = (compiler.std / _LIBRARY_CONTRACTS).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    methods = _trait_methods(_contract_lines(text))
+    for line in methods.values():
+        for clause in line["clauses"]:
+            clause["at"] = None  # it is in a file of the library's source, which the package does not have
+    return methods
+
+
+def _take_over(line, method):
+    """Add the clauses of the trait's `method` to the line of a method of an `impl`, and the names that they use."""
+    line["clauses"] += [dict(clause, inherited=True) for clause in method["clauses"]]
+    for own, declared in zip(line["parameters"], method["parameters"]):
+        own["name"] = declared["name"]
+    line["clauses_complete"] = True
+
+
+def contract_lists(args):
+    """(the lists of the package's own crates, how many crates) or (None, 0) when the compiler refuses one."""
+    job = Build(args, "check")
+    project = job.project
+    wanted = list(project.crates) if getattr(args, "all", False) else pick_targets(project, args, "check")
+    order = crate_order(project, wanted)
+    below = [name for name in order if any(name in job.own_deps(project.crates[other]) for other in order)]
+    if not job.steps(below, "interface"):
+        return None, 0
+    job.out.mkdir(parents=True, exist_ok=True)
+    lists = {}
+    for name in order:
+        job.announce([name])
+        lists[name] = _contract_list(job, name, getattr(args, "tests", False) and name in wanted)
+        if lists[name] is None:
+            return None, 0
+
+    methods, has_library = {}, False
+    for lines in lists.values():
+        methods.update(_trait_methods(lines))
+    chosen = []
+    for name in order:
+        if name not in wanted:
+            continue
+        crate = project.crates[name]
+        for line in lists[name]:
+            if line["reason"] == "function" and not line["clauses_complete"]:
+                if not has_library:
+                    methods, has_library = dict(_library_traits(job.compiler), **methods), True
+                if line["contract_from"] in methods:
+                    _take_over(line, methods[line["contract_from"]])
+            elif line["reason"] == "crate":
+                line.update(package=crate.package.name, package_version=crate.package.version, kind=crate.kind,
+                            settings=crate.settings)
+            if line["reason"] != "contracts-finished":
+                chosen.append(line)
+    return chosen, len(wanted)
+
+
+def contracts_text(lines):
+    """The same for a person: each function's header and its clauses, as they are written."""
+    out = []
+    for line in lines:
+        if line["reason"] == "crate":
+            out += ["", "%s (%s)" % (line["crate"], "program" if line["kind"] == "bin" else "library")]
+        if line["reason"] != "function":
+            continue
+        at = line["at"] or {}
+        notes = [note for note, holds in (
+            ("from a macro", line["from_macro"]), ("only in tests", line["test_only"]),
+            ("foreign: its contract is an axiom", line["implementation"] == "foreign"),
+            ("the clauses are those of `%s`" % line["contract_from"],
+             any(clause["inherited"] for clause in line["clauses"])),
+            ("the clauses of `%s` are not known here" % line["contract_from"], not line["clauses_complete"])) if holds]
+        out += ["", "  %s  %s:%s%s" % (line["path"], at.get("file"), at.get("line"),
+                                         "  (%s)" % "; ".join(notes) if notes else "")]
+        out += ["      " + text for text in ["#[%s]" % mark for mark in line["marks"]] + line["header"].split("\n")]
+        for clause in line["clauses"]:
+            head = clause["kind"] + ("*" if clause["starred"] else "") + (" " + clause["name"] if clause["name"] else "")
+            values = ", ".join("%s = %s" % pair for pair in clause["values"].items())
+            values = "  (%s)" % values if values else ""
+            if "\n" not in clause["text"]:
+                out.append("          %s { %s }%s" % (head, clause["text"], values))
+            else:  # its lines stay, since a `--` comment in it ends with its line
+                out += ["          %s {" % head]
+                out += ["              " + line.strip() for line in clause["text"].split("\n")]
+                out.append("          }" + values)
+    return "\n".join(out[1:])
+
+
+def cmd_contracts(args):
+    _safe_streams()
+    if getattr(args, "message_format", "human") != "json":
+        lines, _ = contract_lists(args)
+        if lines is None:
+            sys.exit(FAILED)
+        print(contracts_text(lines))
+        return
+    text, lines, crates, problem = io.StringIO(), None, 0, None
+    try:
+        with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+            lines, crates = contract_lists(args)
+    except SystemExit as stop:
+        problem = _problem_text(stop.code)
+    report = CheckReport()
+    blocks, rest = _blocks_of(text.getvalue())
+    for block in map(_parse_block, blocks):
+        if not block["message"].startswith("could not compile"):
+            report.error_line(block)
+    if rest:
+        print("\n".join(rest), file=sys.stderr)
+    for line in lines or []:
+        print(json.dumps(line, ensure_ascii=True, separators=(",", ":")))
+    counts = {reason: sum(line["reason"] == reason for line in lines or []) for reason in ("type", "function")}
+    clauses = sum(not clause["inherited"] for line in lines or [] for clause in line.get("clauses", ()))
+    status = 0 if lines is not None else (1 if problem else FAILED)
+    report.emit({"reason": "contracts-finished", "crate": None, "crates": crates, "types": counts["type"],
+                 "functions": counts["function"], "clauses": clauses, "errors": report.errors,
+                 "exit_status": status, "message": problem})
+    if problem:
+        print("error: %s" % problem, file=sys.stderr)
+    sys.exit(status)
 
 
 # --- prove: the proofs of a package, from the proof kit of the compiler package ----------------
@@ -15922,6 +16107,21 @@ def main():
     build_flags(p)
     check_flags(p)
     p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser(
+        "contracts", help="print each function's signature and contract",
+        description="Print each function of the package with its header and its clauses, as the compiler reads "
+                    "them after macros and names: a type that means another one here, a function that a macro "
+                    "writes and the clauses of a trait's method are all what the proofs are about. It reads no "
+                    "body and no proof, needs no proof kit, and says what a contract is, not that it is proved "
+                    "(`status` says that).")
+    build_flags(p)
+    p.add_argument("--message-format", choices=("human", "json"), default="human",
+                   help="json: one JSON object per line on standard output, a line for each function and type "
+                   "and a last `contracts-finished` (rattle/docs/CONTRACTS-JSON.md); the status lines stay on stderr")
+    p.add_argument("--tests", action="store_true", help="also list what only the test build has")
+    p.add_argument("--all", action="store_true", help="also list the crates of dependencies")
+    p.set_defaults(fn=cmd_contracts)
 
     p = sub.add_parser(
         "watch", help="check the package again each time that you save a file, and say what is proved",

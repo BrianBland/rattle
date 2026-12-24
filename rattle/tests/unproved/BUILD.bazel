@@ -160,6 +160,22 @@ logic_test(
 )
 
 logic_test(
+    name = "contract_list_test",
+    size = "medium",
+    compiler = "//bazel:rattle",
+    data = glob(["contract_list/**"]) + [
+        "//library/access:access_files",
+        "//library/alloc:alloc_files",
+        "//library/core:core_files",
+        "//library/global:global_files",
+        "//library/heap:heap_files",
+        "//library/os:os_files",
+        "//library/std:std_files",
+    ],
+    program = "contract_list.sh",
+)
+
+logic_test(
     name = "refusals_test",
     size = "small",
     compiler = "//bazel:rattle",
