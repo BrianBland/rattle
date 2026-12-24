@@ -41,6 +41,8 @@
 #    `std_windows/lookup/`, over a `GetAddrInfoW` of the program's own;
 #  * `process/search.rt` (where a program is looked for, and the current directory that a child gets) runs here in
 #    `std_windows/process_helpers/`, with a `kernel32` of the program's own too;
+#  * `streams.rt` (what `is_terminal` asks: a console, or a pipe that is the window of a terminal) runs here in
+#    `std_windows/terminal/`, with a `kernel32` of the program's own too;
 #  * the programs of `std_windows/windows/` (which need a Windows machine to run) compile for Windows;
 #  * the closed list of Windows functions that a program may import (`compiler/backend/windows`) is what the
 #    `extern "win64"` blocks of `os/windows/` declare, so a new declaration without its row in the list fails here;
@@ -397,6 +399,22 @@ status=0
 ./process_helpers.exe > process_helpers.out || status=$?
 [[ $status == 0 ]] || { echo "process_helpers.exe exits with $status, the number of the check that failed"; cat process_helpers.out; exit 1; }
 grep -qx 'process_helpers: 20 checks passed' process_helpers.out || { echo "process_helpers.exe did not run 20 checks"; cat process_helpers.out; exit 1; }
+
+# So does the question whether a descriptor is a terminal.
+rm -rf terminal
+cp -r "$here/std_windows/terminal" terminal
+mkdir -p terminal/os/windows/streams
+for module in consts error handle types streams streams/clock streams/console streams/exit streams/pure \
+    streams/random; do
+    cp "$library/std/src/os/windows/$module.rt" "terminal/os/windows/$module.rt"
+done
+app linux terminal main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output terminal.exe app.linux "${objects[@]}"
+chmod +x terminal.exe
+status=0
+./terminal.exe > terminal.out || status=$?
+[[ $status == 0 ]] || { echo "terminal.exe exits with $status, the number of the check that failed"; cat terminal.out; exit 1; }
+grep -qx 'terminal: 15 checks passed' terminal.out || { echo "terminal.exe did not run 15 checks"; cat terminal.out; exit 1; }
 
 # The conversions of the standard streams and the clock arithmetic (`streams/pure.rt`) are plain code, so they run
 # here too.

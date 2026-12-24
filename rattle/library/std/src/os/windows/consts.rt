@@ -64,6 +64,7 @@ pub const FILE_TYPE_CHAR: u32 = 2;
 pub const FILE_TYPE_PIPE: u32 = 3;
 pub const FileBasicInfo: u32 = 0;
 pub const FileStandardInfo: u32 = 1;
+pub const FileNameInfo: u32 = 2;
 pub const FileEndOfFileInfo: u32 = 6;
 pub const FileAttributeTagInfo: u32 = 9;
 pub const FileDispositionInfo: u32 = 4;
