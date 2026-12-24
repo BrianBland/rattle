@@ -12,6 +12,11 @@
 //! so that SEEK_DATA from 0 must skip the hole and SEEK_HOLE from 0 must land
 //! at 0.  Darwin has SEEK_DATA=4 and SEEK_HOLE=3 (Linux: 3 and 4).  If the
 //! runtime passes them without swapping, the two values come back reversed.
+//!
+//! That file is made in the working directory, not in `/tmp`, and with
+//! `O_EXCL`: `check_native.py` runs the program in a directory of its own
+//! (`tempfile.TemporaryDirectory`, mode 0700, new for every run), so no other
+//! user can put a name there first and no two runs share the file.
 
 #![targets("x86_64-linux")]
 
@@ -24,8 +29,13 @@ const SEEK_SET:  u32 = 0;
 const SEEK_DATA: u32 = 3;
 const SEEK_HOLE: u32 = 4;
 
-/// O_RDWR | O_CREAT | O_TRUNC (Linux: 0o2 | 0o100 | 0o1000)
-const O_RW_CT: u32 = 0x242;
+/// O_RDWR | O_CREAT | O_EXCL (Linux: 0o2 | 0o100 | 0o200).
+///
+/// `O_EXCL` rather than `O_TRUNC`: the file has to be new, so a name that is
+/// already there — a symbolic link someone else put in the way — is never
+/// followed and never truncated.  Darwin numbers `O_EXCL` 0x0800 where Linux
+/// has 0x80, so this checks one more flag of the translation as well.
+const O_RW_CE: u32 = 0xC2;
 
 // ---------------------------------------------------------------------------
 // 1. getcwd — through std::env::current_dir()
@@ -42,7 +52,8 @@ fn check_getcwd() -> Result<(), u8> {
         eprintln!("FAIL: getcwd (path is not absolute)");
         return Err(2);
     }
-    println!("PASS: getcwd (dir={path})");
+    // `{path:?}`: RefPath has Debug, not Display.
+    println!("PASS: getcwd (dir={path:?})");
     Ok(())
 }
 
@@ -101,11 +112,20 @@ fn check_clock() -> Result<(), u8> {
 
 #[unconfined]
 fn check_lseek() -> Result<(), u8> {
-    let path = b"/tmp/rattle_seek_test\0";
+    // In the working directory, which the caller owns, not in `/tmp`, which
+    // everybody can write to.
+    let path = b"rattle_seek_test\0";
     let one_mb: usize = 1024 * 1024;
 
-    let fd = linux::open(path, O_RW_CT, 0o600);
-    if fd < 0 { eprintln!("FAIL: lseek (open={fd})"); return Err(30); }
+    // Remove what a run that was killed may have left, then refuse to open a
+    // name that exists: should the name come back between the two calls, the
+    // open fails and the check says so instead of writing to a stranger's file.
+    let _ = linux::unlink(path);
+    let fd = linux::open(path, O_RW_CE, 0o600);
+    if fd < 0 {
+        eprintln!("FAIL: lseek (open={fd} — is the working directory writable?)");
+        return Err(30);
+    }
     let f = fd as u32;
 
     // Sparse file: 1 MB hole, one byte at the end.
