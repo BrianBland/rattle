@@ -9,7 +9,7 @@
 //! light); averaging colour that is not weighted by alpha would let the
 //! colour of transparent pixels bleed into the visible ones.
 
-use crate::{Image, MAX_PIXELS};
+use crate::Image;
 
 /// The filter's half width, in input pixels at scale 1.
 const LOBES: f64 = 3.0;
@@ -100,10 +100,10 @@ pub fn resize(image: &Image, width: u32, height: u32) -> Option<Image> {
     let (across, down) = (taps(image.width(), width), taps(image.height(), height));
     let (nw, nh) = (width as usize, height as usize);
     let mut pixels = Vec::with_capacity(nw * nh * 4);
-    // Across first, to the new width, then down: but a narrow, high picture could take any amount of memory
-    // that way. The other way is then within `MAX_PIXELS`, since the two sizes in between, multiplied, give
-    // the old size times the new one.
-    if width as u64 * image.height() as u64 <= MAX_PIXELS {
+    // Across first, to the new width, then down; but a picture that gets wider goes down first if that leaves less
+    // in between. The two sizes that can lie in between, multiplied, give the old size times the new one, so the
+    // smaller never has more pixels than the larger of the two pictures.
+    if nw <= w || nw as u64 * h as u64 <= w as u64 * nh as u64 {
         let mut wide = Vec::with_capacity(nw * h * 4);
         for y in 0..h {
             (0..nw).for_each(|x| wide.extend(average(&light, &across, x, y * w, 1)));
