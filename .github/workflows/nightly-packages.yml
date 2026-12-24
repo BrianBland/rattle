@@ -158,13 +158,14 @@ jobs:
           INDEX: ${{ matrix.index }}
         run: |
           python3 -B tools/packages/crater.py run --manifest "$RUNNER_TEMP/data/manifest.jsonl" --archives "$RUNNER_TEMP/data/archives" \
-            --package-volume compiler --image "$IMAGE" --label night --out "$RUNNER_TEMP/rows.jsonl" --shard "$INDEX/20" \
+            --package-volume compiler --image "$IMAGE" --label night --out "$RUNNER_TEMP/rows-$INDEX.jsonl" --shard "$INDEX/20" \
             --jobs 2 --cpus 2 --memory 6g --limit 900
       - if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-rows-${{ matrix.index }}
-          path: ${{ runner.temp }}/rows.jsonl
+          # a name of its own: `report` puts the files of all parts into one folder, where the last one of a name would be left
+          path: ${{ runner.temp }}/rows-${{ matrix.index }}.jsonl
           retention-days: 7
           if-no-files-found: ignore
 

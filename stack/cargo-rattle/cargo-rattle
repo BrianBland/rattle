@@ -6475,9 +6475,14 @@ def target_dir(project, args, check=True):
 
 # What `cargo rattle` makes at the top of a target folder, and in `target/prove`. A folder that the person named
 # with --target-dir is theirs until it holds only these, and each folder of ours holds what we always write into it
-# (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates` or `in` for a proof.
+# (preview 1 to 3 alike): `.fingerprint` for a build or a check, `record.json`, `crates`, `in` or `recheck` for a proof.
+# Cargo's own build folders have a `.fingerprint` too, and its `.cargo-lock` beside it.
 _TARGET_SIGNS = {"check": (".fingerprint",), "debug": (".fingerprint",), "release": (".fingerprint",),
-                 "prove": ("record.json", "crates", "in")}
+                 "prove": ("record.json", "crates", "in", "recheck")}
+# Two folders of ours have no sign, but nothing in them has a name of another kind: the packages of an index that a build
+# unpacked (`http-1.2.0` and `http-1.2.0.zip`), and the copies that `try` made (`01-NAME-lib-NAME`).
+_TARGET_NAMES = {"packages": re.compile(r"[a-z][a-z0-9_-]*-\d+\.\d+\.\d+(?:\.zip)?"),
+                 "rattle-try": re.compile(r"\d{2,}-[A-Za-z0-9_-]*-(?:lib|bin)-\w+")}
 _TARGET_FILES = frozenset(("prove.lock", "watch.lock"))
 _PROVE_FOLDER_NAMES = frozenset(("bin", "crates", "in", "recheck", "record.json", "record.json.tmp"))
 
@@ -6497,20 +6502,23 @@ def refuse_foreign_target(folder, what, only=None):
         path = os.path.join(folder, name)
         ours = False
         if os.path.islink(path):
-            ours = name in _TARGET_SIGNS
+            ours = name in _TARGET_SIGNS or name in _TARGET_NAMES
         elif name in _TARGET_FILES:
             ours = os.path.isfile(path)
         elif name in _TARGET_SIGNS and os.path.isdir(path):
             inside = os.listdir(path)
-            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])
+            ours = not inside or (any(sign in inside for sign in _TARGET_SIGNS[name]) and ".cargo-lock" not in inside)
+        elif name in _TARGET_NAMES and os.path.isdir(path):
+            ours = all(_TARGET_NAMES[name].fullmatch(entry) for entry in os.listdir(path))
         if not ours:
             die("`%s` would delete %s, which holds %s that cargo-rattle did not make. Name another folder with "
                 "--target-dir, or remove the folder yourself if it is yours to remove" % (what, folder, q(name)))
 
 
-def refuse_foreign_folder(folder, allowed, what):
-    """Stop (a `die`) if FOLDER holds an entry that is not in ALLOWED: it is not a folder that cargo-rattle made, and
-    `what` would delete it with the files of the person in it. A folder that is not there, or is empty, is fine."""
+def refuse_foreign_folder(folder, allowed, signs, what):
+    """Stop (a `die`) if FOLDER holds an entry that is not in ALLOWED, or none of SIGNS: it is not a folder that
+    cargo-rattle made, and `what` would delete it with the files of the person in it. A folder that is not there, or is
+    empty, is fine."""
     try:
         names = sorted(os.listdir(folder))
     except (FileNotFoundError, NotADirectoryError):
@@ -6518,7 +6526,7 @@ def refuse_foreign_folder(folder, allowed, what):
     except OSError as e:
         die("%s cannot be read, so `%s` does not know whether it is its own: %s" % (folder, what, e))
     for name in names:
-        if name not in allowed:
+        if name not in allowed or not any(sign in names for sign in signs):
             die("`%s` would delete %s, which holds %s that cargo-rattle did not make. Name another folder with "
                 "--target-dir, or remove the folder yourself if it is yours to remove" % (what, folder, q(name)))
 
@@ -7130,6 +7138,7 @@ class Build:
         final = self.out / ("lib%s.so" % crate.name)
         key = self.key(order, ["shared", crate.name] + (["unchecked"] if self.unchecked else []))
         if self.is_fresh(final.name, key, [final]):
+            self.shared_note(final)
             return True
         libs, std, name = self.libraries(), self.compiler.std, crate.name
         objects = [str(self.out / (n + ".rto")) for n in reversed(order)]
@@ -7168,6 +7177,11 @@ class Build:
             self.fail(crate)
             return False
         self.remember(final.name, key, [final])
+        self.shared_note(final)
+        return True
+
+    def shared_note(self, final):
+        """What a shared object doesn't promise. Said by every build of it, also by one that finds it made."""
         if self.unchecked:
             says = ("and it has no check of an index, a sum, a division or a shift, so a call that breaks a "
                     "`requires` is not refused: it reads or writes whatever it points at")
@@ -7176,7 +7190,6 @@ class Build:
                     "division and shift as it runs, and a check that fails ends the whole process, but nothing "
                     "checks a pointer or a length that the caller gives")
         print("note: no verdict covers `%s`, %s" % (self.path(final), says), file=sys.stderr)
-        return True
 
     # a library, or a check: the steps of the compiler, each crate after its dependencies
     def steps(self, order, upto):
@@ -9228,7 +9241,7 @@ class Prove:
         self.unsnapped = []
         self.lock = None
         self.older_compiler = None  # the flag that the compiler did not know (see `hint`)
-        self.owns_out = False  # the lock of the target folder is held (set by `run_steps`)
+        self.owns_out = False  # the lock of the target folder is held and the folder is ours (set by `run_steps`)
         self.json = None
         self.assumed = []  # the foreign functions that a `Proved` takes on trust
         self.alone = []  # the libraries that no program with a verdict uses: they were proved, and in no program
@@ -9806,12 +9819,12 @@ class Prove:
         wanted = pick_targets(self.project, self.args, "prove")
         order = crate_order(self.project, wanted)
         self.take_lock()
-        self.owns_out = True
+        if getattr(self.args, "target_dir", None) and not self.out.is_symlink():  # the person named it: look before it goes
+            refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, _TARGET_SIGNS["prove"], "cargo rattle prove")
+        self.owns_out = True  # from here on `run` may delete in it, and not before the look
         if self.out.is_symlink():
             self.out.unlink()  # the link, never what it leads to
         elif self.out.exists():
-            if getattr(self.args, "target_dir", None):  # a folder that the person named: look before it goes
-                refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, "cargo rattle prove")
             shutil.rmtree(self.out)  # antt trusts a cache that is beside an output, so none is left
         _forget_record(self.project)
         self.out.mkdir(parents=True)
@@ -14563,7 +14576,11 @@ def _try_members(folder, table):
         for pattern in ws.get("members", []):
             if not isinstance(pattern, str) or pattern.startswith("/") or ".." in Path(pattern).parts:
                 continue
-            for hit in sorted(folder.glob(pattern)):
+            try:
+                hits = sorted(folder.glob(pattern))
+            except (ValueError, NotImplementedError):  # `.` (the folder itself, in the list above), `a**`, `C:/x`
+                continue
+            for hit in hits:
                 # a link in the middle of the way (`link/*`) leads out of the project, and a member is inside it
                 if hit.is_dir() and not is_link(hit) and (hit / "Cargo.toml").is_file() \
                         and Path(os.path.realpath(hit)).is_relative_to(os.path.realpath(folder)) \
@@ -14671,7 +14688,7 @@ proofs/Invariants.antt the invariant of each loop
 1. Write the code, the contract and what the contract uses.
 2. `cargo rattle check` reads the Rust half and its types in under a second. It checks no contract, and its last line says so. `cargo rattle watch` does the same at every save and keeps three answers apart: `check` (the code reads), `run` and `test` (with `--run`, `--test`), and `proof`, which says `PROVED` only when `cargo rattle prove` proved these very files, and otherwise `NOT PROVED` and which functions changed.
 3. `cargo rattle prove` checks everything and takes a few seconds. For long output run `cargo rattle prove 2>&1 | head -80`. It prints `Proved` only if every contract holds, and then exits with status 0.
-4. The output names each open goal, the facts you may use, and the text to paste. Copy names from it and never guess one. When a tactic found values at which a goal fails, `prove` says them in one line, with your own names (`a`, `balance.old`). If the function could be run on them, the line says what it returned. Otherwise the values only fit what is known at that point: that is a hint that the code, an invariant or a `requires` is missing something, and not a counterexample, because a weak invariant gives values that the program never reaches. `--no-values` leaves the line out.
+4. The output names each open goal, the facts you may use, and the text to paste. Copy names from it and never guess one. When a tactic found values at which a goal fails, `prove` says them in one line, with your own names (`a`, `balance.old`). The values only fit what is known at that point: that is a hint that the code, an invariant or a `requires` is missing something, and not a counterexample, because a weak invariant gives values that the program never reaches. `prove` does not run your code. With `--run-values` it runs the function on the values, where it can, and says what came back: use it on code that you wrote or have read. `--no-values` leaves the line out.
 5. For each open goal ask whether it is true from the facts printed above it. If it is false, the code, the contract or an invariant is wrong. If it is true, give the tactic a lemma, or answer that goal in `proofs/Lib.antt`.
 6. `cargo rattle status` lists each function with its contract, or `no-contract`. Run it last: a function that you meant to prove must have a contract. In a library it says `unproved` even after `Proved`, because only a whole program (`src/main.rt`) gets a verdict; there the `Proved` line of `prove` is the answer.
 

@@ -1232,13 +1232,43 @@ CONTROLS = [
     ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
      'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
     ("stack/cargo-rattle/cargo-rattle", '            refuse_foreign_target(doomed, "cargo rattle clean")', '            pass',
-     'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_of_a_named_folder_with_a_file_of_the_person_deletes_nothing')),
+     'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_of_a_named_folder_with_a_file_of_the_person_deletes_nothing',
+                               'test_folders_of_those_names_with_anything_else_in_them_stay')),
     ("stack/cargo-rattle/cargo-rattle", '            refuse_foreign_target(doomed.parent, "cargo rattle clean --release", only="release")', '            pass',
-     'test_delete_only_ours', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing'),
-    ("stack/cargo-rattle/cargo-rattle", '                refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, "cargo rattle prove")', '                pass',
-     'test_delete_only_ours', 'test_prove_with_a_prove_folder_of_the_person_deletes_nothing'),
-    ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or any(sign in inside for sign in _TARGET_SIGNS[name])', '            ours = True',
-     'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing')),
+     'test_delete_only_ours', ('test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing', 'test_a_release_folder_that_cargo_made_is_not_deleted')),
+    ("stack/cargo-rattle/cargo-rattle", '            refuse_foreign_folder(self.out, _PROVE_FOLDER_NAMES, _TARGET_SIGNS["prove"], "cargo rattle prove")', '            pass',
+     'test_delete_only_ours', ('test_prove_with_a_prove_folder_of_the_person_deletes_nothing', 'test_a_refused_prove_deletes_nothing_from_a_bin_folder_of_the_person_either')),
+    # a `prove` that was refused deletes `prove/bin` of the person on its way out
+    ("stack/cargo-rattle/cargo-rattle", '        if getattr(self.args, "target_dir", None) and not self.out.is_symlink():', '        self.owns_out = True\n        if getattr(self.args, "target_dir", None) and not self.out.is_symlink():',
+     'test_delete_only_ours', 'test_a_refused_prove_deletes_nothing_from_a_bin_folder_of_the_person_either'),
+    # a folder `prove` with only a `bin` in it is taken for ours
+    ("stack/cargo-rattle/cargo-rattle", ' or not any(sign in names for sign in signs)', '',
+     'test_delete_only_ours', 'test_a_refused_prove_deletes_nothing_from_a_bin_folder_of_the_person_either'),
+    # `clean` does not know the packages that a build unpacked and the copies of `try`, or takes everything beside them too
+    ("stack/cargo-rattle/cargo-rattle", '        elif name in _TARGET_NAMES and os.path.isdir(path):', '        elif False:',
+     'test_delete_only_ours', 'test_clean_takes_the_packages_and_the_copies_that_cargo_rattle_put_there'),
+    ("stack/cargo-rattle/cargo-rattle", 'all(_TARGET_NAMES[name].fullmatch(entry) for entry in os.listdir(path))', 'True',
+     'test_delete_only_ours', 'test_folders_of_those_names_with_anything_else_in_them_stay'),
+    # a folder that Cargo built in is taken for ours
+    ("stack/cargo-rattle/cargo-rattle", ' and ".cargo-lock" not in inside)', ')',
+     'test_delete_only_ours', 'test_a_release_folder_that_cargo_made_is_not_deleted'),
+    # a shared object that was there already says nothing of what it does not promise
+    ("stack/cargo-rattle/cargo-rattle", '            self.shared_note(final)\n            return True\n', '            return True\n',
+     'test_shared', 'test_a_second_build_says_again_what_the_shared_object_does_not_promise'),
+    # `members = ["."]` of a Cargo workspace ends `try` with a traceback
+    ("stack/cargo-rattle/cargo-rattle", '            except (ValueError, NotImplementedError):  # `.` (the folder', '            except ZeroDivisionError:  # `.` (the folder',
+     'test_try', 'test_a_workspace_may_name_its_own_folder_as_a_member'),
+    ("stack/cargo-rattle/cargo-rattle", '            ours = not inside or (any(sign in inside for sign in _TARGET_SIGNS[name]) and ".cargo-lock" not in inside)', '            ours = True',
+     'test_delete_only_ours', ('test_a_debug_folder_of_the_person_without_our_sign_is_not_deleted', 'test_clean_release_of_a_named_folder_with_a_release_folder_of_the_person_deletes_nothing',
+                               'test_a_release_folder_that_cargo_made_is_not_deleted')),
+    # shards that all ended well and left no result make a green night
+    (CI + "free_night.py", ', red or "skipped" not in results', ', red', "test_free_night", "test_no_shard_without_a_reason_is_red"),
+    # the rows of the twenty parts land on one file, and one part is all that the week reads
+    (".github/workflows/nightly-packages.yml", 'path: ${{ runner.temp }}/rows-${{ matrix.index }}.jsonl\n', 'path: ${{ runner.temp }}/rows.jsonl\n',
+     "test_free_packages", "test_the_rows_of_every_part_reach_the_report_under_a_name_of_their_own"),
+    # a part with no package asks tar for an empty archive, which it refuses
+    ("tools/packages/crater.py", "    if not entries:", "    if False:",
+     "test_crater", "test_a_part_with_no_package_starts_no_container_and_leaves_an_empty_file"),
     # --- the launcher makes everything below it ignore Ctrl+C, as a null handler does
     ("stack/cargo-rattle/windows/launcher.rs", "SetConsoleCtrlHandler(Some(stay), 1);", "SetConsoleCtrlHandler(None, 1);",
      "test_windows_ctrl_c", "test_the_launcher_never_asks_windows_to_ignore_ctrl_c"),
