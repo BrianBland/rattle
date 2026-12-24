@@ -286,6 +286,12 @@ fn files_checks() -> u8 {
     if paths::pure::verbatim_of(&c_path).as_slice() != verbatim_c.as_slice() {
         return 50;
     }
+    // A name that has a prefix already keeps it, and gets no second one.
+    if paths::pure::verbatim_of(&bare(b"\\\\?\\C:\\x")).as_slice() != verbatim_c.as_slice()
+        || paths::pure::verbatim_of(&bare(b"\\\\.\\COM1")) != units(b"\\\\.\\COM1")
+    {
+        return 50;
+    }
     let share: [u16; 5] = [0x5C, 0x5C, 0x73, 0x5C, 0x68];
     let verbatim_share: [u16; 12] = [0x5C, 0x5C, 0x3F, 0x5C, 0x55, 0x4E, 0x43, 0x5C, 0x73, 0x5C, 0x68, 0];
     if paths::pure::verbatim_of(&share).as_slice() != verbatim_share.as_slice() {

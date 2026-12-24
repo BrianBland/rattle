@@ -100,3 +100,7 @@ exit=0
 == pipes
 true true
 exit=0
+== deep_name
+deep 4
+0
+exit=0
