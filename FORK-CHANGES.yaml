@@ -1375,3 +1375,30 @@ files:
   - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`Version`: which modules see an impl of the library's, those whose operations are checked or those whose comparisons have no laws. `rattle build --unproved` checks plain Rattle's operations, and gave it the dialect's comparisons too."}
   - {"path": "rattle/compiler/resolve/src/definitions/members.rt", "change": "edited", "why": "`is_in_use` goes by `Version`, so an unproved build of plain Rattle keeps the library's own comparisons."}
   - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "`second_versions_test`: each method that the library has in two versions compiles in plain Rattle, with the checks at run time and without."}
+  - {"path": "antt/kernels/proved/Cargo.toml", "change": "edited", "why": "Two test programs, for frames that are refused"}
+  - {"path": "antt/kernels/proved/src/lib.rs", "change": "edited", "why": "Tables are made after the grammar has taken a part, limits are read within the refusal of a frame, and the trial for overflow checks loses no panic hook"}
+  - {"path": "antt/kernels/proved/src/census.rs", "change": "edited", "why": "A closed or unknown table is counted as absent"}
+  - {"path": "antt/kernels/proved/kernel/src/advice/cof.rs", "change": "edited", "why": "The memo of opened faces is cleared at the start of every task"}
+  - {"path": "antt/kernels/proved/kernel/src/advice/native.rs", "change": "edited", "why": "The reads of a definition of id 0 are noted too"}
+  - {"path": "antt/kernels/judge/src/bind.rs", "change": "edited", "why": "Bindings happen one at a time, under the lock of the gifts"}
+  - {"path": "antt/kernels/judge/src/door.rs", "change": "edited", "why": "A debug build counts frames in progress, and the kernel does not open in a build without overflow checks"}
+  - {"path": "antt/kernels/judge/src/globals.rs", "change": "edited", "why": "The count of frames in progress"}
+  - {"path": "antt/kernels/judge/src/shape.rs", "change": "edited", "why": "The reads of a binding pair with its writes"}
+  - {"path": "rattle/bootstrap/recheck/recheck.sh", "change": "edited", "why": "The proved kernel is the default"}
+  - {"path": "rattle/bootstrap/recheck/README.md", "change": "edited", "why": "Which kernel is the default"}
+  - {"path": "rattle/bazel/antt_src.bzl", "change": "edited", "why": "Third-party crates are built with overflow checks, as Cargo does"}
+  - {"path": "rattle/compiler/resolve/src/names/lookup.rt", "change": "edited", "why": "`super` goes on only after a module that the path is in"}
+  - {"path": "antt/crates/antt-bytes/src/bytes.rs", "change": "edited", "why": "A number with more bits than 64 is refused, not cut"}
+  - {"path": "antt/crates/antt-bytes/src/wire.rs", "change": "edited", "why": "A number with more bits than 128 is refused, not cut"}
+  - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "A number with more bits than 64 is refused, not cut"}
+  - {"path": "antt/crates/antt-tree/src/bytes.rs", "change": "edited", "why": "A number with more bits than fit is refused, not cut"}
+  - {"path": "antt/crates/antt-values/src/globals/load.rs", "change": "edited", "why": "A number with more bits than fit is refused, not cut"}
+  - {"path": "antt/kernels/proved/src/books.rs", "change": "edited", "why": "A rank of more than 128 bits is refused"}
+  - {"path": "rattle/compiler/antt-facade/src/compute.rs", "change": "edited", "why": "Bytes are read from a whole list only"}
+  - {"path": "rattle/bazel/proofs.bzl", "change": "edited", "why": "The two file words and the logic word go through one check for an equals sign"}
+  - {"path": "rattle/bazel/dev.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
+  - {"path": "rattle/bazel/antt.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
+  - {"path": "rattle/bazel/rules.bzl", "change": "edited", "why": "A word for the compiler goes through the check for an equals sign"}
+  - {"path": "rattle/bazel/crates.bzl", "change": "edited", "why": "A file with an equals sign in its name is refused"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "A NAME=PATH word with a second equals sign is refused"}
+  - {"path": "rattle/compiler/driver/tests/src/lib.rt", "change": "edited", "why": "A test module for NAME=PATH words"}

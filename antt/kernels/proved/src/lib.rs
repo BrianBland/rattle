@@ -331,7 +331,8 @@ impl Hand {
     fn frame(&mut self, shared: &Shared, told: &mut Told, frame: &[u8]) -> Result<(), Said> {
         let (mut at, mut said) = (0, Ok(()));
         (self.limits, self.cost) = (
-            [wire::uint(frame, &mut at), wire::uint(frame, &mut at)],
+            within(|| [wire::uint(frame, &mut at), wire::uint(frame, &mut at)])
+                .map_err(|_| NO_FRAME)?,
             [0; 2],
         );
         let first = at;
@@ -361,11 +362,13 @@ impl Hand {
     }
 
     fn part(&mut self, shared: &Shared, told: &Told, p: &Part, frame: &[u8]) -> Result<(), Said> {
-        books::note_mentions(&mut self.m.adv, p);
+        grammar::want(books::rank_fits(p, frame), NO_FRAME)?;
         self.items.refresh();
         let reading = books::steps_of_reading(self.limits[0]);
         let (plan, faces) =
             within(|| grammar::walk(&self.items, &told.levels, p, reading, self.limits[1]))??;
+        // (only a part that the grammar has taken gets its tables)
+        books::note_mentions(&mut self.m.adv, p);
         let loader = self.loader.clone();
         let lasting = &mut loader.lock().unwrap_or_else(|it| it.into_inner()).0;
         (lasting.adv.floor, self.draft.adv.floor) = (self.m.adv.floor, self.m.adv.floor);
