@@ -1462,3 +1462,20 @@ files:
   - {"path": "antt/tools/second-reading/fresh.sh", "change": "edited", "why": "Two checks that both fail no longer pass the gate (from a pull request by Bhanu Prakash Bathini on Anthropic's repository)"}
   - {"path": "rattle/reference/check.sh", "change": "edited", "why": "Runs the test of `stage0/check-library.sh` too (from a pull request by Ibrahim Afridi on Anthropic's repository)"}
   - {"path": "rattle/reference/stage0/check-library.sh", "change": "edited", "why": "Reads the intrinsics of `alloc` beside those of `core` (from a pull request by Ibrahim Afridi on Anthropic's repository)"}
+  - {"path": "rattle/compiler/driver/src/constants/worker.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/elaborate/proofs/Answers/Exhaustive/Constants.antt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/elaborate/proofs/Invariants/Exhaustive/Constants.antt", "change": "edited", "why": "The loops of `is_matchable`, `add_fields` and `promoted_value`"}
+  - {"path": "rattle/compiler/elaborate/src/context.rt", "change": "edited", "why": "`is_nan`, for a constant in a pattern"}
+  - {"path": "rattle/compiler/elaborate/src/exhaustive/constants.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/elaborate/src/promoted.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/types/specs/Formats/Items/ItemHeader.antt", "change": "edited", "why": "An item's header says whether a pattern may compare a constant"}
+  - {"path": "rattle/compiler/types/specs/Internal/Stored.antt", "change": "edited", "why": "An item's header says whether a pattern may compare a constant"}
+  - {"path": "rattle/compiler/types/src/item.rt", "change": "edited", "why": "An item's header says whether a pattern may compare a constant"}
+  - {"path": "rattle/compiler/types/src/item/fits.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/types/src/item/rewrite.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/types/src/settings.rt", "change": "edited", "why": "The setting `comparing_patterns`, for a constant in a pattern"}
+  - {"path": "rattle/tests/errors/constant_pattern_field.rt", "change": "edited", "why": "A constant that rustc accepts is no longer among the refused ones"}
+  - {"path": "rattle/tests/errors/constant_pattern_field.stderr", "change": "edited", "why": "The refused constants moved a line, and the message names function pointers"}
+  - {"path": "rattle/tests/errors/traits/fn_ptr.stderr", "change": "edited", "why": "The message about a constant in a pattern names function pointers and NaNs"}
+  - {"path": "rattle/third_party/rust/compiler/elaborate/src/exhaustive.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
+  - {"path": "rattle/compiler/types/proofs/Answers/Item.antt", "change": "edited", "why": "The proofs of a header's encoding have one more step, for `is_matchable`"}
