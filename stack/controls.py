@@ -7911,7 +7911,7 @@ CONTROLS = [
      'net::a_connection_that_std_made_is_served_without_blocking_and_goes_back_blocking'),
     ('runtime', 'runtime/src/net.rs',
      '    pub fn from_std(inner: std::net::TcpListener) -> io::Result<TcpListener> {\n        inner.set_nonblocking(true)?;\n', '    pub fn from_std(inner: std::net::TcpListener) -> io::Result<TcpListener> {\n',
-     'net::a_listener_that_std_made_accepts_without_blocking'),
+     ('net::a_listener_that_std_made_accepts_without_blocking', 'net::a_connection_that_another_thread_takes_does_not_block_the_runtime')),
     ('server', 'server/src/asynch.rs',
      '        let idle_until = Instant::now().checked_add(timeout);\n', '        let idle_until: Option<Instant> = None;\n',
      'asynch::a_quiet_connection_is_closed_after_the_timeout_and_blocks_no_one'),
