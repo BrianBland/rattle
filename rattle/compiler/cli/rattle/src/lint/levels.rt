@@ -11,6 +11,7 @@ pub enum Lint {
     UnusedMut,
     UnusedMustUse,
     DeadCode,
+    UnreachableCode,
 }
 
 impl Lint {
@@ -22,6 +23,7 @@ impl Lint {
             Lint::UnusedMut => "unused_mut",
             Lint::UnusedMustUse => "unused_must_use",
             Lint::DeadCode => "dead_code",
+            Lint::UnreachableCode => "unreachable_code",
         }
     }
 }
@@ -221,6 +223,7 @@ fn subject_named(word: &str) -> Option<Subject> {
         "unused_mut" => Some(Subject::One(Lint::UnusedMut)),
         "unused_must_use" => Some(Subject::One(Lint::UnusedMustUse)),
         "dead_code" => Some(Subject::One(Lint::DeadCode)),
+        "unreachable_code" => Some(Subject::One(Lint::UnreachableCode)),
         "unused" => Some(Subject::Unused),
         "warnings" => Some(Subject::Warnings),
         _ => None,

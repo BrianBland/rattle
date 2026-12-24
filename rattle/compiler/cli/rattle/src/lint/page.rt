@@ -193,6 +193,12 @@ pub fn end_of(span: Span) -> usize {
     start_of(span).saturating_add(span.len() as usize)
 }
 
+/// The number of the line that has that place.
+#[never_panics]
+pub fn line_of(page: &Page<'_>, position: usize) -> usize {
+    page.module.source().line(0, Span::new(u32::try_from(position).unwrap_or(u32::MAX), 0))
+}
+
 /// The file with the attributes that the compiler erases. Only a file's first line may be cut, so
 /// each position from its end is the same.
 #[never_panics]

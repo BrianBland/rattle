@@ -393,6 +393,96 @@ grep -qF 'unused `Own` of `own`' printed
 ! "$rattle" lint --crate-name app --output app.lints crates.rs crates/files.rs 2> printed
 grep -qF 'expected NAME=PATH' printed
 
+# Behind each `^` is what leaves. rustc 1.97.1 warns at the same places, of an "unreachable statement" or an
+# "unreachable expression".
+cat > unreachable.rs <<'END'
+use std::process::{self, exit};
+fn ends() -> ! { loop {} }
+fn main() {
+    drop((returns, blocks, branches, matches, loops, labels, calls, nested, macros, allowed, hidden, last));
+}
+fn returns() -> u32 { return 1; 2 }
+//                              ^ return
+fn blocks() -> u32 { unsafe { return 1; } 2 }
+//                                        ^ return
+fn branches(it: bool) -> u32 { if it { return 1; } else { return 2; } 3 }
+//                                                                    ^ if
+fn matches(it: u32) -> u32 { match it { 0 => return 1, _ => panic!() } 3 }
+//                                                                     ^ match
+fn loops() { loop { if true { continue; } } ends(); }
+//                                          ^ loop
+fn labels() { 'a: loop { loop { break; } loop { continue 'a; } } ends(); }
+//                                                               ^ loop
+fn calls(it: u32) {
+    if it == 0 { ends(); drop(1); }
+    //                   ^ ends
+    if it == 1 { exit(1); drop(1); }
+    //                    ^ exit
+    if it == 2 { process::abort(); drop(1); }
+    //                             ^ abort
+    std::process::exit(1);
+    drop(1);
+//  ^ exit
+    drop(2);
+}
+fn nested() { let _it = || { return; drop(1); }; { return; drop(1); } drop(2); }
+//                                   ^ return              ^ return
+fn macros(it: u32) {
+    if it == 0 { panic!("no"); drop(1); }
+    //                         ^ panic!
+    if it == 1 { todo!(); drop(1); }
+    //                    ^ todo!
+    if it == 2 { unreachable!(); drop(1); }
+    //                           ^ unreachable!
+    if it == 3 { unimplemented!(); let _it = 1; }
+    //                             ^ unimplemented!
+}
+#[allow(unreachable_code)]
+fn allowed() { return; drop(1); }
+fn hidden() { fn ends() {} let exit = |_: u32| {}; ends(); exit(1); drop(1); }
+fn last() -> u32 { return 1; }
+END
+marked unreachable.rs unreachable_code
+grep -qF 'unreachable code: nothing runs after the `return` on line 6, so remove one of the two' printed
+grep -qF 'unreachable code: nothing runs after the `panic!` on line' printed
+
+# None of these always leaves, or nothing that runs comes after it.
+cat > reachable.rs <<'END'
+macro_rules! panic { ($it:expr) => { drop($it) } }
+macro_rules! out { () => { break } }
+fn main() -> () {
+    drop((items, breaks, labeled, waits, own_macro, macro_breaks, conditions, may, closures, empty));
+}
+fn items() { return; fn inner() {} use std::fs; const IT: u32 = 1; }
+fn breaks() -> u32 { let it = loop { break 1; }; it }
+fn labeled() -> u32 { let it = 'a: { if true { break 'a 1; } return 2; }; it }
+fn waits() { while true {} for _ in 0..3 { return; } while let Some(_) = Some(1) { return; } drop(1); }
+fn own_macro() { panic!(1); drop(1); }
+fn macro_breaks() { loop { out!(); } drop(1); }
+fn conditions() { return; #[cfg(any())] drop(1); }
+fn may(it: u32) { if it == 1 { return; } match it { 0 => {} _ => return } let Some(_) = Some(1) else { return; }; drop(1); }
+fn closures() { let it = || { return; }; it(); async { return; }; drop(1); }
+fn empty() { return;; }
+END
+lint reachable.rs
+! grep -q unreachable_code printed
+
+# In a `.rt` file a proof may come after it.
+cat > proof.rt <<'END'
+pub fn one() -> u32
+    ensures { result ≡ 1 }
+{
+    return 1;
+    prove! { tt };
+}
+pub fn two() -> u32 {
+    return 2;
+    3
+//  ^ return
+}
+END
+marked proof.rt unreachable_code
+
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'
 #[allow(unused_imports)]

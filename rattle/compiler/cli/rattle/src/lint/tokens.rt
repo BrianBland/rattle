@@ -5,6 +5,7 @@
 
 use super::levels::token_from;
 use super::page::Page;
+use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
 pub struct Token<'a> {
@@ -126,6 +127,66 @@ impl<'a> Tokens<'a> {
         false
     }
 
+    /// The names that a function's body has for itself: what its patterns bind, which `bound` has, its
+    /// generic parameters, and its inner items and imports.
+    #[never_panics]
+    pub fn local_names(&self, bound: Vec<&'a str>) -> HashSet<&'a str> {
+        let mut names = HashSet::new();
+        for name in bound {
+            names.insert(name);
+        }
+        let (mut is_inside, mut is_import) = (false, false);
+        for index in 0..self.len() {
+            let name = bare(self.text(index));
+            match self.before(index, 1) {
+                // The function itself comes first.
+                "fn" if !is_inside => {
+                    is_inside = true;
+                    self.add_generics(index, &mut names);
+                }
+                "const" | "enum" | "fn" | "macro_rules" | "mod" | "static" | "struct" | "trait" | "type"
+                    if is_inside => { names.insert(name); }
+                "!" if self.before(index, 2) == "macro_rules" => {
+                    names.insert(name);
+                }
+                "use" if is_inside => is_import = true,
+                ";" => is_import = false,
+                _ => {}
+            }
+            if is_import && is_name(name) {
+                names.insert(name);
+            }
+        }
+        names
+    }
+
+    /// `at` has the function's name.
+    #[never_panics]
+    fn add_generics(&self, at: usize, names: &mut HashSet<&'a str>) {
+        let mut index = at.saturating_add(1);
+        if self.text(index) != "<" {
+            return;
+        }
+        let mut depth = 0usize;
+        while index < self.len() {
+            match self.text(index) {
+                "<" => depth = depth.saturating_add(1),
+                ">" => depth = depth.saturating_sub(1),
+                ">>" => depth = depth.saturating_sub(2),
+                name if depth == 1 && is_name(name) => {
+                    if matches!(self.before(index, 1), "<" | "," | "const") {
+                        names.insert(bare(name));
+                    }
+                }
+                _ => {}
+            }
+            if depth == 0 {
+                return;
+            }
+            index = index.saturating_add(1);
+        }
+    }
+
     /// Whether a macro's call or rules hold that token, except for the macros that only read what they
     /// are given.
     #[never_panics]
@@ -159,7 +220,7 @@ pub fn bare(text: &str) -> &str {
 }
 
 #[never_panics]
-fn only_reads(name: &str) -> bool {
+pub fn only_reads(name: &str) -> bool {
     matches!(
         name,
         "assert"
