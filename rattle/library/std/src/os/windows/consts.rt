@@ -205,6 +205,8 @@ pub const WSAETIMEDOUT: i32 = 10060;
 pub const WSAECONNREFUSED: i32 = 10061;
 pub const WSAEHOSTUNREACH: i32 = 10065;
 pub const WSANOTINITIALISED: i32 = 10093;
+/// win32/api/ws2def/ns-ws2def-addrinfow: `GetAddrInfoW` takes the text of an address only, and no name.
+pub const AI_NUMERICHOST: i32 = 4;
 // What `GetAddrInfoW` answers of a name: it is not known, no server answered, and it is known and has no address.
 pub const WSAHOST_NOT_FOUND: i32 = 11001;
 pub const WSATRY_AGAIN: i32 = 11002;
