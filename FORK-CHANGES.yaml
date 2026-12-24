@@ -1488,6 +1488,9 @@ files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "What the `lint` step warns about, and what it knows of other crates (#215)"}
   - {"path": "rattle/compiler/cli/tests/recursion/library.txt", "change": "edited", "why": "The lint looks a name up through globs, at most 9 levels deep"}
   - {"path": "antt/crates/antt-elab/src/session/standing.rs", "change": "edited", "why": "A module that passes a module on whole and has no stated text of its own has no line, so it is visited each time"}
+  - {"path": "antt/tools/second-reading/fresh.sh", "change": "edited", "why": "Two checks that both fail no longer pass the gate (from a pull request by Bhanu Prakash Bathini on Anthropic's repository)"}
+  - {"path": "rattle/reference/check.sh", "change": "edited", "why": "Runs the test of `stage0/check-library.sh` too (from a pull request by Ibrahim Afridi on Anthropic's repository)"}
+  - {"path": "rattle/reference/stage0/check-library.sh", "change": "edited", "why": "Reads the intrinsics of `alloc` beside those of `core` (from a pull request by Ibrahim Afridi on Anthropic's repository)"}
   - {"path": "rattle/compiler/driver/src/constants/worker.rt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/elaborate/proofs/Answers/Exhaustive/Constants.antt", "change": "edited", "why": "Whether a pattern may compare a constant is decided by its value"}
   - {"path": "rattle/compiler/elaborate/proofs/Invariants/Exhaustive/Constants.antt", "change": "edited", "why": "The loops of `is_matchable`, `add_fields` and `promoted_value`"}
