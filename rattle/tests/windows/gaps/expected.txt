@@ -97,3 +97,6 @@ read-only true
 removed true
 open Err(PermissionDenied)
 exit=0
+== pipes
+true true
+exit=0
