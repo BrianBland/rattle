@@ -41,8 +41,6 @@ core::any::outline::Outline::of: result
 core::any::outline::unproved::Outline::is: result
 core::array::from_mut: result, item
 core::array::iter::<IntoIter<T, N> as Clone>::clone: result
-core::array::iter::<IntoIter<T, N>>::as_mut_slice: result, self
-core::array::iter::<IntoIter<T, N>>::as_slice: result
 core::array::repeat: result
 core::cell::<UnsafeCell<T>>::get_mut: result, self
 core::cell::<UnsafeCell<T>>::raw_get: result
@@ -126,8 +124,6 @@ core::iter::collect::FromIterator::from_iter: result
 core::iter::iterator::DynIterator::next: result
 core::iter::iterator::DynIterator::size_hint: result
 core::iter::iterator::Iterator::size_hint: result
-core::iter::order::<Peeking<I, T>>::next_if_map: result, self
-core::iter::order::<Peeking<I, T>>::next_if_map_mut: result, self
 core::iter::parts::array_windows: result
 core::iter::parts::bytes: result
 core::iter::parts::chunks_exact: result
@@ -184,10 +180,7 @@ core::object::tail::value_from: result
 core::object::unproved::address_of_hidden: result
 core::ops::bounds::<Bound<T>>::map: result
 core::ops::index::DerefUnsizedMut::deref_mut: result, self
-core::option::<Option<T>>::inspect: result
 core::option::deref::to_targets!::<$outer as $crate::option::ToTarget>::to_target: result
-core::option::edit::<Option<T>>::take_if: result, self
-core::option::slices::<Option<T>>::as_mut_slice: result, self
 core::panicking::Location::text: result
 core::panicking::LocationText::as_bytes: result
 core::panicking::caller: result
@@ -205,10 +198,6 @@ core::ptr::non_null::<NonNull<T>>::from_mut: result, value
 core::ptr::non_null::<NonNull<T>>::from_ref: result
 core::ptr::references::<NonNull<T> as From<&T>>::from: result
 core::ptr::references::<NonNull<T> as From<&mut T>>::from: result
-core::result::<Result<T, E>>::inspect: result
-core::result::<Result<T, E>>::inspect_err: result
-core::result::<Result<T, E>>::map_or_else: result
-core::result::<Result<T, E>>::or_else: result
 core::simd::vector::<Simd<T, N> as Default>::default: result
 core::slice::disjoint::unproved::<MutSlice<'a, T>>::align_to_mut: result
 core::slice::disjoint::unproved::<RefSlice<'a, T>>::align_to: result
@@ -216,8 +205,6 @@ core::slice::places::<MutSlice<'a, T>>::as_mut_ptr_range: result
 core::slice::places::<RefSlice<'a, T>>::as_ptr_range: result
 core::slice::slots::clones_in_bulk: result
 core::slice::sort::stable::sort_stably: spare
-core::slice::sortedness::<RefSlice<'a, T>>::is_sorted_by: result
-core::slice::sortedness::<RefSlice<'a, T>>::is_sorted_by_key: result
 core::slice::split::<ChunkBy<'a, T, P> as Clone>::clone: result
 core::slice::split::<Split<'a, T, P> as Clone>::clone: result
 core::slice::split::<SplitInclusive<'a, T, P> as Clone>::clone: result

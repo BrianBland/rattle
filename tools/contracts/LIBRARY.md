@@ -49,7 +49,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::any::outline` | none |
 | `core::any::outline::unproved` | none |
 | `core::array` | some |
-| `core::array::iter` | none |
+| `core::array::iter` | some |
 | `core::cell` | some |
 | `core::cell::keyed_cell` | all |
 | `core::cell::keyed_ref_cell` | all |
@@ -84,12 +84,14 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::hint` | all |
 | `core::iter::accumulate` | some |
 | `core::iter::collect` | some |
+| `core::iter::extending` | all |
 | `core::iter::fallible` | all |
 | `core::iter::filtering` | all |
 | `core::iter::iterator` | some |
 | `core::iter::joining` | all |
-| `core::iter::order` | some |
+| `core::iter::order` | all |
 | `core::iter::parts` | none |
+| `core::iter::passing` | all |
 | `core::iter::sources` | some |
 | `core::iter::step` | some |
 | `core::iter::tally` | all |
@@ -100,6 +102,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::mem::discriminant` | some |
 | `core::mem::manually_drop` | all |
 | `core::mem::maybe_uninit` | some |
+| `core::mem::renamed` | all |
 | `core::mem::unproved` | none |
 | `core::num` | all |
 | `core::num::bits` | all |
@@ -169,14 +172,14 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::ops::shl` | all |
 | `core::ops::shr` | all |
 | `core::ops::sub` | all |
-| `core::option` | some |
+| `core::option` | all |
 | `core::option::combine` | all |
 | `core::option::defaulting` | all |
 | `core::option::deref` | some |
-| `core::option::edit` | some |
+| `core::option::edit` | all |
 | `core::option::expect` | all |
 | `core::option::iter` | all |
-| `core::option::slices` | some |
+| `core::option::slices` | all |
 | `core::option::unchecked` | all |
 | `core::panicking` | none |
 | `core::patterns` | some |
@@ -188,7 +191,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::ptr::non_null` | some |
 | `core::ptr::references` | some |
 | `core::ptr::unaligned` | all |
-| `core::result` | some |
+| `core::result` | all |
 | `core::result::defaulting` | all |
 | `core::simd::blocks` | all |
 | `core::simd::bytes` | all |
@@ -227,7 +230,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `core::slice::sort::heap` | all |
 | `core::slice::sort::order` | all |
 | `core::slice::sort::stable` | some |
-| `core::slice::sortedness` | none |
+| `core::slice::sortedness` | all |
 | `core::slice::split` | some |
 | `core::slice::split_mut` | all |
 | `core::slice::trimming` | all |
@@ -268,12 +271,14 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `os::semaphore` | none |
 | `os::thread_local` | none |
 | `std::any` | none |
+| `std::ascii` | all |
 | `std::backtrace` | none |
 | `std::borrow` | some |
 | `std::borrow::cow` | some |
 | `std::boxed` | some |
 | `std::collections::binary_heap` | some |
 | `std::collections::binary_heap::drain` | none |
+| `std::collections::binary_heap::extending` | all |
 | `std::collections::binary_heap::methods` | some |
 | `std::collections::btree_map` | some |
 | `std::collections::btree_map::entry` | all |
@@ -283,6 +288,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::collections::btree_map::raw_entry` | none |
 | `std::collections::btree_set` | some |
 | `std::collections::btree_set::methods` | all |
+| `std::collections::extending` | all |
 | `std::collections::hash_key` | all |
 | `std::collections::hash_map::entry` | all |
 | `std::collections::hash_map::iter` | none |
@@ -302,6 +308,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::collections::vec_deque::capacity` | all |
 | `std::collections::vec_deque::drain` | some |
 | `std::collections::vec_deque::editing` | all |
+| `std::collections::vec_deque::extending` | all |
 | `std::collections::vec_deque::iter` | some |
 | `std::collections::vec_deque::lending` | all |
 | `std::collections::vec_deque::search` | all |
@@ -425,6 +432,7 @@ Written by `python3 -B tools/contracts/library.py --write`.
 | `std::string::decoding` | some |
 | `std::string::drain` | some |
 | `std::string::editing` | some |
+| `std::string::extending` | all |
 | `std::string::from_str` | all |
 | `std::string::lossy` | all |
 | `std::string::unproved` | none |
