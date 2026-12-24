@@ -1167,6 +1167,7 @@ files:
   - {"path": "rattle/compiler/elaborate/src/walk/calls.rt", "change": "edited", "why": "Check a `transmute` of function pointers"}
   - {"path": "rattle/compiler/elaborate/src/walk.rt", "change": "edited", "why": "Add the module that refuses such a `transmute`"}
   - {"path": "rattle/compiler/elaborate/src/error.rt", "change": "edited", "why": "Add the error for it"}
+  - {"path": "rattle/compiler/elaborate/src/context/known.rt", "change": "edited", "why": "Compare two types as the trait solver does, for that check"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "Its message"}
   - {"path": "rattle/compiler/resolve/src/collect/tests.rt", "change": "edited", "why": "The harness's name prefix is shared with the import check, and only a value can be a test's second name"}
   - {"path": "rattle/compiler/resolve/src/names/imports/aliases.rt", "change": "edited", "why": "An import can't give a name that starts with `__test_`, which the test harness trusts"}
