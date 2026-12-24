@@ -446,7 +446,8 @@ lists each goal and the facts it was given.
 
 What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proofs leave out:
 
-- **That nothing panics.** Each contract holds if the function returns.
+- **Memory.** Every function here ends and never panics (`#[total]`), `ct::eq` among them, for every key, nonce,
+  additional data and message. A `Vec` that finds no room still aborts the program.
 - **Constant time.** `ct::eq` is proved to be equality, not to take the same time on every input. A tag is
   compared with it, and nothing checks by machine that its running time is the same for every tag.
 - **The nonce rule.** A nonce must not repeat under one key; the proof cannot say so, and the doc of `aead.rs`
