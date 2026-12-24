@@ -18,5 +18,11 @@ Windows package:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1 -Package DIR
 
-It ends with `command: N of M lines as Rust prints them`. A package whose `std` cannot start a program yet fails to build it or prints
+It ends with `command: N of M lines as Rust prints them`, and the same for `lists`. A package whose `std` cannot start a program yet fails to build it or prints
 `Unsupported` lines.
+
+`lists/main.rs` gives random argument lists to a program (1000) and to a `.cmd` file (690, and 22 written by hand to make `cmd.exe` run
+something). They come from fixed seeds. For the program it prints only the lists that did not arrive as they were, for the script every
+list, and at the end how many commands an argument could run, which has to be 0. `lists/expected.txt` is from rustc 1.98.1 on
+Windows 11. The child is the same program, so a mistake in how `std` writes a command line that its own `std::env::args` undoes would
+not show here.
