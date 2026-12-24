@@ -80,6 +80,7 @@ import difflib
 import errno
 import fnmatch
 import hashlib
+import http.client
 import io
 import json
 import lzma
@@ -203,10 +204,28 @@ def refuse_network_paths(data):
             refuse_network_paths(item)
 
 
+def manifest_bytes(path):
+    """The bytes of a manifest, a lock or a `rattle.toml`. OSError if it cannot be opened, ValueError if it is
+    no plain file (a link to one is) or has more than MOST_MANIFEST bytes: a cloned project can have a pipe, a
+    link to a device or a huge file there."""
+    if stat.S_ISREG(os.stat(path).st_mode):
+        with open(path, "rb") as f:
+            data = f.read(MOST_MANIFEST + 1)
+        if len(data) <= MOST_MANIFEST:
+            return data
+    raise ValueError("it is not a plain file of at most %d bytes" % MOST_MANIFEST)
+
+
 def _manifest_json(text):
     """The JSON of a manifest or a lock, with no path in it that leads to another computer."""
-    data = json.loads(text)
-    refuse_network_paths(data)
+    try:
+        data = json.loads(text)
+        refuse_network_paths(data)
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except RecursionError:
+        raise ValueError("it nests too deeply") from None
+    except UnicodeEncodeError:  # no path, no file and no output can have it
+        raise ValueError("a text in it has half of a surrogate pair") from None
     return data
 
 
@@ -279,16 +298,37 @@ _MANIFEST_READS = {}  # {absolute path: SHA-256 of the bytes} of the manifests t
 def _read_manifest(file):
     """The text of a manifest. Its SHA-256 is noted, the first time since `Prove` began: the record of a proof
     holds the sum of what was read, never of what a later look at the file finds."""
-    raw = Path(file).read_bytes()
+    raw = manifest_bytes(file)
     _MANIFEST_READS.setdefault(str(Path(file).resolve()), hashlib.sha256(raw).hexdigest())
     return raw.decode("utf-8-sig")  # PowerShell and some editors on Windows put a byte order mark in front
 
 
 def read_json(path):
-    with open(path, "rb") as f:
-        data = json.load(f)
-    refuse_network_paths(data)
-    return data
+    try:
+        raw = manifest_bytes(path)
+    except ValueError as e:
+        die("%s cannot be read: %s" % (path, e))
+    return _manifest_json(raw)
+
+
+def _toml(path):
+    """What a TOML file holds, or a ValueError or an OSError that says why it cannot be read."""
+    try:
+        return tomllib.loads(manifest_bytes(path).decode("utf-8-sig"))
+    except RecursionError:
+        raise ValueError("it nests too deeply") from None
+
+
+def _package_table(path):
+    """(the whole of a rattle.toml, its [package]), or the end of the command that says what is wrong."""
+    try:
+        data = _toml(path)
+    except (OSError, ValueError) as e:
+        die("%s cannot be read as TOML: %s" % (path, e))
+    package = data.get("package", {})
+    if type(package) is not dict:
+        die("`package` of %s has to be a table" % path)
+    return data, package
 
 
 def crate_names_from_build(root):
@@ -311,13 +351,14 @@ def package_manifest(folder):
         if file.exists() and not file.is_file():
             die("%s is not a plain file" % file)
     if bt.exists():
-        return read_json(bt), False
+        return _json_object(bt), False
     if not rt.exists():
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
             "crates)" % (MANIFEST, folder, MANIFEST))
-    with open(rt, "rb") as f:
-        t = tomllib.load(f)
-    pkg = t.get("package", {})
+    pkg = _package_table(rt)[1]
+    for key in ("name", "version"):
+        if type(pkg.get(key, "")) is not str:
+            die("`package.%s` of %s has to be a text" % (key, rt))
     crates = {c: {"path": "."} for c in crate_names_from_build(folder)}
     # A package is named by its crate (a package name), not by its repo: the
     # repo may carry a dash (rattle-json), the crate may not (json). Prefer a
@@ -379,6 +420,9 @@ def pack_folder(folder):
         die("version %r is not a version: it has to be three numbers, like 0.1.0, and no "
             "slash, space or other character that a file name cannot have" % version)
     top = "%s-%s" % (name, version)
+    if len(top) > MOST_TOP_BYTES:
+        die("the name and the version have %d characters together, and an archive's folder has at most %d"
+            % (len(top), MOST_TOP_BYTES))
     out = Path(top + ".zip")
 
     # The bytes of an archive depend on the folder's contents and on nothing else:
@@ -457,8 +501,10 @@ def cmd_pack(args):
 def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
     prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
+    prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % PROGRAM_MANIFEST)
     clash = _crate_name_collision(packages, name)
     if clash:
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
@@ -642,8 +688,10 @@ def cmd_add(args):
         die("the manifest inside has no name/version")
 
     prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
+    prog_manifest = _json_object(prog) if prog.exists() else {"packages": {}}
     packages = prog_manifest.setdefault("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % PROGRAM_MANIFEST)
     clash = _crate_name_collision(packages, name)
     if clash:
         die("cannot add `%s`: `%s` is already in %s and both normalize to the crate name `%s`"
@@ -768,16 +816,16 @@ def cmd_proof_status(args):
     rt = root / "rattle.toml"
     if not rt.exists():
         die("no rattle.toml in %s" % root)
-    with open(rt, "rb") as f:
-        t = tomllib.load(f)
-    pkg = t.get("package", {})
+    t, pkg = _package_table(rt)
     proved = pkg.get("proved", False)
     if not isinstance(proved, bool):
         die("package.proved must be a TOML boolean")
+    if type(t.get("proof", {})) is not dict:
+        die("`proof` of %s has to be a table" % rt)
     rows = [(pkg.get("name", "."), proved, t.get("proof"))]
     if args.json:
         out = [{"package": n, "proved": p, "proof": pr} for n, p, pr in rows]
-        print(json.dumps(out, indent=2))
+        print(json.dumps(out, indent=2, default=str))  # TOML has dates, and JSON has none
         return
     marks = {True: "✓ proved", False: "✗ unproved"}
     try:  # a Windows pipe is often cp1252, which has no check mark
@@ -839,7 +887,7 @@ def _read_root_manifest(folder):
     path = folder / MANIFEST
     if path.exists():
         try:
-            data = _manifest_json(path.read_text(encoding="utf-8"))
+            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
         except (OSError, ValueError) as e:
             die("%s is not valid JSON: %s" % (path, e))
         if type(data) is not dict:
@@ -898,7 +946,7 @@ def _load_dependency(name, entry, base, archives, problems):
         folder = (base / str(entry["path"])).resolve()
         info["source"] = {"kind": "path", "path": entry["path"]}
         try:
-            manifest = _manifest_json((folder / MANIFEST).read_text(encoding="utf-8"))
+            manifest = _manifest_json(manifest_bytes(folder / MANIFEST).decode("utf-8-sig"))
             if type(manifest) is not dict:
                 raise ValueError("not a JSON object")
             info.update(status="path", local_path=folder.as_posix(), manifest=manifest)
@@ -988,7 +1036,7 @@ class Workspace:
 
 def _json_object(path):
     try:
-        data = _manifest_json(path.read_text(encoding="utf-8"))
+        data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s" % (path, e))
     if type(data) is not dict:
@@ -1034,7 +1082,7 @@ def _expand(root, pattern, must_exist):
                 found.append(path)
         return found
     folder = root / pattern
-    if must_exist and not folder.is_dir():
+    if must_exist and not os.path.isdir(folder):  # and not is_dir(), which raises for a name that is too long
         die("the member %s is not a folder in %s" % (q(pattern), root))
     return [folder]
 
@@ -1122,7 +1170,7 @@ def find_workspace_root(folder):
         if not path.is_file():
             continue
         try:
-            data = _manifest_json(path.read_text(encoding="utf-8"))
+            data = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
         except (OSError, ValueError):
             continue
         if type(data) is dict and "workspace" in data:
@@ -1544,7 +1592,7 @@ def _read_lock(path):
     if not path.is_file():
         return None
     try:
-        lock = _manifest_json(path.read_text(encoding="utf-8"))
+        lock = _manifest_json(manifest_bytes(path).decode("utf-8-sig"))
     except (OSError, ValueError) as e:
         die("%s is not valid JSON: %s; run `cargo rattle lock` to write it again"
             % (path, e))
@@ -2666,9 +2714,9 @@ def fetch(url, most, missing_ok=False):
         raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     if not url.startswith("https://"):
         raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url))
-    request = urllib.request.Request(url, headers={
-        "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     try:
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
         with _ask(request, url) as reply:
             data = bytearray()
             for part in _parts(reply, url):
@@ -2679,7 +2727,7 @@ def fetch(url, most, missing_ok=False):
         if error.code == 404 and missing_ok:
             return None
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
-    except (urllib.error.URLError, OSError, ValueError) as error:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
         raise Refusal("dl-unreachable", "%s could not be read: %s"
                       % (q(url, 80), getattr(error, "reason", error))) from None
     return bytes(data)
@@ -2781,8 +2829,14 @@ class PackageFile:
                 raise Refusal("index-invalid", "%s of the index is not valid: %s"
                               % (where, getattr(error, "detail", error))) from None
             kind = record.get("t") if type(record) is dict else None
+            if type(kind) is not str or kind in ("version", "yank", "unyank") and type(record.get("vers")) is not str:
+                raise Refusal("index-invalid", "%s of the index is no record: `t` and `vers` have to be texts" % where)
             if kind == "owners":
-                self.owners = record.get("github", [])
+                self.owners = record.get("github")
+                if type(self.owners) is not list or any(
+                        type(it) is not dict or type(it.get("id")) is not int for it in self.owners):
+                    raise Refusal("index-invalid", "%s of the index has `github` that is not a list of owners, "
+                                  "each with a numeric `id`" % where)
             elif kind == "version":
                 self.versions[record.get("vers")] = record
             elif kind == "yank":
@@ -2862,7 +2916,7 @@ def read_config(folder, home):
     own = None if home is None else Path(home).resolve().joinpath(*CONFIG_FILE)
     for path in config_files(folder, home):
         try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            data = _toml(path)
         except (OSError, ValueError) as e:
             die("%s cannot be read as TOML: %s" % (path, e))
         for table, keys in sorted(CONFIG_TABLES.items()):
@@ -3293,11 +3347,7 @@ def _package_settings(folder):
     """The [package] table of the folder's rattle.toml, if there is one."""
     if folder is None or not (Path(folder) / "rattle.toml").is_file():
         return {}
-    try:
-        with open(Path(folder) / "rattle.toml", "rb") as f:
-            return tomllib.load(f).get("package", {})
-    except (tomllib.TOMLDecodeError, OSError):
-        return {}
+    return _package_table(Path(folder) / "rattle.toml")[1]
 
 
 def refuse_submit_elsewhere(args):
@@ -3876,8 +3926,7 @@ def package_root(start):
 
 def doc_crates(package):
     """(name, root file, direct dependencies) of each library crate of a package, by name."""
-    manifest = read_json(package / MANIFEST)
-    crates = manifest.get("crates") if type(manifest) is dict else None
+    crates = _json_object(package / MANIFEST).get("crates")
     if type(crates) is not dict:
         return []
     found = []
@@ -4306,7 +4355,7 @@ def read_saved_samples(path):
         return None, str(error)
     try:
         data = json.loads(text)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         return None, "not JSON (%s)" % error
     samples = data.get("samples_ns") if type(data) is dict else None
     if (type(data) is not dict or data.get("format") != _BENCH_FORMAT or type(samples) is not list
@@ -5343,7 +5392,7 @@ def read_listing(index):
                       "checkout of it with --index FOLDER" % q(address, 100))
     try:
         items = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise Refusal("search-invalid", "%s is not valid JSON" % q(address, 100)) from None
     if type(items) is not list:
         raise Refusal("search-invalid", "%s is not a list" % q(address, 100))
@@ -5486,7 +5535,7 @@ def read_install_record(root):
                     or not all(item.get(k) is None or type(item[k]) is str
                                for k in ("package", "version")):
                 raise ValueError("the entry %s is not of the form that `install` writes" % q(name))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         die("%s cannot be used (%s); move it away if you want a new record" % (file, e))
     return data["installs"]
 
@@ -14675,7 +14724,7 @@ def _read_toml(path):
     try:
         if path.stat().st_size > MOST_FILE:
             raise ValueError("it is over %d bytes" % MOST_FILE)
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        return _toml(path)
     except (OSError, ValueError) as e:
         die("%s cannot be read: %s" % (path, e))
 
@@ -14826,15 +14875,14 @@ def _toolchain_url_ok(url):
 def _toolchain_stream(url, out, most):
     """Write what `url` serves to the binary file `out`, at most `most` bytes, by the rules of
     `fetch`. A download that stops, or is longer than `most`, is a Refusal."""
-    from http.client import HTTPException
     if _offline:
         raise Refusal("offline", "--offline allows no download of %s" % q(url, 80))
     if not _toolchain_url_ok(url):
         raise Refusal("dl-scheme", "%s is not an https:// URL" % q(url, 80))
-    request = urllib.request.Request(url, headers={
-        "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
     size = 0
     try:
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "cargo-rattle/" + VERSION, "Accept-Encoding": "identity"})
         with _ask(request, url) as reply:
             announced = getattr(reply, "headers", {}).get("Content-Length", "")
             for part in _parts(reply, url):
@@ -14850,7 +14898,7 @@ def _toolchain_stream(url, out, most):
     except urllib.error.HTTPError as error:
         error.close()
         raise Refusal("dl-status", "%s answered %d" % (q(url, 80), error.code)) from None
-    except HTTPException as error:  # the server stopped before the end: IncompleteRead
+    except http.client.HTTPException as error:  # the server stopped before the end: IncompleteRead
         raise Refusal("dl-stopped", "%s stopped after %d bytes (%s)"
                       % (q(url, 80), size, type(error).__name__)) from None
     except (urllib.error.URLError, OSError, ValueError) as error:

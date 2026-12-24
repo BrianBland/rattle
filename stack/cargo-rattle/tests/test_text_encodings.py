@@ -57,8 +57,9 @@ class ByteOrderMark(Base):
         folder = self.project()
         manifest = folder / "Rattle.json"
         manifest.write_bytes(b"\xef\xbb\xbf" + manifest.read_bytes())  # Set-Content -Encoding UTF8 of PowerShell 5
-        for command in ("build", "check", "status"):
-            status, _, err = self.run_in(folder, command, "--compiler", str(self.compiler))
+        compiler = ("--compiler", str(self.compiler))
+        for argv in (("build", *compiler), ("check", *compiler), ("status", *compiler), ("metadata",), ("tree",), ("pack",)):
+            status, _, err = self.run_in(folder, *argv)
             self.assertEqual(status, 0, err)
 
 
