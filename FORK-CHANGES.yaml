@@ -102,6 +102,7 @@ files:
   - {"path": "antt/kernels/proved/store/src/raw/tests.rs", "change": "edited", "why": "Tests of a large heap after a reset, and of the steps on Windows"}
   - {"path": "antt/kernels/proved/Cargo.toml", "change": "edited", "why": "Two test programs, for frames that are refused"}
   - {"path": "antt/kernels/proved/src/lib.rs", "change": "edited", "why": "Tables are made after the grammar has taken a part, limits are read within the refusal of a frame, and the trial for overflow checks loses no panic hook"}
+  - {"path": "antt/kernels/proved/src/census.rs", "change": "edited", "why": "A closed or unknown table is counted as absent"}
   - {"path": "antt/mathlib/GUIDE.md", "change": "edited", "why": "Say that the module for `Con` is `Names.Con_` (#33)"}
   - {"path": "antt/mathlib/third_party/mathlib/src/Names/Con.antt", "change": "renamed to `Names/Con_.antt`", "why": "`CON` is a reserved name on Windows, so the file could not be checked out there (#33)"}
   - {"path": "antt/tools/agda2antt/src/emit/mod.rs", "change": "edited", "why": "Override file names escape the characters Windows refuses (`*` as `%2A`) (#33)"}
