@@ -7,8 +7,15 @@
 //! outlives its parent. Rust's own `std` prints the same lines.
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
+
+/// The handles that this program has open, as Windows counts them: a second program asks.
+fn handles() -> u32 {
+    let ask = format!("(Get-Process -Id {}).HandleCount", std::process::id());
+    let output = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ask]).output().unwrap();
+    text(&output.stdout).replace("<crlf>", "").trim().parse().unwrap()
+}
 
 fn kind<T>(answer: &Result<T, std::io::Error>) -> String {
     match answer {
@@ -36,6 +43,7 @@ fn child_mode() -> bool {
         }
         Some("--exit") => std::process::exit(words[2].parse::<i32>().unwrap()),
         Some("--env") => println!("{:?}", std::env::var(&words[2]).ok()),
+        Some("--prefix") => println!("{}", std::env::current_exe().unwrap().to_string_lossy().starts_with("\\\\?\\")),
         Some("--cwd") => println!("{}", std::env::current_dir().unwrap().file_name().unwrap().to_string_lossy()),
         Some("--fill") => {
             let size: usize = words[2].parse().unwrap();
@@ -90,6 +98,15 @@ fn main() {
     let output = child().arg("--echo").arg("a b").arg("").arg("c").output().unwrap();
     println!("empty one: {}", text(&output.stdout));
 
+    // The list that Rust's own tests keep for the quoting (library/std/src/sys/process/windows/tests.rs): each word
+    // has to arrive as it was written.
+    let rust_list = [
+        "quote me", "C:\\", "2slashes\\\\", " C:\\", " 2slashes\\\\", "aa\"bb", "\" \\\" \\", "\\", "v*", "a b c",
+        "\u{3c0}\u{42f}\u{97f3}\u{e6}\u{221e}",
+    ];
+    let output = child().arg("--echo").args(rust_list).output().unwrap();
+    println!("rust list: {}", text(&output.stdout));
+
     // A zero byte is refused before anything starts.
     println!("nul argument: {}", kind(&child().arg("a\0b").output()));
     println!("nul program: {}", kind(&Command::new("a\0b").output()));
@@ -108,9 +125,15 @@ fn main() {
 
     // How a program ended.
     for code in [0, 3, 255, 256, -1, 1000] {
-        let status = child().arg("--exit").arg(code.to_string()).status().unwrap();
+        let status = Command::new("cmd").args(["/c", "exit", &code.to_string()]).status().unwrap();
         println!("exit {code}: success={} code={:?} | {status}", status.success(), status.code());
     }
+    // `process::exit` gives Windows the whole code, so a program can end with the code of its own child.
+    for code in [0, 255, 256, -1, 1000, i32::MIN] {
+        let status = child().args(["--exit", &code.to_string()]).status().unwrap();
+        println!("own exit {code}: success={} code={:?} | {status}", status.success(), status.code());
+    }
+    println!("exit code of main: {:?} {:?}", ExitCode::SUCCESS, ExitCode::from(7));
 
     // The environment and the folder.
     let output = child().args(["--env", "RATTLE_TEST_A"]).env("RATTLE_TEST_A", "one two").output().unwrap();
@@ -161,10 +184,10 @@ fn main() {
     println!("finished: {:?}", quick.try_wait().map(|s| s.map(|s| s.code())).map_err(|e| e.kind()));
 
     // `.cmd` and `.bat` files: an argument that cannot be quoted for them is refused, not guessed.
-    for (name, body) in [("show.bat", "@echo off\r\necho [%1] [%2]\r\n"), ("show.cmd", "@echo off\r\necho [%1] [%2]\r\nexit /b 5\r\n")] {
+    for (name, body) in [("show.bat", "@echo off\r\nchcp 65001 >nul\r\necho [%1] [%2]\r\n"), ("show.cmd", "@echo off\r\nchcp 65001 >nul\r\necho [%1] [%2]\r\nexit /b 5\r\n")] {
         std::fs::write(work.join(name), body).unwrap();
         let path = work.join(name);
-        for args in [&["plain"][..], &["a b", "c"], &["it's"], &["say \"x\""], &["100%"], &["%PATH%"], &["^caret"], &["a&b"], &["a|b"], &["x\ny"], &[""], &["trail\\"], &["\u{e4}\u{f6}"]] {
+        for args in [&["plain"][..], &["a b", "c"], &["it's"], &["say \"x\""], &["100%"], &["%PATH%"], &["^caret"], &["a&b"], &["a|b"], &["x\ny"], &[""], &["trail\\"], &["end^"], &["!bang!"], &["!x!^"], &["\u{e4}\u{f6}"]] {
             let run = Command::new(&path).args(args).output();
             let shown = match &run {
                 Ok(o) => format!("{} {:?}", text(&o.stdout), o.status.code()),
@@ -173,8 +196,33 @@ fn main() {
             println!("{name} {:?}: {shown}", args);
         }
     }
-    // Without the extension: `Command::new("show")` looks for `show.exe` only.
+    // Which script runs: the one that this program finds, also if the child starts in a folder that has another one by
+    // the same name, and also by the form of the path that `canonicalize` gives.
     std::env::set_current_dir(&work).unwrap();
+    for (folder, word) in [("other", "other"), ("a^b & c", "caret"), ("100% done", "percent")] {
+        std::fs::create_dir_all(work.join(folder)).unwrap();
+        std::fs::write(work.join(folder).join("which.bat"), format!("@echo off\r\necho {word} [%~1]\r\n")).unwrap();
+    }
+    std::fs::write(work.join("which.bat"), "@echo off\r\necho mine [%~1]\r\n").unwrap();
+    let which = |name: &str, command: &mut Command| {
+        let shown = match command.arg("a b").output() {
+            Ok(o) => format!("{} {:?}", text(&o.stdout), o.status.code()),
+            Err(e) => format!("{:?}", e.kind()),
+        };
+        println!("which.bat, {name}: {shown}");
+    };
+    which("relative", &mut Command::new(".\\which.bat"));
+    which("relative, child folder elsewhere", Command::new(".\\which.bat").current_dir(work.join("other")));
+    which("canonicalized", &mut Command::new(std::fs::canonicalize("which.bat").unwrap()));
+    which("a folder with ^ and &", &mut Command::new(work.join("a^b & c").join("which.bat")));
+    // A script whose own name holds `!` or `^`: inside the quotes neither means anything to `cmd.exe`.
+    for name in ["bang!.bat", "caret^.bat", "two!!x.bat"] {
+        std::fs::write(work.join(name), "@echo off\r\necho name [%~1]\r\n").unwrap();
+        which(name, &mut Command::new(work.join(name)));
+    }
+    which("a folder with %", &mut Command::new(work.join("100% done").join("which.bat")));
+
+    // Without the extension: `Command::new("show")` looks for `show.exe` only.
     println!("bat without extension: {}", kind(&Command::new("show").output()));
 
     // A program found in the current folder, and one found only through `PATH`.
@@ -185,12 +233,18 @@ fn main() {
     println!("tool.exe in the current folder: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new(".\\tool").args(["--echo", "dotted"]).output();
     println!(".\\tool: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
+    let found = Command::new(std::fs::canonicalize("tool.exe").unwrap()).arg("--prefix").output();
+    println!("tool, canonicalized, sees \\\\?\\ in its path: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new("tool").args(["--echo", "other"]).current_dir(std::env::temp_dir()).output();
     println!("tool, child folder elsewhere: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new("tool").args(["--echo", "path"]).env("PATH", &work).current_dir(std::env::temp_dir()).output();
     println!("tool through the child's PATH: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
     let found = Command::new("cmd").args(["/c", "echo", "from cmd"]).output();
     println!("cmd /c echo: {}", match &found { Ok(o) => text(&o.stdout), Err(e) => format!("{:?}", e.kind()) });
+
+    // The example of the issue: one argument with a space, and the bytes that come back.
+    let found = Command::new("cmd").args(["/c", "echo hi"]).output().unwrap();
+    println!("cmd /c \"echo hi\": {:?} {:?}", found.stdout, found.status.code());
 
     // A child that outlives its parent.
     let late = work.join("late.txt");
@@ -199,12 +253,24 @@ fn main() {
     std::thread::sleep(Duration::from_millis(3000));
     println!("the child wrote it after: {}", late.exists());
 
-    // Many starts in a row leave nothing open.
-    for _ in 0..100 {
-        let status = child().args(["--exit", "0"]).status().unwrap();
-        assert!(status.success());
+    // Many starts in a row leave no handle open: the program counts its own, with pipes, with a child that is dropped
+    // and with a program that is not there.
+    let before = handles();
+    for round in 0..200 {
+        let mut command = child();
+        command.args(["--exit", "0"]);
+        if round % 3 == 0 {
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
+        if round % 5 == 0 {
+            drop(command.spawn().unwrap());
+        } else {
+            assert!(command.status().unwrap().success());
+        }
+        assert!(Command::new("C:\\no\\such\\program.exe").spawn().is_err());
     }
-    println!("100 starts: ok");
+    // (the children that were dropped may still be ending, which closes nothing of ours)
+    println!("200 starts: handles kept {}", handles() == before);
     std::env::set_current_dir(std::env::temp_dir()).unwrap();
     let _ = std::fs::remove_dir_all(&work);
 }

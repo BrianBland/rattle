@@ -4,12 +4,14 @@
 
 - arguments with quotes, spaces, `%`, `^`, `&`, `|`, trailing backslashes, an empty one, a newline and Unicode;
 - a zero byte, a missing program, a directory, a file that is no program, a folder that is not there;
-- exit codes (0, 3, 255, 256, -1, 1000), the environment (set, removed, cleared, Unicode) and the current folder;
+- exit codes (0, 3, 255, 256, -1, 1000) of `cmd`, and those that a program gives to `process::exit` itself (all 32 bits), the environment (set, removed, cleared, Unicode) and the current folder;
 - the three streams, and a megabyte on each of two pipes read without a deadlock;
 - `try_wait`, `kill` and `wait`;
 - `.bat` and `.cmd` files: Rust passes an argument on to them only if it can quote it, and refuses the others with `InvalidInput`;
+- which script runs: a relative name with another folder for the child, a path from `canonicalize`, and folders and script names with `^`, `&`, `%` and `!`;
 - a program that is looked up: Rust does not look in the current folder for a name with no folder, and neither must we;
-- a child that outlives its parent, and 100 starts in a row.
+- the list of arguments that Rust's own tests keep for the quoting;
+- a child that outlives its parent, and 200 starts in a row (with pipes, a dropped child and a program that is not there) after which the program has as many handles open as before.
 
 `expected.txt` is what Rust's own `std` printed for the same source (rustc 1.99.0-nightly, Windows Server 2025). Run it with an unpacked
 Windows package:
