@@ -14926,11 +14926,25 @@ def _link_source(name, link):
     return resolved
 
 
+_TAR_EXTRAS = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
+               tarfile.SOLARIS_XHDTYPE)
+
+
+class _TarEntry(tarfile.TarInfo):
+    """An entry of a tar. A long name and a list of attributes are entries too, and tarfile reads each of them whole:
+    one that says it is over MOST_FILE bytes is refused before that."""
+
+    def _proc_member(self, tar):
+        if self.type in _TAR_EXTRAS and not 0 <= self.size <= MOST_FILE:
+            raise ValueError("a header in it says that it has %d bytes, and the most is %d" % (self.size, MOST_FILE))
+        return super()._proc_member(tar)
+
+
 def _unpack_tar(archive, stage):
     """Files and folders are written as they come. A symbolic link to a file of the archive is
     written as a copy of that file, after the others: nothing that is a link is on the disk."""
     state, links, files = _Stage(stage), [], {}
-    with tarfile.open(archive, "r:*") as tar:
+    with tarfile.open(archive, "r:*", tarinfo=_TarEntry) as tar:
         for member in tar:
             name = member.name.removeprefix("./")
             if member.isdir() and name in ("", "."):

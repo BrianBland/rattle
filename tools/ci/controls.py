@@ -1206,6 +1206,9 @@ CONTROLS = [
     # --- the search for doc tests goes round a circle of module lines for ever
     ("stack/cargo-rattle/cargo-rattle", "        if real in seen:\n            continue\n        seen.add(real)\n", "        seen.add(real)\n",
      "test_doc_tests", "test_a_module_line_that_leads_back_to_a_file_does_not_read_it_again"),
+    # --- a header in a tar decides how much is read into memory
+    ("stack/cargo-rattle/cargo-rattle", "tarfile.open(archive, \"r:*\", tarinfo=_TarEntry)", "tarfile.open(archive, \"r:*\")",
+     "test_toolchain_headers", "test_a_header_of_two_mebibytes"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
