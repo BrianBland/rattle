@@ -523,8 +523,9 @@ What the proof does not say, beyond what the HKDF proof leaves out:
   `verify`**, and the rest of the handshake are not proved.
 - **Only `TLS_CHACHA20_POLY1305_SHA256`**: the key is 32 bytes. `specs.write_key` takes the key length, so the
   other SHA-256 suite (AES-128-GCM, 16 bytes) is the same formula, but the code does not have it.
-- **No panic is excluded.** `expand` calls `expect` on a result that the HKDF contract shows is `Ok` for these
-  lengths, but the contract holds if the function returns; it does not say it returns.
+- **Two private functions can panic**, and their contracts say when: `expand` and `derive_secret` for a label or a
+  length that HKDF refuses, where `expand` calls `expect`. No call here has one: every other function of this
+  section ends and never panics (`#[total]`).
 - **Constant time, and wiping** of the secrets from memory.
 
 ### The nonce and the header of each record
@@ -587,8 +588,9 @@ What the record proof does not say:
   and that nothing keeps using the old one, is the state machine's. The proof says that every new one starts at 0
   and that no counter of one object goes down.
 - **The handshake's order, X25519 and P-256, certificates, the transcript hash, the `Finished` check,** and that the
-  peer sends the record type that it should are not proved. **Constant time and wiping** are not checked either. **No
-  panic is excluded**, for the reason given for the schedule.
+  peer sends the record type that it should are not proved. **Constant time and wiping** are not checked either.
+
+Every function of the record text that has a contract ends and never panics (`#[total]`), whatever bytes it is given.
 
 ## What is here
 
