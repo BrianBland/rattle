@@ -216,6 +216,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # No test of antt reads these four folders
+          sparse-checkout: |
+            /*
+            !/antt/mathlib/
+            !/rattle/
+            !/stack/
+            !/x86-model/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
@@ -239,6 +247,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # No test of antt reads these four folders
+          sparse-checkout: |
+            /*
+            !/antt/mathlib/
+            !/rattle/
+            !/stack/
+            !/x86-model/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
@@ -298,6 +314,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # No test of antt reads these four folders
+          sparse-checkout: |
+            /*
+            !/antt/mathlib/
+            !/rattle/
+            !/stack/
+            !/x86-model/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
@@ -775,6 +799,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # No test of antt reads these four folders
+          sparse-checkout: |
+            /*
+            !/antt/mathlib/
+            !/rattle/
+            !/stack/
+            !/x86-model/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
