@@ -101,6 +101,8 @@ def script_steps():
     add("tests-packages", "scripts", "unit tests of the package runner and the weekly summary",
         PY + ["-m", "unittest", "discover", "-s", "tools/packages", "-p", "test_*.py"])
     add("tests-library", "scripts", "unit tests of the comparison with Rust's library", PY + ["-m", "unittest", "discover", "-s", "tools/library", "-p", "test_*.py"])
+    add("tests-bazel-words", "scripts", "unit tests of the words that Starlark and Python read alike",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/bazel", "-p", "test_*.py"])
     add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
         PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
     add("tests-learn", "scripts", "ten small proofs: the pages are true (and the proofs too, with a compiler)",
