@@ -287,11 +287,20 @@ def check_large_frames(compiler, folder, args):
     """A function whose frame doesn't fit in the stack ends the program as a stack overflow, on any thread."""
     binary = build_with_library(compiler, folder, args, 'large_frames')
     for thread in ([], ['thread']):
-        for frame in range(11):
+        for frame in range(12):
             run = sp.run([binary, str(frame), *thread], cwd=folder, capture_output=True, timeout=30)
             if run.returncode != (42 if frame == 0 else -signal.SIGTRAP):
                 raise SystemExit(f'large_frames {args} {frame} {thread}: exit={run.returncode}, {run.stderr!r}')
     print(f'large_frames {args[0]} OK', flush=True)
+
+
+def check_mixed_homes(compiler, folder, args):
+    """Locals of 1, 24 and 16 bytes, which `-O3` doesn't lay out in the order of their declarations."""
+    binary = build_with_library(compiler, folder, args, 'mixed_homes')
+    run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
+    if run.returncode != 42:
+        raise SystemExit(f'mixed_homes {args}: check {run.returncode} failed, {run.stderr!r}')
+    print(f'mixed_homes {args[0]} OK', flush=True)
 
 
 def check_narrow_homes(compiler, folder, args):
@@ -340,6 +349,7 @@ def main():
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback'], ['--incremental']):
             check_constant_arguments(compiler, Path(temp), args)
             check_large_frames(compiler, Path(temp), args)
+            check_mixed_homes(compiler, Path(temp), args)
             check_variadic(compiler, Path(temp), args)
 
 

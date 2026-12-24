@@ -9,8 +9,8 @@ use crate::arm64::Width;
 use crate::data::Interner;
 use crate::emit::{Home, atomic_width, compile_function, place_homes, read_variant, refuse_missing};
 use crate::arm64::{
-    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
-    movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X9, X10, X15, X16, add_reg, b_cond, b_rel, cmp_imm, cmp_reg,
+    ldr_uoff, ldur, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
 };
 use crate::buf::CodeBuf;
 use crate::darwin::{darwin_value, Translated, NO_SUCH_NUMBER};
@@ -237,8 +237,18 @@ fn the_clock_routine_translates_and_checks_the_int_that_comes_back() {
     assert!(has_word(&b, movz(X0, NO_SUCH_NUMBER, 0)));
 }
 
-/// Compiles a function with no parameters.
-fn compiled(terms: &[Term<'_>], variables: &[Ty], body: &BodyBuf) -> Result<CodeBuf, String> {
+/// Compiles a function with no parameters. `optimizes` is for `-O3`.
+fn compiled(terms: &[Term<'_>], variables: &[Ty], body: &BodyBuf, optimizes: bool) -> Result<CodeBuf, String> {
+    compiled_with(&mut Interner::new(), terms, variables, body, optimizes)
+}
+
+fn compiled_with(
+    interner: &mut Interner,
+    terms: &[Term<'_>],
+    variables: &[Ty],
+    body: &BodyBuf,
+    optimizes: bool,
+) -> Result<CodeBuf, String> {
     let items = ItemMap::new(CompilationConfig::default());
     let mut types = Types::new(&items);
     let function = Function {
@@ -249,11 +259,11 @@ fn compiled(terms: &[Term<'_>], variables: &[Ty], body: &BodyBuf) -> Result<Code
         entry: Entry::Start,
         body: body.as_body(),
     };
-    compile_function(&mut types, &function, &[], &mut Interner::new(), &HashSet::new(), false, false, false)
+    compile_function(&mut types, &function, &[], interner, &HashSet::new(), false, false, optimizes)
 }
 
 /// Bit `i` of `wide` says whether argument `i` is a constant of 16 bytes, which gets a slot, or a word.
-fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool) -> bool {
+fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool, optimizes: bool) -> bool {
     let pointer: Local = 0;
     let mut arguments = Vec::new();
     for i in 0..count {
@@ -272,7 +282,7 @@ fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool) -> bool {
     } else {
         body.append(&mut call);
     }
-    compiled(&[], &[Ty::NonNull, Ty::Unit], &body).is_ok()
+    compiled(&[], &[Ty::NonNull, Ty::Unit], &body, optimizes).is_ok()
 }
 
 /// The emitter refuses a function that uses more of its frame than was measured. The storage of eight bytes makes
@@ -281,8 +291,10 @@ fn a_call_fits_its_frame(count: u32, wide: u32, is_in_storage: bool) -> bool {
 fn a_frame_has_room_for_the_constants_and_the_arguments_of_a_call() {
     for count in 0..13 {
         for wide in 0..1 << count {
-            assert!(a_call_fits_its_frame(count, wide, false));
-            assert!(a_call_fits_its_frame(count, wide, true));
+            for optimizes in [false, true] {
+                assert!(a_call_fits_its_frame(count, wide, false, optimizes));
+                assert!(a_call_fits_its_frame(count, wide, true, optimizes));
+            }
         }
     }
 }
@@ -405,7 +417,7 @@ fn enters(code: &CodeBuf, sp: u64, limit: u64) -> bool {
 }
 
 /// A function with `count` arrays of `size` bytes, as variables or in storage inside one another.
-fn with_arrays(size: u64, count: usize, is_in_storage: bool) -> CodeBuf {
+fn with_arrays(size: u64, count: usize, is_in_storage: bool, optimizes: bool) -> CodeBuf {
     let array = Ty::Term(0);
     let mut variables = vec![Ty::NonNull];
     let mut body = BodyBuf::new();
@@ -418,14 +430,14 @@ fn with_arrays(size: u64, count: usize, is_in_storage: bool) -> CodeBuf {
             variables.push(array);
         }
     }
-    compiled(&[Term::FixedArray(Ty::Int(IntTy::U8), size)], &variables, &body).unwrap()
+    compiled(&[Term::FixedArray(Ty::Int(IntTy::U8), size)], &variables, &body, optimizes).unwrap()
 }
 
 #[test]
 fn a_frame_may_end_at_the_limit_and_no_lower() {
     for size in [8, 4000, 5000, 1 << 20, (1 << 24) + 8, 5 << 30, 1 << 40] {
-        for is_in_storage in [false, true] {
-            let code = with_arrays(size, 1, is_in_storage);
+        for (is_in_storage, optimizes) in [(false, false), (false, true), (true, false), (true, true)] {
+            let code = with_arrays(size, 1, is_in_storage, optimizes);
             assert!(code.frame >= size);
             for limit in [0, 1 << 20, 0x1_6d00_0000] {
                 // The two registers that the function saves first are above its frame.
@@ -447,8 +459,8 @@ fn a_frame_that_is_larger_than_the_stack_does_not_fit() {
     ];
     for size in sizes {
         for count in 1..6 {
-            for is_in_storage in [false, true] {
-                let code = with_arrays(size, count, is_in_storage);
+            for (is_in_storage, optimizes) in [(false, false), (false, true), (true, false), (true, true)] {
+                let code = with_arrays(size, count, is_in_storage, optimizes);
                 for sp in [0x1_6f00_0000, (1 << 47) - 16, (1 << 48) - 16, (1 << 52) - 16] {
                     assert!(!enters(&code, sp, sp - (30 << 20)));
                     // On Linux the limit is 0 if the budget is more than SP.
@@ -565,4 +577,139 @@ fn without_ranks_the_homes_lie_as_they_did_before() {
 fn no_homes_end_where_they_start() {
     assert!(placed(&[]).1 == 64);
     assert!(place_homes(&mut [], false, 64) == 64);
+}
+
+/// Types of 1, 24 and 16 bytes, where `Term(0)` is `[u64; 3]`. The last is aligned to 16 bytes and the others to 8, so
+/// the order of such homes decides how many bytes they take.
+const MIXED_TYPES: [Ty; 3] = [Ty::Bool, Ty::Term(0), Ty::Int(IntTy::U128)];
+
+/// `count` calls. Each takes three locals of the types above, the first of them `first`, and gives a new `bool`.
+fn calls_with_mixed(first: Local, count: u32) -> BodyBuf {
+    let mut body = BodyBuf::new();
+    for i in 0..count {
+        let flag = first + 3 * i;
+        let arguments = [Operand::Copy(flag), Operand::Copy(flag + 1), Operand::Copy(flag + 2)];
+        let callee = FunctionRef::Function(ItemId::root("callee"), List::empty());
+        body.push(&Statement::Call(flag, callee, List::new(&arguments)));
+    }
+    body
+}
+
+/// Where the code finds what it passes in register `to`, call by call, as bytes below FP: it loads a `bool`, and passes
+/// the address of anything larger.
+fn depths_passed(code: &CodeBuf, to: u32) -> Vec<u64> {
+    let mut depths = Vec::new();
+    for &word in &code.words {
+        for depth in 1u32..4096 {
+            let below = depth as u64;
+            let is_near = below <= 256 && word == ldur(Width::B8, to, FP, -(depth as i64));
+            let is_above_sp = below <= code.frame && word == ldr_uoff(Width::B8, to, SP, (code.frame - below) as u32);
+            // A `bool` that neither reaches has its address in X15.
+            let is_far = to == X0 && word == sub_imm(X15, FP, depth);
+            if is_near || is_above_sp || is_far || word == sub_imm(to, FP, depth) {
+                depths.push(below);
+            }
+        }
+    }
+    depths
+}
+
+/// The depth and the size of each home that `calls_with_mixed` passes.
+fn mixed_homes(code: &CodeBuf, count: u32) -> Vec<(u64, u64)> {
+    let mut homes = Vec::new();
+    for (to, size) in [(X0, 1), (X1, 24), (X2, 16)] {
+        let depths = depths_passed(code, to);
+        assert_eq!(depths.len(), count as usize);
+        for depth in depths {
+            homes.push((depth, size));
+        }
+    }
+    homes
+}
+
+fn with_mixed_locals(count: u32, optimizes: bool) -> CodeBuf {
+    let mut variables = Vec::new();
+    for _ in 0..count {
+        variables.extend_from_slice(&MIXED_TYPES);
+    }
+    let words = [Term::FixedArray(Ty::Int(IntTy::U64), 3)];
+    compiled(&words, &variables, &calls_with_mixed(0, count), optimizes).unwrap()
+}
+
+/// By rank these three take 56 bytes, and as they are declared 48. The frame has 64 bytes above them, and below them a
+/// slot of 16.
+#[test]
+fn a_frame_is_measured_in_the_order_that_its_homes_have() {
+    let declared = with_mixed_locals(1, false);
+    assert_eq!(mixed_homes(&declared, 1), vec![(64 + 8, 1), (64 + 32, 24), (64 + 48, 16)]);
+    assert_eq!(declared.frame, 64 + 48 + 16);
+
+    let ranked = with_mixed_locals(1, true);
+    assert_eq!(mixed_homes(&ranked, 1), vec![(64 + 56, 1), (64 + 24, 24), (64 + 48, 16)]);
+    assert_eq!(ranked.frame, 64 + 56 + 8 + 16);
+}
+
+/// With more of them, the two orders differ by more than the slot of 16 bytes.
+#[test]
+fn every_home_lies_in_the_frame_and_in_no_other() {
+    for count in 1..9 {
+        for optimizes in [false, true] {
+            let code = with_mixed_locals(count, optimizes);
+            let homes = mixed_homes(&code, count);
+            for (i, &(depth, size)) in homes.iter().enumerate() {
+                assert!(depth >= 64 + size.max(8));
+                assert!(depth + 16 <= code.frame);
+                assert!(depth % if size == 16 { 16 } else { 8 } == 0);
+                for &(other, bytes) in &homes[i + 1..] {
+                    assert!(depth >= other + size.max(8) || other >= depth + bytes.max(8));
+                }
+            }
+        }
+    }
+}
+
+/// An opening of a table, with three locals of its own, inside a storage of this type and another such opening.
+/// `Term(1)` is a vector of 32 bytes, which is aligned to 32.
+fn with_openings(storage: Ty, optimizes: bool) -> Result<CodeBuf, String> {
+    let id = ItemId::root("Opened");
+    let mut interner = Interner::new();
+    interner.witnesses.insert(id.to_bits(), vec![Concrete::scalar(Ty::Usize), Concrete::scalar(Ty::Bool)]);
+    let table = Operand::Copy(0);
+    let mut stored = BodyBuf::new();
+    stored.push_witness(table, id, &List::empty(), &List::new(&MIXED_TYPES), &mut calls_with_mixed(4, 1));
+    let mut opened = BodyBuf::new();
+    opened.push_storage(0, storage, &mut stored);
+    let mut body = BodyBuf::new();
+    body.push_witness(table, id, &List::empty(), &List::new(&MIXED_TYPES), &mut opened);
+    let terms = [Term::FixedArray(Ty::Int(IntTy::U64), 3), Term::FixedSimd(Ty::Int(IntTy::U8), 32)];
+    compiled_with(&mut interner, &terms, &[Ty::NonNull], &body, optimizes)
+}
+
+/// The locals of an opening keep the order of their declarations at every level, and the emitter refuses a function
+/// that puts them deeper than was measured. The slot of 16 bytes ends at 96, and the outer locals at 144.
+#[test]
+fn a_frame_has_room_for_the_locals_of_openings() {
+    let storages = [(Ty::Int(IntTy::U64), 152), (Ty::Int(IntTy::U128), 160), (Ty::Term(1), 144 + 32 + 32)];
+    for (storage, start) in storages {
+        let end = if start == 152 { 208 } else { start + 48 };
+        for optimizes in [false, true] {
+            let code = with_openings(storage, optimizes).unwrap();
+            assert_eq!(code.frame, end);
+            // Each of the two witnesses of the outer table has code for the two of the inner one.
+            for (home, (depth, size)) in mixed_homes(&code, 4).into_iter().enumerate() {
+                assert_eq!((depth, size), [(start + 8, 1), (start + 32, 24), (end, 16)][home / 4]);
+            }
+        }
+    }
+}
+
+/// The homes of two types of 2^63 - 1 bytes, with what lies above them, end more than 2^64 bytes below FP. The function
+/// has no frame then, only a jump to `RT_OVERFLOW`.
+#[test]
+fn homes_of_more_than_64_bits_together_get_no_frame() {
+    for count in 1..6 {
+        for optimizes in [false, true] {
+            assert_eq!(with_arrays(MAX_TYPE_BYTES, count, false, optimizes).frame, 0);
+        }
+    }
 }

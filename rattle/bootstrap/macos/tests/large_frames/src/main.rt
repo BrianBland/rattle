@@ -36,6 +36,28 @@ fn three<const N: usize>(is_used: bool) -> u8 {
 }
 
 #[inline(never)]
+fn filled<const N: usize>(byte: u8) -> [u8; N] {
+    [byte; N]
+}
+
+#[inline(never)]
+fn last<const N: usize>(bytes: [u8; N]) -> u8 {
+    bytes[N - 1]
+}
+
+/// Two values that only move. The others here have an address, so they are in storage and not among the function's
+/// homes. Two of 2^63 - 1 bytes and the rest of the frame add up to a little more than 2^64.
+#[inline(never)]
+fn two<const N: usize>(is_used: bool) -> u8 {
+    if is_used {
+        let large = filled::<N>(1);
+        let larger = filled::<N>(2);
+        return last(large) ^ last(larger);
+    }
+    42
+}
+
+#[inline(never)]
 fn run(frame: usize, is_used: bool) -> u8 {
     match frame {
         0 => one::<4096>(is_used),
@@ -49,6 +71,7 @@ fn run(frame: usize, is_used: bool) -> u8 {
         8 => one::<{ (1 << 63) - 4096 }>(is_used),
         9 => one::<{ (1 << 63) - 1 }>(is_used),
         10 => three::<{ (1 << 63) - 4096 }>(is_used),
+        11 => two::<{ (1 << 63) - 1 }>(is_used),
         _ => 1,
     }
 }
