@@ -605,7 +605,8 @@ fn a_client_that_stops_reading_a_body_gets_no_close_notify_for_it() {
         let _ = out.read_to_end(&mut all);
         all.len()
     });
-    tls.cut(stream);
+    tls.cut(&mut stream);
+    drop(stream);
     drop(socket);
     assert!(reader.join().unwrap() <= written);
     assert!(!client.wait().unwrap().success(), "the client took a body that was cut for a whole one");

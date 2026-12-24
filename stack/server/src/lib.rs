@@ -317,13 +317,15 @@ pub trait Transport: Send + Sync + 'static {
         false
     }
 
-    /// Ends a connection in the middle of an answer, or of a request: a streamed body failed, or the client did not
-    /// take it in time. An answer may end only where its connection does (a stream to an HTTP/1.0 client has
-    /// neither a length nor chunks), so a transport that can say that this end is a fault has to: TLS sends an error
-    /// alert and no `close_notify`. The default drops the stream: a plain socket has nothing to say it with.
-    fn cut(&self, stream: Self::Stream) {
-        drop(stream);
-    }
+    /// Says on `stream` that its end, which comes now, is a fault: it is in the middle of an answer (a streamed body
+    /// failed, or the client did not take it in time) or of a request. An answer may end only where its connection
+    /// does (a stream to an HTTP/1.0 client has neither a length nor chunks), and then nothing else tells the client.
+    /// TLS sends an error alert. The default says nothing, as a plain socket has no word for it.
+    ///
+    /// A stream may say a last word when it is dropped (TLS: its `close_notify`), which would tell the client that
+    /// nothing is missing. So after this call the write side of the socket is shut down, and only then is the stream
+    /// dropped.
+    fn cut(&self, _stream: &mut Self::Stream) {}
 }
 
 /// Plain HTTP: the socket as it is.
@@ -744,11 +746,18 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
             drop(stream);
             drain(socket, &shared.stopping);
         }
+        // (`drain` shuts the write side down first: see `Transport::cut`.)
         Ok(End::Cut) => {
-            transport.cut(stream);
+            transport.cut(&mut stream);
             drain(socket, &shared.stopping);
+            drop(stream);
         }
-        Err(_) => transport.cut(stream),
+        // The same, with nobody to wait for.
+        Err(_) => {
+            transport.cut(&mut stream);
+            let _ = socket.shutdown(How::Write);
+            drop(stream);
+        }
         Ok(End::Quiet) => {}
     }
     reserved.get()

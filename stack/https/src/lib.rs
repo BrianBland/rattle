@@ -186,9 +186,9 @@ impl Transport for Tls {
         stream.http2
     }
 
-    fn cut(&self, mut stream: TlsStream) {
+    fn cut(&self, stream: &mut TlsStream) {
         stream.connection.abort("the answer stopped short");
-        // (the drop then has nothing to say)
+        // (a drop then has nothing to say)
         let _ = stream.send(Some(Instant::now() + FAREWELL));
     }
 }
