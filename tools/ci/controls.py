@@ -1227,7 +1227,7 @@ CONTROLS = [
      'test_prove_floor', 'test_doctor_reads_every_file_and_does_not_trust_the_seal'),
     ("stack/cargo-rattle/cargo-rattle", 'proof = {"state": "proved", "functions": held, "up_to": summary["proved-up-to"]}', 'proof = {"state": "proved", "functions": held}',
      'test_check_watch', 'test_a_count_that_has_functions_up_to_assumptions_says_so'),
-    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, alone=job.alone)', '_prove_json_end(job, wants_json, "proved", 0)',
+    ("stack/cargo-rattle/cargo-rattle", '_prove_json_end(job, wants_json, "proved", 0, assumed=job.assumed, may_lack', '_prove_json_end(job, wants_json, "proved", 0, may_lack',
      'test_prove_json', 'test_a_proof_of_a_program_with_foreign_functions_says_that_it_rests_on_them'),
     ("stack/cargo-rattle/cargo-rattle", '        if os.path.isfile(candidate):  # not `candidate.is_file()`', '        if candidate.is_file():  # not `candidate.is_file()`',
      'test_which_unreadable', 'test_a_folder_that_cannot_be_searched_is_passed_over'),
@@ -1277,7 +1277,8 @@ CONTROLS = [
      "test_reparse_points", "test_a_junction_leads_elsewhere_and_what_onedrive_keeps_does_not"),
     # --- a library that no proved program uses is called proved with no more words, when a program is beside it
     ("stack/cargo-rattle/cargo-rattle", "        self.alone = [name for name in order if name not in used]\n", "        self.alone = [name for name in order if not programs]\n",
-     "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them")),
+     "test_prove_alone", ("test_a_library_beside_a_proved_program_that_does_not_use_it_is_named", "test_the_last_line_of_the_json_names_them",
+                          "test_the_last_line_keeps_the_three_kinds_of_less_apart")),
     # --- prove waits for ever for the reader of a pipe that lies in the place of its lock file
     ("stack/cargo-rattle/cargo-rattle", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)", "os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)",
      "test_prove_lock_pipe", "test_prove_does_not_wait_for_a_pipe_in_the_place_of_its_lock"),
