@@ -66,6 +66,19 @@ enum List {
 
 const END: List = if usize::BITS > 8 { List::Nil } else { List::Cons(1, &List::Nil) };
 
+/// It holds a larger type, which holds a larger one, and so on.
+#[derive(PartialEq)]
+enum Nested<T: 'static> {
+    Nil,
+    Cons(T, &'static Nested<(T, T)>),
+}
+
+const fn nil<T>() -> Nested<T> {
+    Nested::Nil
+}
+
+const BOTTOM: Nested<u8> = nil();
+
 #[derive(PartialEq)]
 struct Node {
     name: &'static str,
@@ -137,6 +150,7 @@ pub fn run() {
 
     println!("{} {}", matches!(leaf(1), LEAF), matches!(Tree(&[LEAF], 1), LEAF));
     println!("{} {}", matches!(List::Nil, END), matches!(List::Cons(1, &List::Nil), END));
+    println!("{} {}", matches!(Nested::Nil, BOTTOM), matches!(Nested::Cons(1, &Nested::Nil), BOTTOM));
     println!("{}", matches!(Node { name: "first", next: None }, FIRST));
     println!("{}", matches!(Node { name: "first", next: Some(&LAST) }, FIRST));
 

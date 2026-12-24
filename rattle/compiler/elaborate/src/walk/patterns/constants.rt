@@ -103,15 +103,16 @@ impl<'a> Walk<'a> {
     ///
     /// This is for a constant whose value isn't known here. Rust decides by that, so this counts only an impl with
     /// laws. With each loose one it would refuse right programs.
+    ///
+    /// There may be no end to the types, as a `Nested<T>` may hold a `Nested<(T, T)>`. So this looks only at so many
+    /// that together they are no larger than one type may be.
     fn has_written_part(&mut self, ty: Ty) -> bool
         requires known { IsReady self.old × HasTy self.old ty }
         ensures keeps { Keeps self.old self.new }
     {
         let (mut walk, mut seen, mut definitions) = (Preorder::new(ty), Seen::new(), Seen::new());
-        for _ in 0..self.cx.types.limits().max_type_size() {
-            let Some(part) = walk.next() else {
-                return false;
-            };
+        let mut most = self.cx.types.limits().max_type_size();
+        while let Some(part) = walk.next() {
             // Each use of a field makes its type anew, so one that leads back to itself is told by its definition.
             let is_repeated = match self.cx.types.head(part) {
                 // It is compared by its address.
@@ -122,6 +123,10 @@ impl<'a> Walk<'a> {
             if is_repeated {
                 continue;
             }
+            let Some(left) = self.nodes_left(part, most) else {
+                return false;
+            };
+            most = left;
             if let Some(witness) = self.cx.witness(LangItem::PartialEq, part)
                 && self.has_written_impl(&[witness])
             {
@@ -136,6 +141,21 @@ impl<'a> Walk<'a> {
             }
         }
         false
+    }
+
+    /// What is left of this many nodes without those of a type, unless it has more.
+    fn nodes_left(&self, ty: Ty, most: u32) -> Option<u32>
+        requires known { IsReady self.now × HasTy self.now ty }
+    {
+        let (mut left, mut walk) = (most, Preorder::new(ty));
+        while let Some(part) = walk.next() {
+            if left == 0 {
+                return None;
+            }
+            left -= 1;
+            walk.enter(self.cx.types.children(part));
+        }
+        Some(left)
     }
 
     fn unless_written(&mut self, span: Span, equals: Callee) -> Option<Callee>
