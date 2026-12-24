@@ -61,11 +61,15 @@
 /x86-model/x86/                  @rattle-foundation/core
 /x86-model/x86-user/             @rattle-foundation/core
 /x86-model/lakefile.lean         @rattle-foundation/core
+/x86-model/lake-manifest.json    @rattle-foundation/core
 **/lean-toolchain                @rattle-foundation/core
 **/third_party/                  @rattle-foundation/core
 # Cryptography: a wrong cipher can pass its tests (rfcs/0000-https.md, step 0).
 /stack/crypto/                   @rattle-foundation/core
 /stack/tls/                      @rattle-foundation/core
+/stack/x509/                     @rattle-foundation/core
+/stack/https/                    @rattle-foundation/core
+/stack/http3/                    @rattle-foundation/core
 /stack/controls.py               @rattle-foundation/core
 # What could change how the project is built, run or governed.
 /.github/                        @rattle-foundation/core

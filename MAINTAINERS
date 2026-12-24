@@ -77,6 +77,9 @@ S:	Maintained
 L:	area: ui
 F:	/stack/crypto/
 F:	/stack/tls/
+F:	/stack/x509/
+F:	/stack/https/
+F:	/stack/http3/
 F:	/stack/controls.py
 
 ANTT KERNELS AND CORE
@@ -169,6 +172,7 @@ L:	area: proofs
 F:	/x86-model/x86/
 F:	/x86-model/x86-user/
 F:	/x86-model/lakefile.lean
+F:	/x86-model/lake-manifest.json
 F:	**/lean-toolchain
 F:	**/third_party/
 

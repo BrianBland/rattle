@@ -173,6 +173,49 @@ class MergeResult(unittest.TestCase):
         self.assertIsNone(T.changed_files("main", "x", cwd=repo.dir))
 
 
+class CheckedCodeIsListed(unittest.TestCase):
+    """What the checker and the compiler are built from is in the real CODEOWNERS."""
+
+    def local_dependencies(self, manifest):
+        """The folders of this repository that a Cargo.toml builds against, without its tests' own (dev) dependencies."""
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        found = set()
+        for table in (data, *data.get("target", {}).values()):
+            for kind in ("dependencies", "build-dependencies"):
+                for name, spec in table.get(kind, {}).items():
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = self.shared.get(name, {})
+                        folder = T.ROOT / "antt"
+                    else:
+                        folder = manifest.parent
+                    if isinstance(spec, dict) and "path" in spec:
+                        found.add((folder / spec["path"]).resolve())
+        return found
+
+    def test_every_crate_that_the_checker_is_built_from(self):
+        root = T.ROOT.resolve()
+        self.shared = tomllib.loads((root / "antt/Cargo.toml").read_text(encoding="utf-8"))["workspace"]["dependencies"]
+        todo, crates = [root / "antt/crates/antt", root / "antt/crates/antt-core"], set()
+        while todo:
+            crate = todo.pop()
+            if crate not in crates:
+                crates.add(crate)
+                todo += self.local_dependencies(crate / "Cargo.toml")
+        self.assertGreater(len(crates), 10)  # a walk that finds nothing would prove nothing
+        pats = T.patterns()
+        missing = [p for p in sorted(c.relative_to(root).as_posix() for c in crates) if not T.trusted(p + "/src/lib.rs", pats)]
+        self.assertEqual(missing, [], "part of the checker, and not in .github/CODEOWNERS")
+
+    def test_the_build_files_and_the_crates_beside_tls(self):
+        pats = T.patterns()
+        for path in ("antt/Cargo.toml", "rattle/antt/BUILD.bazel", "rattle/bootstrap.sh", "rattle/BUILD.bazel", "rattle/MODULE.bazel",
+                     "rattle/MODULE.bazel.lock", "rattle/REPO.bazel", "rattle/.bazelrc", "rattle/.bazelversion",
+                     "x86-model/lake-manifest.json", "stack/x509/src/lib.rs", "stack/https/src/lib.rs", "stack/http3/src/lib.rs"):
+            with self.subTest(path):
+                self.assertTrue((T.ROOT / path).is_file(), "gone: say here what took its place")
+                self.assertTrue(T.trusted(path, pats), "not in .github/CODEOWNERS")
+
+
 class Teams(unittest.TestCase):
     def test_every_owner_in_the_real_file_is_the_one_team(self):
         owned = {o for line in (T.ROOT / ".github/CODEOWNERS").read_text().splitlines()
