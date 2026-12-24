@@ -15861,6 +15861,8 @@ def unpack_toolchain(archive, stage):
     except (tarfile.TarError, zipfile.BadZipFile, OSError, ValueError, EOFError, lzma.LZMAError,
             zlib.error, NotImplementedError) as e:
         die("the archive cannot be unpacked, and nothing was installed: %s" % e)
+    except RecursionError:  # thousands of long names in a row: `tarfile` reads each one inside the one before
+        die("the archive cannot be unpacked, and nothing was installed: its entries are nested too deeply")
     inside = list(stage.iterdir())
     folder = inside[0] if len(inside) == 1 and inside[0].is_dir() else stage
     problem = _compiler_problem(folder)
