@@ -63,6 +63,18 @@ fn main() -> u8 {
     if error::errno_of(2) != error::ENOENT || error::errno_of(183) != error::EEXIST || error::errno_of(5) != error::EACCES {
         return 9;
     }
+    // What has a kind in Rust, and no row until it was missed: `ERROR_DISK_QUOTA_EXCEEDED`, `WSAEDQUOT`,
+    // `ERROR_TOO_MANY_LINKS`, `ERROR_POSSIBLE_DEADLOCK`, `WAIT_TIMEOUT`, `ERROR_DRIVER_CANCEL_TIMEOUT` and
+    // `ERROR_COUNTER_TIMEOUT`.
+    let missed = [
+        (1295, error::EDQUOT), (10069, error::EDQUOT), (1142, error::EMLINK), (1131, error::EDEADLK),
+        (258, error::ETIMEDOUT), (594, error::ETIMEDOUT), (1121, error::ETIMEDOUT),
+    ];
+    for (code, errno) in missed {
+        if error::errno_of(code) != errno {
+            return 9;
+        }
+    }
     if error::errno_of(123456) != error::EIO || error::errno_of(0) != error::EIO {
         return 10;
     }
