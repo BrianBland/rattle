@@ -33,7 +33,9 @@ MAX_CITING_FILES = 3000
 MAX_ROWS = 400  # rows printed; the verdict is computed on all of them
 CELL = 110  # characters of a before or after cell
 
-CLAUSES = ("requires", "ensures", "always")
+ORDERED = ("requires", "ensures", "always")  # clauses of which a text can say whether one is weaker
+CLAUSES = ORDERED + ("canceled", "panics_only_if", "spec", "total_if")  # every one that the parser of Rattle takes
+READ_SPECS = ("specs/Allows.antt", "specs/Impls.antt")  # the compiler reads these, so no contract has to cite them
 WEAK_MARKS = {"unconfined", "partial", "ignore"}  # a function that gains one promises less
 STRONG_MARKS = {"total", "never_panics"}  # a function that loses one promises less
 SWITCH_LISTS = ("unproved", "unproved_tests", "axioms")
@@ -173,9 +175,10 @@ class RtFile:
     def __init__(self):
         self.fns = {}  # key -> Fn
         self.macros = {}  # name -> (tokens, line, has_clauses)
-        self.items = {}  # key of an impl, mod or trait -> marks
+        self.items = {}  # key of an impl, mod or trait, or "the whole file" -> marks
         self.binds = {}  # a name that `use`, `mod x;` or `mod x {` binds -> what it means
         self.modules = {}  # `mod x;` -> the conditions (`cfg`) it carries
+        self.ghosts = {}  # key of a ghost member -> (tokens, line, whether a type or a trait declares it)
 
 
 def match_close(toks, i, opener, closer):
@@ -230,6 +233,12 @@ def use_leaves(toks):
     return leaves
 
 
+def starts_clause(toks, i):
+    """Whether the word at i starts a clause, and is no part of a path or a type."""
+    after = toks[i + 1][0] if i + 1 < len(toks) else ""
+    return toks[i][0] in CLAUSES and (after in ("{", "*") or is_word(after[:1] or " "))
+
+
 def parse_rt(text):
     return parse_tokens(rt_tokens(text))
 
@@ -240,6 +249,7 @@ def parse_tokens(toks):
     scopes = []  # (depth at which the scope's block closes, label)
     depth = 0
     pending = {}  # marks seen since the last item
+    inside = ""  # the type whose fields come next
     i = 0
     seen = Counter()
 
@@ -254,19 +264,34 @@ def parse_tokens(toks):
         t, line = toks[i]
         if t == "#" and i + 1 < n and toks[i + 1][0] in ("[", "!"):
             j = i + 1
-            if toks[j][0] == "!":
+            marks = pending
+            if toks[j][0] == "!":  # it marks what it is in, and not the next item
                 j += 1
+                marks = result.items.setdefault("scope " + qualified("the whole file"), {})
             if j < n and toks[j][0] == "[":
                 end = match_close(toks, j, "[", "]")
                 if j + 1 < n and j + 1 < end and is_word(toks[j + 1][0][0]):
                     name = toks[j + 1][0]
                     if name in ("cfg", "cfg_attr"):  # the condition decides whether the item exists
                         name = " ".join(x[0] for x in toks[j + 1 : end])
-                    pending.setdefault(name, toks[j + 1][1])
+                    marks.setdefault(name, toks[j + 1][1])
                 i = end + 1
                 continue
+        if t == "ghost" and i + 3 < n and is_word(toks[i + 1][0][0]) and toks[i + 2][0] in (":", "="):
+            j = i + 3
+            if toks[j][0] == "{":
+                end = match_close(toks, j, "{", "}")
+                key = unique("ghost " + qualified(toks[i + 1][0]))
+                result.ghosts[key] = (tuple(x[0] for x in toks[j + 1 : end]), line, toks[i + 2][0] == ":")
+                i = end + 1
+                continue
+        if t in ("struct", "enum", "union") and i + 1 < n and is_word(toks[i + 1][0][0]):
+            inside = toks[i + 1][0]  # so that a ghost field is known by its type
         if t == "{":
             depth += 1
+            if inside:
+                scopes.append((depth, inside))
+                inside = ""
             pending = {}
         elif t == "}":
             depth -= 1
@@ -275,6 +300,8 @@ def parse_tokens(toks):
             pending = {}
         elif t == ";" or t in ("struct", "enum", "union", "type", "static"):
             pending = {}
+            if t == ";":
+                inside = ""
         elif t == "macro_rules" and i + 2 < n and toks[i + 1][0] == "!":
             name = toks[i + 2][0]
             j = i + 3
@@ -331,10 +358,10 @@ def parse_tokens(toks):
                     nest += 1
                 elif x in (")", "]"):
                     nest -= 1
-                elif nest <= 0 and (x in ("{", ";") or x in CLAUSES):
+                elif nest <= 0 and (x in ("{", ";") or starts_clause(toks, j)):
                     break
                 j += 1
-            while j < n and toks[j][0] in CLAUSES:
+            while j < n and starts_clause(toks, j):
                 kind = toks[j][0]
                 clause_line = toks[j][1]
                 j += 1
@@ -342,7 +369,7 @@ def parse_tokens(toks):
                     kind += "*"
                     j += 1
                 label = []
-                while j < n and toks[j][0] not in ("{", ";") and toks[j][0] not in CLAUSES:
+                while j < n and toks[j][0] not in ("{", ";") and not starts_clause(toks, j):
                     label.append(toks[j][0])
                     j += 1
                 if j < n and toks[j][0] == "{":
@@ -508,6 +535,9 @@ def diff_fns(old, new, path_old, path_new, rows):
         is_req = kind.startswith("requires")
         old_atoms = [(a, c) for c in olds for a in atoms(c[2])]
         new_atoms = [(a, c) for c in news for a in atoms(c[2])]
+        if any(sum(1 for a, c in group if c is it) >= MAX_ATOMS for group in (old_atoms, new_atoms) for _, it in group[:: MAX_ATOMS]):
+            rows.append(Row(UNKNOWN, "%s changed, and is too long to compare" % kind, line=new.line, **where))
+        first = len(rows)
         pairs, lost, gained = compare_atoms([a for a, _ in old_atoms], [a for a, _ in new_atoms], is_req)
 
         def clause_of(atom, group):
@@ -534,6 +564,13 @@ def diff_fns(old, new, path_old, path_new, rows):
                 rows.append(Row(NOTE, "%s added, trivial" % kind, after=atom_text(g), line=cn[3], label=cn[1], **where))
             else:
                 rows.append(Row(ADDED, "%s added" % kind, after=atom_text(g), line=cn[3], label=cn[1], **where))
+        if kind.rstrip("*") not in ORDERED and len(rows) == first and len(olds) == len(news) and sorted(c[1] for c in olds) != sorted(c[1] for c in news):
+            # the same text under other names: the name of a `spec` or `canceled` clause says which one it is (a renamed `ensures` is harmless, as it always was)
+            rows.append(Row(UNKNOWN, "%s renamed" % kind, line=new.line, before=", ".join(sorted(str(c[1]) for c in olds)),
+                            after=", ".join(sorted(str(c[1]) for c in news)), **where))
+        if kind.rstrip("*") not in ORDERED:
+            for row in rows[first:]:
+                row.tier = UNKNOWN
 
 
 # ---------------------------------------------------------------- AnTT source
@@ -944,6 +981,7 @@ class Source:
 
     def __init__(self, repo):
         self.repo = repo
+        self.links = []  # the changed paths that are, or were, a link or a submodule
 
     def run(self, args, data=None):
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
@@ -967,9 +1005,13 @@ class Source:
             if len(fields) < 5:
                 continue
             old_mode, new_mode, old_sha, new_sha = fields[:4]
-            if "120000" in (old_mode, new_mode) or "160000" in (old_mode, new_mode):
-                continue  # a link or a submodule: its content is a path, not source
             zero = "0" * len(old_sha)
+            if "120000" in (old_mode, new_mode) or "160000" in (old_mode, new_mode):
+                self.links.append(path)  # a link or a submodule: its content is a path, not source
+                old_sha = zero if old_mode in ("120000", "160000") else old_sha
+                new_sha = zero if new_mode in ("120000", "160000") else new_sha
+                if old_sha == new_sha:
+                    continue
             files.append((path, None if old_sha == zero else old_sha, None if new_sha == zero else new_sha))
         return files
 
@@ -1053,6 +1095,7 @@ class Snapshot:
 
     def __init__(self):
         self.fns = {}  # (crate, key) -> (Fn, path)
+        self.ghosts = {}  # (path, key) -> (tokens, line, declared)
         self.macros = {}  # (crate, key) -> (tokens, line, has clauses, path)
         self.defs = {}  # (crate, key) -> (kinds, tokens, line, path)
         self.axioms = defaultdict(list)  # (crate, name) -> [(path, line)]
@@ -1061,12 +1104,14 @@ class Snapshot:
         self.modules = {}  # path -> `mod x;` -> its conditions
         self.clause_words = {}  # path -> every token of its contract clauses
         self.imports = {}  # path -> spec imports: name -> module
+        self.paths = set()
 
 
 def snapshot(entries, rows, base_side):
     """entries: [(path, text or None)]. A file that cannot be read becomes an unknown row, never nothing."""
     snap = Snapshot()
     for path, text in entries:
+        snap.paths.add(path)
         if text is None:
             rows.append(Row(UNKNOWN, "file too large to read", path, path, 0, base_side=base_side))
             continue
@@ -1079,6 +1124,8 @@ def snapshot(entries, rows, base_side):
                 snap.binds[path] = parsed.binds
                 snap.modules[path] = parsed.modules
                 snap.clause_words[path] = {t for fn in parsed.fns.values() for c in fn.clauses for t in c[2]}
+                for key, ghost in parsed.ghosts.items():
+                    snap.ghosts[(path, key)] = ghost
                 for key, (body, line, inner) in parsed.macros.items():
                     snap.macros[(path, key)] = (tuple(body), line, inner, path)
                 for key, marks in parsed.items.items():
@@ -1115,7 +1162,11 @@ def moved_signature(fn):
 
 def diff_snapshots(old, new, rows):
     """Append the rows for everything that differs. Returns the changed spec definitions [(crate, name, path)]."""
-    # functions
+    # functions; the marks a file or a module gives itself (`#![..]`) are one item, which is there on both sides or compared with an empty one
+    for here, there in ((old, new), (new, old)):
+        for path, key in list(here.fns):
+            if key.startswith("scope ") and key.endswith("the whole file") and (path, key) not in there.fns and path in there.paths:
+                there.fns[(path, key)] = (Fn(key, key, 0), path)
     gone = {k: v for k, v in old.fns.items() if k not in new.fns}
     fresh = {k: v for k, v in new.fns.items() if k not in old.fns}
     moved_sigs = Counter(moved_signature(v[0]) for v in fresh.values())
@@ -1132,6 +1183,9 @@ def diff_snapshots(old, new, rows):
             continue
         if "test" in fn.marks:
             lost_tests[path].append(fn)
+        elif key[1].startswith("scope ") and set(fn.marks) & STRONG_MARKS:  # `#![total]` of a file or module that is gone
+            rows.append(Row(UNKNOWN, "marks of a file or module are gone", path, fn.name, fn.line,
+                            before=" ".join("#![%s]" % m for m in sorted(fn.marks)), base_side=True))
         elif fn.clauses:
             removed_by_path[path].append(fn)
     new_tests = Counter(path for _, (fn, path) in fresh.items() if "test" in fn.marks)
@@ -1208,6 +1262,16 @@ def diff_snapshots(old, new, rows):
                 rows.append(Row(ADDED, "macro gained clauses", n[3], name, n[1]))
         elif o and not n and o[2] and mac_new[o[0]] == 0:
             rows.append(Row(UNKNOWN, "macro with clauses removed", o[3], name, o[1], before=" ".join(o[0][:30]), base_side=True))
+    # ghosts: the invariant of a type, a law of a trait, or what an impl says of its type
+    moved_ghosts = Counter((k[1], g[0]) for k, g in new.ghosts.items())  # the same ghost under another path
+    for key in sorted(set(old.ghosts) | set(new.ghosts)):
+        o, n = old.ghosts.get(key), new.ghosts.get(key)
+        path, name = key[0], key[1].split("#")[0].split("::")[-1].split(" ")[-1]
+        if o and n and o[0] != n[0]:
+            before, after = first_difference(list(o[0]), list(n[0]))
+            rows.append(Row(UNKNOWN if o[2] else NOTE, "ghost changed", path, name, n[1], before=before, after=after))
+        elif o and not n and (key[1], o[0]) not in moved_ghosts:  # also when its file is gone or was renamed
+            rows.append(Row(UNKNOWN if o[2] else NOTE, "ghost removed", path, name, o[1], before=" ".join(o[0][:40]), base_side=True))
     # axioms
     old_names = {name for (_, name) in old.axioms}
     new_names = {name for (_, name) in new.axioms}
@@ -1345,6 +1409,9 @@ def same_name_crates(source, base, old, new, rows):
 def analyze(source, base, head, cite_rev=None):
     rows = []
     files = [f for f in source.changed(base, head) if relevant(f[0])]
+    for path in source.links:
+        if relevant(path) or "/specs" in "/" + path or "/src" in "/" + path:
+            rows.append(Row(UNKNOWN, "a link was added, changed or removed", path, path))
     if len(files) > MAX_FILES:
         rows.append(Row(UNKNOWN, "%d relevant files changed; only %d were read" % (len(files), MAX_FILES), "", "files"))
         files = files[:MAX_FILES]
@@ -1361,7 +1428,7 @@ def analyze(source, base, head, cite_rev=None):
                 crate = antt_crate(row.path)
                 hits = list(dict.fromkeys(found.get((crate, row.subject), [])))
                 row.cited = hits
-                if hits:
+                if hits or row.path.endswith(READ_SPECS):
                     row.tier = UNKNOWN
     rows.sort(key=Row.sort_key)
     return rows

@@ -112,6 +112,7 @@ class FakeSource:
 
     def __init__(self, base, head):
         self.base, self.head = base, head
+        self.links = []
 
     def changed(self, base, head):
         out = []
@@ -680,7 +681,87 @@ class WithGit(unittest.TestCase):
             self.skipTest("no symbolic links here")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "link")
-        self.assertEqual(c.analyze(c.Source(repo), "HEAD~1", "HEAD"), [])
+        rows = c.analyze(c.Source(repo), "HEAD~1", "HEAD")
+        self.assertEqual([(r.tier, r.kind, r.path, r.before, r.after) for r in rows],
+                         [(c.UNKNOWN, "a link was added, changed or removed", "stack/x/src/link.rt", "", "")])
+
+    def test_a_file_that_becomes_a_link_is_not_passed_over(self):
+        repo = self.make(edit())
+        path = os.path.join(repo, *LIBP.split("/"))
+        os.unlink(path)
+        try:
+            os.symlink("other.rt", path)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symbolic links here")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "link")
+        rows = c.analyze(c.Source(repo), "HEAD~1", "HEAD")
+        self.assertTrue(any(r.risky and r.path == LIBP for r in rows))
+
+
+class EveryPromise(unittest.TestCase):
+    """What a function, a type or a file promises in another form than `requires`, `ensures` and `always`."""
+
+    def risky(self, old, new, path=LIBP):
+        rows = run({path: new}, {path: old})
+        return [(r.kind, r.subject) for r in rows if r.risky]
+
+    def test_a_weakening_in_each_form_is_risky(self):
+        long = " × ".join("a%d" % i for i in range(400))
+        for old, new in (
+                ("fn f() panics_only_if { x } ensures { y } {}", "fn f() panics_only_if { x } {}"),
+                ("fn f() total_if { x } ensures { y } {}", "fn f() total_if { x } {}"),
+                ("fn f() panics_only_if { x ≡ 1 } {}", "fn f() panics_only_if { ⊤ } {}"),
+                ("fn f() panics_only_if { x } {}", "fn f() {}"),
+                ("fn f() spec { λ run. x run } {}", "fn f() spec { λ run. y run } {}"),
+                ("async fn f() canceled { x } {}", "async fn f() {}"),
+                ("fn f(a: A<{ N }>) ensures { y } {}", "fn f(a: A<{ N }>) {}"),
+                ("#![total]\nfn f() {}", "fn f() {}"),
+                ("mod m {\n#![total]\nfn f() {}\n}", "mod m {\nfn f() {}\n}"),
+                ("#![never_panics]\nghost { use x };\nfn f() {}", "ghost { use x };\nfn f() {}"),
+                ("#[total] fn f() {}", "fn f() {}"),
+                ("fn f() {}", "#[unconfined] fn f() {}"),
+                ("struct S { a: u8, ghost invariant: { a < 5 } }", "struct S { a: u8, ghost invariant: { ⊤ } }"),
+                ("struct S { a: u8, ghost invariant: { a < 5 } }", "struct S { a: u8 }"),
+                ("fn f() ensures { %s } {}" % long, "fn f() ensures { %s } {}" % long[:-9])):
+            with self.subTest(old[:60]):
+                self.assertTrue(self.risky(old, new))
+
+    def test_a_mark_or_a_ghost_does_not_leave_with_its_file(self):
+        here, there = "stack/x/src/m1.rt", "stack/x/src/m2.rt"
+        for old, new, why in (
+                ({here: "#![total]\nfn f() {}\n"}, {there: "fn f() {}\n"}, "renamed, mark dropped"),
+                ({here: "#![total]\nfn f() {}\n"}, {}, "deleted"),
+                ({here: "struct S { a: u8, ghost inv: { a < 5 } }\n"}, {there: "struct S { a: u8 }\n"}, "renamed, ghost dropped"),
+                ({here: "struct S { a: u8, ghost inv: { a < 5 } }\n"}, {}, "ghost deleted"),
+                ({here: "struct S { a: u8, ghost inv: { a < 5 } }\n"}, {there: "struct S { a: u8, ghost inv: { true } }\n"}, "moved and changed")):
+            with self.subTest(why):
+                self.assertTrue([r for r in run({**BASE, **new}, {**BASE, **old}) if r.risky])
+
+    def test_a_file_that_only_moves_says_nothing(self):
+        here, there = "stack/x/src/m1.rt", "stack/x/src/m2.rt"
+        for text in ("#![total]\nfn f() {}\n", "struct S { a: u8, ghost inv: { a < 5 } }\n"):
+            with self.subTest(text[:20]):
+                self.assertEqual([r for r in run({**BASE, there: text}, {**BASE, here: text}) if r.risky], [])
+
+    def test_a_clause_under_another_name_is_a_row(self):
+        for old, new in (("fn f() spec defaults { x }", "fn f() spec rows { x }"),
+                         ("async fn f() canceled a { x }", "async fn f() canceled b { x }")):
+            with self.subTest(old):
+                self.assertTrue(self.risky(old + " {}", new + " {}"))
+
+    def test_what_the_compiler_itself_reads_needs_no_citation(self):
+        path = "stack/x/specs/Allows.antt"
+        text = "abbrev pub allowances : List\nallowances = [ (\"a\", %s) ]\n"
+        self.assertTrue(self.risky(text % "no_more", text % "everything", path))
+
+    def test_the_words_of_clauses_in_other_places_say_nothing(self):
+        for old, new in (
+                ("fn f(spec: &S, always: u8) -> spec::A { spec }", "fn f(spec: &S, always: u8) -> spec::B { spec }"),
+                ("#![total]\nfn f() { 1 }", "#![total]\nfn f() { 2 }"),
+                ("struct S { a: u8, ghost invariant: { a < 5 } }", "struct S { b: u8, ghost invariant: { a < 5 } }")):
+            with self.subTest(old[:60]):
+                self.assertEqual(self.risky(old, new), [])
 
 
 if __name__ == "__main__":
