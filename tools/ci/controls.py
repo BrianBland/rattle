@@ -1098,7 +1098,8 @@ CONTROLS = [
                                 "test_what_it_did_ends_the_part_that_is_read_with_or_without_and")),
     # the field takes what the trailer check refuses
     ('.github/scripts/model_declaration.py', '            if problem is None:', '            if True:',
-     "test_model_declaration", ("test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
+     "test_model_declaration", ("test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",
+                                         "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_the_placeholder_of_the_template_is_no_declaration_and_no_problem",
                                          "test_ticked_needs_every_declaration_exact",
                                          "test_what_is_refused_stays_refused")),
@@ -1116,6 +1117,7 @@ CONTROLS = [
     ('.github/scripts/model_declaration.py', '        if not ok or (words and not w[0].isupper()) or len(words) == 3:\n            break\n', '        if not ok or words:\n            break\n',
      "test_model_declaration", ("test_a_list_in_one_parenthesis_passes",
                                          "test_a_model_in_the_field_is_what_the_trailer_check_takes",
+                                         "test_a_tool_with_a_version_of_its_own_is_read_as_the_tool",
                                          "test_a_vague_model_is_refused_for_a_tool_in_lower_case_and_beside_a_valid_one",
                                          "test_the_harness_is_the_words_in_front_of_the_parenthesis_and_no_more")),
     # the version of a tool (`Claude Code 2.1 (claude-opus-5-6)`) stays in the harness, and the trailer's model is then refused
