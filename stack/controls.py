@@ -8664,6 +8664,9 @@ CONTROLS = [
      "    if size > MAX_SIZE {\n        return Err(PatchError { at: 0, why: \"document is too large\" });",
      ("a_document_over_max_bytes_is_refused_as_input", "the_keys_of_an_object_count_as_bytes")),
     # ws permessage-deflate: browsers' offers are accepted, several offers are alternatives, a window may be added by the server
+    ("json", "json/src/schema.rs",
+     "checked_sub(1 + bytes / BYTES_PER_WORK);", "checked_sub(1 + bytes / BYTES_PER_WORK / BYTES_PER_WORK);",
+     "the_length_of_keys_paths_and_strings_counts_as_work"),
     ("ws", "ws/src/deflate.rs",
      '("client_max_window_bits", None) => true,', '("client_max_window_bits", None) => false,',
      ("deflate::the_server_accepts_the_offers_of_chrome_and_firefox", "deflate::accept_deflate_negotiates_what_a_browser_offers",
