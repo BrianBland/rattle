@@ -56,7 +56,9 @@ HEAVY_SHARE = 1 / 3
 HEAVY_MIN_PACKAGES = 50       # a closure of fewer packages is never "the whole compiler", whatever the share
 HEAVY_SECONDS = 9000          # 150 minutes of work (the night's shard of 102 proofs with one of them took 134)
 HEAVY_LIMIT_MINUTES = 300     # the time limit of that shard, in minutes
-SHARD_LIMIT_MINUTES = 120     # the time limit of every other shard of a pull request, in minutes
+SHARD_LIMIT_MINUTES = 120     # the time limit of every other shard of a pull request, in minutes, or more when its weight asks for more
+LIMIT_ROOM = 2                # a shard may take this many times its planned time (the weights are measured, but a new test has none)
+MAX_LIMIT_MINUTES = 360       # what GitHub allows a job on its runners
 WARN_AT = 0.8                 # a shard that has used this share of its limit says which targets are done and which are left
 # Bazel's own limits for a 4-CPU, 16 GB runner; the repository cache is shared by the shards of one run only.
 BAZEL_FLAGS = ["--jobs=4", "--local_resources=cpu=4", "--local_resources=memory=14000",
@@ -296,6 +298,12 @@ def select(root, base, head, everything=False, bazel="bazel", query=bazel_query,
             "workspaces": {w: sorted(plan.packages[w]) for w in plan.workspaces}, "full": dict(plan.full)}
 
 
+def limit_of(seconds, shard_limit=SHARD_LIMIT_MINUTES):
+    """The time limit of a shard in minutes: the usual one, or room for LIMIT_ROOM times its planned time when that is more (a group
+    planned at 60 minutes must not end at 119 of 120), never more than GitHub allows."""
+    return min(MAX_LIMIT_MINUTES, max(shard_limit, math.ceil(LIMIT_ROOM * seconds / 60)))
+
+
 def split(selection, timings=None, budget=SHARD_SECONDS, cap=None, shard_limit=SHARD_LIMIT_MINUTES):
     """Cuts a selection into shards. -> the file that `run` reads. The proofs that need the whole compiler's proofs
     (`selection["heavy"]`) are one shard of their own, first, with a limit of its own."""
@@ -312,7 +320,7 @@ def split(selection, timings=None, budget=SHARD_SECONDS, cap=None, shard_limit=S
                 first.append({"ws": ws, "labels": sorted(l for w, l in heavy if w == ws), "seconds": HEAVY_SECONDS,
                               "heavy": True, "limit": max(HEAVY_LIMIT_MINUTES, shard_limit)})
         shards_, left = shard(items, kind, timings, budget, max(0, cap_kind - len(first)))
-        out[kind] = first + [dict(s, limit=shard_limit) for s in shards_]
+        out[kind] = first + [dict(s, limit=limit_of(s["seconds"], shard_limit)) for s in shards_]
         out["not_run"] += [f"{ws}:{l}" for ws, l in left]
     return out
 
