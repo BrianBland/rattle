@@ -1268,3 +1268,5 @@ files:
   - {"path": "antt/kernels/judge/src/door.rs", "change": "edited", "why": "A debug build counts frames in progress, and the kernel does not open in a build without overflow checks"}
   - {"path": "antt/kernels/judge/src/globals.rs", "change": "edited", "why": "The count of frames in progress"}
   - {"path": "antt/kernels/judge/src/shape.rs", "change": "edited", "why": "The reads of a binding pair with its writes"}
+  - {"path": "rattle/bootstrap/recheck/recheck.sh", "change": "edited", "why": "The proved kernel is the default"}
+  - {"path": "rattle/bootstrap/recheck/README.md", "change": "edited", "why": "Which kernel is the default"}
