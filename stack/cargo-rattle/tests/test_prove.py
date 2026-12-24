@@ -244,7 +244,7 @@ class ConstantsOfDependencies(ProveBase):
         pkg = self.package(self.work / "p", {
             "app_a": ("lib", ["std"], {}), "app_b": ("lib", ["std", "app_a"], {})})
         self.assertEqual(self.prove(pkg)[0], 0)
-        wanted = ["%s.rtc" % n for n in ["core", "std", "app_a"]]
+        wanted = ["%s.rtc" % n for n in ["core", "std", "alloc", "app_a"]]
         seen = 0
         for i, (command, _) in enumerate(self.exec.calls):
             step = command[1]

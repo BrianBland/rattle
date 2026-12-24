@@ -10007,8 +10007,10 @@ class Prove:
         return specs, impls, proofs
 
     def direct(self, crate):
-        """The crates that `crate` names, in order: the library's `core`, then its `deps`."""
-        names = ["core"] + [d for d in crate.deps if d != "core"]
+        """The crates that `crate` sees, in order: those that `build` gives every crate of its kind (`visible`), then
+        its `deps`. A crate that names fewer would be proved over other neighbors than the ones it is built with."""
+        usual = _STD_PROGRAM if crate.kind == "bin" else ("core", "std", "alloc")  # `std` first: the order of the kit's libraries
+        names = list(usual) + [d for d in crate.deps if d not in usual]
         for d in names:
             if d not in self.kit.library and d not in self.project.crates:
                 die("the crate `%s` needs `%s`, which the proof kit does not have (it has: %s)"

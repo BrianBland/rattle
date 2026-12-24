@@ -1437,6 +1437,17 @@ CONTROLS = [
      "test_prove_two_runs", ("test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence", "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
     ("stack/cargo-rattle/cargo-rattle", 'or name a folder on a local disk with --target-dir" % (self.target', 'or name a folder on a local disk" % (self.target',
      "test_prove_two_runs", ("test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence", "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
+    # --- `prove` gives a crate the crates that `build` gives it: the crates of its kind first, then its deps, each once
+    ("stack/cargo-rattle/cargo-rattle", '        names = list(usual) + [d for d in crate.deps if d not in usual]', '        names = ["core"] + [d for d in crate.deps if d != "core"]',
+     "test_prove_neighbors", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build", "test_a_program_sees_core_and_std_and_what_it_names")),
+    ("stack/cargo-rattle/cargo-rattle", '        usual = _STD_PROGRAM if crate.kind == "bin" else ("core", "std", "alloc")  # `std` first: the order of the kit\'s libraries\n        names = list(usual)', '        usual = ("core", "std", "alloc")\n        names = list(usual)',
+     "test_prove_neighbors", ("test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_program_sees_core_and_std_and_what_it_names")),
+    ("stack/cargo-rattle/cargo-rattle", '        usual = _STD_PROGRAM if crate.kind == "bin" else ("core", "std", "alloc")  # `std` first: the order of the kit\'s libraries\n        names = list(usual)', '        usual = _STD_PROGRAM\n        names = list(usual)',
+     "test_prove_neighbors", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build")),
+    ("stack/cargo-rattle/cargo-rattle", '        names = list(usual) + [d for d in crate.deps if d not in usual]', '        names = [d for d in crate.deps if d not in usual] + list(usual)',
+     "test_prove_neighbors", ("test_a_crate_that_names_a_crate_of_the_kit_beyond_them_sees_it_after_them", "test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_program_sees_core_and_std_and_what_it_names")),
+    ("stack/cargo-rattle/cargo-rattle", '        names = list(usual) + [d for d in crate.deps if d not in usual]', '        names = list(usual) + list(crate.deps)',
+     "test_prove_neighbors", ("test_a_crate_that_names_them_sees_each_once_and_in_the_same_order", "test_a_library_that_names_only_core_sees_core_std_and_alloc_as_in_a_build")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
