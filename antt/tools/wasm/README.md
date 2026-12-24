@@ -35,7 +35,7 @@ wasm-opt --enable-exception-handling --enable-bulk-memory --enable-sign-ext --en
 - The proved kernel isn't in the module, so a verdict that matters comes from the command line, with that kernel.
 - The library's earlier results are taken on trust, as the command line does with its cache.
 - Recursion uses the browser's own call stack, which the module can't see. It counts its own stack instead, and stops at 900 KiB unless `ANTT_STACK_KIB` names another number. The page sets 1100, and `fixtures.mjs` does too: a proof by `grind` on numbers below 2 ^ 32 needs more than 900.
-- The memory ends at 1 GiB. A module never gives memory back, so a page should run each check in a worker of its own and end it afterwards.
+- The memory ends at 1 GiB. A module never gives memory back, so a page should run each check in a worker of its own and end it afterward.
 
 ## Size and time
 
