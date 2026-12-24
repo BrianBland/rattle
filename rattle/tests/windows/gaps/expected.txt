@@ -104,3 +104,9 @@ exit=0
 deep 4
 0
 exit=0
+== console
+true true
+false false
+false
+-9
+exit=0
