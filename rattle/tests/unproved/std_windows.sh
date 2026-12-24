@@ -37,6 +37,8 @@
 #    originals by `twins/check.py`;
 #  * the calls of the part `net` (`socket` to `poll`, and the 56 socket options) are bound in the twin of
 #    `os/linux.rt`, so that none of the area answers -38;
+#  * `process/search.rt` (where a program is looked for, and the current directory that a child gets) runs here in
+#    `std_windows/process_helpers/`, with a `kernel32` of the program's own too;
 #  * the programs of `std_windows/windows/` (which need a Windows machine to run) compile for Windows;
 #  * the closed list of Windows functions that a program may import (`compiler/backend/windows`) is what the
 #    `extern "win64"` blocks of `os/windows/` declare, so a new declaration without its row in the list fails here;
@@ -363,6 +365,21 @@ chmod +x env_helpers.exe
 status=0
 ./env_helpers.exe || status=$?
 [[ $status == 0 ]] || { echo "env_helpers.exe exits with $status, the number of the check that failed"; exit 1; }
+
+# So does the search for a program, and the choice of a child's current directory.
+rm -rf process_helpers
+cp -r "$here/std_windows/process_helpers" process_helpers
+mkdir -p process_helpers/os/windows/env process_helpers/os/windows/paths process_helpers/os/windows/process
+for module in consts error handle paths paths/pure types wide env/buffers process/search; do
+    cp "$library/std/src/os/windows/$module.rt" "process_helpers/os/windows/$module.rt"
+done
+app linux process_helpers main.rt
+"$rattle" link --unproved --library-crates "$list" --crate-name app --output process_helpers.exe app.linux "${objects[@]}"
+chmod +x process_helpers.exe
+status=0
+./process_helpers.exe > process_helpers.out || status=$?
+[[ $status == 0 ]] || { echo "process_helpers.exe exits with $status, the number of the check that failed"; cat process_helpers.out; exit 1; }
+grep -qx 'process_helpers: 20 checks passed' process_helpers.out || { echo "process_helpers.exe did not run 20 checks"; cat process_helpers.out; exit 1; }
 
 # The conversions of the standard streams and the clock arithmetic (`streams/pure.rt`) are plain code, so they run
 # here too.
