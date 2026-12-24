@@ -1137,6 +1137,8 @@ Where it differs from Cargo, and why:
   limit, and a download that fails says why and writes nothing.
 - **32 MiB cap** mirrors `crates.bzl`'s `MOST_BYTES`: a package is source
   code, not a binary distribution.
+- **`pack` says which files Git ignores.** They go into the archive like every other file of the folder, and a note
+  names them, since a file with a password is often one of them.
 - **`pack` is reproducible.** Every entry has a fixed time and mode, the system that
   made it is always Unix, the entries are in the order of their names, and the files
   are stored, not deflated (a zlib build changes deflate's bytes). So the same files

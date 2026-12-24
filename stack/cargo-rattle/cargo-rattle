@@ -341,6 +341,22 @@ def package_manifest(folder):
     return {"name": name, "version": version, "crates": crates}, True
 
 
+def _ignored_by_git(folder):
+    """The files below `folder` that Git ignores, as paths from it; an empty set where there is no Git, or it can't
+    say. The folder's own Git settings can name a program to look for changes with: that is switched off."""
+    git = find_program("git")
+    if git is None:
+        return set()
+    try:
+        done = subprocess.run([str(git), "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--others",
+                               "--ignored", "--exclude-standard", "-z", "--", ".", ":(exclude)target"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
+                              env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return set(os.fsdecode(done.stdout).split("\0")) - {""} if done.returncode == 0 else set()
+
+
 def pack_folder(folder):
     """Make NAME-VERSION.zip in the current folder from a package folder.
     Returns (archive path, manifest, whether the manifest was synthesised)."""
@@ -401,6 +417,13 @@ def pack_folder(folder):
             die("%s is not a plain file, and a package has only files and folders" % path)
         members.append((path.relative_to(folder).as_posix(), path))
     members.sort()
+    hidden = _ignored_by_git(folder)
+    hidden = [rel for rel, _ in members if rel in hidden]
+    if hidden:  # a file with a password is often one of these
+        print("cargo rattle: note: Git ignores %d file%s of this archive: %s%s. Whoever gets the package gets %s: "
+              "move what does not belong in it out of the folder" % (
+                  len(hidden), "" if len(hidden) == 1 else "s", ", ".join(q(rel, 100) for rel in hidden[:5]),
+                  ", ..." if len(hidden) > 5 else "", "it" if len(hidden) == 1 else "them"), file=sys.stderr)
 
     write_plain(out, b"")  # not through a link that has the archive's name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:

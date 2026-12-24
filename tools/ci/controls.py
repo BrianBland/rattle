@@ -1192,6 +1192,11 @@ CONTROLS = [
      "test_download_limits", "test_a_head_that_comes_byte_by_byte_is_given_up"),
     ("stack/cargo-rattle/cargo-rattle", "            if size < _SLOW_BYTES:", "            if False:",
      "test_download_limits", ("test_a_body_that_comes_byte_by_byte_is_given_up", "test_a_package_is_fetched_with_the_same_limits")),
+    # --- the note on ignored files is lost, or the folder's own settings choose a program that Git starts
+    ("stack/cargo-rattle/cargo-rattle", "    if hidden:  # a file with a password", "    if False:  # a file with a password",
+     "test_pack_ignored", ("test_the_note_names_the_files_that_git_ignores_and_only_them", "test_no_program_that_the_folder_s_settings_name_is_started")),
+    ("stack/cargo-rattle/cargo-rattle", '"-c", "core.fsmonitor=false", ', "",
+     "test_pack_ignored", "test_no_program_that_the_folder_s_settings_name_is_started"),
     # one odd record of the index ends the whole weekly fetch
     ("tools/packages/crater.py", "        if wrong:\n", "        if False:\n",
      "test_crater", "test_an_odd_record_costs_one_package_and_not_the_run"),
