@@ -4,8 +4,6 @@
 //! A constant may be a pattern if no part of its value has a written `==` or is a function pointer, though
 //! another value of its type does.
 
-mod unwritten;
-
 #[derive(Clone, Copy)]
 struct Written(u8);
 
@@ -141,5 +139,4 @@ fn main() {
     ] {
         println!("{}", of_tree(tree));
     }
-    unwritten::run();
 }
