@@ -50,7 +50,7 @@ use crate::os::windows::error::{EEXIST, EINVAL, EOPNOTSUPP, EPERM, errno_of, fai
 use crate::os::windows::handle::is_invalid;
 use crate::os::windows::kernel32::{CloseHandle, CreateFileW, CreateHardLinkW, CreateSymbolicLinkW, GetFileAttributesW, GetLastError};
 use crate::os::windows::paths::{AT_FDCWD, c_string, confirm, pure::{is_anchored, strip_verbatim}, resolve};
-use crate::os::windows::wide::from_wide_lossy;
+use crate::os::windows::wide::from_wide;
 use crate::vec::Vec;
 
 /// `linkat`'s flags (`linux/fcntl.h`): follow a link that is the old name, and use the descriptor itself as the old name.
@@ -163,7 +163,7 @@ fn names_directory(units: &[u16], name: &[u16]) -> bool {
         full.extend_from_slice(parent.as_slice());
     }
     full.extend_from_slice(units.split_at(units.len() - 1).0);
-    let text = from_wide_lossy(full.as_slice());
+    let text = from_wide(full.as_slice());
     // The same spelling that every other call uses (a long name gets the prefix).
     let found = match resolve(None, text.as_slice()) {
         Ok(found) => found,
@@ -227,7 +227,7 @@ pub unsafe fn readlinkat(directory: u32, path: *const u8, buffer: *mut u8, size:
         Ok(units) => units,
         Err(errno) => return -(errno as isize),
     };
-    let text = from_wide_lossy(units.as_slice());
+    let text = from_wide(units.as_slice());
     let into = unsafe { core::slice::from_raw_parts_mut(buffer, size as usize) };
     put_text(text.as_slice(), into) as isize
 }
