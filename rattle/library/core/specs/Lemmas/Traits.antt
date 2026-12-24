@@ -17,4 +17,5 @@ pub mod Listing
 pub mod Draining
 pub mod Skipping
 pub mod Passing
+pub mod Hints
 pub mod Sortedness
