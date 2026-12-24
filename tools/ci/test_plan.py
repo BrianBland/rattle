@@ -113,8 +113,8 @@ class Selection(unittest.TestCase):
         self.assertTrue(p["full"])
         self.assertTrue(p["antt"]["all"])
 
-    def test_the_winget_script_runs_the_scripts_job(self):
-        for path in ("rattle/bootstrap/release/winget.py", "rattle/bootstrap/release/test_winget.py"):
+    def test_the_release_scripts_run_the_scripts_job(self):
+        for path in ("rattle/bootstrap/release/winget.py", "rattle/bootstrap/release/test_winget.py", "rattle/bootstrap/release.sh"):
             with self.subTest(path=path):
                 self.assertTrue(plan([path])["scripts"])
 

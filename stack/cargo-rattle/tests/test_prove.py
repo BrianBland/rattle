@@ -835,14 +835,15 @@ class Packer(unittest.TestCase):
         self.tmp = Path(self._tmp.name).resolve()
         self.root = self.tmp / "execroot"
 
-    def pack(self, *extra, compiler=None, leave_out=None, before=None):
+    def pack(self, *extra, compiler=None, leave_out=None, before=None, commit="1" * 40):
         query = bazel_tree(self.root, leave_out)
         if before:
             before()
         compiler = compiler or (self.root / "bazel-out/k8-fastbuild/bin/rattle")
         out = self.tmp / ("kit%d" % len(list(self.tmp.glob("kit*"))))
         done = subprocess.run([sys.executable, str(PACKER), "--execroot", str(self.root), "--aquery", str(query),
-                               "--compiler", str(compiler), "--out", str(out)] + list(extra),
+                               "--compiler", str(compiler), "--out", str(out)]
+                              + ([] if commit is None else ["--commit", commit]) + list(extra),
                               capture_output=True, text=True)
         return done, out
 
@@ -852,6 +853,16 @@ class Packer(unittest.TestCase):
         self.assertTrue((out / "KIT.json").is_file())
         data = json.loads((out / "KIT.json").read_text())
         self.assertEqual(data["compiler_sha256"], sha((self.root / "bazel-out/k8-fastbuild/bin/rattle").read_bytes()))
+
+    def test_a_kit_names_the_commit_it_was_made_of(self):
+        done, out = self.pack()
+        self.assertEqual(json.loads((out / "KIT.json").read_text())["commit"], "1" * 40)
+        for commit in (None, "", "main", "1" * 12, "1" * 40 + "-dirty", "1" * 40 + "\n"):
+            with self.subTest(commit=commit):
+                done, out = self.pack(commit=commit)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn("--commit", done.stderr)
+                self.assertFalse(out.exists())
 
     def test_a_compiler_that_bazel_did_not_run_is_refused(self):
         other = write(self.tmp / "other-rattle", "another compiler")
