@@ -1011,7 +1011,7 @@ files:
   - {"path": "rattle/compiler/resolve/src/body/value.rt", "change": "edited", "why": "`<&str>::name` and `<&Path>::name` name a trait's function for the reference, and the target's member only where no trait has one"}
   - {"path": "rattle/compiler/resolve/src/body/sizes.rt", "change": "edited", "why": "The same for a reference to an unsized type, and the calls of `find_member` that give its new argument"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `<&str>::name`, which is fixed (test added)"}
-  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Take out the two gotchas about `<&str>::len` and `<&str>::cmp`, which are fixed (test added)"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Take out the two gotchas about `<&str>::len` and `<&str>::cmp`, which are fixed (test added); Link the type_id gotcha bullet to the new test"}
   - {"path": "rattle/library/third_party/rust/std/src/macros.rt", "change": "edited", "why": "The assertions bind `left_val` and `right_val`, Rust's names, and not `left` and `right`, which a caller's constant can have (test added)"}
   - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "`ready!` binds `t`, Rust's name, and not `value` (test added)"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about the names that a library macro binds, which are Rust's now (test added)"}
