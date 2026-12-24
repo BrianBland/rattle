@@ -9,9 +9,23 @@ rattle=$(realpath -s "$RATTLE")
 mkdir -p "$1"
 cd "$1"
 
+# The crates below, each as NAME=ROOT.
+below=()
+
 # lint FILE
 lint() {
-    "$rattle" lint --crate-name app --output app.lints "$1" 2> printed
+    "$rattle" lint --crate-name app --output app.lints "$1" "${below[@]}" 2> printed
+}
+
+# marked FILE LINT: the step warns of that lint at just the places that a `// ^` below them marks, in order.
+marked() {
+    lint "$1" || { echo "$1 should only warn"; cat printed; exit 1; }
+    shorten printed | grep -F "[$2]" | sed 's/ .*//' > found || true
+    awk -v file="$1" '
+        { at = 0; text = $0
+          if (text ~ /^ *\/\/ [ ^]*\^/) { while ((next_at = index(substr(text, at + 1), "^")) > 0) { at += next_at; print file ":" line ":" at } }
+          else line = NR }' "$1" > wanted
+    diff wanted found || { echo "the places of $2 differ in $1"; cat printed; exit 1; }
 }
 
 # finds FILE LINE...: the step succeeds with just these warnings, each at its place, and writes what it prints.
@@ -286,14 +300,98 @@ fn main() {
 }
 END
     finds $file \
-        "$file:8:36 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]" \
-        "$file:15:14 warning: unused \`Result\` of \`write\`, which may be an error [unused_must_use]" \
-        "$file:16:15 warning: unused \`Result\` of \`open\`, which may be an error [unused_must_use]" \
-        "$file:31:5 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]" \
-        "$file:32:5 warning: unused \`Result\` of \`flush\`, which may be an error [unused_must_use]" \
-        "$file:33:12 warning: unused result of \`size\`, which is \`#[must_use]\` [unused_must_use]" \
-        "$file:34:21 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]"
+        "$file:8:36 warning: unused \`Result\` of \`save\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:15:14 warning: unused \`Result\` of \`write\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:16:15 warning: unused \`Result\` of \`open\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:31:5 warning: unused \`Result\` of \`save\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:32:5 warning: unused \`Result\` of \`flush\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:33:12 warning: unused result of \`size\`, which is \`#[must_use]\`: use it, or write \`let _ = ..\` [unused_must_use]" \
+        "$file:34:21 warning: unused \`Result\` of \`save\`, which may be an error: handle it, or write \`let _ = ..\` [unused_must_use]"
 done
+
+# In other crates too, by the sources that the step gets, and by the type of a result. Behind each `^` is what
+# rustc 1.97.1 says there. Of the other lines it only warns of the macro's.
+mkdir -p crates
+cat > crates/files.rs <<'END'
+pub use crate::inner::open;
+pub use inner::*;
+mod inner {
+    pub fn open() -> Result<(), u32> { Ok(()) }
+    #[must_use = "it is only a number"]
+    pub fn size() -> u32 { 1 }
+    #[must_use = "it unlocks at once"]
+    pub struct Lock;
+    pub type Alias = Lock;
+    pub struct Plain;
+    impl Lock {
+        pub fn new() -> Self { Lock }
+        #[must_use] pub fn count() -> u32 { 1 }
+        pub fn check() -> Plain { Plain }
+    }
+    #[must_use] pub enum Answer { Yes }
+}
+pub fn lock() -> Lock { Lock }
+pub fn alias() -> Alias { Lock }
+pub fn boxed() -> Box<Lock> { Box::new(Lock) }
+pub fn maybe() -> Option<Lock> { None }
+pub fn plain() -> Plain { Plain }
+pub fn generic<Lock>(it: Lock) -> Lock { it }
+pub fn answer() -> Answer { Answer::Yes }
+END
+cat > crates.rs <<'END'
+use files::{lock as take, Lock, size};
+use files as f;
+#[must_use] struct Own;
+fn own() -> Own { Own }
+fn hidden(size: fn()) { size(); }
+fn inner() { use files::plain as lock; lock(); }
+fn main() {
+    files::open();
+    //     ^ unused `Result` that must be used
+    size();
+//  ^ unused return value of `files::size` that must be used; note: it is only a number
+    take();
+//  ^ unused `Lock` that must be used; note: it unlocks at once
+    f::alias();
+    // ^ unused `Lock` that must be used
+    files::boxed();
+    //     ^ unused boxed `Lock` that must be used
+    f::answer();
+    // ^ unused `Answer` that must be used
+    Lock::new();
+    //    ^ unused `Lock` that must be used
+    Lock::count();
+    //    ^ unused return value of `Lock::count` that must be used
+    own();
+//  ^ unused `Own` that must be used
+    #[warn(unused_must_use)] size();
+    //                       ^ unused return value of `files::size` that must be used
+    let _ = size();
+    let _it = f::lock();
+    #[allow(unused_must_use)] size();
+    match 1 { 1 => drop(size()), _ => panic!() }
+    f::maybe(); f::plain(); f::generic(1); Lock::check();
+    #[cfg(any())] { size(); }
+    println!("{}", size());
+    macro_rules! call { ($it:expr) => { $it } }
+    call!(size());
+    unknown::size();
+    drop((hidden, inner));
+}
+END
+below=(files=crates/files.rs)
+marked crates.rs unused_must_use
+grep -qF 'unused result of `size`, which is `#[must_use]` (it is only a number): use it, or write `let _ = ..`' printed
+grep -qF 'unused `Lock` of `take`, which is `#[must_use]` (it unlocks at once): use it, or write `let _ = ..`' printed
+grep -qF 'unused `Result` of `open`, which may be an error: handle it, or write `let _ = ..`' printed
+
+# Without the source, nothing is known of the crate.
+below=()
+lint crates.rs
+[[ $(grep -c 'unused_must_use' printed) = 1 ]]
+grep -qF 'unused `Own` of `own`' printed
+! "$rattle" lint --crate-name app --output app.lints crates.rs crates/files.rs 2> printed
+grep -qF 'expected NAME=PATH' printed
 
 # The names of the lints, and the one for all of them.
 cat > each.rs <<'END'
@@ -311,7 +409,7 @@ END
 fails each.rs \
     'each.rs:3:14 warning: unused import: `std::rc::Weak` [unused_imports]' \
     'each.rs:10:21 warning: variable `a` doesn'"'"'t need to be `mut` [unused_mut]' \
-    'each.rs:10:37 error: unused `Result` of `may_fail`, which may be an error [unused_must_use]'
+    'each.rs:10:37 error: unused `Result` of `may_fail`, which may be an error: handle it, or write `let _ = ..` [unused_must_use]'
 
 # A contract uses a name too.
 cat > contract.rt <<'END'
