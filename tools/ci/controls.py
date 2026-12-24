@@ -795,11 +795,17 @@ CONTROLS = [
      "test_crate_index", "test_each_hostile_zip_is_refused_with_its_code"),
     # --- a recheck takes a result that the kit brings, or a step that checks less
     ("stack/cargo-rattle/cargo-rattle", "        self.kit.check_replay()\n", "",
-     "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+     "test_prove_recheck", ("test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step",
+                            "test_a_recipe_with_other_options_than_the_rules_give_is_refused_before_any_step")),
     ("stack/cargo-rattle/cargo-rattle", "                    good = made.get(value) == _RECIPE_READS[word]", "                    good = True",
      "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
     ("stack/cargo-rattle/cargo-rattle", "                    good = word in _RECIPE_VALUES or word.startswith(\"--max-\")", "                    good = True",
      "test_prove_recheck", "test_a_recipe_that_leaves_a_result_unchecked_is_refused_before_any_step"),
+    # --- the modules that a recheck lets a crate leave out of its proof are those of its BUILD.bazel
+    ("stack/cargo-rattle/cargo-rattle", '("alloc-unproved", "object-unproved", "vec-unproved")', '("alloc-unproved", "object-unproved", "vec-unproved", "more-unproved")',
+     "test_prove_recheck", "test_each_crate_may_leave_out_what_its_build_file_leaves_out"),
+    ("stack/cargo-rattle/cargo-rattle", '"object-unproved", "slice-disjoint-unproved"),', '"object-unproved"),',
+     "test_prove_recheck", "test_each_crate_may_leave_out_what_its_build_file_leaves_out"),
     # --- the lock file of watch: a link is followed
     ("stack/cargo-rattle/cargo-rattle", '    if is_link(path):\n        die("%s is a link, and this command locks', '    if False:\n        die("%s is a link, and this command locks',
      "test_check_watch", "test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told"),
@@ -1433,7 +1439,7 @@ CONTROLS = [
      "test_prove_two_runs", ("test_a_name_that_is_taken_every_time_ends_the_run_with_a_sentence", "test_without_a_second_lock_other_numbers_end_the_run_with_a_sentence_that_names_the_way_out")),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
 
 
 

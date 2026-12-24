@@ -9,6 +9,7 @@ Run: python3 -m unittest discover -s tests -v
 
 import json
 import os
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -243,6 +244,23 @@ class RealRecipe(unittest.TestCase):
     def test_the_recipe_of_the_package_makes_every_result(self):
         compiler = cargo_rattle._named_compiler(os.environ["RATTLE_COMPILER"], "$RATTLE_COMPILER")
         cargo_rattle.Kit.load(compiler).check_replay()
+
+
+LIBRARY = Path(__file__).resolve().parents[3] / "rattle" / "library"
+CRATES = ("core", "os", "access", "global", "alloc", "heap", "std")
+
+
+@unittest.skipUnless((LIBRARY / "core" / "BUILD.bazel").is_file(), "needs rattle/library of the repository")
+class UnprovedModules(unittest.TestCase):
+    def test_each_crate_may_leave_out_what_its_build_file_leaves_out(self):
+        table = cargo_rattle._RECIPE_UNPROVED
+        self.assertLessEqual(set(table), set(CRATES))
+        for crate in CRATES:
+            text = (LIBRARY / crate / "BUILD.bazel").read_text(encoding="utf-8")
+            lists = re.findall(r"\bunproved\s*=\s*\[(.*?)\]", text, re.S)
+            self.assertLessEqual(len(lists), 1, crate)
+            named = sorted(re.findall(r'"([^"]+)"', lists[0])) if lists else []
+            self.assertEqual(sorted(table.get(crate, ())), named, crate)
 
 
 if __name__ == "__main__":
