@@ -2129,7 +2129,7 @@ CONTROLS = [
      "if runs < waiting.job.tries {", "if runs <= waiting.job.tries {",
      "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
     ("jobs", "jobs/src/queue.rs",
-     "left.sort_by_key(|w| (w.ready, w.order));", "left.sort_by_key(|w| std::cmp::Reverse(w.order));",
+     ".into_values().map(|w| w.job.name)", ".into_values().rev().map(|w| w.job.name)",
      "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
     ("jobs", "jobs/src/schedule.rs",
      "entry.next = entry.cron.next_after(now, &self.zone);", "entry.next = entry.cron.next_after(entry.next.unwrap_or(now), &self.zone);",
