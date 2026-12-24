@@ -37,14 +37,15 @@ pub const TAG_LEN: usize = 32;
 /// HMAC-SHA-256 that takes the message in pieces: `new(key)`, `update` any
 /// number of times, then `finish` or `verify`.
 ///
-/// It holds the hasher after the inner pad and the outer pad block, so it holds
-/// secret material. It has no `Debug`, so that a log line cannot print it.
+/// It holds the hashers after the inner and the outer pad block, so a copy of it
+/// starts past both. That is secret material: it has no `Debug`, so that a log
+/// line cannot print it.
 #[derive(Clone)]
 pub struct HmacSha256 {
     /// `H` after it has read `K xor ipad`.
     inner: Sha256,
-    /// `K xor opad`, read by the outer hash in `finish`.
-    outer_pad: [u8; BLOCK],
+    /// `H` after it has read `K xor opad`, for `finish`.
+    outer: Sha256,
 }
 
 impl HmacSha256 {
@@ -65,7 +66,9 @@ impl HmacSha256 {
         }
         let mut inner = Sha256::new();
         inner.update(&ipad);
-        HmacSha256 { inner, outer_pad }
+        let mut outer = Sha256::new();
+        outer.update(&outer_pad);
+        HmacSha256 { inner, outer }
     }
 
     /// Adds `data` to the message.
@@ -76,8 +79,7 @@ impl HmacSha256 {
     /// The tag of everything given to `update`.
     pub fn finish(self) -> [u8; TAG_LEN] {
         let inner_hash = self.inner.finish();
-        let mut outer = Sha256::new();
-        outer.update(&self.outer_pad);
+        let mut outer = self.outer;
         outer.update(&inner_hash);
         outer.finish()
     }
@@ -531,7 +533,8 @@ mod tests {
 mod proved {
     /// `hmac/src/hmac.rt` without what rustc can't read or reads elsewhere: its header (inner
     /// attributes, comments, `ghost` imports, `use` lines and blank lines), and each `requires` or
-    /// `ensures` clause, to the line where its braces close. A signature whose clauses go takes back
+    /// `ensures` clause, to the line where its braces close, and each `ghost` field of a struct that
+    /// ends in a comma. A signature whose clauses go takes back
     /// the `{` that followed them.
     fn without_clauses(rt: &str) -> Vec<String> {
         let header = |l: &str| {
@@ -552,6 +555,8 @@ mod proved {
                 after_clause = depth == 0;
             } else if text == "#[total]" || text == "#[never_panics]" {
                 // A mark for Rattle alone.
+            } else if text.starts_with("ghost ") && text.ends_with("},") {
+                // A ghost field of a struct: its type invariant, for Rattle alone.
             } else if ["requires ", "ensures ", "total_if ", "panics_only_if "].iter().any(|w| text.starts_with(w)) {
                 depth = braces;
                 after_clause = depth == 0;
