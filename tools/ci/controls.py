@@ -1519,7 +1519,7 @@ CONTROLS = [
      'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again',)),
     # --- devloop.sh: a lane run one at a time fails when a step in its middle fails
     ("antt/devloop.sh", '    wait "$pid" || status=$?\n    LANE_STATUS[$1]=$status\n', '    wait "$pid" || true\n    LANE_STATUS[$1]=0\n',
-     "test_serial_lane", "test_a_step_that_fails_in_the_middle_of_a_lane_fails_the_lane"),
+     "test_serial_lane", ("test_a_step_that_fails_in_the_middle_of_a_lane_fails_the_lane", "test_the_status_of_the_failing_step_is_kept")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
