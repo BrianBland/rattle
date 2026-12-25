@@ -16,12 +16,14 @@ fails this script. Each bug is a plausible regression of the kind a hurried chan
 A gate that passes a skipped job, a plan that forgets a dependent crate, a workflow that
 loses its `!failure()`: each is here, because a check that nobody tested can go blind.
 """
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CI = "tools/ci/"
@@ -93,6 +95,15 @@ CONTROLS = [
      'test_compiler', 'test_artifacts_of_forks_that_fill_the_first_pages_do_not_hide_what_main_published'),
     ('tools/ci/compiler.py', 'if len(found) < 100 or enough():', 'if len(found) < 100:',
      'test_compiler', 'test_no_page_is_asked_for_after_the_one_with_main_s_run_and_never_more_than_the_limit'),
+    # The check of our own proofs is required, and reports in the merge queue.
+    ('.github/rulesets/main.json', ',\n          { "context": "contracts", "integration_id": 15368 }', '',
+     'test_workflow_rules', 'test_every_required_check_has_a_workflow_that_runs_for_both_events_and_for_every_path'),
+    ('.github/workflows/contracts.yml', '  merge_group:\n    types: [checks_requested]\n', '',
+     'test_workflow_rules', 'test_every_required_check_has_a_workflow_that_runs_for_both_events_and_for_every_path'),
+    ('.github/workflows/contracts.yml', "        if: ${{ github.event_name == 'merge_group' }}\n", "        if: ${{ github.event_name == 'never' }}\n",
+     'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
+    ('.github/workflows/contracts.yml', "      - name: Compare the contracts with the base\n        if: ${{ github.event_name == 'pull_request' }}\n", '      - name: Compare the contracts with the base\n',
+     'test_workflow_rules', 'test_the_contracts_job_does_nothing_in_the_merge_queue_and_reads_the_change_only_for_a_pull_request'),
     # --- check.py: a failing step must not fill the summary past what GitHub takes
     ("tools/check.py", 'kept = [r if len(r) <= width else r[:width] + f" ... ({len(r) - width} more characters)" for r in rows[-lines:]]',
      "kept = list(rows[-lines:])", "test_steps", "test_one_huge_line_or_many_lines_stay_far_below_the_size_github_takes"),
@@ -895,7 +906,7 @@ CONTROLS = [
     ('stack/cargo-rattle/cargo-rattle', '        if self.proc is not None:\n            _kill_tree(self.proc)\n        if self.thread is not None:', '        if self.thread is not None:',
      'test_check_watch', 'test_a_command_beside_the_watch_is_ended_by_cancel_with_its_children'),
     ('stack/cargo-rattle/cargo-rattle', 'text = p("warn", "proof  NOT PROVED")', 'text = p("warn", "proof  PROVED")',
-     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
+     'test_check_watch', ('test_a_proof_line_never_calls_a_check_a_proof', 'test_the_first_screen_says_check_and_never_says_proved', 'test_the_proof_line_says_not_proved_for_a_package_that_was_never_proved')),
     ('stack/cargo-rattle/cargo-rattle', 'if contract and self.proved_hashes.get(n, (None,))[0] != h)', 'if self.proved_hashes.get(n, (None,))[0] != h)',
      'test_check_watch', 'test_a_function_that_changed_since_the_proof_is_named_and_one_without_a_contract_is_not'),
     ('stack/cargo-rattle/cargo-rattle', '    for package in project.packages:\n        files.append(Path(package.folder) / MANIFEST)\n    files.append(Path(project.folder) / MANIFEST)\n', '',
@@ -1508,7 +1519,7 @@ CONTROLS = [
      'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again',)),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
 
 
 
@@ -1580,22 +1591,23 @@ def main(argv):
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = not_run = 0
-    for control in controls:
-        rel, _, _, module, test = control
-        fails, errors, skipped = run(control)
-        want = set(test) if isinstance(test, tuple) else {test}
-        if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
-            fails, errors = fails | errors, set()  # a test that raises is a test that notices
-        state, why = verdict(want, fails, errors, skipped, sys.platform)
-        if state == "caught":
-            print(f"caught  {module}.{names(test)}")
-            continue
-        if state == "skipped":
-            not_run += 1
-            print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
-            continue
-        bad += 1
-        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    # Each control runs in a copy of its own; the report keeps the order of the list.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for control, (fails, errors, skipped) in zip(controls, pool.map(run, controls)):
+            rel, _, _, module, test = control
+            want = set(test) if isinstance(test, tuple) else {test}
+            if rel.startswith("stack/cargo-rattle/") and not any(e.startswith("(") for e in errors):
+                fails, errors = fails | errors, set()  # a test that raises is a test that notices
+            state, why = verdict(want, fails, errors, skipped, sys.platform)
+            if state == "caught":
+                print(f"caught  {module}.{names(test)}")
+                continue
+            if state == "skipped":
+                not_run += 1
+                print(f"SKIPPED {module}.{names(test)} ({rel}): the test does not run on this system: {why}")
+                continue
+            bad += 1
+            print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
     print(f"ci-controls: {len(controls) - bad - not_run} of {len(controls)} caught" + (f", {not_run} cannot run on this system" if not_run else ""))
     return 1 if bad else 0
 
