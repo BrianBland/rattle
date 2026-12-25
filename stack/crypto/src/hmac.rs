@@ -343,6 +343,54 @@ mod tests {
         }
     }
 
+    /// HMAC-SHA-256 as RFC 2104 writes it, from the hash alone: no `HmacSha256`, so that a fault in
+    /// `new`, `update` or `finish` cannot be in both sides.
+    fn reference_hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+        let mut k = [0u8; 64];
+        if key.len() > 64 {
+            k[..32].copy_from_slice(&sha256(key));
+        } else {
+            k[..key.len()].copy_from_slice(key);
+        }
+        let mut inner = Sha256::new();
+        inner.update(&k.map(|b| b ^ 0x36));
+        inner.update(msg);
+        let mut outer = Sha256::new();
+        outer.update(&k.map(|b| b ^ 0x5c));
+        outer.update(&inner.finish());
+        outer.finish()
+    }
+
+    #[test]
+    fn hmac_pieces_of_a_thousand_bytes_and_more_in_several_splits() {
+        for key_len in [0, 5, 64, 65, 100] {
+            let key = pattern(key_len, 13, 2);
+            for len in [999, 1000, 1001, 1023, 1024, 1025, 2048, 2500, 5000] {
+                let msg = pattern(len, 7, 3);
+                let want = reference_hmac_sha256(&key, &msg);
+                assert_eq!(hmac_sha256(&key, &msg), want, "one shot, key {key_len}, message {len}");
+                // the cuts: none, in two, the first byte alone, the last byte alone, and pieces of 700
+                for cuts in [vec![], vec![len / 2], vec![1], vec![len - 1], (700..len).step_by(700).collect()] {
+                    let mut mac = HmacSha256::new(&key);
+                    let mut from = 0;
+                    for cut in cuts.iter().copied().chain([len]) {
+                        mac.update(&msg[from..cut]);
+                        from = cut;
+                    }
+                    assert_eq!(mac.finish(), want, "key {key_len}, message {len}, cuts {cuts:?}");
+                }
+                // a copy taken in the middle goes on with the rest and gives the same tag
+                let mut first = HmacSha256::new(&key);
+                first.update(&msg[..len / 3]);
+                let mut second = first.clone();
+                first.update(&msg[len / 3..]);
+                second.update(&msg[len / 3..]);
+                assert_eq!(first.finish(), want, "key {key_len}, message {len}, first of a copy");
+                assert_eq!(second.finish(), want, "key {key_len}, message {len}, second of a copy");
+            }
+        }
+    }
+
     #[test]
     fn a_copy_of_a_mac_goes_on_alone() {
         // HKDF keeps one keyed MAC and clones it for each block.
