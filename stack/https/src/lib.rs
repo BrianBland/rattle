@@ -88,6 +88,8 @@ pub const MAX_CHAIN: usize = (1 << 16) - 1;
 const FAREWELL: Duration = Duration::from_secs(1);
 /// How much is read from the socket at once: a record and a bit.
 const READ_SIZE: usize = 16 * 1024 + 512;
+/// How long one read of the handshake waits on Windows (see `handshake_read`).
+const HANDSHAKE_TICK: Duration = Duration::from_millis(100);
 
 /// Why a certificate and a key could not be made into a [`Tls`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,6 +241,23 @@ pub struct TlsStream {
 /// One `write` of the socket.
 fn to_socket(mut socket: &TcpStream, bytes: &[u8]) -> io::Result<usize> {
     socket.write(bytes)
+}
+
+/// One read of the handshake; the socket's timeout is the time that the handshake has left.
+///
+/// Windows does not end a `recv` that waits when another thread shuts the socket down, which is how `Stopper::stop`
+/// cuts a handshake: a silent client kept a stop waiting until its deadline. There (`in_ticks`) a read waits
+/// `HANDSHAKE_TICK` at most and is then `Interrupted`, so the caller makes it again, with the time that is left then,
+/// and the next one on a socket that was cut fails.
+fn handshake_read(in_ticks: bool, mut socket: &TcpStream, buf: &mut [u8]) -> io::Result<usize> {
+    if !in_ticks || socket.read_timeout()?.is_none_or(|left| left <= HANDSHAKE_TICK) {
+        return socket.read(buf);
+    }
+    socket.set_read_timeout(Some(HANDSHAKE_TICK))?;
+    match socket.read(buf) {
+        Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => Err(ErrorKind::Interrupted.into()),
+        read => read,
+    }
 }
 
 /// The time left until `deadline`, or `TimedOut`.
@@ -404,7 +423,7 @@ impl TlsStream {
             } else if self.eof {
                 return Err(io::Error::new(ErrorKind::UnexpectedEof, "tls: the client left during the handshake"));
             } else {
-                self.fill(Some(deadline))?;
+                self.fill_with(Some(deadline), |socket, buf| handshake_read(cfg!(windows), socket, buf))?;
             }
         }
     }

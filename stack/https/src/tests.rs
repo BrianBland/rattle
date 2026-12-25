@@ -411,6 +411,32 @@ fn with_max_handshakes_stalled_the_next_client_is_closed_at_once_and_served_when
     running.stop();
 }
 
+#[test]
+fn a_stop_does_not_wait_for_the_handshake_of_a_silent_client() {
+    let Some(pki) = pki() else { return };
+    let running = up(&pki);
+    let mut client = stalled(running.address);
+    // (the server's read has to be waiting when the stop comes, and nothing says when it is)
+    std::thread::sleep(Duration::from_millis(500));
+    let begun = Instant::now();
+    let report = running.stop();
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+    assert_eq!(report, Report { cut_off: 0, woken: true });
+    assert_eq!(until_closed(&mut client), b"");
+}
+
+#[test]
+fn a_read_of_the_handshake_in_ticks_is_interrupted_long_before_the_time_that_is_left() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (socket, _) = listener.accept().unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let begun = Instant::now();
+    let error = handshake_read(true, &socket, &mut [0; 16]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Interrupted);
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+}
+
 fn check_interrupted_handshake_read(tls: &Tls) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
