@@ -9376,6 +9376,15 @@ CONTROLS = [
     ("tls", "tls/src/stream.rs",
      "Status::Connected { .. } | Status::Failed(_)) {", "Status::Connected { .. }) {",
      "a_drop_right_after_the_data_still_sends_the_alert_of_the_failure_behind_it"),
+    ("tls", "tls/src/stream.rs",
+     "self.stalled = self.timeout_ends_writing && e.kind() == io::ErrorKind::TimedOut;", "self.stalled = false;",
+     "nothing_is_sent_again_after_a_timeout_that_ends_the_writing"),
+    ("https", "https/src/lib.rs",
+     "self.stalled = self.timeout_ends_writing && e.kind() == ErrorKind::TimedOut;", "self.stalled = false;",
+     "nothing_is_sent_again_after_a_timeout_that_ends_the_writing"),
+    ("ws", "ws/src/blocking.rs",
+     "self.broken = written.is_err();", "self.broken = false;",
+     "blocking::nothing_is_written_after_a_write_that_failed"),
 ]
 
 
