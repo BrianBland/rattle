@@ -1768,6 +1768,12 @@ CONTROLS = [
      'p != "." && ', "",
      "a_data_directory_that_is_not_a_plain_absolute_path_is_refused"),
     # aws deploy controls end
+    ("deploy", 'deploy/src/schedule.rs',
+     '.split([\'/\', \'?\', \'#\'])', '.split([\'?\', \'#\'])',
+     'a_cloud_scheduler_job_can_call_a_private_service'),
+    ("deploy", 'deploy/src/schedule.rs',
+     '&& domain.ends_with(".gserviceaccount.com")', '&& domain.contains(".gserviceaccount.com")',
+     'a_cloud_scheduler_job_can_call_a_private_service'),
     ("deploy", 'deploy/src/cloud_run.rs',
      'location: \\"{region}\\"', 'location: {region}',
      ('yaml_values_stay_strings_whatever_they_look_like', 'cloud_run_is_given_no_region_that_google_does_not_have')),
