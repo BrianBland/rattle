@@ -92,13 +92,33 @@ fn router(calls: Arc<AtomicUsize>) -> Router<Handler> {
 /// at most 50,000 reads: a million took longer than the server's own
 /// `TIMEOUT` on a busy machine, and the test failed with `TimedOut`.
 fn exchange(router: &Router<Handler>, request: &[u8]) -> String {
+    let (answer, cut) = exchanged(router, request);
+    assert!(!cut, "an answer was cut: {answer}");
+    answer
+}
+
+/// `exchange` for a request whose last answer stops short, which `handle` says with an `Err`.
+fn exchange_cut(router: &Router<Handler>, request: &[u8]) -> String {
+    let (answer, cut) = exchanged(router, request);
+    assert!(cut, "no answer was cut: {answer}");
+    answer
+}
+
+/// What `handle` wrote for `request`, and whether it said that an answer stopped short.
+fn exchanged(router: &Router<Handler>, request: &[u8]) -> (String, bool) {
     let small = request.len().div_ceil(50_000).max(1);
-    let answers: Vec<String> = [small, usize::MAX]
+    let answers: Vec<(String, bool)> = [small, usize::MAX]
         .into_iter()
         .map(|step| {
             let mut pipe = Pipe { step, input: Cursor::new(request.to_vec()), output: Vec::new() };
-            handle(&mut pipe, router).unwrap();
-            String::from_utf8(pipe.output).unwrap()
+            let cut = match handle(&mut pipe, router) {
+                Ok(()) => false,
+                Err(e) => {
+                    assert_eq!(e.to_string(), "the answer stopped short");
+                    true
+                }
+            };
+            (String::from_utf8(pipe.output).unwrap(), cut)
         })
         .collect();
     assert_eq!(answers[0], answers[1], "{}", String::from_utf8_lossy(request));
@@ -840,7 +860,7 @@ fn a_streamed_response_is_chunked_for_http_1_1_and_until_close_for_http_1_0() {
     let out = exchange(&router, b"GET /pieces HTTP/1.0\r\n\r\nGET /pieces HTTP/1.1\r\nHost: a\r\n\r\n");
     assert_eq!(out, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabcde");
     // Cut short there, nothing tells the client but the missing end of the body.
-    let out = exchange(&router, b"GET /cut HTTP/1.0\r\n\r\n");
+    let out = exchange_cut(&router, b"GET /cut HTTP/1.0\r\n\r\n");
     assert_eq!(out, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nab");
 }
 
@@ -876,7 +896,7 @@ fn a_streamed_response_reads_nothing_for_head_204_205_and_304() {
 fn a_streamed_body_that_fails_is_cut_with_no_end_and_the_connection_closes() {
     let router = streams(Arc::new(AtomicUsize::new(0)));
     for path in ["/cut", "/boom"] {
-        let out = exchange(&router, format!("GET {path} HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes());
+        let out = exchange_cut(&router, format!("GET {path} HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes());
         let body = &out[out.find("\r\n\r\n").unwrap() + 4..];
         // What was sent stays, the last chunk never comes, and nothing else is answered.
         assert_eq!((answers(&out), body), (1, "2\r\nab\r\n"), "{path}: {out}");
@@ -1320,10 +1340,10 @@ fn a_sized_stream_is_written_as_it_is_and_cut_when_its_pieces_miss_the_length() 
     let out = exchange(&router, b"GET /five HTTP/1.0\r\n\r\n");
     assert_eq!(out, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\nabcde");
     // Too short: the pieces end at 5 of 6, nothing more is answered, so the client sees the cut.
-    let out = exchange(&router, b"GET /short HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
+    let out = exchange_cut(&router, b"GET /short HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
     assert_eq!((answers(&out), out.ends_with("\r\n\r\nabcde")), (1, true), "{out}");
     // Too long: what would pass 4 is not written.
-    let out = exchange(&router, b"GET /long HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
+    let out = exchange_cut(&router, b"GET /long HTTP/1.1\r\nHost: a\r\n\r\nGET /hi HTTP/1.1\r\nHost: a\r\n\r\n");
     assert_eq!((answers(&out), out.ends_with("Content-Length: 4\r\n\r\nab")), (1, true), "{out}");
 }
 
@@ -1524,3 +1544,20 @@ mod asynch;
 mod drain;
 mod switch;
 mod transport;
+
+#[test]
+fn handle_says_when_an_answer_stopped_short() {
+    fn pieces(parts: &'static [Option<&'static str>]) -> impl Iterator<Item = std::io::Result<Vec<u8>>> + Send + 'static {
+        parts.iter().map(|part| part.map(|p| p.as_bytes().to_vec()).ok_or_else(|| std::io::Error::other("it failed")))
+    }
+    let routes = Router::new()
+        .route("GET", "/whole", Box::new(|_: &Call| Response::streaming(200, pieces(&[Some("one")]))) as Handler)
+        .route("GET", "/none", Box::new(|_: &Call| Response::streaming(200, pieces(&[None]))) as Handler)
+        .route("GET", "/half", Box::new(|_: &Call| Response::streaming(200, pieces(&[Some("one"), None]))) as Handler)
+        .route("GET", "/short", Box::new(|_: &Call| Response::streaming_sized(200, 9, pieces(&[Some("one")]))) as Handler);
+    for (path, version, whole) in [("/whole", "1.0", true), ("/none", "1.0", true), ("/half", "1.0", false), ("/half", "1.1", false), ("/short", "1.1", false)] {
+        let request = format!("GET {path} HTTP/{version}\r\nHost: a\r\nConnection: close\r\n\r\n");
+        let mut pipe = Pipe { step: usize::MAX, input: Cursor::new(request.into_bytes()), output: Vec::new() };
+        assert_eq!(handle(&mut pipe, &routes).is_ok(), whole, "{path} HTTP/{version}");
+    }
+}

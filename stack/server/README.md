@@ -13,7 +13,7 @@ let router = Router::new().route("GET", "/hello/:name", Box::new(|call: &Call| m
 serve(std::net::TcpListener::bind("127.0.0.1:8080")?, router)?;
 ```
 
-A handler gets a `Call`: the parsed `request`, the route's decoded `params`, the whole `body`, and `peer`, the client's address (`None` through `handle` on a stream that is not a socket). Behind a proxy `peer` is the proxy; read the client from a header the proxy sets only when you trust it.
+A handler gets a `Call`: the parsed `request`, the route's decoded `params`, the whole `body`, and `peer`, the client's address (`None` through `handle` on a stream that is not a socket). `handle` returns `Err` when an answer stopped short, so that its caller does not end the stream as it ends one with a whole answer. Behind a proxy `peer` is the proxy; read the client from a header the proxy sets only when you trust it.
 
 **A handler must return an error, not panic.** Where this page says what happens when a handler or a streamed piece panics, it holds for a program built with `rustc` only. Rattle does not unwind: [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts), so one request whose handler panics ends the whole server. Answer with a status such as 500 instead, let a streamed piece return its error, and use no `unwrap`, `expect`, `assert!` or indexing on what a request sent. How a server should outlive a panic under Rattle is not decided.
 

@@ -960,11 +960,18 @@ fn put(stream: &mut impl Write, life: &Life, mut bytes: &[u8]) -> io::Result<()>
 }
 
 /// Answers the requests on `stream`, one after the other, until one of them
-/// closes the connection or the client stops.
+/// closes the connection or the client stops. `Err` also when an answer stopped
+/// short (its body failed, or was not as long as it said): the caller has the
+/// stream, and must not end it as it ends one whose answer is whole (with TLS:
+/// no `close_notify`), since an HTTP/1.0 client has only the end to go by.
 pub fn handle(stream: &mut (impl Read + Write), router: &Router<Handler>) -> io::Result<()> {
     let never = AtomicBool::new(false);
     let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: TIMEOUT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
-    run(stream, router, &life).map(drop)
+    match run(stream, router, &life)? {
+        End::Cut => Err(io::Error::other("the answer stopped short")),
+        // (`Switch` is not reached: there is no socket to switch)
+        End::Quiet | End::Answered | End::Switch(..) => Ok(()),
+    }
 }
 
 /// How a connection ended without an error.
