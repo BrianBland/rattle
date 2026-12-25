@@ -1501,3 +1501,4 @@ files:
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Say that the AVX-512 processor has IFMA too"}
   - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "The note on an AVX-512 verdict says that it needs IFMA too"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The help on `--processor` says that the AVX-512 processor has IFMA too"}
+  - {"path": "rattle/compiler/backend/refinement/linux/tests/lemmas/Avx512.antt", "change": "edited", "why": "The processor with AVX-512 in this test reports IFMA too"}
