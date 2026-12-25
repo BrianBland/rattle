@@ -30,7 +30,9 @@ fn project(tag: &str, test: &str) -> PathBuf {
         ("src/Test.antt", test),
     ];
     for (name, text) in files {
-        common::write(dir.join(name), text).expect("written");
+        let file = dir.join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("made");
+        common::write(file, text).expect("written");
     }
     dir
 }
