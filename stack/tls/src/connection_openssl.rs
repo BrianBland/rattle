@@ -196,13 +196,28 @@ fn live(groups: &str, retry: bool) {
     let started = Instant::now();
     let mut transcript = Vec::new();
     // A line goes in, the echo of it comes out. `k` asks OpenSSL for a KeyUpdate that wants no answer, `K` for one
-    // that wants one; each is a line of its own, and the next line goes in after a moment, under the new keys.
+    // that wants one; each is a line of its own, and the next line goes in once OpenSSL says that it has sent the
+    // update, under the new keys. Not after a fixed time: `s_client` takes all that waits in its input as one, so a
+    // command and the line after it that wait there together are one command, and the line is lost (on Windows,
+    // where it looks at its input once a second, 300 ms were not enough).
     let mut all_echoed = true;
     for (command, line) in [(None, "hello rattle"), (Some("k"), "second line"), (Some("K"), "third line")] {
         if let Some(command) = command {
             stdin.write_all(format!("{command}\n").as_bytes()).unwrap();
             stdin.flush().unwrap();
-            thread::sleep(Duration::from_millis(300));
+            while started.elapsed() < LIMIT {
+                match heard.recv_timeout(Duration::from_millis(200)) {
+                    Ok(heard_line) => {
+                        let sent = heard_line.starts_with(">>>") && heard_line.contains("KeyUpdate");
+                        transcript.push(heard_line);
+                        if sent {
+                            break;
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
         }
         stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
         stdin.flush().unwrap();

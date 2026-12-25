@@ -684,7 +684,46 @@ fn a_read_ends_with_zero_only_after_close_notify_and_a_connection_that_just_goes
     drop(stdin);
     let (data, end) = thread.join().unwrap();
     assert_eq!(data, b"hello\n");
+    // (Windows resets the connections of a process that is killed, where other systems end them in order)
+    let gone = if cfg!(windows) { ErrorKind::ConnectionReset } else { ErrorKind::UnexpectedEof };
+    assert_eq!(end.unwrap_err().kind(), gone);
+    // and so the end in order with no `close_notify` is made here too, by a relay that ends its side of the
+    // connection to the server while the client is still there
+    let (port, heard, thread) = reader(&pki);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let through = listener.local_addr().unwrap().port();
+    let (upstream_tx, upstream) = mpsc::channel();
+    let relayed = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut server = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        upstream_tx.send(server.try_clone().unwrap()).unwrap();
+        let (mut from_server, mut to_client) = (server.try_clone().unwrap(), client.try_clone().unwrap());
+        let back = std::thread::spawn(move || {
+            let _ = io::copy(&mut from_server, &mut to_client);
+        });
+        let _ = io::copy(&mut client, &mut server);
+        let _ = back.join();
+    });
+    let mut client = Command::new("openssl")
+        .args(["s_client", "-quiet", "-ign_eof", "-connect", &format!("127.0.0.1:{through}"), "-CAfile"])
+        .arg(&pki.ca)
+        .args(["-servername", "localhost"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = client.stdin.take().unwrap();
+    stdin.write_all(b"hello\n").unwrap();
+    heard.recv_timeout(LIMIT).unwrap();
+    upstream.recv_timeout(LIMIT).unwrap().shutdown(std::net::Shutdown::Write).unwrap();
+    let (data, end) = thread.join().unwrap();
+    assert_eq!(data, b"hello\n");
     assert_eq!(end.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    client.kill().unwrap();
+    let _ = client.wait();
+    drop(stdin);
+    let _ = relayed.join();
 }
 
 #[test]
@@ -1085,9 +1124,9 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// A relay that holds what the client sends under the keys until it has `enough` bytes, and then passes them in one
-/// write: the server gives its last answer with most of them unread. The thread returns how that write went, and how
-/// the server's side ended.
-fn relay_flooding(target: SocketAddr, enough: usize) -> (SocketAddr, JoinHandle<(io::Result<()>, io::Result<()>)>) {
+/// write: the server gives its last answer with most of them unread. `junk` more bytes, shaped as records, go in the
+/// same write (none but on Windows). The thread returns how that write went, and how the server's side ended.
+fn relay_flooding(target: SocketAddr, enough: usize, junk: usize) -> (SocketAddr, JoinHandle<(io::Result<()>, io::Result<()>)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let thread = std::thread::spawn(move || {
@@ -1122,6 +1161,10 @@ fn relay_flooding(target: SocketAddr, enough: usize) -> (SocketAddr, JoinHandle<
                 held.extend(record);
             }
         }
+        for _ in 0..junk.div_ceil(5 + 16_000) {
+            held.extend([23, 3, 3, 0x3e, 0x80]);
+            held.extend([b'x'; 16_000]);
+        }
         let sent = server.write_all(&held);
         // (what the client still sends is read here, so that its own end is no reset either)
         let _ = io::copy(&mut client, &mut io::sink());
@@ -1136,9 +1179,13 @@ fn the_last_answer_over_tls_arrives_whole_with_its_close_notify_while_the_client
     let running = up(&pki);
     // An error (no `Host`) and more behind it than the socket holds; and the same bytes where HTTP/2 was agreed on,
     // which are no preface, so that the server gives the connection up.
-    let input = [b"GET /hi HTTP/1.1\r\n\r\n".as_slice(), &vec![b'x'; 1024 * 1024]].concat();
+    // On Windows `s_client` cannot send that much in time: it looks at its input once a second while it has nothing
+    // to read (`has_stdin_waiting`, see `connection_openssl`), so 1 MiB takes a minute. It sends one read's worth
+    // there, and the relay puts the rest behind it, as bytes that the server has no reason to open.
+    let (more, junk) = if cfg!(windows) { (4 * 1024, 1024 * 1024) } else { (1024 * 1024, 0) };
+    let input = [b"GET /hi HTTP/1.1\r\n\r\n".as_slice(), &vec![b'x'; more]].concat();
     for (alpn, answer) in [("http/1.1", "HTTP/1.1 400 "), ("h2", "ALPN protocol: h2")] {
-        let (relay, relayed) = relay_flooding(running.address, input.len());
+        let (relay, relayed) = relay_flooding(running.address, input.len(), junk);
         let (_, out) = s_client(&pki, relay.port(), &["-alpn", alpn], &input);
         let (sent, end) = relayed.join().unwrap();
         assert!(sent.is_ok() && end.is_ok(), "{alpn}: the server reset the connection: {sent:?}, {end:?}");

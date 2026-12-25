@@ -6,6 +6,11 @@
 //! The key and the certificate are made by `openssl` for each run and are thrown away with it. Where `openssl`
 //! is not installed the test prints why and passes: a skip, not a check. RSA certificates are not tried: `crypto`
 //! has no RSA yet, so the verifier here is for P-256 only.
+//!
+//! On Windows `s_server` runs with `-rev` (it sends each line back reversed, and does not read its standard input).
+//! Its other mode cannot be driven through a pipe there: OpenSSL says that input is waiting whenever standard input
+//! is not a console (`has_stdin_waiting`), and reads it before it looks at the socket, so a silent pipe stops even
+//! the handshake. The server's own `KeyUpdate` (the command `K`) is for that reason not asked for on Windows.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -87,6 +92,19 @@ fn line(server: &Server, wanted: &str) {
         }
     }
     panic!("the server did not print {wanted:?}");
+}
+
+/// The server has read the line `text`: it prints it, or on Windows (`-rev`) sends it back reversed.
+fn arrived(server: &Server, stream: &mut TcpStream, conn: &mut ClientConnection, text: &str) {
+    if !cfg!(windows) {
+        return line(server, text);
+    }
+    let wanted = format!("{}\n", text.chars().rev().collect::<String>());
+    let mut got = Vec::new();
+    pump(stream, conn, |c| {
+        got.extend(c.read(1 << 16));
+        got.ends_with(wanted.as_bytes())
+    });
 }
 
 /// The port `s_server` bound, from the `ACCEPT 127.0.0.1:PORT` line it prints once it listens.
@@ -186,6 +204,7 @@ fn live(ask_for_retry: bool, groups: Option<&str>) {
         .args(["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256", "-alpn", "h2,http/1.1"])
         .args(["-cert", cert_arg, "-certform", "DER", "-key", key_arg, "-keyform", "DER"])
         .args(groups.map(|g| ["-groups", g]).iter().flatten())
+        .args(cfg!(windows).then_some("-rev"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -228,10 +247,16 @@ fn live(ask_for_retry: bool, groups: Option<&str>) {
     for text in ["hello server", "second line", "third line", "fourth line"] {
         conn.write(format!("{text}\n").as_bytes()).unwrap();
         pump(&mut stream, &mut conn, |_| true);
-        line(&server, text);
+        arrived(&server, &mut stream, &mut conn, text);
     }
     // A line from the server, then one under the keys that its KeyUpdate (`K` asks for an answer) made.
-    for (command, text) in [(None, "hello client"), (Some("K"), "after the update")] {
+    let from_server: &[_] = if cfg!(windows) {
+        println!("not checked on Windows: a line and a KeyUpdate of the server's own (`s_server -rev`, see the module doc)");
+        &[]
+    } else {
+        &[(None, "hello client"), (Some("K"), "after the update")]
+    };
+    for &(command, text) in from_server {
         if let Some(command) = command {
             stdin.write_all(format!("{command}\n").as_bytes()).unwrap();
             stdin.flush().unwrap();
@@ -248,7 +273,7 @@ fn live(ask_for_retry: bool, groups: Option<&str>) {
     // Our answer to that update worked: the server reads a line under the keys that came after it.
     conn.write(b"last line\n").unwrap();
     pump(&mut stream, &mut conn, |_| true);
-    line(&server, "last line");
+    arrived(&server, &mut stream, &mut conn, "last line");
     conn.close();
     pump(&mut stream, &mut conn, |_| true);
     assert_eq!(conn.status(), Status::Closing);
