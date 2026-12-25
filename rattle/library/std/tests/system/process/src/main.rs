@@ -36,7 +36,8 @@ fn child_descriptors() -> String {
     }
     let script = "i=0; while [ $i -lt 64 ]; do [ -e /dev/fd/$i ] && printf '%s ' $i; i=$((i+1)); done";
     let found = text(&sh(script).output().unwrap().stdout);
-    if found == "0 1 2 " { String::from("0 1 2 3 ") } else { found }
+    // Said in words, so that a 3 that reached the child can't pass for the one of `ls`.
+    if found == "0 1 2 " { String::from("0 1 2 3 ") } else { format!("the child has {found}") }
 }
 
 /// The signals that the child has blocked, and whether it ignores `SIGPIPE`. A Mac tells neither, so there the child
