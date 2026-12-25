@@ -9348,6 +9348,18 @@ CONTROLS = [
     ("client", "client/src/cookie.rs",
      "    crate::url::is_host_name(s)\n", "    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b\"-._\".contains(&b))\n",
      "cookie::a_domain_attribute_that_ends_in_a_number_is_refused_unless_it_is_an_address_that_is_refused_too"),
+    ("https", "https/src/lib.rs",
+     "let result = self.send_with(until, write);", "let result = self.send_with(until.filter(|_| false), write);",
+     "a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout"),
+    ("https", "https/src/lib.rs",
+     "match self.send_within(write) {", "match self.send_with(None, write) {",
+     "a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout"),
+    ("https", "https/src/lib.rs",
+     "io::Result<usize>) -> io::Result<()> {\n        self.send_within(write)\n    }", "io::Result<usize>) -> io::Result<()> {\n        self.send_with(None, write)\n    }",
+     "a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout"),
+    ("https", "https/src/lib.rs",
+     "let until = timeout.and_then(|wait| Instant::now().checked_add(wait));", "let until = timeout.and_then(|wait| Instant::now().checked_add(wait / 8));",
+     "a_slow_client_that_takes_each_piece_in_time_is_not_cut_however_long_the_stream"),
 ]
 
 
