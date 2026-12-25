@@ -1,13 +1,13 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Against a server in this file that answers from a script. Nothing here has spoken to the real service.
+//! Cloud Storage and the tokens, against a server in this file that answers from a script.
 
 use crate::checksum::{crc32c, encoded};
-use crate::service_account::Account;
-use crate::{Bucket, Error, Info, Token, Tokens};
+use crate::storage::{delete, get, head, put, put_if, Info};
+use crate::token::{Token, Tokens};
+use crate::{Error, Google};
 use client::Options;
-use session::base64url::decode;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,8 +48,9 @@ impl Fake {
         Fake { address, thread }
     }
 
-    fn bucket(&self, tokens: Tokens) -> Bucket {
-        Bucket::at(&self.address, "my-bucket", Arc::new(tokens), Options { max_body: 1000, ..Options::default() }).unwrap()
+    fn google(&self, tokens: Tokens) -> Google {
+        let port = self.address.rsplit_once(':').unwrap().1.parse().unwrap();
+        google(tokens).loopback(port)
     }
 
     fn requests(self) -> Vec<String> {
@@ -70,6 +71,16 @@ fn refusal(status: u16, reason: &str) -> String {
     answer(status, "", &format!(r#"{{"error":{{"errors":[{{"domain":"global","reason":"{reason}","message":"No."}}],"code":{status},"message":"No."}}}}"#))
 }
 
+fn google(tokens: Tokens) -> Google {
+    Google::with_tokens("demo-project", Arc::new(tokens), Options { max_body: 1000, ..Options::default() }).unwrap()
+}
+
+const B: &str = "my-bucket";
+
+fn refused(status: u16, code: &str) -> Error {
+    Error::Service { status, code: code.into() }
+}
+
 const HELLO: &str = r#"{"kind":"storage#object","name":"a","size":"5","generation":"1712345678901234567","contentType":"text/plain","crc32c":"mnG7TA=="}"#;
 
 fn hello() -> Info {
@@ -79,18 +90,6 @@ fn hello() -> Info {
 /// `SECRET`, for an hour.
 fn tokens() -> Tokens {
     Tokens::new(|| Ok((Token::new(SECRET)?, Duration::from_secs(3600))))
-}
-
-/// A key that the tests of `tls` have too.
-mod keys;
-
-/// The key file of an account whose token endpoint is this one.
-fn key_file(endpoint: &str) -> String {
-    let key = keys::RSA_PKCS8.replace('\n', "\\n");
-    format!(
-        r#"{{"type":"service_account","project_id":"p","private_key_id":"key-1","private_key":"{key}",
-        "client_email":"me@p.example","client_id":"1","token_uri":"{endpoint}","universe_domain":"example.org"}}"#
-    )
 }
 
 /// `token-1`, `token-2` and so on, and how many were given out.
@@ -110,12 +109,12 @@ fn an_object_is_put_read_looked_at_and_deleted() {
         answer(200, "", HELLO),
         "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".to_string(),
     ]);
-    let bucket = fake.bucket(tokens());
-    assert_eq!(bucket.put("a", b"hello", "text/plain"), Ok(hello()));
-    let object = bucket.get("a").unwrap();
+    let google = fake.google(tokens());
+    assert_eq!(put(&google, B, "a", b"hello", "text/plain"), Ok(hello()));
+    let object = get(&google, B, "a").unwrap().unwrap();
     assert_eq!((object.data.as_slice(), &*object.content_type, &*object.content_encoding, object.generation), (&b"hello"[..], "text/plain", "", Some(7)));
-    assert_eq!(bucket.head("a"), Ok(hello()));
-    assert_eq!(bucket.delete("a"), Ok(()));
+    assert_eq!(head(&google, B, "a"), Ok(Some(hello())));
+    assert_eq!(delete(&google, B, "a"), Ok(()));
 
     let requests = fake.requests();
     let lines: Vec<&str> = requests.iter().map(|r| r.lines().next().unwrap()).collect();
@@ -151,12 +150,12 @@ fn an_object_that_arrives_changed_is_an_error() {
     let one = format!("x-goog-hash: crc32c={right}\r\n");
     let two = format!("x-goog-hash: md5=XUFAKrxLKna5cZ2REBfFkg==\r\nx-goog-hash: crc32c={right}\r\n");
     let fake = Fake::new(vec![answer(200, &one, "hellO"), answer(200, &two, "hell"), answer(200, &two, "hello"), answer(200, "", "hello")]);
-    let bucket = fake.bucket(tokens());
-    assert_eq!(bucket.get("a"), Err(Error::Damaged));
-    assert_eq!(bucket.get("a"), Err(Error::Damaged));
-    assert_eq!(bucket.get("a").unwrap().data, b"hello");
+    let google = fake.google(tokens());
+    assert_eq!(get(&google, B, "a"), Err(Error::Damaged));
+    assert_eq!(get(&google, B, "a"), Err(Error::Damaged));
+    assert_eq!(get(&google, B, "a").unwrap().unwrap().data, b"hello");
     // An answer without a checksum has nothing to compare.
-    assert_eq!(bucket.get("a").unwrap().data, b"hello");
+    assert_eq!(get(&google, B, "a").unwrap().unwrap().data, b"hello");
 }
 
 #[test]
@@ -164,16 +163,16 @@ fn an_object_that_is_stored_shorter_than_sent_is_an_error() {
     // With the checksum of what was sent, so that the size alone tells.
     let shorter = HELLO.replace("mnG7TA==", &encoded(crc32c(b"hello!")));
     let fake = Fake::new(vec![answer(200, "", &shorter)]);
-    assert_eq!(fake.bucket(tokens()).put("a", b"hello!", ""), Err(Error::Damaged));
+    assert_eq!(put(&fake.google(tokens()), B, "a", b"hello!", ""), Err(Error::Damaged));
 }
 
 #[test]
 fn an_object_that_is_stored_with_another_checksum_is_an_error() {
     let fake = Fake::new(vec![answer(200, "", HELLO), answer(200, "", HELLO)]);
-    let bucket = fake.bucket(tokens());
+    let google = fake.google(tokens());
     // As long as what is stored, and not the same.
-    assert_eq!(bucket.put("a", b"jello", ""), Err(Error::Damaged));
-    assert_eq!(bucket.put_if("a", b"jello", "", 0), Err(Error::Damaged));
+    assert_eq!(put(&google, B, "a", b"jello", ""), Err(Error::Damaged));
+    assert_eq!(put_if(&google, B, "a", b"jello", "", 0), Err(Error::Damaged));
 }
 
 #[test]
@@ -181,19 +180,19 @@ fn an_upload_whose_answer_has_no_checksum_is_an_error() {
     let without = HELLO.replace(r#","crc32c":"mnG7TA==""#, "");
     let number = HELLO.replace(r#""mnG7TA==""#, "5");
     let fake = Fake::new(vec![answer(200, "", &without), answer(200, "", &number), answer(200, "", &without)]);
-    let bucket = fake.bucket(tokens());
-    assert_eq!(bucket.put("a", b"hello", ""), Err(Error::Damaged));
-    assert_eq!(bucket.put("a", b"hello", ""), Err(Error::Damaged));
+    let google = fake.google(tokens());
+    assert_eq!(put(&google, B, "a", b"hello", ""), Err(Error::Damaged));
+    assert_eq!(put(&google, B, "a", b"hello", ""), Err(Error::Damaged));
     // Looking at an object sends no data, so there is nothing to compare.
-    assert_eq!(bucket.head("a"), Ok(hello()));
+    assert_eq!(head(&google, B, "a"), Ok(Some(hello())));
 }
 
 #[test]
 fn a_write_can_ask_for_a_generation() {
     let fake = Fake::new(vec![answer(200, "", HELLO), refusal(412, "conditionNotMet")]);
-    let bucket = fake.bucket(tokens());
-    assert_eq!(bucket.put_if("a", b"hello", "text/plain", 0), Ok(hello()));
-    assert_eq!(bucket.put_if("a", b"hello", "text/plain", hello().generation), Err(Error::Changed));
+    let google = fake.google(tokens());
+    assert_eq!(put_if(&google, B, "a", b"hello", "text/plain", 0), Ok(hello()));
+    assert_eq!(put_if(&google, B, "a", b"hello", "text/plain", hello().generation), Err(Error::Changed));
     let requests = fake.requests();
     assert!(requests[0].starts_with("POST /upload/storage/v1/b/my-bucket/o?uploadType=media&name=a&ifGenerationMatch=0 "));
     assert!(requests[1].contains("&name=a&ifGenerationMatch=1712345678901234567 "));
@@ -203,10 +202,10 @@ fn a_write_can_ask_for_a_generation() {
 fn a_name_stays_one_name() {
     let names = ["a/../../b/other/o/x", "a?alt=json&x", "50% ü#", "..."];
     let fake = Fake::new(names.iter().flat_map(|_| [answer(200, "", HELLO), answer(200, "", HELLO)]).collect());
-    let bucket = fake.bucket(tokens());
+    let google = fake.google(tokens());
     for name in names {
-        bucket.head(name).unwrap();
-        bucket.put(name, b"hello", "").unwrap();
+        head(&google, B, name).unwrap().unwrap();
+        put(&google, B, name, b"hello", "").unwrap();
     }
     let requests = fake.requests();
     for (i, name) in ["a%2F..%2F..%2Fb%2Fother%2Fo%2Fx", "a%3Falt%3Djson%26x", "50%25%20%C3%BC%23", "..."].iter().enumerate() {
@@ -215,25 +214,21 @@ fn a_name_stays_one_name() {
     }
     // These never reach the service. The fake one would not answer.
     for bad in ["", ".", "..", "a\rb", "a\nb", &"x".repeat(1025)] {
-        assert!(matches!(bucket.head(bad), Err(Error::BadName(_))), "{bad:?}");
-        assert!(matches!(bucket.put(bad, b"", ""), Err(Error::BadName(_))), "{bad:?}");
-        assert!(matches!(bucket.delete(bad), Err(Error::BadName(_))), "{bad:?}");
+        assert!(matches!(head(&google, B, bad), Err(Error::BadInput(_))), "{bad:?}");
+        assert!(matches!(put(&google, B, bad, b"", ""), Err(Error::BadInput(_))), "{bad:?}");
+        assert!(matches!(delete(&google, B, bad), Err(Error::BadInput(_))), "{bad:?}");
     }
 }
 
 #[test]
-fn a_token_goes_to_this_machine_or_over_tls() {
-    let at = |address: &str, name: &str| Bucket::at(address, name, Arc::new(tokens()), Options::default()).map(|_| ());
-    for good in ["https://storage.googleapis.com", "https://10.0.0.1/", "http://127.0.0.1:9000", "http://[::1]:9000", "http://localhost:9000/"] {
-        assert_eq!(at(good, "my-bucket"), Ok(()), "{good}");
-    }
-    for bad in ["http://storage.googleapis.com", "http://10.0.0.1", "http://localhost.example", "https://example.org/x", "ftp://localhost", ""] {
-        assert!(matches!(at(bad, "my-bucket"), Err(Error::BadName(_))), "{bad}");
-    }
+fn a_name_that_is_not_a_bucket_is_refused() {
+    // Without a loopback or roots, anything that is sent answers `Error::Client`.
+    let google = google(tokens());
     for bad in ["", "ab", "a/b", "My-Bucket", "..", "bucket-", ".bucket", "a?b", &"x".repeat(223)] {
-        assert!(matches!(at("https://storage.googleapis.com", bad), Err(Error::BadName(_))), "{bad}");
+        assert!(matches!(head(&google, bad, "a"), Err(Error::BadInput(_))), "{bad}");
+        assert!(matches!(put(&google, bad, "a", b"", ""), Err(Error::BadInput(_))), "{bad}");
     }
-    at("https://storage.googleapis.com", "a_bucket.example.org").unwrap();
+    assert!(matches!(head(&google, "a_bucket.example.org", "a"), Err(Error::Client(_))));
 }
 
 #[test]
@@ -265,11 +260,11 @@ fn many_threads_fetch_one_token() {
 fn a_refused_token_is_replaced_once() {
     let fake = Fake::new(vec![refusal(401, "authError"), answer(200, "", HELLO), answer(200, "", HELLO), refusal(401, "authError"), refusal(401, "authError")]);
     let (tokens, count) = counted(3600);
-    let bucket = fake.bucket(tokens);
+    let google = fake.google(tokens);
     // The whole request goes out again, with its data.
-    assert_eq!(bucket.put("a", b"hello", "text/plain"), Ok(hello()));
-    assert_eq!(bucket.head("a"), Ok(hello()));
-    assert_eq!(bucket.head("a"), Err(Error::TokenRefused));
+    assert_eq!(put(&google, B, "a", b"hello", "text/plain"), Ok(hello()));
+    assert_eq!(head(&google, B, "a"), Ok(Some(hello())));
+    assert_eq!(head(&google, B, "a"), Err(refused(401, "authError")));
     assert_eq!(count.load(Ordering::SeqCst), 3);
     let requests = fake.requests();
     let used: Vec<String> = requests.iter().map(|r| field(r, "authorization").unwrap()).collect();
@@ -291,31 +286,47 @@ fn a_late_refusal_does_not_forget_the_new_token() {
 fn a_refusal_says_what_it_was() {
     let long = "x".repeat(65);
     let cases = [
-        (refusal(403, "forbidden"), Error::Forbidden),
-        (refusal(404, "notFound"), Error::NotFound),
-        (refusal(429, "rateLimitExceeded"), Error::Service(429, "rateLimitExceeded".into())),
-        (answer(502, "", "<html>"), Error::Service(502, String::new())),
-        (refusal(500, "a b"), Error::Service(500, String::new())),
-        (refusal(500, &long), Error::Service(500, String::new())),
-        (answer(302, "Location: http://example.org/\r\n", ""), Error::Service(302, String::new())),
-        (answer(200, "", "{}"), Error::Unreadable),
-        (answer(200, "", &HELLO.replace("\"5\"", "\"-5\"")), Error::Unreadable),
+        (refusal(403, "forbidden"), refused(403, "forbidden")),
+        (refusal(429, "rateLimitExceeded"), refused(429, "rateLimitExceeded")),
+        (answer(502, "", "<html>"), refused(502, "")),
+        (refusal(500, "a b"), refused(500, "")),
+        (refusal(500, &long), refused(500, "")),
+        (answer(302, "Location: http://example.org/\r\n", ""), refused(302, "")),
+        (answer(200, "", "{}"), Error::Answer("not an object")),
+        (answer(200, "", &HELLO.replace("\"5\"", "\"-5\"")), Error::Answer("not an object")),
     ];
     let (answers, errors): (Vec<_>, Vec<_>) = cases.into_iter().unzip();
     let fake = Fake::new(answers);
-    let bucket = fake.bucket(tokens());
+    let google = fake.google(tokens());
     for error in errors {
-        assert_eq!(bucket.head("a"), Err(error));
+        assert_eq!(head(&google, B, "a"), Err(error));
     }
+}
+
+#[test]
+fn what_is_not_there_is_none() {
+    let fake = Fake::new(vec![refusal(404, "notFound"), refusal(404, "notFound"), refusal(404, "notFound")]);
+    let google = fake.google(tokens());
+    assert_eq!(get(&google, B, "a"), Ok(None));
+    assert_eq!(head(&google, B, "a"), Ok(None));
+    assert_eq!(delete(&google, B, "a"), Err(refused(404, "notFound")));
+}
+
+#[test]
+fn a_fixed_token_that_is_refused_goes_out_once() {
+    let fake = Fake::new(vec![refusal(401, "authError")]);
+    let google = fake.google(Tokens::fixed(Token::new(SECRET).unwrap()));
+    assert_eq!(head(&google, B, "a"), Err(refused(401, "authError")));
+    assert_eq!(fake.requests().len(), 1);
 }
 
 #[test]
 fn an_object_has_a_largest_size_both_ways() {
     let fake = Fake::new(vec![answer(200, "", &"x".repeat(1001))]);
-    let bucket = fake.bucket(tokens());
+    let google = fake.google(tokens());
     // The first never leaves.
-    assert_eq!(bucket.put("a", &[b'x'; 1001], ""), Err(Error::TooLarge));
-    assert!(matches!(bucket.get("a"), Err(Error::Connection(client::Error::TooLarge(_)))));
+    assert_eq!(put(&google, B, "a", &[b'x'; 1001], ""), Err(Error::TooLarge));
+    assert!(matches!(get(&google, B, "a"), Err(Error::Client(client::Error::TooLarge(_)))));
 }
 
 #[test]
@@ -341,126 +352,6 @@ fn the_metadata_server_gives_the_token() {
 }
 
 #[test]
-fn a_key_signs_what_openssl_signs() {
-    let account = Account::read(&key_file("https://oauth2.example/token")).unwrap();
-    let statement = account.statement(1_800_000_010).unwrap();
-    let parts: Vec<&str> = statement.split('.').collect();
-    let text = |part: &str| String::from_utf8(decode(part).unwrap()).unwrap();
-    assert_eq!(text(parts[0]), r#"{"alg":"RS256","typ":"JWT","kid":"key-1"}"#);
-    assert_eq!(
-        text(parts[1]),
-        r#"{"iss":"me@p.example","aud":"https://oauth2.example/token","scope":"https://www.googleapis.com/auth/devstorage.read_write","iat":1800000000,"exp":1800003600}"#
-    );
-    // `openssl dgst -sha256 -sign` of the first two parts, with the same key (OpenSSL 3.5.10).
-    assert_eq!(parts[2], "\
-gyMj91HDwLzmGAVdxUkXNEho8OySNCXnaavwn-qWGtQEoejI-sjPibMx_dRuX2xyPUN8QpIkMBxtOI61sJ7FqoE9s0O0FtVuuoq25HrZb86e4tP7vs\
-bzl8EQ_VCmlsLI2_ml2Lsr9c-Vqkk3M_jhYcb4rkantTvq1jw8ki8EHGSR50ljk9VUPkMASj8qHiARiqs7AsPYkgVu3hJj0NUwbYkFih4ZLhIIjuyC\
-r-dmvbaJfvDSqzv87i524-QGUfwh9HbW8ANZKWe2skS904z7TJ91uiz8kEwAd15IRPMXE0WfDFEY-1NPFlu_fHeOrHfl0-IWCkmmnLrSr47IJOXSjg");
-    assert_eq!(parts.len(), 3);
-}
-
-#[test]
-fn a_name_in_the_key_file_cannot_add_a_claim() {
-    let file = key_file("https://oauth2.example/token").replace("me@p.example", r#"me\",\"sub\":\"boss"#).replace("key-1", r#"k\",\"alg\":\"none"#);
-    let statement = Account::read(&file).unwrap().statement(1_800_000_010).unwrap();
-    let parts: Vec<_> = statement.split('.').map(|part| crate::json(&decode(part).unwrap())).collect();
-    let field = |part: usize, name: &str| parts[part].as_ref().unwrap().get(name).and_then(|v| v.as_str());
-    assert_eq!((field(0, "alg"), field(0, "kid")), (Some("RS256"), Some(r#"k","alg":"none"#)));
-    assert_eq!((field(1, "iss"), field(1, "sub")), (Some(r#"me","sub":"boss"#), None));
-}
-
-#[test]
-fn a_key_file_gives_the_token() {
-    let good = format!(r#"{{"access_token":"{SECRET}","expires_in":3599,"token_type":"Bearer"}}"#);
-    let fake = Fake::new(vec![answer(200, "", &good), answer(200, "", HELLO), answer(200, "", HELLO)]);
-    let bucket = fake.bucket(Tokens::of_key_file(&key_file(&format!("{}/token", fake.address)), None).unwrap());
-    let before = now();
-    assert_eq!((bucket.head("a"), bucket.head("a")), (Ok(hello()), Ok(hello())));
-    let requests = fake.requests();
-    assert!(requests[0].starts_with("POST /token HTTP/1.1\r\n"));
-    assert_eq!(field(&requests[0], "content-type").unwrap(), "application/x-www-form-urlencoded");
-    assert_eq!(field(&requests[1], "authorization").unwrap(), format!("Bearer {SECRET}"));
-    let body = requests[0].split("\r\n\r\n").nth(1).unwrap();
-    let statement = body.strip_prefix("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=").unwrap();
-    let claims = crate::json(&decode(statement.split('.').nth(1).unwrap()).unwrap()).unwrap();
-    let dated = claims.get("iat").unwrap().as_f64().unwrap() as u64 + 10;
-    assert!((before..=now()).contains(&dated), "{dated}");
-}
-
-#[test]
-fn a_key_file_can_ask_for_another_scope() {
-    let good = format!(r#"{{"access_token":"{SECRET}","expires_in":3599,"token_type":"Bearer"}}"#);
-    let fake = Fake::new(vec![answer(200, "", &good)]);
-    let scope = r#"https://www.googleapis.com/auth/cloud-platform","sub":"boss"#;
-    let tokens = Tokens::of_key_file_for(&key_file(&fake.address), scope, None).unwrap();
-    assert_eq!(tokens.get(), Token::new(SECRET));
-    let requests = fake.requests();
-    let claims = crate::json(&decode(requests[0].split('.').rev().nth(1).unwrap()).unwrap()).unwrap();
-    assert_eq!(claims.get("scope").and_then(|v| v.as_str()), Some(scope));
-    assert!(claims.get("sub").is_none());
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
-}
-
-#[test]
-fn a_refused_key_says_why_and_never_what_was_sent() {
-    let cases = [
-        (r#"{"error":"invalid_grant","error_description":"Invalid JWT Signature."}"#, "the token endpoint answered 400 invalid_grant: the key was deleted, or this machine's clock is wrong"),
-        (r#"{"error":"invalid_scope","error_description":"secret"}"#, "the token endpoint answered 400 invalid_scope"),
-        (r#"{"error":"a.secret-Statement"}"#, "the token endpoint answered 400"),
-        (&format!(r#"{{"error":"{}"}}"#, "x".repeat(65)), "the token endpoint answered 400"),
-        (r#"{"error":{"code":400}}"#, "the token endpoint answered 400"),
-        ("<html>", "the token endpoint answered 400"),
-    ];
-    for (body, why) in cases {
-        let fake = Fake::new(vec![answer(400, "", body)]);
-        let tokens = Tokens::of_key_file(&key_file(&fake.address), None).unwrap();
-        assert_eq!(tokens.get(), Err(Error::NoToken(why.into())));
-    }
-    // Another host is never told by a redirect what was signed: the fake server would have a second request.
-    let fake = Fake::new(vec![answer(307, "Location: http://127.0.0.1:1/\r\n", "")]);
-    let tokens = Tokens::of_key_file(&key_file(&fake.address), None).unwrap();
-    assert_eq!(tokens.get(), Err(Error::NoToken("the token endpoint answered 307".into())));
-}
-
-#[test]
-fn a_key_file_that_cannot_be_used_is_refused_at_the_start() {
-    let good = key_file("https://oauth2.example/token");
-    Tokens::of_key_file(&good, None).unwrap();
-    let cases = [
-        ("", "", "it is not JSON"),
-        ("service_account", "authorized_user", "it is not the key of a service account"),
-        ("client_email", "other", "it has no client_email"),
-        ("me@p.example", "", "it has no client_email"),
-        ("private_key_id", "other", "it has no private_key_id"),
-        ("\"private_key\"", "\"other\"", "it has no private_key"),
-        ("token_uri", "other", "it has no token_uri"),
-        ("https://oauth2", "http://oauth2", "its token_uri is not an https address"),
-        ("https://oauth2", "file://oauth2", "its token_uri is not an https address"),
-        ("BEGIN PRIVATE", "BEGIN PUBLIC", ""),
-        ("MIIEvgIBADAN", "MIIEvgIBADAO", ""),
-        ("BgkqhkiG", "BgkqhkiH", ""),
-    ];
-    for (old, new, why) in cases {
-        let file = if old.is_empty() { good[1..].to_string() } else { good.replacen(old, new, 1) };
-        let Err(Error::BadKeyFile(found)) = Tokens::of_key_file(&file, None) else { panic!("{old} -> {new}") };
-        assert!(found == why || why.is_empty(), "{old} -> {new}: {found}");
-        assert!(!found.contains("MII") && !found.contains("p52MEtuShp"), "{found}");
-    }
-    // In plain text only to this machine, as for the bucket.
-    Tokens::of_key_file(&key_file("http://127.0.0.1:9000/token"), None).unwrap();
-}
-
-#[test]
-fn without_certificates_to_trust_nothing_is_signed_away() {
-    let tokens = Tokens::of_key_file(&key_file("https://127.0.0.1:1/token"), None).unwrap();
-    let Err(Error::NoToken(why)) = tokens.get() else { panic!() };
-    assert!(why.contains("BadUrl"), "{why}");
-}
-
-#[test]
 fn without_a_token_nothing_is_sent() {
     let sent = Arc::new(Mutex::new(0));
     let asked = sent.clone();
@@ -469,8 +360,8 @@ fn without_a_token_nothing_is_sent() {
         Err(Error::NoToken("no".into()))
     });
     // Port 1 of this machine: a request would be another error.
-    let bucket = Bucket::at("http://127.0.0.1:1", "my-bucket", Arc::new(tokens), Options::default()).unwrap();
-    assert_eq!(bucket.head("a"), Err(Error::NoToken("no".into())));
+    let google = google(tokens).loopback(1);
+    assert_eq!(head(&google, B, "a"), Err(Error::NoToken("no".into())));
     assert_eq!(*sent.lock().unwrap(), 1);
 }
 
@@ -482,9 +373,9 @@ fn a_token_is_never_printed() {
     assert!(!format!("{token:?} {tokens:?}").contains("secret"));
     // Nor when the service sends it back in its refusal.
     let fake = Fake::new(vec![refusal(400, SECRET), answer(200, "", SECRET)]);
-    let bucket = fake.bucket(tokens);
+    let google = fake.google(tokens);
     for _ in 0..2 {
-        let error = bucket.head("a").unwrap_err();
+        let error = head(&google, B, "a").unwrap_err();
         assert!(!format!("{error:?} {error}").contains("secret"), "{error:?}");
     }
     let error = Token::new("a secret\r\n").unwrap_err();
@@ -497,7 +388,6 @@ fn no_part_of_the_code_can_panic_by_construction() {
     for (file, source) in [
         ("checksum.rs", include_str!("checksum.rs")),
         ("lib.rs", include_str!("lib.rs")),
-        ("service_account.rs", include_str!("service_account.rs")),
         ("storage.rs", include_str!("storage.rs")),
         ("token.rs", include_str!("token.rs")),
     ] {

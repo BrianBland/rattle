@@ -5,18 +5,21 @@
 //! Each check writes something, reads it back and removes it, and says what happened in one line per
 //! step.
 //!
-//! From the environment: `GOOGLE_CLOUD_PROJECT`, `GOOGLE_ACCESS_TOKEN` and `GOOGLE_CA_BUNDLE` (a PEM
-//! file with the certificates to trust). The token is not printed.
+//! From the environment: `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CA_BUNDLE` (a PEM file with the certificates to
+//! trust) and `GOOGLE_ACCESS_TOKEN`. Without a token, the metadata server of the machine is asked, as on Google
+//! Cloud. The token is not printed.
 
 use client::{Options, Roots};
 use google::bigquery::{query, Parameter};
 use google::firestore::{self, Field};
-use google::Google;
+use google::token::Tokens;
+use google::{storage, Google};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const USAGE: &str = "usage: google_live firestore COLLECTION   (the database `(default)` has to exist)
-       google_live bigquery DATASET       (a dataset that does not exist yet: it is made and dropped)";
+       google_live bigquery DATASET       (a dataset that does not exist yet: it is made and dropped)
+       google_live storage BUCKET         (a bucket that exists: one object is made and deleted)";
 
 /// The bytes that a statement of the check may read.
 const MOST: u64 = 100 * 1024 * 1024;
@@ -41,9 +44,13 @@ fn roots() -> Result<Arc<Roots>, String> {
 }
 
 fn project() -> Result<Google, String> {
-    let (project, token) = (env("GOOGLE_CLOUD_PROJECT")?, env("GOOGLE_ACCESS_TOKEN")?);
+    let project = env("GOOGLE_CLOUD_PROJECT")?;
     let options = Options { tls: Some(roots()?), ..Options::default() };
-    Google::new(&project, &token, options).map_err(|error| error.to_string())
+    let google = match env("GOOGLE_ACCESS_TOKEN") {
+        Ok(token) => Google::new(&project, &token, options),
+        Err(_) => Google::with_tokens(&project, Arc::new(Tokens::of_this_machine()), options),
+    };
+    google.map_err(|error| error.to_string())
 }
 
 fn said<T, E: std::fmt::Display>(step: &str, result: Result<T, E>) -> Result<T, String> {
@@ -125,10 +132,29 @@ fn check_bigquery(google: &Google, dataset: &str) -> Result<(), String> {
     })
 }
 
+fn check_storage(google: &Google, bucket: &str) -> Result<(), String> {
+    let name = format!("{}.txt", stamp()?);
+    let data = format!("hello from Rattle, {name}").into_bytes();
+    // With generation 0 the write happens only if there is no object of this name, so nobody's is overwritten.
+    let written = said("put a new object", storage::put_if(google, bucket, &name, &data, "text/plain", 0))?;
+    let checks = (|| {
+        let info = said("look at it", storage::head(google, bucket, &name))?;
+        check("it says what was written", info.as_ref() == Some(&written))?;
+        let object = said("get it", storage::get(google, bucket, &name))?;
+        check("it holds what was put", object.is_some_and(|object| object.data == data))?;
+        let again = storage::put_if(google, bucket, &name, &data, "text/plain", 0);
+        check("a second write of a new object is refused", again == Err(google::Error::Changed))
+    })();
+    then_remove(checks, || said("delete the object", storage::delete(google, bucket, &name)))?;
+    let after = said("look again", storage::head(google, bucket, &name))?;
+    check("it is gone", after.is_none())
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["firestore", collection] => check_firestore(&project()?, collection),
         ["bigquery", dataset] => check_bigquery(&project()?, dataset),
+        ["storage", bucket] => check_storage(&project()?, bucket),
         _ => Err(USAGE.to_string()),
     }
 }

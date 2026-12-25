@@ -3,11 +3,12 @@
 
 //! Access tokens: where they come from, and how long one is used.
 
-use crate::{json, Error};
+use crate::{decode, Error};
 use client::request::Request;
-use client::{Options, Roots};
+use client::Options;
+use json::Value;
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A token with less time left than this is replaced. The metadata server gives out the same token until it has five
@@ -32,11 +33,6 @@ impl Token {
         } else {
             Err(Error::NoToken("it is empty, too long or has characters that no token has".into()))
         }
-    }
-
-    /// The token itself, for a client that takes it as text, such as `secret_store::google`.
-    pub fn text(&self) -> &str {
-        &self.0
     }
 
     /// The value of `Authorization`, for a request to a service of the cloud. It holds the token.
@@ -64,6 +60,11 @@ impl Tokens {
     /// From a function that gets a new token and says how long it lasts.
     pub fn new(source: impl Fn() -> Result<(Token, Duration), Error> + Send + Sync + 'static) -> Tokens {
         Tokens { source: Box::new(source), current: Mutex::new(None) }
+    }
+
+    /// One token that the caller got, such as from `gcloud auth print-access-token`. It is not renewed.
+    pub fn fixed(token: Token) -> Tokens {
+        Tokens::new(move || Ok((token.clone(), Duration::from_secs(3600))))
     }
 
     /// Of the service account that this machine, container or function of Google Cloud runs as. Its metadata server
@@ -111,37 +112,23 @@ impl fmt::Debug for Tokens {
 }
 
 fn ask(url: &str) -> Result<(Token, Duration), Error> {
-    fetch("the metadata server", Request::new("GET", url).and_then(|r| r.header("Metadata-Flavor", "Google")), None)
-}
-
-/// Sends the request to `who`, which answers with a token.
-pub(crate) fn fetch(who: &str, request: Result<Request, client::Error>, tls: Option<Arc<Roots>>) -> Result<(Token, Duration), Error> {
-    let failed = |error: client::Error| Error::NoToken(format!("{who} did not answer: {error:?}"));
-    let options = Options { timeout: Duration::from_secs(10), max_body: 64 * 1024, tls, ..Options::default() };
-    let response = client::send(&request.map_err(failed)?, &options).map_err(failed)?;
+    let failed = |error: client::Error| Error::NoToken(format!("the metadata server did not answer: {error:?}"));
+    let options = Options { timeout: Duration::from_secs(10), max_body: 64 * 1024, ..Options::default() };
+    let request = Request::new("GET", url).and_then(|r| r.header("Metadata-Flavor", "Google")).map_err(failed)?;
+    let response = client::send(&request, &options).map_err(failed)?;
     if response.status != 200 {
-        return Err(Error::NoToken(format!("{who} answered {}{}", response.status, why(&response.body))));
+        return Err(Error::NoToken(format!("the metadata server answered {}", response.status)));
     }
-    read(&response.body).ok_or_else(|| Error::NoToken(format!("the answer of {who} cannot be read")))?
-}
-
-/// The word for a refusal (RFC 6749, 5.2), if there is one. The rest of the answer may repeat what was sent.
-fn why(body: &[u8]) -> String {
-    let answer = json(body);
-    match answer.as_ref().and_then(|a| a.get("error")).and_then(|e| e.as_str()) {
-        // By far the most common reasons, of which the word says nothing.
-        Some("invalid_grant") => " invalid_grant: the key was deleted, or this machine's clock is wrong".into(),
-        Some(word) if word.len() <= 64 && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => format!(" {word}"),
-        _ => String::new(),
-    }
+    read(&response.body).ok_or_else(|| Error::NoToken("the answer of the metadata server cannot be read".into()))?
 }
 
 /// `{"access_token": .., "expires_in": SECONDS, "token_type": "Bearer"}`
 fn read(body: &[u8]) -> Option<Result<(Token, Duration), Error>> {
-    let answer = json(body)?;
-    if !answer.get("token_type")?.as_str()?.eq_ignore_ascii_case("bearer") {
+    let answer = decode(body).ok()?;
+    let text = |name: &str| answer.get(name).and_then(Value::as_str);
+    if !text("token_type")?.eq_ignore_ascii_case("bearer") {
         return None;
     }
     let lasts = Duration::try_from_secs_f64(answer.get("expires_in")?.as_f64()?).ok()?;
-    Some(Token::new(answer.get("access_token")?.as_str()?).map(|token| (token, lasts)))
+    Some(Token::new(text("access_token")?).map(|token| (token, lasts)))
 }
