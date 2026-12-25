@@ -1,6 +1,6 @@
 # google
 
-Clients for Google Cloud APIs, over the HTTPS client of this stack: Cloud Firestore, BigQuery and Cloud Storage. Firestore and BigQuery can be tried without a billing account; Cloud Storage takes one.
+Clients for Google Cloud APIs, over the HTTPS client of this stack: Cloud Firestore, BigQuery, Cloud Storage and Pub/Sub. Firestore and BigQuery can be tried without a billing account; Cloud Storage takes one.
 
 ```rust
 use google::{bigquery, firestore, Google};
@@ -52,12 +52,29 @@ An object that is stored compressed comes as it is stored. A request is not trie
 
 The requests and the answers are tested against a scripted server on the same machine. On 2026-12-25 `google_live storage` passed against a real bucket, with a short-lived token of a service account that had rights on that bucket only: `put_if`, `head`, `get`, a refused second write and `delete`, and an upload with a wrong checksum was answered with 400. A checksum in the `x-goog-hash` header of a simple upload was not held to the data when it was tried the same day, which is why uploads are multipart. The metadata server has not been tried for real.
 
+## Pub/Sub
+
+```rust
+use google::pubsub;
+
+let id = pubsub::publish(&google, "jobs", b"resize 42", &[("kind", "image")])?;
+for message in pubsub::pull(&google, "jobs-worker", 10)? {
+    // .. do the work of message.data ..
+    pubsub::acknowledge(&google, "jobs-worker", &[&message.ack_id])?;
+}
+```
+
+A message is delivered at least once: one that is not acknowledged before the deadline of its subscription comes again, so the work has to stand being done twice. `create_topic`, `create_subscription` and their `delete_` calls manage what is published to and pulled from. Names have 3 to 255 letters, digits, `-`, `_` and `.`, from a letter on.
+
+The requests and the answers are tested against a scripted server on the same machine. On 2026-12-25 `google_live pubsub-exchange` passed against a real topic and subscription, with a short-lived token of a service account that could publish to the one and pull from the other: `publish`, `pull` and `acknowledge`. Making and deleting topics and subscriptions with this client has not been tried there.
+
 ## What is not here
 
 | API | Not done |
 |---|---|
 | Firestore | other databases than `(default)`, queries, transactions, listing, updating some fields only, fields of other types than string, integer and boolean (reading one is an error), IDs that need escaping in a path |
 | Cloud Storage | listing objects, buckets, links that let others read an object, uploads in pieces |
+| Pub/Sub | push subscriptions, ordering keys, filters, dead-letter topics, exactly-once delivery, changing a deadline, several messages in one publish |
 | BigQuery | loading and streaming data, jobs other than one statement, nested and repeated values (reading one is an error), parameters of other types than `STRING`, `INT64` and `BOOL` |
 
 At most 10,000 rows are read, and a statement may take 60 requests, each of which waits up to 10 seconds for its job.

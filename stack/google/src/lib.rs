@@ -1,6 +1,7 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
-//! `google`: clients for Google Cloud APIs: Firestore (documents), BigQuery (queries) and Cloud Storage (objects).
+//! `google`: clients for Google Cloud APIs: Firestore (documents), BigQuery (queries), Cloud Storage (objects) and Pub/Sub
+//! (messages).
 //!
 //! Owns: [`Google`] (a project, its access tokens and the options of `client`) and [`Error`]. Every call
 //! goes to `https://{service}.googleapis.com` with the token as `Authorization: Bearer`. The host is
@@ -15,6 +16,7 @@ pub mod bigquery;
 pub mod checksum;
 mod error;
 pub mod firestore;
+pub mod pubsub;
 pub mod storage;
 pub mod token;
 
