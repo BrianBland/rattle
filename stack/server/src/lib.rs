@@ -851,7 +851,13 @@ impl Stopper {
         }
         let accepting = state.accepting;
         drop(state);
-        let reached = accepting && shared.wake.iter().any(|address| TcpStream::connect_timeout(address, WAKE_TIMEOUT).is_ok());
+        // The loops of the async mode were woken by the nudge above and are closing the listener. A connection made
+        // to wake them would then only be refused, and Windows takes two seconds to say so.
+        #[cfg(any(unix, windows))]
+        let nudged = !shared.acceptors.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty();
+        #[cfg(not(any(unix, windows)))]
+        let nudged = false;
+        let reached = accepting && !nudged && shared.wake.iter().any(|address| TcpStream::connect_timeout(address, WAKE_TIMEOUT).is_ok());
         // Not reached can also mean that a client came first: it ended the
         // loop, and the listener is closed. The loop says so in a moment.
         let patience = Instant::now() + WAKE_TIMEOUT;

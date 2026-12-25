@@ -898,7 +898,8 @@ CONTROLS = [
      ('shutdown::what_never_ends_is_cut_off_at_the_deadline_and_counted', 'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit', 'asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted')),
     ("server", "server/src/lib.rs",
      "let woken = reached || !state.accepting;", "let woken = reached;",
-     "shutdown::a_client_that_comes_before_the_wake_up_ends_the_loop_as_well"),
+     ("shutdown::a_client_that_comes_before_the_wake_up_ends_the_loop_as_well",
+      "drain::a_stop_wakes_the_loops_of_the_async_mode_without_connecting_to_them")),
     ("server", "server/src/lib.rs",
      "let deadline = Instant::now().checked_add(life.timeout);\n    while !bytes.is_empty() {", "let deadline: Option<Instant> = None;\n    while !bytes.is_empty() {",
      ("a_client_that_reads_slowly_cannot_hold_a_response_or_a_streamed_piece_past_the_timeout", "the_socket_is_given_only_what_is_left_after_each_piece")),
@@ -9385,6 +9386,9 @@ CONTROLS = [
     ("ws", "ws/src/blocking.rs",
      "self.broken = written.is_err();", "self.broken = false;",
      "blocking::nothing_is_written_after_a_write_that_failed"),
+    ("server", "server/src/lib.rs",
+     "let reached = accepting && !nudged && shared.wake", "let reached = accepting && !(nudged && false) && shared.wake",
+     "drain::a_stop_wakes_the_loops_of_the_async_mode_without_connecting_to_them"),
 ]
 
 
