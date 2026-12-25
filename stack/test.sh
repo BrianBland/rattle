@@ -16,7 +16,9 @@
 # the crates it uses are, and tested once its tests are built. (More than 8
 # could slow down the tests that watch a clock.) Whatever the number, the
 # output is that of a run which builds and tests one crate after the other and
-# stops at the first failure.
+# stops at the first failure. A run that is stopped before that (a signal,
+# the time limit of CI) ends what it started and says which steps had not
+# ended, with the last lines of what they wrote.
 #
 # A run that leaves out a test fails: see check_tests below for what it can see.
 #
@@ -279,10 +281,10 @@ if [ -t 2 ]; then
   terminal=1
 fi
 logs=$(mktemp -d)
-trap 'kill $(jobs -p) 2> /dev/null || :; rm -rf "$logs"' EXIT
 mkfifo "$logs/ended"
 exec 3<> "$logs/ended"
 state=()             # of each step: nothing, "started" or its exit status
+pids=()              # of each started step: its process, which leads a process group of its own
 pending=" "          # the libraries that are not there yet
 last=${#steps[@]}    # the first step that failed: nothing after it is started
 running=0
@@ -294,6 +296,25 @@ for step in ${steps[@]+"${steps[@]}"}; do
     pending+="$name "
   fi
 done
+# What has started and not ended is named (with what it wrote, where a hung test says its name) and ended with all
+# its children. A background job ignores SIGINT and hands that on, so Ctrl+C alone would leave a test program running.
+stop_unfinished() {
+  local n kind folder name deps
+  trap '' INT TERM HUP
+  for ((n = 0; n < ${#steps[@]}; n++)); do
+    if [ "${state[n]:-}" = started ]; then
+      IFS=: read -r kind folder name deps <<< "${steps[n]}"
+      echo "test.sh: unfinished: $kind $folder, whose last lines are:" >&2
+      cat "$logs/$n.out" "$logs/$n.err" 2> /dev/null | tail -n 20 >&2 || :
+      kill -KILL -- "-${pids[n]}" 2> /dev/null || :
+    fi
+  done
+  rm -rf "$logs"
+}
+trap stop_unfinished EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 while :; do
   for ((n = shown; n < last && running < jobs_limit; n++)); do
     if [ -n "${state[n]:-}" ]; then
@@ -315,11 +336,15 @@ while :; do
         continue 2
       fi
     done
+    # (set -m: the job gets a process group of its own, which holds its children too. It must not read the terminal.)
+    set -m
     {
       status=0
       do_step "${steps[n]}" > "$logs/$n.out" 2> "$logs/$n.err" 3>&- || status=$?
       echo "$n $status" >&3
-    } &
+    } < /dev/null &
+    pids[n]=$!
+    set +m
     state[n]=started
     running=$((running + 1))
     if [ -n "$alone" ]; then

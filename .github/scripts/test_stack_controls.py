@@ -9,12 +9,15 @@ import importlib.util
 import io
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 STACK = Path(__file__).resolve().parents[2] / "stack"
 FAKE_RUSTC = """#!/bin/sh
@@ -62,6 +65,11 @@ if [ "\\$1" = --list ]; then
 fi
 echo "start run $name" >> "$STEPS"
 $needs
+if [ "run $name" = "$HANG" ]; then
+  echo "test hangs_for_good has been running for over 60 seconds"
+  echo \\$\\$ > "$STEPS.pid"
+  exec sleep 300
+fi
 case "|$SLOW|" in *"|run $name|"*) sleep 1 ;; esac
 echo "end run $name" >> "$STEPS"
 if [ $status -eq 0 ]; then echo "$result"; fi
@@ -129,7 +137,7 @@ class WhatTestShBuilds(unittest.TestCase):
 
     def run_test_sh(self, *args, out="out", **env):
         # One at a time, so that what is built comes in the order of the list.
-        env = {"STACK_JOBS": "1", "FAIL": "", "SLOW": "", "LEFT_OUT": "", **env}
+        env = {"STACK_JOBS": "1", "FAIL": "", "SLOW": "", "LEFT_OUT": "", "HANG": "", **env}
         self.log.write_text("")
         (self.root / "steps").write_text("")
         result = subprocess.run(
@@ -206,6 +214,46 @@ class WhatTestShBuilds(unittest.TestCase):
                     running.add(step)
                 else:
                     running.remove(step)
+
+    def test_a_stopped_run_names_what_had_not_ended_and_ends_it(self):
+        def alive(pid):
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            return bool(state) and not state.startswith("Z")
+
+        # Ctrl+C in a terminal reaches the whole process group; a time limit sends SIGTERM to the script.
+        for send, number, status in ((os.killpg, signal.SIGINT, 130), (os.kill, signal.SIGTERM, 143)):
+            pid_file = self.root / "steps.pid"
+            pid_file.unlink(missing_ok=True)
+            env = dict(os.environ, PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                       BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / "out"),
+                       STACK_JOBS="2", FAIL="", SLOW="", LEFT_OUT="", HANG="run ui")
+            with open(self.root / "said", "w+") as said:
+                script = subprocess.Popen(
+                    ["bash", str(self.root / "stack" / "test.sh"), "ui"], env=env, stdout=said, stderr=said,
+                    start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                pid = None
+                try:
+                    until = time.monotonic() + 60
+                    while not (pid_file.exists() and pid_file.read_text().strip()):
+                        self.assertLess(time.monotonic(), until, "the tests never started")
+                        time.sleep(0.05)
+                    pid = int(pid_file.read_text())
+                    send(script.pid, number)
+                    self.assertEqual(script.wait(timeout=30), status)
+                    until = time.monotonic() + 10
+                    while alive(pid) and time.monotonic() < until:
+                        time.sleep(0.05)
+                    self.assertFalse(alive(pid), "the test program outlived the script")
+                finally:
+                    if pid and alive(pid):
+                        os.kill(pid, signal.SIGKILL)
+                    if script.poll() is None:
+                        script.kill()
+                        script.wait()
+                said.seek(0)
+                output = said.read()
+            self.assertIn("test.sh: unfinished: run ui,", output)
+            self.assertIn("hangs_for_good", output)
 
     def test_a_crate_that_uses_a_later_one_is_an_error(self):
         self.plant('"json:json:"', '"json:json:csv"')
@@ -447,6 +495,27 @@ class RunPassesTheChangedFolder(unittest.TestCase):
         self.assertEqual(seen["env"]["STACK_DIRTY"], "ui")
         self.assertEqual(seen["env"]["STACK_REUSE"], "/clean")
 
+    def test_an_interrupted_run_starts_no_further_control(self):
+        module = load_controls()
+        started = []
+
+        def fake_control(control, work, clean):
+            started.append(control)
+            if len(started) == 1:
+                raise KeyboardInterrupt
+            time.sleep(0.2)
+
+        real_run, real_control, real_argv = module.subprocess.run, module.run, sys.argv
+        module.subprocess.run = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "", "")
+        module.run, sys.argv = fake_control, ["controls.py", "postgres"]
+        try:
+            with mock.patch.dict(os.environ, STACK_JOBS="1"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(KeyboardInterrupt):
+                    module.main()
+        finally:
+            module.subprocess.run, module.run, sys.argv = real_run, real_control, real_argv
+        # (the one that was interrupted, and at most one that the worker had already taken up)
+        self.assertLessEqual(len(started), 2)
 
 if __name__ == "__main__":
     unittest.main()

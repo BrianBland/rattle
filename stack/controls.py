@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 STACK = os.path.dirname(os.path.abspath(__file__))
 
@@ -9028,11 +9029,15 @@ def main():
     copies = queue.SimpleQueue()
     problems = [concurrent.futures.Future() for _ in controls]
 
+    stopped = threading.Event()
+
     def in_a_copy(batch):
         work = copies.get()
         try:
             shutil.rmtree(os.path.join(work, ".incremental"), ignore_errors=True)
             for number in batch:
+                if stopped.is_set():
+                    break
                 problems[number].set_result(run(controls[number], work, clean))
         except BaseException as error:
             # The report waits for every control of the batch.
@@ -9058,14 +9063,19 @@ def main():
             print("controls.py: the clean code does not build\n" + (build.stdout + build.stderr)[-2000:], file=sys.stderr)
             return 1
         # (a run of one crate has to fill the jobs too, so a batch is also at most a share of the controls)
-        for batch in batches(controls, max(1, min(25, -(-len(controls) // jobs)))):
-            pool.submit(in_a_copy, batch)
-        for control, problem in zip(controls, (future.result() for future in problems)):
-            print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
-                                       control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
-            if problem:
-                bad += 1
-                print("     " + problem)
+        try:
+            for batch in batches(controls, max(1, min(25, -(-len(controls) // jobs)))):
+                pool.submit(in_a_copy, batch)
+            for control, problem in zip(controls, (future.result() for future in problems)):
+                print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
+                                           control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
+                if problem:
+                    bad += 1
+                    print("     " + problem)
+        finally:
+            # On Ctrl+C: start nothing more. What runs got the signal itself.
+            stopped.set()
+            pool.shutdown(cancel_futures=True)
     print("controls: %d of %d caught%s" % (len(controls) - bad, len(controls),
                                            " (part %d of %d)" % (part, parts) if parts > 1 else ""))
     return 1 if bad else 0
