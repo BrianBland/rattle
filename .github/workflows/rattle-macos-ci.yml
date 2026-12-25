@@ -6,8 +6,8 @@
 # (check_programs.py). The failures that are known from a run by hand are listed in .github/scripts/rattle_macos_verdict.py: they are
 # printed as "known", and anything else is red. Nothing is proved by any of this, nothing is published, and no secret is read.
 #
-# Cost, estimated and not yet measured: about 10 minutes of Linux; 30 to 60 minutes of the Mac for the checks, and one to five hours for
-# each of the four jobs of tests.
+# Cost, as measured in run 51696827151: 4 minutes of Linux; 22 minutes of the Mac for the checks, and 30 to 41 minutes for each of the
+# four jobs of tests. The five jobs on a Mac ran at once.
 name: rattle-macos-ci
 
 on:
@@ -56,6 +56,9 @@ jobs:
       - name: The tests of the two scripts
         working-directory: .github/scripts
         run: python3 -B -m unittest test_rattle_macos_verdict test_rattle_macos_package
+      - name: The test of the exceptions that name a version of macOS
+        working-directory: rattle/bootstrap/macos
+        run: python3 -B -m unittest test_check_programs
       - name: The given Linux compiler, by its checksum
         run: |
           mkdir -p "$RUNNER_TEMP/given"
