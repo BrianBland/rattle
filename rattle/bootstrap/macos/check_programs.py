@@ -9,6 +9,7 @@ also interpreted, each errors_test is compiled, and each rattle_test runs every 
 
 What a program's verdict checks is not run here: every program is built with --unproved. A test that can't run on macOS
 is in exceptions.json with the reason. One that is there and passes is an error, so the list can't go stale.
+An entry that is {"below": N, "reason": ...} holds only on a macOS before version N.
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -565,8 +567,16 @@ def packages_of(pattern):
     return sorted(it.parent.relative_to(RATTLE).as_posix() for it in (RATTLE / folder).rglob("BUILD.bazel"))
 
 
-def reason_against(name):
-    return next((reason for pattern, reason in EXCEPTIONS.items() if fnmatch.fnmatchcase(name, pattern)), None)
+def reason_against(name, macos=platform.mac_ver()[0]):
+    """Why `name` can't pass on this macOS, or None. `macos` is its version, as "15.8.3", or empty off a Mac."""
+    for pattern, entry in EXCEPTIONS.items():
+        if not fnmatch.fnmatchcase(name, pattern):
+            continue
+        if isinstance(entry, str):
+            return entry
+        if macos and int(macos.split(".")[0]) < entry["below"]:
+            return entry["reason"]
+    return None
 
 
 def main():
