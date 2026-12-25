@@ -1156,7 +1156,7 @@ CONTROLS = [
     # an archive may leave its folder
     (CI + "free_night.py", ' or ".." in name.split("/")', "", "test_free_night", "test_names_that_leave_the_folder_are_refused"),
     # no -O3 build at all
-    (CI + "free_night.py", '"--o3-every", str(O3_EVERY)', '"--o3-every", "0"', "test_free_night", "test_every_fourth_program_is_built_with_o3"),
+    (CI + "free_night.py", '"--o3-every", str(O3_EVERY)', '"--o3-every", "0"', "test_free_night", ("test_every_fourth_program_is_built_with_o3", "test_the_command_that_the_shard_gives_run_py_is_one_that_run_py_takes")),
     # a shard that compared nothing is green
     (CI + "free_night.py", "    if not compared(result):\n", "    if False:\n", "test_free_night", "test_a_run_that_compared_nothing_is_not_green"),
     # an untrusted chunk hides a difference
