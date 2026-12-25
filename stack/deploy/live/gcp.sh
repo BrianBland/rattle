@@ -3,7 +3,8 @@
 #
 # What the live checks on Google Cloud share. Each gcp-*.sh sources this, makes things whose names start with
 # rattle-test- in the project $PROJECT, calls them, and removes them again, also when a step fails. It exits 1
-# if a check fails or something could not be removed. It enables no API and gives no right on the project.
+# if a check fails or something could not be removed. It gives no right on the project. Only gcp-iac.sh turns
+# APIs on, itself and through its main.tf, and they stay on afterwards.
 #
 #   PROJECT  a project with billing and the APIs that the script names turned on
 #   CALLER   who runs the script, as a member: user:you@example.com. Gets the right to act as the script's own
