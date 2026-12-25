@@ -26,7 +26,9 @@ else
   # The file as `deploy` writes it, with one instance at most and an account of its own.
   deploy cloud-run "$id" "$image" | sed -e 's|minScale: "1"|minScale: "0"|' -e 's|maxScale: "3"|maxScale: "1"|' \
     -e "s|^      containerConcurrency: 80\$|&\n      serviceAccountName: \"$runs_as\"|" > service.yaml
-  grep -q 'maxScale: "1"' service.yaml && grep -q serviceAccountName service.yaml
+  # One line each: under `set -e` a failing left side of `&&` stops nothing.
+  grep -q 'maxScale: "1"' service.yaml
+  grep -q serviceAccountName service.yaml
   gc run services replace service.yaml --region="$REGION" >&2
 fi
 url=$(gc run services describe "$id" --region="$REGION" --format='value(status.url)')

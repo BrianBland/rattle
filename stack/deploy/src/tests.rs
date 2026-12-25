@@ -406,6 +406,20 @@ fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
 }
 
 #[test]
+fn the_google_setup_can_be_applied_and_destroyed() {
+    let gcp = iac::gcp_hcl(&notes());
+    let service = gcp.split_once("resource \"google_cloud_run_v2_service\" \"notes\"").unwrap().1;
+    // The provider's defaults would refuse 256 MiB and `destroy`.
+    assert!(service.contains("cpu_idle = true"), "{gcp}");
+    assert!(service.contains("deletion_protection = false"), "{gcp}");
+    assert!(service.contains("depends_on          = [google_project_service.needed]"), "{gcp}");
+    for api in ["artifactregistry.googleapis.com", "run.googleapis.com"] {
+        assert!(gcp.contains(api), "{gcp}");
+    }
+    assert!(gcp.contains("value = google_cloud_run_v2_service.notes.uri"), "{gcp}");
+}
+
+#[test]
 fn iac_templates_use_region_variable_and_valid_sizes_across_all_four_clouds() {
     let gcp = iac::gcp_hcl(&notes().port(9000).unwrap().health("/ready").unwrap());
     assert!(gcp.contains("variable \"region\""));
