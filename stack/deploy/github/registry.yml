@@ -29,7 +29,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The image is built before the job logs in: nothing that the build runs can use the token.
+      # What `docker build` runs sees neither this job's environment nor a login, so it can use
+      # no token. A step of this job would see them: add none that runs your code.
+      # For a proved program, use registry-proved.yml, which proves in a job of its own.
       - name: Build
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
