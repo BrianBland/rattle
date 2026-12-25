@@ -9373,6 +9373,9 @@ CONTROLS = [
     ("http3", "http3/src/message.rs",
      "self.authority.as_ref().is_some_and(|it| names_a_port(it))", "self.authority.as_ref().is_some_and(|it| names_a_port(it) || true)",
      "http::malformed_requests_are_refused"),
+    ("tls", "tls/src/stream.rs",
+     "Status::Connected { .. } | Status::Failed(_)) {", "Status::Connected { .. }) {",
+     "a_drop_right_after_the_data_still_sends_the_alert_of_the_failure_behind_it"),
 ]
 
 

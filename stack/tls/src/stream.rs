@@ -454,8 +454,10 @@ impl<S: Read + Write + Timeouts> Write for TlsStream<S> {
 
 impl<S: Read + Write + Timeouts> Drop for TlsStream<S> {
     fn drop(&mut self) {
-        // Best effort: a stream that was never connected, failed or closed has nothing to say.
-        if !self.closed && self.failed.is_none() && matches!(self.conn.status(), Status::Connected { .. }) {
+        // Best effort: a stream that was never connected or closed has nothing to say, nor one whose failure a call has
+        // given (`fail` wrote its alert). A failure that came in behind data that a `read` gave has its alert still
+        // queued, when no call came after that one: it goes out here.
+        if !self.closed && self.failed.is_none() && matches!(self.conn.status(), Status::Connected { .. } | Status::Failed(_)) {
             // Never wait: with no deadline the write would block as long as the peer reads nothing, and a deadline
             // that is far away would hold the drop until then. What the socket does not take in `DROP_WAIT` is lost.
             let soon = Instant::now().checked_add(DROP_WAIT).unwrap_or_else(Instant::now);
