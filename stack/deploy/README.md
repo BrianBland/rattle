@@ -93,6 +93,12 @@ The script changes three things in the file before it applies it: no instance wh
 PROJECT=my-project CALLER=user:you@example.com stack/deploy/live/gcp-cloud-run.sh    # under 1 US cent, removes what it made
 ```
 
+## The setup on Google Cloud
+
+The `main.tf` of `iac-gcp` passes `tofu validate` and `tofu plan` (OpenTofu 1.10, provider `hashicorp/google` 6). **It has not been applied to a real project.** [`live/gcp-iac.sh`](live/gcp-iac.sh) would do that and destroy it again; it turns APIs on and uses your own account, so run it in a project that you may throw away.
+
+The image has to be in the repository before the service can be made, so apply in two steps: `tofu apply -target=google_artifact_registry_repository.NAME`, push the image there, `tofu apply`. The service is private.
+
 ## Run the tests
 
 ```sh
