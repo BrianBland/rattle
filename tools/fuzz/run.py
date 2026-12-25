@@ -41,10 +41,16 @@ MERGED = {"attempt to divide by zero, or with overflow": ("attempt to divide by 
           "attempt to calculate the remainder with a divisor of zero, or with overflow": (
               "attempt to calculate the remainder with a divisor of zero", "attempt to calculate the remainder with overflow")}
 # Rattle's message for a range that is out of bounds is shorter than rustc's, and says so (rattle/docs/language/slices-and-vectors.md,
-# strings.md): a panic with one of rustc's longer messages and this one at the same line is the same panic.
+# strings.md): a panic with one of rustc's longer messages and this one at the same line is the same panic. The texts of rustc 1.100.0
+# and 1.100.1, for the forms of the group `exits`: "range start index 4 out of range for slice of length 3", "slice index starts at 3 but
+# ends at 2", "range end index 5 out of range for slice of length 3", "end byte index 2 is not a char boundary; it is inside 'é' (bytes
+# 1..3 of string)", "start byte index 2 is not a char boundary; ...", "end byte index 20 is out of bounds for string of length 6",
+# "start byte index 20 is out of bounds for string of length 6", "byte range starts at 4 but ends at 2". Older rustc: "byte index N is
+# not a char boundary", "begin <= end (4 <= 2) when slicing `...`".
 SHORTER = {"range out of bounds, or not on a char boundary": re.compile(
     r"slice index starts at \d+ but ends at \d+|range (start|end) index \d+ out of range for slice of length \d+|"
-    r"(start|end) byte index \d+ is out of bounds of|byte index \d+ is (not a char boundary|out of bounds)|begin <= end")}
+    r"(start|end) byte index \d+ is (not a char boundary|out of bounds)|byte index \d+ is (not a char boundary|out of bounds)|"
+    r"byte range starts at \d+ but ends at \d+|begin <= end")}
 
 
 def limited(command, cwd, seconds):

@@ -238,6 +238,13 @@ class Reduce(unittest.TestCase):
         self.assertNotIn("helper", small)
         self.assertNotIn("struct S", small)
 
+    def test_a_text_without_its_blank_lines_is_returned_only_if_it_still_shows_the_fault(self):
+        program = "fn main() {\n    let a = 1;\n\n    println!(\"{}\", a);\n}\n"
+        small = reduce.reduce(program, lambda text: "\n\n" in text and "println!" in text)
+        self.assertIn("\n\n", small)  # the blank line is part of what shows the fault: it stays
+        small = reduce.reduce(program, lambda text: "println!" in text)
+        self.assertNotIn("\n\n", small)
+
     def test_the_text_that_does_not_show_the_fault_is_refused(self):
         with self.assertRaises(ValueError):
             reduce.reduce(self.PROGRAM, lambda text: False)
@@ -298,6 +305,11 @@ class Night(unittest.TestCase):
         self.assertIn("builds compared", summary)
         self.assertTrue(all("reduce.py" not in " ".join(c) for c in calls))
 
+    def test_a_build_that_was_too_slow_makes_the_night_untrusted_not_green(self):
+        status, _, _, summary = self.night("slow", 1, minutes=2)
+        self.assertEqual(status, 2)
+        self.assertIn("slow", summary)
+
     def test_a_difference_is_red_names_its_seed_and_is_reduced(self):
         status, _, calls, summary = self.night("differs", 1, minutes=2)
         self.assertEqual(status, 1)
@@ -307,6 +319,68 @@ class Night(unittest.TestCase):
     def test_the_night_keeps_its_programs_on_the_machine_and_the_levels_are_three(self):
         source = (HERE / "night.py").read_text(encoding="utf-8")
         self.assertIn('"--o3-every", "2", "--whole-program-every", "4"', source)
+
+
+# A small stand-in for the Rattle compiler: it takes the arguments that a build script takes (`p.rt OUT [flags]`), builds the program
+# with rustc, and when a flag is -O3 it makes the program print one line more. So a program differs at -O3 and at no other level.
+STAND_IN = """import subprocess, sys
+src, out, flags = sys.argv[1], sys.argv[2], sys.argv[3:]
+text = open(src, encoding="utf-8").read().replace("#![dialect(Rust)]\\n", "", 1)
+if "-O3" in flags:
+    text = text.replace("fn main() {", 'fn main() { println!("planted");', 1)
+open("stand_in.rs", "w", encoding="utf-8", newline="\\n").write("\\n" + text)
+sys.exit(subprocess.run(["rustc", "--edition", "2021", "-A", "warnings", "-A", "arithmetic_overflow", "-A", "unconditional_panic",
+                         "stand_in.rs", "-o", out]).returncode)
+"""
+
+
+def stand_in_compiler(folder):
+    """The path of a build script (build.sh, or build.cmd on Windows) that runs STAND_IN."""
+    script = Path(folder, "stand_in.py")
+    script.write_text(STAND_IN, encoding="utf-8")
+    if os.name == "nt":
+        build = Path(folder, "build.cmd")
+        build.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8", newline="")
+    else:
+        build = Path(folder, "build.sh")
+        build.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        build.chmod(0o755)
+    return build
+
+
+@unittest.skipUnless(shutil.which("rustc"), "rustc is needed")
+class RealProcesses(unittest.TestCase):
+    """The commands that night.py and the documentation give, really started, with the stand-in for the compiler. A fake runner
+    had hidden that `--level -O3` ends with "expected one argument", and that a relative `--rattle` is not found from the
+    temporary folder that the builds run in."""
+
+    def test_reduce_py_takes_level_with_equals_and_a_relative_rattle(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            build = stand_in_compiler(folder)
+            Path(folder, "p.rs").write_text("\nfn extra() -> u8 { 3 }\nfn main() {\n    let a = extra();\n    println!(\"{}\", a);\n}\n")
+            done = subprocess.run([sys.executable, "-B", str(HERE / "reduce.py"), "--rattle", build.name, "--file", "p.rs",
+                                   "--level=-O3", "--out", "small", "--max-minutes", "3"], cwd=folder, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            small = Path(folder, "small", "p.rt").read_text()
+            self.assertNotIn("extra", small)
+            self.assertIn("fn main", small)
+            bare = subprocess.run([sys.executable, "-B", str(HERE / "reduce.py"), "--rattle", build.name, "--file", "p.rs",
+                                   "--level", "-O3"], cwd=folder, capture_output=True, text=True)
+            self.assertNotEqual(bare.returncode, 0)  # the bare form is what the documentation no longer says
+
+    def test_night_py_really_runs_run_py_and_reduce_py_and_keeps_the_small_program(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            build = stand_in_compiler(folder)
+            out = Path(folder, "night")
+            done = subprocess.run([sys.executable, "-B", str(HERE / "night.py"), "--rattle", str(build), "--out", str(out), "--first-seed", "7",
+                                   "--minutes", "0.05", "--reduce-minutes", "2"], cwd=folder, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)  # a difference at -O3
+            seeds = sorted(p for p in Path(out, "found").glob("seed-*"))
+            self.assertTrue(seeds, done.stdout)
+            kept = [p for p in seeds if Path(p, "reduced", "p.rt").exists()]
+            self.assertTrue(kept, "no reduced program: " + "".join(Path(p, "reduce.txt").read_text() for p in seeds if Path(p, "reduce.txt").exists()))
+            original = Path(kept[0], "p.rs").read_text().count("\n")
+            self.assertLess(Path(kept[0], "reduced", "p.rt").read_text().count("\n"), original)
 
 
 class Difference(unittest.TestCase):
@@ -342,6 +416,16 @@ class Difference(unittest.TestCase):
             err = RUSTC_PANIC.replace(b"attempt to add with overflow", message)
             self.assertIsNone(run.difference(ran(101, err=err), ran(run.RATTLE_PANIC[0], err=short)), message)
         self.assertIn("panic", run.difference(ran(101, err=RUSTC_PANIC), ran(run.RATTLE_PANIC[0], err=short)))
+
+    def test_the_messages_of_rustc_1_100_for_a_cut_string_and_a_bad_range(self):
+        short = b"panicked at p.rt:3:47:\nrange out of bounds, or not on a char boundary\n"
+        for message in (b"end byte index 2 is not a char boundary; it is inside '\xc3\xa9' (bytes 1..3 of string)",
+                        b"start byte index 2 is not a char boundary; it is inside '\xc3\xa9' (bytes 1..3 of string)",
+                        b"end byte index 20 is out of bounds for string of length 6",
+                        b"start byte index 20 is out of bounds for string of length 6", b"byte range starts at 4 but ends at 2",
+                        b"range start index 4 out of range for slice of length 3"):
+            err = RUSTC_PANIC.replace(b"attempt to add with overflow", message)
+            self.assertIsNone(run.difference(ran(101, err=err), ran(run.RATTLE_PANIC[0], err=short)), message)
 
     def test_a_panic_must_be_the_same_one(self):
         reference = ran(101, err=RUSTC_PANIC)

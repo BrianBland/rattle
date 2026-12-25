@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Make a program that differs small, so that a report has ten lines and not three hundred.
 
-    python3 tools/fuzz/reduce.py --rattle PACKAGE/build.sh --seed 4711 [--level -O3] [--features a,b] [--out reduced]
-    python3 tools/fuzz/reduce.py --rattle PACKAGE/build.sh --file fuzz-out/seed-4711/p.rs --level "-O3 --whole-program"
+    python3 tools/fuzz/reduce.py --rattle PACKAGE/build.sh --seed 4711 [--level=-O3] [--features a,b] [--out reduced]
+    python3 tools/fuzz/reduce.py --rattle PACKAGE/build.sh --file fuzz-out/seed-4711/p.rs "--level=-O3 --whole-program"
 
 It takes the program of a seed (or a file) that differs between rustc and Rattle at one level of build, and removes what it can:
 whole items and statements first, then the insides of blocks that stay, then single lines again, until nothing more goes. A
@@ -104,9 +104,11 @@ def reduce(source, interesting, calls=400, seconds=1800):
         if len(lines) == before:
             break
     # blank lines and a few leftovers
+    before = "\n".join(lines) + "\n"
     lines = [line for line in lines if line.strip()]
     text = "\n".join(lines) + "\n"
-    return text if budget.ask(interesting, text) else "\n".join(lines) + "\n"
+    # `before` is a text that `interesting` accepted; the text without blank lines only if it still shows the fault
+    return text if text == before or budget.ask(interesting, text) else before
 
 
 def kind_of(found):
@@ -150,6 +152,7 @@ def main(argv=None):
     parser.add_argument("--build-timeout", type=float, default=900)
     parser.add_argument("--run-timeout", type=float, default=30)
     options = parser.parse_args(argv)
+    options.rattle = options.rattle.resolve()  # the builds run in a temporary folder
     if options.seed is not None:
         features = None if options.features is None else [x for x in options.features.split(",") if x and x != "none"]
         text = generate.generate(options.seed, features)

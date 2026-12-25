@@ -94,7 +94,7 @@ makes the program that it made before they were added (`test_fuzz.py`, `BEFORE_T
   the group the fault belongs to finds it, and that no other group and not the base writes the text that the fault looks for.
 - `reduce.py` makes a program that differs small: whole items and statements first, then the insides of the blocks that stay, until
   nothing more goes (at most `--max-builds` builds, `--max-minutes` minutes). A candidate counts only if rustc builds it and Rattle
-  differs in the same kind of way. `python3 tools/fuzz/reduce.py --rattle BUILD --file fuzz-out/seed-N/p.rs --level -O3`.
+  differs in the same kind of way. `python3 tools/fuzz/reduce.py --rattle BUILD --file fuzz-out/seed-N/p.rs --level=-O3` (with `=`: argparse takes a bare `-O3` for an option).
 - `night.py` is one night of a few minutes with a new seed (far above the seeds of `nightly-fuzz.yml`): three levels of build, a difference
   made small, `summary.md` and `result.json`. It is for a machine of our own; nothing public runs it.
 - The public night is `nightly-fuzz.yml` (`tools/ci/free_night.py`): it builds every program plain, every fourth with `-O3` and every eighth

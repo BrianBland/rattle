@@ -82,12 +82,12 @@ def main(argv=None, runner=subprocess.run, clock=time.monotonic):
         if kind == "differs" and (folder / "p.rs").exists():
             small = options.out / "found" / f"seed-{seed}" / "reduced"
             done = runner([sys.executable, "-B", str(HERE / "reduce.py"), "--rattle", str(options.rattle), "--file", str(folder / "p.rs"),
-                           "--level", level, "--out", str(small), "--max-minutes", str(options.reduce_minutes),
+                           f"--level={level}", "--out", str(small), "--max-minutes", str(options.reduce_minutes),
                            "--build-timeout", str(options.build_timeout)], capture_output=True, text=True)
             (folder / "reduce.txt").write_text(done.stdout + done.stderr, encoding="utf-8", newline="\n")
     if differing:
         status = 1
-    elif status == 0 and compared == 0:
+    elif status == 0 and (compared == 0 or any(key.endswith(" slow") for key in counts)):
         status = 2
     summary = [f"## Random programs against rustc, {date}", "",
                f"First seed {start}; {seeds} programs; {compared} builds compared with rustc's.",
