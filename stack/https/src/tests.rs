@@ -189,6 +189,9 @@ fn curl(pki: &Pki, port: u16, args: &[&str]) -> (bool, Vec<u8>) {
 /// The same with the HTTP version that `version` (`--http1.1` or `--http2`) asks for.
 fn curl_as(pki: &Pki, port: u16, version: &str, args: &[&str]) -> (bool, Vec<u8>) {
     let child = Command::new("curl")
+        // Windows' own `curl` (Schannel) refuses a certificate when it cannot ask whether it was revoked, and the CA
+        // of a test run names no list to ask. The option lets that one question go unanswered, nothing else.
+        .args(cfg!(windows).then_some("--ssl-revoke-best-effort"))
         .args(["-sS", "--max-time", "60", version, "--cacert"])
         .arg(&pki.ca)
         .arg("--resolve")
@@ -227,6 +230,35 @@ fn openssl_s_client_verifies_the_chain_gets_http_1_1_and_an_answer() {
     let compact = out.replace("CN = ", "CN=");
     assert!(compact.contains("0 s:CN=localhost") && compact.contains("1 s:CN=Test CA"), "{out}");
     assert_eq!(running.stop(), Report { cut_off: 0, woken: true });
+}
+
+#[test]
+fn a_client_that_offers_aes_128_gcm_alone_gets_its_answer_in_it() {
+    let Some(pki) = pki() else { return };
+    let running = up(&pki);
+    let request = b"GET /hi HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let (_, out) = s_client(&pki, running.address.port(), &["-tls1_3", "-ciphersuites", "TLS_AES_128_GCM_SHA256"], request);
+    assert!(out.contains("Verify return code: 0 (ok)") && out.contains("TLS_AES_128_GCM_SHA256"), "{out}");
+    assert!(out.contains("HTTP/1.1 200 OK") && out.contains("\r\n\r\nhi"), "{out}");
+    assert_eq!(running.stop(), Report { cut_off: 0, woken: true });
+}
+
+/// (On Linux the option makes a curl with OpenSSL offer that suite alone. Windows' own curl offers no ChaCha20 and
+/// takes no such option; the curl of macOS may know neither.)
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn curl_that_offers_aes_128_gcm_alone_gets_a_large_body_in_it() {
+    if !installed("curl") {
+        return;
+    }
+    let Some(pki) = pki() else { return };
+    let running = up(&pki);
+    let port = running.address.port();
+    let url = format!("https://localhost:{port}/big");
+    let only: &[&str] = if cfg!(windows) { &[] } else { &["--tls13-ciphers", "TLS_AES_128_GCM_SHA256"] };
+    let (ok, body) = curl(&pki, port, &[only, &[url.as_str()]].concat());
+    assert!(ok && body == big(), "{} bytes", body.len());
+    running.stop();
 }
 
 #[test]
