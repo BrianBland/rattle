@@ -842,6 +842,15 @@ class SpecItems(unittest.TestCase):
         for name in ("even", "odd"):
             self.assertIn("mutual unfolding f", " ".join(self.of(text, name)))
 
+    def test_no_line_of_a_block_without_a_known_definition_is_lost(self):
+        block = "abbrev mutual\n  f (n : ℕ) : ℕ\n  f n = 10\n"
+        for text in (block, block + "helper : ℕ\nhelper = 1\n"):
+            items = c.parse_antt(text)
+            self.assertIn("mutual", items)
+            self.assertIn("10", items["mutual"][1])
+            self.assertEqual(items["mutual"][2], 1)
+        self.assertIn("10", self.of("helper : ℕ\nhelper = 1\n" + block, "helper"))
+
     def test_level_names_written_in_several_words(self):
         for levels in ("{α β}", "{α (β ≥ 1)}"):
             with self.subTest(levels):

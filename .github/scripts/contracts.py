@@ -722,8 +722,13 @@ def parse_antt(text):
     mods = []  # [indent of the `mod` or `mutual` line, indent of its first child or None, name, block or None]
 
     def close():
+        nonlocal current
         block = mods.pop()[3]
-        if block and not block["members"] and current is not None:  # no definition took its words: none may be lost
+        if block and not block["members"]:  # no definition took its words: none may be lost
+            if current is None:
+                current = "mutual"
+                seen[current] += 1
+                items[current] = [(), [], block["at"]]
             items[current][1].extend(block["head"] + block["lines"])
 
     for number, raw in enumerate(antt_lines(text), 1):
@@ -740,7 +745,7 @@ def parse_antt(text):
             mods[-1][1] = indent
         top = (indent == 0) if not mods else (indent == mods[-1][1])
         if top and opens_mutual(words):
-            mods.append([indent, None, "", {"head": words, "lines": [], "members": 0}])
+            mods.append([indent, None, "", {"head": words, "lines": [], "members": 0, "at": number}])
             continue
         block = mods[-1][3] if mods else None
         # before the first item there is none to belong to, and no line may be lost
