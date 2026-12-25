@@ -150,12 +150,12 @@ class Run(unittest.TestCase):
             p = Path(d) / "event.json"
             p.write_text(json.dumps(event), encoding="utf-8")
             os.environ["GITHUB_EVENT_PATH"] = str(p)
-            self.assertEqual(run.main(["event"], client=g.client()), 0)
+            self.assertEqual(run.main(["event"], client=g.client(), now=lambda: g.now), 0)
             self.assertEqual(g.issues[n]["assignees"], ["alice"])
             g.fail("GET", r"/issues/\d+$", 500, times=9)
             old, sys.stdout = sys.stdout, io.StringIO()
             try:
-                self.assertEqual(run.main(["event"], client=g.client()), 1)
+                self.assertEqual(run.main(["event"], client=g.client(), now=lambda: g.now), 1)
             finally:
                 sys.stdout = old
 
@@ -167,7 +167,7 @@ class Run(unittest.TestCase):
         out = io.StringIO()
         old, sys.stdout = sys.stdout, out
         try:
-            run.main(["sweep"], client=g.client())
+            run.main(["sweep"], client=g.client(), now=lambda: g.now)
         finally:
             sys.stdout = old
         for line in out.getvalue().splitlines():
