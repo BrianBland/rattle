@@ -1586,6 +1586,9 @@ CONTROLS = [
     ("deploy", 'deploy/src/cloud_run.rs',
      'max = app.max,', 'max = app.min,',
      'scaling_follows_the_instance_limits'),
+    ("deploy", 'deploy/src/cloud_run.rs',
+     '"iad" => String::new(),', '"" => String::new(),',
+     'cloud_run_is_given_no_region_that_google_does_not_have'),
     ("deploy", 'deploy/src/app.rs',
      '&& b.len() <= 63', '&& b.len() <= 64',
      'values_that_could_break_out_are_refused'),
@@ -1626,7 +1629,7 @@ CONTROLS = [
     # aws deploy controls end
     ("deploy", 'deploy/src/cloud_run.rs',
      'location: \\"{region}\\"', 'location: {region}',
-     'yaml_values_stay_strings_whatever_they_look_like'),
+     ('yaml_values_stay_strings_whatever_they_look_like', 'cloud_run_is_given_no_region_that_google_does_not_have')),
     ("cbindgen", "cbindgen/src/parse.rs",
      "                let mut inside = self.until(';');\n                self.eat_sign(';');\n                inside.until('=');\n                inside.eat_sign('=');\n                Some(Kind::Alias(inside.ty()))", "                self.until('=');\n                self.eat_sign('=');\n                Some(Kind::Alias(self.ty()))",
      "text_that_only_looks_like_code_is_no_code"),

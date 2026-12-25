@@ -47,6 +47,16 @@ fn scaling_follows_the_instance_limits() {
 }
 
 #[test]
+fn cloud_run_is_given_no_region_that_google_does_not_have() {
+    // An `App` starts in `iad`, which only Fly.io has.
+    let untouched = cloud_run::service_yaml(&notes());
+    assert!(!untouched.contains("iad") && !untouched.contains("location"), "{untouched}");
+    assert!(untouched.contains("metadata:\n  name: \"notes\"\nspec:\n"), "{untouched}");
+    let set = cloud_run::service_yaml(&notes().region("europe-west4").unwrap());
+    assert!(set.contains("  labels:\n    cloud.googleapis.com/location: \"europe-west4\"\nspec:\n"), "{set}");
+}
+
+#[test]
 fn values_that_could_break_out_are_refused() {
     assert_eq!(App::new("Notes", "x"), Err(DeployError::BadName("Notes".into())));
     assert_eq!(App::new("notes-", "x"), Err(DeployError::BadName("notes-".into())));
