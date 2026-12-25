@@ -807,7 +807,9 @@ class SpecItems(unittest.TestCase):
     """A changed line of a spec belongs to the definition that it is part of: under another name nothing cites it."""
 
     def of(self, text, name):
-        return c.parse_antt(text)[name][1]
+        items = c.parse_antt(text)
+        self.assertIn(name, items)
+        return items[name][1]
 
     def test_an_unfolding_line_starts_no_definition(self):
         self.assertIn("10", self.of("pub Fine : ℕ → Type 0\nunfolding helper\nFine n = n < 10\n", "Fine"))
@@ -824,6 +826,47 @@ class SpecItems(unittest.TestCase):
     def test_no_line_before_the_first_definition_is_lost(self):
         items = c.parse_antt("unfolding helper\nFine (n : ℕ) : Type 0\nFine n = n < 10\n")
         self.assertIn("10", [t for _, toks, _ in items.values() for t in toks])
+
+    def test_a_marked_mutual_block_is_a_block_too(self):
+        for marks in ("abbrev", "unfoldable", "unfoldable abbrev"):
+            with self.subTest(marks):
+                text = "%s mutual\n  even : ℕ → Bool\n  even n = true\n  odd : ℕ → Bool\n  odd n = false\n" % marks
+                items = c.parse_antt(text)
+                self.assertEqual(list(items), ["even", "odd"])
+                for name in items:  # a mark that the block loses is a change of each of them
+                    self.assertEqual(list(items[name][1][: len(marks.split()) + 1]), marks.split() + ["mutual"])
+
+    def test_the_lines_of_a_mutual_block_are_its_definitions_not_the_one_before(self):
+        text = "helper : ℕ\nhelper = 1\nmutual\n  unfolding f\n  even : ℕ\n  even = 2\n  odd : ℕ\n  odd = 3\n"
+        self.assertEqual(self.of(text, "helper"), ("helper", ":", "ℕ", "helper", "=", "1"))
+        for name in ("even", "odd"):
+            self.assertIn("mutual unfolding f", " ".join(self.of(text, name)))
+
+    def test_level_names_written_in_several_words(self):
+        for levels in ("{α β}", "{α (β ≥ 1)}"):
+            with self.subTest(levels):
+                text = "helper : ℕ\nhelper = 1\nFine %s : Type α\nFine = 10\n" % levels
+                self.assertNotIn("10", self.of(text, "helper"))
+                self.assertIn("10", self.of(text, "Fine"))
+
+    def test_the_definitions_under_a_mod_header_of_several_lines(self):
+        items = c.parse_antt("mod _ (a : A)\n    (b : B) where\n  Fine : ℕ\n  Fine = 10\n")
+        self.assertIn("_::Fine", items)
+        self.assertIn("10", items["_::Fine"][1])
+        self.assertIn("B)", items["_"][1])
+
+    def test_a_pattern_needs_no_pub(self):
+        self.assertIn("10", self.of("helper : ℕ\nhelper = 1\npattern abbrev Fine : ℕ\nFine = 10\n", "Fine"))
+
+    def test_a_set_of_lemmas_is_an_item_of_its_name(self):
+        for head in ("ruleset", "pub ruleset", "pub instances"):
+            with self.subTest(head):
+                self.assertIn("(10)", self.of("helper : ℕ\nhelper = 1\n%s Fine = (10)\n" % head, "Fine"))
+
+    def test_a_definition_named_like_a_mark(self):
+        for name in ("instance", "private", "irreducible"):
+            with self.subTest(name):
+                self.assertIn(name, c.parse_antt("abbrev %s : ℕ\n" % name))
 
 
 class OtherClauses(unittest.TestCase):

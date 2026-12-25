@@ -670,38 +670,88 @@ def starts_signature(words):
     """Whether a line is `name : ..` or `name {levels} : ..`, which is where a definition with no keyword starts."""
     if words[0] in ("}", ")", "]"):
         return False
-    return words[1:2] == [":"] or words[1:2] != [] and words[1][0] == "{" and words[1][-1] == "}" and words[2:3] == [":"]
+    k = 1
+    if words[1:2] and words[1].startswith("{"):  # the level names, in as many words as they are written
+        depth = 0
+        while k < len(words):
+            if words[k] in (":", "="):  # a clause's `{x = p}`
+                return False
+            depth += words[k].count("{") - words[k].count("}")
+            k += 1
+            if depth <= 0:
+                break
+        if depth or not words[k - 1].endswith("}"):
+            return False
+    return words[k : k + 1] == [":"]
+
+
+def is_mark(words, k):
+    """Whether words[k] stands in front of what it defines. `abbrev instance : ..` defines `instance`."""
+    if starts_signature(words[k:]):
+        return False
+    if words[k] == "pattern":
+        return words[k + 1 : k + 2] in (["abbrev"], ["unfoldable"], ["pub"])
+    if words[k] in ("ruleset", "instances"):  # a set of lemmas: `ruleset NAME = (..)`
+        return words[k + 2 : k + 3] == ["="]
+    return words[k] in MODIFIERS
+
+
+def header_goes_on(header, words):
+    """Whether a line still belongs to the `mod` header `header`, which has not reached its `where`."""
+    text = " ".join(header)
+    unclosed = sum(map(text.count, "([{⦃")) > sum(map(text.count, ")]}⦄"))
+    return header[-1] != "where" and (unclosed or words[0][0] in "([{⦃" or words[-1] == "where")
+
+
+def opens_mutual(words):
+    """Whether a line is `mutual`, with or without the marks that AnTT takes in front of it (`abbrev mutual`)."""
+    return words[-1] == "mutual" and all(w in MODIFIERS or w == "pattern" for w in words[:-1])
 
 
 def parse_antt(text):
     """Top-level items as {key: (kind words, tokens, line)}; a key is `mod::name`, and repeats as `name#2`.
 
     An item starts at a keyword or at `name :`. A line `unfolding NAME` starts none: it belongs to the definition
-    that it stands in or before. A `mod` header is an item of its own; the definitions indented under it, and under
-    `mutual`, are items too.
+    that it stands in or before. A `mod` header, in as many lines as it takes to its `where`, is an item of its own;
+    the definitions indented under it are items too. So are those under `mutual`, however it is marked: the `mutual`
+    line and the block's own lines, which stand before its first definition, are words of each of its definitions.
     """
     items = {}
     seen = Counter()
     current = None
-    mods = []  # (indent of the `mod` line, indent of its first child or None, name)
+    mods = []  # [indent of the `mod` or `mutual` line, indent of its first child or None, name, block or None]
+
+    def close():
+        block = mods.pop()[3]
+        if block and not block["members"] and current is not None:  # no definition took its words: none may be lost
+            items[current][1].extend(block["head"] + block["lines"])
+
     for number, raw in enumerate(antt_lines(text), 1):
         if not raw.strip():
             continue
         words = raw.split()
         indent = len(raw) - len(raw.lstrip())
         while mods and indent <= mods[-1][0] and words[0] not in ("}", ")"):
-            mods.pop()
+            close()
+        if mods and mods[-1][1] is None and not mods[-1][3] and indent > mods[-1][0] and header_goes_on(items[current][1], words):
+            items[current][1].extend(words)
+            continue
         if mods and mods[-1][1] is None:
-            mods[-1] = (mods[-1][0], indent, mods[-1][2])
+            mods[-1][1] = indent
         top = (indent == 0) if not mods else (indent == mods[-1][1])
-        if top and words == ["mutual"]:
-            mods.append((indent, None, ""))
+        if top and opens_mutual(words):
+            mods.append([indent, None, "", {"head": words, "lines": [], "members": 0}])
+            continue
+        block = mods[-1][3] if mods else None
         # before the first item there is none to belong to, and no line may be lost
-        starts = words[0] in DECL_WORDS and (words[0] != "unfolding" or current is None) or starts_signature(words)
+        starts = words[0] in DECL_WORDS and (words[0] != "unfolding" or current is None) or words[0] not in DECL_WORDS and is_mark(words, 0) or starts_signature(words)
+        if block and not block["members"] and not (top and starts and words[0] != "unfolding"):
+            block["lines"].extend(words)  # the block's own `unfolding` line
+            continue
         if top and starts:
             lead = []
             k = 0
-            while k < len(words) and words[k] in MODIFIERS:
+            while k < len(words) and is_mark(words, k):
                 lead.append(words[k])
                 k += 1
             is_mod = k < len(words) and words[k] == "mod"
@@ -712,11 +762,17 @@ def parse_antt(text):
             seen[qualified] += 1
             key = qualified if seen[qualified] == 1 else "%s#%d" % (qualified, seen[qualified])
             current = key
-            items[key] = [tuple(lead), list(words), number]
+            blocks = [m[3] for m in mods if m[3]]
+            own = [word for b in blocks for word in b["head"] + b["lines"]]
+            for b in blocks:
+                b["members"] += 1
+            items[key] = [tuple(lead), own + words, number]
             if is_mod:
-                mods.append((indent, None, name))
+                mods.append([indent, None, name, None])
         elif current is not None:
             items[current][1].extend(words)
+    while mods:
+        close()
     return {k: (v[0], tuple(v[1]), v[2]) for k, v in items.items()}
 
 
