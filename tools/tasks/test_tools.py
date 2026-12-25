@@ -170,6 +170,7 @@ class Run(unittest.TestCase):
             run.main(["sweep"], client=g.client(), now=lambda: g.now)
         finally:
             sys.stdout = old
+        self.assertIn("error issue #", out.getvalue(), "the comment was read, and its failure is in the log")
         for line in out.getvalue().splitlines():
             self.assertTrue(not line.startswith("::") or line.startswith("::error::"), line)
         self.assertNotIn("pwned", out.getvalue())
