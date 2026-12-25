@@ -1472,7 +1472,8 @@ CONTROLS = [
     ('.github/scripts/contracts.py', '        if any(sum(1 for a, c in group if c is it) >= MAX_ATOMS', '        if False and any(sum(1 for a, c in group if c is it) >= MAX_ATOMS', 'test_contracts', 'test_a_weakening_in_each_form_is_risky'),
     ('.github/scripts/contracts.py', '        if kind.rstrip("*") not in ORDERED and len(rows) == first and len(olds)', '        if False and kind.rstrip("*") not in ORDERED and len(rows) == first and len(olds)', 'test_contracts', 'test_a_clause_under_another_name_is_a_row'),
     ('.github/scripts/contracts.py', 'elif key[1].startswith("scope ") and set(fn.marks) & STRONG_MARKS:', 'elif False:', 'test_contracts', 'test_a_mark_or_a_ghost_does_not_leave_with_its_file'),
-    ('.github/scripts/contracts.py', '            while j < n and starts_clause(toks, j):\n                kind = toks[j][0]', '            while j < n and toks[j][0] in ORDERED:\n                kind = toks[j][0]', 'test_contracts', ('test_a_clause_under_another_name_is_a_row', 'test_a_weakening_in_each_form_is_risky')),
+    ('.github/scripts/contracts.py', '            while j < n and (starts_clause(toks, j) or other_clause(toks, j)):\n                kind = toks[j][0]', '            while j < n and toks[j][0] in ORDERED:\n                kind = toks[j][0]', 'test_contracts', ('test_a_clause_under_another_name_is_a_row', 'test_a_weakening_in_each_form_is_risky',
+      'test_a_ghost_clause_first_in_the_list', 'test_the_clauses_after_a_ghost_or_a_for_clause_are_read')),
     ('.github/scripts/contracts.py', '                    elif toks[m][0] == ">" and toks[m - 1][0] not in ("-", "="):', '                    elif toks[m][0] == ">":', 'test_contracts', 'test_a_weakening_in_each_form_is_risky'),
     ('.github/scripts/contracts.py', '            elif k < n and toks[k][0] == "=":  # `ghost x = value;`', '            elif False:  # `ghost x = value;`', 'test_contracts', 'test_a_ghost_with_a_plain_value_is_compared_as_a_note'),
     ('.github/scripts/contracts.py', '        if movable[(name, toks)] > 0:\n            movable[(name, toks)] -= 1\n            continue', '        if any(n == name for (n, _) in movable):\n            continue', 'test_contracts', ('test_a_moved_axiom_shows_nothing_unless_it_says_something_else', 'test_an_allowed_axiom_with_another_statement_is_a_new_axiom', 'test_an_axiom_named_as_one_of_another_crate_is_added')),
@@ -1511,6 +1512,9 @@ CONTROLS = [
      "test_contracts", "test_an_unfolding_line_starts_no_definition"),
     (".github/scripts/contracts.py", " or starts_signature(words)\n", "\n",
      "test_contracts", "test_a_definition_with_no_keyword_is_an_item"),
+    # --- contracts.py: the clauses after `ghost NAME: {..}` and `for ".." {..}` are read
+    (".github/scripts/contracts.py", "while j < n and (starts_clause(toks, j) or other_clause(toks, j)):", "while j < n and starts_clause(toks, j):",
+     "test_contracts", ("test_the_clauses_after_a_ghost_or_a_for_clause_are_read", "test_a_ghost_clause_first_in_the_list")),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]

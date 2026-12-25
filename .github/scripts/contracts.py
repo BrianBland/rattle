@@ -239,6 +239,15 @@ def starts_clause(toks, i):
     return toks[i][0] in CLAUSES and (after in ("{", "*") or is_word(after[:1] or " "))
 
 
+def other_clause(toks, i):
+    """`ghost NAME: { .. }` and `for "..." { .. }` stand in a list of clauses too, and more may follow."""
+    if i + 2 >= len(toks):
+        return False
+    if toks[i][0] == "ghost":
+        return is_word(toks[i + 1][0][0]) and toks[i + 2][0] == ":"
+    return toks[i][0] == "for" and toks[i + 1][0].endswith('"')
+
+
 def parse_rt(text):
     return parse_tokens(rt_tokens(text))
 
@@ -389,10 +398,10 @@ def parse_tokens(toks):
                     nest += 1
                 elif x in (")", "]"):
                     nest -= 1
-                elif nest <= 0 and (x in ("{", ";") or starts_clause(toks, j)):
+                elif nest <= 0 and (x in ("{", ";") or starts_clause(toks, j) or other_clause(toks, j)):
                     break
                 j += 1
-            while j < n and starts_clause(toks, j):
+            while j < n and (starts_clause(toks, j) or other_clause(toks, j)):
                 kind = toks[j][0]
                 clause_line = toks[j][1]
                 j += 1
@@ -400,7 +409,7 @@ def parse_tokens(toks):
                     kind += "*"
                     j += 1
                 label = []
-                while j < n and toks[j][0] not in ("{", ";") and not starts_clause(toks, j):
+                while j < n and toks[j][0] not in ("{", ";") and not (starts_clause(toks, j) or other_clause(toks, j)):
                     label.append(toks[j][0])
                     j += 1
                 if j < n and toks[j][0] == "{":

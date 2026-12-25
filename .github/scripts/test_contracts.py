@@ -826,5 +826,21 @@ class SpecItems(unittest.TestCase):
         self.assertIn("10", [t for _, toks, _ in items.values() for t in toks])
 
 
+class OtherClauses(unittest.TestCase):
+    """A `ghost` or `for` clause does not end the list of a function's clauses."""
+
+    def kinds(self, between):
+        text = "fn f(x: u64) -> u64\n    requires { x ≡ 0 }\n    %s\n    ensures { result ≡ x }\n{ x }\n" % between
+        return [clause[0] for clause in c.parse_rt(text).fns["f"].clauses]
+
+    def test_the_clauses_after_a_ghost_or_a_for_clause_are_read(self):
+        self.assertEqual(self.kinds("ghost n: { ℕ }"), ["requires", "ghost", "ensures"])
+        self.assertEqual(self.kinds('for "rax" { r }'), ["requires", "for", "ensures"])
+
+    def test_a_ghost_clause_first_in_the_list(self):
+        fn = c.parse_rt("fn f()\n    ghost n: { ℕ }\n    ensures { a }\n{ }\n").fns["f"]
+        self.assertEqual([clause[0] for clause in fn.clauses], ["ghost", "ensures"])
+
+
 if __name__ == "__main__":
     unittest.main()
