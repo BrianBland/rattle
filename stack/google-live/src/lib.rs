@@ -5,6 +5,8 @@
 //! Each check writes something, reads it back and removes it, and says what happened in one line per
 //! step.
 //!
+//! `secret` alone writes nothing: it reads a secret that the caller made.
+//!
 //! From the environment: `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CA_BUNDLE` (a PEM file with the certificates to
 //! trust) and `GOOGLE_ACCESS_TOKEN`. Without a token, the metadata server of the machine is asked, as on Google
 //! Cloud. The token is not printed.
@@ -16,6 +18,7 @@ use client::request::Request;
 use google::checksum::{crc32c, encoded};
 use google::token::{Token, Tokens};
 use google::{pubsub, storage, Google};
+use secrets::{GcpClient, GcpConfig, SecretValue};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,7 +26,8 @@ pub const USAGE: &str = "usage: google_live firestore COLLECTION   (the database
        google_live bigquery DATASET       (a dataset that does not exist yet: it is made and dropped)
        google_live storage BUCKET         (a bucket that exists: one object is made and deleted)
        google_live pubsub NAME            (a name that is not taken: a topic and a subscription are made and deleted)
-       google_live pubsub-exchange TOPIC SUBSCRIPTION   (both exist: a message goes through them)";
+       google_live pubsub-exchange TOPIC SUBSCRIPTION   (both exist: a message goes through them)
+       google_live secret NAME            (a secret with one version, whose value is in GOOGLE_SECRET_VALUE)";
 
 /// The bytes that a statement of the check may read.
 const MOST: u64 = 100 * 1024 * 1024;
@@ -138,11 +142,7 @@ fn check_bigquery(google: &Google, dataset: &str) -> Result<(), String> {
 
 /// Uploads with the checksum of other data, which the client never does, and wants it refused.
 fn wrong_checksum(bucket: &str, name: &str) -> Result<(), String> {
-    let tokens = match env("GOOGLE_ACCESS_TOKEN") {
-        Ok(token) => Tokens::fixed(Token::new(&token).map_err(|error| error.to_string())?),
-        Err(_) => Tokens::of_this_machine(),
-    };
-    let token = tokens.get().map_err(|error| error.to_string())?;
+    let token = tokens()?.get().map_err(|error| error.to_string())?;
     // The bucket's name has been taken by `storage` before this; `name` is made here.
     let url = format!("https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=multipart");
     let failed = |error: client::Error| format!("{error:?}");
@@ -215,6 +215,32 @@ fn exchange(google: &Google, topic: &str, subscription: &str, data: &[u8]) -> Re
     check("the message arrives", false)
 }
 
+/// The access tokens: the one of the caller, or those of the machine.
+fn tokens() -> Result<Tokens, String> {
+    match env("GOOGLE_ACCESS_TOKEN") {
+        Ok(token) => Token::new(&token).map(Tokens::fixed).map_err(|error| error.to_string()),
+        Err(_) => Ok(Tokens::of_this_machine()),
+    }
+}
+
+/// Reads the secret that the caller made. Neither value is printed.
+fn check_secret(name: &str) -> Result<(), String> {
+    let expected = SecretValue::from_string(env("GOOGLE_SECRET_VALUE")?).map_err(|error| error.to_string())?;
+    let tokens = tokens()?;
+    let source = move || tokens.get().ok().map(|token| token.header());
+    let config = GcpConfig::renewed("https://secretmanager.googleapis.com", &env("GOOGLE_CLOUD_PROJECT")?, source);
+    let client = GcpClient::with_options(config, Options { tls: Some(roots()?), ..Options::default() });
+    for version in ["latest", "1"] {
+        let value = said(&format!("read version {version}"), client.access_secret_version(name, version))?;
+        check("it is the value that was stored", value == expected)?;
+    }
+    let none = client.access_secret_version(name, "999");
+    if let Err(error) = &none {
+        println!("        a version that is not there: {error}");
+    }
+    check("a version that is not there is an error", none == Err(secrets::Error::Http(404)))
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["firestore", collection] => check_firestore(&project()?, collection),
@@ -222,6 +248,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         ["storage", bucket] => check_storage(&project()?, bucket),
         ["pubsub", name] => check_pubsub(&project()?, name),
         ["pubsub-exchange", topic, subscription] => exchange(&project()?, topic, subscription, stamp()?.as_bytes()),
+        ["secret", name] => check_secret(name),
         _ => Err(USAGE.to_string()),
     }
 }
