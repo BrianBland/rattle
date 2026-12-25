@@ -15,13 +15,15 @@ use google::firestore::{self, Field};
 use client::request::Request;
 use google::checksum::{crc32c, encoded};
 use google::token::{Token, Tokens};
-use google::{storage, Google};
+use google::{pubsub, storage, Google};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const USAGE: &str = "usage: google_live firestore COLLECTION   (the database `(default)` has to exist)
        google_live bigquery DATASET       (a dataset that does not exist yet: it is made and dropped)
-       google_live storage BUCKET         (a bucket that exists: one object is made and deleted)";
+       google_live storage BUCKET         (a bucket that exists: one object is made and deleted)
+       google_live pubsub NAME            (a name that is not taken: a topic and a subscription are made and deleted)
+       google_live pubsub-exchange TOPIC SUBSCRIPTION   (both exist: a message goes through them)";
 
 /// The bytes that a statement of the check may read.
 const MOST: u64 = 100 * 1024 * 1024;
@@ -187,11 +189,39 @@ fn check_storage(google: &Google, bucket: &str) -> Result<(), String> {
     check("it is gone", after.is_none())
 }
 
+fn check_pubsub(google: &Google, name: &str) -> Result<(), String> {
+    let data = stamp()?;
+    said("create a topic", pubsub::create_topic(google, name))?;
+    let subscribed = said("create a subscription", pubsub::create_subscription(google, name, name, 60));
+    let checks = subscribed.and_then(|()| {
+        then_remove(exchange(google, name, name, data.as_bytes()), || {
+            said("delete the subscription", pubsub::delete_subscription(google, name))
+        })
+    });
+    then_remove(checks, || said("delete the topic", pubsub::delete_topic(google, name)))
+}
+
+/// Publishes a message, pulls until it arrives and acknowledges it.
+fn exchange(google: &Google, topic: &str, subscription: &str, data: &[u8]) -> Result<(), String> {
+    let id = said("publish a message", pubsub::publish(google, topic, data, &[("from", "rattle")]))?;
+    for _ in 0..5 {
+        let messages = said("pull", pubsub::pull(google, subscription, 10))?;
+        if let Some(found) = messages.iter().find(|message| message.id == id) {
+            let same = found.data == data && found.attributes == [("from".to_string(), "rattle".to_string())];
+            check("it holds what was published", same)?;
+            return said("acknowledge it", pubsub::acknowledge(google, subscription, &[&found.ack_id]));
+        }
+    }
+    check("the message arrives", false)
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["firestore", collection] => check_firestore(&project()?, collection),
         ["bigquery", dataset] => check_bigquery(&project()?, dataset),
         ["storage", bucket] => check_storage(&project()?, bucket),
+        ["pubsub", name] => check_pubsub(&project()?, name),
+        ["pubsub-exchange", topic, subscription] => exchange(&project()?, topic, subscription, stamp()?.as_bytes()),
         _ => Err(USAGE.to_string()),
     }
 }

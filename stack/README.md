@@ -84,7 +84,7 @@ Every crate below has a README. The table lists each one with the crates it uses
 | [`monitoring`](monitoring/README.md) | Cloud logs and metrics ingestion for Google Cloud Monitoring, AWS CloudWatch and Azure Monitor | `crypto`, `datetime`, `json`, `client`, `object-store` |
 | [`aws`](aws/README.md) | SQS, DynamoDB, the Redshift Data API and Bedrock: signed calls to the host of the region, one JSON request each | `json`, `client`, `object-store` |
 | [`aws-live`](aws-live/README.md) | One check of each AWS client against a real account | the clients it checks |
-| [`google`](google/README.md) | Cloud Firestore, BigQuery and Cloud Storage: documents, statements with named parameters and objects, with a token that the caller gives or the metadata server renews | `json`, `client`, `no-panic` |
+| [`google`](google/README.md) | Cloud Firestore, BigQuery, Cloud Storage and Pub/Sub: documents, statements with named parameters, objects and messages, with a token that the caller gives or the metadata server renews | `json`, `client`, `secrets`, `no-panic` |
 | [`google-live`](google-live/README.md) | One check of each Google Cloud client against a real project | the clients it checks |
 | [`stablehlo`](stablehlo/README.md) | StableHLO v1.0 IR, static verifier, MLIR text emitter, `f64`/`i64` host evaluator, and order-independent error bounds | |
 

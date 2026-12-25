@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 351
+  row_count: 352
   rattle_state_counts:
-    "Yes": 261
+    "Yes": 262
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -1706,6 +1706,16 @@ rows:
     evidence: [stack/google/src/storage.rs, stack/google-live/src/lib.rs]
     test_file: stack/google/src/storage_tests.rs
     test_name: an_object_is_put_read_looked_at_and_deleted
+    achieved_at: 2026-12-25
+  - id: infra-google-pubsub
+    area: cloud
+    feature: "Google Cloud: publish and pull Pub/Sub messages from a Rattle server"
+    rust: "google-cloud-rust"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/google/src/pubsub.rs, stack/google-live/src/lib.rs]
+    test_file: stack/google/src/tests.rs
+    test_name: messages_are_pulled_and_acknowledged
     achieved_at: 2026-12-25
   - id: infra-aws
     area: cloud
