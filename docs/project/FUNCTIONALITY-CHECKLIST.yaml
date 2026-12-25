@@ -49,9 +49,9 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / rattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 352
+  row_count: 353
   rattle_state_counts:
-    "Yes": 262
+    "Yes": 263
     "No": 81
     "Owner don't need it": 7
     "Owner added function": 1
@@ -1716,6 +1716,16 @@ rows:
     evidence: [stack/google/src/pubsub.rs, stack/google-live/src/lib.rs]
     test_file: stack/google/src/tests.rs
     test_name: messages_are_pulled_and_acknowledged
+    achieved_at: 2026-12-25
+  - id: infra-google-secrets
+    area: cloud
+    feature: "Google Cloud: read a secret from Secret Manager in a Rattle server"
+    rust: "google-cloud-rust"
+    rattle: "Yes"
+    origin: fork
+    evidence: [stack/secrets/src/gcp.rs, stack/google-live/src/lib.rs]
+    test_file: stack/secrets/src/tests.rs
+    test_name: gcp_access_secret_version_fetches_and_decodes_base64
     achieved_at: 2026-12-25
   - id: infra-aws
     area: cloud

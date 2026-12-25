@@ -95,7 +95,7 @@ CRATES=(
   "aws:aws:client,json,object_store"
   "aws-live:aws_live:client,json,object_store,secrets,monitoring,postgres,datetime,tls,aws"
   "google:google:client,json,secrets,no_panic"
-  "google-live:google_live:client,json,tls,google"
+  "google-live:google_live:client,json,tls,google,secrets"
   "vulkan:vulkan:"
   "stablehlo:stablehlo:"
 )
