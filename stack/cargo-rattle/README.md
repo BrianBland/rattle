@@ -186,7 +186,7 @@ into `target/check`: it reads the code and checks its types, which is what a typ
 makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
 `target` that is a link is unlinked and what it points to is left alone. `clean --release` with a link
 for `target` or anything above `release` stops and names it. A link inside what `clean` removes is removed
-itself, never followed.
+itself, never followed. While a `prove` runs with that `target`, `clean` says so and removes nothing.
 
 A folder that a command creates, writes or deletes below `target` goes through one check (`guard`), which
 refuses a link, or on Windows a junction, in any part of the path below the project's folder, and names it:
@@ -457,7 +457,10 @@ have passed, a later run compares only what the file system says of them ([the l
 that is missing, changed or added is an error, never a yes. That says the files are whole, and not who made them:
 compare the archive's own `SHA256SUMS` with the release page. To trust nothing of the kit, run
 `cargo rattle prove --recheck`: it checks the logic and the standard library again from their texts, which the kit
-holds, and then your crate. That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
+holds, and then your crate. Its steps come from the kit too: a recipe that leaves a result of the library out,
+copies one, reads one that no earlier step made, or gives a step other options or texts than the rules give the steps
+of its crate is refused before the first step. The texts themselves are not compared with any known hash.
+That takes minutes (about 4 on 16 cores, and about 10 GB of disk in `target/`).
 A step that fails, or ends with no output, stops the proof; `Proved` is printed only after every step has run.
 `--check-kit` only checks the kit's files.
 
