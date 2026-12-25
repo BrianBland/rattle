@@ -14,6 +14,8 @@ or no failure at all fails the control. The checkout is never touched.
 
 A control rebuilds only the crates its change can reach. The clean crates
 are built once, and each control takes them from there (test.sh explains how).
+Of a crate that is rebuilt, rustc compiles again only what differs from the last
+control of the same crate (its incremental compilation).
 
 Several controls run side by side, each in a copy of its own: one for each
 processor, at most 8, or as many as STACK_JOBS says. The report keeps the
@@ -27,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 STACK = os.path.dirname(os.path.abspath(__file__))
 
@@ -1723,6 +1726,15 @@ CONTROLS = [
     ("deploy", 'deploy/src/cloud_run.rs',
      'max = app.max,', 'max = app.min,',
      'scaling_follows_the_instance_limits'),
+    ("deploy", 'deploy/src/cloud_run.rs',
+     '"iad" => String::new(),', '"" => String::new(),',
+     'cloud_run_is_given_no_region_that_google_does_not_have'),
+    ("deploy", 'deploy/src/iac.rs',
+     'cpu_idle = true', 'cpu_idle = false',
+     'the_google_setup_can_be_applied_and_destroyed'),
+    ("deploy", 'deploy/src/iac.rs',
+     'deletion_protection = false', 'deletion_protection = true',
+     'the_google_setup_can_be_applied_and_destroyed'),
     ("deploy", 'deploy/src/app.rs',
      '&& b.len() <= 63', '&& b.len() <= 64',
      'values_that_could_break_out_are_refused'),
@@ -1751,6 +1763,18 @@ CONTROLS = [
     ("deploy", "deploy/src/kubernetes.rs",
      "\\n          sizeLimit: 500Mi", "",
      "a_data_directory_is_an_empty_volume_and_the_rest_stays_read_only"),
+    ("deploy", "deploy/github/release.yml",
+     "persist-credentials: false", "persist-credentials: true",
+     "every_workflow_states_what_its_token_may_do"),
+    ("deploy", "deploy/github/release.yml",
+     "rattle-foundation/setup-rattle@27dea994a9a6767e8ffa146e16ab673ab57a81ee # v0.1.0", "rattle-foundation/setup-rattle@v1 # v0.1.0",
+     "every_action_is_pinned_to_a_commit"),
+    ("deploy", "deploy/github/release.yml",
+     "gh release create \"$GITHUB_REF_NAME\"", "gh release create \"${{ github.ref_name }}\"",
+     "a_run_line_never_holds_an_expression"),
+    ("deploy", "deploy/github/registry.yml",
+     "permissions: {}", "permissions: write-all",
+     "every_workflow_states_what_its_token_may_do"),
     ("deploy", "deploy/src/app.rs",
      '!p.is_empty() && ', "",
      "a_data_directory_that_is_not_a_plain_absolute_path_is_refused"),
@@ -1763,7 +1787,7 @@ CONTROLS = [
     # aws deploy controls end
     ("deploy", 'deploy/src/cloud_run.rs',
      'location: \\"{region}\\"', 'location: {region}',
-     'yaml_values_stay_strings_whatever_they_look_like'),
+     ('yaml_values_stay_strings_whatever_they_look_like', 'cloud_run_is_given_no_region_that_google_does_not_have')),
     ("cbindgen", "cbindgen/src/parse.rs",
      "                let mut inside = self.until(';');\n                self.eat_sign(';');\n                inside.until('=');\n                inside.eat_sign('=');\n                Some(Kind::Alias(inside.ty()))", "                self.until('=');\n                self.eat_sign('=');\n                Some(Kind::Alias(self.ty()))",
      "text_that_only_looks_like_code_is_no_code"),
@@ -9213,7 +9237,8 @@ CONTROLS = [
      'a_project_id_that_could_change_a_path_is_refused'),
     ('google', 'google/src/lib.rs',
      'it.get("status")', 'it.get("message")',
-     'a_database_that_is_not_there_is_an_error_and_its_message_is_left_out'),
+     ('a_database_that_is_not_there_is_an_error_and_its_message_is_left_out', 'a_refusal_says_what_it_was',
+      'a_fixed_token_that_is_refused_goes_out_once', 'a_refused_token_is_replaced_once', 'what_is_not_there_is_none')),
     ('google', 'google/src/firestore.rs',
      ' || id == ".."', '',
      'an_id_that_could_name_something_else_is_refused_before_anything_is_sent'),
@@ -9238,6 +9263,83 @@ CONTROLS = [
     ('google', 'google/src/bigquery.rs',
      'if sent == REQUESTS {', 'if sent == REQUESTS + 1 {',
      'a_job_that_never_finishes_is_given_up'),
+    ('google', 'google/src/checksum.rs',
+     '0x82f6_3b78', '0xedb8_8320',
+     ('the_checksum_is_the_known_one', 'an_object_is_put_read_looked_at_and_deleted', 'a_name_stays_one_name', 'a_write_can_ask_for_a_generation', 'a_refused_token_is_replaced_once')),
+    ('google', 'google/src/token.rs',
+     'text.bytes().all(|b| b.is_ascii_graphic())', 'true',
+     ('the_metadata_server_gives_the_token', 'a_token_is_never_printed')),
+    ('google', 'google/src/token.rs',
+     'f.write_str("Token(hidden)")', 'write!(f, "Token({})", self.0)',
+     'a_token_is_never_printed'),
+    ('google', 'google/src/token.rs',
+     'left >= RENEW ||', 'left > Duration::ZERO ||',
+     ('a_token_is_used_until_it_is_about_to_end', 'a_renewal_that_fails_leaves_the_old_token_until_it_ends')),
+    ('google', 'google/src/token.rs',
+     'if current.as_ref().is_some_and(|held| &held.token == refused) {', 'if refused.0 != "" {',
+     'a_late_refusal_does_not_forget_the_new_token'),
+    ('google', 'google/src/token.rs',
+     '.and_then(|r| r.header("Metadata-Flavor", "Google"))', '',
+     'the_metadata_server_gives_the_token'),
+    ('google', 'google/src/token.rs',
+     'if !text("token_type")?.eq_ignore_ascii_case("bearer") {', 'if text("token_type")?.is_empty() {',
+     'the_metadata_server_gives_the_token'),
+    ('google', 'google/src/lib.rs',
+     'if next != token {', 'if !next.header().is_empty() {',
+     'a_fixed_token_that_is_refused_goes_out_once'),
+    ('google', 'google/src/storage.rs',
+     '!bytes.iter().all(|b| known(*b))', 'bytes.iter().all(|b| !known(*b))',
+     'a_name_that_is_not_a_bucket_is_refused'),
+    ('google', 'google/src/storage.rs',
+     'object == "." || object == ".." || ', '',
+     'a_name_stays_one_name'),
+    ('google', 'google/src/storage.rs',
+     'b"-_.~".contains(&b)', 'b"-_.~/".contains(&b)',
+     'a_name_stays_one_name'),
+    ('google', 'google/src/storage.rs',
+     'crc != encoded(crc32c(&response.body))', 'crc.is_empty()',
+     'an_object_that_arrives_changed_is_an_error'),
+    ('google', 'google/src/storage.rs',
+     'same == Some(true) && written.size', 'same != Some(false) && written.size',
+     'an_upload_whose_answer_has_no_checksum_is_an_error'),
+    ('google', 'google/src/storage.rs',
+     '&& written.size == data.len() as u64', '',
+     'an_object_that_is_stored_shorter_than_sent_is_an_error'),
+    ('google', 'google/src/storage.rs',
+     'if data.len() > google.options.max_body {', 'if false {',
+     'an_object_has_a_largest_size_both_ways'),
+    ('google', 'google/src/storage.rs',
+     'format!("&ifGenerationMatch={generation}")', 'format!("&ifGenerationNotMatch={generation}")',
+     'a_write_can_ask_for_a_generation'),
+    ('google', 'google/src/storage.rs',
+     'Err(Error::Service { status: 404, .. }) => Ok(None),', '',
+     'what_is_not_there_is_none'),
+    ('google', 'google/src/token.rs',
+     'match (self.source)() {',
+     'match { drop(current); let fetched = (self.source)(); current = self.current.lock().unwrap_or_else(PoisonError::into_inner); fetched } {',
+     'many_threads_fetch_one_token'),
+    ('google', 'google/src/token.rs',
+     'match current.as_mut().filter(|held| held.end > now) {',
+     'match current.as_mut().filter(|held| held.end > now && false) {',
+     'a_renewal_that_fails_leaves_the_old_token_until_it_ends'),
+    ('google', 'google/src/token.rs',
+     'held.not_before = now.checked_add(RETRY);',
+     'held.not_before = None;',
+     'a_renewal_that_fails_leaves_the_old_token_until_it_ends'),
+    ('google', 'google/src/token.rs',
+     'match current.as_mut().filter(|held| held.end > now) {',
+     'match current.as_mut().filter(|held| held.end > now || true) {',
+     'a_renewal_that_fails_leaves_the_old_token_until_it_ends'),
+    ('google', 'google/src/storage.rs',
+     '=> return Err(Error::TooLarge),',
+     '=> return Ok(None),',
+     'an_object_has_a_largest_size_both_ways'),
+    ('google', 'google/src/storage.rs',
+     'if content_type.bytes().any(|b| b.is_ascii_control()) {', 'if false {',
+     'a_content_type_cannot_add_to_an_upload'),
+    ('google', 'google/src/storage.rs',
+     '("crc32c", string(&sum)), ', '',
+     'an_object_is_put_read_looked_at_and_deleted'),
     # google controls end
     # secrets and monitoring controls begin
     ("secrets", "secrets/src/secret.rs",
@@ -9518,7 +9620,8 @@ def run(control, work, clean):
             try:
                 result = subprocess.run(
                     [os.path.join(work, "test.sh"), crate],
-                    env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0]),
+                    env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0],
+                             STACK_INCREMENTAL=os.path.join(work, ".incremental"), STACK_JOBS="1"),
                     capture_output=True, text=True, timeout=600)
                 break
             except subprocess.TimeoutExpired:
@@ -9559,6 +9662,15 @@ IGNORED = {
 }
 
 
+def batches(controls, most=25):
+    """The numbers of CONTROLS in lists of at most MOST, each of one crate: the first control of a list compiles the
+    whole crate, and the others what they change. In the order of their first controls."""
+    of_crate = {}
+    for number, control in enumerate(controls):
+        of_crate.setdefault(control[0], []).append(number)
+    return sorted(numbers[at:at + most] for numbers in of_crate.values() for at in range(0, len(numbers), most))
+
+
 def shard(controls, part, parts):
     """Part PART (counted from 1) of PARTS: every PARTS-th control, so that the
     parts are about equally slow, and each control is in exactly one of them."""
@@ -9590,11 +9702,23 @@ def main():
     # (more than 8 at once could slow down the tests that watch a clock)
     jobs = int(os.environ.get("STACK_JOBS") or min(os.cpu_count() or 1, 8))
     copies = queue.SimpleQueue()
+    problems = [concurrent.futures.Future() for _ in controls]
 
-    def in_a_copy(control):
+    stopped = threading.Event()
+
+    def in_a_copy(batch):
         work = copies.get()
         try:
-            return run(control, work, clean)
+            shutil.rmtree(os.path.join(work, ".incremental"), ignore_errors=True)
+            for number in batch:
+                if stopped.is_set():
+                    break
+                problems[number].set_result(run(controls[number], work, clean))
+        except BaseException as error:
+            # The report waits for every control of the batch.
+            for number in batch:
+                if not problems[number].done():
+                    problems[number].set_exception(error)
         finally:
             copies.put(work)
 
@@ -9613,12 +9737,20 @@ def main():
         if build.returncode:
             print("controls.py: the clean code does not build\n" + (build.stdout + build.stderr)[-2000:], file=sys.stderr)
             return 1
-        for control, problem in zip(controls, pool.map(in_a_copy, controls)):
-            print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
-                                       control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
-            if problem:
-                bad += 1
-                print("     " + problem)
+        # (a run of one crate has to fill the jobs too, so a batch is also at most a share of the controls)
+        try:
+            for batch in batches(controls, max(1, min(25, -(-len(controls) // jobs)))):
+                pool.submit(in_a_copy, batch)
+            for control, problem in zip(controls, (future.result() for future in problems)):
+                print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
+                                           control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
+                if problem:
+                    bad += 1
+                    print("     " + problem)
+        finally:
+            # On Ctrl+C: start nothing more. What runs got the signal itself.
+            stopped.set()
+            pool.shutdown(cancel_futures=True)
     print("controls: %d of %d caught%s" % (len(controls) - bad, len(controls),
                                            " (part %d of %d)" % (part, parts) if parts > 1 else ""))
     return 1 if bad else 0

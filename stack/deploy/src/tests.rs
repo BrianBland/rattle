@@ -47,6 +47,16 @@ fn scaling_follows_the_instance_limits() {
 }
 
 #[test]
+fn cloud_run_is_given_no_region_that_google_does_not_have() {
+    // An `App` starts in `iad`, which only Fly.io has.
+    let untouched = cloud_run::service_yaml(&notes());
+    assert!(!untouched.contains("iad") && !untouched.contains("location"), "{untouched}");
+    assert!(untouched.contains("metadata:\n  name: \"notes\"\nspec:\n"), "{untouched}");
+    let set = cloud_run::service_yaml(&notes().region("europe-west4").unwrap());
+    assert!(set.contains("  labels:\n    cloud.googleapis.com/location: \"europe-west4\"\nspec:\n"), "{set}");
+}
+
+#[test]
 fn values_that_could_break_out_are_refused() {
     assert_eq!(App::new("Notes", "x"), Err(DeployError::BadName("Notes".into())));
     assert_eq!(App::new("notes-", "x"), Err(DeployError::BadName("notes-".into())));
@@ -393,6 +403,20 @@ fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
     assert!(matches!(job.clone().method("DELETE"), Err(ScheduleError::BadMethod(_))));
     assert!(matches!(job.clone().region("bad region"), Err(ScheduleError::BadRegion(_))));
     assert!(matches!(job.timezone("UTC\"\n"), Err(ScheduleError::BadTimeZone(_))));
+}
+
+#[test]
+fn the_google_setup_can_be_applied_and_destroyed() {
+    let gcp = iac::gcp_hcl(&notes());
+    let service = gcp.split_once("resource \"google_cloud_run_v2_service\" \"notes\"").unwrap().1;
+    // The provider's defaults would refuse 256 MiB and `destroy`.
+    assert!(service.contains("cpu_idle = true"), "{gcp}");
+    assert!(service.contains("deletion_protection = false"), "{gcp}");
+    assert!(service.contains("depends_on          = [google_project_service.needed]"), "{gcp}");
+    for api in ["artifactregistry.googleapis.com", "run.googleapis.com"] {
+        assert!(gcp.contains(api), "{gcp}");
+    }
+    assert!(gcp.contains("value = google_cloud_run_v2_service.notes.uri"), "{gcp}");
 }
 
 #[test]

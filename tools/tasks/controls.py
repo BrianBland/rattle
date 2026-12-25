@@ -13,12 +13,14 @@ and the module's tests run there. The control is caught when every named test fa
 errors. Each bug is a plausible regression: a refusal that stops refusing, a trust check that
 trusts, a replay that answers twice.
 """
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 T = "tools/tasks/"
@@ -185,16 +187,17 @@ def main(argv):
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = 0
-    for control in CONTROLS:
-        rel, _, _, module, test = control
-        fails, errors = run(control)
-        want = set(test) if isinstance(test, tuple) else {test}
-        if want <= fails | errors and not any(e.startswith('(the module') for e in errors):
-            print(f"caught  {module}.{names(test)}")
-            continue
-        bad += 1
-        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
-        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    # Each control runs in a copy of its own; the report keeps the order of the list.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for control, (fails, errors) in zip(CONTROLS, pool.map(run, CONTROLS)):
+            rel, _, _, module, test = control
+            want = set(test) if isinstance(test, tuple) else {test}
+            if want <= fails | errors and not any(e.startswith('(the module') for e in errors):
+                print(f"caught  {module}.{names(test)}")
+                continue
+            bad += 1
+            why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
+            print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
     print(f"task-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
     return 1 if bad else 0
 
