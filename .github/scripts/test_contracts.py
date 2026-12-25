@@ -803,5 +803,28 @@ class EveryPromise(unittest.TestCase):
                 self.assertEqual(self.risky(old, new), [])
 
 
+class SpecItems(unittest.TestCase):
+    """A changed line of a spec belongs to the definition that it is part of: under another name nothing cites it."""
+
+    def of(self, text, name):
+        return c.parse_antt(text)[name][1]
+
+    def test_an_unfolding_line_starts_no_definition(self):
+        self.assertIn("10", self.of("pub Fine : ℕ → Type 0\nunfolding helper\nFine n = n < 10\n", "Fine"))
+
+    def test_a_definition_with_no_keyword_is_an_item(self):
+        for text in ("pub helper : ℕ\nhelper = 1\n\nunfolding helper\nFine : ℕ → Type 0\nFine n = n < 10\n",
+                     "pub helper : ℕ\nhelper = 1\nFine {ℓ} : Type ℓ\nFine = 10\n",
+                     "pub helper : ℕ\nhelper = 1\nmutual\n  Fine : ℕ → Type 0\n  Fine n = n < 10\n"):
+            with self.subTest(text=text):
+                self.assertIn("Fine", c.parse_antt(text))
+                self.assertIn("10", self.of(text, "Fine"))
+                self.assertNotIn("10", self.of(text, "helper"))
+
+    def test_no_line_before_the_first_definition_is_lost(self):
+        items = c.parse_antt("unfolding helper\nFine (n : ℕ) : Type 0\nFine n = n < 10\n")
+        self.assertIn("10", [t for _, toks, _ in items.values() for t in toks])
+
+
 if __name__ == "__main__":
     unittest.main()

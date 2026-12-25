@@ -657,10 +657,19 @@ def antt_lines(text):
     return out
 
 
+def starts_signature(words):
+    """Whether a line is `name : ..` or `name {levels} : ..`, which is where a definition with no keyword starts."""
+    if words[0] in ("}", ")", "]"):
+        return False
+    return words[1:2] == [":"] or words[1:2] != [] and words[1][0] == "{" and words[1][-1] == "}" and words[2:3] == [":"]
+
+
 def parse_antt(text):
     """Top-level items as {key: (kind words, tokens, line)}; a key is `mod::name`, and repeats as `name#2`.
 
-    A `mod` header is an item of its own; the definitions indented under it are items too.
+    An item starts at a keyword or at `name :`. A line `unfolding NAME` starts none: it belongs to the definition
+    that it stands in or before. A `mod` header is an item of its own; the definitions indented under it, and under
+    `mutual`, are items too.
     """
     items = {}
     seen = Counter()
@@ -676,7 +685,11 @@ def parse_antt(text):
         if mods and mods[-1][1] is None:
             mods[-1] = (mods[-1][0], indent, mods[-1][2])
         top = (indent == 0) if not mods else (indent == mods[-1][1])
-        if top and words[0] in DECL_WORDS:
+        if top and words == ["mutual"]:
+            mods.append((indent, None, ""))
+        # before the first item there is none to belong to, and no line may be lost
+        starts = words[0] in DECL_WORDS and (words[0] != "unfolding" or current is None) or starts_signature(words)
+        if top and starts:
             lead = []
             k = 0
             while k < len(words) and words[k] in MODIFIERS:
@@ -686,7 +699,7 @@ def parse_antt(text):
             if is_mod:
                 lead, k = lead + ["mod"], k + 1
             name = words[k].rstrip(":") if k < len(words) else "?"
-            qualified = "::".join([m[2] for m in mods] + [name])
+            qualified = "::".join([m[2] for m in mods if m[2]] + [name])
             seen[qualified] += 1
             key = qualified if seen[qualified] == 1 else "%s#%d" % (qualified, seen[qualified])
             current = key
