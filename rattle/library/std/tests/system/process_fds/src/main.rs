@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 use std::process::{Command, Stdio};
 
 fn open_descriptors() -> usize {
-    std::fs::read_dir("/proc/self/fd").unwrap().count()
+    // macOS has no `/proc` and lists them in `/dev/fd`.
+    let linux = std::path::Path::new("/proc/self/fd").exists();
+    std::fs::read_dir(if linux { "/proc/self/fd" } else { "/dev/fd" }).unwrap().count()
 }
 
 /// Runs `round` that many times and says whether the count was the same after each. The sets go to standard error.

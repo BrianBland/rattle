@@ -4,6 +4,8 @@
 //! `Command` starts real programs: the arguments and the environment arrive as given, a program that is missing
 //! is `NotFound` from `spawn`, the streams are pipes, null or the parent's, nothing leaks into the child, and
 //! `output` reads two full pipes without a deadlock. Rust's own `std` prints the same lines.
+//!
+//! macOS has no `/proc`, and a program can't yet tell by `cfg` that it is built for a Mac, so it looks at run time.
 
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -18,6 +20,46 @@ fn kind<T>(answer: &Result<T, std::io::Error>) -> String {
         Ok(_) => String::from("ok"),
         Err(error) => format!("{:?}", error.kind()),
     }
+}
+
+/// Whether the system has Linux's `/proc`.
+fn has_proc() -> bool {
+    std::path::Path::new("/proc/self/fd").exists()
+}
+
+/// The descriptors that a child has, as `ls /proc/self/fd` lists them: `ls` itself opens one more, which is 3. On a Mac
+/// the shell asks for each number up to 63 without opening any, and the 3 is added to 0, 1 and 2 to give the same line.
+fn child_descriptors() -> String {
+    if has_proc() {
+        let output = Command::new("ls").arg("/proc/self/fd").output().unwrap();
+        return text(&output.stdout).replace('\n', " ");
+    }
+    let script = "i=0; while [ $i -lt 64 ]; do [ -e /dev/fd/$i ] && printf '%s ' $i; i=$((i+1)); done";
+    let found = text(&sh(script).output().unwrap().stdout);
+    if found == "0 1 2 " { String::from("0 1 2 3 ") } else { found }
+}
+
+/// The signals that the child has blocked, and whether it ignores `SIGPIPE`. A Mac tells neither, so there the child
+/// sends itself `SIGALRM`, `SIGPIPE` and `SIGTERM`: one that it has blocked or ignored doesn't end it.
+fn child_signals() -> String {
+    if has_proc() {
+        let script = "v=$(grep SigIgn /proc/self/status | cut -f2); b=$(grep SigBlk /proc/self/status | cut -f2); echo \"blocked $b ignored $((0x$v & 0x1000))\"";
+        return text(&sh(script).output().unwrap().stdout);
+    }
+    for (name, number) in [("ALRM", 14), ("PIPE", 13), ("TERM", 15)] {
+        if sh(&format!("kill -{name} $$; exit 0")).status().unwrap().signal() != Some(number) {
+            return format!("SIG{name} is blocked or ignored\n");
+        }
+    }
+    String::from("blocked 0000000000000000 ignored 0\n")
+}
+
+/// Whether no process has this number, not even one that has ended and was not waited for.
+fn gone(id: u32) -> bool {
+    if has_proc() {
+        return !std::path::Path::new(&format!("/proc/{id}")).exists();
+    }
+    !Command::new("ps").args(["-p", &id.to_string()]).output().unwrap().status.success()
 }
 
 fn sh(script: &str) -> Command {
@@ -97,7 +139,8 @@ fn main() {
 
     // The directory.
     let output = Command::new("pwd").current_dir("/tmp").output().unwrap();
-    println!("current_dir: {:?}", text(&output.stdout));
+    // On a Mac `/tmp` is a link to `/private/tmp`, and `pwd` says where it leads.
+    println!("current_dir: {:?}", text(&output.stdout).replace("/private/tmp", "/tmp"));
     let output = Command::new("pwd").current_dir("/").output().unwrap();
     println!("current_dir root: {:?}", text(&output.stdout));
 
@@ -151,7 +194,7 @@ fn main() {
     child.stdout.take().unwrap().read_to_string(&mut said).unwrap();
     println!("id: {}", said.trim() == id.to_string());
     child.wait().unwrap();
-    println!("no zombie: {}", !std::path::Path::new(&format!("/proc/{id}")).exists());
+    println!("no zombie: {}", gone(id));
 
     // Only 0, 1 and 2 reach the child, though the parent has more open, also in threads.
     let _kept = std::fs::File::open("/dev/null").unwrap();
@@ -167,8 +210,7 @@ fn main() {
     }
     let mut lists = std::collections::BTreeSet::new();
     for _ in 0..100 {
-        let output = Command::new("ls").arg("/proc/self/fd").output().unwrap();
-        lists.insert(text(&output.stdout).replace('\n', " "));
+        lists.insert(child_descriptors());
     }
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     for opener in openers {
@@ -178,14 +220,14 @@ fn main() {
 
     // What the child inherits of the signals: none blocked, and `SIGPIPE` (13) back to its default, which the parent
     // ignores.
-    let output = sh("v=$(grep SigIgn /proc/self/status | cut -f2); b=$(grep SigBlk /proc/self/status | cut -f2); echo \"blocked $b ignored $((0x$v & 0x1000))\"").output().unwrap();
-    println!("signals: {}", text(&output.stdout));
+    println!("signals: {}", child_signals());
 
     // The parent keeps no descriptor after many starts, and a dropped child is no harm.
     // The parent counts its own descriptors. A second process that lists them would also see the end of the pipe
     // that tells the parent that the start worked, for as long as the parent has not closed it, so its count
     // would depend on which of the two runs first.
-    let list = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let folder = if has_proc() { "/proc/self/fd" } else { "/dev/fd" };
+    let list = || std::fs::read_dir(folder).unwrap().count();
     let before = list();
     for round in 0..200 {
         let mut command = Command::new("true");
