@@ -8,7 +8,7 @@ Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder,
 export STACK_OUT="$PWD/out"
 stack/test.sh deploy                       # builds $STACK_OUT/deploy too
 $STACK_OUT/deploy fly notes ghcr.io/you/notes:1.0 > fly.toml && fly deploy
-$STACK_OUT/deploy cloud-run notes ghcr.io/you/notes:1.0 > service.yaml && gcloud run services replace service.yaml
+$STACK_OUT/deploy cloud-run notes ghcr.io/you/notes:1.0 > service.yaml && gcloud run services replace service.yaml --region europe-west4
 $STACK_OUT/deploy kubernetes notes ghcr.io/you/notes:1.0 | kubectl apply -f -
 $STACK_OUT/deploy container-apps notes ghcr.io/you/notes:1.0 > app.yaml && az containerapp create --name notes --resource-group GROUP --environment ENVIRONMENT --yaml app.yaml
 $STACK_OUT/deploy ecs notes ghcr.io/you/notes:1.0 > task.json && aws ecs register-task-definition --cli-input-json file://task.json
@@ -74,6 +74,25 @@ On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/REA
 The workflow ran as it was written on that day, with secrets in place of the registry and the role, and one more `env` line so that GitHub masks the account number. It builds the `Dockerfile` at the repository's root, which this repository does not have: what ran was a copy of [`cloud/Containerfile`](../cloud/Containerfile) there. The OpenTofu file keeps its state where it runs: give it a remote backend before a second `apply`. CloudFront has not run, nor has the workflow since it builds the image before the login and checks the branch.
 
 No file here ever holds a secret. Keep secrets in the host (`fly secrets`, Secret Manager, a Kubernetes Secret).
+
+## What has run on Google Cloud
+
+On 2026-12-25, in `europe-west4`, with the `notes` image of [`cloud`](../cloud/README.md), by [`live/gcp-cloud-run.sh`](live/gcp-cloud-run.sh):
+
+| File or step | What happened |
+|---|---|
+| Artifact Registry | by [`live/gcp-registry.sh`](live/gcp-registry.sh): the image was pushed to a new repository by a service account that may write to that repository alone, and was there under its digest. The JSON of `registry::artifact_registry_json` has not been applied |
+| `cloud-run` | `gcloud run services replace` took the file; `/health` answered, a sign up, a note and reading it back worked, and a caller with no token got 403 |
+
+The script changes three things in the file before it applies it: no instance when idle (`minScale: "0"`), one at most, and an account of its own (`serviceAccountName`). Before you use the file as it is, know what it says:
+
+- It names no account, so the service runs as the project's default compute account, which can have wide rights. Add `serviceAccountName` under `spec.template.spec`.
+- It allows up to three instances. Cloud Run's file system is memory, so each instance of `notes` has a database of its own, and it is lost when the instance stops.
+- The service is private. `gcloud run services add-iam-policy-binding NAME --member=allUsers --role=roles/run.invoker` opens it to everybody.
+
+```sh
+PROJECT=my-project CALLER=user:you@example.com stack/deploy/live/gcp-cloud-run.sh    # under 1 US cent, removes what it made
+```
 
 ## Run the tests
 
