@@ -215,45 +215,68 @@ class WhatTestShBuilds(unittest.TestCase):
                 else:
                     running.remove(step)
 
-    def test_a_stopped_run_names_what_had_not_ended_and_ends_it(self):
-        def alive(pid):
-            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-            return bool(state) and not state.startswith("Z")
+    def alive(self, pid):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return bool(state) and not state.startswith("Z")
 
+    def stop_a_hung_run(self, send, number, read=True):
+        """Starts test.sh on tests that hang, stops it with `send`, and checks that they ended with it. With `read`
+        false, nobody reads what the script says. -> its exit status and its output."""
+        pid_file = self.root / "steps.pid"
+        pid_file.unlink(missing_ok=True)
+        env = dict(os.environ, PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                   BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / "out"),
+                   STACK_JOBS="2", FAIL="", SLOW="", LEFT_OUT="", HANG="run ui")
+        with open(self.root / "said", "w+") as said:
+            out = said if read else subprocess.PIPE
+            script = subprocess.Popen(
+                ["bash", str(self.root / "stack" / "test.sh"), "ui"], env=env, stdout=out, stderr=out,
+                start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            if not read:
+                script.stdout.close()
+                script.stderr.close()
+            pid = None
+            try:
+                until = time.monotonic() + 60
+                while not (pid_file.exists() and pid_file.read_text().strip()):
+                    self.assertLess(time.monotonic(), until, "the tests never started")
+                    time.sleep(0.05)
+                pid = int(pid_file.read_text())
+                send(script.pid, number)
+                status = script.wait(timeout=30)
+                until = time.monotonic() + 10
+                while self.alive(pid) and time.monotonic() < until:
+                    time.sleep(0.05)
+                self.assertFalse(self.alive(pid), "the test program outlived the script")
+            finally:
+                if pid and self.alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+                if script.poll() is None:
+                    script.kill()
+                    script.wait()
+            said.seek(0)
+            return status, said.read()
+
+    def test_a_stopped_run_names_what_had_not_ended_and_ends_it(self):
         # Ctrl+C in a terminal reaches the whole process group; a time limit sends SIGTERM to the script.
-        for send, number, status in ((os.killpg, signal.SIGINT, 130), (os.kill, signal.SIGTERM, 143)):
-            pid_file = self.root / "steps.pid"
-            pid_file.unlink(missing_ok=True)
-            env = dict(os.environ, PATH=f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                       BUILT=str(self.log), STEPS=str(self.root / "steps"), STACK_OUT=str(self.root / "out"),
-                       STACK_JOBS="2", FAIL="", SLOW="", LEFT_OUT="", HANG="run ui")
-            with open(self.root / "said", "w+") as said:
-                script = subprocess.Popen(
-                    ["bash", str(self.root / "stack" / "test.sh"), "ui"], env=env, stdout=said, stderr=said,
-                    start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-                pid = None
-                try:
-                    until = time.monotonic() + 60
-                    while not (pid_file.exists() and pid_file.read_text().strip()):
-                        self.assertLess(time.monotonic(), until, "the tests never started")
-                        time.sleep(0.05)
-                    pid = int(pid_file.read_text())
-                    send(script.pid, number)
-                    self.assertEqual(script.wait(timeout=30), status)
-                    until = time.monotonic() + 10
-                    while alive(pid) and time.monotonic() < until:
-                        time.sleep(0.05)
-                    self.assertFalse(alive(pid), "the test program outlived the script")
-                finally:
-                    if pid and alive(pid):
-                        os.kill(pid, signal.SIGKILL)
-                    if script.poll() is None:
-                        script.kill()
-                        script.wait()
-                said.seek(0)
-                output = said.read()
+        for send, number, wanted in ((os.killpg, signal.SIGINT, 130), (os.kill, signal.SIGTERM, 143)):
+            status, output = self.stop_a_hung_run(send, number)
+            self.assertEqual(status, wanted)
             self.assertIn("test.sh: unfinished: run ui,", output)
             self.assertIn("hangs_for_good", output)
+
+    def test_a_stopped_run_ends_its_tests_when_nobody_reads_its_report(self):
+        # `test.sh | tee log`: Ctrl+C ends tee too, and the report then goes to a closed pipe.
+        status, _ = self.stop_a_hung_run(os.kill, signal.SIGTERM, read=False)
+        self.assertEqual(status, 143)
+
+    def test_a_run_that_fails_by_itself_reports_no_unfinished_step(self):
+        # ui's tests end a second after they start and are one short, while http's still hang
+        result, _ = self.run_test_sh("ui", "http", STACK_JOBS="4", SLOW="run ui", LEFT_OUT="a test ui", HANG="run http")
+        pid = int((self.root / "steps.pid").read_text())
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("unfinished", result.stderr)
+        self.assertFalse(self.alive(pid), "the test program outlived the script")
 
     def test_a_crate_that_uses_a_later_one_is_an_error(self):
         self.plant('"json:json:"', '"json:json:csv"')

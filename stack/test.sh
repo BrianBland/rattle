@@ -17,8 +17,8 @@
 # could slow down the tests that watch a clock.) Whatever the number, the
 # output is that of a run which builds and tests one crate after the other and
 # stops at the first failure. A run that is stopped before that (a signal,
-# the time limit of CI) ends what it started and says which steps had not
-# ended, with the last lines of what they wrote.
+# the time limit of CI) ends what it started; after a signal it also says
+# which steps had not ended, with the last lines of what they wrote.
 #
 # A run that leaves out a test fails: see check_tests below for what it can see.
 #
@@ -296,25 +296,34 @@ for step in ${steps[@]+"${steps[@]}"}; do
     pending+="$name "
   fi
 done
-# What has started and not ended is named (with what it wrote, where a hung test says its name) and ended with all
-# its children. A background job ignores SIGINT and hands that on, so Ctrl+C alone would leave a test program running.
+# What has started and not ended is ended with all its children: a background job ignores SIGINT and hands that on, so
+# Ctrl+C alone would leave a test program running. After a signal it is also named, with what it wrote (where a hung
+# test says its name). All of it is ended first: a report that nobody reads any more (`| tee`, ended by the same
+# Ctrl+C) must not keep this from happening.
 stop_unfinished() {
-  local n kind folder name deps
-  trap '' INT TERM HUP
+  local n kind folder name deps left=()
+  trap '' INT TERM HUP PIPE
   for ((n = 0; n < ${#steps[@]}; n++)); do
     if [ "${state[n]:-}" = started ]; then
-      IFS=: read -r kind folder name deps <<< "${steps[n]}"
-      echo "test.sh: unfinished: $kind $folder, whose last lines are:" >&2
-      cat "$logs/$n.out" "$logs/$n.err" 2> /dev/null | tail -n 20 >&2 || :
       kill -KILL -- "-${pids[n]}" 2> /dev/null || :
+      left+=("$n")
     fi
   done
+  if [ -n "$signalled" ]; then
+    for n in ${left[@]+"${left[@]}"}; do
+      IFS=: read -r kind folder name deps <<< "${steps[n]}"
+      echo "test.sh: unfinished: $kind $folder, whose last lines are:" >&2 || :
+      cat "$logs/$n.out" "$logs/$n.err" 2> /dev/null | tail -n 20 >&2 || :
+    done
+  fi
   rm -rf "$logs"
 }
+signalled=
 trap stop_unfinished EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'signalled=1; exit 129' HUP
+trap 'signalled=1; exit 130' INT
+trap 'signalled=1; exit 143' TERM
+trap 'exit 141' PIPE
 while :; do
   for ((n = shown; n < last && running < jobs_limit; n++)); do
     if [ -n "${state[n]:-}" ]; then
