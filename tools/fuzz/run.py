@@ -40,6 +40,11 @@ NO_PLACE = "(the panic report has no place)"
 MERGED = {"attempt to divide by zero, or with overflow": ("attempt to divide by zero", "attempt to divide with overflow"),
           "attempt to calculate the remainder with a divisor of zero, or with overflow": (
               "attempt to calculate the remainder with a divisor of zero", "attempt to calculate the remainder with overflow")}
+# Rattle's message for a range that is out of bounds is shorter than rustc's, and says so (rattle/docs/language/slices-and-vectors.md,
+# strings.md): a panic with one of rustc's longer messages and this one at the same line is the same panic.
+SHORTER = {"range out of bounds, or not on a char boundary": re.compile(
+    r"slice index starts at \d+ but ends at \d+|range (start|end) index \d+ out of range for slice of length \d+|"
+    r"(start|end) byte index \d+ is out of bounds of|byte index \d+ is (not a char boundary|out of bounds)|begin <= end")}
 
 
 def limited(command, cwd, seconds):
@@ -78,7 +83,8 @@ def difference(reference, got):
         if got.status not in RATTLE_PANIC:
             return f"exit status: rustc's program panicked, Rattle's ended with {got.status}"
         theirs, ours = panic_of(reference.err), panic_of(got.err)
-        if ours is None or (ours[1] != theirs[1] and theirs[1] not in MERGED.get(ours[1], ())) or (
+        if ours is None or (ours[1] != theirs[1] and theirs[1] not in MERGED.get(ours[1], ())
+                            and not (ours[1] in SHORTER and SHORTER[ours[1]].match(theirs[1]))) or (
                 ours[0] is not None and ours[0] != theirs[0]):
             return f"panic: rustc's {theirs}, Rattle's {ours}"
     elif got.status != reference.status:
@@ -123,7 +129,7 @@ def run_seed(seed, options, levels):
         reference = None
         if built.status == 0:
             reference = limited([str(Path(work, "reference" + EXE))], work, options.run_timeout)
-        if reference is None or reference.status not in (0, 101):
+        if reference is None or not (reference.status is not None and 0 <= reference.status < 128):
             detail = built.err if reference is None else f"status {reference.status}".encode()
             keep(options.out, seed, source, notes + ["rustc's side failed:", detail.decode("utf-8", "replace")])
             return [("generator", "rustc", first_error(built))], False
