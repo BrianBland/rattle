@@ -1514,3 +1514,4 @@ files:
   - {"path": "rattle/README.md", "change": "edited", "why": "Say what --config=small-disk saves and what it breaks"}
   - {"path": "rattle/bootstrap/recheck/caches.sh", "change": "edited", "why": "Refuse, and say why, when no cache was kept"}
   - {"path": "rattle/bootstrap/recheck/README.md", "change": "edited", "why": "Build what is rechecked without --config=small-disk"}
+  - {"path": "antt/devloop.sh", "change": "edited", "why": "A lane that runs alone under `DEVLOOP_SERIAL=1` fails when a step in its middle fails: `set -e` does nothing left of `||`"}
