@@ -113,6 +113,26 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// How long a thread that has served a connection waits for another one before it ends.
+const THREAD_IDLE: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// Whether what this thread has just done leaves it unfit to serve another connection: a panic was caught on it,
+    /// or a `101` handed it to code of the program that runs for as long as it likes. It ends then, as it did
+    /// before threads were reused. (Thread locals of a handler stay, as they do in `serve_async`, whose workers
+    /// are long lived: a handler may not rely on the death of its thread.)
+    static TAINTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `catch_unwind`, which also marks this thread as unfit to be used again when it catches a panic.
+pub(crate) fn caught<F: FnOnce() -> R, R>(f: AssertUnwindSafe<F>) -> std::thread::Result<R> {
+    let result = catch_unwind(f);
+    if result.is_err() {
+        TAINTED.set(true);
+    }
+    result
+}
+
 /// The largest body a request may carry.
 pub const MAX_BODY: usize = 1024 * 1024;
 /// How many connections may be open at once.
@@ -474,6 +494,76 @@ fn new_thread(job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
     std::thread::Builder::new().spawn(job).map(drop)
 }
 
+/// The threads of the connections. One that has served its connection waits `THREAD_IDLE` for the next, since to
+/// start a thread costs more than a short connection does. A job never waits behind another: it is queued only for
+/// a thread that waits, and gets a new one otherwise.
+#[derive(Default)]
+struct Threads {
+    idle: Mutex<Idle>,
+    ready: Condvar,
+}
+
+#[derive(Default)]
+struct Idle {
+    /// Threads that wait, not counting those that a job in `jobs` is for.
+    waiting: usize,
+    jobs: Vec<Box<dyn FnOnce() + Send>>,
+    closed: bool,
+}
+
+impl Threads {
+    fn idle(&self) -> MutexGuard<'_, Idle> {
+        self.idle.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn start(self: &Arc<Threads>, job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+        let mut idle = self.idle();
+        if idle.waiting > 0 {
+            idle.waiting -= 1;
+            idle.jobs.push(job);
+            self.ready.notify_one();
+            return Ok(());
+        }
+        drop(idle);
+        let threads = Arc::clone(self);
+        new_thread(Box::new(move || {
+            let mut job = job;
+            loop {
+                job();
+                if TAINTED.replace(false) {
+                    return;
+                }
+                let Some(next) = threads.next() else { return };
+                job = next;
+            }
+        }))
+    }
+
+    /// The next job for a thread that has done its own; None when none came in time, or the server has ended.
+    fn next(&self) -> Option<Box<dyn FnOnce() + Send>> {
+        let mut idle = self.idle();
+        idle.waiting += 1;
+        let until = Instant::now() + THREAD_IDLE;
+        loop {
+            if let Some(job) = idle.jobs.pop() {
+                return Some(job);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if idle.closed || left.is_zero() {
+                idle.waiting -= 1;
+                return None;
+            }
+            idle = self.ready.wait_timeout(idle, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        }
+    }
+
+    /// The threads that wait end now.
+    fn close(&self) {
+        self.idle().closed = true;
+        self.ready.notify_all();
+    }
+}
+
 /// How the accept loop answers an `accept` that fails.
 #[derive(Clone, Copy)]
 struct Patience {
@@ -593,7 +683,10 @@ fn turn_away<T: Transport>(socket: &Arc<TcpStream>, response: Response, shared: 
 
 fn accept_loop<T: Transport>(listener: &TcpListener, router: &Arc<Router<Handler>>, shared: &Arc<Shared>, transport: &Arc<T>) -> io::Result<()> {
     let patience = Patience { wait: ACCEPT_WAIT, failures: ACCEPT_FAILURES };
-    accept_connections(&mut || listener.accept().map(|(stream, _)| stream), &new_thread, patience, router, shared, transport)
+    let threads = Arc::new(Threads::default());
+    let result = accept_connections(&mut || listener.accept().map(|(stream, _)| stream), &|job| threads.start(job), patience, router, shared, transport);
+    threads.close();
+    result
 }
 
 /// Takes connections from `accept` and gives each a thread from `spawn`, until
@@ -738,9 +831,11 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
             // (the socket under the stream is the one it cuts).
             let _ = stream.set_read_timeout(None);
             let _ = stream.set_write_timeout(Some(TIMEOUT));
+            // What runs there is the program's own and may take this thread's locals with it: the thread ends after.
+            TAINTED.set(true);
             // A panic there ends this connection, not the count of
             // open ones, which `stop` waits on.
-            let _ = catch_unwind(AssertUnwindSafe(move || then(Box::new(stream), early)));
+            let _ = caught(AssertUnwindSafe(move || then(Box::new(stream), early)));
         }
         Ok(End::Answered) => {
             // The transport says goodbye first (TLS: its `close_notify`), while the socket can still be written.
@@ -769,7 +864,7 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
 /// is counted, and its place is free again).
 fn set_up<T: Transport>(socket: &Arc<TcpStream>, shared: &Shared, transport: &T, id: u64) -> Option<T::Stream> {
     let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
-    let accepted = catch_unwind(AssertUnwindSafe(|| transport.accept(socket, deadline))).unwrap_or_else(|_| Err(io::Error::other("accept panicked")));
+    let accepted = caught(AssertUnwindSafe(|| transport.accept(socket, deadline))).unwrap_or_else(|_| Err(io::Error::other("accept panicked")));
     if !T::RAW {
         let mut state = shared.state();
         state.handshaking -= 1;
@@ -1182,7 +1277,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
         body
     };
     let call = Call { request: &request, params, body: &body, peer: life.peer };
-    match catch_unwind(AssertUnwindSafe(|| found(&call))) {
+    match caught(AssertUnwindSafe(|| found(&call))) {
         Ok(response) => {
             // HTTP/1.0 has no chunks: a streamed body there ends with the connection.
             let response = if request.version == (1, 0) { response.until_close() } else { response };
@@ -1221,7 +1316,7 @@ fn read_chunked(stream: &mut impl Read, buffer: &mut Vec<u8>, life: &Life, deadl
 
 /// The next piece of a streamed body; a panic in the producer is an error.
 fn pull(response: &Response) -> Option<io::Result<Vec<u8>>> {
-    catch_unwind(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
+    caught(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
 }
 
 /// What became of a streamed response.

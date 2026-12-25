@@ -69,7 +69,7 @@ let stopper = server.stopper();          // `stop` works as for `serve`
 server.serve_async(router, AsyncConfig { loops: 2, workers: 8, ..AsyncConfig::default() })?;
 ```
 
-`serve_async(listener, router)` is the same with the defaults and no way to stop it. `serve` stays what it is and is still the default: handlers are ordinary blocking code, and with a thread each, one that waits for a database or for another request cannot hold up the rest. Use `serve_async` for a server with many connections and handlers that are quick.
+`serve_async(listener, router)` is the same with the defaults and no way to stop it. `serve` stays what it is and is still the default: handlers are ordinary blocking code, and with a thread each, one that waits for a database or for another request cannot hold up the rest. A thread whose connection has ended waits up to a second for the next one, and serves it; a thread that caught a panic, or that a `101` gave to the program, ends instead. What a handler keeps in thread locals therefore stays for the next connection, as it does in `serve_async`, whose workers live long: never rely on the end of a thread to forget something. Use `serve_async` for a server with many connections and handlers that are quick.
 
 | Case | What happens |
 |---|---|
