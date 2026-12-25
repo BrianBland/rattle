@@ -87,7 +87,7 @@ The script changes three things in the file before it applies it: no instance wh
 
 - It names no account, so the service runs as the project's default compute account, which can have wide rights. Add `serviceAccountName` under `spec.template.spec`.
 - It allows up to three instances. Cloud Run's file system is memory, so each instance of `notes` has a database of its own, and it is lost when the instance stops.
-- The service is private. `gcloud run services add-iam-policy-binding NAME --member=allUsers --role=roles/run.invoker` opens it to everybody.
+- The service is private. `gcloud run services add-iam-policy-binding NAME --member=allUsers --role=roles/run.invoker --region europe-west4` opens it to everybody.
 
 ```sh
 PROJECT=my-project CALLER=user:you@example.com stack/deploy/live/gcp-cloud-run.sh    # under 1 US cent, removes what it made
