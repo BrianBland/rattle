@@ -1483,7 +1483,8 @@ CONTROLS = [
     ('.github/scripts/contracts.py', '        if any(sum(1 for a, c in group if c is it) >= MAX_ATOMS', '        if False and any(sum(1 for a, c in group if c is it) >= MAX_ATOMS', 'test_contracts', 'test_a_weakening_in_each_form_is_risky'),
     ('.github/scripts/contracts.py', '        if kind.rstrip("*") not in ORDERED and len(rows) == first and len(olds)', '        if False and kind.rstrip("*") not in ORDERED and len(rows) == first and len(olds)', 'test_contracts', 'test_a_clause_under_another_name_is_a_row'),
     ('.github/scripts/contracts.py', 'elif key[1].startswith("scope ") and set(fn.marks) & STRONG_MARKS:', 'elif False:', 'test_contracts', 'test_a_mark_or_a_ghost_does_not_leave_with_its_file'),
-    ('.github/scripts/contracts.py', '            while j < n and starts_clause(toks, j):\n                kind = toks[j][0]', '            while j < n and toks[j][0] in ORDERED:\n                kind = toks[j][0]', 'test_contracts', ('test_a_clause_under_another_name_is_a_row', 'test_a_weakening_in_each_form_is_risky')),
+    ('.github/scripts/contracts.py', '            while j < n and (starts_clause(toks, j) or other_clause(toks, j)):\n                kind = toks[j][0]', '            while j < n and toks[j][0] in ORDERED:\n                kind = toks[j][0]', 'test_contracts', ('test_a_clause_under_another_name_is_a_row', 'test_a_weakening_in_each_form_is_risky',
+      'test_a_ghost_clause_first_in_the_list', 'test_the_clauses_after_a_ghost_or_a_for_clause_are_read')),
     ('.github/scripts/contracts.py', '                    elif toks[m][0] == ">" and toks[m - 1][0] not in ("-", "="):', '                    elif toks[m][0] == ">":', 'test_contracts', 'test_a_weakening_in_each_form_is_risky'),
     ('.github/scripts/contracts.py', '            elif k < n and toks[k][0] == "=":  # `ghost x = value;`', '            elif False:  # `ghost x = value;`', 'test_contracts', 'test_a_ghost_with_a_plain_value_is_compared_as_a_note'),
     ('.github/scripts/contracts.py', '        if movable[(name, toks)] > 0:\n            movable[(name, toks)] -= 1\n            continue', '        if any(n == name for (n, _) in movable):\n            continue', 'test_contracts', ('test_a_moved_axiom_shows_nothing_unless_it_says_something_else', 'test_an_allowed_axiom_with_another_statement_is_a_new_axiom', 'test_an_axiom_named_as_one_of_another_crate_is_added')),
@@ -1517,12 +1518,53 @@ CONTROLS = [
      'test_compiler_identity', ('test_the_sums_are_kept_for_an_old_compiler_and_read_anew_when_it_changes',)),
     ("stack/cargo-rattle/cargo-rattle", '    facts = {"version": _compiler_version(exe)}\n', '    facts = {"version": ""}\n',
      'test_compiler_identity', ('test_a_compiler_that_tells_another_version_or_commit_builds_again',)),
+    # --- contracts.py: a line of a spec is filed under the definition that it is part of
+    (".github/scripts/contracts.py", 'words[0] != "unfolding" or current is None', "True",
+     "test_contracts", "test_an_unfolding_line_starts_no_definition"),
+    (".github/scripts/contracts.py", 'return words[-1] == "mutual" and all(w in MODIFIERS or w == "pattern" for w in words[:-1])', 'return words == ["mutual"]',
+     "test_contracts", ("test_a_marked_mutual_block_is_a_block_too", "test_no_line_of_a_block_without_a_known_definition_is_lost")),
+    (".github/scripts/contracts.py", '            block["lines"].extend(words)  # the block\'s own `unfolding` line\n', '            current and items[current][1].extend(words)\n',
+     "test_contracts", ("test_the_lines_of_a_mutual_block_are_its_definitions_not_the_one_before", "test_no_line_of_a_block_without_a_known_definition_is_lost")),
+    (".github/scripts/contracts.py", "            if depth <= 0:\n", "            if True:\n",
+     "test_contracts", "test_level_names_written_in_several_words"),
+    (".github/scripts/contracts.py", '        if block and not block["members"]:  #', '        if block and not block["members"] and current is not None:  #',
+     "test_contracts", "test_no_line_of_a_block_without_a_known_definition_is_lost"),
+    (".github/scripts/contracts.py", " and header_goes_on(items[current][1], words):\n", " and False:\n",
+     "test_contracts", "test_the_definitions_under_a_mod_header_of_several_lines"),
+    (".github/scripts/contracts.py", 'return words[k + 1 : k + 2] in (["abbrev"], ["unfoldable"], ["pub"])', "return False",
+     "test_contracts", "test_a_pattern_needs_no_pub"),
+    (".github/scripts/contracts.py", '    if words[k] in ("ruleset", "instances"):', '    if words[k] in ():',
+     "test_contracts", "test_a_set_of_lemmas_is_an_item_of_its_name"),
+    (".github/scripts/contracts.py", "    if starts_signature(words[k:]):\n", "    if False:\n",
+     "test_contracts", "test_a_definition_named_like_a_mark"),
+    (".github/scripts/contracts.py", " or starts_signature(words)\n", "\n",
+     "test_contracts", ("test_a_definition_with_no_keyword_is_an_item", "test_a_marked_mutual_block_is_a_block_too", "test_level_names_written_in_several_words",
+                        "test_the_definitions_under_a_mod_header_of_several_lines", "test_the_lines_of_a_mutual_block_are_its_definitions_not_the_one_before",
+                        "test_no_line_of_a_block_without_a_known_definition_is_lost")),
+    # --- contracts.py: the clauses after `ghost NAME: {..}` and `for ".." {..}` are read
+    (".github/scripts/contracts.py", "while j < n and (starts_clause(toks, j) or other_clause(toks, j)):", "while j < n and starts_clause(toks, j):",
+     "test_contracts", ("test_the_clauses_after_a_ghost_or_a_for_clause_are_read", "test_a_ghost_clause_first_in_the_list")),
+    # --- step_cache.sh goes on beside an old cache that it could not remove
+    ("rattle/bazel/step_cache.sh", 'rm -rf -- "$cache" || {', 'rm -rf -- "$cache" || true || {',
+     "test_step_cache", "test_the_cases_of_step_cache"),
+    # --- no_secrets.py: a name that git quotes is taken as it stands, a file that git takes for binary shows no line,
+    # and what a merge or a commit's own text adds is not read
+    (".github/scripts/no_secrets.py", "    if name.startswith('\"'):\n", "    if False:\n",
+     "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read", "test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused",
+                         "test_an_empty_key_file_is_refused")),
+    (".github/scripts/no_secrets.py", '"--no-renames", "--text", ', '"--no-renames", ',
+     "test_no_secrets", ("test_a_key_in_a_message_a_name_or_wide_letters_is_refused", "test_an_attribute_hides_no_key",
+                         "test_no_name_or_text_of_a_file_hides_a_key")),
+    (".github/scripts/no_secrets.py", '"log", "-p", "--remerge-diff", ', '"log", "-p", ',
+     "test_no_secrets", "test_a_key_that_only_a_merge_commit_adds_is_refused"),
+    (".github/scripts/no_secrets.py", "        more = scan_messages(span) + scan_wide_merges(span, base)\n", "        more = scan_wide_merges(span, base)\n",
+     "test_no_secrets", "test_a_key_in_a_message_a_name_or_wide_letters_is_refused"),
     # --- devloop.sh: a lane run one at a time fails when a step in its middle fails
     ("antt/devloop.sh", '    wait "$pid" || status=$?\n    LANE_STATUS[$1]=$status\n', '    wait "$pid" || true\n    LANE_STATUS[$1]=0\n',
      "test_serial_lane", ("test_a_step_that_fails_in_the_middle_of_a_lane_fails_the_lane", "test_the_status_of_the_failing_step_is_kept")),
 ]
 
-COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
+COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", ".github/rulesets", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
 
 
 
@@ -1555,7 +1597,7 @@ def run(control):
                 shutil.copy2(src, dst)
         (base / "docs" / "project").mkdir(parents=True, exist_ok=True)
         apply(base, rel, old, new)
-        where = next((base / d for d in (".github/scripts", "tools/packages") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
+        where = next((base / d for d in (".github/scripts", "tools/packages", "rattle/bazel") if (base / d / f"{module}.py").is_file()), base / "tools" / "ci")
         if rel.startswith("stack/cargo-rattle/"):
             where = base / "stack" / "cargo-rattle" / "tests"
         out = subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *module.split()], cwd=where,
