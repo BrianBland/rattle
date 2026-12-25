@@ -299,7 +299,10 @@ mod tests {
         let mut stream = connect(address).unwrap();
         // All of it waits in the socket, so that one read takes the data and the fault.
         let mut waiting = vec![0u8; 16 * 1024];
+        // (a server that failed has closed the socket, and fewer bytes than these then wait for ever)
+        let until = Instant::now() + Duration::from_secs(10);
         while stream.get_ref().peek(&mut waiting).unwrap() < data.len() + 7 {
+            assert!(Instant::now() < until, "the server's data and its fault never arrived");
             thread::yield_now();
         }
         let mut got = Vec::new();
