@@ -35,11 +35,6 @@ coretests/tests/ascii ascii_ctype_const | left out | use of unstable library fea
 coretests/tests/ascii test_escape_ascii_iter | left out | use of unstable library feature `iter_advance_by`
 coretests/tests/ascii test_invalid_u8 | left out | use of unstable library feature `ascii_char`
 coretests/tests/cmp minmax_by_compare_argument_order | left out | use of unstable library feature `cmp_minmax`
-coretests/tests/num/int_log ilog2_of_0_panic | fails | it panics with `the logarithm isn't defined`, and not with `argument of integer logarithm must be positive`
-coretests/tests/num/int_log ilog10_of_0_panic | fails | it panics with `the logarithm isn't defined`, and not with `argument of integer logarithm must be positive`
-coretests/tests/num/int_log ilog3_of_0_panic | fails | it panics with `the logarithm isn't defined`, and not with `argument of integer logarithm must be positive`
-coretests/tests/num/int_log ilog0_of_1_panic | fails | it panics with `the logarithm isn't defined`, and not with `base of integer logarithm must be at least 2`
-coretests/tests/num/int_log ilog1_of_1_panic | fails | it panics with `the logarithm isn't defined`, and not with `base of integer logarithm must be at least 2`
 alloctests/tests/string test_from_utf8_lossy | doesn't build | not supported yet: `str`, a slice or a `dyn` as an argument of this trait
 alloctests/tests/string test_fromutf8error_into_lossy | left out | use of unstable library feature `string_from_utf8_lossy_owned`
 alloctests/tests/string test_remove_matches | left out | use of unstable library feature `string_remove_matches`
