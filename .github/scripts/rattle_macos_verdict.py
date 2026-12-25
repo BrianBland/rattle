@@ -19,9 +19,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-# check_native.py: these three have a small `core` of their own that lacks lang items, so the compiler refuses to
-# build them. Only that is known: a program of theirs that is built and then does the wrong thing is red.
-KNOWN_NATIVE = {(suite, level) for suite in ("smoke", "features", "registers") for level in ("--baseline", "-O3")}
+# check_native.py: (suite, level) of the builds that the compiler is known to refuse. A program that is built and then
+# does the wrong thing is red all the same.
+KNOWN_NATIVE = set()
 # check_programs.py: (why, how many at most, the names of the checks).
 KNOWN_PROGRAMS = (
     ("deque_edits does not compile with the run-time checks", 2, ("//library/std/tests/deque_edits:*",)),
@@ -66,7 +66,7 @@ def judge_native(failures):
         refused = isinstance(error, subprocess.CalledProcessError) and "build" in [str(w) for w in error.cmd]
         line = "%s %s" % (suite, level)
         if (suite, level) in KNOWN_NATIVE and refused:
-            known.append(line + " (its small `core` lacks lang items)")
+            known.append(line + " (the compiler refuses to build it)")
         else:
             new.append("%s: %s" % (line, error))
     return new, known

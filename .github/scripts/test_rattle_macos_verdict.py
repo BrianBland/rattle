@@ -44,6 +44,11 @@ class Native(unittest.TestCase):
         self.assertEqual(ran, ["smoke", "features", "casts"])  # it goes on after a failure
         return v.judge_native(failures)
 
+    def test_no_native_check_is_excepted(self):
+        new, known = self.run_it({"smoke": BUILD})
+        self.assertEqual((len(new), known), (1, []))
+
+    @mock.patch.object(v, "KNOWN_NATIVE", {("smoke", "--baseline")})
     def test_a_known_refusal_is_known_and_anything_else_is_red(self):
         new, known = self.run_it({"smoke": BUILD})
         self.assertEqual((new, len(known)), ([], 1))

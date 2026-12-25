@@ -34,7 +34,7 @@ def make_stage0_manifest(main_rt: Path, profile: str, dest: Path) -> None:
     if profile == "minimal":
         smoke = MACOS_DIR / "tests" / "smoke"
         lines = [
-            f"core {smoke / 'core/src/lib.rt'}",
+            f"core {lib / 'core/src/lib.rt'}",
             f"std {smoke / 'std/src/lib.rt'} core",
             f"app {main_rt.resolve()} core std",
         ]

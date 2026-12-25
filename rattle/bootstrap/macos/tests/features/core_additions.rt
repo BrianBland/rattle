@@ -1,7 +1,5 @@
-#[lang = "drop"]
-pub trait Drop {
-    fn drop(&mut self);
-}
+// check_native.py appends this to a copy of `core` for the programs of `features` and `registers`. They call
+// these operations by name, and only `core` may declare an intrinsic.
 
 #[intrinsic = "leading_zeros"]
 pub fn clz<T>(x: T) -> T;
@@ -58,7 +56,7 @@ pub unsafe fn wait_u32(p: *const u32, expected: u32);
 pub fn wake_u32(p: *const u32);
 
 #[intrinsic = "spawn"]
-pub unsafe fn spawn_thread(entry: fn(*mut u8), arg: *mut u8, stack: usize) -> bool;
+pub unsafe fn spawn_thread<T>(entry: unsafe fn(*mut T), arg: *mut T, stack: u64) -> bool;
 
 #[intrinsic = "load"]
 pub unsafe fn load_ptr<T>(p: *const T) -> T;

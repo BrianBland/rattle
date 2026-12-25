@@ -2,42 +2,12 @@
 """Run ARM64 engine regressions through the installed Rattle driver, without a network."""
 from pathlib import Path
 import argparse
+import shutil
 import signal
 import subprocess as sp
 import tempfile
 
 TESTS = Path(__file__).resolve().parent / 'tests'
-
-# An unproved build's `as` keeps the low bits, as in Rust, through these items of `core` (#943). The minimal
-# fixture cores predate that, so each gets them here.
-CASTS = '''
-#[intrinsic = "truncating_cast"]
-#[lang = "truncating_cast"]
-pub fn truncating_cast<From, To>(value: From) -> To;
-#[intrinsic = "rounding_cast"]
-#[lang = "rounding_cast"]
-pub fn rounding_cast<From, To>(value: From) -> To;
-#[intrinsic = "saturating_cast"]
-#[lang = "saturating_cast"]
-pub fn saturating_cast<From, To>(value: From) -> To;
-#[lang = "float_cast"]
-pub trait FloatCast<To> {
-    fn cast(self) -> To;
-}
-impl FloatCast<f32> for f32 {
-    fn cast(self) -> f32 { self }
-}
-impl FloatCast<f64> for f32 {
-    fn cast(self) -> f64 { rounding_cast(self) }
-}
-impl FloatCast<f32> for f64 {
-    fn cast(self) -> f32 { rounding_cast(self) }
-}
-impl FloatCast<f64> for f64 {
-    fn cast(self) -> f64 { self }
-}
-'''
-
 
 def private_io_test(source):
     # Use a private file. The bundled test writes to a fixed name under /tmp.
@@ -59,19 +29,18 @@ def check(compiler, folder, suite, args, expected, stdout):
         main.write_text(code)
     if suite == 'registers':
         main = TESTS / 'registers/main.rt'
-    core = lib / 'core/src/lib.rt'
-    # These minimal fixtures originally targeted the older stage-0 frontend.
-    text = core.read_text().replace(
-        'spawn_thread(entry: fn(*mut u8), arg: *mut u8, stack: usize)',
-        'spawn_thread<T>(entry: unsafe fn(*mut T), arg: *mut T, stack: u64)')
-    # Declaring the prelude makes the crate `core`, which alone may declare an intrinsic.
-    prelude = 'pub mod prelude {}' if suite == 'smoke' else 'pub mod prelude { pub use crate::Drop; }'
-    core = folder / 'core.rt'
-    core.write_text(f'#[lang = "prelude"] {prelude}\n' + text + CASTS)
+    core = TESTS.parents[2] / 'library/core/src'
+    if suite != 'smoke':
+        # These two suites call operations that only `core` may declare, so a copy of `core` gets their declarations.
+        copy = folder / f'core-{suite}'
+        shutil.copytree(core, copy)
+        with (copy / 'lib.rt').open('a') as file:
+            file.write((lib / 'core_additions.rt').read_text())
+        core = copy
     binary = folder / suite
     sp.run([compiler, 'build', '--unproved', '--target', 'arm64-macos', *args,
             '--crate-name', 'app', '--output', binary, '--library-crates', 'core,std',
-            f'core={core}', f'std={lib}/std/src/lib.rt,core',
+            f'core={core}/lib.rt', f'std={lib}/std/src/lib.rt,core',
             f'app={main},core,std'], cwd=folder, check=True, timeout=90)
     sp.run(['codesign', '--verify', binary], cwd=folder, check=True)
     run = sp.run([binary], cwd=folder, capture_output=True, timeout=30)
@@ -301,11 +270,11 @@ def check_process(compiler, folder, args):
     sp.run(['cc', '-O1', '-o', helper, tests / 'child.c'], check=True, timeout=60)
     sp.run(['cc', '-O1', '-dynamiclib', '-install_name', library, '-o', library, tests / 'child.c'],
            check=True, timeout=60)
-    # Linux's test up to where it reads /proc. A Mac's /tmp is a link, and `pwd` prints where it leads.
+    # Linux's test up to where it reads /proc.
     code = (linux / 'src/main.rs').read_text()
     shared = folder / 'shared.rs'
     shared.write_text(code[:code.index('    // Only 0, 1 and 2 reach the child')] + '}\n')
-    lines = (linux / 'expected.txt').read_text().replace('"/tmp\\n"', '"/private/tmp\\n"')
+    lines = (linux / 'expected.txt').read_text()
     lines = lines[:lines.index('descriptors in the child')]
     for name, main, options, expected, stdout in (
             ('shared', shared, [], 0, lines),
