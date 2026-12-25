@@ -81,6 +81,7 @@ On 2026-12-25, in `europe-west4`, with the `notes` image of [`cloud`](../cloud/R
 
 | File or step | What happened |
 |---|---|
+| Artifact Registry | by [`live/gcp-registry.sh`](live/gcp-registry.sh): the image was pushed to a new repository by a service account that may write to that repository alone, and was there under its digest. The JSON of `registry::artifact_registry_json` has not been applied |
 | `cloud-run` | `gcloud run services replace` took the file; `/health` answered, a sign up, a note and reading it back worked, and a caller with no token got 403 |
 
 The script changes three things in the file before it applies it: no instance when idle (`minScale: "0"`), one at most, and an account of its own (`serviceAccountName`). Before you use the file as it is, know what it says:
