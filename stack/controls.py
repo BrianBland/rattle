@@ -9360,6 +9360,12 @@ CONTROLS = [
     ("https", "https/src/lib.rs",
      "let until = timeout.and_then(|wait| Instant::now().checked_add(wait));", "let until = timeout.and_then(|wait| Instant::now().checked_add(wait / 8));",
      "a_slow_client_that_takes_each_piece_in_time_is_not_cut_however_long_the_stream"),
+    ("http3", "http3/src/message.rs",
+     "!text.is_empty() && http::request::is_host_value(text)", "!text.is_empty() && (http::request::is_host_value(text) || text.iter().all(u8::is_ascii_graphic))",
+     "http::malformed_requests_are_refused"),
+    ("http3", "http3/src/message.rs",
+     "self.authority.as_ref().is_some_and(|it| names_a_port(it))", "self.authority.as_ref().is_some_and(|it| names_a_port(it) || true)",
+     "http::malformed_requests_are_refused"),
 ]
 
 
