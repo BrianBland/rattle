@@ -786,6 +786,10 @@ CONTROLS = [
     # The planted faults are not run on Windows.
     (".github/workflows/windows-package.yml", "-Plant $plant -SkipBuildCheck", "-SkipBuildCheck",
      "test_windows_package_workflow", "test_the_test_plants_a_fault_for_each_thing_it_looks_at"),
+    (".github/workflows/windows-package.yml", "greeting = 'run prints the greeting'", "greeting = 'run prints a greeting'",
+     "test_windows_package_workflow", "test_the_test_plants_a_fault_for_each_thing_it_looks_at"),
+    (".github/workflows/windows-package.yml", "          exit 0  # else", "          # else",
+     "test_windows_package_workflow", "test_the_planted_faults_do_not_fail_the_step_that_plants_them"),
     # --- lean.py
     (CI + "lean.py", "    if want != have:", "    if False:", "test_lean", "test_another_installed_version_stops_before_lake_runs"),
     # --- workflow_rules.py: the new rules
