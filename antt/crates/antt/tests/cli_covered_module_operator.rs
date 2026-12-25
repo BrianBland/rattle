@@ -23,7 +23,10 @@ fn project(tag: &str, test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("antt-e269-{tag}-{}", common::unique()));
     let files = [
         ("antt-project.json", "{\"name\": \"lib\"}"),
-        ("src/Lib.antt", "pub mod Base\npub mod T\npub mod M\npub mod Test\n"),
+        (
+            "src/Lib.antt",
+            "pub mod Base\npub mod T\npub mod M\npub mod Test\n",
+        ),
         ("src/Base.antt", BASE),
         ("src/T.antt", TYPE),
         ("src/M.antt", MODULE),
@@ -61,7 +64,10 @@ fn the_infix_form_behind_a_shared_name_is_refused() {
         let dir = project("infix", &text);
         let (code, said) = check(&dir, flags);
         assert_eq!(code, 1, "{flags:?}: {said}");
-        assert!(said.contains("is a member of `M`, which covers the module's"), "{said}");
+        assert!(
+            said.contains("is a member of `M`, which covers the module's"),
+            "{said}"
+        );
     }
 }
 
@@ -69,7 +75,9 @@ fn the_infix_form_behind_a_shared_name_is_refused() {
 /// module, brought in under another name, is the module's operator and is accepted.
 #[test]
 fn the_module_is_reached_under_another_name_or_the_member_in_prefix_form() {
-    let text = format!("use lib.M as Other\n{PREAMBLE}\npub keeps : nil ≡ (zero Other.∷ nil)\nkeeps = refl\n");
+    let text = format!(
+        "use lib.M as Other\n{PREAMBLE}\npub keeps : nil ≡ (zero Other.∷ nil)\nkeeps = refl\n"
+    );
     let (code, said) = check(&project("renamed", &text), &["--no-cache"]);
     assert_eq!(code, 0, "{said}");
     let text = format!("use lib.M\n{PREAMBLE}\npub claim : nil ≡ M.◌∷◌ zero nil\nclaim = refl\n");
@@ -85,7 +93,11 @@ fn a_module_that_passes_on_the_constructor_keeps_the_infix_form() {
     let text = "use lib.L\nfrom lib.L use L\nfrom lib.Base use ℕ, zero\n\npub term : L\nterm = zero L.∷ L.nil\n";
     let dir = project("same", text);
     common::write(dir.join("src/L.antt"), list).expect("written");
-    common::write(dir.join("src/Lib.antt"), "pub mod Base\npub mod T\npub mod M\npub mod L\npub mod Test\n").expect("written");
+    common::write(
+        dir.join("src/Lib.antt"),
+        "pub mod Base\npub mod T\npub mod M\npub mod L\npub mod Test\n",
+    )
+    .expect("written");
     let (code, said) = check(&dir, &["--no-cache"]);
     assert_eq!(code, 0, "{said}");
 }
