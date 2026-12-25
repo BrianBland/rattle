@@ -52,6 +52,11 @@ class Headers(unittest.TestCase):
             self.unpack((tarfile.XHDTYPE, len(record), record))
         self.assertIn("nothing was installed", str(end.exception))
 
+    def test_thousands_of_long_names_in_a_row(self):
+        with self.assertRaises(SystemExit) as end:
+            self.unpack(*[(tarfile.GNUTYPE_LONGNAME, 5, b"abcd\0")] * 20000)
+        self.assertIn("nothing was installed", str(end.exception))
+
     def test_an_ordinary_header_is_read(self):
         for packed in ("", "gz", "bz2", "xz"):
             with self.subTest(packed=packed):

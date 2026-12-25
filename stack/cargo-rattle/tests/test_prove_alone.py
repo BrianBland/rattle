@@ -9,8 +9,10 @@ Run: python3 -m unittest discover -s tests -v
 
 import json
 import unittest
+from unittest import mock
 
 import test_prove
+from test_cargo_rattle import cargo_rattle
 
 NOTE = "Some checks run only on a whole program"
 
@@ -43,6 +45,14 @@ class Alone(test_prove.ProveBase):
         self.assertEqual(json.loads(out.strip().splitlines()[-1])["alone"], ["spare"])
         out, _ = self.said("--message-format", "json", deps=["std", "used", "spare"])
         self.assertNotIn("alone", json.loads(out.strip().splitlines()[-1]))
+
+    def test_the_last_line_keeps_the_three_kinds_of_less_apart(self):
+        with mock.patch.object(cargo_rattle, "_foreign_assumed", lambda project, args: (["getpid"], 1)):
+            out, err = self.said("--message-format", "json", deps=["std", "used", "low"])
+        end = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((end["assumed"], end["assumed_may_lack"], end["alone"]), (["getpid"], True, ["spare"]))
+        self.assertIn("may be too short", err)
+        self.assertIn(NOTE, err)
 
 
 if __name__ == "__main__":

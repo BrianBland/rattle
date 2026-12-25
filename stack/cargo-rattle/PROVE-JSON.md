@@ -14,6 +14,7 @@ know, and refuses a `version` that it does not know.
 | `reason` | One line for | When |
 |---|---|---|
 | `goal` | a goal that is not proved | each open goal that the compiler printed |
+| `unfold-suggestion` | a verified `unfolding` + `grind` suggestion | after the `goal` lines, for each open goal closed by unfolding one of the top 3 crate specs (`--no-unfold` omits it; `--unfold-seconds` sets the total time budget) |
 | `error` | any other error or warning of a step | each one that is not about goals |
 | `prove-finished` | the end | always the last line, whatever way `prove` ended |
 
@@ -39,6 +40,12 @@ The names `id`, `kind`, `severity`, `code`, `declaration` and `message` are thos
 same entries one day. This is not that document: it has no `schema`, and a place is a line and a column, not bytes.
 The compiler prints goals only as text, and this reads that text. Lines of it that no field holds (a note on
 what a loop's invariant is until `Invariants.antt` gives it) are not in the line: run without the flag to see them.
+
+An `unfold-suggestion` line is emitted after the `goal` lines of a failed `theorem` step (so editors see goals
+immediately before unfolding probes run), one line per goal closed by unfolding one of the top 3 `unfoldable pub`
+specs of the crate. It has `goal_id` (the `id` of the preceding `goal` line), `crate`, `declaration`, `name`,
+`spec` (the spec function unfolded), `module` (its AnTT module), `file` (`"proofs/Lib.antt"`), and `text`
+(the exact pasteable proof block checked by the compiler).
 
 An `error` line has `id`, `kind` (`"error"`), `severity` (`"error"` or `"warning"`), `code` (or `null`), `crate`,
 `message` (the first line), `file`, `line` and `column` (or `null`), and `rendered`, the compiler's whole text for it.
@@ -72,7 +79,7 @@ When `holds` is `true` the values are no run of the program: the facts lack some
 `verdict` is `"proved"`, `"refused"` (a step failed: goals or errors came before), `"timed_out"` (a step ran for
 more than an hour) or `"failed"` (`prove` could not start or was stopped: `message` says why). `exit_status` is
 the status of `cargo rattle prove`. `goals` and `errors` count the lines above. Nothing is proved unless the verdict
-is `"proved"`; a stream that ends with no `prove-finished` line was cut off. When the verdict is `"proved"` and the program declares foreign functions, the line also has `assumed`, the names of those functions: a proof is then "proved up to assumptions", as `status` says, because the contracts of foreign functions are taken on trust. Without foreign functions the key is not there. `alone` names the libraries that were proved and that no proved program uses: some checks run only on a whole program, so a yes says less of them. It is there only if there is one. `--check-kit` prints no JSON.
+is `"proved"`; a stream that ends with no `prove-finished` line was cut off. When the verdict is `"proved"` and the program declares foreign functions, the line also has `assumed`, the names of those functions: a proof is then "proved up to assumptions", as `status` says, because the contracts of foreign functions are taken on trust. Without foreign functions the key is not there. The names come from a scan of the source, which does not look into macros: when a macro of the package or of its dependencies holds the word `extern`, or a file could not be read, the line also has `assumed_may_lack` (`true`), and there may be foreign functions that `assumed` does not name. `alone` names the libraries that were proved and that no proved program uses: some checks run only on a whole program, so a yes says less of them. It is there only if there is one. `--check-kit` prints no JSON.
 
 ## Example
 
