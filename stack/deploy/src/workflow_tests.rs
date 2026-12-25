@@ -6,6 +6,7 @@ const WORKFLOWS: &[(&str, &str)] = &[
     ("release.yml", include_str!("../github/release.yml")),
     ("scheduled.yml", include_str!("../github/scheduled.yml")),
     ("secrets.yml", include_str!("../github/secrets.yml")),
+    ("pages.yml", include_str!("../github/pages.yml")),
 ];
 
 fn lines(text: &str) -> impl Iterator<Item = &str> {
