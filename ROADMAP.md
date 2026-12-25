@@ -8,7 +8,7 @@ The page has no dates, because we promise none. What works today, feature by fea
 
 ## Done
 
-- The compiler builds itself on Linux x86-64, and its last two builds are byte for byte equal. That was one run on one machine and took 2 h 28 min ([the record](rattle/docs/bootstrap-linux.md)). A second machine is untested.
+- The compiler builds itself on Linux x86-64, and its last two builds are byte for byte equal. The first recorded run took 2 h 28 min. The compiler of preview 2 was built from source on two machines, by two people, with the same bytes as the download ([the record](rattle/docs/bootstrap-linux.md)).
 - A first program, built, run and timed against Rust ([the note](rattle/docs/hello-world-timing.md)).
 - A preview, `0.1.0-preview.2`, as a download for Linux and Windows: the compiler and AnTT, with a checksum for each archive ([the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2)). It is early. The security bugs of the first preview are fixed, and others may be left. Windows programs run, and nothing about them is proved ([Rattle on Windows](rattle/docs/windows.md)).
 - `cargo rattle`, the command half of a package manager ([stack/cargo-rattle](stack/cargo-rattle/README.md)). `cargo rattle prove` works from the preview 2 download on Linux, on a machine with no checkout: it proves the package that `cargo rattle new` makes in 12.3 seconds on one processor, and refuses a false contract with status 101 and the goal named.
