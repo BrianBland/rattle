@@ -67,6 +67,8 @@ jobs:
         with:
           name: windows-package-handover
           path: ${{ runner.temp }}/handover
+          # rattle/bootstrap/image/windows/.cargo/config.toml is among the sources, and hidden files are left out by default.
+          include-hidden-files: true
           retention-days: 2
           if-no-files-found: error
           compression-level: 1
