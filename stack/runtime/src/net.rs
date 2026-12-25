@@ -52,7 +52,7 @@ impl Future for Ready {
 impl Ready {
     fn forget(&mut self) {
         if let Some(key) = self.key.take() {
-            with_current(|core| core.reactor.borrow_mut().forget(key));
+            with_current(|core| core.reactor.borrow_mut().forget(self.fd, key));
         }
     }
 }

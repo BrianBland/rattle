@@ -2,7 +2,7 @@
 //!
 //! Owns: `serve_async` and what it runs: a few event-loop threads, each with a
 //! `runtime` executor that waits on every one of its connections with one
-//! `poll(2)` and so holds an idle connection as a small task and a socket,
+//! wait and so holds an idle connection as a small task and a socket,
 //! not a thread; and a fixed pool of worker threads that run what may block,
 //! the handler and the pieces of a streamed answer. Never absorbs: what HTTP
 //! decides (the `http` crate), the limits and the answers that `lib.rs`
