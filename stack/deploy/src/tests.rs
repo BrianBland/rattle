@@ -377,6 +377,21 @@ fn registry_refuses_invalid_inputs_and_is_deterministic() {
 
 
 #[test]
+fn a_cloud_scheduler_job_can_call_a_private_service() {
+    let job = Schedule::new("nightly", "my-gcp-project", "0 2 * * *", "https://app-1.a.run.app/tasks/nightly?n=1").unwrap();
+    assert!(!schedule::cloud_scheduler_json(&job).contains("oidcToken"));
+    let account = "caller@my-gcp-project.iam.gserviceaccount.com";
+    let json = schedule::cloud_scheduler_json(&job.clone().oidc(account).unwrap());
+    assert!(
+        json.contains("\"httpMethod\": \"POST\",\n    \"oidcToken\": {\n      \"serviceAccountEmail\": \"caller@my-gcp-project.iam.gserviceaccount.com\",\n      \"audience\": \"https://app-1.a.run.app\"\n    }\n  },\n"),
+        "{json}"
+    );
+    for bad in ["", "caller", "a\"b@p.iam.gserviceaccount.com", "a@p.iam.gserviceaccount.com.evil.test", "@p.iam.gserviceaccount.com"] {
+        assert!(matches!(job.clone().oidc(bad), Err(ScheduleError::BadServiceAccount(_))), "{bad}");
+    }
+}
+
+#[test]
 fn cloud_scheduler_job_matches_rest_v1_schema_and_limits_retries() {
     let job = Schedule::new("nightly", "my-gcp-project", "0 2 * * *", "https://example.com/run")
         .unwrap()

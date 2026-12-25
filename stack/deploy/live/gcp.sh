@@ -57,11 +57,16 @@ cd "$work"
 # Google answers for a service account that is gone with "denied ... (or it may not exist)": that counts when
 # the delete before it worked.
 gone() {
-  local look=() answer deleted=no
+  local look=() answer deleted=no tries=0
   while [ "$1" != -- ]; do look+=("$1"); shift; done
   shift
   if "$@" >&2; then deleted=yes; fi
-  if answer=$(gc "${look[@]}" 2>&1); then return 1; fi
+  # Google may go on describing for some seconds what it has just deleted.
+  while answer=$(gc "${look[@]}" 2>&1); do
+    tries=$((tries + 1))
+    [ "$tries" -lt 6 ] || { echo "still there: ${look[*]}" >&2; return 1; }
+    sleep 10
+  done
   printf '%s\n' "$answer" >&2
   grep -q -i -E 'not.?found|cannot find|could not be found|does not exist' <<< "$answer" ||
     { [ "$deleted" = yes ] && grep -q 'or it may not exist' <<< "$answer"; }

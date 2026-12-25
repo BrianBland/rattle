@@ -60,6 +60,10 @@ let workflow = actions::gcp_workflow_yaml(&ci);
 | A name, image, path or region that could break out of its place is refused | Nothing from a caller can add a key to the file |
 | Every name, image, path and region is written in double quotes | YAML would read a bare `true`, `null` or `12345` as a boolean, null or number, and refuse a bare `-` or `x:` |
 
+## A scheduled call of a private service
+
+`deploy cloud-scheduler` takes a service account as a fifth word, `Schedule::oidc` from code. The job then calls with that account's identity token; give it `roles/run.invoker` on the service. Without it a private Cloud Run service refuses the call. On 2026-12-25 [`live/gcp-scheduler.sh`](live/gcp-scheduler.sh) did this on Google Cloud: a job without a token was refused (code 7), and the job with the account in the file got through to the private service. The job was made with `gcloud scheduler jobs create http` from the values in the file; the file itself has not been sent to the Cloud Scheduler API.
+
 ## What has run on AWS
 
 On 2026-12-22, in `eu-north-1`, with the `notes` image of [`cloud`](../cloud/README.md), run from a fork's GitHub Actions with an OIDC role (no stored key):
