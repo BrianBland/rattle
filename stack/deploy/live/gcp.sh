@@ -3,7 +3,8 @@
 #
 # What the live checks on Google Cloud share. Each gcp-*.sh sources this, makes things whose names start with
 # rattle-test- in the project $PROJECT, calls them, and removes them again, also when a step fails. It exits 1
-# if a check fails or something could not be removed. It enables no API and gives no right on the project.
+# if a check fails or something could not be removed. It gives no right on the project. Only gcp-iac.sh turns
+# APIs on, itself and through its main.tf, and they stay on afterwards.
 #
 #   PROJECT  a project with billing and the APIs that the script names turned on
 #   CALLER   who runs the script, as a member: user:you@example.com. Gets the right to act as the script's own
@@ -57,11 +58,16 @@ cd "$work"
 # Google answers for a service account that is gone with "denied ... (or it may not exist)": that counts when
 # the delete before it worked.
 gone() {
-  local look=() answer deleted=no
+  local look=() answer deleted=no tries=0
   while [ "$1" != -- ]; do look+=("$1"); shift; done
   shift
   if "$@" >&2; then deleted=yes; fi
-  if answer=$(gc "${look[@]}" 2>&1); then return 1; fi
+  # Google may go on describing for some seconds what it has just deleted.
+  while answer=$(gc "${look[@]}" 2>&1); do
+    tries=$((tries + 1))
+    [ "$tries" -lt 6 ] || { echo "still there: ${look[*]}" >&2; return 1; }
+    sleep 10
+  done
   printf '%s\n' "$answer" >&2
   grep -q -i -E 'not.?found|cannot find|could not be found|does not exist' <<< "$answer" ||
     { [ "$deleted" = yes ] && grep -q 'or it may not exist' <<< "$answer"; }
