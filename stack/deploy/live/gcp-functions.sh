@@ -4,7 +4,7 @@
 #
 # PROJECT=my-project CALLER=user:you@example.com stack/deploy/live/gcp-functions.sh
 #
-# Functions: a Cloud Run service that sleeps when idle is woken by an event. Pub/Sub pushes a message to the
+# Events: a Cloud Run service that sleeps when idle is woken by one. Pub/Sub pushes a message to the
 # private notes service, with the token of a service account, and the service's log shows the call. No adapter
 # and no code for the function: a server on PORT is all that Cloud Run asks for. Needs the Artifact Registry,
 # Cloud Run, Pub/Sub and IAM Credentials APIs. About 5 minutes; under 1 US cent at list prices, then everything
