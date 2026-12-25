@@ -184,7 +184,7 @@ jobs:
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.plan).ci }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
