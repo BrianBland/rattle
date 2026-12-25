@@ -9,8 +9,9 @@ use crate::arm64::Width;
 use crate::data::{Interner, only_function};
 use crate::emit::{Home, atomic_width, compile_function, place_homes, read_variant, refuse_missing};
 use crate::arm64::{
-    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X4, X6, X9, X10, X11, X12, X15, X16, X17, add_reg, adr, b_cond,
-    b_rel, blr, br, cmp_imm, cmp_reg, csel, ldr_uoff, ldur, mov_sp, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    BASE_REG, Cond, FP, LIMIT_REG, LR, NOP, SP, X0, X1, X2, X4, X6, X9, X10, X11, X12, X15, X16, X17, add_reg, adr,
+    b_cond, b_rel, blr, br, cmn_imm, cmp_imm, cmp_reg, csel, ldr_uoff, ldur, mov_sp, movk, movz, str_uoff, stp_pre, sub_imm, sub_sp_reg,
+    sxt, uxt,
 };
 use crate::buf::{CodeBuf, FixupKind, IMPORT_POINTER, ItemKey, KIND_FOREIGN_ADAPTER, KIND_RUNTIME, MARKER_IMPORTS_START};
 use crate::darwin::{
@@ -252,6 +253,46 @@ fn a_clock_that_only_linux_has_is_refused_and_not_read_as_darwins() {
     assert_eq!(darwin_value(Translated::Clock, 9), NO_SUCH_NUMBER);
     assert_eq!(darwin_value(Translated::Clock, 11), NO_SUCH_NUMBER);
     assert_eq!(darwin_value(Translated::Clock, 12), NO_SUCH_NUMBER);
+}
+
+/// Apple's ABI gives an `int` in the low 32 bits of x0 only, so a failure is 0x00000000ffffffff and not -1. A routine
+/// that tests all 64 bits takes it for a success that returned 4294967295. These are the calls of libSystem that
+/// return an `int` (by Apple's headers), and each routine of them has to sign-extend w0 before it tests for -1.
+#[test]
+fn a_call_that_returns_an_int_is_tested_by_its_low_half() {
+    for name in ["close", "dup", "dup2", "chdir", "fchdir", "fsync", "ftruncate", "mkdir", "rmdir", "mkdirat",
+        "access", "chmod", "fchmod", "listen", "shutdown", "symlink", "link", "truncate", "chown", "fchown",
+        "lchown", "renameat", "unlinkat", "flock", "bind", "connect", "socket", "setsockopt_reuseaddr", "open",
+        "fstat", "newfstatat", "kill", "clock_gettime"] {
+        assert!(!matches!(lookup_syscall(name), CallKind::Enosys));
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, sxt(Width::B32, X0, X0)));
+    }
+}
+
+/// These return a `ssize_t` or an `off_t`, which is all of x0, so a 32-bit test would take a count of 4 GiB for an
+/// error. (`mmap`, `getdirentries64`, `recvmsg` and the like are not routines of this table.)
+#[test]
+fn a_call_that_returns_a_size_or_an_offset_is_tested_as_a_whole() {
+    for name in ["read", "write", "pread64", "pwrite64", "readv", "writev", "lseek"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, cmn_imm(X0, 1)));
+        assert!(!has_word(&b, sxt(Width::B32, X0, X0)));
+    }
+}
+
+/// `pid_t`, `uid_t`, `gid_t` and `mode_t` are 32 bits, and cannot fail: x0 is zero-extended, so a `uid_t` of 4294967294
+/// (`nobody`) is that number and not -2.
+#[test]
+fn a_call_that_returns_an_id_is_zero_extended() {
+    for name in ["getpid", "getppid", "getuid", "geteuid", "getgid", "getegid", "umask"] {
+        let b = emit_syscall(name);
+        assert!(b.failure().is_none());
+        assert!(has_word(&b, uxt(Width::B32, X0, X0)));
+        assert!(!has_word(&b, sxt(Width::B32, X0, X0)));
+    }
 }
 
 #[test]

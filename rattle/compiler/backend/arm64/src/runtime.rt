@@ -364,6 +364,7 @@ pub fn emit_spawn(has_callbacks: bool) -> CodeBuf {
     b.emit(add_imm(X0, SP, 64));
     b.emit(mov_reg(X1, X21));
     b.call_import(IMP_PTHREAD_ATTR_SETSTACKSIZE);
+    b.emit(uxt(Width::B32, X0, X0));
     b.cbnz(X0, create_fail);
 
     // Create the thread detached (PTHREAD_CREATE_DETACHED is 2 on macOS). Nobody calls pthread_join, so
@@ -372,6 +373,7 @@ pub fn emit_spawn(has_callbacks: bool) -> CodeBuf {
     b.emit(add_imm(X0, SP, 64));
     b.emit(movz(X1, 2, 0));
     b.call_import(IMP_PTHREAD_ATTR_SETDETACHSTATE);
+    b.emit(uxt(Width::B32, X0, X0));
     b.cbnz(X0, create_fail);
 
     b.emit(add_imm(X0, SP, 128));
@@ -379,7 +381,7 @@ pub fn emit_spawn(has_callbacks: bool) -> CodeBuf {
     b.adr_label(X2, trampoline);
     b.emit(mov_reg(X3, X22));
     b.call_import(IMP_PTHREAD_CREATE);
-    b.emit(mov_reg(X19, X0));
+    b.emit(uxt(Width::B32, X19, X0));
     b.emit(add_imm(X0, SP, 64));
     b.call_import(IMP_PTHREAD_ATTR_DESTROY);
 
@@ -507,7 +509,7 @@ fn emit_openat_body(b: &mut CodeBuf) {
     map_flag(b, 0x8_0000, 0x100_0000);  // O_CLOEXEC
     b.emit(mov_reg(X2, X10));
     b.call_import(IMP_OPENAT);
-    check_posix_error(b);
+    check_int_error(b);
     b.emit(ldp_off(FP, LR, SP, 2));
     b.emit(add_imm(SP, SP, 32));
     b.emit(RET);
@@ -802,7 +804,12 @@ fn emit_sockaddr_result(b: &mut CodeBuf, imp: u32, addr: u32, len: u32) {
     b.emit(str_uoff(Width::B64, X9, SP, 2));
 
     b.call_import(imp);
-    check_posix_error(b);
+    // `recvfrom` gives a `ssize_t`; `accept`, `getsockname` and `getpeername` give an `int`.
+    if imp == IMP_RECVFROM {
+        check_posix_error(b);
+    } else {
+        check_int_error(b);
+    }
 
     b.emit(cmp_imm(X0, 0));
     b.b_cond(Cond::Lt, done);
@@ -1001,11 +1008,13 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
     let mut b = CodeBuf::new();
     match lookup_syscall(name) {
         CallKind::Readlink => emit_readlink(&mut b),
-        CallKind::Direct(slot) => {
+        CallKind::DirectWord(slot) => {
+            // These return `pid_t`, `uid_t`, `gid_t` or `mode_t`, which Apple gives in the low 32 bits of x0 only,
+            // and which cannot fail.
             b.emit(stp_pre(FP, LR, SP, -2));
             b.emit(mov_sp(FP, SP));
             b.call_import(slot);
-            check_posix_error(&mut b);
+            b.emit(uxt(Width::B32, X0, X0));
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1040,7 +1049,12 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(mov_sp(FP, SP));
             fix_dirfd(&mut b, X0);
             b.call_import(slot);
-            check_posix_error(&mut b);
+            // `readlinkat` gives a `ssize_t`, `mkdirat` an `int`.
+            if slot == IMP_READLINKAT {
+                check_posix_error(&mut b);
+            } else {
+                check_int_error(&mut b);
+            }
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1050,7 +1064,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             fix_dirfd(&mut b, X0);
             fix_dirfd(&mut b, X2);
             b.call_import(slot);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1059,7 +1073,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(mov_sp(FP, SP));
             fix_dirfd(&mut b, X1);
             b.call_import(IMP_SYMLINKAT);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1070,7 +1084,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movn(X0, 1, 0)); // -2 = Darwin AT_FDCWD
             b.emit(movz(X2, 0, 0));
             b.call_import(IMP_UNLINKAT);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1087,7 +1101,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X2, 0x80, 0));
             b.bind(skip);
             b.call_import(IMP_UNLINKAT);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1099,7 +1113,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movn(X0, 1, 0)); // -2 = Darwin AT_FDCWD
             b.emit(movn(X2, 1, 0)); // -2 = Darwin AT_FDCWD
             b.call_import(IMP_RENAMEAT);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1110,8 +1124,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(uxt(Width::B32, X0, X0));
             b.emit(uxt(Width::B32, X1, X1));
             b.call_import(IMP_FLOCK);
-            b.emit(sxt(Width::B32, X0, X0));
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
@@ -1140,6 +1153,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(add_imm(X19, SP, 32));
             b.emit(mov_reg(X1, X19));
             b.call_import(slot);
+            b.emit(sxt(Width::B32, X0, X0));
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Ne, on_err);
             emit_translate_stat_buf(&mut b);
@@ -1192,6 +1206,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.call_import(IMP_FSTATAT);
 
             b.bind(after_call);
+            b.emit(sxt(Width::B32, X0, X0));
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Ne, on_err);
             if is_extended {
@@ -1555,6 +1570,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.bind(no_clamp);
             b.emit(mov_reg(X19, X1));
             b.call_import(IMP_GETENTROPY);
+            b.emit(sxt(Width::B32, X0, X0));
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Ne, on_err);
             b.emit(mov_reg(X0, X19));
@@ -1952,6 +1968,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X9, 0xff, 0));
             b.emit(and_reg(X1, X1, X9));
             b.call_import(IMP_SOCKET);
+            b.emit(sxt(Width::B32, X0, X0));
             b.emit(cmp_imm(X0, 0));
             b.b_cond(Cond::Lt, on_err);
             b.emit(mov_reg(X21, X0)); // fd
@@ -2020,7 +2037,12 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             }
             map_sockaddr(&mut b, addr, len);
             b.call_import(imp);
-            check_posix_error(&mut b);
+            // `sendto` gives a `ssize_t`; `bind` and `connect` give an `int`.
+            if imp == IMP_SENDTO {
+                check_posix_error(&mut b);
+            } else {
+                check_int_error(&mut b);
+            }
             b.emit(ldp_off(FP, LR, SP, 16));
             b.emit(add_imm(SP, SP, 160));
             b.emit(RET);
@@ -2052,7 +2074,7 @@ pub fn emit_syscall(name: &str) -> CodeBuf {
             b.emit(movz(X1, level, 0));
             b.emit(movz(X2, optname, 0));
             b.call_import(IMP_SETSOCKOPT);
-            check_posix_error(&mut b);
+            check_int_error(&mut b);
             b.emit(ldp_post(FP, LR, SP, 2));
             b.emit(RET);
         }
