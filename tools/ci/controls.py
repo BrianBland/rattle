@@ -1518,6 +1518,18 @@ CONTROLS = [
     # --- step_cache.sh goes on beside an old cache that it could not remove
     ("rattle/bazel/step_cache.sh", 'rm -rf -- "$cache" || {', 'rm -rf -- "$cache" || true || {',
      "test_step_cache", "test_the_cases_of_step_cache"),
+    # --- no_secrets.py: a name that git quotes is taken as it stands, a file that git takes for binary shows no line,
+    # and what a merge or a commit's own text adds is not read
+    (".github/scripts/no_secrets.py", "    if name.startswith('\"'):\n", "    if False:\n",
+     "test_no_secrets", ("test_a_file_whose_name_git_quotes_is_still_read", "test_a_key_file_under_a_name_git_quotes_or_ends_with_a_tab_is_refused",
+                         "test_an_empty_key_file_is_refused")),
+    (".github/scripts/no_secrets.py", '"--no-renames", "--text", ', '"--no-renames", ',
+     "test_no_secrets", ("test_a_key_in_a_message_a_name_or_wide_letters_is_refused", "test_an_attribute_hides_no_key",
+                         "test_no_name_or_text_of_a_file_hides_a_key")),
+    (".github/scripts/no_secrets.py", '"log", "-p", "--remerge-diff", ', '"log", "-p", ',
+     "test_no_secrets", "test_a_key_that_only_a_merge_commit_adds_is_refused"),
+    (".github/scripts/no_secrets.py", "        more = scan_messages(span) + scan_wide_merges(span, base)\n", "        more = scan_wide_merges(span, base)\n",
+     "test_no_secrets", "test_a_key_in_a_message_a_name_or_wide_letters_is_refused"),
 ]
 
 COPY = [CI.rstrip("/"), "tools/fuzz", "rattle/bootstrap.sh", "rattle/bootstrap/steps.sh", "tools/proofs", ".github/workflows", ".github/actions", ".github/scripts", "tools/check.py", "stack/test.sh", "stack/controls.py", "antt/devloop.sh", "stack/cargo-rattle", "tools/packages", "rattle/tests/packages", "rattle/bazel/crates.bzl", "rattle/bazel/step_cache.sh", "rattle/bazel/step_cache_test.sh", "rattle/bazel/test_step_cache.py", "rattle/tests/windows/build"] + ["rattle/library/%s/BUILD.bazel" % crate for crate in ("core", "os", "access", "global", "alloc", "heap", "std")]
