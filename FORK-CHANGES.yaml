@@ -1535,3 +1535,11 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "The note on an AVX-512 verdict says that it needs IFMA too"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The help on `--processor` says that the AVX-512 processor has IFMA too"}
   - {"path": "rattle/compiler/backend/refinement/linux/tests/lemmas/Avx512.antt", "change": "edited", "why": "The processor with AVX-512 in this test reports IFMA too"}
+  - {"path": "antt/devloop.sh", "change": "edited", "why": "A lane that runs alone under `DEVLOOP_SERIAL=1` fails when a step in its middle fails: `set -e` does nothing left of `||`"}
+  - {"path": "antt/crates/antt-elab/src/matter/scope.rs", "change": "edited", "why": "Add typed `Finding::CoveredModuleOperator` for a qualified module operator that a co-named type's member covers (E269)"}
+  - {"path": "antt/crates/antt-elab/src/scope/means.rs", "change": "edited", "why": "Carry the co-named type beside a module through the walk (`At::Module`, `Step::To`, `Begins::Modules`) (E269)"}
+  - {"path": "antt/crates/antt-elab/src/scope/members.rs", "change": "edited", "why": "Update the `Begins::Modules` patterns for the co-named type field (E269)"}
+  - {"path": "antt/crates/antt-elab/src/scope/named.rs", "change": "edited", "why": "Return the co-named type beside a named block from `block_below` (E269)"}
+  - {"path": "antt/crates/antt-elab/src/scope/unbound.rs", "change": "edited", "why": "Update the `Begins::Modules` pattern for the co-named type field (E269)"}
+  - {"path": "antt/docs/elaborator/codes/Scope-a-c.md", "change": "edited", "why": "Regenerated catalog of scope findings: `covered-module-operator` (E269)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Row E269 is shut: what it was, which releases, how it was found, which tests hold it"}
