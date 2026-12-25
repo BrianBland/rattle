@@ -4,12 +4,14 @@
 //! Cloud Storage: get, put, head and delete an object over its JSON API.
 //!
 //! An object goes and comes as a whole, up to `Options::max_body` bytes. The CRC32C of the data goes along with a
-//! write and comes back with a read, and data that does not match it is `Error::Damaged`.
+//! write, in the object's metadata, for the service to refuse data that arrives changed, and it comes back with a
+//! read: data that does not match it is `Error::Damaged`.
 
 use crate::checksum::{crc32c, encoded};
-use crate::{decode, Error, Google};
+use crate::{decode, object as object_of, string, Error, Google};
 use client::Response;
 use json::Value;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const SERVICE: &str = "storage";
 
@@ -38,7 +40,11 @@ pub fn get(google: &Google, bucket: &str, object: &str) -> Result<Option<Object>
     let path = format!("{}?alt=media", path(bucket, object)?);
     // Without this field the service would unpack what is stored as gzip, and its checksum would not be of what it
     // sends.
-    let Some(response) = found(google.send(SERVICE, "GET", &path, &[("Accept-Encoding", "gzip")], None))? else {
+    let response = match google.send(SERVICE, "GET", &path, &[("Accept-Encoding", "gzip")], None) {
+        Err(Error::Client(client::Error::TooLarge("the body"))) => return Err(Error::TooLarge),
+        other => found(other)?,
+    };
+    let Some(response) = response else {
         return Ok(None);
     };
     if crc_of(&response).is_some_and(|crc| crc != encoded(crc32c(&response.body))) {
@@ -105,18 +111,43 @@ fn write(
     if data.len() > google.options.max_body {
         return Err(Error::TooLarge);
     }
-    let (bucket, name) = (bucket_name(bucket)?, encoded_name(object)?);
-    let path = format!("/upload/storage/v1/b/{bucket}/o?uploadType=media&name={name}{only_if}");
+    let bucket = bucket_name(bucket)?;
+    check_name(object)?;
+    if content_type.bytes().any(|b| b.is_ascii_control()) {
+        return Err(Error::BadInput("a content type has no control characters"));
+    }
+    // A checksum in a header of a simple upload was not held to the data when it was tried (2026-12-25); in the
+    // metadata of a multipart upload the service refuses data that does not match it.
+    let path = format!("/upload/storage/v1/b/{bucket}/o?uploadType=multipart{only_if}");
     let sum = encoded(crc32c(data));
-    let hash = format!("crc32c={sum}");
-    let headers = [("Content-Type", content_type), ("x-goog-hash", hash.as_str())];
-    let response = match google.send(SERVICE, "POST", &path, &headers, Some(data)) {
+    let boundary = boundary(data)?;
+    let content_type = if content_type.is_empty() { "application/octet-stream" } else { content_type };
+    let metadata = object_of(vec![("name", string(object)), ("crc32c", string(&sum)), ("contentType", string(content_type))]);
+    let mut body = format!(
+        "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n--{boundary}\r\nContent-Type: {content_type}\r\n\r\n",
+        json::encode(&metadata)
+    )
+    .into_bytes();
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let related = format!("multipart/related; boundary={boundary}");
+    let response = match google.send(SERVICE, "POST", &path, &[("Content-Type", &related)], Some(&body)) {
         Err(Error::Service { status: 412, .. }) => return Err(Error::Changed),
         other => other?,
     };
     let written = info(&response)?;
     let same = decode(&response.body).ok().and_then(|answer| Some(answer.get("crc32c")?.as_str()? == sum));
     if same == Some(true) && written.size == data.len() as u64 { Ok(written) } else { Err(Error::Damaged) }
+}
+
+/// A line that separates the parts of an upload and is not in the data. Whoever chose the data cannot know it.
+fn boundary(data: &[u8]) -> Result<String, Error> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or_default();
+    let boundary = format!("rattle-{now:x}-{}", data.len());
+    if data.windows(boundary.len()).any(|window| window == boundary.as_bytes()) {
+        return Err(Error::BadInput("the data holds the boundary of this upload; try again"));
+    }
+    Ok(boundary)
 }
 
 fn bucket_name(name: &str) -> Result<&str, Error> {
@@ -133,11 +164,16 @@ fn path(bucket: &str, object: &str) -> Result<String, Error> {
     Ok(format!("/storage/v1/b/{}/o/{}", bucket_name(bucket)?, encoded_name(object)?))
 }
 
-/// The name as one part of a path or a query, so that a `/`, a `..` or a `&` in it stays a part of the name.
-fn encoded_name(object: &str) -> Result<String, Error> {
+fn check_name(object: &str) -> Result<(), Error> {
     if !(1..=1024).contains(&object.len()) || object == "." || object == ".." || object.contains(['\r', '\n']) {
         return Err(Error::BadInput("an object's name has 1 to 1024 bytes and no line break, and is not . or .."));
     }
+    Ok(())
+}
+
+/// The name as one part of a path, so that a `/`, a `..` or a `&` in it stays a part of the name.
+fn encoded_name(object: &str) -> Result<String, Error> {
+    check_name(object)?;
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.~".contains(&b);
     Ok(object.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect())
 }

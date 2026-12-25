@@ -18,10 +18,10 @@ Without `GOOGLE_ACCESS_TOKEN`, the check asks the metadata server of the machine
 |---|---|---|
 | `firestore COLLECTION` | the Firestore database `(default)`, in Native mode | puts a document, reads it, deletes it, finds it gone |
 | `bigquery DATASET` | the BigQuery API; a dataset name that is not taken | creates the dataset, a table from a query, queries it with a parameter, drops the dataset |
-| `storage BUCKET` | a billing account and a bucket that exists | writes a new object, looks at it, reads it, finds a second write refused, deletes it, finds it gone |
+| `storage BUCKET` | a billing account and a bucket that exists | writes a new object, looks at it, reads it, finds a second write and an upload with a wrong checksum refused, deletes it, finds it gone |
 
 `firestore` and `bigquery` need no billing account: Firestore has a free quota, and BigQuery has its sandbox. A check removes what it made also when a step fails; if the removal fails too, the document, the dataset or the object stays.
 
 On 2026-12-22 both passed against a real project on the free Spark plan of Firebase, with no billing account: Firestore in `eur3`, BigQuery in its sandbox, with a token from Cloud Shell.
 
-`storage` has not run against a real bucket yet: Cloud Storage takes a billing account.
+On 2026-12-25 `storage` passed against a real bucket in Cloud Storage, with a token of a service account that had `roles/storage.objectUser` on that bucket only. The bucket and the account were deleted afterwards.

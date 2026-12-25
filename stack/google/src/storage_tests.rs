@@ -119,7 +119,7 @@ fn an_object_is_put_read_looked_at_and_deleted() {
     let requests = fake.requests();
     let lines: Vec<&str> = requests.iter().map(|r| r.lines().next().unwrap()).collect();
     assert_eq!(lines, [
-        "POST /upload/storage/v1/b/my-bucket/o?uploadType=media&name=a HTTP/1.1",
+        "POST /upload/storage/v1/b/my-bucket/o?uploadType=multipart HTTP/1.1",
         "GET /storage/v1/b/my-bucket/o/a?alt=media HTTP/1.1",
         "GET /storage/v1/b/my-bucket/o/a HTTP/1.1",
         "DELETE /storage/v1/b/my-bucket/o/a HTTP/1.1",
@@ -127,9 +127,14 @@ fn an_object_is_put_read_looked_at_and_deleted() {
     for request in &requests {
         assert_eq!(field(request, "authorization").unwrap(), format!("Bearer {SECRET}"));
     }
-    assert_eq!(field(&requests[0], "content-type").unwrap(), "text/plain");
-    assert_eq!(field(&requests[0], "x-goog-hash").unwrap(), "crc32c=mnG7TA==");
-    assert!(requests[0].ends_with("\r\n\r\nhello"));
+    let content_type = field(&requests[0], "content-type").unwrap();
+    let boundary = content_type.strip_prefix("multipart/related; boundary=").unwrap();
+    let body = format!(
+        "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n\
+         {{\"name\":\"a\",\"crc32c\":\"mnG7TA==\",\"contentType\":\"text/plain\"}}\r\n\
+         --{boundary}\r\nContent-Type: text/plain\r\n\r\nhello\r\n--{boundary}--\r\n"
+    );
+    assert!(requests[0].ends_with(&format!("\r\n\r\n{body}")), "{}", requests[0]);
     assert_eq!(field(&requests[1], "accept-encoding").unwrap(), "gzip");
 }
 
@@ -188,14 +193,21 @@ fn an_upload_whose_answer_has_no_checksum_is_an_error() {
 }
 
 #[test]
+fn a_content_type_cannot_add_to_an_upload() {
+    let google = google(tokens()).loopback(1);
+    let refused = put(&google, B, "a", b"", "text/plain\r\n\r\nmore");
+    assert_eq!(refused, Err(Error::BadInput("a content type has no control characters")));
+}
+
+#[test]
 fn a_write_can_ask_for_a_generation() {
     let fake = Fake::new(vec![answer(200, "", HELLO), refusal(412, "conditionNotMet")]);
     let google = fake.google(tokens());
     assert_eq!(put_if(&google, B, "a", b"hello", "text/plain", 0), Ok(hello()));
     assert_eq!(put_if(&google, B, "a", b"hello", "text/plain", hello().generation), Err(Error::Changed));
     let requests = fake.requests();
-    assert!(requests[0].starts_with("POST /upload/storage/v1/b/my-bucket/o?uploadType=media&name=a&ifGenerationMatch=0 "));
-    assert!(requests[1].contains("&name=a&ifGenerationMatch=1712345678901234567 "));
+    assert!(requests[0].starts_with("POST /upload/storage/v1/b/my-bucket/o?uploadType=multipart&ifGenerationMatch=0 "));
+    assert!(requests[1].contains("?uploadType=multipart&ifGenerationMatch=1712345678901234567 "));
 }
 
 #[test]
@@ -210,7 +222,10 @@ fn a_name_stays_one_name() {
     let requests = fake.requests();
     for (i, name) in ["a%2F..%2F..%2Fb%2Fother%2Fo%2Fx", "a%3Falt%3Djson%26x", "50%25%20%C3%BC%23", "..."].iter().enumerate() {
         assert!(requests[2 * i].starts_with(&format!("GET /storage/v1/b/my-bucket/o/{name} HTTP/1.1\r\n")), "{}", requests[2 * i]);
-        assert!(requests[2 * i + 1].starts_with(&format!("POST /upload/storage/v1/b/my-bucket/o?uploadType=media&name={name} ")));
+        assert!(requests[2 * i + 1].starts_with("POST /upload/storage/v1/b/my-bucket/o?uploadType=multipart "));
+        // In the metadata the name is a JSON string, which nothing in it can end.
+        let sent = json::encode(&json::Value::String(names[i].to_string()));
+        assert!(requests[2 * i + 1].contains(&format!("{{\"name\":{sent},")), "{}", requests[2 * i + 1]);
     }
     // These never reach the service. The fake one would not answer.
     for bad in ["", ".", "..", "a\rb", "a\nb", &"x".repeat(1025)] {
@@ -247,13 +262,53 @@ fn a_token_is_used_until_it_is_about_to_end() {
 
 #[test]
 fn many_threads_fetch_one_token() {
-    let (tokens, count) = counted(3600);
+    let count = Arc::new(AtomicU64::new(0));
+    let of_source = count.clone();
+    // Slow, so that every thread asks while the first one still fetches.
+    let tokens = Tokens::new(move || {
+        of_source.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(200));
+        Ok((Token::new(SECRET)?, Duration::from_secs(3600)))
+    });
+    let together = std::sync::Barrier::new(8);
     std::thread::scope(|scope| {
         for _ in 0..8 {
-            scope.spawn(|| tokens.get().unwrap());
+            scope.spawn(|| {
+                together.wait();
+                tokens.get().unwrap()
+            });
         }
     });
     assert_eq!(count.load(Ordering::SeqCst), 1);
+}
+
+/// A source that gives `token-1`, which lasts `lasts` seconds, and fails from then on until `back` is asked.
+fn failing(lasts: u64) -> (Tokens, Arc<AtomicU64>) {
+    let count = Arc::new(AtomicU64::new(0));
+    let of_source = count.clone();
+    let source = move || match of_source.fetch_add(1, Ordering::SeqCst) {
+        0 => Ok((Token::new("token-1")?, Duration::from_secs(lasts))),
+        1 => Err(Error::NoToken("down".into())),
+        n => Ok((Token::new(&format!("token-{n}"))?, Duration::from_secs(3600))),
+    };
+    (Tokens::new(source), count)
+}
+
+#[test]
+fn a_renewal_that_fails_leaves_the_old_token_until_it_ends() {
+    let (tokens, count) = failing(180);
+    assert_eq!(tokens.get(), Token::new("token-1"));
+    assert_eq!(tokens.get(), Token::new("token-1"));
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    // Not asked again at once, but after a pause.
+    assert_eq!(tokens.get(), Token::new("token-1"));
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    std::thread::sleep(crate::token::RETRY + Duration::from_millis(100));
+    assert_eq!(tokens.get(), Token::new("token-2"));
+    // A token that has ended is not given out.
+    let (tokens, _) = failing(0);
+    assert_eq!(tokens.get(), Token::new("token-1"));
+    assert_eq!(tokens.get(), Err(Error::NoToken("down".into())));
 }
 
 #[test]
@@ -269,7 +324,7 @@ fn a_refused_token_is_replaced_once() {
     let requests = fake.requests();
     let used: Vec<String> = requests.iter().map(|r| field(r, "authorization").unwrap()).collect();
     assert_eq!(used, ["Bearer token-1", "Bearer token-2", "Bearer token-2", "Bearer token-2", "Bearer token-3"]);
-    assert!(requests[1].ends_with("hello"));
+    assert!(requests[1].contains("\r\n\r\nhello\r\n--"));
 }
 
 #[test]
@@ -326,7 +381,7 @@ fn an_object_has_a_largest_size_both_ways() {
     let google = fake.google(tokens());
     // The first never leaves.
     assert_eq!(put(&google, B, "a", &[b'x'; 1001], ""), Err(Error::TooLarge));
-    assert!(matches!(get(&google, B, "a"), Err(Error::Client(client::Error::TooLarge(_)))));
+    assert_eq!(get(&google, B, "a"), Err(Error::TooLarge));
 }
 
 #[test]
@@ -386,7 +441,10 @@ fn a_token_is_never_printed() {
 fn no_part_of_the_code_can_panic_by_construction() {
     // A program built with Rattle aborts on a panic, so no answer of a server may have a way to one.
     for (file, source) in [
+        ("bigquery.rs", include_str!("bigquery.rs")),
         ("checksum.rs", include_str!("checksum.rs")),
+        ("error.rs", include_str!("error.rs")),
+        ("firestore.rs", include_str!("firestore.rs")),
         ("lib.rs", include_str!("lib.rs")),
         ("storage.rs", include_str!("storage.rs")),
         ("token.rs", include_str!("token.rs")),

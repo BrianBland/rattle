@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 /// minutes left, so asking earlier would bring nothing new.
 pub const RENEW: Duration = Duration::from_secs(4 * 60);
 
+/// After a renewal has failed, the old token is used this long before the source is asked again.
+pub const RETRY: Duration = Duration::from_secs(5);
+
 /// The longest token that is taken.
 const MAX_TOKEN: usize = 16 * 1024;
 
@@ -49,11 +52,18 @@ impl fmt::Debug for Token {
 
 type Source = Box<dyn Fn() -> Result<(Token, Duration), Error> + Send + Sync>;
 
+/// The last token.
+struct Held {
+    token: Token,
+    end: Instant,
+    /// Set when a renewal has failed: the source is not asked before.
+    not_before: Option<Instant>,
+}
+
 /// The account's current token.
 pub struct Tokens {
     source: Source,
-    /// The last one, and when it ends.
-    current: Mutex<Option<(Token, Instant)>>,
+    current: Mutex<Option<Held>>,
 }
 
 impl Tokens {
@@ -79,27 +89,42 @@ impl Tokens {
         Tokens::new(move || ask(&url))
     }
 
-    /// The token to use now.
+    /// The token to use now. If it cannot be renewed, the old one is given until it ends.
     pub fn get(&self) -> Result<Token, Error> {
         // Held while a new one is fetched, so that many threads fetch one. A panic leaves the old one or none.
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((token, end)) = &*current {
-            if end.saturating_duration_since(Instant::now()) >= RENEW {
-                return Ok(token.clone());
+        if let Some(held) = &*current {
+            let now = Instant::now();
+            let left = held.end.saturating_duration_since(now);
+            if left >= RENEW || (!left.is_zero() && held.not_before.is_some_and(|at| now < at)) {
+                return Ok(held.token.clone());
             }
         }
         let asked = Instant::now();
-        let (token, lasts) = (self.source)()?;
-        // A time that the clock cannot hold is as good as none: the next call fetches again.
-        *current = asked.checked_add(lasts).map(|end| (token.clone(), end));
-        Ok(token)
+        match (self.source)() {
+            Ok((token, lasts)) => {
+                // A time that the clock cannot hold is as good as none: the next call fetches again.
+                *current = asked.checked_add(lasts).map(|end| Held { token: token.clone(), end, not_before: None });
+                Ok(token)
+            }
+            Err(error) => {
+                let now = Instant::now();
+                match current.as_mut().filter(|held| held.end > now) {
+                    Some(held) => {
+                        held.not_before = now.checked_add(RETRY);
+                        Ok(held.token.clone())
+                    }
+                    None => Err(error),
+                }
+            }
+        }
     }
 
     /// Forgets `refused`, unless another thread has replaced it already. It can end early: the account's keys were
     /// changed, or the machine slept and its clock with it.
     pub fn forget(&self, refused: &Token) {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if current.as_ref().is_some_and(|(token, _)| token == refused) {
+        if current.as_ref().is_some_and(|held| &held.token == refused) {
             *current = None;
         }
     }
