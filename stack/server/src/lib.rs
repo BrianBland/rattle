@@ -635,6 +635,8 @@ fn accept_connections<T: Transport>(
         if stream.set_read_timeout(Some(TIMEOUT)).and_then(|()| stream.set_write_timeout(Some(TIMEOUT))).is_err() {
             continue;
         }
+        // An answer in small writes (a streamed one, HTTP/2 frames) must not wait for the client's delayed ACK (Nagle).
+        let _ = stream.set_nodelay(true);
         let socket = Arc::new(stream);
         // Counted under the lock that `stop` also takes, after it has set the
         // flag: a connection is either refused here or counted before `stop`
@@ -1241,9 +1243,11 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
         stream.flush()?;
         return Ok(Sent::Refused);
     }
-    put(stream, life, &response.to_head_bytes())?;
-    stream.flush()?;
+    // The head goes out with the first piece, which is there already.
+    let mut out = response.to_head_bytes();
     if !has_body {
+        put(stream, life, &out)?;
+        stream.flush()?;
         return Ok(Sent::Whole);
     }
     let promised = response.promised_length();
@@ -1252,24 +1256,29 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
         match next.take().unwrap_or_else(|| pull(response)) {
             Some(Ok(piece)) => {
                 sent += piece.len() as u64;
-                if promised.is_some_and(|promised| sent > promised) {
-                    return Ok(Sent::Cut);
+                let too_long = promised.is_some_and(|promised| sent > promised);
+                if !too_long {
+                    out.extend(if response.is_chunked() { http::response::chunk(&piece) } else { piece });
                 }
-                let bytes = if response.is_chunked() { http::response::chunk(&piece) } else { piece };
-                if !bytes.is_empty() {
-                    put(stream, life, &bytes)?;
+                if !out.is_empty() {
+                    put(stream, life, &out)?;
                     stream.flush()?;
+                    out.clear();
+                }
+                if too_long {
+                    return Ok(Sent::Cut);
                 }
             }
             None => {
-                if promised.is_some_and(|promised| sent < promised) {
-                    return Ok(Sent::Cut);
+                let whole = !promised.is_some_and(|promised| sent < promised);
+                if whole && response.is_chunked() {
+                    out.extend_from_slice(LAST_CHUNK);
                 }
-                if response.is_chunked() {
-                    put(stream, life, LAST_CHUNK)?;
+                if !out.is_empty() {
+                    put(stream, life, &out)?;
                     stream.flush()?;
                 }
-                return Ok(Sent::Whole);
+                return Ok(if whole { Sent::Whole } else { Sent::Cut });
             }
             Some(Err(_)) => return Ok(Sent::Cut),
         }

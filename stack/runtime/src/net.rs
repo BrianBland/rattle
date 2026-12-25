@@ -198,6 +198,11 @@ impl TcpStream {
         self.inner.peer_addr()
     }
 
+    /// As `set_nodelay` of `std`.
+    pub fn set_nodelay(&self, nodelay: bool) -> io::Result<()> {
+        self.inner.set_nodelay(nodelay)
+    }
+
     /// Reads what has arrived, waiting until something has; `Ok(0)` at
     /// the end of the stream.
     pub async fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {

@@ -1538,6 +1538,7 @@ fn a_handler_sees_the_client_address_over_a_socket_and_none_on_a_pipe() {
 }
 
 mod h2;
+mod nodelay;
 #[cfg(any(unix, windows))]
 mod asynch;
 #[cfg(any(unix, windows))]
