@@ -216,8 +216,13 @@ jobs:
       - name: Planted faults, each of which the test must refuse
         shell: powershell
         run: |
+          # each fault must fail the step that looks for it, not only the run
+          $step = @{ sums = 'SHA256SUMS:'; greeting = 'run prints the greeting'; broken = 'a syntax error is refused' }
           foreach ($plant in 'sums', 'greeting', 'broken') {
-              & powershell -NoProfile -ExecutionPolicy Bypass -File "$PWD\inputs\windows_package_test.ps1" -Zip "$PWD\zip\rattle-x86_64-windows.zip" -Inputs "$PWD\inputs" -Work "$env:RUNNER_TEMP\planted-$plant" -Plant $plant -SkipBuildCheck | Out-Null
+              $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$PWD\inputs\windows_package_test.ps1" -Zip "$PWD\zip\rattle-x86_64-windows.zip" -Inputs "$PWD\inputs" -Work "$env:RUNNER_TEMP\planted-$plant" -Plant $plant -SkipBuildCheck)
               if ($LASTEXITCODE -eq 0) { Write-Host "the test did not notice the planted fault '$plant'"; exit 1 }
-              Write-Host "planted fault '$plant': the test failed, as it must (exit code $LASTEXITCODE)"
+              $seen = @($said | Where-Object { "$_" -like "FAILED*$($step[$plant])*" })
+              if ($seen.Count -eq 0) { $said | Write-Host; Write-Host "the test failed, but not at the step that looks for '$plant'"; exit 1 }
+              Write-Host "planted fault '$plant': $($seen[0])"
           }
+          exit 0  # else the step ends with the last test's exit code, which is not 0
