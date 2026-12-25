@@ -92,8 +92,9 @@ jobs:
         shell: powershell
         run: |
           $host_ = "$PWD\handover\host"
-          $imports = @()
-          if (Test-Path "$host_\rattle.imports") { $imports = @('-Imports', "$host_\rattle.imports") }
+          # A table, not an array: PowerShell passes the words of an array by position, "-Imports" too.
+          $imports = @{}
+          if (Test-Path "$host_\rattle.imports") { $imports = @{ Imports = "$host_\rattle.imports" } }
           & "$host_\rattle\bootstrap\image\windows\build.ps1" -Shims "$host_\antt.shims" @imports -Antt "$host_\antt" -Work "$PWD\dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash "$PWD\dll\rattle_host.dll" -Algorithm SHA256 | Format-List
