@@ -11,7 +11,7 @@ printed as "known" and does not make the job red; anything else does.
   rattle_macos_verdict.py hello LOG           the log of `cargo rattle run` in a new package: the program printed its answer
 
 The exit status of a check itself is the shell's business (`set -o pipefail`). The lists come from a run by hand on an
-M5 Pro (issue #192, 24 Dec 2026): take a line out as soon as its fault is mended."""
+M5 Pro (issue #192, 24 Dec 2026) and from the runs of the workflow: take a line out as soon as its fault is mended."""
 import fnmatch
 import json
 import re
@@ -25,11 +25,8 @@ KNOWN_NATIVE = {(suite, level) for suite in ("smoke", "features", "registers") f
 # check_programs.py: (why, how many at most, the names of the checks).
 KNOWN_PROGRAMS = (
     ("deque_edits does not compile with the run-time checks", 2, ("//library/std/tests/deque_edits:*",)),
-    ("the script wants status 1 where the compiler says 3 for a limit", 6,
-     ("*guesses*", "*computed_array*", "*copied_static*", "*language/errors:macros*", "*endless_type*")),
-    ("fork, execve, wait4 and the signal mask are not there on Darwin yet", 8,
-     ("//library/std/tests/system/process:*", "//tests/unproved/outside_calls:*")),
-    ("reads /proc/self/fd, which only Linux has", 4, ("//library/std/tests/system/process_fds:*",)),
+    ("set_signal_mask gives ENOSYS on Darwin when the old mask is asked for, which this test does", 4,
+     ("//tests/unproved/outside_calls:*",)),
 )
 INCREMENTAL_LAST = "ALL arm64-macos ARM64 INCREMENTAL TESTS PASSED!"
 SUMMARY = re.compile(r"^test result: (\w+)\. (\d+) passed; (\d+) failed;", re.M)
