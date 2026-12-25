@@ -38,6 +38,9 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout: |
+            /.github/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Fetch the change's commits as data
         if: ${{ github.event_name == 'pull_request' }}

@@ -164,7 +164,7 @@ That is a refusal, and the normal answer to a package that lacks something. Read
 
 - `double has goals that proofs/ doesn't answer` says where the checker stopped. A goal is a fact that must be true for your code to be correct. The checker finds the goals by reading the code. You or a tactic have to prove them.
 - `this-call`, `args`, `requires` and `ranges` are what the checker already knows at that point. The checker knows that `x` is below 128 because of your `requires`, and that it is below 2^8 because it is a `u8`.
-- `goal overflow_add-result` asks whether `x + x` fits in a `u8`. A build with no proof checks this too, but only as the program runs and for the numbers that it meets. The `requires` is there for this goal: `x` is below 128, so `x + x` is below 256.
+- `goal overflow_add-result` asks whether `x + x` fits in a `u8`. A build with no proof checks this too (from preview 3 on; see the note in section 4), but only as the program runs and for the numbers that it meets. The `requires` is there for this goal: `x` is below 128, so `x + x` is below 256.
 - `goal returns` asks whether the result is `x + x`. That is the `ensures` clause.
 - `proofs/ doesn't answer` means that the folder `proofs/` holds no proof of these goals.
 - The next lines tell you what to do. The easy way is the default tactic, and its line is printed. The lines after `or answer each goal` show how to prove a goal by hand. You do not need them on this page.
@@ -224,7 +224,9 @@ error: process didn't exit successfully: `target/debug/mid` (signal: 4, SIGILL)
 note: a Rattle program stops with an illegal instruction when it panics: the line above that starts with `panicked` says why
 ```
 
-Three of the four answers are right, and they are the three that you would think of first. The fourth never comes: the sum `a + b` is more than 2^32. A build with no proof checks each index, sum, division and shift as the program runs, so it stopped here. A test with small numbers never gets there. Now let the checker look at all inputs:
+Three of the four answers are right, and they are the three that you would think of first. The fourth never comes: the sum `a + b` is more than 2^32. A build with no proof checks each index, sum, division and shift as the program runs, so it stopped here. A test with small numbers never gets there.
+
+**This needs preview 3 or later.** The package of preview 2 checks nothing in a build of plain Rattle: there the same program does not stop, and prints `1852516402` as its fourth answer, which is wrong. An index past the end of a slice gives 0 there, and the program goes on. With `#![dialect(Rust)]` on the first line of the file, preview 2 checks too, and stops with the message above. `cargo rattle prove` refuses the program in every version, as the next step shows. Now let the checker look at all inputs:
 
 ```console
 $ cargo rattle prove
