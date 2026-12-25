@@ -1,0 +1,231 @@
+# Checks of the Mac port on a real Mac: GitHub's macos-15 runner (arm64), which costs a public repository nothing. The project has no Mac.
+#
+# The compiler for the Mac is made on Linux (stage A: the Linux compiler of preview 2, pinned by checksum, builds the bootstrap compiler
+# of the commit, and that writes the Mach-O). The Mac builds libantt_facade.dylib and then runs the checks of the port, the syscall check
+# among them, the incremental suite, `cargo rattle` as a person would use it, and in four jobs beside those the repository's own tests
+# (check_programs.py). The failures that are known from a run by hand are listed in .github/scripts/rattle_macos_verdict.py: they are
+# printed as "known", and anything else is red. Nothing is proved by any of this, nothing is published, and no secret is read.
+#
+# Cost, estimated and not yet measured: about 10 minutes of Linux; 30 to 60 minutes of the Mac for the checks, and one to five hours for
+# each of the four jobs of tests.
+name: rattle-macos-ci
+
+on:
+  push:
+    branches:
+      - test/mac-joined-3
+  pull_request:
+    paths:
+      - ".github/workflows/rattle-macos-ci.yml"
+      - ".github/scripts/rattle_macos_*"
+      - "rattle/bootstrap/macos/**"
+      - "rattle/compiler/backend/arm64/**"
+      - "rattle/compiler/backend/build/**"
+      - "rattle/compiler/cli/**"
+  workflow_dispatch:
+
+permissions: {}
+
+# Named, bash runs with pipefail: a check that fails in the middle of a pipeline fails its step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: rattle-macos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Linux package of preview 2 as its release page and SHA256SUMS list it (25 December 2026), and the two programs inside it.
+  GIVEN_URL: https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+  GIVEN_ARCHIVE_SHA256: 66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79
+  GIVEN_RATTLE_SHA256: 49a6dd26898f02f8bb9246bb3ecb547da404076d3b396b8555c92532fe9a9c2f
+  GIVEN_ANTT_SHA256: a36c9491987b8ed3861bf4c10456c408bf6d6ad55fe7ac03b5899ec236e6b6c3
+
+jobs:
+  cross:
+    name: The Mac compiler, built on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tests of the two scripts
+        working-directory: .github/scripts
+        run: python3 -B -m unittest test_rattle_macos_verdict test_rattle_macos_package
+      - name: The given Linux compiler, by its checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/given"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/given.tar.xz" "$GIVEN_URL"
+          echo "$GIVEN_ARCHIVE_SHA256  $RUNNER_TEMP/given.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/given.tar.xz" -C "$RUNNER_TEMP/given" --strip-components=1 rattle-x86_64-linux/rattle rattle-x86_64-linux/antt
+          echo "$GIVEN_RATTLE_SHA256  $RUNNER_TEMP/given/rattle" | sha256sum -c -
+          echo "$GIVEN_ANTT_SHA256  $RUNNER_TEMP/given/antt" | sha256sum -c -
+      - name: Build it
+        env:
+          VERSION: 0.1.0-ci
+          COMMIT: ${{ github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          bash .github/scripts/rattle_macos_cross.sh . "$RUNNER_TEMP/given/rattle" "$RUNNER_TEMP/given/antt" "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/cross.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stage-a
+          path: |
+            ${{ runner.temp }}/out/rattle
+            ${{ runner.temp }}/out/antt.shims
+            ${{ runner.temp }}/out/generated.tar
+            ${{ runner.temp }}/out/cross.txt
+            ${{ runner.temp }}/out/cross.log
+          if-no-files-found: error
+          retention-days: 7
+
+  mac:
+    name: The checks on a Mac
+    needs: cross
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CARGO_INCREMENTAL: "0"
+      SOURCE_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stage-a
+          path: ${{ runner.temp }}/stage-a
+      - name: The machine
+        run: |
+          { sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize; python3 --version; } | tee "$RUNNER_TEMP/machine.txt"
+          [ "$(uname -m)" = arm64 ] || { echo "this is not an Apple silicon runner"; exit 1; }
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: The compiler folder, as the package lays it out
+        run: |
+          package="$RUNNER_TEMP/package"
+          mkdir -p "$package"
+          python3 -B .github/scripts/rattle_macos_package.py facade "$RUNNER_TEMP/stage-a/antt.shims" "$package/libantt_facade.dylib"
+          cp "$RUNNER_TEMP/stage-a/rattle" "$package/rattle"
+          chmod +x "$package/rattle"
+          for lib in core os access heap global alloc std; do
+            mkdir -p "$package/library/$lib"
+            cp -RL "rattle/library/$lib/src" "$package/library/$lib/src"
+          done
+          codesign --verify --verbose=2 "$package/rattle"
+          "$package/rattle" --version
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+      # The checks of the port, syscall_verify among them. Every check runs even after a failure; a failure that is not
+      # in the list of the script, or a check that could not run to the end, fails the step.
+      - name: check_native.py
+        run: python3 -B .github/scripts/rattle_macos_verdict.py native "$PACKAGE/rattle" 2>&1 | tee "$RUNNER_TEMP/check-native.log"
+      - name: The incremental suite
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B rattle/bootstrap/macos/tests/arm64_incremental/run_tests.py --target arm64-macos --rattle "$PACKAGE/rattle" --jobs 3 2>&1 | tee "$RUNNER_TEMP/incremental.log"
+          python3 -B .github/scripts/rattle_macos_verdict.py incremental "$RUNNER_TEMP/incremental.log"
+      - name: cargo rattle new, build, run, check, test
+        if: ${{ !cancelled() }}
+        env:
+          RATTLE_COMPILER: ${{ runner.temp }}/package/rattle
+        run: |
+          cr="$GITHUB_WORKSPACE/stack/cargo-rattle/cargo-rattle"
+          work="$RUNNER_TEMP/work"; mkdir -p "$work" && cd "$work"
+          python3 -B "$cr" new hello
+          cd hello
+          python3 -B "$cr" build --compiler "$PACKAGE" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -q 'nothing was proved' "$RUNNER_TEMP/build.log"
+          python3 -B "$cr" run --compiler "$PACKAGE" 2>&1 | tee "$RUNNER_TEMP/run.log"
+          python3 -B "$GITHUB_WORKSPACE/.github/scripts/rattle_macos_verdict.py" hello "$RUNNER_TEMP/run.log"
+          python3 -B "$cr" check --compiler "$PACKAGE"
+          cd "$work" && python3 -B "$cr" new --lib tools && cd tools
+          # the backticks are Rattle's doc fence, not a command
+          # shellcheck disable=SC2016
+          printf '/// ```\n/// assert_eq!(tools::double(21), 42);\n/// ```\npub fn double(x: u8) -> u8 {\n    x * 2\n}\n' > src/lib.rt
+          python3 -B "$cr" test --doc --compiler "$PACKAGE" 2>&1 | tee "$RUNNER_TEMP/doctest.log"
+          python3 -B "$GITHUB_WORKSPACE/.github/scripts/rattle_macos_verdict.py" doctest "$RUNNER_TEMP/doctest.log"
+      - name: cargo rattle doctor
+        if: ${{ !cancelled() }}
+        env:
+          RATTLE_COMPILER: ${{ runner.temp }}/package/rattle
+        run: python3 -B stack/cargo-rattle/cargo-rattle doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rattle-macos-ci-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  programs:
+    name: check_programs.py, part ${{ matrix.part }} of 4
+    needs: cross
+    runs-on: macos-15
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CARGO_INCREMENTAL: "0"
+      SOURCE_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stage-a
+          path: ${{ runner.temp }}/stage-a
+      - name: The machine
+        run: |
+          { sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize; python3 --version; } | tee "$RUNNER_TEMP/machine.txt"
+          [ "$(uname -m)" = arm64 ] || { echo "this is not an Apple silicon runner"; exit 1; }
+      - name: Install the pinned toolchain
+        working-directory: antt
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: The compiler folder, as the package lays it out
+        run: |
+          package="$RUNNER_TEMP/package"
+          mkdir -p "$package"
+          python3 -B .github/scripts/rattle_macos_package.py facade "$RUNNER_TEMP/stage-a/antt.shims" "$package/libantt_facade.dylib"
+          cp "$RUNNER_TEMP/stage-a/rattle" "$package/rattle"
+          chmod +x "$package/rattle"
+          for lib in core os access heap global alloc std; do
+            mkdir -p "$package/library/$lib"
+            cp -RL "rattle/library/$lib/src" "$package/library/$lib/src"
+          done
+          codesign --verify --verbose=2 "$package/rattle"
+          "$package/rattle" --version
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+      # The computed crates that the tests read, made on the Mac as the package workflow makes them.
+      - name: antt and the computed crates
+        run: |
+          (cd antt && cargo build --release --locked -p antt --config profile.release.lto=false --config profile.release.codegen-units=16)
+          python3 -B rattle/bootstrap/macos/generate_mounts.py
+          python3 -B rattle/bootstrap/macos/generate_sources.py "$GITHUB_WORKSPACE/antt/target/release/antt"
+      # Its exit status is 1 as long as there are known failures, so the verdict reads its report instead.
+      - name: check_programs.py
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 -B rattle/bootstrap/macos/check_programs.py --compiler "$PACKAGE/rattle" --jobs 3 --shard "$PART/4" --report "$RUNNER_TEMP/programs-$PART.json" 2>&1 | tee "$RUNNER_TEMP/programs-$PART.log" || true
+          python3 -B .github/scripts/rattle_macos_verdict.py programs "$RUNNER_TEMP/programs-$PART.json" "$RUNNER_TEMP/programs-$PART.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rattle-macos-ci-programs-${{ matrix.part }}
+          path: ${{ runner.temp }}/programs-*
+          if-no-files-found: ignore
+          retention-days: 14

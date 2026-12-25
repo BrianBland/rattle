@@ -217,8 +217,8 @@ class DoctorCheckCompilerTests(unittest.TestCase):
         with mock.patch.object(cargo_rattle._platform, "system", return_value="Darwin"):
             status, _, detail, remedy = cargo_rattle._doctor_check_compiler(None)
         self.assertEqual(status, "error")
-        self.assertIn("#32", remedy)
-        self.assertIn("macOS", remedy)
+        self.assertIn("rattle-aarch64-macos.tar.gz", remedy)
+        self.assertIn(cargo_rattle._INSTALL_URL, remedy)
 
     def test_compiler_not_found_on_arm64_linux(self):
         """arm64 Linux gets a specific message, not 'download the compiler'."""
