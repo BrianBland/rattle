@@ -13,6 +13,7 @@ An entry that is {"below": N, "reason": ...} holds only on a macOS before versio
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 import argparse
 import ast
@@ -390,6 +391,13 @@ class Builder:
         return output
 
 
+def first_difference(output, expected):
+    """The first line that is not as expected, for a long output whose middle `shown` leaves out."""
+    pairs = zip_longest(output.split(b"\n"), expected.split(b"\n"))
+    number, (found, wanted) = next((n, pair) for n, pair in enumerate(pairs, 1) if pair[0] != pair[1])
+    return f"line {number} is {found!r}, not {wanted!r}"
+
+
 def shown(data, most=1500):
     text = data.decode(errors="replace").strip()
     return text if len(text) <= most else text[:most // 2] + "\n...\n" + text[-most // 2:]
@@ -441,7 +449,7 @@ wait $!"""
         raise Failure(f"exited with {run.returncode}, not {status}: {shown(output, 300)}\n{shown(run.stderr, 600)}")
     expected = find(given["output"]).read_bytes() if given.get("output") else b""
     if output != expected:
-        raise Failure(f"wrote {shown(output, 600)!r}, not {shown(expected, 600)!r}")
+        raise Failure(f"{first_difference(output, expected)}; wrote {shown(output, 600)!r}, not {shown(expected, 600)!r}")
 
 
 def check_interpreter(builder, built, test, scratch):
@@ -475,8 +483,16 @@ def check_errors(builder, test):
         words += ["--codegen-interface", f"{dep.stem}.rtc"]
     run = subprocess.run([str(builder.compiler), *words, source.name], cwd=source.parent, stdin=subprocess.DEVNULL, capture_output=True, timeout=SECONDS)
     expected = path_of(absolute(given["expected"], package)).read_bytes()
-    if run.returncode != 1 or run.stderr != expected:
-        raise Failure(f"ended with {run.returncode} and {shown(run.stderr)!r}, not 1 and {shown(expected)!r}")
+    want = errors_status(expected)
+    if run.returncode != want or run.stderr != expected:
+        raise Failure(f"ended with {run.returncode} and {shown(run.stderr)!r}, not {want} and {shown(expected)!r}")
+
+
+def errors_status(expected):
+    """The status that errors_test in tests/defs.bzl wants: a limit that an option sets ends a step with 3 and not with 1,
+    which is a refusal."""
+    limit = (b"`--max-" in expected and b"` allows" in expected) or b"for `--search-depth`" in expected
+    return 3 if limit else 1
 
 
 def has_message(errors, text):
