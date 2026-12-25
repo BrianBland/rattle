@@ -92,6 +92,8 @@ def script_steps():
     add("tests-bench", "scripts", "unit tests of the benchmark scripts", PY + ["-m", "unittest", "discover", "-s", "tools/bench", "-p", "test_*.py"])
     add("tests-partners", "scripts", "unit tests of the partner check", PY + ["-m", "unittest", "discover", "-s", "tools/partners", "-p", "test_*.py"])
     add("tests-release", "scripts", "unit tests of the release scoreboard", PY + ["-m", "unittest", "discover", "-s", "tools/release", "-p", "test_*.py"])
+    add("tests-release-sh", "scripts", "unit tests of the script that packs a release",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/bootstrap/release", "-p", "test_release_sh.py"])
     add("tests-proofs", "scripts", "unit tests of the proof tools", PY + ["-m", "unittest", "discover", "-s", "tools/proofs", "-p", "test_*.py"])
     add("tests-fuzz", "scripts", "unit tests of the random program fuzzer", PY + ["-m", "unittest", "discover", "-s", "tools/fuzz", "-p", "test_*.py"])
     add("tests-contracts", "scripts", "unit tests of the list of library contracts",
@@ -99,6 +101,8 @@ def script_steps():
     add("tests-packages", "scripts", "unit tests of the package runner and the weekly summary",
         PY + ["-m", "unittest", "discover", "-s", "tools/packages", "-p", "test_*.py"])
     add("tests-library", "scripts", "unit tests of the comparison with Rust's library", PY + ["-m", "unittest", "discover", "-s", "tools/library", "-p", "test_*.py"])
+    add("tests-bazel-words", "scripts", "unit tests of the words that Starlark and Python read alike",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/bazel", "-p", "test_*.py"])
     add("tests-cargo-rattle", "scripts", "unit tests of cargo-rattle",
         PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests", "-p", "test_*.py"])
     add("tests-learn", "scripts", "ten small proofs: the pages are true (and the proofs too, with a compiler)",
@@ -115,6 +119,10 @@ def script_steps():
         PY + ["-m", "unittest", "discover", "-s", "rattle/tests/windows/std", "-p", "test_*.py"])
     add("tests-winget", "scripts", "unit tests of the winget manifest writer",
         PY + ["-m", "unittest", "discover", "-s", "rattle/bootstrap/release", "-p", "test_winget.py"])
+    add("tests-release-files", "scripts", "unit tests of the check of a published release",
+        PY + ["-m", "unittest", "discover", "-s", "rattle/bootstrap/release", "-p", "test_release_files.py"])
+    add("tests-build-name", "scripts", "which crate name the release's build.sh gives a program",
+        ["bash", "rattle/bootstrap/release/test-build-name.sh"], need="bash", hint="bash is not installed")
     add("tasks-controls", "scripts", "planted bugs in the task bot are caught", PY + ["tools/tasks/controls.py"])
     return s
 

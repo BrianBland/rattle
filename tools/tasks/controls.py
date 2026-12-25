@@ -13,12 +13,14 @@ and the module's tests run there. The control is caught when every named test fa
 errors. Each bug is a plausible regression: a refusal that stops refusing, a trust check that
 trusts, a replay that answers twice.
 """
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 T = "tools/tasks/"
@@ -131,6 +133,13 @@ CONTROLS = [
      "test_tools", "test_permissions_are_minimal"),
     (WF, "      github.event_name != 'issue_comment' &&\n      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", "      github.event_name != 'issue_comment'",
      "test_tools", "test_the_scheduled_run_only_runs_from_the_default_branch"),
+    ('tools/tasks/rules.py', '    t = t.replace("\\\\", "\\\\" + ZWSP)  # GH\\-12 is GH-12 in Markdown\n', '', 'test_rules', 'test_other_spellings_of_a_link_or_a_mention_are_defused'),
+    ('tools/tasks/rules.py', '    t = re.sub(r"(?ai)(?<![0-9a-z])[0-9a-f]{7,}", lambda m: ZWSP.join(re.findall(".{1,6}", m[0])), t)\n', '', 'test_rules', 'test_other_spellings_of_a_link_or_a_mention_are_defused'),
+    ('tools/tasks/rules.py', '    t = re.sub(r"(?ai)(#|(?<![a-z0-9])GH-)(?=[0-9])", r"\\1" + ZWSP, t)\n', '    t = re.sub(r"#(?=\\d)", "#" + ZWSP, t)\n', 'test_rules', 'test_other_spellings_of_a_link_or_a_mention_are_defused'),
+    ('tools/tasks/rules.py', '    t = re.sub(r"\\](?=[(\\[])", "]" + ZWSP, t)  # [text](url) and [text][name]\n', '', 'test_rules', 'test_a_link_to_another_site_is_defused'),
+    ('tools/tasks/rules.py', '    t = re.sub(r"(?i)(:(?=//)|www(?=\\.))", r"\\1" + ZWSP, t)  # an address that GitHub makes a link\n', '', 'test_rules', ('test_a_link_to_another_site_is_defused', 'test_other_spellings_of_a_link_or_a_mention_are_defused')),
+    ('tools/tasks/rules.py', '    if markdown:\n        t = t.replace("&", "&amp;")', '    if True:\n        t = t.replace("&", "&amp;")', 'test_rules', 'test_other_spellings_of_a_link_or_a_mention_are_defused'),
+    ('tools/tasks/rules.py', '    raw = raw.replace(ZWSP, "").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")\n', '', 'test_rules', 'test_other_spellings_of_a_link_or_a_mention_are_defused'),
 ]
 
 COPY = [T.rstrip("/"), WF] + [p for p in ["tools/ci/workflow_rules.py"] if (ROOT / p).exists()]
@@ -178,16 +187,17 @@ def main(argv):
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = 0
-    for control in CONTROLS:
-        rel, _, _, module, test = control
-        fails, errors = run(control)
-        want = set(test) if isinstance(test, tuple) else {test}
-        if want <= fails | errors and not any(e.startswith('(the module') for e in errors):
-            print(f"caught  {module}.{names(test)}")
-            continue
-        bad += 1
-        why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
-        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    # Each control runs in a copy of its own; the report keeps the order of the list.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for control, (fails, errors) in zip(CONTROLS, pool.map(run, CONTROLS)):
+            rel, _, _, module, test = control
+            want = set(test) if isinstance(test, tuple) else {test}
+            if want <= fails | errors and not any(e.startswith('(the module') for e in errors):
+                print(f"caught  {module}.{names(test)}")
+                continue
+            bad += 1
+            why = "no test failed" if not fails and not errors else f"failed {sorted(fails)}, errored {sorted(errors)}"
+            print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
     print(f"task-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
     return 1 if bad else 0
 

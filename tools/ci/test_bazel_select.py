@@ -434,7 +434,22 @@ class Shards(unittest.TestCase):
         self.assertEqual(left, [])
         for s in out:
             self.assertLessEqual(len([l for l in slowest if "//" + l in s["labels"]]), 1)
-        self.assertLessEqual(max(s["seconds"] for s in out), 2700 * 4 / 3)
+        for s in out:
+            if len(s["labels"]) > 1:
+                self.assertLessEqual(s["seconds"], 2700 * 4 / 3, s["labels"][:3])
+        # (one target alone may be longer than a shard: then the shard is that target)
+        self.assertLessEqual(max(s["seconds"] for s in out), max(2700 * 4 / 3, max(t["targets"].values())))
+
+    def test_a_shard_has_room_for_twice_its_planned_time_within_what_github_allows(self):
+        # Pull request 424: a test that took four times its weight ended a shard planned at 85 minutes one second after its last test.
+        for weight in (10, 1800, 2700, 3600, 5000, 9000, 90000):
+            sel = {"tests": [("rattle", "//a:t")] + [("rattle", f"//b:t{i}") for i in range(30)], "proofs": [], "heavy": [],
+                   "notes": [], "errors": [], "reason": "", "full": {}}
+            out = B.split(sel, {"targets": {"a:t": weight}, "defaults": {"tests": 20.0, "proofs": 100.0}}, budget=2700, cap=16)
+            for s in out["tests"]:
+                self.assertGreaterEqual(s["limit"], B.SHARD_LIMIT_MINUTES)
+                self.assertLessEqual(s["limit"], B.MAX_LIMIT_MINUTES)
+                self.assertGreaterEqual(s["limit"], min(B.MAX_LIMIT_MINUTES, 2 * s["seconds"] / 60), (weight, s["seconds"]))
 
     def test_a_workspace_never_shares_a_shard_with_another(self):
         items = self.labels(3) + self.labels(3, "stack/http")

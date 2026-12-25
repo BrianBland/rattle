@@ -296,7 +296,11 @@ class WatchTests(Case):
         self.assertIn("check  ok", shown)
         self.assertIn("not a proof", shown)
         self.assertIn("proof  ", shown)
-        self.assertNotIn("PROVED", shown.replace("NOT PROVED", ""))
+        # The state of the proofs is read in a thread: on a busy machine it is on the first screen, else on the next one.
+        deadline = time.time() + 10
+        while w.proof["state"] == "looking" and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertNotIn("PROVED", "\n".join([shown] + w.screen()).replace("NOT PROVED", ""))
         self.assertIn("stopped", shown)
 
     def test_an_error_shows_where_and_then_a_fix_shows_ok(self):
@@ -368,6 +372,21 @@ class WatchTests(Case):
             self.assertIn("another `cargo rattle watch` is running in this package", str(caught.exception))
             first.close()
             cargo_rattle.watch_lock(self.ns()).close()  # the lock went with the file; nothing was removed by hand
+
+    def test_a_link_or_a_pipe_in_the_place_of_the_lock_is_told(self):
+        lock, elsewhere = self.folder / "target/watch.lock", self.tmp / "elsewhere"
+        lock.parent.mkdir(exist_ok=True)
+        makers = [lambda: os.symlink(elsewhere, lock)] + ([lambda: os.mkfifo(lock)] if hasattr(os, "mkfifo") else [])
+        for make in makers:
+            try:
+                make()
+            except OSError:
+                self.skipTest("this system does not allow a link here")
+            with _cwd(self.folder), self.assertRaises(SystemExit) as caught:
+                cargo_rattle.watch_lock(self.ns())
+            self.assertIn("watch.lock is ", str(caught.exception))
+            lock.unlink()
+        self.assertFalse(elsewhere.exists())
 
     def test_a_watch_in_another_target_folder_runs_beside_it(self):
         with _cwd(self.folder):
