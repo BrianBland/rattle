@@ -184,8 +184,8 @@ class Plan:
                 self.postgres = True
             return self.note(path, "stack")
         if path.startswith("rattle/"):
-            # its unit tests are in the scripts job (`tests-winget`)
-            if path.startswith("rattle/bootstrap/release/") and path.endswith("winget.py"):
+            # their unit tests are in the scripts job (`tests-winget`, `tests-release-sh`)
+            if path.startswith(("rattle/bootstrap/release/", "rattle/bootstrap/release.sh")):
                 self.scripts = True
             return self.add_rattle(path)
         for m in MODELS:
