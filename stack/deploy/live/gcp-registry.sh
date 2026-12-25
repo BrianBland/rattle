@@ -15,5 +15,7 @@ may_write "$id" "$push"
 image=$REGION-docker.pkg.dev/$PROJECT/$id/notes
 build_push "$image:live" "$push"
 digest=$(dk image inspect -f '{{index .RepoDigests 0}}' "$image:live")
+# Without this an empty digest would be found in an empty list.
+[[ $digest == *@sha256:* ]] || { echo "the pushed image has no digest" >&2; exit 1; }
 listed=$(gc artifacts docker images list "$image" --format='value(version)')
 expect "the image is in the repository" "${digest#*@}" "$(grep -F -x "${digest#*@}" <<< "$listed")"

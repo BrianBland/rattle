@@ -29,16 +29,23 @@ may_call "$id" "$caller_of_job"
 deploy cloud-scheduler "$id" "$PROJECT" "0 2 1 1 *" "$url/api/logout" "$caller_of_job" > job.json
 of() { sed -n "s/^ *\"$1\": \"\\(.*\\)\",\\{0,1\\}\$/\\1/p" job.json; }
 job_down() { later "gone scheduler jobs describe $1 --location=$REGION -- gc scheduler jobs delete $1 --location=$REGION --quiet"; }
-# code_of JOB: runs it once and prints the code of the attempt; nothing is success.
+# code_of JOB: runs it once and prints the code of the new attempt; nothing is success. So it fails,
+# and prints nothing, when gcloud fails or no new attempt shows. `set -e` does not act in it (it is
+# called in a condition and in `$(..)`), hence each `|| return 1`.
 code_of() {
-  gc scheduler jobs run "$1" --location="$REGION" >&2
+  local before at
+  before=$(field "$1" lastAttemptTime) || return 1
+  gc scheduler jobs run "$1" --location="$REGION" >&2 || return 1
   for _ in $(seq 30); do
-    [ -n "$(gc scheduler jobs describe "$1" --location="$REGION" --format='value(lastAttemptTime)')" ] && break
+    at=$(field "$1" lastAttemptTime) || return 1
+    [ -n "$at" ] && [ "$at" != "$before" ] && break
     sleep 5
   done
+  [ -n "$at" ] && [ "$at" != "$before" ] || { echo "$1: no new attempt" >&2; return 1; }
   sleep 10
-  gc scheduler jobs describe "$1" --location="$REGION" --format='value(status.code)'
+  field "$1" status.code
 }
+field() { gc scheduler jobs describe "$1" --location="$REGION" --format="value($2)"; }
 make_job() {
   local name=$1
   shift
@@ -54,6 +61,10 @@ refused=$(code_of "$id-bare")
 case $refused in 7 | 16) ;; *) echo "a job with no token: wanted a refusal, got code '$refused'" >&2; exit 1 ;; esac
 say "ok: a job with no token is refused (code $refused)"
 make_job "$id" --oidc-service-account-email="$(of serviceAccountEmail)" --oidc-token-audience="$(of audience)"
-passes() { [ -z "$(code_of "$id")" ]; }
+passes() {
+  local code
+  code=$(code_of "$id") || return 1
+  [ -z "$code" ]
+}
 retry passes
 say "ok: the job with the file's token is let in"

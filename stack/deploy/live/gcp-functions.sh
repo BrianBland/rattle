@@ -4,11 +4,11 @@
 #
 # PROJECT=my-project CALLER=user:you@example.com stack/deploy/live/gcp-functions.sh
 #
-# Events: a Cloud Run service that sleeps when idle is woken by one. Pub/Sub pushes a message to the
-# private notes service, with the token of a service account, and the service's log shows the call. No adapter
-# and no code for the function: a server on PORT is all that Cloud Run asks for. Needs the Artifact Registry,
-# Cloud Run, Pub/Sub and IAM Credentials APIs. About 5 minutes; under 1 US cent at list prices, then everything
-# is removed. See gcp.sh.
+# Events: one reaches a private Cloud Run service that has no minimum of instances. Pub/Sub pushes a
+# message to the notes service, with the token of a service account, and the service's log shows the
+# call. No adapter and no code for the function: a server on PORT is all that Cloud Run asks for.
+# Needs the Artifact Registry, Cloud Run, Pub/Sub and IAM Credentials APIs. About 5 minutes; under
+# 1 US cent at list prices, then everything is removed. See gcp.sh.
 source "$(dirname "$0")/gcp.sh"
 
 account push; push=$account
@@ -31,7 +31,7 @@ later "gone pubsub subscriptions describe $id -- gc pubsub subscriptions delete 
 gc pubsub subscriptions create "$id" --topic="$id" --push-endpoint="$url/api/logout" \
   --push-auth-service-account="$sender" --push-auth-token-audience="$url" >&2
 arrived() {
-  gc pubsub topics publish "$id" --message=hello >&2
+  gc pubsub topics publish "$id" --message=hello >&2 || return 1
   sleep 20
   # Only this line of the log is printed: others can hold what callers sent.
   line=$(gc run services logs read "$id" --region="$REGION" --limit=50 | grep -m1 -E 'POST +204 .*/api/logout')
