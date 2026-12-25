@@ -4,9 +4,11 @@
 """Tests of tools/library/rust_tests.py (no compiler and no network needed):
     python3 -m unittest discover -s tools/library -p 'test_*.py'
 """
+import argparse
 import contextlib
 import hashlib
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -70,6 +72,16 @@ class Splitting(unittest.TestCase):
         self.assertNotIn("should_panic", self.by_name["panics"].program)
         self.assertFalse(self.by_name["plain"].panics)
 
+    def test_each_form_of_should_panic(self):
+        for written, message in (("#[should_panic]", ""), ('#[should_panic = "boom"]', "boom"), ('#[should_panic(expected = "boom")]', "boom"),
+                                 ('#[should_panic(\n    expected = "boom",\n)]', "boom")):
+            self.assertEqual(rust_tests.expected("f", "t", f"#[test]\n{written}\n"), (True, message, "#[test]\n\n"))
+        self.assertEqual(rust_tests.expected("f", "t", "#[test]\n"), (False, "", "#[test]\n"))
+        for unknown in ('#[should_panic(expected = r"boom")]', '#[cfg_attr(a, should_panic)]'):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as end:
+                rust_tests.expected("f", "t", unknown)
+            self.assertEqual(end.exception.code, 2)
+
     def test_imports_are_one_to_a_line(self):
         self.assertEqual(rust_tests.imports("use a::{b, c::{self, d as e}, f::*};"), ["use a::b;", "use a::c;", "use a::c::d as e;", "use a::f::*;"])
 
@@ -94,6 +106,39 @@ class Judging(unittest.TestCase):
         self.assertIn("ended with 101", self.verdict(True, (101, "panicked")))
 
 
+class Compiling(unittest.TestCase):
+    TEST = rust_tests.Test("f", "t", "use a::b;\nuse c::d;\nfn main() {}", False, "")
+
+    def answers(self, *said):
+        return mock.patch.object(rust_tests, "run", side_effect=said)
+
+    def note(self, level, message, line):
+        return json.dumps({"level": level, "message": message, "spans": [{"line_start": line, "is_primary": True}]})
+
+    def test_the_control_drops_an_import_that_rustc_complains_of(self):
+        with tempfile.TemporaryDirectory() as folder, self.answers((0, self.note("warning", "unused import", 1)), (0, ""), (0, "")):
+            test, wrong = rust_tests.control("rustc", self.TEST, Path(folder))
+        self.assertEqual((test.program, wrong), ("use c::d;\nfn main() {}", ""))
+
+    def test_the_control_says_why_rustc_refuses_a_test(self):
+        for said, reason in (((1, self.note("error", "unstable", 3)), "unstable"), ((None, "it took too long"), "rustc: it took too long")):
+            with tempfile.TemporaryDirectory() as folder, self.answers(said):
+                self.assertEqual(rust_tests.control("rustc", self.TEST, Path(folder))[1], reason)
+
+    def judged(self, *said):
+        with mock.patch.object(rust_tests, "control", return_value=(self.TEST, "")), self.answers(*said):
+            return rust_tests.judge(argparse.Namespace(rustc="rustc", rattle="rattle", std="std"), self.TEST)[1:]
+
+    def test_what_our_compiler_says(self):
+        self.assertEqual(self.judged((1, "error[a-b]: no `f`\n --> t.rs:1:1\nerror: more")), (rust_tests.NO_BUILD, "no `f`"))
+        self.assertEqual(self.judged((None, "it took too long")), (rust_tests.NO_BUILD, "it took too long"))
+        self.assertEqual(self.judged((0, ""), (0, "")), (rust_tests.PASSES, ""))
+        self.assertEqual(self.judged((0, ""), (3, "")), (rust_tests.FAILS, "it ended with 3"))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as end:
+            self.judged((139, "Segmentation fault"))
+        self.assertEqual(end.exception.code, 2)
+
+
 class Writing(unittest.TestCase):
     def test_a_file_that_differs_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -103,8 +148,9 @@ class Writing(unittest.TestCase):
             with mock.patch.object(rust_tests, "FILES", {"a": hashlib.sha256(b"fn a() {}").hexdigest()}):
                 self.assertEqual(rust_tests.fetch(Path(folder), "a"), "fn a() {}")
                 path.write_bytes(b"fn b() {}")
-                with self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as end:
                     rust_tests.fetch(Path(folder), "a")
+                self.assertEqual(end.exception.code, 2)
 
     def whole_run(self, folder, verdict):
         """`main` with one file of one test, that ends with `verdict`."""

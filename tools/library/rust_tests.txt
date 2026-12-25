@@ -44,6 +44,12 @@ alloctests/tests/string test_from_utf8_lossy | doesn't build | not supported yet
 alloctests/tests/string test_fromutf8error_into_lossy | left out | use of unstable library feature `string_from_utf8_lossy_owned`
 alloctests/tests/string test_remove_matches | left out | use of unstable library feature `string_remove_matches`
 alloctests/tests/string test_retain | fails | it panics: explicit panic
+alloctests/tests/string test_replace_range_start_char_boundary | fails | it panics with `called `Option::unwrap()` on a `None` value`, and not with `start of range should be a character boundary`
+alloctests/tests/string test_replace_range_end_char_boundary | fails | it panics with `called `Option::unwrap()` on a `None` value`, and not with `end of range should be a character boundary`
+alloctests/tests/string test_replace_range_out_of_bounds | fails | it panics with `range out of bounds`, and not with `range end index 6 out of range for slice of length 5`
+alloctests/tests/string test_replace_range_inclusive_out_of_bounds | fails | it panics with `range out of bounds`, and not with `range end index 5 out of range for slice of length 5`
+alloctests/tests/string test_replace_range_start_overflow | fails | it panics with `range out of bounds`, and not with `out of range for slice of length 3`
+alloctests/tests/string test_replace_range_end_overflow | fails | it panics with `range out of bounds`, and not with `out of range for slice of length 3`
 alloctests/tests/string test_replace_first | left out | use of unstable library feature `string_replace_in_place`
 alloctests/tests/string test_replace_last | left out | use of unstable library feature `string_replace_in_place`
 alloctests/tests/string test_try_with_capacity | left out | use of unstable library feature `try_with_capacity`

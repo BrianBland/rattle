@@ -12,8 +12,8 @@ Written by `rust_tests.py` from the tests of Rust 1.98.0. Don't edit it.
 | `coretests/tests/ascii` | 19 | 0 | 1 | 4 |
 | `coretests/tests/cmp` | 16 | 0 | 0 | 1 |
 | `coretests/tests/num/int_log` | 8 | 5 | 0 | 0 |
-| `alloctests/tests/string` | 51 | 1 | 1 | 7 |
-| All | 192 | 6 | 4 | 41 |
+| `alloctests/tests/string` | 45 | 7 | 1 | 7 |
+| All | 186 | 12 | 4 | 41 |
 
 Left out is what rustc refuses or doesn't pass as a program of its own, mostly for a nightly feature, and a test in a
 module or a macro. `rust_tests.txt` names each test that isn't counted as passing, but for those in a module or a macro.
@@ -21,9 +21,14 @@ module or a macro. `rust_tests.txt` names each test that isn't counted as passin
 | Why it fails or doesn't build | Tests |
 |---|---|
 | it panics with `the logarithm isn't defined`, and not with `argument of integer logarithm must be positive` | 3 |
+| it panics with `range out of bounds`, and not with `out of range for slice of length 3` | 2 |
 | it panics with `the logarithm isn't defined`, and not with `base of integer logarithm must be at least 2` | 2 |
 | `&mut String` doesn't implement `ToTarget<Target = _>` | 1 |
 | `&str` has no method `make_ascii_uppercase` in scope | 1 |
+| it panics with `called `Option::unwrap()` on a `None` value`, and not with `end of range should be a character boundary` | 1 |
+| it panics with `called `Option::unwrap()` on a `None` value`, and not with `start of range should be a character boundary` | 1 |
+| it panics with `range out of bounds`, and not with `range end index 5 out of range for slice of length 5` | 1 |
+| it panics with `range out of bounds`, and not with `range end index 6 out of range for slice of length 5` | 1 |
 | it panics: explicit panic | 1 |
 | not supported yet: `str`, a slice or a `dyn` as an argument of this trait | 1 |
 | this has no size, so it has to be behind a reference, or in a type such as `Box` | 1 |

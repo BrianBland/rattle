@@ -29,6 +29,7 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import NoReturn
 
 VERSION = "1.98.0"
 SOURCE = "https://raw.githubusercontent.com/rust-lang/rust/{version}/library/{file}.rs"
@@ -57,6 +58,22 @@ WORD = re.compile(r"[A-Za-z_]\w*")
 Item = collections.namedtuple("Item", "attributes code name")
 Test = collections.namedtuple("Test", "file name program panics message")
 Result = collections.namedtuple("Result", "test verdict reason")
+
+
+def stop(message: str) -> NoReturn:
+    """Ends a run that can't be trusted."""
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def expected(file: str, name: str, attributes: str) -> tuple[bool, str, str]:
+    """Whether a test should panic, the message that Rust looks for (nothing if any will do), and the attributes without that."""
+    found = re.search(r'#\[should_panic(?:\s*\(\s*expected\s*=\s*"((?:\\.|[^"\\])*)"\s*,?\s*\)|\s*=\s*"((?:\\.|[^"\\])*)")?\s*\]', attributes)
+    if not found:
+        if "should_panic" in attributes:
+            stop(f"{file} {name}: this form of `should_panic` isn't known, so its message would not be checked")
+        return False, "", attributes
+    return True, re.sub(r"\\(.)", r"\1", found[1] or found[2] or ""), attributes.replace(found[0], "")
 
 
 def items(text: str) -> list[Item]:
@@ -120,7 +137,8 @@ def needed(code: str, others: list[Item]) -> list[Item]:
 
 
 def tests(file: str, text: str) -> tuple[list[Test], int]:
-    """The tests of a file as programs, and how many tests it has that aren't functions of the file itself."""
+    """The tests of a file as programs, and how many tests it has that aren't functions of the file itself: one in a
+    macro counts once, however often the macro is used."""
     uses, others, chosen = [], [], []
     for item in items(text):
         code = re.sub(r"//[^\n]*", "", item.attributes)
@@ -132,11 +150,11 @@ def tests(file: str, text: str) -> tuple[list[Test], int]:
             others.append(item)
     found = []
     for item, attributes in chosen:
-        panics = re.search(r'#\[should_panic(?:\s*\(\s*expected\s*=\s*"((?:\\.|[^"\\])*)"\s*\))?[^\]]*\]', attributes)
-        kept = attributes.replace("#[test]", "").replace(panics[0] if panics else "", "").strip()
+        panics, message, attributes = expected(file, item.name, attributes)
+        kept = attributes.replace("#[test]", "").strip()
         body = [other.attributes.strip() + "\n" + other.code for other in needed(item.code, others)] + [kept + "\n" + item.code]
         program = "\n".join(["extern crate alloc;", *uses, *body, f"fn main() {{ let () = {item.name}(); }}", ""])
-        found.append(Test(file, item.name, program, bool(panics), re.sub(r"\\(.)", r"\1", panics[1] or "") if panics else ""))
+        found.append(Test(file, item.name, program, panics, message))
     return found, len(re.findall(r"^\s*#\[test\]", text, re.M)) - len(found)
 
 
@@ -179,6 +197,8 @@ def control(rustc: str, test: Test, folder: Path) -> tuple[Test, str]:
             break
         lines = [line for number, line in enumerate(lines) if number not in drop]
     test = test._replace(program="\n".join(lines))
+    if status is None:
+        return test, f"rustc: {said}"
     if status:
         return test, next((note["message"] for note in notes if note["level"] == "error"), "rustc failed")
     return test, passes(test, program, RUST_PANIC)
@@ -198,7 +218,7 @@ def judge(given: argparse.Namespace, test: Test) -> Result:
         if status:
             error = re.search(r"^error(?:\[[\w-]+\])?: (.*)", said, re.M)
             if not error:
-                raise SystemExit(f"{test.file} {test.name}: the compiler failed without an error:\n{said[-2000:]}")
+                stop(f"{test.file} {test.name}: the compiler failed without an error:\n{said[-2000:]}")
             return Result(test, NO_BUILD, error[1])
         if status is None:
             return Result(test, NO_BUILD, said)
@@ -214,7 +234,7 @@ def fetch(folder: Path, file: str) -> str:
             path.write_bytes(answer.read())
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != FILES[file]:
-        raise SystemExit(f"{path} isn't the file of Rust {VERSION}: its SHA-256 differs")
+        stop(f"{path} isn't the file of Rust {VERSION}: its SHA-256 differs")
     return data.decode("utf-8")
 
 
